@@ -123,7 +123,8 @@ theorem propagating_after_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod 
 
 end Edges
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
@@ -135,7 +136,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   which no reference selects.
 - `slot`: the slot holds what the acts named `result` [EXEC]. -/
 theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 1 s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
     (named : ((declaredCall? (R.params src) (R.stateParams src) (R.source src) e).isSome ||
       (objectOf (R.params src) (R.source src) e).isSome) = true)
@@ -172,7 +173,7 @@ theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd 
 /-- **A propagation whose outcome a call returned.** Its premises are those of
 `propagates` and `returns_after`. -/
 theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 1 s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)
     {k : Tree} {x : Tok} {rest : List Tree} (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs : Tree}
     (ordinary : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none)

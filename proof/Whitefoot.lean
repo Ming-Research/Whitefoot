@@ -4,6 +4,7 @@ import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
+import Whitefoot.Start
 import Whitefoot.Step
 import Whitefoot.Strand
 import Whitefoot.Execution
@@ -840,6 +841,7 @@ import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.ReleaseWalks
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.CallerShaped
 import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.HandleMoves
 import Whitefoot.OwnProofs.StrandCount
@@ -886,6 +888,8 @@ import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.StartAgrees
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
@@ -1327,6 +1331,8 @@ import Whitefoot.ConcurrencyProof.OwedRows
 import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
+import Whitefoot.StartTyped
+import Whitefoot.OwnTypes
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
@@ -1417,6 +1423,7 @@ import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Holes
 import Whitefoot.DescribeProof.Forms.Eaten
 import Whitefoot.DescribeProof.Forms.Moving
+import Whitefoot.DescribeProof.Forms.Emptied
 import Whitefoot.DescribeProof.Forms.EndedOwners
 import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.DescribeProof.Forms.PartMoves
@@ -1457,6 +1464,12 @@ import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.DescribeProof.Forms.PartReads
+import Whitefoot.DescribeProof.Forms.PlaceTaken
+import Whitefoot.DescribeProof.Forms.Destructured
+import Whitefoot.DescribeProof.Forms.Selection
+import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.SetAfter
 import Whitefoot.DescribeProof.Forms.Routes
 import Whitefoot.DescribeProof.Forms.Chain
 import Whitefoot.DescribeProof.Forms.Narrowing
@@ -1478,6 +1491,12 @@ import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.PlainRows
+import Whitefoot.DescribeProof.Forms.ArmEdges
+import Whitefoot.DescribeProof.Forms.PlaceMatched
+import Whitefoot.DescribeProof.Forms.AsideParts
+import Whitefoot.DescribeProof.Forms.ValueMatched
+import Whitefoot.DescribeProof.Forms.ResultMatched
+import Whitefoot.DescribeProof.Forms.ReferenceMatched
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Closed

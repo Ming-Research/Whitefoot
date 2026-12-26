@@ -184,7 +184,8 @@ theorem reference_apart : stuckOwner whyReturnRef ≠ some .operations := by dec
 
 section Direct
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos} {phase : Nat}
@@ -301,7 +302,7 @@ activation returns.
   it has released what is in scope has the bindings of the scope that the state here has.
 - `owned`: what the row releases holds no reference. -/
 theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (accepts : R.Accepts src) (reads : R.Reads src) (history : ReadsTrace (R.setting src) (R.history src))
     (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt")
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) (each : ReleasesEach (R.params src))

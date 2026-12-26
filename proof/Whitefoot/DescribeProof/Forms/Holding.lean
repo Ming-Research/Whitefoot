@@ -205,7 +205,8 @@ end Releases
 
 section Holding
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done acts : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
@@ -225,7 +226,7 @@ inductive HeldAtom (fn : SourceFn) (pos : SPos) (rd : ActReads (R.setting src)) 
       Walked fn pos written (.node "place" (.node "pbase" [.leaf x] :: steps)) →
       HeldAtom fn pos rd written ended (.node ap [.leaf w, .node "place" (.node "pbase" [.leaf x] :: steps)])
 
-theorem AtReads.formal? (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem AtReads.formal? (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (edge : OnEdge R src f st0 (done ++ acts)) (each : ∀ act ∈ acts, holding act = true) {r : String}
     (plain : (st0.applyAll done).formal? r = none) : (st0.applyAll (done ++ acts)).formal? r = none := by
   obtain ⟨after, listed⟩ := edge
@@ -242,7 +243,7 @@ theorem holding_eats {acts : List (Act (R.setting src))} (eating : Eating acts) 
 
 /-- The operands a row holds, each evaluated and bound. The parts it took are
 of the owners `ended`, one at least of each owner a held operand is a part of. -/
-theorem does_holds (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
+theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     {pos : SPos} {nm : String → String} {ended : List String} {next : Row SourcePt}
     (own : ∀ c ∈ ended, referentBinding c = none) (later : List (Act (R.setting src))) (ops : List (String × Tree))
@@ -373,7 +374,7 @@ theorem does_holds (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
 
 /-- The first row of a statement that moves a part goes on by the edge whose
 acts hold the operands and end the owners. -/
-theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (scope : pi.scope = rd.names) (fuels : pi.fuel = fuel) (recording : m.record = true)
     (reads : ReadsTrace (R.setting src) (R.history src))
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
@@ -427,8 +428,8 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
       have there := List.mem_append_right pre (List.mem_cons_self (a := Act.leave root) (l := post))
       rw [← eq] at there
       simpa using there)).elim
-    extras := fun _ no => nomatch no
     bound := fun _ no => nomatch no
+    extras := fun _ no => nomatch no
     leads := .inr ⟨left, by rw [dst]; rfl⟩
     hidden := fun _ no => nomatch no
     along := along2

@@ -145,7 +145,8 @@ theorem listed_values (memo : List (String × Option Held)) (canon : String → 
   | _, [], _ :: _, _, two, _ => by cases two
   | _, _ :: _, [], _, two, _ => by cases two
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn}
   {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
@@ -217,7 +218,7 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
 - `whole`: the slots hold values, and one value of them is of the type the
   function returns. -/
 theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 17 s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 17, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 17, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) (count : (listNames (R.params src) (R.source src) fn pos).length = es.length)
     (free : ∀ i : Nat, SlotFree R src m f strand s!"#list{i}") (off : ∀ i : Nat, ¬ HasRoot st0 s!"#list{i}")

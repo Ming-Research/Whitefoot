@@ -87,25 +87,6 @@ theorem write_roots {st : State σ} {root : String} {path : SPath} {wk : WriteKi
     · exact ⟨r, mem, rfl⟩
   · exact ⟨r, mem, rfl⟩
 
-theorem constRead_roots {st : State σ} {name c : String} {r : String × String}
-    (mem : r ∈ (st.constRead name c).roots) : (∃ r' ∈ st.roots, r'.1 = r.1) ∨ r.1 = State.constRootName c := by
-  have eq : (st.constRead name c).roots = (st.constRoot c).roots := by
-    unfold State.constRead
-    dsimp only
-    split
-    · rw [addFact_roots, addFact_roots]
-      exact (Bounds.grown_readInto _ _ _ _).roots
-    · exact (Bounds.grown_readInto _ _ _ _).roots
-  rw [eq] at mem
-  unfold State.constRoot at mem
-  dsimp only at mem
-  split at mem
-  · rcases Iterations.setRoot_mem mem with rfl | ⟨mem, _⟩
-    · exact .inr rfl
-    · rw [addNode_roots] at mem
-      exact .inl ⟨r, mem, rfl⟩
-  · exact .inl ⟨r, mem, rfl⟩
-
 theorem setRoot_keeps {st : State σ} {root ver : String} {r : String × String} (mem : r ∈ st.roots) :
     ∃ r' ∈ (st.setRoot root ver).roots, r'.1 = r.1 := by
   by_cases same : r.1 = root
@@ -121,22 +102,6 @@ theorem write_keeps {st : State σ} {root : String} {path : SPath} {wk : WriteKi
     · exact ⟨r, mem, rfl⟩
   · exact ⟨r, mem, rfl⟩
 
-theorem constRead_keeps {st : State σ} {name c : String} {r : String × String} (mem : r ∈ st.roots) :
-    ∃ r' ∈ (st.constRead name c).roots, r'.1 = r.1 := by
-  have eq : (st.constRead name c).roots = (st.constRoot c).roots := by
-    unfold State.constRead
-    dsimp only
-    split
-    · rw [addFact_roots, addFact_roots]
-      exact (Bounds.grown_readInto _ _ _ _).roots
-    · exact (Bounds.grown_readInto _ _ _ _).roots
-  rw [eq]
-  unfold State.constRoot
-  dsimp only
-  split
-  · exact setRoot_keeps (by rw [addNode_roots]; exact mem)
-  · exact ⟨r, mem, rfl⟩
-
 theorem write_formal? {st : State σ} {root r ver : String} {path : SPath} {wk : WriteKind} :
     (st.write root path wk ver).formal? r = st.formal? r := by
   unfold State.write
@@ -147,24 +112,6 @@ theorem write_formal? {st : State σ} {root r ver : String} {path : SPath} {wk :
       rw [Extend.addNode_known, Extend.addNode_names]
     · rfl
   · rfl
-
-theorem constRead_formal? {st : State σ} {name c r : String} : (st.constRead name c).formal? r = st.formal? r := by
-  have same : (st.constRead name c).known = (st.constRoot c).known ∧
-      (st.constRead name c).names = (st.constRoot c).names := by
-    unfold State.constRead
-    dsimp only
-    split
-    · rw [addFact_known, addFact_known, addFact_names, addFact_names]
-      exact ⟨(Bounds.grown_readInto _ _ _ _).known, (Bounds.grown_readInto _ _ _ _).names⟩
-    · exact ⟨(Bounds.grown_readInto _ _ _ _).known, (Bounds.grown_readInto _ _ _ _).names⟩
-  have root : (st.constRoot c).known = st.known ∧ (st.constRoot c).names = st.names := by
-    unfold State.constRoot
-    dsimp only
-    split
-    · exact ⟨Extend.addNode_known _ _ _ _, Extend.addNode_names _ _ _ _⟩
-    · exact ⟨rfl, rfl⟩
-  unfold State.formal?
-  rw [same.1, same.2, root.1, root.2]
 
 theorem none_of_more {α : Type} {a b d : Bool} {x : Option α} (h : (if a || b then none else x) = none) :
     (if a || (d || b) then none else x) = none := by
@@ -204,9 +151,8 @@ theorem acts_formal? (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ
         ((Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.formal? r).trans plain
       cases act with
       | write => exact write_formal?.trans plain
-      | constant => exact constRead_formal?.trans plain
       | declare => exact declare_formal? plain
-      | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [holding, eats])
+      | constant | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [holding, eats])
       | _ => exact quiet rfl
     exact ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
       (fun x mem => each x (List.mem_cons_of_mem _ mem)) one
@@ -225,8 +171,7 @@ theorem acts_roots (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ} 
         ⟨r, by rw [(Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.roots]; exact mem, rfl⟩
       cases act with
       | write => exact write_keeps mem
-      | constant => exact constRead_keeps mem
-      | declare | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [eats])
+      | constant | declare | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [eats])
       | _ => exact quiet rfl
     obtain ⟨r1, mem1, eq1⟩ := one
     obtain ⟨r2, mem2, eq2⟩ := ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
@@ -278,7 +223,7 @@ theorem consumed_comes {st : State σ} {root : String} {place : SPath} {ver : St
   have got : a.store.get? q = some held := (StateProof.get?_put_apart put off).symm.trans got
   simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
     beq_iff_eq] at after
-  rcases after.1 _ mem' q at_ with same | here
+  rcases after.1.1 _ mem' q at_ with same | here
   · exact (away (by rw [same])).elim
   rcases here held got with none_ | here
   · rw [none_] at refers
@@ -310,19 +255,7 @@ theorem act_comes (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     cases w with
     | consumed => exact consumed_comes taken
     | _ => exact absurd eaten (by simp [eats])
-  | constant name k =>
-    obtain ⟨rfl, _, p, w, _, _, placed, holds, _⟩ := taken
-    intro r mem q at_ held got refers
-    rcases constRead_roots mem with old | new
-    · exact ⟨old, at_, got, fun valid => ⟨valid, fun x had gone => by
-        rw [gone] at had
-        cases had⟩⟩
-    · rw [new, placed] at at_
-      cases at_
-      rw [holds] at got
-      cases got
-      cases refers
-  | declare | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [eats])
+  | constant | declare | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [eats])
   | _ => exact quiet rfl taken.1
 
 theorem acts_comes (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}

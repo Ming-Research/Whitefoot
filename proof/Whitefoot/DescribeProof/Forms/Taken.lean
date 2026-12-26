@@ -52,7 +52,8 @@ end Acts
 
 section Way
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
 
@@ -243,8 +244,8 @@ theorem walked {α : Type} {leaves : List RowEvent → ArrivalAt (R.setting src)
       exact fun v holds covers => (undefined v holds covers act p mem place).later done
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
-they give its value has it. -/
-theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+they give its value stands for it, a value of the expression's type. -/
+theorem does_expr_typed (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
@@ -257,8 +258,7 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
-          some h) →
+        StandsFor rd (st0.applyAll (done ++ acts)) e x v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k)
       a.store acc := by
@@ -277,12 +277,76 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
   exact rest h b out (acc ++ events) along' taken
     ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2.1 stood.valid,
       by rw [State.applyAll_append]; exact left.2.2 stood.entries⟩
-    (by rw [State.applyAll_append] at says ⊢; exact fun v holds covers => (says v holds covers).1)
+    (by rw [State.applyAll_append] at says ⊢; exact says)
+
+/-- A place of the statement, whose walk may have less fuel than the statement:
+an atom hands its place one less. -/
+theorem does_place_near (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
+    (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {near : Nat}
+    (le : near ≤ fuel) {p : Tree}
+    (inside : Walked fn pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
+    (gives : placeActs rd name near p = some (acts, q)) (along : Along R src m prior s f st0 inputs done a held)
+    {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
+    (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
+      OnEdge R src f st0 (done ++ acts ++ [act]))
+    {k : Place → Row SourcePt}
+    (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names near p k) acc done a)
+    (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
+      ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
+      Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
+      (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
+        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h) →
+      Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
+    Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names near p k)
+      a.store acc := by
+  obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
+    f.readAct rd.names near p a.store
+  obtain ⟨value, stop⟩ := walked along edge.before uses
+    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads near le p place inside
+      name acts q gives later _ a held acc
+      (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
+      ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
+  refine does_walk walk (fun t' events h eq => ?_) stop
+  obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
+  subst eq
+  subst store
+  have passes : ∀ k, RowPrefix strand.reach
+      (withPlace (R.params src) (R.source src) f.readAct rd.names near p k) a.store (k h) b.store events := passes
+  have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
+  exact rest h b out (acc ++ events) along' taken
+    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2.1 stood.valid,
+      by rw [State.applyAll_append]; exact left.2.2 stood.entries⟩
+    (by rw [State.applyAll_append] at says ⊢; exact says)
+
+/-- An expression of the statement, evaluated: its acts are taken, and the name
+they give its value has it. -/
+theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
+    (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
+    (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e =
+      some (acts, x))
+    (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
+    {k : Held → Row SourcePt}
+    (stood : Stood R src m s f st0 strand (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc done a)
+    (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
+      ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
+      Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
+      (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
+        contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
+          some h) →
+      Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
+    Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k)
+      a.store acc :=
+  does_expr_typed expressions ready at_ fn_ reads inside gives along edge stood fun h b out acc along taken stood says =>
+    rest h b out acc along taken stood fun v holds covers => (says v holds covers).1
 
 /-- A place of the statement, found: its acts are taken, and it is the storage
 they name where the store has one there and the acts `later`, which follow on
 the edge, use it. The act after them does. -/
-theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {p : Tree}
     (inside : Walked fn pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
@@ -300,30 +364,13 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
           q.Is (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
-      a.store acc := by
-  obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
-    f.readAct rd.names fuel p a.store
-  obtain ⟨value, stop⟩ := walked along edge.before uses
-    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads fuel (Nat.le_refl _) p place inside
-      name acts q gives later _ a held acc
-      (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
-      ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
-  refine does_walk walk (fun t' events h eq => ?_) stop
-  obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
-  subst eq
-  subst store
-  have passes : ∀ k, RowPrefix strand.reach
-      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) a.store (k h) b.store events := passes
-  have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
-  exact rest h b out (acc ++ events) along' taken
-    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2.1 stood.valid,
-      by rw [State.applyAll_append]; exact left.2.2 stood.entries⟩
-    (by rw [State.applyAll_append] at says ⊢; exact says)
+      a.store acc :=
+  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside place gives along edge uses stood rest
 
 /-- A write whose act names its place, where the store has one there, and its
 content, which has the place's type. What follows is given the act taken by
 itself too, over which the values named before it are kept. -/
-theorem does_write_taken (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+theorem does_write_taken (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (plain : strand.reach.redirect = []) {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
     (typed : act.WritesTyped (st0.applyAll done))
@@ -373,7 +420,7 @@ theorem does_write_taken (writes : WritesTake R src env m prior) (ready : Ready 
       · exact rest.2 why eq
 
 /-- The same where nothing is asked of the act by itself. -/
-theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+theorem does_write (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (plain : strand.reach.redirect = []) {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
     (typed : act.WritesTyped (st0.applyAll done))

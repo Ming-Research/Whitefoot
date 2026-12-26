@@ -168,7 +168,8 @@ theorem kept_own {prm : RowParams} {src : Source} {fn : SourceFn} {name : String
 
 /-! ## The row goes on, or ends the activation -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos} {phase : Nat}
@@ -205,7 +206,7 @@ structure Returns : Prop where
 
 /-- The acts of an evaluation leave the bindings of the scope in the state. -/
 theorem Returns.scope (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     {done : List (Act (R.setting src))} (edge : OnEdge R src f st0 done)
     (rootless : DescribeProof.Formed.Rootless done) :
     ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x := by
@@ -250,7 +251,7 @@ theorem returning_onEdge {done : List (Act (R.setting src))} {exit : Option SymE
 differ from the arrival's at the bindings `aside`, those the statement keeps
 its values in among them. -/
 theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
@@ -287,7 +288,7 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
 /-- The same of a row whose store may lack what it took out of the slots of the
 statement's earlier rows. -/
 theorem Returns.does_beside (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
@@ -313,7 +314,7 @@ theorem Returns.does_beside (h : Returns R src m prior s f st0 inputs strand fn 
 
 /-- The same of a row that stands with the arrival's store. -/
 theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
@@ -334,7 +335,7 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
 
 /-- **A return of one expression that enters no function.** -/
 theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
     (inside : (f.point.pos, written e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)

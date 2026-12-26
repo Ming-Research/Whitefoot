@@ -1,0 +1,487 @@
+import Whitefoot.DescribeProof.Forms.AsideParts
+import Whitefoot.DescribeProof.Forms.PlaceMatched
+
+/-!
+# A match on a value the row holds (part L8, #2122)
+
+The scrutinee is no place: an expression gave the row its value, or a call
+returned it. The row dispatches on the value and writes the payloads the arm
+binds. The acts say what the arm's pattern says of the value and, where the arm
+binds, put the value into a binding of their own, `%scrutinee`, read the payloads
+there, declare the binders and let that binding leave (`value_dispatched`).
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+open DescribeProof DescribeProof.Formed StateProof.Extend StateProof.ValueActs
+
+/-- Binders declared under other names give no root the name `z`. -/
+theorem binds_apart {σ : StateSetting} {z : String} : ∀ (ys : List Binds) {st : State σ}, (∀ y ∈ ys, y.root ≠ z) →
+    (∀ r ∈ st.roots, r.1 ≠ z) → ∀ r ∈ (st.applyAll (ys.map Binds.act)).roots, r.1 ≠ z
+  | [], _, _, off => off
+  | y :: ys, st, apart, off => by
+    refine binds_apart ys (st := st.perform y.act) (fun x mem => apart x (List.mem_cons_of_mem _ mem)) fun r mem => ?_
+    rcases declare_roots st y.source y.root y.name y.ver r mem with new | old
+    · rw [new]
+      exact apart y List.mem_cons_self
+    · exact off r old
+
+section Dispatch
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+  {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
+  {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos} {phase : Nat}
+  {caller : Option ActId} {acc : List RowEvent} {done : List (Act (R.setting src))}
+
+/-- The binding only the acts have that holds the value of a match. -/
+abbrev scrutineeName (pos : SPos) : String := binderName "%scrutinee" pos
+
+set_option maxHeartbeats 1000000 in
+/-- **A match that has its value goes on by the edge of the arm it enters.** The
+acts `done` gave the value `w` the name `v`, and the row holds it. The row's store
+`t` differs from the arrival's at most at the bindings `aside`, the slot the value
+was taken from.
+
+- `binds`: an arm that binds reads its payloads in `%scrutinee`, to which no
+  reference of the state goes (`spares`).
+- `vacant`, `apart`, `fresh`: the row's store holds no reference at `%scrutinee`
+  or `aside`, no root of the state is one of `aside`, and no binder is any. -/
+theorem value_dispatched
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
+    (history : ReadsTrace (R.setting src) (R.history src))
+    (self : pi.stmt.stmt = pi.stmt) (loops : pi.stmt.prod ≠ "for_stmt") (holds : pi.stmt.prod ≠ "atomic_stmt")
+    {taken : List String} {nm : String → String} {v : String} {matched : Option (Matched (R.setting src))}
+    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, caller⟩ pi.stmt rd fuel =
+      armedEdges fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next done
+        (armedSteps (R.params src) (R.source src) pi.stmt pos nm [] v matched))
+    (binds : ∀ m', matched = some m' → m' = .value (scrutineeName pos) v ∨ ∀ a ∈ armsOf pi.stmt, armBinders a = [])
+    (rootless : Rootless done) (edge : OnEdge R src f st0 done)
+    (along : Along R src m prior s f st0 inputs done a held) {aside : List String} {t : Store} {w : Owned}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next none
+        (.owned w)) t acc)
+    (beside : Beside f.readAct aside a.store t) (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
+    {ty : (R.setting src).Ty} (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
+    (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
+      contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w))
+    (fits : SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty w)
+    (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
+    (full : ∀ step i, StepsTo (R.setting src) ty w step i → ∃ u, (partsOf w)[i]? = some (some u))
+    (spares : Spares (st0.applyAll done) f.readAct a (scrutineeName pos))
+    (vacant : ∀ z ∈ scrutineeName pos :: aside, ∀ h, t.root? (.binding f.readAct z) = some h → h.targets.isNone = true)
+    (apart : ∀ z ∈ aside, z ≠ scrutineeName pos ∧ ¬ OpenName z ∧ ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ z)
+    (fresh : ∀ z ∈ scrutineeName pos :: aside, ∀ (k : Nat) (a : Tree), (armsOf pi.stmt)[k]? = some a →
+      ∀ x ∈ armBinders a, binderName x.2 (pos ++ [k]) ≠ z)
+    (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
+    (quiet : ∀ k, leavingRootsBy posInfo fn pos phase pos (leavePhase k)
+      ((boundIn pi.stmt k (pos ++ [k])).map (·.2)) = []) :
+    Does strand.reach
+      (Went R src m prior s f st0 inputs strand.reach
+        (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, caller⟩ pi.stmt rd fuel))
+      (R.SiteReached src)
+      (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next none
+        (.owned w)) t acc := by
+  obtain ⟨armed, isArmed⟩ : ∃ armed, armed = armedSteps (R.params src) (R.source src) pi.stmt pos nm [] v matched :=
+    ⟨_, rfl⟩
+  rw [← isArmed] at edges
+  have some_ : armed ≠ [] := fun nil => row.some_ (by rw [edges, nil]; rfl)
+  rw [isArmed] at some_
+  obtain ⟨pats, patterns, has, adds⟩ := armed_at self loops holds some_
+  rw [← isArmed] at has adds
+  cases sel : selectArm (R.params src) (R.source src) (armsOf pi.stmt) w with
+  | error why =>
+    have stops : dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next
+        none (.owned w) = .outside why := by
+      unfold dispatched
+      simp only [sel]
+    rw [stops]
+    exact does_outside fun owner => absurd owner (selected_error sel)
+  | ok k =>
+  obtain ⟨arm, pat, atArm, atPat, patOf, says, before⟩ := selected_says patterns fits sel
+  obtain ⟨⟨added, established⟩, atAdded⟩ := has k arm atArm
+  obtain ⟨arm', hold, drop, zs, atArm', add⟩ := adds k _ atAdded
+  cases atArm.symm.trans atArm'
+  have steps := add.steps
+  have est := add.established
+  dsimp only at steps est
+  have member : ∀ e ∈ mkEdge fn ⟨name, pos, phase, caller⟩ established k
+      (testTarget posInfo fn pos phase (established ++ taken) pi.stmt k (testEdge fn.body pos pi.stmt pi.next k))
+      (done ++ added) none [],
+      e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, caller⟩ pi.stmt rd
+        fuel := by
+    intro e mem
+    rw [edges]
+    exact List.mem_flatMap.2 ⟨((added, established), k), List.mem_zipIdx_iff_getElem?.2 atAdded, mem⟩
+  have onward : dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next
+      none (.owned w) = writeAll (armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none w)
+        (goOn ⟨name, pos, phase, caller⟩ (testTarget posInfo fn pos phase (established ++ taken) pi.stmt k
+          (testEdge fn.body pos pi.stmt pi.next k))) := by
+    unfold dispatched
+    simp only [sel, atArm, est]
+  rw [onward] at path ⊢
+  by_cases nowhere : testTarget posInfo fn pos phase (established ++ taken) pi.stmt k
+      (testEdge fn.body pos pi.stmt pi.next k) = none
+  · rw [nowhere]
+    exact does_writes_nowhere (fun t acc => does_outside fun owner => absurd owner normalExit_apart) _ t acc
+  have some1 : ∀ acts, mkEdge (σ := R.setting src) fn ⟨name, pos, phase, caller⟩ established k
+      (testTarget posInfo fn pos phase (established ++ taken) pi.stmt k (testEdge fn.body pos pi.stmt pi.next k))
+      acts none [] ≠ [] := by
+    intro acts nil
+    unfold mkEdge at nil
+    have nil := List.map_eq_nil_iff.1 nil
+    cases target : testTarget posInfo fn pos phase (established ++ taken) pi.stmt k
+        (testEdge fn.body pos pi.stmt pi.next k) with
+    | none => exact nowhere target
+    | some q =>
+      rw [target] at nil
+      cases nil
+  have quietE : leavingRootsBy posInfo fn pos phase pos (leavePhase k) established = [] := by
+    rw [est]
+    exact quiet k
+  have places0 := row.places along edge rootless
+  have along_ : ∀ {xs ys : List (Act (R.setting src))}, OnEdge R src f st0 (xs ++ ys) →
+      (st0.applyAll xs).WellFormed = true ∧ (st0.applyAll xs).actsFormed ys = true := by
+    intro xs ys on
+    obtain ⟨after, mem⟩ := on
+    have formed := row.formed _ after mem
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    exact ⟨acts_wellFormed row.laws row.wellFormed formed.1, formed.2⟩
+  obtain ⟨said, isSaid⟩ : ∃ said : Act (R.setting src), said = .arm v pats k (nm s!"arm {k}") := ⟨_, rfl⟩
+  have rootlessS : Rootless [said] := rootless_one (by rw [isSaid]; rfl)
+  rw [← isSaid] at steps
+  by_cases bare : zs = []
+  · -- The arm binds nothing: its fact is all the acts add.
+    obtain ⟨rfl, rfl⟩ := add.bare bare
+    have only : added = [said] := by rw [steps, bare]; rfl
+    rw [only] at member
+    have plainS : DescribeProof.Formed.Plain (done ++ [said]) := (rootless_append rootless rootlessS).plain
+    have edgeS : OnEdge R src f st0 (done ++ [said]) :=
+      onEdge_of_made (fun e mem => row.listed e (member e mem)) (some1 _) plainS
+    obtain ⟨wellV, formedS⟩ := along_ edgeS
+    have isVal : (st0.applyAll done).isVal ((st0.applyAll done).canon v) = true := by
+      rw [isSaid] at formedS
+      simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at formedS
+      exact formedS.1.1
+    have armedTaken := taken_selected (site := nm s!"arm {k}") wellV atPat isVal typed value says before
+    rw [← isSaid] at armedTaken
+    have roots : ∀ r ∈ (st0.applyAll (done ++ [said])).roots, ∃ r' ∈ (st0.applyAll done).roots, r'.1 = r.1 := by
+      rw [State.applyAll_append]
+      exact rootless_roots rootlessS _
+    have none_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none w = [] :=
+      armWrites_bare (by rw [add.binders, bare]; rfl)
+    rw [none_] at path ⊢
+    refine does_goOn_with (P := ⟨name, pos, phase, caller⟩) (extra := []) (aside := aside) (k := k) (owns := [])
+      (stays k) quietE (rootless_append rootless rootlessS).within places0 (along.step armedTaken)
+      (fun _ h => nomatch h) (fun _ h => nomatch h) ⟨?_, beside, ?_, fun _ _ h => nomatch h⟩ fun e mem => member e ?_
+    · rw [List.append_nil]
+      intro r mem
+      obtain ⟨r', mem', is⟩ := roots r mem
+      rw [← is]
+      exact valid r' mem'
+    · intro z mem
+      obtain ⟨_, reserved, off⟩ := apart z mem
+      refine .inr ⟨reserved, fun r there => ?_⟩
+      obtain ⟨r', mem', is⟩ := roots r there
+      rw [← is]
+      exact off r' mem'
+    · rw [List.map_nil, List.append_nil (done ++ [said])] at mem
+      exact mem
+  -- The arm binds: the value has the variant the arm names.
+  obtain ⟨m', t', rest_, isMatched, kids', isHold, isDrop, each⟩ := add.binds bare
+  have isValue : m' = .value (scrutineeName pos) v := by
+    rcases binds m' isMatched with is | none_
+    · exact is
+    · refine absurd ?_ bare
+      have nil := none_ arm (List.mem_of_getElem? atArm)
+      rw [add.binders] at nil
+      exact List.map_eq_nil_iff.1 nil
+  subst isValue
+  obtain ⟨t1, rest1, tag', fields, kids, upper, arm_, variant, names⟩ := arms.binds arm (List.mem_of_getElem? atArm)
+    (by rw [add.binders]; intro nil; exact bare (List.map_eq_nil_iff.1 nil))
+  cases kids.symm.trans kids'
+  have isVariant : pat = .variant t'.text := by
+    unfold patternOf at patOf
+    rw [kids] at patOf
+    simp only [upper, BEq.rfl, ↓reduceIte, Option.some.injEq] at patOf
+    exact patOf.symm
+  rw [isVariant] at says atPat
+  obtain ⟨variantNames, i, tg, variants, index_, tagged, is⟩ := says
+  obtain rfl := eq_of_beq is
+  obtain ⟨heap, parts, rfl⟩ : ∃ heap parts, w = .agg heap tg parts := by
+    cases w with
+    | agg heap tag parts =>
+      cases tagged
+      exact ⟨heap, parts, rfl⟩
+    | _ => cases tagged
+  obtain ⟨_, payloads⟩ := variant
+  have index : ∀ z ∈ zs, ∃ i, fields.findIdx? (· == z.1.1) = some i := by
+    intro z mem
+    cases found : fields.findIdx? (· == z.1.1) with
+    | some i => exact ⟨i, rfl⟩
+    | none =>
+      have no := List.findIdx?_eq_none_iff.1 found _ (names z.1 (by rw [add.binders]; exact List.mem_map_of_mem mem))
+      rw [BEq.rfl] at no
+      cases no
+  obtain ⟨payName, isPay⟩ : ∃ payName : (String × String) × Act (R.setting src) × Act (R.setting src) → String,
+      payName = fun z => nm s!"arm {k} {s!"payload {z.1.2}"}" := ⟨_, rfl⟩
+  obtain ⟨verName, isVer⟩ : ∃ verName : (String × String) × Act (R.setting src) × Act (R.setting src) → String,
+      verName = fun z => nm s!"arm {k} {s!"version {z.1.2}"}" := ⟨_, rfl⟩
+  have readOf : ∀ z ∈ zs, z.2.1 = .read (payName z) (scrutineeName pos) [.payload t'.text z.1.1] ∧
+      z.2.2 = .declare z.1.2 (binderName z.1.2 (pos ++ [k])) (payName z) (verName z) := by
+    intro z mem
+    obtain ⟨read, decl⟩ := each z mem
+    rw [isPay, isVer]
+    exact ⟨(Option.some.inj read).symm, decl⟩
+  obtain ⟨part, isPart⟩ : ∃ part : (String × String) × Act (R.setting src) × Act (R.setting src) →
+      PartTaken (R.setting src), part = fun z =>
+        ⟨.payload t'.text z.1.1, (fields.findIdx? (· == z.1.1)).getD 0, payName z, z.2.1⟩ := ⟨_, rfl⟩
+  obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
+      binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), payName z, verName z,
+        .owned ((((partsOf (.agg heap tg parts))[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD (.agg heap tg parts))⟩ :=
+    ⟨_, rfl⟩
+  have readsAre : (zs.map part).map PartTaken.act = zs.map (·.2.1) := by
+    rw [List.map_map, isPart]
+    rfl
+  have declares : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
+    rw [List.map_map]
+    refine List.map_congr_left fun z mem => ?_
+    rw [(readOf z mem).2, isBinder]
+    rfl
+  obtain ⟨holds_, isHolds⟩ : ∃ holds_ : Act (R.setting src),
+      holds_ = .declare (scrutineeName pos) (scrutineeName pos) v s!"{v} held" := ⟨_, rfl⟩
+  have regroup : done ++ added = done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act ++
+      (zs.map binder).map Binds.act ++ [.leave (scrutineeName pos)] := by
+    rw [steps, readsAre, declares, isHold, isDrop, isHolds]
+    simp [Matched.value]
+  rw [regroup] at member
+  have rootlessX : Rootless ((zs.map part).map PartTaken.act) := fun act mem => by
+    rw [readsAre] at mem
+    obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+    rw [← eq, (readOf z there).1]
+    rfl
+  have crossH : Within [holds_] ∧ DescribeProof.Formed.Plain [holds_] := by
+    rw [isHolds]
+    exact ⟨within_one rfl, plain_cons rfl plain_nil⟩
+  have crossD : Within ((zs.map binder).map Binds.act) ∧
+      DescribeProof.Formed.Plain ((zs.map binder).map (Binds.act (σ := R.setting src))) := by
+    constructor <;>
+    · intro act mem
+      obtain ⟨y, _, eq⟩ := List.mem_map.1 mem
+      rw [← eq]
+      rfl
+  have plain_ : DescribeProof.Formed.Plain (done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act ++
+      (zs.map binder).map Binds.act) :=
+    plain_append (plain_append (plain_append (rootless_append rootless rootlessS).plain crossH.2) rootlessX.plain)
+      crossD.2
+  have within_ : Within (done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act ++
+      (zs.map binder).map Binds.act) :=
+    within_append (within_append (within_append (rootless_append rootless rootlessS).within crossH.1) rootlessX.within)
+      crossD.1
+  have edgeD := onEdge_upto (fun e mem => row.listed e (member e mem)) (some1 _) plain_
+  have at_ : a.place (scrutineeName pos) = some (Place.binding f.readAct (scrutineeName pos)) :=
+    (places0 _).trans (reading_place (binder_own _ _))
+  -- The acts put the value into their own binding.
+  have edgeH := edgeD.before.before
+  rw [isSaid, isHolds] at edgeH
+  obtain ⟨b, out, along1, placed, store, past, _, own, now, typed1⟩ := outcome_held row.atReads history edgeH along
+    atPat typed variants index_ value at_ spares valid
+  rw [← isSaid, ← isHolds] at along1 own now typed1
+  have asideB : Aside R src m s f st0 acc (done ++ [said] ++ [holds_]) b (scrutineeName pos) s!"{v} held"
+      (.agg heap tg parts) ty := {
+    at_ := by rw [placed]; exact at_
+    root := by rw [store]; exact Store.root?_setRoot_self _ _ _
+    own, now
+    typed := typed1
+    valid := (valid_of_trace history past f.readAct _).1 }
+  -- They read the payloads there.
+  obtain ⟨last, takenX, aside2, values⟩ := aside_parts row.atReads full (zs.map part) along1 edgeD.before asideB
+    fun y mem => by
+      obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+      rw [← eq, isPart]
+      dsimp only
+      refine ⟨⟨_, _, rfl⟩, (readOf z there).1, ?_, ?_⟩
+      · rw [variants]
+        exact index_
+      · obtain ⟨j, at_⟩ := index z there
+        rw [at_]
+        exact payloads j _ (named_at at_)
+  -- The row writes the binders, each with the payload of its field.
+  have written_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none (.agg heap tg parts) =
+      (zs.map binder).map (Binds.write f.readAct) := by
+    rw [armWrites_held kids arm_, add.binders, List.filterMap_map, List.map_map]
+    refine filterMap_map fun z mem => ?_
+    obtain ⟨i, at_⟩ := index z mem
+    obtain ⟨u, has, _⟩ := values _ (List.mem_map_of_mem mem)
+    have index1 : (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 := by rw [isPart]
+    rw [index1, at_, Option.getD_some] at has
+    rw [isBinder]
+    simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, Binds.write]
+  rw [written_] at path ⊢
+  refine does_binds_beside row.atReads (aside := scrutineeName pos :: aside) (zs.map binder) (along1.step takenX) edgeD
+    (fun r => (congrFun placed r).trans (places0 r)) (fun y mem => ?_) (fun y mem => ?_) path ?_ vacant aside2.valid
+    fun c final t' acc' along2 places2 _ beside2 valid2 kept => ?_
+  · obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+    rw [← eq, isBinder]
+    refine ⟨binder_own _ _, fun inside => ?_⟩
+    exact fresh _ inside k arm atArm z.1 (by rw [add.binders]; exact List.mem_map_of_mem there) rfl
+  · obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+    obtain ⟨u, has, says⟩ := values _ (List.mem_map_of_mem there)
+    have index1 : (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 := by rw [isPart]
+    have name1 : (part z).name = payName z := by rw [isPart]
+    rw [index1] at has
+    rw [name1] at says
+    rw [← eq, isBinder]
+    dsimp only
+    rw [has]
+    exact says
+  · rw [store]
+    refine ⟨fun r off => ?_, fun n x off => ?_⟩
+    · rw [Store.root?_setRoot_other _ _ (off _ List.mem_cons_self)]
+      exact beside.root r fun x mem => off x (List.mem_cons_of_mem _ mem)
+    · have acts : (a.store.setRoot (.binding f.readAct (scrutineeName pos))
+          (some (.owned (.agg heap tg parts)))).acts = a.store.acts := rfl
+      rw [acts]
+      exact beside.act n x fun y mem => off y (List.mem_cons_of_mem _ mem)
+  · refine does_goOn_with (P := ⟨name, pos, phase, caller⟩) (extra := [scrutineeName pos])
+      (aside := scrutineeName pos :: aside) (k := k) (owns := []) (stays k) quietE within_ places2 along2
+      (fun x mem => ?_) (fun x mem => ?_) ⟨?_, beside2, ?_, ?_⟩ fun e mem => member e mem
+    · rw [List.mem_singleton.1 mem]
+      exact ⟨pos, .inl rfl⟩
+    · rw [List.mem_singleton.1 mem]
+      exact binder_own _ _
+    · rw [List.append_nil]
+      exact valid2
+    · intro z mem
+      rcases List.mem_cons.1 mem with rfl | mem
+      · exact .inl ⟨⟨pos, .inl rfl⟩, List.mem_singleton.2 rfl⟩
+      · obtain ⟨ne, reserved, off⟩ := apart z mem
+        refine .inr ⟨reserved, ?_⟩
+        rw [State.applyAll_append]
+        refine binds_apart _ (fun y there => ?_) fun r there => ?_
+        · obtain ⟨x, inside, eq⟩ := List.mem_map.1 there
+          rw [← eq, isBinder]
+          exact fresh z (List.mem_cons_of_mem _ mem) k arm atArm x.1
+            (by rw [add.binders]; exact List.mem_map_of_mem inside)
+        · rw [State.applyAll_append] at there
+          obtain ⟨r1, there, is1⟩ := rootless_roots rootlessX _ r there
+          rw [← is1]
+          rw [State.applyAll_append, isHolds] at there
+          rcases declare_roots _ _ _ _ _ r1 there with new | old
+          · rw [new]
+            exact ne.symm
+          · rw [State.applyAll_append] at old
+            obtain ⟨r2, there, is2⟩ := rootless_roots rootlessS _ r1 old
+            rw [← is2]
+            exact off r2 there
+    · intro z _ mem h got
+      rw [List.mem_singleton.1 mem] at got
+      rw [kept _ List.mem_cons_self, aside2.root] at got
+      cases got
+      rfl
+
+/-- The acts before what the arms add are on an edge of the match's point. -/
+theorem armed_onEdge (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
+    {taken : List String} {next : Option Arrival} {steps : List (List (Act (R.setting src)) × List String)}
+    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, caller⟩ pi.stmt rd fuel =
+      armedEdges fn ⟨name, pos, phase, caller⟩ pi.stmt taken next done steps)
+    (plain : DescribeProof.Formed.Plain done) : OnEdge R src f st0 done := by
+  obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ row.some_
+  have listed := row.listed
+  rw [edges] at he listed
+  obtain ⟨⟨x, k⟩, inIdx, he⟩ := List.mem_flatMap.1 he
+  exact onEdge_upto (fun e mem => listed e (List.mem_flatMap.2 ⟨_, inIdx, mem⟩)) (List.ne_nil_of_mem he) plain
+
+/-- A match on an expression that is no place goes on by the edge of its arm. So
+does one on any expression whose arms bind nothing.
+
+- `noMove`, `noPlace`: the scrutinee moves no binding, and a place only where no
+  arm binds, as a measure's.
+- `spares`, `vacant`: as for `value_dispatched`, of the store before the row. -/
+theorem value_match_takes
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
+    (history : ReadsTrace (R.setting src) (R.history src))
+    (self : pi.stmt.stmt = pi.stmt) (loops : pi.stmt.prod ≠ "for_stmt") (holds : pi.stmt.prod ≠ "atomic_stmt")
+    (test : (testKind? pi.stmt).getD pi.stmt.prod = "match_stmt") {c : Tree}
+    (expr : ((valueForm? pi.stmt).getD pi.stmt).kids.find? (·.prod == "expr") = some c)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
+    (direct : scrutineeThrough? c = none)
+    (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, caller⟩ f.readAct fn pi =
+      withExpr (R.params src) (R.source src) f.readAct pi.scope pi.fuel c
+        (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none))
+    (noMove : ∀ w pl, c.kids ≠ [.node "atom" [.leaf w, pl]])
+    (noPlace : (∀ pl, c.kids = [.node "atom" [pl]] → pl.prod ≠ "place") ∨ ∀ a ∈ armsOf pi.stmt, armBinders a = [])
+    (inside : (f.point.pos, written c) ∈ typedExprs fn) {ty : (R.setting src).Ty} (type : rd.exprTy c = some ty)
+    (fits : ∀ v, (R.setting src).typed v ty = true →
+      SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
+    (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
+    (full : ∀ v, (R.setting src).typed v ty = true → ∀ step i, StepsTo (R.setting src) ty v step i →
+      ∃ u, (partsOf v)[i]? = some (some u))
+    (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
+      Spares (st0.applyAll acts) f.readAct b (scrutineeName pos))
+    (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
+      ∀ h, t.root? (.binding f.readAct (scrutineeName pos)) = some h → h.targets.isNone = true)
+    (fresh : ∀ (k : Nat) (a : Tree), (armsOf pi.stmt)[k]? = some a →
+      ∀ x ∈ armBinders a, binderName x.2 (pos ++ [k]) ≠ scrutineeName pos)
+    (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
+    (quiet : ∀ k, leavingRootsBy posInfo fn pos 0 pos (leavePhase k)
+      ((boundIn pi.stmt k (pos ++ [k])).map (·.2)) = [])
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  rcases matched_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (fn := fn) (name := name)
+    (pos := pos) (caller := caller) (rd := rd) (fuel := fuel) test expr declared with none_ | ⟨acts, v, gives, all_⟩
+  · exact absurd none_ row.some_
+  have next : pi.next = followingWith fn.body pos := row.next
+  have same : dispatchedExpr c = c := by
+    unfold dispatchedExpr
+    rw [direct]
+  rw [same] at gives
+  obtain ⟨pre, act, shape, still⟩ := RootTypes.expr_ends gives noMove
+  have last : [] = (acts.drop (acts.length - 1)).filter RootTypes.writesRoot := by
+    have one : (pre ++ [act]).drop ((pre ++ [act]).length - 1) = [act] := by simp
+    rw [shape, one]
+    simp [still]
+  have edges := all_ [] last
+  rw [show acts.take (acts.length - ([] : List (Act (R.setting src))).length) = acts from List.take_length,
+    ← next] at edges
+  have rootless := expr_rootless gives
+  have edge := armed_onEdge row edges rootless.plain
+  have stood := begun.stood
+  unfold Takes
+  rw [steps, row.scope, row.fuels] at stood ⊢
+  refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood
+    fun h b out acc' along _ stood' says => ?_
+  have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads c inside _ acts v
+    gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type
+  have edge' : OnEdge R src f st0 ([] ++ acts) := edge
+  cases h with
+  | ref target => exact does_outside fun owner => absurd owner (by decide +kernel)
+  | range base elems selectors => exact does_outside fun owner => absurd owner (by decide +kernel)
+  | owned w =>
+    have fitting : (R.setting src).typed w ty = true := by
+      obtain ⟨after, mem⟩ := edge
+      have formed := row.formed _ after mem
+      obtain ⟨_, u, there, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed along.admits
+      exact (says u there covers).2 ty type
+    refine value_dispatched row history self loops holds edges (fun m' from_ => ?_) rootless edge along (aside := [])
+      stood'.path (.refl _) stood'.valid typed (fun u there covers => (says u there covers).1) (fits w fitting) arms
+      (full w fitting) (spares acts b out edge rootless along)
+      (fun z mem => by rw [List.mem_singleton.1 mem]; exact vacant _ _ _ stood'.path) (fun _ mem => nomatch mem)
+      (fun z mem => by rw [List.mem_singleton.1 mem]; exact fresh) stays quiet
+    rcases noPlace with noPlace | none_
+    · rcases RootTypes.matched_from from_ with ⟨is, _, _⟩ | ⟨pl, _, _, ⟨w, kids⟩ | ⟨kids, place⟩, _⟩
+      · exact .inl is
+      · rw [same] at kids
+        exact absurd kids (noMove w pl)
+      · rw [same] at kids
+        exact absurd place (noPlace pl kids)
+    · exact .inr none_
+
+end Dispatch
+
+end FormsProof
+
+end Kernel

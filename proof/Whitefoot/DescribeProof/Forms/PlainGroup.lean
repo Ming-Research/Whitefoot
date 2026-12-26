@@ -47,15 +47,18 @@ open DescribeProof FormsProof
 
 /-- `PlainFormsReachEdges` holds. -/
 theorem plainFormsReachEdges : PlainFormsReachEdges := by
-  intro covered formed typed ways references writes expressions others R w permits src env premises free m prior so
-  have expressions := expressions covered formed typed ways references writes others R w permits src env premises free m
+  intro covered formed typed ways references writes expressions others R w permits src env entryStart received
+      premises free m prior so
+  have expressions := expressions covered formed typed ways references writes others R w permits src env entryStart
+      received premises free m
     prior so
-  have writes := writes covered formed ways references others R w permits src env premises free m prior so
-  have others := others covered formed R w permits src env premises free m prior so
+  have writes := writes covered formed ways references others R w permits src env entryStart received premises free m
+      prior so
+  have others := others covered formed R w permits src env entryStart received premises free m prior so
   have reach := newest_reached so.execution
   have plain := machine_plain premises free reach
   have recording := ExitHistory.recording (Others.owned_reached premises free reach).1
-  have takes : R.Described src env (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = .plain →
+  have takes : R.Described src env entryStart (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = .plain →
       ∀ strand, m.strand? s = some strand → ∃ fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs ∧
         Does strand.reach
           (Went R src m prior s f st0 inputs strand.reach
@@ -78,7 +81,8 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       have away : Formed.prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun kind first => by
         have is : Formed.prodAt fn.body f.point.pos = some s0.stmt.prod := by simp [Formed.prodAt, h.stands]
         exact (first_plain h.caller h.fn_ h.stands group first).2.1 (Option.some.inj (is.symm.trans kind))
-      have took := went_taken premises.validity recording h.ready h.at_ h.reach_plain h.own row step h.fn_ edge_ noCall noExit
+      have took := went_taken premises.validity recording h.ready h.at_ h.reach_plain h.own row
+        ((stepBy_started (R.started src entryStart received) env m s).trans step) h.fn_ edge_ noCall noExit
         noState h.started going
         (edge_closes h premises free reach others writes row edge_ noCall noExit away slots going)
         (((SourcePt.reading_plain caller).1 _).trans h.own.symm) found on

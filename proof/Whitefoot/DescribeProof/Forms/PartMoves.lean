@@ -297,7 +297,8 @@ structure HeldRead (fn : SourceFn) (pos : SPos) (scope : List (String × String)
 
 section Points
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop} {move : PartMove}
 
@@ -337,11 +338,12 @@ theorem base_reads {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams
 
 /-- A strand that stands at a row reads a statement of the row there. -/
 theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior) {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {written : Tree → Tree} (reads : (stmt, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
-    AtReads R src env m prior s f st0 strand fn stmt rd fuel written where
+    AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written where
   ready := h.ready
   at_ := h.at_
   fn_ := h.fn_
@@ -359,9 +361,10 @@ theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) {w : W
 /-- A row that holds a part move's operands goes on by the one edge its point
 has. -/
 theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (free : RaceFreeRuns (R.code src) env)
-    (so : DescribedSoFar (R := R) src env m prior) {pi : PosInfo} {stmt : Tree} {second : Nat}
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) {pi : PosInfo} {stmt : Tree} {second : Nat}
     (scope : pi.scope = scopeAt fn f.point.pos) (fuels : pi.fuel = s0.stmt.tokens.length * 4 + 8)
     (holds : Code.rowAt (R.code src) f.point f.act =
       holdRow (fun q _ => q) (R.params src) (R.source src) f.point f.readAct pi move second)
@@ -423,9 +426,10 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
 /-- The first row of a statement that moves a part goes on by the point's
 edge. -/
 theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (free : RaceFreeRuns (R.code src) env)
-    (so : DescribedSoFar (R := R) src env m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
@@ -559,9 +563,10 @@ theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat}
 /-- The first of the two rows of an expression of a result list that moves a
 part goes on by the point's edge. -/
 theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (free : RaceFreeRuns (R.code src) env)
-    (so : DescribedSoFar (R := R) src env m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {es : List Tree} {i : Nat} {e : Tree}
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
     (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)

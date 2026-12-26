@@ -162,14 +162,15 @@ def counterRow (P : SourcePt) (go : Nat → Option Arrival) (i u : Held) : Row S
 
 section Test
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
   {acc : List RowEvent}
 
 /-- **The test of a counted loop.** Phase 2 of a `for` statement. -/
-theorem for_header_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 2, none⟩ pi rd fuel written)
+theorem for_header_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 2, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "for_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
     {x : String} (binds : bindsIn pi.stmt 0 = [x])
     (binder : st0.names.lookup x = some (binderName x (pos ++ [0])))

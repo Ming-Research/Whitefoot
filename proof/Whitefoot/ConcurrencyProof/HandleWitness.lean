@@ -251,7 +251,7 @@ theorem taken_member (reach : Reaches c env (Machine.start c) m) :
     (fun x => ∀ y k, (y, k) ∈ x.members → k.taken = true → ∃ st, x.strand? y = some st ∧ st.member = true)
     ?_ ?_ reach
   · intro y k mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
   · intro a b src before ih step y k mem taken
     by_cases old : (y, k) ∈ a.members
     · obtain ⟨st, look, is⟩ := ih y k old taken

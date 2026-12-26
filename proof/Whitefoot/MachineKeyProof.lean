@@ -446,11 +446,15 @@ private theorem reaches (rows : RowsGive c hdr V) {env : Env}
 end MachineKey
 
 theorem codeFixed_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {W : Owned → List ObjId}
-    (rows : RowsFixed c hdr W) : CodeFixed c hdr W := by
+    (rows : RowsFixed c hdr W) (start : ∀ x ∈ (Code.entryStart c).objects, x.walk = W) :
+    CodeFixed c hdr W := by
   intro env m path
   apply MachineKey.Fixed.equal
   apply MachineKey.reaches (V := (· = W)) rows path
-  constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
+  refine ⟨fun e he => ?_, ?_, ?_, ?_⟩
+  · obtain ⟨i, x, _, get, eq⟩ := Machine.start_walk_mem (w := e.2) he
+    exact eq.trans (start x (List.mem_of_getElem? get))
+  all_goals simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
 
 /-- A strand of a reachable machine that waits at an atomic statement has the
 header the rows give the statement at the point of its running frame. -/
@@ -460,7 +464,8 @@ theorem waitingHeader_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} 
     (waits : x.mode = .atomic o h seen next) :
     ∃ f rest, x.frames = f :: rest ∧ h = hdr f.point f.act := by
   have all := MachineKey.reaches rows path (by
-    constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
+    refine ⟨fun _ _ => True.intro, ?_, ?_, ?_⟩ <;>
+      simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
   have header := all.headers x mem
   rw [waits] at header
   exact header

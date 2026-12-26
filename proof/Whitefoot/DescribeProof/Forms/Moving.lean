@@ -61,7 +61,8 @@ end Trace
 
 section Moving
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done acts : List (Act (R.setting src))} {a b : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
@@ -84,14 +85,14 @@ structure AtReads (R : Reader) (src : SourceProgram) (env : Env) (m : Machine So
   wellFormed : st0.WellFormed = true
   formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
     st0.actsFormed acts = true
-  expressions : ExpressionsTake R src env m prior
-  writes : WritesTake R src env m prior
+  expressions : ExpressionsTake R src env entryStart m prior
+  writes : WritesTake R src env entryStart m prior
   reads : (stmt, rd, fuel, f.point.pos, written) ∈
     rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
 
 theorem AtRow.atReads {pt : SourcePt} {pi : PosInfo}
-    (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) :
-    AtReads R src env m prior s f st0 strand fn pi.stmt rd fuel written where
+    (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) :
+    AtReads R src env entryStart m prior s f st0 strand fn pi.stmt rd fuel written where
   ready := row.ready
   at_ := row.at_
   fn_ := row.fn_
@@ -105,7 +106,7 @@ theorem AtRow.atReads {pt : SourcePt} {pi : PosInfo}
 
 /-- What the acts of an operand leave of the references an arrival part of the
 way holds. -/
-theorem AtReads.comes (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {out : SValuation → Prop}
+theorem AtReads.comes (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {out : SValuation → Prop}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
     (eating : Eating acts) (more : ActsTaken (R.setting src) (st0.applyAll done) acts a b held out) :
     Comes (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := by
@@ -116,7 +117,7 @@ theorem AtReads.comes (row : AtReads R src env m prior s f st0 strand fn stmt rd
   exact acts_comes row.laws more admits.1 formed.2 admits.2 eating
 
 /-- The acts of an operand place no root. -/
-theorem AtReads.kept (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {out : SValuation → Prop}
+theorem AtReads.kept (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {out : SValuation → Prop}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
     (eating : Eating acts) (more : ActsTaken (R.setting src) (st0.applyAll done) acts a b held out) (r : String) :
     b.place r = a.place r := by
@@ -128,7 +129,7 @@ theorem AtReads.kept (row : AtReads R src env m prior s f st0 strand fn stmt rd 
 
 /-- An operand evaluated from both stores leaves the row ahead of its acts by
 the same places. -/
-theorem Ahead.walk (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
+theorem Ahead.walk (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
     {start next : Row SourcePt} {events : List RowEvent} {s1 : Store} {out : SValuation → Prop}
     (h : Ahead R src m s f st0 strand start acc done a taken s0) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ acts)) (eating : Eating acts)
@@ -187,7 +188,7 @@ theorem Ahead.walk (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
     · exact .inr ended
 
 /-- An atom of the statement, evaluated by a row that is ahead of its acts. -/
-theorem does_ahead_atom (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {ak : List Tree}
     (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
@@ -233,7 +234,9 @@ theorem does_ahead_atom (row : AtReads R src env m prior s f st0 strand fn stmt 
     have goes := rest h b out s1 (acc ++ events) along'
       (ahead.walk row recording along edge (atom_eats gives) more left.1 to holed eats)
       (row.kept along edge (atom_eats gives) more)
-      (by rw [State.applyAll_append] at says ⊢; exact fun v holds covers => (says v holds covers).1)
+      (by
+        simp only [State.applyAll_append] at says ⊢
+        exact fun v holds covers => (says v holds covers).1)
     unfold Does
     rw [run]
     exact goes
@@ -255,12 +258,12 @@ def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
 
-theorem AtReads.placesAt (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {n : Nat}
+theorem AtReads.placesAt (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {n : Nat}
     (le : n ≤ fuel) : PlacesAt R src m prior s f strand fn rd written n :=
   row.expressions.places s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written row.reads n le
 
 /-- A place of the statement, found by a row that is ahead of its acts. -/
-theorem does_ahead_place (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem does_ahead_place (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {n : Nat}
     (places : PlacesAt R src m prior s f strand fn rd written n) {p : Tree}
@@ -307,7 +310,7 @@ theorem does_ahead_place (row : AtReads R src env m prior s f st0 strand fn stmt
 
 /-- A write to a binding whose place was no root's: the row binds an operand it
 holds, as the acts declare it. -/
-theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem does_ahead_declare (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true) {y root x ver : String} {h : Held} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.declare y root x ver]))
@@ -358,7 +361,7 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
           at value
         simp only [Option.bind_some, Store.root?_setRoot_self] at value
         rw [value] at hist
-        exact ⟨fresh, hist⟩
+        exact ⟨fresh, hist.1⟩
     obtain ⟨fresh, hist⟩ := fresh
     have off : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → q.root ≠ .binding f.readAct root := by
       intro r mem q at_ same
@@ -487,7 +490,7 @@ theorem Ahead.still {row : Row SourcePt} {more : List (Act (R.setting src))}
 
 /-- A moved part: the row finds its place and takes its value, where the acts
 read it. -/
-theorem does_ahead_moved (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {n : Nat}
     (places : PlacesAt R src m prior s f strand fn rd written n) {p : Tree}

@@ -19,7 +19,8 @@ open DescribeProof StateProof DescribeProof.Formed
 
 section Closing
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn}
   {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
@@ -34,7 +35,7 @@ def KeepsBound (act : ActId) (s t : Store) : Prop :=
   ∀ x held, s.root? (.binding act x) = some held → held.targets.isNone = false → t.root? (.binding act x) = some held
 
 /-- One owner ends. -/
-theorem Lagging.release (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem Lagging.release (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true) {c ver : String}
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.write c [] .consumed ver]))
@@ -163,12 +164,12 @@ theorem Lagging.settle {hist : Array Event → (R.setting src).History} (reads :
   | cons _ _ _ _ _ _ _ _ here rest =>
     cases rest
     refine ⟨_, taken_one fun v holds covers => ?_⟩
-    obtain ⟨batch, fresh, p, h, formal, place, gives, put, same, attributed, apart, typed, after, leads⟩ := here v holds covers
+    obtain ⟨batch, fresh, p, h, formal, place, gives, put, same, attributed, apart, typed, after, alike⟩ := here v holds covers
     have is : p = Place.binding f.readAct c := by
       rw [whole_place (coversUnder_supply batch fresh covers) plain known at_] at place
       exact (Option.some.inj place).symm
     subst is
-    refine ⟨batch, fresh, _, h, formal, place, gives, put, same, attributed, apart, typed, ?_, leads⟩
+    refine ⟨batch, fresh, _, h, formal, place, gives, put, same, attributed, apart, typed, ?_, alike⟩
     simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
       beq_iff_eq] at after ⊢
     have gives : h = none := gives
@@ -209,7 +210,7 @@ theorem Lagging.settle {hist : Array Event → (R.setting src).History} (reads :
 
 /-- The owners end, one after another, and the arrival has caught up with the
 store and the trace. -/
-theorem Lagging.releases (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem Lagging.releases (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true) {hist : Array Event → (R.setting src).History}
     (reads : ReadsTrace (R.setting src) hist) (ver : String → String) (ended : List String) (some_ : ended ≠ [])
     (distinct : ended.Nodup) {held : SValuation → Prop} {done : List (Act (R.setting src))}

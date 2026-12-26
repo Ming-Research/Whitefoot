@@ -110,4 +110,38 @@ def matched : String := program folderDecl ["  let o = make_ticket(first: 6_u64)
 #guard ordered destructured [1] (change := consumedLast) == [false]
 #guard ordered matched [2] (change := consumedLast) == [false]
 
+/-! ## A destructuring that binds nothing
+
+`let Pair(..) = v[i];` evaluates `v[i]` [OWN-13], so its index is judged
+[OP-4]. The state decides an index by the act that reads below it, and with no
+field bound only the read of the whole place does. -/
+
+/-- Whether an act reads below a subscript. -/
+def readsElement {σ : StateSetting} : Act σ → Bool
+  | .read _ _ (.index _ :: _) => true
+  | _ => false
+
+/-- For each edge of a statement of `main`, whether `keep` leaves an act that
+reads below a subscript. -/
+def elementsRead (text : String) (pos : SPos) (keep : ∀ {σ : StateSetting}, Act σ → Bool := fun _ => true) : List Bool :=
+  (treeOf text).toList.flatMap fun tree =>
+    let src := readSource tree
+    ((src.fn? "main").toList.flatMap fun fn =>
+      symEdgesOf DeclaredPlaces.params (declaredParams tree none) src fn { fn := "main", pos, phase := 0 }).map
+        fun e => (e.acts.filter keep).any readsElement
+
+def unbound (fields : String) : String := program pairDecl ["  let p = make_pair(first: 1_u64);",
+  "  let v = array_filled::<Pair, 2>(value: p);", "  let i = 1_u64;", s!"  let Pair({fields}) = v[i];", "  let x = i;"]
+
+/-- Whether an act is not the read of a whole element. -/
+def ofPart {σ : StateSetting} : Act σ → Bool
+  | .read _ _ [.index _] => false
+  | _ => true
+
+#guard elementsRead (unbound "..") [3] == [true]
+#guard elementsRead (unbound "left: a, ..") [3] == [true]
+-- Without the read of the whole place only a bound field has such an act.
+#guard elementsRead (unbound "..") [3] (keep := ofPart) == [false]
+#guard elementsRead (unbound "left: a, ..") [3] (keep := ofPart) == [true]
+
 end CountedEndpoints

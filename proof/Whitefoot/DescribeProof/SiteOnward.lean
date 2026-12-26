@@ -18,7 +18,7 @@ namespace SiteSteps
 
 open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof Others
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-! ## The way -/
 
@@ -199,7 +199,7 @@ theorem took_lookup (j : String) (i : Nat) (x : String) : ∀ took : List (Strin
 /-- The record of an activation that arrives past a member's return took, at a
 join where it stands, the edge from the member's statement. -/
 theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) {r : ArrivalRecord SourcePt}
     (record : recordOf R src prior s f.readAct = some r)
     (here : joinPoint r.last f.point = PointReading.statement f.point) :

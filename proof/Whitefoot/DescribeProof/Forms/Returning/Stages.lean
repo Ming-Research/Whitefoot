@@ -53,7 +53,8 @@ theorem stage_many {prm : RowParams} {src : Source} {caller : String} {t : Tree}
     · cases stage
   · cases stage
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop}
 
@@ -61,7 +62,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
 it stands.** No reference selects a place of its slot (`apart`), and the state
 has no root of that name (`off`). -/
 theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     {es : List Tree} {e : Tree}
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, 0, false))
     (at_ : es[0]? = some e) (whole : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none)

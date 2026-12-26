@@ -9,9 +9,9 @@ A statement whose value a call returned, or that made an object, goes on at its
 phase 1, where its row first takes the value out of the hidden binding that
 holds it: by a read or, of a type without copy, by a consumption [OWN-16]. No
 act of its edge names that binding, so from there on the row's store is the
-arrival's but for the slot (`Emptied`, `Past`). No root of the state is a slot
-and no reference selects a place of one, so the acts are taken as though the
-value had stayed.
+arrival's but for the slot (`Past`). No root of the state is a slot and no
+reference selects a place of one, so the acts are taken as though the value had
+stayed.
 -/
 
 namespace Kernel
@@ -20,38 +20,22 @@ namespace FormsProof
 
 open StrandLocal DescribeProof.Formed
 
-/-- The store `s` holds what `t` does but at the root `x`, where it holds the
-same or nothing. -/
-structure Emptied (x : Root) (t s : Store) : Prop where
-  same : SameOn (fun r => r ≠ x) t s
-  slot : s.root? x = none ∨ s.root? x = t.root? x
-
-theorem Emptied.refl (x : Root) (t : Store) : Emptied x t t := ⟨.refl _, .inr rfl⟩
-
 section Take
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {acc : List RowEvent}
   {x : String} {s0 : Store}
 
 variable (R src m f) in
-/-- No reference the trace holds or the row makes selects a place of the hidden
-binding `x`. -/
+/-- The name `x` is one the construct table keeps for itself, and no reference
+the trace holds or the row makes selects a place of that binding. -/
 structure SlotFree (strand : Strand SourcePt) (x : String) : Prop where
+  reserved : ¬ OpenName x
   trace : Unreferred m.trace (.binding f.readAct x)
   records : ∀ next t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
     RefsApart (.binding f.readAct x) acc
-
-variable (R src m s f st0) in
-/-- The strand's row came to stand before `row` in the store `s0`, which lacks
-at most the slot `x` of what the arrival after its acts holds. -/
-structure Past (strand : Strand SourcePt) (x : String) (row : Row SourcePt) (acc : List RowEvent)
-    (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (s0 : Store) : Prop where
-  path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
-  valid : ValidAs m s f.readAct acc (st0.applyAll done) a
-  entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a
-  emptied : Emptied (.binding f.readAct x) a.store s0
 
 /-- The record of the taking of a value out of the slot of the binding `x`. -/
 abbrev takenRecord (act : ActId) (x : String) : RowEvent :=
@@ -82,7 +66,7 @@ theorem Stood.taken {strand : Strand SourcePt} {k : Held → Row SourcePt} (free
   emptied := by
     rw [is]
     exact ⟨⟨fun r ne => Store.root?_setRoot_other _ _ ne, fun _ _ _ => Iff.rfl⟩,
-      .inl (Store.root?_setRoot_self _ _ _)⟩
+      .inl (Store.root?_setRoot_self _ _ _), rfl⟩
 
 /-- The taking of a value out of its slot. -/
 theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k : Held → Row SourcePt} {Site : Prop}
@@ -129,25 +113,6 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
             simp only [execRow, same, hd, hg, hp, Bool.false_eq_true, ↓reduceIte] at eq
           · exact rest.1 t' events c eq
           · exact rest.2 why eq
-
-/-- The row's store past its slot differs from the arrival's there alone. -/
-theorem Past.aside {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0) :
-    Beside f.readAct [x] a.store s0 :=
-  ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
-    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
-
-/-- What a row past its slot leaves for the end of its edge. -/
-theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0)
-    (reserved : ¬ OpenName x) (unnamed : ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ x) :
-    RowLeaves m s f.readAct acc s0 (st0.applyAll done) a [] [x] [] where
-  valid := by
-    rw [List.append_nil]
-    exact past.valid
-  beside := past.aside
-  apart := fun y mem => .inr (by
-    rw [List.mem_singleton.1 mem]
-    exact ⟨reserved, unnamed⟩)
-  owned := fun _ _ no => by cases no
 
 /-- No root leaves scope where a test's row goes on, the bindings `established`
 of its own among them or not. -/
@@ -198,8 +163,8 @@ theorem past_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
       acts, along, places
       early := fun _ mem => (within.leaves mem).elim
       leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
-      extras := fun _ h => by cases h
       bound := fun _ h => by simp at h
+      extras := fun _ h => by cases h
       leads := .inl ⟨.inl rfl, rfl⟩
       hidden := fun _ h => by cases h
       left := past.leaves reserved unnamed }⟩
@@ -211,14 +176,9 @@ end Take
 
 /-! ## A test of a value a call returned -/
 
-/-- The slot of a call's result has no name a reference is formed of. -/
-theorem result_reserved {pos : SPos} : ¬ OpenName (hiddenName "result" pos) :=
-  hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos
-
-/-- The point a test is resumed at has the bindings of its first. -/
-theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
-    (test : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) (k : Nat) :
-    leavingRootsBy posInfo fn pos 1 pos (leavePhase k) [] = [] := by
+/-- The point a statement is resumed at has the bindings of its first. -/
+theorem resumed_same {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (k : Nat) :
+    leavingRootsBy posInfo fn pos 1 pos (leavePhase k) [] = leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] := by
   have info : ∃ pi, posInfo fn pos = some pi := by
     unfold posInfo
     rw [stands]
@@ -230,21 +190,27 @@ theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt 
   have far : (leavePhase k == 1) = false := by
     unfold leavePhase
     exact beq_eq_false_iff_ne.2 (by omega)
-  refine Eq.trans ?_ (test_quiet stands test k)
   unfold leavingRootsBy
   rw [scope]
   simp [far, show ¬ leavePhase 0 ≤ 1 by decide, show ¬ leavePhase 0 ≤ 0 by decide]
 
+/-- A resumed test goes to a phase of its own with every binding in scope. -/
+theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
+    (test : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) (k : Nat) :
+    leavingRootsBy posInfo fn pos 1 pos (leavePhase k) [] = [] :=
+  (resumed_same stands k).trans (test_quiet stands test k)
+
 section Test
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
   {caller : Option ActId} {acc : List RowEvent}
 
 /-- A row that takes its condition's value out of a slot and branches on it. -/
-theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand fn P pi rd fuel written)
+theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f st0 strand fn P pi rd fuel written)
     {x v yes no : String} {copy : Option Bool} {established : List String} {first other : Option Arrival}
     (stays : ∀ k, leavesAtomic fn.body P.pos P.pos (leavePhase k) = false)
     (quiet : ∀ k, leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase k) [] = [])
@@ -256,7 +222,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand 
         (branchRow P (testTarget posInfo fn P.pos P.phase established pi.stmt 0 first)
           (testTarget posInfo fn P.pos P.phase established pi.stmt 1 other)))
     (typed : st0.tyOf (st0.canon v) = some (R.setting src).truth) (free : SlotFree R src m f strand x)
-    (reserved : ¬ OpenName x) (unnamed : ∀ r ∈ st0.roots, r.1 ≠ x)
+    (unnamed : ∀ r ∈ st0.roots, r.1 ≠ x)
     (slot : ∀ h, a.store.get? (Place.binding f.readAct x) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w → contentIn (evalAll (R.setting src) w st0) (st0.canon v) = some h)
     (begun : Begun R src m prior s f st0 inputs strand fn P pi acc a held) :
@@ -285,7 +251,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand 
         exact value w holds covers)
     refine past_goOn (row := branchRow P (testTarget posInfo fn P.pos P.phase established pi.stmt 0 first)
       (testTarget posInfo fn P.pos P.phase established pi.stmt 1 other) h) (done := [.branch v truth site])
-      ⟨past.path, fun r mem => past.valid r ?_, fun r mem => past.entries r ?_, past.emptied⟩ reserved ?_
+      ⟨past.path, fun r mem => past.valid r ?_, fun r mem => past.entries r ?_, past.emptied⟩ free.reserved ?_
       (stays k) (quiet k) (within_one rfl) places along made
     · rw [roots] at mem
       exact mem
@@ -300,7 +266,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand 
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
 /-- A conditional whose condition a call returned. -/
-theorem if_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "if_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
     (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some (R.setting src).truth)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
@@ -327,12 +293,12 @@ theorem if_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
       rfl
   refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k))
     (resumed_quiet stands (.inl (by rw [is]; exact kind))) (yes := s!"{pos}.{1} {"true"}")
-    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free result_reserved unnamed slot begun
+    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free unnamed slot begun
   simp only [stmtEdges, early1, test, named, Option.getD_some, BEq.rfl, List.nil_append, ↓reduceIte]
 
 /-- A binding whose initializer is such a conditional. -/
 theorem value_if_after_takes
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (bound : formOf pi.stmt = none) {w : Tree}
     (form : valueForm? pi.stmt = some w) (cond : w.prod = "value_if") {s0 : Tree}
     (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
@@ -361,7 +327,7 @@ theorem value_if_after_takes
       rfl
   refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k))
     (resumed_quiet stands (.inr (by rw [is, form]; rfl))) (yes := s!"{pos}.{1} {"true"}")
-    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free result_reserved unnamed slot begun
+    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free unnamed slot begun
   simp only [stmtEdges, early1, test, named, Option.getD_some, BEq.rfl, List.nil_append, ↓reduceIte]
 
 end Test

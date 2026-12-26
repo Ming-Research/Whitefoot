@@ -210,7 +210,8 @@ end Write
 
 section Taken
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand : Strand SourcePt} {t : Store} {events : List RowEvent} {gone : List String}
   {rel : List (Place × (Owned → List ObjId))} {next : SourcePt}
@@ -219,7 +220,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
 bindings empty, and the arrival counts as valid the references that the row and
 all it owes leave valid. `pre` are the consumptions the strand owes before
 these. -/
-theorem releases_taken (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (at_ : m.strand? s = some strand)
     (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
@@ -422,7 +424,8 @@ theorem runs_from {P : Type} {r : StrandReach} {start row : Row P} {initial s : 
 
 section Row
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
@@ -437,10 +440,10 @@ theorem owes_same {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (a
   exact one.trans two.symm
 
 /-- Stores that agree but at bindings agree so with the same places emptied. -/
-theorem beside_emptied {act : ActId} {aside : List String} : ∀ (ps : List Place) {t t1 : Store}, Beside act aside t t1 →
+theorem beside_ended {act : ActId} {aside : List String} : ∀ (ps : List Place) {t t1 : Store}, Beside act aside t t1 →
     Beside act aside (t.emptied ps) (t1.emptied ps)
   | [], _, _, h => h
-  | p :: ps, _, _, h => beside_emptied ps (sameOn_empty h p)
+  | p :: ps, _, _, h => beside_ended ps (sameOn_empty h p)
 
 /-- A root that leaves before acts of which none lets one leave does so among
 the acts before those. -/
@@ -488,7 +491,8 @@ releases `rs`.
   the scope that the state here has. -/
 theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {slots scope rs aside : List String}
     {rel : List (Place × (Owned → List ObjId))} {ver : String → String} {t : Store} {e : SymEdge (R.setting src)}
-    (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (at_ : m.strand? s = some strand)
     (plain : strand.reach.redirect = [])
     (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true)
@@ -609,7 +613,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
       rw [all_, valid_slots accesses first away] at whole
       exact whole
     · rw [consumed_places, store]
-      exact beside_emptied _ beside
+      exact beside_ended _ beside
     · rw [state] at hy
       exact off x mem ((consumes_roots ver x rs (st0.applyAll done)).1 ⟨y, hy, is⟩)
 
@@ -638,7 +642,7 @@ theorem releases_open {done : List (Act (R.setting src))} {rs : List String} {ve
 /-- The row at phase 9 that releases what is in scope, and with it the binding
 `slots` a returned value came through (`releases_go`). -/
 theorem releasing_takes {s0 : Tree} {slots : List String}
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 9, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 9, none⟩ pi rd fuel written)
     (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod ≠ "give_stmt") (each : ReleasesEach (R.params src))
     (took : takenAt (R.params src) (R.source src) name fn.body pi.stmt pos 9 = slots)
     (owes : ((R.params src).release ⟨name, pos, 9, none⟩ f.readAct

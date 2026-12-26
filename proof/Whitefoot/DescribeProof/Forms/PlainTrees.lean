@@ -372,9 +372,10 @@ end Typed
 
 /-! ## The way from a test to a row of its own -/
 
-/-- A test goes to a phase of its own with every binding in scope. -/
-theorem test_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
-    (test : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) (k : Nat) :
+/-- A statement that is no counted loop and no delivery goes to a phase of an
+edge of its own with every binding in scope. -/
+theorem choice_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
+    (loops : s0.stmt.prod ≠ "for_stmt") (gives : s0.stmt.prod ≠ "give_stmt") (k : Nat) :
     leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] = [] := by
   obtain ⟨pi, info, stmt⟩ : ∃ pi, posInfo fn pos = some pi ∧ pi.stmt = s0.stmt := by
     unfold posInfo
@@ -398,13 +399,8 @@ theorem test_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.
     rw [ite_eq_left late, info]
     dsimp only
     have other : ¬ (pi.stmt.prod == "for_stmt") = true := by
-      intro is
-      have is := eq_of_beq is
-      rw [stmt] at is
-      rcases test with test | test
-      · rw [is] at test
-        exact absurd test (by decide)
-      · simp [valueForm?, is] at test
+      rw [stmt]
+      exact fun is => loops (eq_of_beq is)
     rw [ite_eq_right other]
     exact ⟨_, rfl⟩
   obtain ⟨entered, second⟩ := second
@@ -435,14 +431,24 @@ theorem test_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.
       · exact far 12 (by omega) (Bool.and_eq_true_iff.1 both).2
       · cases none_)] at mem
     rw [ite_eq_right Bool.false_ne_true]
-    have kind : pi.stmt.prod = "if_stmt" := by
-      rcases test with test | test
-      · rw [stmt]
-        exact test
-      · rw [stmt, test] at value
-        cases value
-    rw [ite_eq_right (show ¬ (pi.stmt.prod == "give_stmt") = true by rw [kind]; decide)] at mem
+    rw [ite_eq_right (show ¬ (pi.stmt.prod == "give_stmt") = true by
+      rw [stmt]
+      exact fun is => gives (eq_of_beq is))] at mem
     exact mem
+
+/-- A test goes to a phase of its own with every binding in scope. -/
+theorem test_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
+    (test : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) (k : Nat) :
+    leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] = [] := by
+  have apart : ∀ kind, kind ≠ "if_stmt" → kind ≠ "let_stmt" → s0.stmt.prod ≠ kind := by
+    intro kind one two is
+    rcases test with test | test
+    · exact one (is.symm.trans test)
+    · unfold valueForm? at test
+      split at test
+      · next eq => exact two (is.symm.trans (eq_of_beq eq))
+      · cases test
+  exact choice_quiet stands (apart _ (by decide) (by decide)) (apart _ (by decide) (by decide)) k
 
 end FormsProof
 

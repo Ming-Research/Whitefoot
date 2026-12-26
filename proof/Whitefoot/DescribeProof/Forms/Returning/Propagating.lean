@@ -225,7 +225,8 @@ theorem does_write_outside {P : Type} {r : StrandReach} {Post : Store → List R
 
 end Stores
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn}
   {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
@@ -237,7 +238,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
 differs from the arrival's at the bindings `aside`, none of which holds a
 reference in it. -/
 theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {x root v ver : String}
+    (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {x root v ver : String}
     {aside : List String} {t : Store} {w : Owned} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.declare x root v ver]))
@@ -306,7 +307,7 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
     · exact rest.2 why eq
 
 /-- The read of a binding of the function's own leaves it one. -/
-theorem read_own {stmt : Tree} (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem read_own {stmt : Tree} (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {pay o : String} {path : SPath} (edge : OnEdge R src f st0 (done ++ [.read pay o path])) {x : String}
     (plain : (st0.applyAll done).formal? x = none) :
     (st0.applyAll (done ++ [.read pay o path])).formal? x = none := by
@@ -384,7 +385,7 @@ theorem onEdge_begins {pt : SourcePt} {established : List String} {k : Nat} {tar
 
 /-- The binding only the acts have leaves, and what was read from it makes a
 value. -/
-theorem outcome_failed {stmt : Tree} (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem outcome_failed {stmt : Tree} (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {o pay failed : String} {k : Nat} {step : SStep} {ty : (R.setting src).Ty} {y : Owned}
     (edge : OnEdge R src f st0 (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]))
     (along : Along R src m prior s f st0 inputs done a held)
@@ -446,7 +447,7 @@ most at the binding it took the outcome from.
 - `vacant`: the row's store holds no reference at it or where the outcome was
   taken from, whose names the bound name is not (`fresh`). -/
 theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {x v : String}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       mkEdge fn ⟨name, pos, phase, none⟩ [] 0 pi.next (done ++ succeeding pos phase x v) none [] ++
@@ -728,7 +729,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
 - `spares`, `unset`, `late`, `vacant`: nothing refers to the binding only the
   acts have, and neither the state nor the row's store has it. -/
 theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)
     {k : Tree} {x : Tok} {rest : List Tree} (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
     (ordinary : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none)

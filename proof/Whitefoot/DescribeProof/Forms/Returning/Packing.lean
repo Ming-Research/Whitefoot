@@ -140,14 +140,15 @@ section Evaluate
 
 open DescribeProof.Formed
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand : Strand SourcePt} {fn : SourceFn} {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
   {pos : SPos} {w : Tree → Tree} {Post : Store → List RowEvent → Control SourcePt → Prop}
 
 /-- Expressions evaluated in their order: the acts of each are taken, and each
 name they give a value has it at the end. -/
-theorem does_exprs (expressions : ExpressionsTake R src env m prior) (laws : StateLaws (R.setting src))
+theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) (laws : StateLaws (R.setting src))
     (wf : st0.WellFormed = true)
     (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true) (ready : Ready m s f)

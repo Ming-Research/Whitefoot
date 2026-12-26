@@ -44,8 +44,8 @@ theorem Rootless.within {acts : List (Act σ)} (h : Rootless acts) : Within acts
 root's value and leaves the root empty. -/
 def eats : Act σ → Bool
   | .write _ _ .consumed _ => true
-  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .branch .. | .arm .. | .constant .. =>
-    false
+  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .branch .. | .arm ..
+  | .constant .. => false
   | _ => true
 
 /-- The acts are ones an operand has. -/
@@ -241,10 +241,21 @@ theorem walks_eat (rd : ActReads σ) : ∀ fuel, WalksEat rd fuel
             · exact gives_map (ih.steps _ _ _) fun _ h => h
         · exact gives_none
 
-theorem WalksEat.rootless {rd : ActReads σ} {fuel : Nat} (h : WalksEat rd fuel) :
-    (∀ name a, Gives (atomActs rd name fuel a) fun x => Rootless x.1) ∧
-      ∀ name p, Gives (placeActs rd name fuel p) fun x => Rootless x.1 :=
-  ⟨fun name a => (h.atom name a).imp fun _ h => h.rootless, fun name p => (h.place name p).imp fun _ h => h.rootless⟩
+/-- The acts of the walks within `fuel` neither place a root nor let one
+leave. -/
+structure WalksRootless (rd : ActReads σ) (fuel : Nat) : Prop where
+  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Rootless x.1
+  run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Rootless x.1
+  measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) Rootless
+  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Rootless x.1
+  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Rootless x.1
+
+theorem walks_rootless (rd : ActReads σ) (fuel : Nat) : WalksRootless rd fuel :=
+  have eat := walks_eat rd fuel
+  ⟨fun _ _ => (eat.atom _ _).imp fun _ => Eating.rootless, fun _ _ _ => (eat.run _ _ _).imp fun _ => Eating.rootless,
+    fun _ _ _ _ => (eat.measure _ _ _ _).imp fun _ => Eating.rootless,
+    fun _ _ => (eat.place _ _).imp fun _ => Eating.rootless,
+    fun _ _ _ => (eat.steps _ _ _).imp fun _ => Eating.rootless⟩
 
 theorem place_rootless {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
     (h : placeActs rd name fuel p = some (acts, q)) : Rootless acts :=
@@ -269,7 +280,8 @@ theorem target_rootless {rd : ActReads σ} {fuel : Nat} {name v : String} {p : T
 theorem expr_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {truth : σ.Ty}
     {fuel : Nat} {name x : String} {e : Tree} {acts : List (Act σ)}
     (h : exprActs prm sp src rd truth fuel name e = some (acts, x)) : Rootless acts := by
-  obtain ⟨atom, place⟩ := (walks_eat rd fuel).rootless
+  have atom := (walks_rootless rd fuel).atom
+  have place := (walks_rootless rd fuel).place
   have operands : ∀ (as : List Tree),
       Gives ((as.zipIdx).mapM fun (a, i) => atomActs rd s!"{name} operand {i}" fuel a)
         fun parts => ∀ y ∈ parts, Rootless y.1 := fun as => gives_mapM _ fun ⟨_, _⟩ _ => atom _ _

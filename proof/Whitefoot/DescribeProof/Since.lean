@@ -446,7 +446,7 @@ end Spared
 
 /-! ## From the moment to the arrival -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- The records a row makes after others are the last events of its trace. -/
 theorem afterRow_more {P : Type} {n : Machine P} (recording : n.record = true) (s : StrandId) (store : Store)

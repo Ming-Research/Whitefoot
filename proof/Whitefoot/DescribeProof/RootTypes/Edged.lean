@@ -194,8 +194,9 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       split
       · next acts q made =>
         split
-        · next bs es hbs hes =>
-          refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.typed ?_ ?_)
+        · next value bs es hv hbs hes =>
+          refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.typed ?_
+            (Formed.reading_rootless _ _ _ hv) ?_)
           · split at hes
             · cases hes
               exact rootless_nil

@@ -17,14 +17,15 @@ open DescribeProof.Formed
 
 section Resumed
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
   {caller : Option ActId} {acc : List RowEvent}
 
 /-- A binding whose value a call has written. -/
-theorem let_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+theorem let_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (value : valueForm? pi.stmt = none)
     (passes : propagated? pi.stmt = none) {rhs : Tree}
     (right : pi.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
@@ -37,7 +38,7 @@ theorem let_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
   · simp [stmtRow, early1, kind, form, value, right, next]
 
 /-- A result list whose values a call has written, each to its own binding. -/
-theorem list_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+theorem list_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") {k : String} (form : formOf pi.stmt = some (k, "tuple"))
     (value : valueForm? pi.stmt = none) (passes : propagated? pi.stmt = none)
     (source : ((pi.stmt.kids.find? (·.prod == "call")).bind fun c =>
@@ -51,7 +52,7 @@ theorem list_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   · simp [stmtRow, early1, kind, form, source, next]
 
 /-- An in-place update whose call has written its target. -/
-theorem update_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+theorem update_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "set_stmt")
     (update : (updateOf (R.params src) (R.source src) pi.stmt).isSome = true ∨
       (targetUpdateOf? (R.params src) (R.source src) name pi.stmt).isSome = true)

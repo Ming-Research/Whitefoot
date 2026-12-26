@@ -108,7 +108,8 @@ theorem several_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "return_
 
 end Edges
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
@@ -141,7 +142,7 @@ theorem packed_values {σ : StateSetting} (memo : List (String × Option Held)) 
 - `whole`: what the expressions give are values, and one value of them is of
   the type the function returns. -/
 theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) (inside : ∀ e ∈ es, (f.point.pos, written e) ∈ typedExprs fn)
     (whole : ∀ (parts : List (List (Act (R.setting src)) × String)) (hs : List Held) (b : ArrivalAt (R.setting src))
