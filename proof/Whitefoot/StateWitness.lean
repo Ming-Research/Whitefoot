@@ -132,6 +132,22 @@ def Wit.withRuns {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ
     | some h => { w with own := (run.name, h) :: own }
     | none => { w with own }) w
 
+/-- The witness with the result of a call that a row makes in place: what the
+operation gives of the contents the call's arguments have under the valuation
+`value` reads, whether or not a root holds it after the edge. A callee that
+runs a body is no operation, and its result stays as it is. -/
+def Wit.withApplied {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (value : Wit → SValuation)
+    (x : Arrive σ) : Wit :=
+  let given := do
+    let (result, callee, args, input) ← x.applied
+    let st := (← state input.1).applyAll input.2
+    let memo := evalAll σ (value w) st
+    let ws ← args.mapM fun arg => contentValue memo (st.canon arg)
+    return (result, ← σ.apply callee ws)
+  match given with
+  | some (result, o) => { w with own := (result, .owned o) :: w.own.filter fun p => p.1 != result }
+  | none => w
+
 /-- What the header an edge passes takes from the arrival for its summaries:
 each holder's reference, the choice of its root and the value of each opaque
 subscript [REF-1], as the state the edge brings there gives them under the
@@ -172,7 +188,7 @@ witness, `held` what the store holds of a root. -/
 def Wit.after {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (st : State σ) (x : Arrive σ)
     (a : ArrivalAt σ) (value : Wit → SValuation) (held : String → Option Held) : Wit :=
   let edge := x.headerStart.getD x.owns.length
-  let w := witnessOver state st (w.withRuns state value a.store x) { x with owns := x.owns.take edge } held
+  let w := witnessOver state st ((w.withRuns state value a.store x).withApplied state value x) { x with owns := x.owns.take edge } held
   let passed := x.summaryValues state a (value w)
   let w := witnessOver state st w { x with owns := x.owns.drop edge, writes := [] } held
   passed.foldl (fun w (n, h) =>

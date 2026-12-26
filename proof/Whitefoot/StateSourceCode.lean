@@ -153,6 +153,11 @@ structure Arrive (σ : StateSetting) where
   /-- The point after the edge's call, before anything else the edge passes.
   Its state has each reference value `writes` names. -/
   called : Option SPt := none
+  /-- The call of the edge, by its result's name, its callee and the names of its
+  value arguments in the order of its parameters, with the point and the acts
+  that evaluate them. Where a row makes the call in place, the result is what
+  the row's operation gives of them [OP-1]. -/
+  applied : Option (String × String × List String × (SPt × List (Act σ))) := none
   reads : List (ReadSite σ) := []
   afterHeader : List (ReadSite σ) := []
 
@@ -185,7 +190,9 @@ def SymEdge.arrive {σ : StateSetting} (e : SymEdge σ) (join : Option (String �
     owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts
     writes := e.call.toList.flatMap fun c =>
       (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref)
-    called := e.call.map fun _ => e.callPoint }
+    called := e.call.map fun _ => e.callPoint
+    applied := e.call.map fun c =>
+      (c.info.result, c.info.callee, c.info.contract.params.filterMap (c.info.values.lookup ·), (SPt.of e.src, e.acts)) }
 
 /-- The states an edge's atomic entries open: the root of each with the
 binding that holds the reference to it. -/

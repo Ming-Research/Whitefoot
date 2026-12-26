@@ -78,19 +78,15 @@ def programs : List (String × String) :=
    ("scrutinee", program sumDecl ["  let k = 1_u64;", "  match added(a: k, b: 2_u64) {", "    Ok(value: v) => {",
      "      let y = v;", "    }", "    Err(..) => {", "      let z = k;", "    }", "  }"]),
    ("dropped", program "" ["  wrapped(a: 1_u64, b: 2_u64);", "  let y = 1_u64;"]),
-   ("below a root", program pairDecl ["  let p = make_pair(first: 1_u64);", "  set p.left = wrapped(a: 1_u64, b: 2_u64);",
-     "  let y = p.left;"]),
+   ("below a root", program pairDecl ["  let p = make_pair(first: 1_u64);",
+     "  set p.left = wrapped(a: 1_u64, b: 2_u64);", "  let y = p.left;"]),
    ("a root", program "" ["  let k = 1_u64;", "  set k = wrapped(a: 1_u64, b: 2_u64);", "  let y = k;"])]
 
-/-- The programs a check of whose run finds something. Each of them has a point
-after the call where no root holds the call's whole result, which the witness
-then has no content for (`StateEdge.owns`). They are found nothing of once the
-witness computes the result from the call's operands (#1995). -/
-def unheld : List String :=
-  ["success", "success, with a release", "failure, with a release", "condition", "scrutinee", "dropped",
-    "below a root"]
+#eval show IO Unit from do
+  for (what, text) in programs do
+    IO.println s!"{what}: {failures text}"
 
-#guard (programs.filter fun x => !(failures x.2).isEmpty).map (·.1) == unheld
+#guard programs.all fun x => (failures x.2).isEmpty
 
 /-- The run of each program ends, so what is found of it is of its code's states. -/
 def ends (text : String) : Bool :=
