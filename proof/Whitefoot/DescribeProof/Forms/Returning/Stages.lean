@@ -1,0 +1,171 @@
+import Whitefoot.DescribeProof.Forms.PartMoves
+import Whitefoot.DescribeProof.Forms.Returning.Lists
+
+/-!
+# The first row of a returned list (part L8, #2124)
+
+A return whose result list holds a call or makes a handle evaluates each of its
+expressions in a row of its own [GRAM-13]. The first, where it moves no part and
+is itself no call and no handle, is of the returning group: its row evaluates the
+expression and writes the value into the slot `#list0`, which no act names, and
+the edge has the evaluation's acts (`stage_opens`).
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+open DescribeProof DescribeProof.Formed
+
+/-- An expression with acts of its own calls no function of the source. -/
+theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
+    {truth : σ.Ty} {fuel : Nat} {tag : String} {e : Tree} {r : List (Act σ) × String}
+    (gives : exprActs prm sp src rd truth fuel tag e = some r) : callOf prm src e = none := by
+  unfold callOf
+  split
+  · rename_i ck kids
+    split
+    · rfl
+    · split
+      · rename_i callee resolved
+        exfalso
+        unfold exprActs at gives
+        exact absurd gives (by simp [kids, resolved])
+      · rfl
+  · rfl
+
+/-- A list with a row for each expression has two or more. -/
+theorem stage_many {prm : RowParams} {src : Source} {caller : String} {t : Tree} {ph i : Nat} {es : List Tree}
+    {second : Bool} (stage : listStage? prm src caller t ph = some (es, i, second)) : 2 ≤ es.length := by
+  unfold listStage? at stage
+  dsimp only at stage
+  split at stage
+  · split at stage
+    · rename_i many
+      have many := of_decide_eq_true (Bool.and_eq_true_iff.1 many).1
+      split at stage
+      · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj stage)
+        exact many
+      · split at stage
+        · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj stage)
+          exact many
+        · cases stage
+    · cases stage
+  · cases stage
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+  {st0 : State (R.setting src)} {inputs : SValuation → Prop}
+
+/-- **The first row of a returned list whose first expression is evaluated where
+it stands.** No reference selects a place of its slot (`apart`), and the state
+has no root of that name (`off`). -/
+theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
+    {es : List Tree} {e : Tree}
+    (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, 0, false))
+    (at_ : es[0]? = some e) (whole : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none)
+    (object : objectOf (R.params src) (R.source src) e = none) (inside : (f.point.pos, e) ∈ typedExprs fn)
+    (apart : Unselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct [s!"#list{0}"])
+    (off : ¬ HasRoot st0 s!"#list{0}") :
+    Does strand.reach
+      (Went R src m prior s f st0 inputs strand.reach
+        (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
+      (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  rcases h.row with row | row
+  rotate_left
+  · rw [row]
+    exact does_outside fun owner => absurd owner normalExit_apart
+  obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
+  obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
+    (match_arms premises.reads h.mem h.stands)
+  obtain ⟨is, from_⟩ := stage_phase stage
+  have stages : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
+      listEdges (R.params src) (R.stateParams src) (R.source src) fn f.point
+        (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) (s0.stmt.tokens.length * 4 + 8) es 0
+        false := by
+    unfold symEdgesOf
+    simp only [h.stands, ← h.named, stage]
+    rfl
+  have names : (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point).names =
+      scopeAt fn f.point.pos := rfl
+  cases gives : exprActs (R.params src) (R.stateParams src) (R.source src)
+      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) (R.setting src).truth
+      (s0.stmt.tokens.length * 4 + 8) s!"{f.point.pos}.{f.point.phase} {"value"}" e with
+  | none =>
+    refine absurd ?_ some_
+    rw [stages]
+    unfold listEdges
+    simp only [at_, names, whole, object, gives]
+  | some found =>
+    obtain ⟨acts, x⟩ := found
+    have two : 0 + 1 < es.length := stage_many stage
+    have after : leavePhase 0 ≤ afterListed es.length 0 := by
+      unfold afterListed
+      rw [ite_eq_left two]
+      decide
+    have edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
+        [{ src := f.point, k := 0, dst := { f.point with phase := afterListed es.length 0 }, passed := [], acts }] := by
+      rw [stages]
+      unfold listEdges
+      simp only [at_, names, whole, object, gives, List.append_nil]
+      exact stage_edge h.caller h.stands info (by rw [stmt]; exact is)
+        (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ after
+    have holds : Code.rowAt (R.code src) f.point f.act =
+        withExpr (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos) (s0.stmt.tokens.length * 4 + 8) e
+          fun v => .write (Place.binding f.readAct s!"#list{0}") v
+            (.finish (.goto { f.point with phase := afterListed es.length 0 })) := by
+      rw [row, ← h.own]
+      unfold sourceRowOf sourceRowWith
+      simp only [h.caller, h.fn_, info, stmt, stage]
+      unfold listRow
+      simp only [at_, scope, fuels, whole, no_call gives, no_instance gives f.point.fn none, object]
+      all_goals rfl
+    have rootless : Rootless acts := expr_rootless gives
+    have edge : OnEdge R src f st0 acts := by
+      obtain ⟨acts', begins, there⟩ := coded _ (by rw [edges]; exact List.mem_singleton.2 rfl)
+      rw [begins.2 rfl] at there
+      exact ⟨[], by rw [List.append_nil]; exact there⟩
+    have formed : st0.actsFormed acts = true := by
+      obtain ⟨after, there⟩ := edge
+      have all := h.formed _ there
+      rw [actsFormed_append, Bool.and_eq_true] at all
+      exact all.1
+    have reads : (s0.stmt, actReads (R.params src) (R.stateParams src) (R.source src) fn f.point,
+        s0.stmt.tokens.length * 4 + 8, f.point.pos, id) ∈
+          rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point := by
+      unfold rowReads
+      rw [h.stands]
+      exact List.mem_append_left _ List.mem_cons_self
+    have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
+      premises.validity
+    rw [holds] at stood
+    rw [edges, holds]
+    refine does_expr (a := R.reading src m prior s f) (done := []) expressions h.ready h.at_ h.fn_ reads inside gives
+      h.along edge stood ?_
+    intro v b out acc along _ stood _
+    refine does_slots (s := s) h.reach_plain apart [(s!"#list{0}", v)]
+      (next := .finish (.goto { f.point with phase := afterListed es.length 0 }))
+      (fun p mem => by rw [List.mem_singleton.1 mem]; exact List.mem_singleton.2 rfl) stood.path
+      fun t more _ beside same => ?_
+    have absent : ∀ r ∈ (st0.applyAll acts).roots, r.1 ≠ s!"#list{0}" := fun r mem is =>
+      listed_off rootless off ⟨r, mem, is⟩
+    refine does_finish ⟨_, List.mem_singleton.2 rfl, rfl, rfl, opens_none rootless.within.unopened, acts, [], [], [],
+      [s!"#list{0}"], b, out, {
+        acts := (List.append_nil _).symm
+        early := fun _ mem => (rootless.within.leaves mem).elim
+        bound := fun _ mem => by cases mem
+        leads := .inl ⟨.inl rfl, rfl⟩
+        hidden := fun _ mem => by cases mem
+        along
+        places := fun r => (acts_keep premises.laws along.taken h.wellFormed formed along.admits).2.2 r
+          (unplaced rootless r)
+        left := ⟨?_, beside, fun x mem => .inr (by rw [List.mem_singleton.1 mem]; exact absent)⟩ }⟩
+    intro r mem
+    exact ((stood.valid r mem).trans (same (.binding f.readAct r.1) fun x inside is => absent r mem (by
+      rw [(Root.binding.inj is).2]
+      exact List.mem_singleton.1 inside)).symm)
+
+end FormsProof
+
+end Kernel

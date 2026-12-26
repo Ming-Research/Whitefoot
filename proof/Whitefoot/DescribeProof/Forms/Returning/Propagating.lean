@@ -406,7 +406,11 @@ theorem outcome_failed {stmt : Tree} (row : AtReads R src env m prior s f st0 st
       have here := contentValue_of (value1 w holds covers)
       simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
   refine ⟨_, along1.step taken, fun w from_ => ?_⟩
-  rw [State.applyAll_append (st := st0) (xs := done ++ [.leave o])]
+  have last : st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) =
+      (st0.applyAll (done ++ [.leave o])).perform (.construct failed k [(step, pay)] ty) := by
+    rw [State.applyAll_append]
+    rfl
+  rw [last]
   exact content w from_
 
 /-! ## The row once it has the outcome -/
@@ -460,13 +464,13 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
   obtain ⟨vs, tag, parts, variants, rfl, ⟨index, i, y, payload, part, goes⟩ |
     ⟨index, i, y, result, k, payload, part, isResult, tagged, _, failedTyped, goes⟩⟩ := read
   · -- A success is bound, and the row goes on.
-    obtain ⟨⟨i, el⟩, payload, rfl⟩ := Option.map_eq_some_iff.1 payload
+    obtain ⟨⟨i, el⟩, field, rfl⟩ := Option.map_eq_some_iff.1 payload
     have is : settling (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt x pi.next
         (.owned (.agg false tag parts)) = .write (Place.binding f.readAct (binderName x pos)) (.owned y)
           ((if phase == 1 then
-              edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase
+              Kernel.edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase
                 (takenNames (R.params src) (R.source src) name pi.stmt pos)
-            else edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase []) pi.next) := by
+            else Kernel.edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase []) pi.next) := by
       simp only [settling, propagateCont, goes]
     rw [is] at path ⊢
     obtain ⟨hidden, isHidden⟩ : ∃ hidden : List String, (if phase == 1 then
@@ -478,16 +482,16 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       · exact mem
       · cases mem
     have jumps : (if phase == 1 then
-          edge (fun (q : SourcePt) _ => q) (R.params src) posInfo fn f.readAct pos phase
+          Kernel.edge (fun (q : SourcePt) _ => q) (R.params src) posInfo fn f.readAct pos phase
             (takenNames (R.params src) (R.source src) name pi.stmt pos)
-        else edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase []) pi.next =
-        edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase (hidden ++ []) pi.next := by
+        else Kernel.edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase []) pi.next =
+        Kernel.edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase (hidden ++ []) pi.next := by
       rw [← isHidden, List.append_nil]
       split <;> rfl
     rw [jumps] at path ⊢
     cases next : pi.next with
     | none =>
-      have nowhere : edge (fun (q : SourcePt) _ => q) (R.params src) posInfo fn f.readAct pos phase (hidden ++ [])
+      have nowhere : Kernel.edge (fun (q : SourcePt) _ => q) (R.params src) posInfo fn f.readAct pos phase (hidden ++ [])
           none = .outside whyNormalExit := rfl
       rw [nowhere]
       exact does_write_outside normalExit_apart
@@ -513,7 +517,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         (fun e mem => listed e (List.mem_append_left _ mem)) (List.cons_ne_nil _ _)
         within.plain
       obtain ⟨b, out, along1, placed, store, past, _, says⟩ := outcome_read row.atReads h.history (heap := false)
-        edge4.before along rfl typed variants index payload part value at_ spares valid
+        edge4.before along rfl typed variants index field part value at_ spares valid
       have beside1 : Beside f.readAct (outcomeName pos :: aside) b.store t := by
         rw [store]
         exact beside_set beside _ _
@@ -563,7 +567,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       · exact .inl ⟨⟨pos, .inr (.inl is)⟩, List.mem_singleton.2 is⟩
       · exact .inr (off z (among z mem))
   · -- A failure is returned.
-    obtain ⟨⟨i, el⟩, payload, rfl⟩ := Option.map_eq_some_iff.1 payload
+    obtain ⟨⟨i, el⟩, field, rfl⟩ := Option.map_eq_some_iff.1 payload
     have failure := failureOf_some (sp := R.stateParams src) (fn := fn) isResult tagged
     have exits : failedExit (R.stateParams src) fn pos =
         some { value := s!"{pos}.0 {"failed"}", info := .propagated k } := by
@@ -602,7 +606,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
     have edge5' := edge5
     rw [split_] at edge5'
     obtain ⟨b, out, along1, placed, store, past, spares1, says⟩ := outcome_read row.atReads h.history (heap := false)
-      edge5'.before.before along rfl typed variants index payload part value at_ spares valid
+      edge5'.before.before along rfl typed variants index field part value at_ spares valid
     obtain ⟨out', along2, failed⟩ := outcome_failed row.atReads edge5' along1 (by rw [placed]; exact at_) spares1
       failedTyped says
     rw [← split_] at along2 failed
@@ -610,7 +614,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       (st0.applyAll (done ++ failing pos phase (some (result, k)) v))
     have stayed : ∀ act ∈ done ++ failing pos phase (some (result, k)) v,
         (∀ root, act = .leave root → root = outcomeName pos) ∧ opening act = false ∧
-          ∀ z, placed act = some z → z = outcomeName pos := by
+          ∀ z, FormsProof.placed act = some z → z = outcomeName pos := by
       intro act mem
       rcases List.mem_append.1 mem with mem | mem
       · refine ⟨fun root is => ?_, rootless.within.unopened act mem, fun z is => ?_⟩
@@ -654,7 +658,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         · exact h.absent rootless z mem has
       · exact h.absent rootless z (List.mem_append_right _ mem) has
     · rcases List.mem_cons.1 mem with is | mem
-      · exact .inr is
+      · exact .inr (.inl is)
       · exact .inl (kept_hidden mem)
     · rw [store]
       exact sameOn_fewer (beside_set beside _ _) fun r off z mem => off z ((List.mem_cons.1 mem).elim
