@@ -546,7 +546,7 @@ fn a_disjunction_separates_two_iterations() {
 }
 
 /// A function's head and a clause over it with so many relations.
-type Shape = dyn Fn(usize) -> (String, String);
+type Shape<'a> = dyn Fn(usize) -> (String, String) + 'a;
 
 /// [DER-1] Each further combination or query of a clause adds a constant
 /// number of steps to judging a call that holds the clause and owes it.
