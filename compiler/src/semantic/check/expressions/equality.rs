@@ -155,6 +155,14 @@ impl TypeContext<'_> {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
         let selected = left.expression.ty();
+        if (left.reference_value || right.reference_value)
+            && self.first_non_equality_part(context, selected)?.is_none()
+        {
+            for (operand, value) in operands {
+                self.declarations
+                    .reject_reference_operand(*operand, value, selected)?;
+            }
+        }
         if right.expression.ty() != selected || right.mode != left.mode {
             return self.declarations.issue_node(
                 SemanticRule::Type5,

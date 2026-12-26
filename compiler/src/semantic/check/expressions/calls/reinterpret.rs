@@ -43,6 +43,9 @@ impl<'unit> Checker<'_, 'unit> {
         let atom = atoms[0];
         let argument = self.check_atom(context, atom, bindings, loop_depth)?;
         if argument.expression.ty() != source.ty() || argument.mode != CheckedMode::Own {
+            self.types
+                .declarations
+                .reject_reference_operand(atom, &argument, source.ty())?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type5,
                 atom,

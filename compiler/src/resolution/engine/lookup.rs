@@ -776,8 +776,9 @@ fn universe_classes(role: LexicalUseRole) -> Vec<DeclarationClass> {
 
 fn use_rule(role: LexicalUseRole, rules: crate::RuleSet) -> ResolutionRule {
     match role {
-        LexicalUseRole::Type | LexicalUseRole::TypeArgument | LexicalUseRole::PlaceBase => {
-            ResolutionRule::Type5
+        LexicalUseRole::Type | LexicalUseRole::PlaceBase => ResolutionRule::Type5,
+        LexicalUseRole::TypeArgument => {
+            rules.select(ResolutionRule::Type5, ResolutionRule::Type6)
         }
         LexicalUseRole::GenericBound | LexicalUseRole::FormalGroup => ResolutionRule::Fn3,
         LexicalUseRole::Construct

@@ -77,6 +77,14 @@ impl<'unit> Checker<'_, 'unit> {
             let argument = self.check_atom(context, atom, bindings, loop_depth)?;
             let operand_type = *selected.get_or_insert(argument.expression.ty());
             if argument.mode != CheckedMode::Own || argument.expression.ty() != operand_type {
+                if matches!(
+                    operand_type,
+                    CheckedType::Float(_) | CheckedType::GenericFloat(_)
+                ) {
+                    self.types
+                        .declarations
+                        .reject_reference_operand(atom, &argument, operand_type)?;
+                }
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
                     atom,

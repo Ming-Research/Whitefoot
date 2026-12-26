@@ -576,10 +576,12 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &uses,
         )?;
         if let Some(issue) = unresolved {
-            let issue =
-                set_target_attribution(topology, &scopes, &roles, &bare_set_targets, issue)?;
+            // The draft leaves the lookup of a `set` target's base to
+            // [TYPE-5], at the use.
             let issue = match modules.rules {
-                crate::RuleSet::Active => issue,
+                crate::RuleSet::Active => {
+                    set_target_attribution(topology, &scopes, &roles, &bare_set_targets, issue)?
+                }
                 crate::RuleSet::Draft => {
                     function_binding_attribution(topology, &scopes, &roles, issue)?
                 }

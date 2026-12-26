@@ -198,6 +198,27 @@ impl<'unit> Checker<'_, 'unit> {
             explicit_move,
         )?;
         if value.mode != CheckedMode::Own {
+            // The draft's [TYPE-7] condition 1: a bare reference stands where
+            // a value of its referent type is required.
+            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
+                let selected = self
+                    .types
+                    .declarations
+                    .consumed_place(check_context, place, bindings)?
+                    .spelling;
+                let copy = self.types.is_copy_type(check_context, value.expression.ty())?;
+                return self.types.declarations.issue_node(
+                    SemanticRule::Type7,
+                    place,
+                    SemanticIssueKind::MissingDereference {
+                        mechanical_fix: if copy {
+                            format!("write `{selected}`")
+                        } else {
+                            format!("read the fields the program needs through `{selected}`, each as `{selected}.field`, in place of this statement")
+                        },
+                    },
+                );
+            }
             return self.types.declarations.issue_node(
                 SemanticRule::Own1,
                 node,

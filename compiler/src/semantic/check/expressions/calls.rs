@@ -350,6 +350,9 @@ impl<'unit> Checker<'_, 'unit> {
         for atom in atoms {
             let argument = self.check_atom(context, atom, bindings, loop_depth)?;
             if argument.expression.ty() != CheckedType::Bool || argument.mode != CheckedMode::Own {
+                self.types
+                    .declarations
+                    .reject_reference_operand(atom, &argument, CheckedType::Bool)?;
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
                     atom,
@@ -602,6 +605,15 @@ impl<'unit> TypeContext<'unit> {
         let mut operand_type = None;
         for (index, (atom, argument)) in operands.into_iter().enumerate() {
             if argument.mode != CheckedMode::Own {
+                let ty = argument.expression.ty();
+                let required = match operand_type {
+                    Some(selected) => operation.argument_type(selected, index),
+                    None => operation.accepts_operand_type(ty).then_some(ty),
+                };
+                if let Some(required) = required {
+                    self.declarations
+                        .reject_reference_operand(atom, &argument, required)?;
+                }
                 return self.declarations.issue_node(
                     SemanticRule::Type5,
                     atom,

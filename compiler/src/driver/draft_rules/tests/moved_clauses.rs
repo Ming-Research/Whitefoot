@@ -753,3 +753,62 @@ fn a_misplaced_heap_declaration_cites_the_rule_that_admits_it() {
         }
     }
 }
+
+/// [TYPE-5, FN-2] An argument whose count or kind differs from its parameter's
+/// is FN-2's at the type or the call that writes the list, and TYPE-5's at a
+/// construction; one its parameter's built-in bound does not admit is FN-2's.
+#[test]
+fn a_mismatched_argument_list_is_cited_by_what_writes_it() {
+    const ROW: &str = "struct Row<const n: u64> {\n  width: u64;\n}\n\n";
+    const CELL: &str = "struct Cell<T: Int> {\n  value: T;\n}\n\n";
+    const TAKE: &str = "fn take<T: Int>(value: T) -> r: unit pure {\n  return unit;\n}\n\n";
+    let typed = |items: &str, ty: &str| format!("{items}{}", unit_fn("probe", &format!("p: &{ty}"), "", ""));
+    let built = |items: &str, made: &str| {
+        format!("{items}{}", unit_fn("probe", "", "", &format!("  let flag = True();\n  let kept = {made};\n")))
+    };
+    let cases = [
+        ("a type's const argument is a type", ROW, "Row<u8>", "FN-2"),
+        ("a prelude enum has one argument too many", "", "Option<u8, u8>", "FN-2"),
+        ("an array's capacity is a type", "", "Array<u8, u8>", "FN-2"),
+        ("a type's argument is outside its bound", CELL, "Cell<Bool>", "FN-2"),
+    ]
+    .map(|(name, items, ty, rule)| (name, typed(items, ty), Some((rule, ty))));
+    let made = [
+        ("a construction's const argument is a type", ROW, "Row<u8>(width: 1_u64)", "TYPE-5"),
+        ("a variant has one argument too many", "", "Some<u8, u8>(value: 1_u8)", "TYPE-5"),
+        ("a call's type argument is a const", TAKE, "take::<3>(value: 1_u64)", "FN-2"),
+        ("a call's argument is outside its bound", TAKE, "take::<Bool>(value: flag)", "FN-2"),
+    ]
+    .map(|(name, items, form, rule)| (name, built(items, form), Some((rule, form))));
+    hold(&[cases, made].concat());
+}
+
+/// [TYPE-7] A reference written where a value of its referent type is required
+/// is condition 1's rejection at the reference, as an operand of each family
+/// and as the operand of a destructuring, whether or not its type has copy.
+#[test]
+fn a_reference_operand_is_an_implicit_read() {
+    const PAIR: &str = "struct Pair {\n  left: u64;\n}\n\n";
+    let probe = |items: &str, ty: &str, statement: &str| {
+        format!("{items}{}", unit_fn("probe", &format!("p: &{ty}"), "", &format!("  {statement}\n")))
+    };
+    let expected = Some(("TYPE-7", "p"));
+    hold(&[
+        ("integer", probe("", "u64", "let kept = p +wrap 1_u64;"), expected),
+        ("integer, second operand", probe("", "u64", "let kept = 1_u64 +wrap p;"), expected),
+        ("equality", probe("", "u64", "let kept = p == 1_u64;"), expected),
+        ("equality, second operand", probe("", "Bool", "let flag = True();\n  let kept = flag == p;"), expected),
+        ("Boolean", probe("", "Bool", "let kept = bnot(p);"), expected),
+        ("float", probe("", "f64", "let kept = fadd.strict(p, 1.0_f64);"), expected),
+        ("conversion", probe("", "u64", "let kept = cvt.wrap::<u64, u8>(p);"), expected),
+        ("reinterpretation", probe("", "u64", "let kept = reinterpret::<u64, f64>(p);"), expected),
+        ("destructuring", probe(PAIR, "Pair", "let Pair(left: kept) = p;"), expected),
+        ("affine destructuring", probe(&format!("nocopy {PAIR}"), "Pair", "let Pair(left: kept) = p;"), expected),
+        ("another type", probe("", "u32", "let kept = 1_u64 +wrap p;"), Some(("TYPE-5", "p"))),
+    ]);
+    // Each repair, written out.
+    let read = |statement: &str| probe(PAIR, "Pair", statement).replace("unit pure", "unit reads(p)");
+    let affine = |statement: &str| format!("nocopy {}", read(statement)).replace("reads(p)", "reads(p.left)");
+    assert_accepted(&program(&read("let Pair(left: kept) = p^;")), RuleSet::Draft);
+    assert_accepted(&program(&affine("let kept = p^.left;")), RuleSet::Draft);
+}

@@ -363,10 +363,13 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
+    /// The function that `argument` supplies; `mismatch` is the rule and the
+    /// site of an argument of another kind.
     pub(super) fn parse_function_argument(
         &mut self,
         check_context: &CheckContext<'_>,
         argument: NodeId,
+        mismatch: (SemanticRule, NodeId),
         caller: &GenericSubstitution,
     ) -> Result<FunctionArgument, CheckStop> {
         let Some(reference) = self
@@ -376,8 +379,8 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(argument, Production::FunctionArg)?
         else {
             return self.types.declarations.behavior_mismatch(
-                SemanticRule::Fn2,
-                argument,
+                mismatch.0,
+                mismatch.1,
                 "a function argument writes `fn` and an explicit source function",
             );
         };

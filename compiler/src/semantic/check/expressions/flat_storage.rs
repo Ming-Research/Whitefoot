@@ -218,7 +218,11 @@ impl<'unit> Checker<'_, 'unit> {
         if offset.expression.ty() != CheckedType::Integer(IntegerType::U64)
             || offset.mode != CheckedMode::Own
         {
-            self.reject_reference_as_u64(node, offset)?;
+            self.types.declarations.reject_reference_operand(
+                node,
+                offset,
+                CheckedType::Integer(IntegerType::U64),
+            )?;
             return self.types.declarations.issue_node(
                 self.types
                     .declarations
@@ -232,30 +236,6 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         Ok(())
-    }
-
-    /// The draft's [TYPE-7] condition 1 at a position that takes an owned
-    /// `u64`: a subscript's offset or a range's endpoint that names a
-    /// reference to one is an implicit read, not a value of another type. The
-    /// active specification refuses it as every other wrong type there.
-    pub(in crate::semantic::check) fn reject_reference_as_u64(
-        &self,
-        node: NodeId,
-        value: &TypedExpression,
-    ) -> Result<(), CheckStop> {
-        if self.types.declarations.rule_set() != crate::RuleSet::Draft
-            || !value.reference_value
-            || value.expression.ty() != CheckedType::Integer(IntegerType::U64)
-        {
-            return Ok(());
-        }
-        self.types.declarations.issue_node(
-            SemanticRule::Type7,
-            node,
-            SemanticIssueKind::MissingDereference {
-                mechanical_fix: "write `p^`".to_owned(),
-            },
-        )
     }
 
     /// Chooses the subscript that establishes the indexable base of a place.

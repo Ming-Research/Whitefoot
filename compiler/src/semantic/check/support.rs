@@ -243,6 +243,40 @@ impl<'unit> DeclarationInventory<'unit> {
     pub(super) fn cited(&self, active: SemanticRule, draft: SemanticRule) -> SemanticRule {
         self.rule_set().select(active, draft)
     }
+    /// The draft's [TYPE-7] condition 1 at a position that takes an owned
+    /// value of type `required`: an operand that names a reference to one is an
+    /// implicit read, not a value of another type. The active specification
+    /// refuses it as every other wrong operand there.
+    pub(super) fn reject_reference_operand(
+        &self,
+        node: NodeId,
+        value: &super::TypedExpression,
+        required: crate::semantic::model::CheckedType,
+    ) -> Result<(), CheckStop> {
+        if self.rule_set() != crate::RuleSet::Draft
+            || !value.reference_value
+            || value.expression.ty() != required
+        {
+            return Ok(());
+        }
+        self.issue_node(
+            SemanticRule::Type7,
+            node,
+            SemanticIssueKind::MissingDereference {
+                mechanical_fix: "write `p^`".to_owned(),
+            },
+        )
+    }
+    /// The rule that judges the argument list written at `node` for a
+    /// nominal's parameters: [TYPE-5], and under the draft [FN-2] where a
+    /// type writes the list and not a construction.
+    pub(super) fn nominal_argument_rule(&self, node: NodeId) -> Result<SemanticRule, CheckStop> {
+        Ok(if self.tree.production(node)? == crate::Production::Type {
+            self.cited(SemanticRule::Type5, SemanticRule::Fn2)
+        } else {
+            SemanticRule::Type5
+        })
+    }
     pub(super) fn issue_value(
         &self,
         rule: SemanticRule,

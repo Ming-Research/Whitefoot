@@ -2261,7 +2261,11 @@ impl<'unit> Checker<'_, 'unit> {
                 != CheckedType::Integer(crate::semantic::model::IntegerType::U64)
                 || value.mode != CheckedMode::Own
             {
-                self.reject_reference_as_u64(node, &value)?;
+                self.types.declarations.reject_reference_operand(
+                    node,
+                    &value,
+                    CheckedType::Integer(crate::semantic::model::IntegerType::U64),
+                )?;
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
                     node,
