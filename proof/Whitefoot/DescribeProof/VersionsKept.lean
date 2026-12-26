@@ -19,7 +19,7 @@ transfer leads to (`versions_step`).
   later one: the same reference parameters with the same captures, each
   referent a root still (`Carries`), and of each referent's version either the
   older content, what the store holds, or a mix of the two.
-- `carries_join`: a join's versions have the content of those of the input the
+- `follows_join`: a join's versions have the content of those of the input the
   arrival took (`JoinCovered.Take`), and a referent is a root of every input
   (`State.knownRooted`).
 - `follows_header`: a loop's header keeps the version of a referent the loop

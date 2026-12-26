@@ -184,11 +184,13 @@ def openedAfter (store : Store) (act : ActId) (pairs : List (String × String)) 
   pairs.foldl (fun os (r, x) => (referredPlace store act x).toList.map (r, ·) ++ os.filter (·.1 != r)) opened
 
 /-- The point whose join an arrival at `here` from the latest point `last`
-takes. A member's return leaves by its statement's edge, which leads to the
-next member's statement, and that member's entry stands for it. The step that
-begins a site's members takes no edge, so no join is at the first one's entry. -/
+takes. The points of one member are its statement's, and a join there was
+recorded where the activation came to the statement. So the first member's entry
+and a member's return ask of their own points, where no join is. A member's return leaves by its statement's edge,
+which leads to the next member's statement, and that member's entry stands for
+it. -/
 def joinPoint {P : Type} [BEq P] [PointReading P] (last here : P) : P :=
-  if PointReading.statement last == last then here else PointReading.statement here
+  if PointReading.statement here == PointReading.statement last then here else PointReading.statement here
 
 /-- The records after arrival `a`, in machine `m`. The record of the arrival's
 strand and activation (`recordKey`) begins with `m`'s store as its entry where it has none;

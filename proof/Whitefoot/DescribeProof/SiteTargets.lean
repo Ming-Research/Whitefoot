@@ -129,11 +129,13 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- What the activation that reached a site finds after a member returned from
 `p`: the point its strand stands at is the target of the edge of the member's
-statement (`GoesOn`), whose row lists no hidden slot. -/
+statement (`GoesOn`), a join there is recorded at the arrival (`apart`), and the
+row lists no hidden slot. -/
 structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame SourcePt) : Prop where
   point : SPt.of f.point = SPt.of (PointReading.statement f.point)
   goes : ∀ st, R.stateAt src (SPt.of p) = some st →
     Formed.GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
+  apart : joinPoint p f.point = PointReading.statement f.point
   closed : (R.symbolic src).opens (PointReading.statement p) = []
   slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
     f.readAct = []
@@ -210,7 +212,18 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFo
     have stands : PointReading.statement f.point = { fn := g.point.fn, pos := q } := by
       rw [point, ← fnEq']
       rfl
-    refine ⟨by rw [stands, point, ← fnEq']; rfl, fun st state => ?_, closed, ?_⟩
+    have other : ¬ (PointReading.statement f.point == PointReading.statement g.point) = true := fun e => by
+      have same := congrArg SourcePt.pos (beq_iff_eq.1 e)
+      have leaving : PointReading.statement g.point =
+          { g.point with phase := if g.point.phase == discardPhase then discardPhase else 0, caller := none } :=
+        ite_eq_left (by rw [called]; rfl)
+      rw [leaving, stands] at same
+      have same : q = g.point.pos := same
+      rw [here, there] at same
+      have same := congrArg List.getLast? same
+      simp only [List.getLast?_concat, Option.some.injEq] at same
+      omega
+    refine ⟨by rw [stands, point, ← fnEq']; rfl, fun st state => ?_, ite_eq_right other, closed, ?_⟩
     · have way := return_way accepts reads hh named statement returns kept next state
       rw [goes] at way
       rw [stands]
@@ -233,7 +246,12 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFo
       obtain rfl : h = k := Option.some.inj (fn_.symm.trans found)
       exact continued_fresh statement.at_ statement.kind statement.whole next info
     have own : f.readAct = f.act := (SourcePt.reading_plain plain).1 _
-    refine ⟨by rw [stands], fun st state => ?_, closed, ?_⟩
+    have goes : joinPoint g.point f.point = PointReading.statement f.point := by
+      unfold joinPoint
+      split
+      · exact stands.symm
+      · rfl
+    refine ⟨by rw [stands], fun st state => ?_, goes, closed, ?_⟩
     · rw [stands, point, fnEq']
       exact return_way accepts reads hh named statement returns kept next state
     · have early : f.point.phase < 4 ∨ f.point.phase = 5 ∨ f.point.phase = 7 := by
