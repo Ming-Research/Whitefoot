@@ -137,15 +137,10 @@ def variantResult (name : String) (vs : List Owned) : Row P :=
   | none => .outside "unknown prelude result"
 
 -- spec PRE-1 7b31b400442cb178
-/-- A close's state can itself be None. Only vacancy means that no
-transfer occurred. The interpreter discharges end-of-life work first. -/
-def receive (a : ActId) : Row P :=
-  .consume (resultPlace a) fun h =>
-    match h with
-    | .owned (.agg false 0 (.full v .nil)) => variantResult "Some" [v]
-    | .owned (.agg false 0 (.vacant .nil)) => variantResult "None" []
-    | _ => .outside "invalid close receiver"
-
+/-- A supplied function returns the value its operation left in the result.
+A close writes a whole `None` there before it ends its handle, and the end of
+life replaces it by `Some` of the state (`Held.received`), which can itself be
+a `None`. The interpreter discharges end-of-life work first. -/
 def takeResult (a : ActId) : Row P :=
   .consume (resultPlace a) fun h =>
     match h with
@@ -265,9 +260,9 @@ def supplyObject (tc : TypeCells Ty) (fn : Fn Ty RelClause) (p : BoundaryParam T
   | some op => some (objectDefinition fn p op entry next)
   | none =>
     if fn.name == "shared_close" then
-      let first := fun a => Row.write (resultPlace a) (.owned (.agg false 0 (.vacant .nil)))
-        (.finish (.close (Place.binding a p.name) ((resultPlace a).below [0]) next))
-      some { fn, entry, first, after := some receive }
+      let first := fun a => Row.write (resultPlace a) (.owned (.agg false 0 .nil))
+        (.finish (.close (Place.binding a p.name) (resultPlace a) next))
+      some { fn, entry, first, after := some takeResult }
     else if fn.name == "release" then
       some (leaving fn entry fun a =>
         let q := Place.binding a p.name

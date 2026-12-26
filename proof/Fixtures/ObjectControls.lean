@@ -146,10 +146,11 @@ end
 
 /-! ## A further handle of a frozen object -/
 
-/-- The fixtures' cells with a frozen object's handle type, whose state cell
-is none, as `stateType` gives it: no atomic statement reaches a frozen value. -/
+/-- The fixtures' cells with a frozen object's handle type, which gives no
+state, so no atomic statement reaches a frozen value. -/
 def frozenCells : TypeCells OwnFixture.T :=
   { OwnFixture.cells with
+    object := fun t => if t == "Frozen<u64>" then some (.frozen, "u64") else OwnFixture.cells.object t
     handle := fun t => t == "Frozen<u64>" || OwnFixture.cells.handle t
     releaseAction := fun t => t == "Frozen<u64>" || OwnFixture.cells.releaseAction t }
 
@@ -160,6 +161,8 @@ def twoHandles (t : String) : Body OwnFixture.T := { locals := [("a", t, .own), 
 def further : Ev OwnFixture.T := .handle "b" (OwnFixture.B "a")
 
 #guard evTyped frozenCells [] 0 (twoHandles "Shared") further
-#guard !evTyped frozenCells [] 0 (twoHandles "Frozen<u64>") further
+#guard evTyped frozenCells [] 0 (twoHandles "Frozen<u64>") further
+-- a type that names no object's kind is no handle to share
+#guard !evTyped { frozenCells with object := OwnFixture.cells.object } [] 0 (twoHandles "Frozen<u64>") further
 
 end Probe.ObjectControls

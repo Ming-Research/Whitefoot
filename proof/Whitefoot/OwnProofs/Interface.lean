@@ -3133,9 +3133,9 @@ def SuspendedFramesAgree : Prop :=
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest f callers
 
 /-- Block F, part 4 (#1145): a
-realized row step that creates a shared object keeps the frames that wait on
+realized row step that creates an object keeps the frames that wait on
 calls in agreement once its control has made its two writes, the new object's
-state root and the handle's binding `d` of the running frame's activation,
+root and the handle's binding `d` of the running frame's activation,
 which the agreement just after the row exempts (`SuspendedFramesAgree`, whose
 conclusion is the premise here). The frames are judged with the stack of the
 step's machine and valued as at it (`Realized.valuedAt`). `CreateStepAgrees`
@@ -3143,9 +3143,9 @@ takes it for the frames that wait. `createKeepsSuspended` proves it. -/
 def CreateKeepsSuspended : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
+    (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.create .shared w v d n) →
+    R.result m st f = .ok store evs (.create k w v d n) →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames [d] f callers →
     (R.valuedAt m).SuspendedAgree m' st.frames [] f callers
 
@@ -3208,14 +3208,14 @@ def ScopeExitStepAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.scopeExit es rs n) → R.AllAgree m'
 
-/-- Block D (#817): a realized row step that creates a shared object keeps
+/-- Block D (#817): a realized row step that creates an object keeps
 the invariant. -/
 def CreateStepAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
+    (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.create .shared w v d n) → R.AllAgree m'
+    R.result m st f = .ok store evs (.create k w v d n) → R.AllAgree m'
 
 /-- Block F, part 3 (#930): a realized row step that calls keeps the
 invariant: the callee's frame agrees with its entry state, and the caller
@@ -3416,14 +3416,14 @@ def ScopeExitStepShares : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.scopeExit es rs n) → R.AllShare m'
 
-/-- Part 5c5: a realized row step that creates a shared object keeps the
+/-- Part 5c5: a realized row step that creates an object keeps the
 second invariant. -/
 def CreateStepShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
+    (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.create .shared w v d n) → R.AllShare m'
+    R.result m st f = .ok store evs (.create k w v d n) → R.AllShare m'
 
 /-- Part 5c5: a realized row step that calls keeps the second invariant: the
 callee's frame on entry to its body, and the caller, which waits while the

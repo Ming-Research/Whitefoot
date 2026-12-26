@@ -454,7 +454,7 @@ theorem life_none {x : ObjId} {ob : Obj} {w : Owned → List ObjId} (hm : m.obj?
 theorem life_some {x : ObjId} {ob : Obj} {r : Place} {v : Held} {t : Store} (hm : m.obj? x = some ob)
     (live : ob.live = true) (ex : m.store.placeExists r = true)
     (get : m.store.get? ⟨ob.kind.root x, []⟩ = some v)
-    (put : (m.store.setRoot (ob.kind.root x) none).put r (some v) = some t) : endOfLife m y x (some r) =
+    (put : (m.store.setRoot (ob.kind.root x) none).put r (some v.received) = some t) : endOfLife m y x (some r) =
       .ok (({ (m.setObj x (dead ob)).emit y [.endOfLife x true] with store := t } : Machine P).emit y
         [.access { kind := .consume, place := ⟨ob.kind.root x, []⟩ }, .access { kind := .write, place := r }], []) := by
   simp only [endOfLife, hm, live, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.isSome_some, emit_store,
@@ -473,12 +473,12 @@ theorem kind_root (k : ObjKind) (x : ObjId) : ∀ act name, k.root x ≠ .bindin
 /-- A state moves from its root to the place a close gives it. -/
 theorem goes_move {root : Root} (no : ∀ act name, root ≠ .binding act name) {r : Place} {v : Held} {t : Store}
     (get : m.store.get? ⟨root, []⟩ = some v) (ex : m.store.placeExists r = true)
-    (put : (m.store.setRoot root none).put r (some v) = some t) :
+    (put : (m.store.setRoot root none).put r (some v.received) = some t) :
     Goes y o [.access { kind := .consume, place := ⟨root, []⟩ }, .access { kind := .write, place := r }] m
       (({ m with store := t } : Machine P).emit y
         [.access { kind := .consume, place := ⟨root, []⟩ }, .access { kind := .write, place := r }])
       fun n n' => n.store.placeExists r = true ∧ n.store.get? ⟨root, []⟩ = some v ∧
-        ∃ u, (n.store.setRoot root none).put r (some v) = some u ∧
+        ∃ u, (n.store.setRoot root none).put r (some v.received) = some u ∧
           n' = ({ n with store := u } : Machine P).emit y
             [.access { kind := .consume, place := ⟨root, []⟩ }, .access { kind := .write, place := r }] := by
   intro S a b ks n cov h
@@ -538,7 +538,7 @@ theorem goes_life {x : ObjId} {r : Option Place} {q : List Pending} (ok : endOfL
           cases get : m.store.get? ⟨ob.kind.root x, []⟩ with
           | none => simp [endOfLife, hm, live, emit_store, setObj_store, ex, get] at ok
           | some v =>
-            cases put : (m.store.setRoot (ob.kind.root x) none).put r (some v) with
+            cases put : (m.store.setRoot (ob.kind.root x) none).put r (some v.received) with
             | none => simp [endOfLife, hm, live, emit_store, setObj_store, ex, get, put] at ok
             | some t =>
               rw [life_some hm live ex get put] at ok

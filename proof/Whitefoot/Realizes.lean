@@ -120,10 +120,12 @@ below a further subscript, and it then reads what determines the length the
 reference captures [REF-4]. `all` reads the element total, and a segment index
 the run's boundaries (`Layout.bounds`), which are one part of the storage: the
 model has no separate word for `s[i].len`, so this part stands for it. Only a
-write of the whole run changes either, as in the draft. A row entry
-`s[i]` or `s[i].len`, which covers the read of `s[i].len` [EFF-2], does not
-cover the boundaries here, just as an entry at a ring's element does not cover
-the ring's `head`: #762 must relate the two views (`rowsCover`). -/
+write of the whole run changes either, as in the draft. No row names these
+words, a ring's `head` or a segment's boundaries: each is one of
+`Loc.positionReads` of a location the place resolves to
+(`resolveAccesses_position`), so a row that covers a read of the location
+covers them. The `len` a page or a window part reads is not, and a path names
+it. -/
 def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
@@ -1142,10 +1144,22 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
 whose writable handle has type `h`: `SharedRead<T>` for `Shared<T>`
 [SHARE-1]. -/
 def readOnlyHandleOf (tc : TypeCells Ty) (t h : Ty) : Bool :=
-  tc.handle t && tc.readOnly t && !tc.readOnly h && tc.state t == tc.state h
+  tc.handle t && tc.readOnly t && !tc.readOnly h && tc.object t == tc.object h
+
+/-- A further handle names an object of the same kind and content type. -/
+theorem further_object {tc : TypeCells Ty} {t h : Ty} (typed : (t == h || readOnlyHandleOf tc t h) = true) :
+    tc.object t = tc.object h := by
+  rcases Bool.or_eq_true_iff.mp typed with same | read
+  · rw [eq_of_beq same]
+  · exact eq_of_beq (Bool.and_eq_true_iff.mp read).2
+
+/-- A further handle gives the state type the handle it reads gives. -/
+theorem further_state {tc : TypeCells Ty} {t h : Ty} (typed : (t == h || readOnlyHandleOf tc t h) = true) :
+    tc.state t = tc.state h := by
+  simp only [TypeCells.state, further_object typed]
 
 /-- A further handle's binding has a handle type. -/
-theorem further_handle {tc : TypeCells Ty} {t h : Ty} (handle : tc.handle h = true ∧ (tc.state h).isSome = true)
+theorem further_handle {tc : TypeCells Ty} {t h : Ty} (handle : tc.handle h = true ∧ (tc.object h).isSome = true)
     (typed : (t == h || readOnlyHandleOf tc t h) = true) : tc.handle t = true := by
   rcases Bool.or_eq_true_iff.mp typed with same | read
   · rw [eq_of_beq same]
@@ -1263,13 +1277,13 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
   | .destructure l bs cov => armFieldsTyped tc b l none bs cov
   | .share x s t =>
     match b.decl? x with
-    | some (tx, _) => tc.handle tx && (tc.state tx == some t && srcTyped tc b t s)
+    | some (tx, _) => tc.handle tx && ((tc.object tx).map (·.2) == some t && srcTyped tc b t s)
     | none => false
   | .input x t => b.decl? x == some (t, .own)
   | .handle x h =>
     match b.decl? x, b.placeTy tc h with
     | some (tx, .own), some th =>
-      tc.handle th && (tc.state th).isSome && (tx == th || readOnlyHandleOf tc tx th)
+      tc.handle th && (tc.object th).isSome && (tx == th || readOnlyHandleOf tc tx th)
     | _, _ => false
   | .atomicBegin x h g =>
     match b.decl? x, b.placeTy tc h with
@@ -1327,10 +1341,12 @@ written calls (`CallsRead`): GRAM-8 (L2's `namesFailures`) gives one argument
 per parameter, L3's typing [TYPE-5] the arguments' modes and types and the
 destinations' types, L5's `judgeOp12` that an update's first argument is also
 its destination [OP-12], and L6's `returnCheck` and `fn10Check` the return and
-self-transfer conditions [FN-1, FN-10]. The rest is `otherEventsTyped`
-(`ViewsTyped.lean`), of L3's typing [TYPE-8]: the types and layouts along slot
-paths and the types of formations, selection and destructuring binders and
-created handles, and the variant an owned selection names or the struct a
+self-transfer conditions [FN-1, FN-10]. The written formations and selections
+through a reference (`FormationsRead`) give the types of the references they
+bind [TYPE-8, OWN-13]. The rest is `otherEventsTyped`
+(`ViewsTyped.lean`), of L3's typing: the types and layouts along slot
+paths and the types of an owned selection's and a destructuring's binders and
+of created handles, and the variant an owned selection names or the struct a
 destructuring reads with the fields its binders and `..` name [OWN-13]. A formation or a selection at a parameter's target, as a slot
 path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
@@ -1687,6 +1703,20 @@ def entryCovers (tc : TypeCells Ty) (pr : Query Ty → Bool) (x : String) (write
   e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ p.steps.length) &&
     judge tc pr w (p.take w.steps.length) == .same
 
+/-- For the word `cap` of a storage, the storage's `len`. -/
+def RPlace.lengthBeside (p : RPlace Ty) : Option (RPlace Ty) :=
+  match p.steps.getLast? with
+  | some (.measure w) =>
+    if w == Layout.cap then some { p with steps := p.steps.dropLast ++ [.measure Layout.len] } else none
+  | _ => none
+
+/-- `RPlace.lengthBeside` of a location: of a loop-header summary, by its suffix
+below the same target. -/
+def Loc.lengthBeside : Loc Ty → Option (Loc Ty)
+  | .path p => p.lengthBeside.map .path
+  | .cover a t suf measured =>
+    (RPlace.lengthBeside { a with steps := suf }).map fun p => .cover a t p.steps measured
+
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
 parameter in the row, a `writes` entry where `write`. A remaining referent
@@ -1695,13 +1725,115 @@ location rooted at a named constant is only read: no row writes a path rooted
 at a const item [CONST-2], and such a place is never writable [SET-1], so a
 write, a consumption, an update's target or a substituted `writes` entry there
 is refused. -/
-def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
+def underEntry (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
     Bool :=
   !l.known.hasDeref &&
     match l.root with
     | .refParam x => row.any (entryCovers tc pr x write l.known)
     | .constant _ => !write
     | _ => true
+
+/-- `underEntry`, where a read of the word `cap` also lies under an entry over
+the `len` of the same storage. This holds of every access `rowsCover` accepts,
+whatever the storage; `rowsCover` itself takes an entry over `len` for the word
+`cap` of segmented storage only (`accessUnderRow`). -/
+def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
+    Bool :=
+  !l.known.hasDeref &&
+    match l.root with
+    | .refParam x =>
+      (!write && l.known.lengthBeside.any fun p => row.any (entryCovers tc pr x false p)) ||
+        row.any (entryCovers tc pr x write l.known)
+    | .constant _ => !write
+    | _ => true
+
+/-- An entry over a location at a reference parameter, or over the length
+beside the word it reads. -/
+theorem underRow_param {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool} {l : Loc Ty}
+    {x : String} (h : underRow tc pr row write l = true) (root : l.root = .refParam x) :
+    (∃ e ∈ row, entryCovers tc pr x write l.known e = true) ∨
+      write = false ∧ ∃ p, l.known.lengthBeside = some p ∧ ∃ e ∈ row, entryCovers tc pr x false p e = true := by
+  unfold underRow at h
+  have h := (Bool.and_eq_true_iff.mp h).2
+  rw [root] at h
+  rcases Bool.or_eq_true_iff.mp h with beside | own
+  · obtain ⟨read, beside⟩ := Bool.and_eq_true_iff.mp beside
+    cases hp : l.known.lengthBeside with
+    | none => rw [hp] at beside; cases beside
+    | some p =>
+      rw [hp] at beside
+      exact .inr ⟨(Bool.not_eq_true' _).mp read, p, rfl, List.any_eq_true.mp beside⟩
+  · exact .inl (List.any_eq_true.mp own)
+
+/-- An entry over a written location at a reference parameter. -/
+theorem underRow_write {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {x : String}
+    (h : underRow tc pr row true l = true) (root : l.root = .refParam x) :
+    ∃ e ∈ row, entryCovers tc pr x true l.known e = true :=
+  (underRow_param h root).resolve_right fun read => Bool.noConfusion read.1
+
+/-- A resolved location at a reference parameter is under the row where an
+entry covers it, or, for a read, covers the length beside it. -/
+theorem underRow_of {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool} {l : Loc Ty}
+    {x : String} (resolved : l.known.hasDeref = false) (root : l.root = .refParam x)
+    (h : (∃ e ∈ row, entryCovers tc pr x write l.known e = true) ∨
+      write = false ∧ ∃ p, l.known.lengthBeside = some p ∧ ∃ e ∈ row, entryCovers tc pr x false p e = true) :
+    underRow tc pr row write l = true := by
+  unfold underRow
+  rw [resolved, root, Bool.not_false, Bool.true_and]
+  refine Bool.or_eq_true_iff.mpr ?_
+  rcases h with own | ⟨rfl, p, hp, beside⟩
+  · exact .inr (List.any_eq_true.mpr own)
+  · refine .inl (Bool.and_eq_true_iff.mpr ⟨rfl, ?_⟩)
+    rw [hp]
+    exact List.any_eq_true.mpr beside
+
+/-- A resolved location at a reference parameter is under an entry that covers
+it. -/
+theorem underEntry_of {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool} {l : Loc Ty}
+    {x : String} (resolved : l.known.hasDeref = false) (root : l.root = .refParam x)
+    (h : ∃ e ∈ row, entryCovers tc pr x write l.known e = true) : underEntry tc pr row write l = true := by
+  unfold underEntry
+  rw [resolved, root, Bool.not_false, Bool.true_and]
+  exact List.any_eq_true.mpr h
+
+theorem underRow_of_entry {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool}
+    {l : Loc Ty} (h : underEntry tc pr row write l = true) : underRow tc pr row write l = true := by
+  unfold underEntry at h
+  obtain ⟨resolved, h⟩ := Bool.and_eq_true_iff.mp h
+  cases root : l.root with
+  | refParam x =>
+    rw [root] at h
+    exact underRow_of ((Bool.not_eq_true' _).mp resolved) root (.inl (List.any_eq_true.mp h))
+  | constant c =>
+    rw [root] at h
+    unfold underRow
+    rw [resolved, root]
+    exact h
+  | binding y => unfold underRow; rw [resolved, root]; rfl
+  | state y => unfold underRow; rw [resolved, root]; rfl
+
+/-- Whether an access is of the word `cap` of segmented storage. The word holds
+the run's element total. Forming `&s^.all` reads it (`StepR.positionWords`), and
+the draft counts that read as one of the run's `len` [REF-4], which is itself
+the number of segments. The word `cap` of any other storage is its capacity,
+which no read of `len` stands for. -/
+def SAccess.ofTotal (c : Ctx Ty) (a : SAccess Ty) : Bool :=
+  a.place.any fun p => p.lengthBeside.isSome &&
+    (c.body.placeTy c.tc { p with steps := p.steps.dropLast }).any c.tc.segmented
+
+/-- Whether each location of an access lies under an entry of the row
+(`underEntry`), or, for a read of a run's element total (`SAccess.ofTotal`),
+under one over the run's `len` [EFF-2]. -/
+def accessUnderRow (c : Ctx Ty) (row : List RowEntry) (a : SAccess Ty) : Bool :=
+  a.locs.all fun l => underEntry c.tc c.proves row (a.kind != .read) l ||
+    (a.ofTotal c && underRow c.tc c.proves row (a.kind != .read) l)
+
+theorem accessUnderRow_loc {c : Ctx Ty} {row : List RowEntry} {a : SAccess Ty} (h : accessUnderRow c row a = true)
+    {l : Loc Ty} (hl : l ∈ a.locs) : underRow c.tc c.proves row (a.kind != .read) l = true := by
+  unfold accessUnderRow at h
+  rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h l hl) with own | total
+  · exact underRow_of_entry own
+  · exact (Bool.and_eq_true_iff.mp total).2
 
 /-- No place `p` reaches lies strictly above an element whose length `q` takes
 of what a reference parameter was passed. That length lies beside the
@@ -1813,16 +1945,15 @@ Each path or cover anchor must be resolved in the state before its event
 types of written places (`writtenStructural`). -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   structuralWritesCovered tc pr prog && programEvsAll tc pr prog fun _ b c st e =>
-    let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
     -- A node's temporaries are bindings, which no row covers, so their index does not matter.
-    (evAccesses oneRead c st 0 e).all (fun acc => acc.locs.all (under (acc.kind != .read))) &&
+    (evAccesses oneRead c st 0 e).all (accessUnderRow c b.row) &&
     (match e.calledRow prog with
-     | some (sub, _) => sub.all fun (_, k, p) => (resolve st p).all (under (k == .writes))
+     | some (sub, _) => sub.all fun (_, k, p) => (resolve st p).all (underEntry c.tc c.proves b.row (k == .writes))
      | none => true) &&
     (match e with
-     | .update p .. => (resolve st p).all (under true)
+     | .update p .. => (resolve st p).all (underRow c.tc c.proves b.row true)
      | .atomicBegin x h g =>
-       (Ev.guardAccesses oneRead c st (.atomicBegin x h g)).all fun acc => acc.locs.all (under false)
+       (Ev.guardAccesses oneRead c st (.atomicBegin x h g)).all (accessUnderRow c b.row)
      | _ => true)
 
 /-- Whether every call and atomic update records as its written paths
@@ -1988,7 +2119,9 @@ node or at the loop head its backedge returns to; a call binds the names
 node's returns one. A starting call starts a strand at its callee's entry,
 binding the callee's parameters and naming its binding, if any, as the place
 the joined result goes to; a join of every started strand, or of the one
-whose result goes to a binding, joins there [WAIT-3]. A further handle names
+whose result goes to a binding, joins there [WAIT-3]. A creation makes an
+object of the kind its binding's declared type gives, with a value that fits
+that type's content and its walk [EXEC-2, SHARE-1]. A further handle names
 the object the handle it reads names, and writes the handle to its binding
 [EXEC-2]. An atomic statement begins on the object the handle it reads names,
 with its binding holding the reference to that object's whole state, the path
@@ -2044,11 +2177,11 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
     (match evs.getLast? with
      | some (.ret s _) => r.length == s.toList.length
      | _ => false)
-  | .create .shared w v dest n =>
+  | .create k w v dest n =>
     rels.isEmpty &&
     (match evs.getLast? with
      | some (.share x _ t) =>
-       w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
+       (c.body.decl? x).any (fun d => (c.tc.object d.1).any (·.1 == k)) && w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
      | _ => false)
   | .start entry args dest n walk =>
     rels.isEmpty &&
@@ -4314,19 +4447,13 @@ walk of every interleaving checks it of one code
 def StatementObjectsLive {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
   ∀ m : Machine P, Reaches c env (Machine.start c) m → m.statementsLive
 
-/-- At machine `m` the state of each shared object fits the type it was
-created with wherever a statement is about to read it or hand it back
-[SHARE-2, SHARE-3]. The facts are independent of frame agreement and of the
-selection of any holder. -/
-structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+/-- At machine `m` the state of each shared object fits the type its
+statement's binding declares wherever a guard is about to read it or a row
+hands it back [SHARE-2, SHARE-3]. The facts are independent of frame agreement
+and of the selection of any holder. -/
+structure StatesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (m : Machine P) : Prop where
-  /-- A begin names an object some creation made, at each type a creation on a
-  path to `m` made it with (`beginAtType`). Key membership is required even
-  before recovering a creation from realization. -/
-  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture c m st = some (f, after, o) →
-    m.walks.any (·.1 == o) = true ∧
-      ∀ t, CreatedAs c env prog nodeOf m o t → beginAtType tc prog nodeOf st.frames f after o t = true
   /-- A guard about to be tested reads a whole state of its statement's type
   (`guardStateFit`). -/
   guardFit : m.ended = none → ∀ st ∈ m.strands, guardStateFit tc prog nodeOf m st = true
@@ -4336,6 +4463,19 @@ structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCell
     nodeOf f.point = some (fn, j) →
     rowStateFit (nodeAt? tc prog pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
+
+/-- At machine `m` the state of each shared object fits the type it was
+created with wherever a statement is about to read it or hand it back
+(`StatesFit`), where a begin names its object at that type. -/
+structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (m : Machine P) : Prop extends StatesFit c env tc pr prog nodeOf m where
+  /-- A begin names an object some creation made, at each type a creation on a
+  path to `m` made it with (`beginAtType`). Key membership is required even
+  before recovering a creation from realization. -/
+  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture c m st = some (f, after, o) →
+    m.walks.any (·.1 == o) = true ∧
+      ∀ t, CreatedAs c env prog nodeOf m o t → beginAtType tc prog nodeOf st.frames f after o t = true
 
 /-- At machine `m` a row that begins a statement does so where no frame of its
 strand names state, and a row of a frame passed a state of its caller's
@@ -4415,7 +4555,9 @@ statement about runs has it. What holds of the shared objects themselves is no
 part of it: a statement about a run takes it of the machines passed
 (`MachineFacts`), and `reached_of_realizes` proves it of every run of a
 realized program whose rows keep the handles, whose waiting is formed
-(`WaitsFormed`) and whose states' contents fit (`ContentsFit`). -/
+(`WaitsFormed`), whose rows keep the types of the handles
+(`RowsKeepHandleTypes`), whose literals hold none (`literalsWithoutHandles`) and
+whose states' contents fit (`StatesFit`). -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=

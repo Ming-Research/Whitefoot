@@ -76,7 +76,7 @@ structure TRow where
   handle : Bool := false
   primitive : Bool := false
   releaseAction : Bool := false
-  state : Option String := none
+  object : Option (ObjKind × String) := none
   keyed : Bool := false
   keySet : Bool := false
   entryView : Option String := none
@@ -89,18 +89,18 @@ def rows : List TRow := [
   { name := "unit", copy := true, primitive := true },
   { name := "bool", copy := true, variants := [[], []] },
   { name := "Status", copy := true, fields := ["u8"] },
-  { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
-  { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
-  { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
-  { name := "Shared<bool>", handle := true, releaseAction := true, state := some "bool" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
-  { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
-  { name := "Shared<Deep>", handle := true, releaseAction := true, state := some "Deep" },
+  { name := "Shared", handle := true, releaseAction := true, object := some (.shared, "u64") },
+  { name := "SharedRead", handle := true, releaseAction := true, object := some (.shared, "u64"), readOnly := true },
+  { name := "Shared<u8>", handle := true, releaseAction := true, object := some (.shared, "u8") },
+  { name := "Shared<bool>", handle := true, releaseAction := true, object := some (.shared, "bool") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
+  { name := "Shared<Outer>", handle := true, releaseAction := true, object := some (.shared, "Outer") },
+  { name := "Shared<Deep>", handle := true, releaseAction := true, object := some (.shared, "Deep") },
   { name := "Shared<Slots<Box<u64>>>", handle := true, releaseAction := true,
-    state := some "Slots<Box<u64>>" },
-  { name := "Shared<Shelves>", handle := true, releaseAction := true, state := some "Shelves" },
-  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
-  { name := "Shared<Link>", handle := true, releaseAction := true, state := some "Link" },
+    object := some (.shared, "Slots<Box<u64>>") },
+  { name := "Shared<Shelves>", handle := true, releaseAction := true, object := some (.shared, "Shelves") },
+  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, object := some (.shared, "Ring<Shared>") },
+  { name := "Shared<Link>", handle := true, releaseAction := true, object := some (.shared, "Link") },
   { name := "Link", variants := [[], ["Shared<Link>"]] },
   { name := "Box<u64>", fields := ["u64"], releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
@@ -160,8 +160,8 @@ def rows : List TRow := [
   { name := "EB", variants := [["Box<u64>"], ["u64"]] },
   { name := "PairEB", fields := ["EB", "EB"] },
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
-  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, object := some (.shared, "WindowRecord") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
   { name := "Opt<u64>", variants := [[], ["u64"]] },
   { name := "Opt<Three>", variants := [[], ["u64"], ["u64"]] },
   { name := "Map<Three>", elem := some "Opt<Three>", releaseAction := true, keyed := true },
@@ -173,14 +173,16 @@ def rows : List TRow := [
   { name := "MapPair", fields := ["Map<u8>", "Map<u8>"] },
   { name := "Option<Three>", variants := [[], ["Box<u64>"], ["Box<u64>"]] },
   { name := "Map<Three>", elem := some "Option<Three>", keyed := true, releaseAction := true },
-  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
+  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, object := some (.shared, "Map<u8>") },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
   { name := "Option<Map<u8>>", variants := [[], ["Map<u8>"]] },
   { name := "Map<Map<u8>>", elem := some "Option<Map<u8>>", keyed := true, releaseAction := true },
   { name := "Entries<Map<u8>>", elem := some "Option<Map<u8>>", entryView := some "Option<Map<u8>>" },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
-  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
+  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
+  { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -209,7 +211,7 @@ def cells : TypeCells T where
   primitive t := (row t).primitive
   releaseAction t := (row t).releaseAction
   word := "u64"
-  state t := (row t).state
+  object t := (row t).object
   keyed t := (row t).keyed
   keySet t := (row t).keySet
   entryView t := (row t).entryView
@@ -824,13 +826,17 @@ leaves a value with release work in a binding of a copied type
 return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
 read at the one value the walk is applied to); or a value that passes between
-it and the host holds a handle (`HostValuesHoldNoHandle`). Beside them, a
-value the environment gives the step that is not of its declared type's shape
-(`HostValuesFit`, a premise of the relation that reads the environment). -/
-def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals) (m : Machine Pt) (f : Frame Pt)
-    (here : String) (res : RowResult Pt) : List Finding :=
+it and the host holds a handle (`HostValuesHoldNoHandle`). And whether the row
+hands on a handle no access of its event found at that type
+(`RowsKeepHandleTypes`). Beside them, a value the environment gives the step
+that is not of its declared type's shape (`HostValuesFit`, a premise of the
+relation that reads the environment). -/
+def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) (here : String) (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
-  | some (c, st0, node), .ok store _ ctl =>
+  | some (c, st0, node), .ok store evs ctl =>
+    let typed := handleTypesKeptFrom (keyWidths (valOf vals f.act)) c L.prog (rowStoreBefore L m st f)
+      (RowEvent.accesses evs) ctl 0 0 st0 node.evs
     let rels := (nodeReleases c st0 node.evs).1
     let kept := sameHandles (storeHandles m.store) (storeHandles store ++ ctl.carriedHandles)
     let tempsFit := rels.all fun (l, t) =>
@@ -865,6 +871,7 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
           | _, _ => true
       | _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
+      (if typed then [] else [("RowsKeepHandleTypes", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
       (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)]) ++
@@ -1425,7 +1432,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++
       unrealized ++ beginFindings ++ joins ++
-        lostOwners f.act here res ++ premiseFindings cells env L vals m f here res ++
+        lostOwners f.act here res ++ premiseFindings cells env L vals m st f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
     | none => r1
@@ -1867,9 +1874,9 @@ def Report.rowStatements (r : Report) : List Finding :=
 def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) : Bool :=
   objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o) &&
     s.roots.all fun (r, v) =>
-      match r with
-      | .state o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
-      | _ => true
+      match r.object? with
+      | some o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
+      | none => true
 
 /-- `EndsByHost`, decided. -/
 def endsByHost (t : Array Event) : Bool :=

@@ -255,7 +255,7 @@ theorem ofRelease {walk : Owned → List ObjId} (ok : Kernel.release walk m y p 
         exact first.trans last
   · cases ok
 
-/-- An object's end of life moves what the object's own root held. -/
+/-- An object's end of life moves what the object's own root held, a reference as it is. -/
 theorem ofLife {o : ObjId} {r : Option Place} (ok : endOfLife m y o r = .ok (n, ps)) :
     Quiet (fun h => ∃ k : ObjKind, m.store.root? (k.root o) = some h) m.store n.store := by
   unfold endOfLife at ok
@@ -283,9 +283,11 @@ theorem ofLife {o : ObjId} {r : Option Place} (ok : endOfLife m y o r = .ok (n, 
               rw [Machine.emit_store]
               rw [Machine.emit_store] at get put
               refine (setRoot _ _ none (by intro _ e; cases e)).trans (.put put ?_)
-              intro x e _
+              intro x e ne
               cases e
-              exact ⟨ob.kind, get⟩
+              cases state with
+              | owned _ => exact absurd (owned_places _) ne
+              | ref | range => exact ⟨ob.kind, get⟩
 
 theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
     (ok : reduceCell m y r acts i c = .ok n) : Still m.store n.store := by

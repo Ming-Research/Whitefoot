@@ -307,7 +307,7 @@ private theorem Kept.life [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
                 (k := ob.kind) (o := o) (by simpa only [Machine.emit_store, Machine.setObj] using hv)
               refine Kept.emit ?_ _ _ (by simp)
               exact ⟨ha.1, (ha.2.set _ none (by intros; contradiction)).plain hp
-                (by rintro _ ⟨⟩; exact plain)⟩
+                (by rintro _ ⟨⟩; exact (Held.received_targets _).trans plain)⟩
 
 private theorem Kept.drop (h : Kept m) (sid : StrandId) (act : ActId) :
     Kept ((m.emit sid (activationEnd m act)).dropActivation act) := by

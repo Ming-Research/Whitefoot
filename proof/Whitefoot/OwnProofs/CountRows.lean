@@ -236,10 +236,10 @@ theorem cells_lawful (reach : R.Reached m) : LawfulCells R.tc := by
   unfold RealizesProgram at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
-/-- A creation gives a walk that visits its state exactly. -/
-theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
+/-- A creation gives a walk that visits its state or value exactly. -/
+theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
     (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.create .shared w v d n)) : Visits (w v) v := by
+    (res : R.result m st f = .ok store evs (.create k w v d n)) : Visits (w v) v := by
   obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
   have hc := J.control
   unfold controlMatches at hc
@@ -248,7 +248,7 @@ theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : 
   have hk := (Bool.and_eq_true_iff.mp hc).2
   split at hk
   · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-    rw [hk.1.1.1]
+    rw [hk.1.1.1.2]
     exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
   · contradiction
 
@@ -354,10 +354,12 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
   · exact return_quiet reach run running stack res hq root
 
 /-- A row takes the handles its control carries from the store. -/
-theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepHandles R)
-    (count : Count R (fun _ => 0) m) (running : RunningFrame R.code R.env m s st f)
-    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
-    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) := by
+theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+    (keeps : RowsKeepHandles R)
+    (count : Count R (fun _ => 0) m hist) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (typed : Θ.holds m.store → Θ.holds store) :
+    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) Θ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have id : st.id = s := ExitOthers.strand_id running.2.2.1
   have fid : f.act.1 = s :=
@@ -383,12 +385,21 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
       have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
+  have untyped : ∀ r, (∀ s', R.rootTy st.frames s' r = none) → (∀ y, r ≠ .binding f.act y) →
+      RootKept.Same r m.store store := fun r none_ away =>
+    BinderSet.row_keeps reach running res rf.point rf.body rf.hn none_ (fun y eq => (away y eq).elim)
+      fun y eq => (away y eq).elim
+  have value : ∀ (k : ObjKind) o, k ≠ .shared → RootKept.Same (k.root o) m.store store := by
+    intro k o ne
+    cases k with
+    | shared => exact (ne rfl).elim
+    | frozen => exact untyped (.frozen o) (fun _ => rfl) fun _ eq => nomatch eq
+    | word => exact untyped (.word o) (fun _ => rfl) fun _ eq => nomatch eq
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
-      ({ m with store := store } : Machine P) := by
+      ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
       (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)
-      (fun o v root => ?_) (fun o away _ root => (congrArg Option.isSome (apart o away)).trans root)
-      (fun r v root => ?_) (count.out mem still)
+      (fun k o v root => ?_) (fun o away _ => Home.same fun k => ?_) (fun r v root => ?_) (count.out mem still) typed
     · have eq := perm.count_eq o
       rw [List.count_append] at eq
       show (storeHandles m.store).count o + 0 = (storeHandles store).count o + ctl.carriedHandles.count o
@@ -396,18 +407,21 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
     · have ha : a ∈ store.acts := ha
       rw [kept.acts] at ha
       exact .inl ha
-    · by_cases ho : o ∈ st.holding
-      · exact .inr ho
-      · exact .inl ((apart o ho).symm.trans root)
-    · have untyped : (∀ s', R.rootTy st.frames s' r = none) → (∀ y, r ≠ .binding f.act y) →
-          store.root? r = some v → m.store.root? r = some v := fun none_ away root =>
-        (BinderSet.row_keeps reach running res rf.point rf.body rf.hn none_ (fun y eq => (away y eq).elim)
-          fun y eq => (away y eq).elim).symm.trans root
-      cases r with
+    · by_cases state : k = .shared
+      · subst state
+        by_cases ho : o ∈ st.holding
+        · exact .inr ⟨rfl, ho⟩
+        · exact .inl ((apart o ho).symm.trans root)
+      · exact .inl ((value k o state).symm.trans root)
+    · by_cases state : k = .shared
+      · subst state
+        exact apart o away
+      · exact value k o state
+    · cases r with
       | binding a x => exact .inr (.inl ⟨a, x, rfl⟩)
-      | state o => exact .inr (.inr ⟨o, rfl⟩)
+      | state o => exact .inr (.inr ⟨.shared, o, rfl⟩)
       | constant c => exact .inl ((ConstantsKept.execRow_consts _ _ exec c).symm.trans root)
-      | _ => exact .inl (untyped (fun _ => rfl) (fun _ eq => nomatch eq) root)
+      | _ => exact .inl ((untyped _ (fun _ => rfl) fun _ eq => nomatch eq).symm.trans root)
   exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
 
 end CountRows

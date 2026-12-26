@@ -360,8 +360,8 @@ theorem Sound.through (h : Sound u) (path : Reaches c env (Machine.start c) u)
 /-- An end of life that gives the state to a close. -/
 theorem life_some {s : StrandId} {z : ObjId} {d : Place} {pend : List Pending}
     (h : endOfLife m s z (some d) = .ok (n, pend)) :
-    ∃ ob state, m.obj? z = some ob ∧ pend = [] ∧
-      (m.store.setRoot (ob.kind.root z) none).put d (some state) = some n.store ∧ n.walks = m.walks ∧
+    ∃ ob, ∃ state : Held, m.obj? z = some ob ∧ pend = [] ∧
+      (m.store.setRoot (ob.kind.root z) none).put d (some state.received) = some n.store ∧ n.walks = m.walks ∧
       n.strands = m.strands ∧ ∀ x q, KindIs m x q → KindIs n x q := by
   simp only [endOfLife] at h
   split at h <;> try contradiction

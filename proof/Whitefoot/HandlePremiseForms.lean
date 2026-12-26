@@ -7,8 +7,9 @@ import Whitefoot.PremiseFormsProof
 `handlesNotMadeAt` (`HandlesNotMade`), `creationsListAt`
 (`CreationsListHandles`), `viewsTellAt` (`ViewsTellHandles`) and
 `launchCoveredAt` (`LaunchValuesCovered`), each over any code and the views
-of `SitesOf`. The first two are stronger checks where the premise speaks of
-every value: an accumulated operation and a word's creation fail them.
+of `SitesOf`. Where a premise speaks of every value, a form judges what the
+step has: an accumulated operation fails the first, and the second reads a
+word's walk at the value the word is created with.
 `Fixtures/HandlePremises.lean` runs them.
 -/
 
@@ -50,14 +51,15 @@ def handlesNotMadeAt (c : C) (env : Env) (m : Machine P) : Bool :=
     | _ => true
 
 /-- `CreationsListHandles` at the steps the strands of one machine may take,
-the walk listing the handles in the value's own order. -/
+the walk listing the handles in the value's own order. A word's walk is read
+at the value it is created with, which holds none (`Control.receivesValue`). -/
 def creationsListAt (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>
       match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
       | .ok _ _ (.create .frozen walk v _ _) => walk v == v.handles && !m.holdsShared (.owned v)
-      | .ok _ _ (.create .word _ _ _ _) => false
+      | .ok _ _ (.create .word walk v _ _) => v.handles.isEmpty && (walk v).isEmpty
       | _ => true
     | _, _, _ => true
 

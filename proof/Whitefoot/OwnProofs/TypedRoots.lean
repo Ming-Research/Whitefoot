@@ -1,0 +1,352 @@
+import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.OwnProofs.CallCover
+import Whitefoot.OwnProofs.CallEntry
+import Whitefoot.OwnProofs.CreationTrail
+import Whitefoot.OwnProofs.ExitActs
+import Whitefoot.OwnProofs.HandleMoves
+import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.OwnProofs.StateRuns
+import Whitefoot.OwnProofs.StatementBindingsTyped
+import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.TypedHandles
+
+/-!
+# The handles a machine holds name objects of their types
+
+`Typed R H m` says that every handle machine `m` holds at a place with a type
+names an object the list `H` has at that type: below the bindings the frames
+declare and the arguments prepared for a self-tail call, below the state of an
+object of `H`, and in the result of a strand still to be joined, at the type of
+the binding that receives it; and that a statement binding is declared with the
+type `H` has of the object it names. The type is that of the state the
+handle's own type names, so it is the type a statement on the object reads its
+state at.
+
+`says` is the part of it about the store, which the parts of a step keep
+(`HandleMoves.Moves`), and `Typed.passed` gives what the machine before a step
+says at the types of the frames after it.
+-/
+
+namespace Kernel
+namespace HandleTypes
+
+open HandleMoves StrandJoins StatementBindings HandleCount Strands
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
+  {H H' : List (ObjId × Ty)} {hist : Option (List (ObjId × Ty))} {xs : List (Strand P)} {s t : Store}
+
+/-- Function `fn` gives binding `x` of its activations type `t`: an own-mode
+binding it declares, or the temporary of an argument of its self-tail call. -/
+def Named (R : Realized C P Ty) (fn : Nat) (x : String) (t : Ty) : Prop :=
+  (∃ b, R.prog[fn]? = some b ∧ b.decl? x = some (t, .own)) ∨
+    ∃ i, x = tempName "arg" i ∧ (paramTys R.prog fn)[i]? = some t
+
+/-- The types of the roots of the strands `xs`: of a frame's binding, what its
+function gives it, and of an object's state, the type `H` has of it. -/
+def TypedRoot (R : Realized C P Ty) (H : List (ObjId × Ty)) (xs : List (Strand P)) : Root → Ty → Prop
+  | .binding a x, t => ∃ y ∈ xs, ∃ c ∈ y.frames, c.act = a ∧ ∃ fn k, R.nodeOf c.point = some (fn, k) ∧ Named R fn x t
+  | .state o, t => (o, t) ∈ H
+  | _, _ => False
+
+/-- Strand `y` is to join strand `i`, which a frame with activation `a`
+started. -/
+def Linked (y : Strand P) (a : ActId) (i : StrandId) : Prop :=
+  (∃ g rest, y.frames = g :: rest ∧ g.act = a ∧ i ∈ awaited y.mode) ∨ ∃ g ∈ y.frames, g.act = a ∧ i ∈ g.children
+
+/-- Below every root with a type a store holds only handles of objects of the
+list, at their types; without a list it says nothing. -/
+def says (R : Realized C P Ty) (hist : Option (List (ObjId × Ty))) (xs : List (Strand P)) : Says where
+  holds s := ∀ H, hist = some H → ∀ r t, TypedRoot R H xs r t → Good R.tc H s r t
+  less back h H eq r t root := (h H eq r t root).same (back r)
+  take := fun {s t q} put h H eq r ty root => by
+    by_cases same : r = q.root
+    · rw [same] at root ⊢
+      exact (h H eq _ _ root).put put fun _ h => nomatch h
+    · exact (h H eq _ _ root).apart put same
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A write keeps `says` where the value holds only handles of the list at the
+type of the place, if it has one. -/
+theorem says_put {q : Place} {v : Held}
+    (new : ∀ H, hist = some H → ∀ T, TypedRoot R H xs q.root T →
+      ∃ ty, RowKept.walk R.tc s ⟨q.root, []⟩ T q.path = some ty ∧ GoodHeld R.tc H ty v)
+    (put : s.put q (some v) = some t) (h : (says R hist xs).holds s) : (says R hist xs).holds t := by
+  intro H eq r ty root
+  by_cases same : r = q.root
+  · rw [same] at root ⊢
+    refine (h H eq _ _ root).put put fun w hw => .inl ?_
+    obtain rfl := Option.some.inj hw
+    exact new H eq ty root
+  · exact (h H eq _ _ root).apart put same
+
+omit [Code C P] [DecidableEq Ty] in
+/-- `says_put` of a whole root. -/
+theorem says_root {r : Root} {v : Held}
+    (new : ∀ H, hist = some H → ∀ T, TypedRoot R H xs r T → GoodHeld R.tc H T v)
+    (h : (says R hist xs).holds s) : (says R hist xs).holds (s.setRoot r (some v)) :=
+  says_put (q := ⟨r, []⟩) (fun H eq T root => ⟨T, by simp [RowKept.walk], new H eq T root⟩) (Store.put_root _ _ _) h
+
+/-- What a list of creations says of the handles a machine holds. -/
+structure Typed (R : Realized C P Ty) (H : List (ObjId × Ty)) (m : Machine P) : Prop where
+  roots : ∀ r t, TypedRoot R H m.strands r t → Good R.tc H m.store r t
+  /-- A statement binding is declared with the type of the object it names. -/
+  binders : ∀ o d, BinderNames R m o d → ∃ t, d = some (t, .ref) ∧ (o, t) ∈ H
+  results : ∀ y ∈ m.strands, ∀ v, y.result = some v → ∀ a x, y.resultTo = some (Place.binding a x) →
+    (∃ z ∈ m.strands, Linked z a y.id) → ∀ t, TypedRoot R H m.strands (.binding a x) t → GoodHeld R.tc H t v
+
+/-- What machine `m` holds, at the types of the frames of the machine `m₂` its
+step leaves and by its list. -/
+structure Passed (R : Realized C P Ty) (H : List (ObjId × Ty)) (m m₂ : Machine P) : Prop where
+  roots : ∀ r t, TypedRoot R H m₂.strands r t → Good R.tc H m.store r t
+  binders : ∀ o d, BinderNames R m₂ o d → ∃ t, d = some (t, .ref) ∧ (o, t) ∈ H
+  results : ∀ y ∈ m.strands, ∀ v, y.result = some v → ∀ a x, y.resultTo = some (Place.binding a x) →
+    (∃ z ∈ m.strands, Linked z a y.id) → ∀ t, TypedRoot R H m₂.strands (.binding a x) t → GoodHeld R.tc H t v
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame that goes on in its function keeps the types of its bindings. -/
+theorem old_root {c : Frame P} (old : Old R m c) {fn k : Nat} (point : R.nodeOf c.point = some (fn, k)) {x : String}
+    {t : Ty} (named : Named R fn x t) : TypedRoot R H m.strands (.binding c.act x) t := by
+  obtain ⟨y, hy, g, hg, act, node⟩ := old
+  obtain ⟨j, hj⟩ := node fn k point
+  exact ⟨y, hy, g, hg, act, fn, j, hj, named⟩
+
+/-- The activation of a frame that started a strand to be joined exists. -/
+theorem linked_live {K : Machine P → Prop} (reach : R.ReachedWith K m) {z : Strand P} (hz : z ∈ m.strands)
+    {a : ActId} {i : StrandId} (h : Linked z a i) : a ∈ m.store.acts := by
+  have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hz
+  rcases h with ⟨g, rest, frames, rfl, _⟩ | ⟨g, hg, rfl, _⟩
+  · exact StrandOrigins.frameLive reach.2.2.1 found (by rw [frames]; exact List.mem_cons_self)
+  · exact StrandOrigins.frameLive reach.2.2.1 found hg
+
+omit [DecidableEq Ty] in
+/-- A root with a type after a step has that type before, or its activation or
+its object is new. -/
+theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Frames R m m₂) {r : Root} {t : Ty}
+    (root : TypedRoot R H' m₂.strands r t) :
+    TypedRoot R H m.strands r t ∨ (∃ a x, r = .binding a x ∧ a ∉ m.store.acts) ∨
+      ∃ o t', r = .state o ∧ Creates R m y o t' := by
+  cases r with
+  | binding a x =>
+    obtain ⟨z, hz, c, hc, act, fn, k, point, named⟩ := root
+    subst act
+    rcases frames z hz c hc with old | new
+    · exact .inl (old_root old point named)
+    · exact .inr (.inl ⟨_, _, rfl, new.2⟩)
+  | state o => exact (grows.back o t root).imp id fun new => .inr ⟨o, t, rfl, new⟩
+  | _ => exact root.elim
+
+/-- The step passes on what its machine holds. -/
+theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedWith K m) (registry : Registry m)
+    (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂) : Passed R H' m m₂ := by
+  obtain ⟨frames, t0, names⟩ := back
+  refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_⟩
+  · rcases root.before grows frames with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
+    · exact (typed.roots r t old).mono grows.keeps
+    · exact good_root fun v here => absurd (active _ _ _ here) new
+    · refine good_root fun v here => ?_
+      obtain ⟨_, there, _⟩ := registry.state .shared o v here
+      rw [(creates_fresh new).1] at there
+      cases there
+  · rcases names o d h with old | ⟨t, _, eq, _, walk, _, one⟩
+    · obtain ⟨t, eq, mem⟩ := typed.binders o d old
+      exact ⟨t, eq, grows.keeps _ mem⟩
+    · obtain ⟨u, mem⟩ := grows.listed o _ walk
+      rw [one u (grows.created o u mem)] at mem
+      exact ⟨t, eq, grows.keeps _ mem⟩
+  · obtain ⟨z, hz, link⟩ := linked
+    rcases root.before grows frames with old | ⟨a', x', eq, new⟩ | ⟨_, _, eq, _⟩
+    · exact (typed.results y hy v result a x to ⟨z, hz, link⟩ t old).mono grows.keeps
+    · rw [← (Root.binding.inj eq).1] at new
+      exact absurd (linked_live reach hz link) new
+    · cases eq
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A strand that awaits nothing, and whose frames started no strand but those
+the frames with their activations had started before, links as before. -/
+theorem Linked.back {y y' : Strand P} (mode : awaited y'.mode = [])
+    (frames : ∀ g ∈ y'.frames, ∀ i ∈ g.children, ∃ g' ∈ y.frames, g'.act = g.act ∧ i ∈ g'.children) {a : ActId}
+    {i : StrandId} (h : Linked y' a i) : Linked y a i := by
+  rcases h with ⟨_, _, _, _, mem⟩ | ⟨g, hg, act, mem⟩
+  · rw [mode] at mem
+    cases mem
+  · obtain ⟨g', hg', act', mem⟩ := frames g hg i mem
+    exact .inr ⟨g', hg', act'.trans act, mem⟩
+
+/-! ## The types a function gives its bindings -/
+
+/-- A declared binding has the type of its declaration alone. -/
+theorem Named.decl {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : Nat} {b : Body Ty} {x : String} {t t' : Ty}
+    {mode : BindMode} (body : R.prog[fn]? = some b) (here : b.decl? x = some (t', mode)) (named : Named R fn x t) :
+    t = t' ∧ mode = .own := by
+  rcases named with ⟨b', body', decl⟩ | ⟨i, rfl, _⟩
+  · obtain rfl := Option.some.inj (body.symm.trans body')
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans decl))
+    exact ⟨rfl, rfl⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
+    have user := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b (List.mem_of_getElem? body))).2
+    obtain ⟨p, mem, _⟩ := Option.map_eq_some_iff.mp here
+    have mem : tempName "arg" i ∈ (b.params ++ b.locals).map Prod.fst :=
+      List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some mem, by simpa using List.find?_some mem⟩
+    have user := List.all_eq_true.mp user _ (List.mem_append_left _ (List.mem_append_left _ mem))
+    rw [Creation.argument_machine] at user
+    cases user
+
+/-- What a binding of a frame of the machine has after the step is what its
+function gives it. -/
+theorem root_named {K : Machine P → Prop} (reach : R.ReachedWith K m) (frames : Frames R m m₂) {y : Strand P}
+    (hy : y ∈ m.strands) {f : Frame P} (hf : f ∈ y.frames) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j))
+    {x : String} {t : Ty} (root : TypedRoot R H m₂.strands (.binding f.act x) t) : Named R fn x t := by
+  obtain ⟨z, hz, c, hc, act, fn', k, there, named⟩ := root
+  rcases frames z hz c hc with ⟨y', hy', g, hg, same, node⟩ | new
+  · obtain ⟨j', at_⟩ := node fn' k there
+    obtain ⟨_, rfl⟩ := ExitActs.frames_unique reach hy' hy hg hf (same.trans act)
+    rw [point] at at_
+    rw [(Prod.mk.inj (Option.some.inj at_)).1]
+    exact named
+  · rw [act] at new
+    have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy
+    exact absurd (StrandOrigins.frameLive reach.2.2.1 found hf) new.2
+
+omit [DecidableEq Ty] in
+/-- A handle has one pair at most, its object's with the type of the state its
+own type names. -/
+theorem goodHeld_handle {tc : TypeCells Ty} {ty : Ty} {o : ObjId}
+    (mem : ∀ u, tc.state ty = some u → (o, u) ∈ H) : GoodHeld tc H ty (.owned (.handle o)) := by
+  intro o' u' h
+  obtain ⟨l, e, at_, type_, _, state'⟩ := mem_typed.mp (show (o', u') ∈ typedHandles tc ty (.handle o) from h)
+  cases l with
+  | nil =>
+    obtain rfl : o = o' := by simpa [Owned.at?] using at_
+    obtain rfl : ty = e := by simpa [typeAtPath] using type_
+    exact mem u' state'
+  | cons _ _ => simp [Owned.at?] at at_
+
+/-! ## What a control writes -/
+
+/-- The typed handles a control takes from its row to where it puts them: those
+of a new state, of the arguments it binds and of a returned value, each value
+at the type the function `b` or the callee declares, and the object of a
+further handle or of a begun statement, at the state type of the handle it was
+read from. -/
+def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev Ty → Control P → List (ObjId × Ty)
+  | .share _ _ t, .create _ _ v _ _ => typedHandles tc t v
+  | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
+    handlesPassed tc prog f args
+  | .ret _ _, .ret [v] => (b.result.map (typedHandles tc · v)).getD []
+  | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
+    (((b.placeTy tc h).bind tc.state).map (o, ·)).toList
+  | _, _ => []
+
+/-- An argument of a call or a start holds only passed handles at the type its
+binding has. -/
+theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : Nat} {args : List (String × Held)}
+    (names : args.map Prod.fst = ((R.prog[fn]?).map Body.boundNames).getD [])
+    (handed : ∀ p ∈ handlesPassed R.tc R.prog fn args, p ∈ H) {x : String} {v : Held} (mem : (x, v) ∈ args) {t : Ty}
+    (named : Named R fn x t) : GoodHeld R.tc H t v := by
+  obtain ⟨b, body⟩ : ∃ b, R.prog[fn]? = some b := by
+    cases body : R.prog[fn]? with
+    | some b => exact ⟨b, rfl⟩
+    | none =>
+      have mem := List.mem_map_of_mem (f := Prod.fst) mem
+      rw [names, body] at mem
+      cases mem
+  rw [body] at names
+  have names : args.map Prod.fst = b.boundNames := names
+  have tys : paramTys R.prog fn = b.params.map (·.2.1) := by simp [paramTys, body]
+  obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp mem
+  have name : b.boundNames[i]? = some x := by
+    rw [← names, List.getElem?_map, at_]
+    rfl
+  unfold Body.boundNames at name
+  by_cases less : i < (b.params.map (·.1)).length
+  · rw [List.getElem?_append_left less, List.getElem?_map] at name
+    obtain ⟨⟨x', t', mode⟩, param, same⟩ := Option.map_eq_some_iff.mp name
+    have same : x' = x := same
+    subst same
+    have decl := StructuralRow.param_decl (StateRuns.names_nodup reach body) (List.mem_of_getElem? param)
+    obtain ⟨rfl, _⟩ := named.decl reach body decl
+    intro o u held
+    refine handed _ (List.mem_flatMap.mpr ⟨(t, x', v), List.mem_iff_getElem?.mpr ⟨i, ?_⟩, held⟩)
+    rw [List.getElem?_zip_eq_some]
+    exact ⟨by rw [tys, List.getElem?_map, param]; rfl, at_⟩
+  · -- past the parameters a call binds the entry targets, whose names no declaration has
+    rw [List.getElem?_append_right (Nat.le_of_not_lt less), List.getElem?_map] at name
+    obtain ⟨p, _, rfl⟩ := Option.map_eq_some_iff.mp name
+    rcases named with ⟨b', body', decl⟩ | ⟨k, eq, _⟩
+    · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
+      have user := Creation.declared_name formed body' decl
+      rw [Creation.entry_machine] at user
+      cases user
+    · exact absurd eq (entry_ne_argument _ _)
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The arguments bound in a new activation keep `says`. -/
+theorem says_args {a : ActId} {args : List (String × Held)} (active : Active s) (fresh : a ∉ s.acts)
+    (names : (args.map Prod.fst).Nodup)
+    (new : ∀ H, hist = some H → ∀ x v, (x, v) ∈ args → ∀ t, TypedRoot R H xs (.binding a x) t → GoodHeld R.tc H t v)
+    (h : (says R hist xs).holds s) : (says R hist xs).holds (bindArgs s a args) := by
+  intro H eq r t root
+  by_cases here : ∃ x, r = .binding a x
+  · obtain ⟨x, rfl⟩ := here
+    refine good_root fun v found => ?_
+    by_cases bound : x ∈ args.map Prod.fst
+    · obtain ⟨⟨x', w⟩, mem, same⟩ := List.mem_map.mp bound
+      have same : x' = x := same
+      subst same
+      rw [bindArgs_root names mem] at found
+      obtain rfl := Option.some.inj found
+      exact new H eq x' w mem t root
+    · exact absurd (active a x v ((bind_fold_other args (s.beginActivation a) bound).symm.trans found)) fresh
+  · exact (h H eq r t root).same fun v found =>
+      (bindArgs_other s a args r fun x same => here ⟨x, same⟩).symm.trans found
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The type at a place's position under its root is the walk's to it, in any
+store that has the root's value. -/
+theorem typeUnder_walk {tc : TypeCells Ty} {T want : Ty} {q : Place}
+    (same : ∀ v, s.root? q.root = some v → t.root? q.root = some v)
+    (h : typeUnder tc s T ⟨q.root, []⟩ q = some want) : RowKept.walk tc t ⟨q.root, []⟩ T q.path = some want := by
+  unfold typeUnder at h
+  split at h
+  · cases h
+  · simp only [List.length_nil, List.drop_zero] at h
+    split at h
+    · rename_i empty
+      rw [List.isEmpty_iff.mp empty]
+      simpa [RowKept.walk] using h
+    · split at h
+      · rename_i v get
+        rw [RowKept.walk_owned (q := ⟨q.root, []⟩) (same _ get)]
+        exact h
+      · cases h
+
+/-- A strand to be joined whose result a binding receives has a result of the
+type the function that started it declares the binding with. -/
+theorem linked_fits {K : Machine P → Prop} (reach : R.ReachedWith K m) (nd : (m.strands.map Strand.id).Nodup)
+    {y z : Strand P} (hy : y ∈ m.strands) (hz : z ∈ m.strands) {a : ActId} {x : String} (link : Linked z a y.id)
+    (to : y.resultTo = some (Place.binding a x)) :
+    ∃ g ∈ z.frames, g.act = a ∧ ∃ fn k b t, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
+      b.decl? x = some (t, .own) ∧ ResultFits R.tc R.prog R.nodeOf y t := by
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 z hz
+  have take : ∀ g ∈ z.frames, g.act = a → ChildOf R.tc R.prog R.nodeOf m.strands g y.id →
+      ∃ g ∈ z.frames, g.act = a ∧ ∃ fn k b t, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
+        b.decl? x = some (t, .own) ∧ ResultFits R.tc R.prog R.nodeOf y t := by
+    rintro g hg act ⟨y', at_, child⟩
+    have found : strandAt m.strands y.id = some y := strand?_of_nodup nd hy
+    obtain rfl := Option.some.inj (found.symm.trans at_)
+    exact ⟨g, hg, act, child x (by rw [to, act])⟩
+  rcases link with ⟨g, rest, frames, act, mem⟩ | ⟨g, hg, act, mem⟩
+  · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩
+    · rw [mode] at mem
+      cases mem
+    · rw [mode] at mem
+      obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans frames')
+      obtain ⟨_, _, _, _, _, _, _, _, _, children⟩ := waits
+      exact take g (by rw [frames]; exact List.mem_cons_self) act (children _ mem)
+    · rw [mode] at mem
+      cases mem
+  · exact take g hg act (shape.children g hg _ mem)
+
+end HandleTypes
+end Kernel

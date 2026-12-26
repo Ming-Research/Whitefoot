@@ -136,14 +136,14 @@ theorem Machine.start_root?_state [Code C P] (c : C) (record : Bool := true) (o 
 
 /-- Whether a control is one a realized step of a program that starts and
 joins no strand ends with: going on at a node, leaving scopes, a call, a
-return, the creation of a shared object, a host call, an input, or a host call
+return, the creation of an object, a host call, an input, or a host call
 that ends the execution. -/
 def Control.realizable : Control P → Bool
   | .goto _ => true
   | .scopeExit .. => true
   | .call .. => true
   | .ret _ => true
-  | .create .shared .. => true
+  | .create .. => true
   | .host .. => true
   | .input .. => true
   | .endExecution .. => true

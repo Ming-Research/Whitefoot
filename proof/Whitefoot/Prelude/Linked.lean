@@ -233,14 +233,6 @@ private theorem variantResult_ends (n : String) (vs : List Owned) :
   · exact ret_ends _
   · row_ends
 
-private theorem receive_ends (a : ActId) : Fine (Ends next cont) (receive a) := by
-  unfold receive
-  refine .consume _ _ fun _ => ?_
-  split
-  · exact variantResult_ends _ _
-  · exact variantResult_ends _ _
-  · row_ends
-
 private theorem takeResult_ends (a : ActId) : Fine (Ends next cont) (takeResult a) := by
   unfold takeResult
   refine .consume _ _ fun _ => ?_
@@ -454,7 +446,7 @@ private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Bo
   split at h
   · obtain rfl := Option.some.inj h
     exact two_stays one _ _ (fun _ => .write _ _ _
-      (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) receive_ends
+      (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) takeResult_ends
   split at h
   · obtain rfl := Option.some.inj h
     exact two_stays one _ _ (fun _ => exit_ends trivial _ _) leave_ends

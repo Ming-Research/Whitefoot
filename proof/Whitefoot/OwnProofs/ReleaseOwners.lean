@@ -2120,7 +2120,7 @@ private def Route (R : Realized C P Ty) (fn : Nat) (b : Body Ty) (node : Node Ty
   | .call entry args dest resume =>
     ¬HasTail node ∧ Continues R fn b node resume ∧ Callee R entry args ∧ SafeDest dest
   | .ret _ => ¬HasTail node
-  | .create .shared _ _ d p | .share _ d p => Continues R fn b node p ∧ Ordinary d.root
+  | .create _ _ _ d p | .share _ d p => Continues R fn b node p ∧ Ordinary d.root
   | .start entry args dest p _ =>
     ¬HasTail node ∧ Continues R fn b node p ∧ Callee R entry args ∧ SafeDest dest.toList
   | .join _ | .joinOne .. | .atomicBegin .. => ¬HasTail node
@@ -2217,7 +2217,6 @@ private theorem route (hg : tailCallsTransfer R.prog = true)
       exact not_tail tails hl rfl
     · contradiction
   case create kind walk v d p =>
-    cases kind <;> try contradiction
     have h := (Bool.and_eq_true_iff.mp hc).2
     split at h
     · rename_i x src t hl
@@ -2465,17 +2464,17 @@ private theorem begin_store {o : ObjId} (h : beginStatement m s o = .ok m') : m'
     | (cases h; done)
     | (cases h; exact emit_store _ _ _)
 
-private theorem create_preserves {hs : List ObjId} {o : ObjId} {w : Owned → List ObjId}
+private theorem create_preserves {hs : List ObjId} {o : ObjId} {k : ObjKind} {w : Owned → List ObjId}
     {v : Owned} {d : Place} (hd : Ordinary d.root)
-    (h : create m s hs o .shared w v d = .ok m') : Preserves m.store m'.store := by
+    (h : create m s hs o k w v d = .ok m') : Preserves m.store m'.store := by
   unfold create at h
   have hw := lifecycle_preserves hd h
   rw [emit_store] at hw
   refine Preserves.trans ?_ hw
   refine ⟨rfl, ?_⟩
   intro a x _ hx
-  change (m.store.setRoot (.state o) (some (.owned v))).root? (.binding a x) ≠ none at hx
-  rwa [Store.root?_setRoot_other _ _ (by intro h; cases h)] at hx
+  change (m.store.setRoot (k.root o) (some (.owned v))).root? (.binding a x) ≠ none at hx
+  rwa [Store.root?_setRoot_other _ _ (by cases k <;> (intro h; cases h))] at hx
 
 private theorem handle_end {o : ObjId} (h : endHandle m s o none = .ok (m', ps)) :
     m'.store = m.store ∧ SafePending ps := by
@@ -2816,20 +2815,17 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
       exact stack
   case ret r => exact return_keeps own others hf.1 hd to hp ha h
   case create kind w v d p =>
-    cases kind
-    case shared =>
-      obtain ⟨next, ordinary⟩ := route
-      simp only [applyControl] at h
-      split at h
-      · rename_i m2 hc
-        have he := create_strands hc
-        rw [reached_dest hd] at hc
-        have kept := create_preserves ordinary hc
-        have stack := (ha.advance hn hb row (g := {f with point := p}) rfl rfl next).keep (kept.away _)
-        cases h
-        exact hset _ _ he rfl (kept.away _) rfl (owes hp) stack
-      · cases h
-    all_goals cases route
+    obtain ⟨next, ordinary⟩ := route
+    simp only [applyControl] at h
+    split at h
+    · rename_i m2 hc
+      have he := create_strands hc
+      rw [reached_dest hd] at hc
+      have kept := create_preserves ordinary hc
+      have stack := (ha.advance hn hb row (g := {f with point := p}) rfl rfl next).keep (kept.away _)
+      cases h
+      exact hset _ _ he rfl (kept.away _) rfl (owes hp) stack
+    · cases h
   case start entry args dest p walk =>
     obtain ⟨ht, next, callee, safe⟩ := route
     let child : StrandId := f.origin ++ [(m.counts f.origin).started]

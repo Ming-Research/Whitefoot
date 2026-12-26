@@ -763,7 +763,7 @@ theorem endOfLife (h : Built m u st v) {r : Option Place}
     obtain ⟨refs, acts⟩ := cut.put put (by
       intro _ _ eq
       cases eq
-      exact .value owned)
+      exact .value ((Held.received_targets _).trans owned))
     have target := recv d rfl
     have root : Writable m u st ⟨ob.kind.root o, []⟩ := .object z _
     refine ⟨(next.store refs acts).emit _ ?_, by simp⟩

@@ -770,17 +770,8 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     | shared => exact Hold.unheld reach hother f.origin named
     | _ => exact named
   · rintro kind w v d n rfl
-    cases kind with
-    | shared =>
-      obtain ⟨x, _, _, _, rfl, _⟩ := WaitingCreate.destination reach run res
-      exact own f head x
-    | _ =>
-      exfalso
-      revert matched
-      unfold controlMatches
-      generalize nodeReleases c input node.evs = pair
-      obtain ⟨_, _⟩ := pair
-      simp
+    obtain ⟨x, _, _, _, rfl, _⟩ := WaitingCreate.destination reach run res
+    exact own f head x
   · rintro o d n rfl
     obtain ⟨x, rfl⟩ := share_own matched
     exact own f head x
