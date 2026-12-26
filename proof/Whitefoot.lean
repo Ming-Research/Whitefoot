@@ -552,6 +552,10 @@ import Whitefoot.ConcurrencyProof.HandleHolders
 import Whitefoot.ConcurrencyProof.HandleTurns
 import Whitefoot.ConcurrencyProof.EndingSteps
 import Whitefoot.ConcurrencyProof.HandleMoves
+import Whitefoot.ConcurrencyProof.HolderJoins
+import Whitefoot.ConcurrencyProof.HolderOrder
+import Whitefoot.ConcurrencyProof.HolderSources
+import Whitefoot.ConcurrencyProof.HolderSteps
 import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
@@ -1423,6 +1427,7 @@ import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
