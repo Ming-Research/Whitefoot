@@ -33,6 +33,15 @@ def Loc.mapSyms (g : Sym → Sym) : Loc T → Loc T
   | .path p => .path (p.mapSyms g)
   | .cover a t suffix measured => .cover (a.mapSyms g) t (suffix.map (StepR.mapSyms g)) measured
 
+/-- Renaming no symbol changes no location. -/
+theorem Loc.mapSyms_id (l : Loc T) : l.mapSyms id = l := by
+  have each : (StepR.mapSyms id : StepR T → StepR T) = id := by
+    funext s
+    cases s <;> rfl
+  cases l with
+  | path p => simp only [mapSyms, RPlace.mapSyms, each, List.map_id]
+  | cover a t suffix measured => simp only [mapSyms, RPlace.mapSyms, each, List.map_id]
+
 theorem stepsDuringCall_mapSyms (g : Sym → Sym) :
     ∀ ss : List (StepR T), stepsDuringCall (ss.map (StepR.mapSyms g)) = (stepsDuringCall ss).map (StepR.mapSyms g)
   | [] => rfl

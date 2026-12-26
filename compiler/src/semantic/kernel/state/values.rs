@@ -286,6 +286,12 @@ pub(crate) enum Node {
     Sum { terms: Vec<(ValueId, Num)>, constant: Num },
     /// An integer constant a storage row's Result value cell names.
     Constant(i128),
+    /// The product of two or more values, one of them a constant expression
+    /// over const generics, exact whatever its size and no value of the
+    /// program, as a sum is none [REL-2]. [`super::State::product`] alone
+    /// builds one: its factors are sorted, and none is a product, an integer
+    /// constant or, but for a product of two sums, a sum.
+    Product(Vec<ValueId>),
     /// The symbolic constant a const generic is at the symbolic instance,
     /// one value at every read of it [MSR-6, REL-2].
     ConstGeneric(DeclarationId),

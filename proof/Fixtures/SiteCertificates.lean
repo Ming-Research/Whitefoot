@@ -116,6 +116,10 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("an offset that is the binder's by the cases of a branch (#2138)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = i;", "} else {", "  let m = i + 0_u64;",
       "  set k = m;", "}", "if k < 64_u64 {", "  set a^[k] = i;", "}"], [("left out", false)]),
+  ("one element written in a branch one iteration takes (#2138)",
+    fill [] ["if i == 1_u64 {", "  set a^[0_u64] = i;", "}"], [("left out", false)]),
+  ("the same reached through a reference formed before the branch (#2138)",
+    fill [] ["let r = &a^[0_u64];", "if i == 1_u64 {", "  set r^ = i;", "}"], [("left out", false)]),
   ("a step that names a range fact (#2138)",
     fill (row ++ ["use small(p);"]) ("let o = words * i;" :: guarded "o")
       (clause := ["  requires forall small(k in 0_u64..count): k < count;"]), [("left out", false)]),

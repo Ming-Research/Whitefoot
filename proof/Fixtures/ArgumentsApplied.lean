@@ -606,7 +606,7 @@ def judge : Judges Unit where
   nodes := []
   holdsHandle := fun _ => false
 
-def reading : LaunchReading Pt Unit FTy where
+def reading : RunReading Pt Unit FTy where
   views := fun _ => .run []
   states := fun _ => real.states "main" 0
   loc := fun _ _ => none

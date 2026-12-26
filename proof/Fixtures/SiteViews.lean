@@ -302,10 +302,11 @@ def withSites (sites : List SourceSite) : SiteCode := { overlapCaseCode with sit
 #guard !formedB (withSites [{ fn := "main", first := [5], count := 2 }])
 #guard !formedB (withSites [{ fn := "main", first := [2], form := .loop }])
 #guard !formedB (withSites [{ fn := "absent", first := [2], count := 2 }])
--- The first position in no block, though the same two statements follow.
-#eval leadingSiteCode.sites
-#guard leadingSiteCode.sites == [{ fn := "relay", first := [0], count := 2 }]
+-- `relay` is `pure`, so its call makes no access of `x` that conflicts with the
+-- write of its declaration [PAR-1, EFF-5], and `main` has a site too.
+#guard leadingSiteCode.sites == [{ fn := "main", first := [0], count := 2 }, { fn := "relay", first := [0], count := 2 }]
 #guard formedB leadingSiteCode
+-- The first position in no block, though the same two statements follow.
 #guard !formedB { leadingSiteCode with sites := [{ fn := "relay", first := [], count := 2 }] }
 
 end Probe.SiteViews
