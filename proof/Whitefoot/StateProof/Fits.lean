@@ -874,10 +874,11 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     refine ⟨?_, hslot b es ks rfl q hq⟩
     obtain ⟨h1, _, h3⟩ := hall q hq
     refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (h3 "")
-    obtain ⟨r1, rfl⟩ := covers_split hcov
-    obtain ⟨r2, rfl⟩ := covers_split h1
+    obtain ⟨r1, hr1⟩ := covers_split hcov
+    obtain ⟨r2, hr2⟩ := covers_split h1
     have h4 := covers_append q0 (r1 ++ r2)
     rw [← List.append_assoc] at h4
+    rw [hr2, hr1]
     exact h4
 
 end StateProof

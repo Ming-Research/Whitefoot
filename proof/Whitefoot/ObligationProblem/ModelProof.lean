@@ -1858,7 +1858,8 @@ theorem Base.region_put (B : Base E v entry now hist) {name old before : String}
     dsimp only at hps
     obtain ⟨_, hg, hps⟩ := rel_bind_some hps
     refine ⟨sel, o, hat, ho, ?_, fold_changed ps o _ (fun x hx => ?_) hout⟩
-    · exact of_guard_some hg
+    · have hg := of_guard_some hg
+      exact hg
     · obtain ⟨part, hpart, hx'⟩ := mapM_mem hps _ hx
       obtain ⟨hpart, hsup⟩ := List.mem_filter.1 hpart
       have hxe : x = ⟨b.root, b.path ++ (t ++ part.path)⟩ := by
@@ -4429,7 +4430,7 @@ theorem Base.len_held {x : String} {T cty : σ.Ty} {w c : Owned} {P : List Strin
     (hc : w.at? t = some c) :
     LenBound σ cty c (ZBound.val E.labels (E.mem v (evalAll σ v E.st)) (lenAt x P)) := by
   intro y h0 hy
-  refine len_bound (g := E.mem v (evalAll σ v E.st)) P T cty t w c hf hc y h0 ?_
+  refine len_bound (L := E.labels) (g := E.mem v (evalAll σ v E.st)) P T cty t w c hf hc y h0 ?_
   have h1 : ZBound.val E.labels (E.mem v (evalAll σ v E.st)) (lenAt x P) = E.mem v (evalAll σ v E.st) x
       (stepsOf E.labels (E.mem v (evalAll σ v E.st)) (P.map .field) ++
         [.sel ((labelAt E.labels (.measure "len")).getD E.labels.length)]) + 0 := rfl
@@ -4500,6 +4501,16 @@ theorem Base.region_zone (B : Base E v entry now hist) {name old before : String
     rw [under_steps]
     exact ht
 
+/-- What gives a value only under a condition gives it where the condition
+holds. -/
+theorem of_ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {k : α}
+    (h : (if c then a else none) = some k) : c ∧ a = some k := by
+  by_cases hc : c
+  · rw [if_pos hc] at h
+    exact ⟨hc, h⟩
+  · rw [if_neg hc] at h
+    cases h
+
 /-- A version a call leaves holds what the version found for it holds along each
 path that touches none of the parts found. -/
 theorem Base.part_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {k : String × List Zone}
@@ -4513,29 +4524,25 @@ theorem Base.part_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E
   · next old before src row =>
     obtain ⟨P, hP, hk⟩ := Option.bind_eq_some_iff.1 hk
     obtain ⟨⟨tf, cty⟩, hfs, hk⟩ := Option.bind_eq_some_iff.1 hk
-    split at hk
-    · next hc =>
-      cases hk
-      rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at hc
-      obtain ⟨⟨⟨⟨⟨hpath, hsel⟩, hbes⟩, hold⟩, hbef⟩, hlen⟩ := hc
-      cases hv : contentValue (evalAll σ v E.st) name with
-      | none =>
-        refine (congrFun (B.mem_fallback hn hv) q).trans ?_
-        simp only [fallback, Env.copyOf, Option.filter_none]
-      | some w =>
-        refine B.region_zone hn hv hP hfs hpath (bne_iff_ne.1 hsel) (beside_of hbes) (named_ty B.laws hold)
-          (named_ty B.laws hbef) ?_ (fun b hb => ?_) (hq _ List.mem_cons_self)
-        · rw [Bool.or_eq_true, beq_iff_eq] at hlen
-          refine hlen.imp_right fun h m hm => ?_
-          rw [hm] at h
-          exact beq_iff_eq.1 h
-        · split at hb
-          · next h =>
-            cases hb
-            rw [Bool.or_eq_true, beq_iff_eq] at h
-            exact ⟨rfl, h.imp_right fun h => by simpa using h⟩
-          · cases hb
-    · cases hk
+    obtain ⟨hc, hk⟩ := of_ite_some hk
+    cases hk
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at hc
+    obtain ⟨⟨⟨⟨⟨hpath, hsel⟩, hbes⟩, hold⟩, hbef⟩, hlen⟩ := hc
+    cases hv : contentValue (evalAll σ v E.st) name with
+    | none =>
+      refine (congrFun (B.mem_fallback hn hv) q).trans ?_
+      simp only [fallback, Env.copyOf, Option.filter_none]
+    | some w =>
+      refine B.region_zone hn hv hP hfs hpath (bne_iff_ne.1 hsel) (beside_of hbes) (named_ty B.laws hold)
+        (named_ty B.laws hbef) ?_ (fun b hb => ?_) (hq _ List.mem_cons_self)
+      · rw [Bool.or_eq_true, beq_iff_eq] at hlen
+        refine hlen.imp_right fun h m hm => ?_
+        rw [hm] at h
+        exact beq_iff_eq.1 h
+      · obtain ⟨h, hb⟩ := of_ite_some hb
+        cases hb
+        rw [Bool.or_eq_true, beq_iff_eq] at h
+        exact ⟨rfl, h.imp_right fun h => by simpa using h⟩
   · next old call i t =>
     obtain ⟨ls, hls, hk⟩ := Option.bind_eq_some_iff.1 hk
     split at hk
