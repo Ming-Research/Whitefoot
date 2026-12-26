@@ -14,6 +14,10 @@ of or free no prefix of the target, and EFF-5 compares the consumption of
 `x.inner` with `r.label`, a sibling field. In `peek(r: r, owner: move x)` the
 reference selects a part of the argument that is moved whole, and the row does
 not mention it.
+
+`OwnershipPremises` leaves both calls out today: its `coarseCallsOk` counts
+each reference parameter as read whole. #2047 removes that and goes on to use
+these two programs.
 -/
 
 namespace TakenParts
