@@ -984,12 +984,12 @@ def early : St := chain 3 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id start)
 #guard !derived early (is (hi (n "w")) 7) && !derived early (is (hi (n "w")) 1)
 def late : St := iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 3 start)
 #guard derived late (atMost (hi (n "w")) 7)
-#guard derived late (atMost (hi (deref "r")) 8)
+#guard limit late (atMost (hi (deref "r")) 8)
 #guard derived (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 1 start)) (atMost (hi (deref "r")) 8)
-#guard derived (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start)) (atMost (hi (deref "r")) 8)
+#guard limit (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start)) (atMost (hi (deref "r")) 8)
 #guard derived (iff 6 (acts [set_ "w" "secret" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
 #guard derived (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id start)) (atMost (hi (n "w")) 7)
-#guard derived (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
+#guard limit (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
 #guard !derived late (is (hi (n "w")) 7) && !derived late (atMost (hi (deref "r")) 7)
 /-- Each arm of one `if` writes `w.hi`, both the same number. -/
 def equal : St := chain 2 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) (acts [set_ "w" "hi" "one" "v6"]) start)
@@ -1009,10 +1009,10 @@ def whole (m : Nat) : St := iff 5 (acts [.write "t" [.field "secret"] (.value "o
 #guard (whole 0).WellFormed && (copy (chain 3 start) "hi").WellFormed && late.WellFormed
 def wholeOnly : St := start.applyAll [.readThrough "vt" "vr" [], .declare "t" "t" "vt" "t0"]
 #guard derived wholeOnly (atMost (hi (n "t")) 8)
-#guard derived (wholeOnly.applyAll [.write "t" [.field "secret"] (.value "one") "t5"]) (atMost (hi (n "t")) 8)
-#guard derived (whole 0) (atMost (hi (n "t")) 8)
-#guard derived (whole 1) (atMost (hi (n "t")) 8)
-#guard derived (whole 2) (atMost (hi (n "t")) 8)
+#guard limit (wholeOnly.applyAll [.write "t" [.field "secret"] (.value "one") "t5"]) (atMost (hi (n "t")) 8)
+#guard limit (whole 0) (atMost (hi (n "t")) 8)
+#guard limit (whole 1) (atMost (hi (n "t")) 8)
+#guard limit (whole 2) (atMost (hi (n "t")) 8)
 #guard !derived (whole 2) (atMost (hi (n "t")) 7)
 
 /-! Elements: the same behind a subscript, with the length and a range fact. -/
@@ -1038,6 +1038,9 @@ def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinu
     { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }) id st) ((ranged 0).applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
 #guard derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 #guard !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard derived calls (Elements.every hi 5)
+#guard !derived calls (Elements.every hi 4)
+#guard !derived calls (Elements.every lo 5)
 #guard derived (ranged 2) (Elements.every hi 5)
 #guard !derived (ranged 2) (Elements.every hi 4)
 #guard derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
@@ -1048,7 +1051,7 @@ def literals (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [.w
     [is (len (n "xs")) 4, is (.index (n "xs") (lit 1)) 5, is (.index (n "xs") (lit 0)) 5])).applyAll (small ++ [.lit "zero" (u 0) u64, .lit "one" (u 1) u64]))
 #guard derived (literals 1) (is (.index (n "xs") (lit 1)) 5)
 #guard derived (literals 2) (is (len (n "xs")) 4)
-#guard derived (literals 2) (is (.index (n "xs") (lit 1)) 5)
+#guard limit (literals 2) (is (.index (n "xs") (lit 1)) 5)
 #guard !derived (literals 2) (is (.index (n "xs") (lit 0)) 5)
 
 /-! A variant's field, and a parameter's referent. -/

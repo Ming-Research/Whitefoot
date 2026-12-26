@@ -1723,6 +1723,31 @@ def Env.leftFacts (E : Env σ) : List Lit :=
   let ps := plainDefs ds
   E.keys.flatMap fun k => orNone (leftTr E ds ps k)
 
+/-- The range fact that each of these parts of a clause's reads is the older
+version's, at every value of the clause's bound variables. A variable ranges
+from itself on, which leaves out no value. -/
+def leftSchema (ps : List ((Nat × List Der.Step) × (Nat × List Der.Step))) (s : Schema) : Schema :=
+  let base := localBase + s.vars.length + s.reads.length
+  { vars := s.vars.map fun w => { atom := w.atom, lo := Affine.var w.atom, hi := none },
+    reads := s.reads ++ ps.zipIdx.flatMap fun e =>
+      [⟨base + 2 * e.2, e.1.1.1, e.1.1.2⟩, ⟨base + 2 * e.2 + 1, e.1.2.1, e.1.2.2⟩],
+    concls := ps.zipIdx.map fun e => (.eq (Affine.var (base + 2 * e.2) - Affine.var (base + 2 * e.2 + 1)), []) }
+
+/-- That range fact, where some read has such a part. -/
+def leftClause (defs plain : List (Nat × VerDef)) (s : Schema) : List Schema :=
+  let ps := Der.dedup (s.reads.flatMap fun r => leftPairs defs plain r.ver r.path)
+  let t := leftSchema ps s
+  if !ps.isEmpty && t.vars.all (fun w => decide (localBase ≤ w.atom)) &&
+    t.reads.all (fun r => decide (localBase ≤ r.atom)) && readsOrdered t then [t] else []
+
+/-- `leftClause` of a goal. A read under a binder is no atom of the problem, so
+`leftFacts` says nothing of it. -/
+def Env.leftGoal (E : Env σ) : Goal → List Schema
+  | .rel _ => []
+  | .clause s =>
+    let ds := E.defs
+    leftClause ds (plainDefs ds) s
+
 /-- One round of filling the lists. A label a later translation adds can give
 an earlier one more to say, so there are several. -/
 def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) : Env σ :=
@@ -1899,7 +1924,7 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
   let ss := (facts.filterMap fun f => (schemaTr E f).toOption) ++ held.filterMap fun s => (heldTr E s).toOption
   let named := namedUnder fs ss
   { facts := fs, bounds := Der.dedup (facts.flatMap E.joinBound), ranges := rs,
-    schemas := ss,
+    schemas := ss ++ E.leftGoal goal,
     reads := E.keys.zipIdx.filterMap fun (k, i) => match k with
       | .read v p => some ⟨i, v, p⟩
       | _ => none,

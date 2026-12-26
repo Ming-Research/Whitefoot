@@ -1,4 +1,4 @@
-import Whitefoot.ObligationProblem.FactProof
+import Whitefoot.ObligationProblem.ClauseProof
 
 /-!
 # A part that versions leave as it was is one value
@@ -7,7 +7,8 @@ import Whitefoot.ObligationProblem.FactProof
 version that holds a part of a version. Each definition holds of the versions'
 contents (`Base.passes`), a joined one that some input passes its content
 (`Base.vers_one`), so the part is the same in both (`leftOrigin_mem`), and what
-the problem states of the two reads holds (`Base.left_holds`).
+the problem states of the two reads holds (`Base.left_holds`), at every value of
+a clause's bound variables too (`leftClause_holds`).
 -/
 
 namespace Kernel.ObligationProblem
@@ -409,5 +410,37 @@ theorem Base.left_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
     unfold leftTr at h
     cases h
     cases hl
+
+/-- What the problem states of such parts under a clause's binders holds. -/
+theorem leftClause_holds {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)} {I : Interp}
+    (hI : Below E f v M I) {defs plain : List (Nat × Der.VerDef)}
+    (hp : ∀ J, Below E f v M J → ∀ d ∈ defs, Passes J d) {s t : Der.Schema} (h : t ∈ leftClause defs plain s)
+    (hnd : (t.vars.map (·.atom) ++ t.reads.map (·.atom)).Nodup) : t.holds I := by
+  unfold leftClause at h
+  dsimp only at h
+  generalize hps : Der.dedup (s.reads.flatMap fun r => leftPairs defs plain r.ver r.path) = ps at h
+  split at h
+  · next hc =>
+    cases List.mem_singleton.1 h
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at hc
+    obtain ⟨⟨⟨_, hv⟩, hr⟩, ho⟩ := hc
+    have hr' : ∀ r ∈ (leftSchema ps s).reads, localBase ≤ r.atom := fun r hw =>
+      of_decide_eq_true (List.all_eq_true.1 hr r hw)
+    intro _ xs _ _ _ c hcl _
+    have hJ := below_tuple (xs := xs) hI (fun w hw => of_decide_eq_true (List.all_eq_true.1 hv w hw)) hr'
+    have hread := atTuple_read (I := I) (xs := xs) hr' hnd ho
+    obtain ⟨⟨e, i⟩, he, rfl⟩ := List.mem_map.1 (show c ∈ ps.zipIdx.map _ from hcl)
+    have hmem : e ∈ ps := List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.1 he)
+    rw [← hps] at hmem
+    obtain ⟨r, _, hr2⟩ := List.mem_flatMap.1 (Der.Elaborate.mem_dedup hmem)
+    have hpair := leftPairs_mem (hp _ hJ) hr2
+    have ha := hread ⟨localBase + s.vars.length + s.reads.length + 2 * i, e.1.1, e.1.2⟩
+      (List.mem_append_right _ (List.mem_flatMap.2 ⟨(e, i), he, List.mem_cons_self⟩))
+    have hb := hread ⟨localBase + s.vars.length + s.reads.length + 2 * i + 1, e.2.1, e.2.2⟩
+      (List.mem_append_right _ (List.mem_flatMap.2 ⟨(e, i), he, List.mem_cons_of_mem _ List.mem_cons_self⟩))
+    refine eq_holds (a := Affine.var _) (b := Affine.var _) ?_
+    rw [Der.Affine.eval_var, Der.Affine.eval_var]
+    exact ha.trans (hpair.trans hb.symm)
+  · cases h
 
 end Kernel.ObligationProblem
