@@ -395,7 +395,8 @@ def realizes (R : SeqRun C P Ty) : Prop :=
   accepted R.tc R.pr R.prog = true ∧ programFormed R.tc R.pr R.prog = true ∧ programArgsApart R.tc R.pr R.prog = true ∧
   callsTyped R.tc R.prog = true ∧ tailArgsFromParams R.tc R.pr R.prog = true ∧
   rowsCover R.tc R.pr R.prog = true ∧ writesFromRows R.prog = true ∧ refArgsApart R.tc R.pr R.prog = true ∧
-  namesFormed R.prog = true ∧ R.nodeOf (Code.entry R.code) = some (0, 0) ∧ entryTakesNothing R.prog = true ∧
+  namesFormed R.prog = true ∧ R.nodeOf (Code.entry R.code) = some (0, 0) ∧
+  (entryTakesNothing R.prog = true ∧ entryReturnsOne R.prog = true) ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), R.Running m s st f →
     ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
       stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames

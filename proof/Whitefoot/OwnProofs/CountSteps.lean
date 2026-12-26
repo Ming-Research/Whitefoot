@@ -852,6 +852,7 @@ theorem strand_step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle
   rw [eq] at homes ⊢
   exact (step (m₂ := u) keeps bare exits starts reach run count listed homes hu).imp committed id
 
+omit [DecidableEq Ty] in
 /-- How a shift moves handles: not at all, for the activation it may begin has
 only references and the one it may end owns nothing. -/
 theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m')

@@ -249,9 +249,8 @@ theorem Joins.replace {xs extra : List (Strand P)} {st st' : Strand P} {gone : L
     rcases fromOld y hy with rfl | old | new
     · exact h.entry st mem was (id.symm.trans root) fn (last fn open_ began)
     · exact h.entry y old open_ root fn began
-    · obtain ⟨n, eq⟩ := child y new
-      rw [root] at eq
-      simp at eq
+    · obtain ⟨n, some_, eq⟩ := child y new
+      exact absurd (List.append_eq_nil_iff.mp (eq.symm.trans root)).2 some_
 
 omit [Code C P] [DecidableEq Ty] in
 /-- One strand is replaced by one with the same strands to join, that has not

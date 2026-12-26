@@ -409,7 +409,7 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
     attempts := attempts_of_realized R.run reached running point there exec claimless
     agrees := (SharesKept.agrees_top (allAgree_of_agreeing returnAgrees R.run m reached).agree running top point body
       state).1
-    shared := Realized.shares_of_running (allAgree_of_agreeing returnAgrees R.run m reached).share running point body state
+    shared := SeqRun.shares_of_running (allAgree_of_agreeing returnAgrees R.run m reached).share running point body state
     history := allAgree_of_agreeing returnAgrees R.run m reached }
   have ordinary : d.node.transfers = false := by simpa using ordinary
   have made : d.made = n := count

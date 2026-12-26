@@ -1513,6 +1513,7 @@ theorem frameWrites : FrameWrites := by
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
 
+omit [Code C P] in
 /-- A turn changes the record of its strand alone. -/
 theorem SeqRun.Turned.rel {s : StrandId} {x : Strand P} {f : Frame P} {rest : List (Frame P)} {pt : P}
     {origin : StrandId} (turn : R.Turned m s x f rest pt origin) (inv : FrameStep.Inv m) :

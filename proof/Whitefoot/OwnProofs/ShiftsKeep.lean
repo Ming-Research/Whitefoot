@@ -90,6 +90,7 @@ theorem near_quiet (here : R.At m) (sh : R.Shift m s m') (holding : List ObjId) 
   OtherStrands.shift_quiet_of here sh fun u changes _ near =>
     Nat.lt_irrefl _ (near.2 u changes _ _ rfl changes.1)
 
+omit [DecidableEq Ty] in
 theorem near_same (here : R.At m) (sh : R.Shift m s m') (holding : List ObjId) :
     SameOn (Near sh t holding) m.store m'.store :=
   OtherStrands.same_of_quiet ((SeqRun.Steps.shift sh).rel here.inv).store (near_quiet here sh holding)
