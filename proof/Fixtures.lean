@@ -291,6 +291,9 @@ import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
+import Fixtures.ClauseReadCounterexamples
+import Fixtures.ClauseReadInstances
+import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
@@ -306,4 +309,7 @@ import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.ObjectControls
+import Fixtures.ReadCover
+import Fixtures.ReadCoverTesting
+import Fixtures.FormedTypes
 import Fixtures.HandleTypes
