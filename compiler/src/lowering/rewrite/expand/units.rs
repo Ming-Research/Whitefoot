@@ -250,10 +250,6 @@ impl Units {
     pub(super) fn of_map(&self, map: u32) -> Option<&Unit> {
         self.taken.iter().find(|unit| unit.map == Some(map))
     }
-
-    pub(super) const fn binding(&self) -> BindingId {
-        self.binding
-    }
 }
 
 /// The path of the first part of `ty`, in field order, that no map at a path

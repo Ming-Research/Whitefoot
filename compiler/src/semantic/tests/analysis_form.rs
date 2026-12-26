@@ -853,7 +853,7 @@ fn total(cells: &Cells) -> result: unit writes(cells.sum) {
   return unit;
 }
 
-fn entry(cells: &Cells, at: u64) -> result: unit writes(cells.row[at]) contract {
+fn store_at(cells: &Cells, at: u64) -> result: unit writes(cells.row[at]) contract {
   requires at < 4_u64;
 } {
   set cells^.row[at] = 1_u64;
@@ -865,7 +865,7 @@ fn stores(cells: &Cells) -> result: unit writes(cells) {
   let one = 1_u64;
   set one = 3_u64;
   total(cells: cells);
-  entry(cells: cells, at: one);
+  store_at(cells: cells, at: one);
   return unit;
 }
 
@@ -894,7 +894,7 @@ fn instructions_record_the_places_they_write() {
         let recorded = |name| {
             let (function, form) = named(forms, name);
             let mut texts = Vec::new();
-            for places in analysis_instructions(form).flat_map(IrAnalysisInstruction::written_places) {
+            for (_, places) in analysis_instructions(form).flat_map(IrAnalysisInstruction::written_places) {
                 for place in places.list(Listing::Rejection) {
                     let parameter = function
                         .parameters

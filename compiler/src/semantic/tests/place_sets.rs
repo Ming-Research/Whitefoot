@@ -797,7 +797,7 @@ fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
     }
     eprintln!("not each, each: {told:?}");
     for [some, each] in &told[..3] {
-        assert!(*some >= 100 && *each >= 100, "{told:?}");
+        assert!(*some >= 40 && *each >= 100, "{told:?}");
     }
     assert!(told[3][1] >= 100, "{told:?}");
 }

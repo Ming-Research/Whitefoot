@@ -493,7 +493,11 @@ fn a_split_loop_lists_no_path_of_a_joined_reference() {
             let (_, layout, work) = expanded_counting(source.as_bytes(), "descents", OverlapLowering::On);
             eprintln!("{name}, {levels} levels: {work:?}");
             assert_eq!(chunk_borrows(&layout), borrows, "{name}, {levels} levels");
-            assert_eq!(work.handed_over, 0, "{name}, {levels} levels: a path is listed");
+            assert_eq!(
+                (work.handed_over, work.own),
+                (0, 0),
+                "{name}, {levels} levels: a path is listed"
+            );
             assert!(
                 0 < work.pairs && work.pairs <= 24 * (levels + 1),
                 "{name}, {levels} levels: {work:?}"
@@ -528,8 +532,8 @@ fn same_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
 
 fn named(cells: &Array<u64, 4>) -> result: unit writes(cells) {
   for (i in 0_u64..4_u64) {
-    let held = &cells^[i];
-    let seen = look(cell: held);
+    let one = &cells^[i];
+    let seen = look(cell: one);
     put(cell: &cells^[i], value: seen);
   }
   return unit;
@@ -563,6 +567,46 @@ fn a_chunk_borrows_for_writing_only_what_its_loop_writes() {
         assert_eq!(layout.chunks.len(), 1, "{name}: the loop is split");
         assert_eq!(chunk_borrows(&layout), borrows, "{name}");
     }
+}
+
+/// A split loop whose helper updates one array of a box by its cells, while
+/// its row names the box, and which reads the array beside it.
+const TALLY: &str = "struct Tally {
+  cells: Array<u64, 4>;
+  weights: Array<u64, 4>;
+}
+
+fn count(tally: &Box<Tally>, at: u64, weight: u64) -> result: unit writes(tally) {
+  if at < tally^.inner.cells.len {
+    set tally^.inner.cells[at] = tally^.inner.cells[at] +wrap weight;
+  }
+  return unit;
+}
+
+fn weighed() -> result: u64 pure {
+  let cells = array_filled::<u64, 4>(value: 0_u64);
+  let weights = array_filled::<u64, 4>(value: 2_u64);
+  let first = Tally(cells: cells, weights: weights);
+  let tally = box_new::<Tally>(value: first);
+  for (i in 0_u64..4_u64) {
+    let weight = look(cell: &tally.inner.weights[i]);
+    let at = i % 2_u64;
+    count(tally: &tally, at: at, weight: weight);
+  }
+  return tally.inner.cells[0_u64];
+}
+
+";
+
+/// [PAR-2] a call that updates an indexed family writes that family's cells
+/// and nothing else its row covers, so what the loop borrows beside them is
+/// not borrowed for writing.
+#[test]
+fn an_indexed_update_writes_only_its_cells() {
+    let source = format!("{TALLY}{CELLS}");
+    let (_, layout) = expanded_with(source.as_bytes(), "weighed", OverlapLowering::On);
+    assert_eq!(layout.chunks.len(), 1, "the loop is split");
+    assert_eq!(chunk_borrows(&layout), [false, true]);
 }
 
 /// A reduction over `count` parameters, of which every iteration reads one.
