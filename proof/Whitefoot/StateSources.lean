@@ -650,10 +650,16 @@ def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) :
               (desc.requirements.any dep.same || desc.postconditions.any dep.same)))
   | _ => true
 
+/-- A read as a clause makes it, and, where its term names none of its
+binders, the same read outside them. -/
+def _root_.Kernel.ReadUse.forms (u : ReadUse) : List ReadUse :=
+  if u.term.names.any fun x => u.scope.any (·.var == x) then [u] else [u, { u with scope := [] }]
+
 /-- A contract occurrence can reuse its own activation's descriptor
 only while its frozen arguments still denote their entry values.
 When passing a subrange or forwarding a reference under a different
-name, only a covering row or the complete path can justify reuse. -/
+name, only a covering row or the complete path can justify reuse. A read below a
+binder its term does not name is the read the descriptor has outside it. -/
 def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     (atEntry activation : Bool) (ver : String) : Bool :=
   match st.formal? t.root with
@@ -664,7 +670,7 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
     else (t.capture == .plain || t.capture.isRun) && activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
       (m.requested x atEntry).any fun us => us.all fun u =>
         let matchesUse := fun (req : Bool) (a : ReadUse) =>
-          u.same a && st.positionsKept d req u u.term
+          u.forms.any fun w => w.same a && st.positionsKept d req w w.term
         d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
 
 /-- An alias can occupy the canonical spelling without being a node.
@@ -771,8 +777,24 @@ def hasAlternatives (st : State σ) (ref : String) : Bool :=
 def readsTarget (st : State σ) (ref : String) : Bool :=
   (st.singleTarget ref).isSome || st.hasAlternatives ref
 
-/-- A read through alternatives uses the same private input as an
-independent observation. The two stores supply separate inputs. -/
+/-- The read of each alternative from its root's version, where every
+alternative is one place of the referent's type that the version shows. -/
+def alternativeReads (st : State σ) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) :
+    Option (List RefRead) :=
+  if ts.all fun t => t.capture == .plain && (st.projectionOf t.root).isNone && st.versionRead t.root t.path &&
+      (version t.root).any fun ver => (st.placeTy ver t).any (σ.sameTy ty) then
+    some (ts.map fun t => ⟨t, (version t.root).getD "", t.path, "", none⟩)
+  else none
+
+/-- What a read through alternatives holds: what the selected one gives, or an
+observation of the store where one of them is not known. -/
+def alternativeVal (st : State σ) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) : SVal :=
+  match st.alternativeReads ts version ty with
+  | some reads => .refRead reads { root := "" }
+  | none => .guarded ts none
+
+/-- A read through alternatives that are not all known uses the same private
+input as an independent observation. The two stores supply separate inputs. -/
 def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
     (entryVers : String → Option String) : State σ × ReadMap :=
   if !st.hasAlternatives ref then (st, m) else
@@ -789,11 +811,12 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
           !ts.all (fun t => (version t.root).any st.isVer) then acc
       else
         let name := s.unused ("observation " ++ ref)
-        let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
+        let m := { m with
+          inputs := if (st.alternativeReads ts version ty).isSome then m.inputs else ⟨name, x, atEntry⟩ :: m.inputs }
         let m := if atEntry then
             { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
           else { m with deref := fun y => if y == x then some name else m.deref y }
-        (s.addNode name (.val (.guarded ts none)) ty, m)) (st, m)
+        (s.addNode name (.val (st.alternativeVal ts version ty)) ty, m)) (st, m)
     if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
     else
       let (s, z) := s.lengthNode ref

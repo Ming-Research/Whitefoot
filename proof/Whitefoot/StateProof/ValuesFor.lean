@@ -731,14 +731,54 @@ def OwnAgrees (a : ArrivalAt σ) (rs : List (RootEntry σ.toRelSetting)) (us : L
         (match (generalizing := false) h with | .range .. => true | _ => false) ∧
       ∀ b es ks, h = .range b es ks → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length
 
+/-- Along a term that names no bound variable the steps are those outside the
+binders. -/
+theorem steps_unbound (f : RelFrame σ.toRelSetting) (b : List (String × Int)) : ∀ (t : Term),
+    (∀ y ∈ Frames.occ t, List.lookup y f.bound = List.lookup y b) →
+      t.observation (posE f) = t.observation (posE { f with bound := b })
+  | .deref _, _ => rfl
+  | .field t _, h => congrArg (· ++ _) (steps_unbound f b t h)
+  | .payload t _ _, h => congrArg (· ++ _) (steps_unbound f b t h)
+  | .measure t _, h => congrArg (· ++ _) (steps_unbound f b t h)
+  | .index t i, h => by
+    have ht := steps_unbound f b t fun y hy => h y (by simp [Frames.occ, hy])
+    have hi : posE f i = posE { f with bound := b } i := by
+      unfold posE evalInt
+      rw [Frames.evalVal_agree f b i fun y hy => h y (by simp [Frames.occ, hy])]
+    show t.observation (posE f) ++ [posE f i] = _
+    rw [ht, hi]
+    rfl
+  | .lit .., _ => rfl
+  | .flt .., _ => rfl
+  | .name _, _ => rfl
+  | .entry _, _ => rfl
+  | .row .., _ => rfl
+  | .add .., _ => rfl
+  | .sub .., _ => rfl
+  | .mul .., _ => rfl
+
+/-- The other form of a read, if it is one, is of a term that names none of
+the read's binders. -/
+theorem forms_cases {u w : ReadUse} (h : w ∈ u.forms) : w = u ∨
+    (w = { u with scope := [] } ∧ ∀ x ∈ Frames.occ u.term, (u.scope.any fun b => b.var == x) = false) := by
+  unfold ReadUse.forms at h
+  split at h
+  · exact Or.inl (List.mem_singleton.1 h)
+  · next hn =>
+    rcases List.mem_cons.1 h with h | h
+    · exact Or.inl h
+    · refine Or.inr ⟨List.mem_singleton.1 h, fun x hx => ?_⟩
+      rw [Bool.not_eq_true, List.any_eq_false] at hn
+      simpa using hn x (Frames.occ_names hx)
+
 /-- Why a formal's own whole selection is known: the formal lists each read
-the clauses ask for, with its positions kept. -/
+the clauses ask for, in one of its forms, with its positions kept. -/
 theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarget} {d : FormalReads}
     {us : List ReadUse} (hf : t.formal? tg.root = some d) (hreq : m.requests = some us)
     (hvr : t.versionRead tg.root tg.path = false) (h : t.knownSelection m x ref tg false true tv = true) :
-    d.capture = t.canon ref ∧ (tg.capture == .plain || tg.capture.isRun) = true ∧ ∀ u ∈ reqs us x false, ∃ (req : Bool) (b : ReadUse),
-      b ∈ (if req = true then d.requirements else d.postconditions) ∧ u.same b = true ∧
-        t.positionsKept d req u u.term = true := by
+    d.capture = t.canon ref ∧ (tg.capture == .plain || tg.capture.isRun) = true ∧ ∀ u ∈ reqs us x false, ∃ (req : Bool) (b w : ReadUse),
+      b ∈ (if req = true then d.requirements else d.postconditions) ∧ w ∈ u.forms ∧ w.same b = true ∧
+        t.positionsKept d req w w.term = true := by
   unfold State.knownSelection at h
   rw [hf] at h
   dsimp only at h
@@ -757,11 +797,13 @@ theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarg
       have h3 := List.all_eq_true.1 (show (reqs us x false).all _ = true from hall) u hu
       rcases Bool.or_eq_true_iff.1 h3 with h4 | h4
       · obtain ⟨b, hb, h5⟩ := List.any_eq_true.1 h4
+        obtain ⟨w, hw, h5⟩ := List.any_eq_true.1 h5
         obtain ⟨h6, h7⟩ := Bool.and_eq_true_iff.1 h5
-        exact ⟨true, b, by rw [ite_eq_left rfl]; exact hb, h6, h7⟩
+        exact ⟨true, b, w, by rw [ite_eq_left rfl]; exact hb, hw, h6, h7⟩
       · obtain ⟨b, hb, h5⟩ := List.any_eq_true.1 h4
+        obtain ⟨w, hw, h5⟩ := List.any_eq_true.1 h5
         obtain ⟨h6, h7⟩ := Bool.and_eq_true_iff.1 h5
-        exact ⟨false, b, by rw [ite_eq_right Bool.false_ne_true]; exact hb, h6, h7⟩
+        exact ⟨false, b, w, by rw [ite_eq_right Bool.false_ne_true]; exact hb, hw, h6, h7⟩
 
 section Own
 
@@ -823,11 +865,15 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
       Same σ (u.term.observation (posE (envAt a rs l))) [] baseTy
         (captureContents a.store h) (contentValue (evalAll σ v s) tv) d.mode.isSome := by
     intro u hu l hlk
-    obtain ⟨req, b, hb', hs, hk⟩ := hlisted u hu
+    obtain ⟨req, b, w, hb', hw, hs, hk⟩ := hlisted u hu
     obtain ⟨hmem, _, hsel⟩ := mem_reqs.1 hu
     rw [positionsKept_congr hst.kept.names hst.kept.roots hst.kept.known
       (fun y => (entry_same C hst hts y).1)] at hk
-    exact use_same hl C.wf D (hkept (List.ne_nil_of_mem hmem)) hb' hs hsel hk hlk hregions
+    rcases forms_cases hw with rfl | ⟨rfl, hfree⟩
+    · exact use_same hl C.wf D (hkept (List.ne_nil_of_mem hmem)) hb' hs hsel hk hlk hregions
+    · have h1 := use_same hl C.wf D (hkept (List.ne_nil_of_mem hmem)) hb' hs hsel hk (l := []) (fun _ _ => rfl) hregions
+      rw [steps_unbound (envAt a rs l) [] u.term fun y hy => hlk y (hfree y hy)]
+      exact h1
   have observe : ∀ {W' : Owned} {projected : Bool}, target = baseTy →
       (∀ u ∈ reqs us x false, ∀ l : List (String × Int),
         (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
@@ -854,9 +900,11 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
     subst hty1
     have htb : target = baseTy := hl.same_ty _ _ hsty
     obtain ⟨u0, hu0⟩ := List.exists_mem_of_ne_nil _ hasked
-    obtain ⟨_, _, hb0, hs0, _⟩ := hlisted u0 hu0
+    obtain ⟨_, _, w0, hb0, hw0, hs0, _⟩ := hlisted u0 hu0
+    have hsel0 : w0.selection = u0.selection := by
+      rcases forms_cases hw0 with rfl | ⟨rfl, _⟩ <;> rfl
     have hreg := region_mem (σ := σ) (eval := frozenIndex s a.entry (evalAll σ v s) d) hb0
-      ((same_parts hs0).1.symm.trans (mem_reqs.1 hu0).2.2)
+      ((same_parts hs0).1.symm.trans (hsel0.trans (mem_reqs.1 hu0).2.2))
     obtain ⟨hsome, hin⟩ := hplain (fun _ _ _ h => nomatch h) fun h0 => by
       unfold observedEach at h0
       dsimp only at h0

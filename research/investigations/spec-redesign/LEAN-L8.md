@@ -1499,7 +1499,9 @@ gives no evidence for the nested call.
 `ReadMap.requests` retains the normalized occurrences and their
 ordered scopes. `mapSelections` treats the two legs separately.
 `knownSelection` checks the version, covering row or occurrence
-before `mapLeg` can take a projection. The checked rewrite rejects
+before `mapLeg` can take a projection. A read under a binder that its
+term does not name is the same read as one outside the binder
+(`ReadUse.forms`), so either occurrence covers the other's. The checked rewrite rejects
 use of a request for a sibling field. An unprotected observation has
 a fresh private input, including for an indexed family under binders.
 `ReadInput.content` checks validity at the source and uses the store
@@ -3718,7 +3720,10 @@ stores, and names no call:
   mapped names hold the content the reference selects (`LegHolds`) and that
   a range's length is its number of elements (`LengthHolds`).
 - `mapAlternatives_value` concludes the same of a reference of several
-  paths, from the content of the independent inputs and one path taken.
+  paths, from one path taken. Where the state shows every path in its root's
+  version (`State.alternativeReads`), the value is the read of the path
+  taken, as `let c = r^;` has it, and is no input. Otherwise it is an
+  independent input, whose content the lemma takes.
 - `targets_grow` and `sourceAt_of_targetAt` carry a reference's targets and
   the place one names to a later state.
 - `reqs` is the reads of a referent the clauses ask for in one store, with
