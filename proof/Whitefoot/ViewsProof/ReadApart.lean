@@ -90,6 +90,22 @@ theorem made_args {e : Ev T} {fa : Nat} {ws : List (RPlace T)} (called : e.calle
     exact ⟨_, rfl, fun _ => rfl⟩
   | _ => simp [Ev.callee] at called
 
+/-- Each of chapter 7's bodies is a function of chapter 9, whose boundary has
+the body's parameters, distinct by name. -/
+theorem body_view (va : ViewsAgree tc pr bodies prog states vm) {fa : Nat} {cb : Body T}
+    (body : bodies[fa]? = some cb) :
+    ∃ callee, boundaryOf prog (vm.name fa) = some callee ∧ cb.params = callee.bodyParams ∧
+      (callee.params.map (·.name)).Nodup := by
+  have cl := clauses va.program
+  have there := cl.functions
+  unfold functionsAgree at there
+  simp only [Bool.and_eq_true] at there
+  have one := List.all_eq_true.mp there.1.2 fa (List.mem_range.mpr (List.getElem?_eq_some_iff.mp body).1)
+  obtain ⟨g, hg⟩ := Option.isSome_iff_exists.mp one
+  have sig := functionsAll_at cl.signatures body hg
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at sig
+  exact ⟨g.boundary, by simp [boundaryOf, hg], sig.1.2, sig.1.1⟩
+
 /-- **The place a contract reads through an argument is apart from what the
 call writes through the others**, in chapter 7's terms: at a call whose
 callee's contract reads through its parameter at `j₀ + callOffset e`, EFF-5's

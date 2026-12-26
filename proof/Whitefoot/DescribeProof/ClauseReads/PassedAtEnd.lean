@@ -67,6 +67,74 @@ private theorem found_at {α : Type} {f : α → String} : ∀ {l : List α} {n 
 
 variable {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
 
+/-- **The two views of a call a row makes**: the node of chapter 7 it is at, the
+body its event enters and how the arguments are bound there, that body's
+boundary in chapter 9, and that EFF-5 compared each reference parameter a clause
+of the boundary reads through with what the call writes through the others
+(`CallWrites.ReadApart`). -/
+theorem call_sides (h : DescribePremises w permits src env start received) {made : Machine SourcePt} {s : StrandId}
+    {strand : Strand SourcePt} {g : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
+    {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    (owned : (w.realized src env start received).Reached made)
+    (agreed : (w.realized src env start received).AgreedRun made)
+    (running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env made s
+      strand g) (stack : strand.frames = g :: callers)
+    (row : (w.realized src env start received).result made strand g =
+      .ok store events (.call entry passed dests resume)) :
+    ∃ fn j b node e fa ws cb boundary, w.nodeOf g.point = some (fn, j) ∧ (R.bodies src)[fn]? = some b ∧
+      b.nodes[j]? = some node ∧ node.evs.getLast? = some e ∧ e.callee = some (fa, ws) ∧
+      w.nodeOf entry = some (fa, 0) ∧ (R.bodies src)[fa]? = some cb ∧ (∃ a, EntryBindings cb store a passed) ∧
+      boundaryOf (R.functions src) (w.views.name fa) = some boundary ∧ cb.params = boundary.bodyParams ∧
+      ∀ n p, boundary.params[n]? = some p → p.mode ≠ .owned → ∀ k ∈ boundary.requires ++ boundary.ensures,
+        ∀ rd ∈ ContractReads.reads k, rd.param = p.name → ∃ i, n = i + callOffset e ∧
+          ∀ a, (w.realized src env start received).stateAt fn j = some a →
+            CallWrites.ReadApart (ctxAt (R.cells src) (R.answers src fn) b j)
+              (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs) cb (CallAccess.callActuals e)
+              (callOffset e) i := by
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned running row
+  obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
+  have ordinary := SharesKept.ordinary_of owned at' fun callee i eq => by
+    rw [last] at eq
+    rw [Option.some.inj eq] at called
+    simp [Ev.callee] at called
+  let d : RowDone (Started SiteCode) SourcePt R.BodyTy :=
+    SharesKept.contextOf owned agreed running stack row at' ordinary
+  obtain ⟨_, fa', cb, _, _, enter', body, _⟩ := rowCallArguments d rfl
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter'))
+  obtain ⟨⟨act, bound⟩, call⟩ := d.checkedCall rfl last called body
+  -- Chapter 9's call at the node.
+  have va := h.ownership.views.agree
+  have caller : (R.bodies src)[fn]? = some b := at'.body
+  have callee : (R.bodies src)[fa]? = some cb := body
+  have arg := ViewsProof.last_checked (st := a) (ViewsProof.clauses va.program).arguments caller at'.atNode
+    (by
+      have ins := Realized.ins_of_stateAt at'.body at'.state
+      exact (congrArg (·.bind id) ins).trans rfl) last
+  obtain ⟨f₉, v₉, n₉, o, site, boundary, view, makes, calls, named, params, distinct⟩ :=
+    ViewsProof.call_view va caller at'.atNode (Ev.mem_of_getLast? last) arg called callee
+  refine ⟨fn, j, b, node, e, fa, ws, cb, boundary, at'.point, caller, at'.atNode, last, called, enter, callee,
+    ⟨act, bound⟩, by rw [← named]; exact calls, params, fun n p hn pmode clause hclause rd hrd at_root => ?_⟩
+  have inBody : cb.params[n]? = some (p.name, p.type, .ref) := by
+    rw [params]
+    unfold Boundary.bodyParams
+    rw [List.getElem?_map, hn]
+    simp [pmode]
+  obtain ⟨_, _, i, _, position, _⟩ := call.atParam bound inBody
+  have position : n = i + callOffset e := position
+  have found : boundary.params.findIdx? (·.name == rd.param) = some (i + callOffset e) := by
+    have here := found_at (f := fun x : BoundaryParam R.BodyTy => x.name) distinct hn
+    rw [at_root, ← position]
+    exact here
+  refine ⟨i, position, fun a' state' => ?_⟩
+  obtain rfl : a = a' := Option.some.inj (at'.state.symm.trans state')
+  obtain ⟨g₉, hg, eq⟩ := Option.map_eq_some_iff.1 calls
+  exact ViewsProof.readApart_of_views va h.ownership.views.calls caller at'.atNode arg called callee view makes
+    calls (by
+      obtain ⟨_, _, _, o_eq⟩ := ViewsProof.viewAt_some view
+      rw [o_eq]
+      exact h.appends _ _)
+    (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) hclause hrd found
+
 /-- **A reference parameter that a return's clause reads through holds what the
 call passed, and is valid where the callee ended.** What it selects is of the
 type chapter 7 gives the referent's type, there and where the calling row
@@ -86,7 +154,8 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {c : Stated}
     {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
     (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
-    {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held} (given : (u.root, v) ∈ passed) :
+    {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
+    (given : (u.root, v) ∈ passed) :
     refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
         CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
@@ -101,39 +170,20 @@ theorem read_passed (h : DescribePremises w permits src env start received)
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env made s
       strand g := ⟨reach₀, live, row.running, pending, mode, rest, stack⟩
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned₀ running row.row
-  obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
-  have ordinary := SharesKept.ordinary_of owned₀ at' fun callee i eq => by
-    rw [last] at eq
-    rw [Option.some.inj eq] at called
-    simp [Ev.callee] at called
-  let d : RowDone (Started SiteCode) SourcePt R.BodyTy :=
-    SharesKept.contextOf owned₀ run₀ running stack row.row at' ordinary
-  obtain ⟨_, fa', cb, _, _, enter', body, _, _, _, _, refs⟩ := rowCallArguments d rfl
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter'))
-  obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall rfl last called body
-  -- Chapter 9's call at the node.
-  have va := h.ownership.views.agree
-  have caller : (R.bodies src)[fn]? = some b := at'.body
-  have callee : (R.bodies src)[fa]? = some cb := body
-  have arg := ViewsProof.last_checked (st := a) (ViewsProof.clauses va.program).arguments caller at'.atNode
-    (by
-      have ins := Realized.ins_of_stateAt at'.body at'.state
-      exact (congrArg (·.bind id) ins).trans rfl) last
-  obtain ⟨f₉, v₉, n₉, o, site, boundary, view, makes, calls, named, params, distinct⟩ :=
-    ViewsProof.call_view va caller at'.atNode (Ev.mem_of_getLast? last) arg called callee
+  obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, at_, caller, atNode, last, called, enter, callee, ⟨_, bound⟩,
+    of_name, params, compared⟩ := call_sides h owned₀ run₀ running stack row.row
   -- The function the symbolic code declares, and its boundary.
   obtain ⟨f, hf, name, point⟩ := h.callees.functions entry fa 0 enter
   have callee_name : info.callee = f.name :=
-    (h.callees.calls g.point fn j b node e fa ws at'.point caller at'.atNode last called q before info after into).trans
+    (h.callees.calls g.point fn j b node e fa ws at_ caller atNode last called q before info after into).trans
       name.symm
   obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
   rw [callee_name] at declared
   obtain ⟨tyOf, reading⟩ := h.callsRead
-  have of_name : boundaryOf (R.functions src) f.name = some boundary := by
-    rw [name, ← named]
-    exact calls
-  obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_name
+  have of_f : boundaryOf (R.functions src) f.name = some boundary := by
+    rw [name]
+    exact of_name
+  obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_f
   -- The type both views give the parameter's referent.
   obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
   obtain rfl := Option.some.inj (entered.symm.trans entered')
@@ -166,26 +216,12 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     unfold Boundary.bodyParams
     rw [List.getElem?_map, hn]
     simp [pname, pmode]
-  obtain ⟨_, _, i, _, position, _⟩ := call.atParam bound inBody
-  have position : n = i + callOffset e := position
-  obtain ⟨v', z, one, two, sel, _⟩ := refs u.root p.type (List.mem_of_getElem? inBody)
+  obtain ⟨i, position, read⟩ := compared n p hn pmode clause hclause rd hrd (at_root.trans pname.symm)
+  obtain ⟨v', one, two, refers'⟩ := entry_pair bound.names bound.copies (List.mem_of_getElem? inBody)
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
-  obtain ⟨ts, targets⟩ := SharesKept.sel_targets sel
-  have found : boundary.params.findIdx? (·.name == rd.param) = some (i + callOffset e) := by
-    have here := found_at (f := fun x : BoundaryParam R.BodyTy => x.name) distinct hn
-    rw [at_root, ← pname, ← position]
-    exact here
+  obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   subst position
-  have done := passed_to_end h free ex row ends at'.point caller at'.atNode last called callee inBody two targets
-    fun a' state' => by
-      obtain rfl : a = a' := Option.some.inj (at'.state.symm.trans state')
-      obtain ⟨g₉, hg, eq⟩ := Option.map_eq_some_iff.1 calls
-      exact ViewsProof.readApart_of_views va h.ownership.views.calls caller at'.atNode arg called callee view makes
-        calls (by
-          obtain ⟨_, _, _, o_eq⟩ := ViewsProof.viewAt_some view
-          rw [o_eq]
-          exact h.appends _ _)
-        (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) hclause hrd found
+  have done := passed_to_end h free ex row ends at_ caller atNode last called callee inBody two targets read
   have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
     decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
   rw [referent] at own

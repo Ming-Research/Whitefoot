@@ -1,16 +1,17 @@
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.StartedCalls
+import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 
 /-!
 # The parts give what entries and returns are (part L8)
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
-take, `ReferencesSelect`, `ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival
-of an activation reads the machine it arrives in (`first_reading`). An
-activation that arrives again after a point that makes a call left that point
-by a row (`left_from`, `left_row`), and the row's control says which part
+take, `ReferencesSelect` and `StartedCallsPrecede`, with
+`returnedReferencesValid`. The first arrival of an activation reads the machine
+it arrives in (`first_reading`). An activation that arrives again after a point
+that makes a call left that point by a row (`left_from`, `left_row`), and the row's control says which part
 speaks of the call: a call of a body, a join of a started call, or a call made
 in place. The state before the call describes the machine at which it was
 made, so the arguments are taken there (`CallsTake`), and a part gives the
@@ -237,10 +238,10 @@ end DescribeProof
 
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
-from what other roots read, the target each reference selects, the references
-valid at a return, and what the code has of the calls that are started. -/
+from what other roots read, the target each reference selects, and what the
+code has of the calls that are started. -/
 theorem entriesAndReturns (references : ReferencesSelect) (entries : EntriesDescribed) (writes : CallWritesApart)
-    (store : ReturnsKeepStore) (returned : ReturnedReferencesValid) (guarantees : ReturnsGiveGuarantees)
+    (store : ReturnsKeepStore) (guarantees : ReturnsGiveGuarantees)
     (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) : EntriesAndReturns := by
   intro covered formed typed others rows reads R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
@@ -252,7 +253,7 @@ theorem entriesAndReturns (references : ReferencesSelect) (entries : EntriesDesc
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
     (entries covered formed typed others rows references reads R w permits src env start received h free m prior so)
     (store writes covered formed typed others rows references reads R w permits src env start received h free m prior so)
-    (guarantees returned writes covered formed typed others rows references reads R w permits src env start received h free m prior so)
+    (guarantees returnedReferencesValid writes covered formed typed others rows references reads R w permits src env start received h free m prior so)
     (inPlace writes covered formed typed others rows references reads R w permits src env start received h free m prior so)
 
 end Kernel

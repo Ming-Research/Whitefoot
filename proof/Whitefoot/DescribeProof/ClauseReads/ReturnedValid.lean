@@ -1,0 +1,220 @@
+import Whitefoot.DescribeProof.ClauseReads.Begins
+import Whitefoot.DescribeProof.ClauseReads.OwedReads
+import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+
+/-!
+# The references a function's postconditions read, where it returned (part L8)
+
+An obligation of a function's end reads through a parameter only where the
+function's contract does, or an invariant its referent carries
+(`owed_read_named`). The activation that returned was begun by a call, by the
+start of the program or by a started call (`began`). A started call passes
+values alone. The other two bind each reference parameter twice, once under its
+entry name, which the activation never binds again, and what the maker checked
+keeps every place the activation may write apart from what the reference needs:
+EFF-5's comparison at a call (`call_sides`), and what the implementation
+establishes at the start (`DescribePremises.entryReads`). So chapter 7 gives
+that the reference is valid when the activation returned and that its place
+holds a value, as the activation began and at its return
+(`CallWrites.Begun.returned`), and the store of an activation's entry is that of
+the machine it began in (`entry_begins`).
+
+`returnedReferencesValid` is `ReturnedReferencesValid`.
+-/
+
+namespace Kernel
+
+namespace ClauseReads
+
+open DescribeProof DescribeProof.Formed
+
+variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+  {received : start.Formed}
+
+/-- **A read an exit's obligation makes through a reference parameter is one a
+clause of chapter 9's boundary makes through it.** -/
+theorem owed_read_named (h : DescribePremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) {sig : EntrySig (R.setting src)} (entered : (R.stateParams src).entry f = some sig)
+    {boundary : Boundary R.BodyTy R.Clause} (of_f : boundaryOf (R.functions src) f.name = some boundary)
+    {o : Obligation} (owed : R.OwedAtEnd src sig o) {t : Term} (ht : t ∈ o.rootReads) {x : String} {atEntry : Bool}
+    (through : t.throughParameter? = some (x, atEntry))
+    (apart : ∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x)
+    {p : BoundaryParam R.BodyTy} (hp : p ∈ boundary.params) (mode : p.mode ≠ .owned) (named : p.name = x) :
+    ∃ k ∈ boundary.requires ++ boundary.ensures, ∃ rd ∈ ContractReads.reads k, rd.param = x := by
+  obtain ⟨tyOf, reading⟩ := h.callsRead
+  obtain ⟨sig', entered', agree, agreed⟩ := stateCallsAgree h.reads reading hf of_f
+  obtain rfl := Option.some.inj (entered.symm.trans entered')
+  rcases owed with ⟨ex, variantOf, owed⟩ | ⟨q, pt, before, info, after, into, callee, _, owed⟩
+  · obtain ⟨u, read, root⟩ := ClauseRoots.owed_read_used owed ht through apart
+    have path : (ReadUse.tokens (R.setting src) (formalReads (R.setting src) sig x) false u) ∈
+        sig.contractPaths x := by
+      unfold EntrySig.contractPaths
+      exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
+    have path := agree.contract p hp mode _ (by rw [named]; exact path)
+    rw [named] at path
+    exact contract_named path
+  · obtain ⟨c, hs, u, hu, root, selects⟩ := ClauseRoots.owed_invariant_used owed ht through
+    obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
+    obtain ⟨sig', entered', fn, _⟩ := h.reads.entry f hf
+    obtain rfl := Option.some.inj (entered.symm.trans entered')
+    rw [callee, fn] at declared
+    -- The point the call is made at has a state, in which its clauses are formed.
+    have listed := into_listed into fun eq => by cases eq
+    obtain ⟨st, state⟩ := accepted_stated R src h.accepts h.reads pt
+      (table_fed R src h.accepts h.reads _ listed pt (List.mem_singleton.2 rfl))
+    have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
+      fun x ty k h' => (h.reads.constants x ty k h').1
+    obtain ⟨k, hk, rd, hrd, at_⟩ := return_read_named h.laws plain
+      (returnShape_of (continuation_formed code into state))
+      (agreed decl declared (entry_formed h.reads code hf entered)) contract ctx hs hu selects hp mode
+      (named.trans root.symm)
+    exact ⟨k, hk, rd, hrd, at_.trans root⟩
+
+/-- What a returned activation gives of a reference parameter its function's
+exits read through, from how it began and what its maker checked. -/
+private theorem returned_of (h : DescribePremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    {W : CallWrites.Ongoing (w.realized src env start received)} {n₁ n : Machine SourcePt} {before store : Store}
+    {args : List (String × Held)} {rt : Root → Option R.BodyTy} (begun : CallWrites.Begun W n₁ before args)
+    (checked : CallWrites.Checked W before args rt) {under : Strand SourcePt} {k : Frame SourcePt}
+    {evs : List RowEvent} {rs : List Owned}
+    (path : ReachesAbove (w.realized src env start received).code (w.realized src env start received).env W.call.strand
+      W.call.depth n₁ n) (reach : (w.realized src env start received).Reached n)
+    (running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env n
+      W.call.strand under k)
+    (res : (w.realized src env start received).result n under k = .ok store evs (.ret rs)) (ours : k.act = W.call.act)
+    {f : SourceFn} (hf : f ∈ (R.source src).fns) (name : k.point.fn = f.name) {sig : EntrySig (R.setting src)}
+    (entered : (R.stateParams src).entry f = some sig) {o : Obligation} (owed : R.OwedAtEnd src sig o) {t : Term}
+    (ht : t ∈ o.rootReads) {x : String} {atEntry : Bool} (through : t.throughParameter? = some (x, atEntry))
+    (param : x ∈ sig.params.map (·.1))
+    (apart : ∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x)
+    (reads : ∀ boundary, boundaryOf (R.functions src) (w.views.name W.call.fn) = some boundary →
+      ∀ i p, boundary.params[i]? = some p → p.mode ≠ .owned → ∀ c ∈ boundary.requires ++ boundary.ensures,
+        ∀ rd ∈ ContractReads.reads c, rd.param = p.name → ∀ u ts, (entryName p.name, u) ∈ args →
+          u.targets = some ts → ∀ c, W.chosen c →
+            (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ u.support.places, c.covers q = false)
+    {held : Held} (root : n₁.store.root? (.binding k.act x) = some held) (refers : ∀ a, held ≠ .owned a) :
+    refValid (n.afterRow W.call.strand store evs).trace (.binding k.act (entryName x)) = true ∧
+      ∀ q ks, held = .ref q ks → (n₁.store.get? q).isSome = true ∧ (store.get? q).isSome = true := by
+  -- The function the activation runs, in the three views.
+  have body : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
+  obtain ⟨j, point⟩ := begun.point path reach running res ours
+  obtain ⟨f', _, name', at_⟩ := h.callees.functions k.point W.call.fn j point
+  have fname : f.name = w.views.name W.call.fn := name.symm.trans (at_.trans name')
+  obtain ⟨boundary, of_name, params, _⟩ := ViewsProof.body_view h.ownership.views.agree body
+  have of_f : boundaryOf (R.functions src) f.name = some boundary := by
+    rw [fname]
+    exact of_name
+  obtain ⟨tyOf, reading⟩ := h.callsRead
+  obtain ⟨sig', entered', agree, _⟩ := stateCallsAgree h.reads reading hf of_f
+  obtain rfl := Option.some.inj (entered.symm.trans entered')
+  rw [agree.params] at param
+  obtain ⟨p, hp, pname⟩ := List.mem_map.1 param
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hp
+  -- It holds a reference, so its parameter is one.
+  have inBody : (x, p.type, if p.mode == .owned then BindMode.own else .ref) ∈ W.body.params := by
+    rw [params]
+    exact List.mem_map.2 ⟨p, hp, by rw [pname]⟩
+  rw [ours] at root
+  have byRef := begun.reference checked inBody root refers
+  have mode : p.mode ≠ .owned := by
+    intro eq
+    simp [eq] at byRef
+  rw [byRef] at inBody
+  obtain ⟨c, hc, rd, hrd, at_root⟩ := owed_read_named h code hf entered of_f owed ht through apart hp mode pname
+  exact begun.returned checked (h.tails _ (List.mem_of_getElem? body)) path reach running res ours inBody root
+    fun u ts given targets => reads boundary of_name i p hi mode c hc rd hrd (at_root.trans pname.symm) u ts
+      (by rw [pname]; exact given) targets
+
+/-- Each reference parameter a returned function's exits read through is valid
+where it returned, and its place holds a value in the store the read selects. -/
+theorem returned_valid (h : DescribePremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) :
+    ReturnedReferenceValid R src env start m prior := by
+  intro s under n later k rs atEnd returns _ q sig into same o owed t ht x atEntry through param apart p held place
+    value refers
+  have ex' := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))
+  have reach := newest_reached ex'
+  have ownedₙ := (Others.owned_reached h free reach).1
+  obtain ⟨live, y, found, _, pending, mode, rest, frames⟩ := returns.ready
+  obtain rfl := Option.some.inj (returns.running.symm.trans found)
+  have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env n s under
+      k := ⟨reach, live, found, pending, mode, rest, frames⟩
+  obtain ⟨store, evs, res, rfl⟩ := returns.row
+  obtain ⟨f, hf, name, entered⟩ := entry_declared h.reads into
+  have name : k.point.fn = f.name := same.symm.trans name
+  -- The parameter is read at the activation's own binding.
+  have own : referentBinding x = none := by
+    obtain ⟨sig', entered', _, params, _⟩ := h.reads.entry f hf
+    obtain rfl := Option.some.inj (entered.symm.trans entered')
+    exact parameter_own h.reads hf (params ▸ param)
+  obtain rfl : Place.binding k.act x = p := by
+    have here : (R.reading src n later s k).place x = some (Place.binding k.readAct x) := by
+      show placesAt _ _ _ _ x = _
+      unfold placesAt
+      rw [own]
+    rw [ready_own h free reach returns.ready] at here
+    exact Option.some.inj (here.symm.trans place)
+  suffices core : ∃ n₁ : Machine SourcePt, (R.reading src n later s k).entry = n₁.store ∧
+      (n₁.store.root? (.binding k.act x) = some held →
+        refValid (n.afterRow s store evs).trace (.binding k.act (entryName x)) = true ∧
+          ∀ q ks, held = .ref q ks → (n₁.store.get? q).isSome = true ∧ (store.get? q).isSome = true) by
+    obtain ⟨n₁, entry, core⟩ := core
+    rw [entry] at value
+    obtain ⟨valid, there⟩ := core ((Store.get?_root _ _).symm.trans value)
+    refine ⟨(h.validity _ _).1.trans valid, fun q ks eq => ?_⟩
+    rw [entry, Machine.afterRow_store]
+    cases atEntry with
+    | true => simpa using (there q ks eq).1
+    | false => simpa using (there q ks eq).2
+  have all : ∀ k l, (k :: l) <:+ (n :: later) → (w.realized src env start received).Reached k ∧
+      (w.realized src env start received).AgreedRun k := fun k l sub =>
+    Others.owned_reached h free (newest_reached (execution_suffix _ k l ex' sub))
+  have origin := began (R := w.realized src env start received) later n ex' all live found (pre := []) frames
+  cases origin with
+  | started begins owned =>
+    refine ⟨_, entry_begins h free ex' returns.ready begins, fun root => ?_⟩
+    obtain ⟨a, eq⟩ := owned x held root
+    exact absurd eq (refers a)
+  | first begins strand act depth path =>
+    refine ⟨_, entry_begins h free ex' returns.ready begins, fun root => ?_⟩
+    subst strand
+    rw [depth] at path
+    have reach₀ := (Others.owned_reached h free (.refl _)).1
+    obtain ⟨b, body, _⟩ := StartState.entry_body reach₀.1
+    exact returned_of h code (CallWrites.start_begun reach₀ body) (CallWrites.start_checked reach₀ body) path ownedₙ
+      running res act hf name entered owed ht through param apart
+      (fun boundary of_name _ p _ _ c hc rd hrd eq u ts given targets place chosen =>
+        h.entryReads b body boundary of_name c hc rd hrd u ts (by rw [eq]; exact given) targets place chosen)
+      root refers
+  | called begins from_ pending₀ mode₀ stack row act depth path =>
+    refine ⟨_, entry_begins h free ex' returns.ready begins, fun root => ?_⟩
+    rw [depth] at path
+    obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, point, caller, atNode, last, called, _, body, _, of_name, params,
+      compared⟩ := call_sides h from_.1 from_.2.2.2.2.2.1 (SharesKept.running_of from_ pending₀ mode₀ stack) stack row
+    obtain ⟨pos, begun, checked, clear⟩ :=
+      CallWrites.call_checked from_ pending₀ mode₀ stack row point caller atNode last called body
+    refine returned_of h code begun checked path ownedₙ running res act hf name entered owed ht through param apart
+      (fun boundary' of' i' p' hi mode' c hc rd hrd eq u ts given targets => ?_) root refers
+    obtain rfl := Option.some.inj (of_name.symm.trans of')
+    obtain ⟨i, position, read⟩ := compared i' p' hi mode' c hc rd hrd eq
+    subst position
+    refine (clear (x := p'.name) (t := p'.type) ?_ given targets read).2
+    rw [params]
+    unfold Boundary.bodyParams
+    rw [List.getElem?_map, hi]
+    simp [mode']
+
+end ClauseReads
+
+/-- **The references a function's postconditions read are valid** in the machine
+after its last row, that of the activation the program starts with too. -/
+theorem returnedReferencesValid : ReturnedReferencesValid := by
+  intro _ formed _ _ _ _ R w permits src env start received h free m prior so
+  exact ClauseReads.returned_valid h (formed R src h.accepts h.reads) free so.execution
+
+end Kernel

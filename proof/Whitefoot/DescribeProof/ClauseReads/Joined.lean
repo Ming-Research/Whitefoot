@@ -291,7 +291,131 @@ theorem table_continuation (prm : RowParams) (sp : SourceStateParams σ) (src : 
           exact ⟨e, c, own e (.inr he), called, call.symm, at_.symm⟩
         · cases h.2
 
+private theorem walk_entry {f : SourceFn} {inv : SPos → Option LocalInvariant} {base : SPt} {label : String}
+    {passed : List Passed} {start : SPt × List (Act σ)} {j : Nat} {q : SPt} {sig : EntrySig σ}
+    (h : (q, Into.entry sig) ∈ (passChain f inv base label start passed j []).1) : False := by
+  rcases passChain_points f inv base label passed start j [] _ h with h | ⟨_, _, _, _, eq⟩
+  · cases h
+  · cases eq
+
+/-- A function's code is entered by the function's signature alone. -/
+theorem table_entry (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) {sig sig' : EntrySig σ} (entry : sp.entry f = some sig) {q : SPt}
+    (h : (q, Into.entry sig') ∈ (buildFn prm sp src f settled).table) : sig' = sig := by
+  rw [buildFn_table prm sp src f settled entry] at h
+  rcases List.mem_append.1 h with h | h
+  · rcases List.mem_append.1 h with h | h
+    · rcases List.mem_append.1 h with h | h
+      · rcases List.mem_append.1 h with h | h
+        · -- The entry's points.
+          rcases List.mem_append.1 h with h | h
+          · rcases List.mem_cons.1 h with h | h
+            · injection (Prod.mk.inj h).2
+            · unfold entryChain at h
+              exact (walk_entry h).elim
+          · cases (Prod.mk.inj (List.mem_singleton.1 h)).2
+        · -- The points of the chains.
+          exfalso
+          obtain ⟨c, hc, h⟩ := List.mem_flatMap.1 h
+          obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+          have h : (q, Into.entry sig') ∈ (chainOf f (sp.localInvariant f) e).2.1 := h
+          cases called : e.call with
+          | none =>
+            have shape : chainOf f (sp.localInvariant f) e =
+                (e, passChain f (sp.localInvariant f) (SPt.of e.src) s!"edge {e.k}" (SPt.of e.src, e.acts)
+                  e.passed 0 []) := by
+              unfold chainOf
+              rw [called]
+            rw [shape] at h
+            exact walk_entry h
+          | some c =>
+            obtain ⟨leaves, after', shape⟩ : ∃ leaves after', chainOf f (sp.localInvariant f) e =
+                (e, passChain f (sp.localInvariant f) (SPt.of e.src) s!"edge {e.k}" (e.callPoint, leaves) e.passed 0
+                  [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after')]) :=
+              ⟨_, _, by unfold chainOf; rw [called]⟩
+            rw [shape] at h
+            rcases passChain_points f _ _ _ _ _ _ _ _ h with h | ⟨_, _, _, _, eq⟩
+            · cases (Prod.mk.inj (List.mem_singleton.1 h)).2
+            · cases eq
+      · -- A header's points.
+        exfalso
+        obtain ⟨part, hp, h⟩ := List.mem_flatMap.1 h
+        obtain ⟨q', _, found⟩ := List.mem_filterMap.1 hp
+        obtain ⟨e, _, _, rest, header, shape⟩ := headerPart_facts prm sp src f settled found
+        rw [shape] at h
+        rcases List.mem_append.1 h with h | h
+        · rcases List.mem_cons.1 h with h | h
+          · cases (Prod.mk.inj h).2
+          · exact walk_entry h
+        · cases (Prod.mk.inj (List.mem_singleton.1 h)).2
+    · -- A point that is no header's.
+      exfalso
+      obtain ⟨r, hr, eq⟩ := List.mem_map.1 h
+      obtain ⟨t, _, is⟩ := List.mem_filterMap.1 hr
+      unfold joinedOf at is
+      dsimp only at is
+      split at is
+      · cases is
+      · cases is
+        cases (Prod.mk.inj eq).2
+      · split at is
+        · cases is
+          cases (Prod.mk.inj eq).2
+        · cases is
+  · -- The ends of the activations.
+    exfalso
+    obtain ⟨r, hr, h⟩ := List.mem_flatMap.1 h
+    obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
+    unfold SymEdge.exitPoints at found
+    cases ex : e.exit with
+    | none => simp [ex] at found
+    | some v =>
+      simp only [ex, Option.map_some, Option.some.injEq] at found
+      subst found
+      cases called : e.call with
+      | none =>
+        simp only [called, List.mem_singleton, Prod.mk.injEq] at h
+        cases h.2
+      | some c =>
+        simp only [called, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at h
+        rcases h with h | h
+        · cases h.2
+        · cases h.2
+
 variable {R : Reader} {src : SourceProgram}
+
+/-- What enters a point of a source's code is listed with it, but for a point
+the code has not. -/
+theorem into_listed {q : SPt} {i : Into (R.setting src) SPt} (into : SymCode.into (R.symbolic src) q = i)
+    (other : i ≠ .step q []) : (q, i) ∈ (R.symbolic src).table := by
+  have into : (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) = i := into
+  cases found : (R.symbolic src).table.find? (·.1 == q) with
+  | none =>
+    rw [found] at into
+    exact absurd into.symm other
+  | some x =>
+    rw [found] at into
+    have mem := List.mem_of_find?_eq_some found
+    have key := List.find?_some found
+    obtain ⟨q', i'⟩ := x
+    have key : q' = q := by simpa using key
+    have into : i' = i := into
+    rw [← key, ← into]
+    exact mem
+
+/-- A signature the code enters a function by is the one the source gives the
+function of that name. -/
+theorem entry_declared (reads : R.Reads src) {q : SPt} {sig : EntrySig (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .entry sig) :
+    ∃ f ∈ (R.source src).fns, q.fn = f.name ∧ (R.stateParams src).entry f = some sig := by
+  have mem := into_listed into (fun eq => by cases eq)
+  rw [symbolic_table] at mem
+  obtain ⟨f, hf, mem⟩ := List.mem_flatMap.1 mem
+  have named := part_named R src reads hf _ mem
+  obtain ⟨settled, sig', entry, table, _⟩ := part_built R src reads f hf
+  rw [table] at mem
+  rw [table_entry _ _ _ f settled entry mem]
+  exact ⟨f, hf, named, entry⟩
 
 /-- A continuation of a source's code is the call of an edge of one of its
 functions, from the point it continues. -/

@@ -1296,6 +1296,8 @@ import Whitefoot.DescribeProof.ClauseReads.Declared
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.OwedReads
+import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped

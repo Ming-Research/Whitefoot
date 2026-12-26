@@ -280,6 +280,20 @@ theorem return_reads (laws : StateLaws σ)
     unfold carriedAt
     simp [root]
 
+/-- A read chapter 9's boundary has of a contract through a parameter is one a
+clause of the contract makes. -/
+theorem contract_named {T K : Type} [ContractReads K] {b : Boundary T K} {x : String} {path : List String}
+    (mem : path ∈ b.contractPaths x) :
+    ∃ k ∈ b.requires ++ b.ensures, ∃ rd ∈ ContractReads.reads k, rd.param = x := by
+  unfold Boundary.contractPaths Boundary.contractSteps at mem
+  obtain ⟨steps, mem, _⟩ := List.mem_map.1 mem
+  obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.1 mem
+  obtain ⟨k, hk, hrd⟩ := List.mem_flatMap.1 hrd
+  split at kept
+  · rename_i is
+    exact ⟨k, hk, rd, hrd, beq_iff_eq.1 is⟩
+  · cases kept
+
 /-- Such a read is one a clause of chapter 9's boundary makes through the
 parameter, where the two views of the call agree. -/
 theorem return_read_named (laws : StateLaws σ)
@@ -296,14 +310,8 @@ theorem return_read_named (laws : StateLaws σ)
     unfold EntrySig.contractPaths
     exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
   have path := agree.contract p hp mode _ (by rw [named]; exact path)
-  unfold Boundary.contractPaths Boundary.contractSteps at path
-  obtain ⟨steps, mem, _⟩ := List.mem_map.1 path
-  obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.1 mem
-  obtain ⟨k, hk, hrd⟩ := List.mem_flatMap.1 hrd
-  split at kept
-  · rename_i is
-    exact ⟨k, hk, rd, hrd, (beq_iff_eq.1 is).trans named⟩
-  · cases kept
+  rw [named] at path
+  exact contract_named path
 
 /-! ## What a call was given -/
 
