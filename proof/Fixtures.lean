@@ -148,6 +148,7 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
 import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
+import Fixtures.RangeMeasures
 import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
@@ -287,6 +288,9 @@ import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
+import Fixtures.AtomicArrivals
+import Fixtures.SelectedReferencesTesting
+import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
@@ -294,6 +298,7 @@ import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
