@@ -506,6 +506,16 @@ def definedUnder (st : St) (top : Term) (t : Term) : Bool :=
 #guard !definedUnder (on (.arr .pair) []) (.add (len (deref "v")) (lit 1)) (lo (.index (deref "v") (n "k")))
 #guard definedUnder (on (.arr u64) [four (deref "v")]) (lit 4) (.index (deref "v") back)
 
+/-- `v^[i] <= z` from what a clause says of every element below a bound: the
+clause reads each of them, `v^[i]` among them [STATE-6]. -/
+def chosen (z : Int) : Stated := .rel (le (.index (deref "v") (n "i")) (lit z))
+def first (z : Int) : Stated := all "k" (lit 4) (le (.index (deref "v") (n "k")) (lit z))
+#guard derived (on (.arr u64) [four (deref "v"), first 5, .rel (lt (n "i") (lit 4))]) (chosen 5)
+#guard !derived (on (.arr u64) [four (deref "v"), first 5, .rel (lt (n "i") (lit 4))]) (chosen 4)
+#guard !derived (on (.arr u64) [four (deref "v"), first 5, .rel (le (n "i") (lit 4))]) (chosen 5)
+-- A clause that reads one element says nothing of another.
+#guard !derived (on (.arr u64) [four (deref "v"), .rel (le (.index (deref "v") (lit 0)) (lit 5)), .rel (lt (n "i") (lit 4))]) (chosen 5)
+
 /-- `let r = if m < 10 { &xs } else { &ys };`, each element at most 5, and
 `let t = if m < 10 { xs } else { ys };`. -/
 def upto (x : Term) (z : Int) : Stated := all "k" (len x) (le (.index x (n "k")) (lit z))

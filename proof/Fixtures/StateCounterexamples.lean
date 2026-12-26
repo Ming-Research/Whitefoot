@@ -6827,7 +6827,7 @@ end MovingIndex
 /-! ## ValuesForCovered: a constant the two stores hold at different values
 
 A formal's version agrees with the store at the positions its contract
-observes, each evaluated in the activation's entry store. `positionsKept`
+observes, each evaluated in the activation's entry store. `State.depKept`
 takes a named constant as such a position, and the clause reads the constant
 in the store at the point. Where the entry store holds 0 for `N` and the
 store at the point 1, the version agrees at position 0 alone, and the read at
@@ -6878,7 +6878,7 @@ The slot `p^[deref q]` reads depends on the referent of `q`. The version of
 that referent agrees with the store at what the formal of `q` observes
 alone. In the state below, which `State.WellFormed` admits, the formal
 observes nothing, so the referent moves from 0 to 1 under its entry version.
-`positionsKept` asked only that the root still have that version, so the
+`State.depKept` asked only that the root still have that version, so the
 read took slot 0 of the version of `p^` and gave 7 where the arrival holds 9.
 It now asks that the formal observe the read. A formal that `formalReads`
 gives observes every read of its parameter in the contract, the one of the
@@ -6915,7 +6915,7 @@ another place. Both formals below list each read of the clause, and the one of
 clause reads the constant `N`, 0 in both stores. So that formal compares
 position 1 of `q^`, the clause reads position 0, and position 0 moves from 0
 to 1 under the entry version of `q^`. The read gave 7 where the arrival
-holds 9 while `positionsKept` did not compare the parameter lists. Formals
+holds 9 while `State.depKept` did not compare the parameter lists. Formals
 of one signature have one parameter list. -/
 
 namespace ForeignParameters
@@ -6965,7 +6965,7 @@ The state gives that version no path, so it maps no read of `q^`. The formal
 of `q` lists the read of the index `q^[0]` and observes nothing there, so slot
 0 of `q^` moves from 0 to 1 under its entry version. The value mapped for
 `p^`, read at the index's value 1, gave 7 where the arrival holds 9 while
-`positionsKept` did not compare the two types. A state built by `entryRoots`
+`State.depKept` did not compare the two types. A state built by `entryRoots`
 gives these nodes one type. -/
 
 namespace ForeignReferent

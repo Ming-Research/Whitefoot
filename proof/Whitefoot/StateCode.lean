@@ -1012,7 +1012,7 @@ def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Sto
 activation-entry leg, when requested, uses its entry version. The
 target is found from the *input* binding, before allocating reads.
 A read at a position a named constant gives also needs the two stores to
-agree on the constants: `State.positionsKept` takes the constant's value at
+agree on the constants: `State.observes` takes the constant's value at
 entry for its value at the point. No step of an execution changes a constant
 (`reaches_keeps_constants`), so every reachable arrival has that agreement. -/
 def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
