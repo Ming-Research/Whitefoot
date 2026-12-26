@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.RowLastBinding
+import Whitefoot.OwnProofs.RowEntriesTyped
 
 /-!
 # The handles a value holds at a type
