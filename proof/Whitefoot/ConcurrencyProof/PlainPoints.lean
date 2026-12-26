@@ -100,9 +100,9 @@ theorem plainPoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : SiteCo
   have entry : RowReasons.Bare c (Code.entry c) := .inl c.entry_caller
   have rows := PlainPoints.rows_plain accepts formed follow texts real
   have point := (SourceStops.settled_of_run entry rows reach st mem).1 f frame
-  show (f.point.callAct?).getD f.act = f.act
+  show (f.point.callAct?).getD ((f.point.inside.map (·.base)).getD f.act) = f.act
   rcases point with plain | ⟨_, _, launched, _⟩
-  · simp only [SourcePt.callAct?, plain, Option.getD_none]
-  · simp only [SourcePt.callAct?, launched, Option.getD_none]
+  · simp only [SourcePt.callAct?, SourcePt.inside, plain, Option.map_none, Option.getD_none]
+  · simp only [SourcePt.callAct?, SourcePt.inside, launched, Option.map_none, Option.getD_none]
 
 end Kernel

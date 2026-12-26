@@ -151,7 +151,7 @@ def betweenStatements (pt : SourcePt) : Bool :=
 and how a machine of the run is read. -/
 structure Subject (σ : StateSetting) where
   code : SiteCode
-  view : Machine SourcePt → Machine SourcePt := Machine.view
+  view : Machine SourcePt → Machine SourcePt := Machine.asSource
   /-- The points at which a strand stands between two statements of the source,
   where no arrival is read. -/
   between : SourcePt → Bool := betweenStatements
@@ -619,14 +619,14 @@ def movedDiffers (view : Machine SourcePt → Machine SourcePt) : Option (List D
 activation's too. -/
 def keepsLaunch (m : Machine SourcePt) : Machine SourcePt :=
   let base := fun (r : Root) => m.running.foldl (fun r x => x.2.asBase x.1 r) r
-  { m.view with
-    trace := m.view.trace.map fun e => { e with kind := match e.kind with
+  { m.asSource with
+    trace := m.asSource.trace.map fun e => { e with kind := match e.kind with
       | .refBind r ts b => .refBind (base r) ts b
       | k => k } }
 
 /-- The store under an exchange of other names. -/
 def exchanging (home : MemberAt → ActId → String → ActId) (m : Machine SourcePt) : Machine SourcePt :=
-  { m.view with
+  { m.asSource with
     store := m.store.renamed fun r => m.running.foldr (fun x r => swapOwner x.2.base (home x.2 x.1) r) r }
 
 /-- A loop of three iterations. -/
@@ -635,7 +635,7 @@ def loopOfThree : String := text [] (DerivedSites.array "a" 3 :: DerivedSites.ti
 /-- The machines of that loop, the starting strand's binder left at the lower
 endpoint once the iterations have run. -/
 def keepsLower (m : Machine SourcePt) : Machine SourcePt :=
-  if m.members.isEmpty || !m.running.isEmpty then m.view else
+  if m.members.isEmpty || !m.running.isEmpty then m.asSource else
     let held := fun (a : ActId) (h : Held) => (m.store.get? (Place.binding a (hiddenName "lower" [1]))).getD h
     { m with store := { m.store with roots := m.store.roots.map fun (r, h) =>
         (r, match r with
@@ -664,22 +664,22 @@ def refusedFor (source what : String) (names : List String) (view : Machine Sour
 
 #eval show IO Unit from do
   let bad :=
-    (if movedDiffers Machine.view == some [] then [] else
-      [s!"a reference that ended before the launch: {repr (movedDiffers Machine.view)}"]) ++
+    (if movedDiffers Machine.asSource == some [] then [] else
+      [s!"a reference that ended before the launch: {repr (movedDiffers Machine.asSource)}"]) ++
     (match movedDiffers keepsLaunch with
       | some (d :: ds) => (d :: ds).filterMap fun d =>
         if d.what == "valid" && d.name.startsWith "r" then none else some s!"the launch's binding kept: {repr d}"
       | _ => ["a trace that keeps the launch's binding is not refused"]) ++
-    refusedFor localText "holds" ["k", "r"] (fun m => { m with trace := m.view.trace }) ++
-    refusedFor localText "valid" ["r"] (fun m => { m.view with trace := m.trace }) ++
+    refusedFor localText "holds" ["k", "r"] (fun m => { m with trace := m.asSource.trace }) ++
+    refusedFor localText "valid" ["r"] (fun m => { m.asSource with trace := m.trace }) ++
     refusedFor localText "holds" ["x", "y"] (exchanging fun _ own _ => own) ++
     refusedFor throughText "holds" [entryName "r"] (exchanging fun w own n =>
       if (w.outer.any fun e => entryName e.1 == n) then own else w.home own n) ++
     refusedFor loopOfThree "holds" ["i"] keepsLower ++
-    (if loopRefused Machine.view betweenStatements == ([], 0) then [] else ["the loop is refused as it is read"]) ++
+    (if loopRefused Machine.asSource betweenStatements == ([], 0) then [] else ["the loop is refused as it is read"]) ++
     (if (loopRefused keepsLower betweenStatements).1.contains (leavePhase 1) then []
       else ["a loop left with its binder at the lower endpoint is not refused"]) ++
-    if (loopRefused Machine.view fun _ => false).2 == 0 then ["a member's end read at its statement is not refused"]
+    if (loopRefused Machine.asSource fun _ => false).2 == 0 then ["a member's end read at its statement is not refused"]
     else []
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 

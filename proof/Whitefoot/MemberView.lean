@@ -7,7 +7,7 @@ import Whitefoot.Objects
 
 A member of an overlap site that is not a call runs in an activation of its
 own, though its statements are the reaching activation's [PAR-1, PAR-2].
-`Machine.view` gives the machine as those statements name it, and both the
+`Machine.asSource` gives the machine as those statements name it, and both the
 judgment of sites and the state at an arrival read a machine through the one
 map of names it is made of (`MemberAt.home`).
 
@@ -79,12 +79,12 @@ def viewEvent (xs : List (ActId × MemberAt)) (e : Event) : Event :=
   xs.foldl (fun e x => x.2.asBaseEvent x.1 e) e
 
 /-- A machine as the statements of its frames name it. -/
-def Machine.view (m : Machine SourcePt) : Machine SourcePt :=
+def Machine.asSource (m : Machine SourcePt) : Machine SourcePt :=
   { m with store := m.store.renamed (viewNames m.running), trace := m.trace.map (viewEvent m.running) }
 
 /-- Where no member runs but calls, a machine is read as it is. -/
-theorem Machine.view_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) :
-    m.view = m := by
+theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) :
+    m.asSource = m := by
   have frames : ∀ fs : List (Frame SourcePt), (∀ f ∈ fs, f.point.inside = none) → runningMembers fs = [] := by
     intro fs
     induction fs with
@@ -96,7 +96,7 @@ theorem Machine.view_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands,
   have none : m.running = [] :=
     List.flatMap_eq_nil_iff.mpr fun st hst => frames st.frames (plain st hst)
   have same : viewEvent [] = id := rfl
-  simp only [Machine.view, none, viewNames, Store.renamed_id, same, Array.map_id]
+  simp only [Machine.asSource, none, viewNames, Store.renamed_id, same, Array.map_id]
 
 theorem viewNames_rootMap (xs : List (ActId × MemberAt)) : RootMap (viewNames xs) := by
   induction xs with
