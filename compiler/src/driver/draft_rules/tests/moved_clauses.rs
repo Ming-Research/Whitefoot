@@ -1106,8 +1106,11 @@ fn an_ended_reference_is_refused_wherever_control_reaches_its_use() {
         ("at a delivery", "  @\n  let kept = if flag {\n    give p;\n  } else {\n    give p;\n  }\n"),
     ];
     hold(&shapes.map(|(name, shape)| (name, probe(&shape.replace('@', ENDS)), Some(("REF-2", "p")))));
-    let again = format!("{ENDS}\n    set p = &made.inner;");
+    let again = format!("{ENDS}@set p = &made.inner;");
     for end in ["let other = 2_u64;", again.as_str()] {
-        hold(&shapes.map(|(name, shape)| (name, probe(&shape.replace('@', end)), None)));
+        hold(&shapes.map(|(name, shape)| {
+            let indent = if shape.starts_with("  @") { "\n  " } else { "\n    " };
+            (name, probe(&shape.replace('@', end).replace('@', indent)), None)
+        }));
     }
 }
