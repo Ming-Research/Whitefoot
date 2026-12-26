@@ -11,9 +11,9 @@ reference parameter is under an entry of the function's row
 (`cover_of_write`), and the call that began the activation shows a write that
 names the storage in turn (`Linked.names`). At the activation whose argument
 steps through the storage, no written cover names it: what the parameter
-refers to lies strictly inside (`Inside`), so a cover of another parameter,
-which the row names since it is written,
-would meet the argument (`CoversApart.spares`).
+refers to lies strictly inside (`Inside`), so a cover of another parameter
+would meet the argument (`CoversApart.spares`). Each parameter with a written
+cover is one the function's row names.
 -/
 
 namespace Kernel
@@ -35,29 +35,27 @@ theorem Inside.within {x : Sel} {w : Place} (h : Inside x w) : ¬ x.Outside w :=
   have eq := same h.2
   cases x with
   | one q => exact (h.1 q List.mem_cons_self).2 eq
-  | elems b es => exact base (congrArg some eq)
+  | elems b es => exact base b rfl eq
 
-/-- So does all that a step from it lands in, a map's lengths included. -/
-theorem Inside.cell {x : Sel} {w p : Place} (h : Inside x w) (hp : ovCell (some x) p) : w.covers p = true ∧ p ≠ w := by
+/-- So does every place a step from the selection lands in (`ovCell`). -/
+theorem Inside.cell {x : Sel} {w p : Place} (h : Inside x w) (hp : ovCell (some x) p) :
+    w.covers p = true ∧ p ≠ w := by
   cases x with
   | one q =>
     rw [ov_cell_one.mp hp]
     exact h.1 q List.mem_cons_self
   | elems b es =>
-    rcases ov_cell_elems.mp hp with mem | ⟨_, n, rfl⟩
-    · exact h.1 p mem
+    rcases ov_cell_elems.mp hp with hp | ⟨_, n, rfl⟩
+    · exact h.1 p hp
     · have up : w.covers b.toPlace = true := h.2
       refine ⟨ov_covers_trans up (ov_covers_below b.toPlace _), fun e => ?_⟩
-      have down : b.toPlace.covers w = true := by
-        rw [← e]
-        exact ov_covers_below b.toPlace _
-      have len := congrArg (fun q : Place => q.path.length) (e.trans (covers_antisymm up down))
-      simp [Place.below] at len
+      have len := (ov_covers_iff.mp up).2.length_le
+      rw [← e] at len
+      simp only [Place.below, List.length_append, List.length_cons, List.length_nil] at len
+      omega
 
-/-- A longer capture holds what a shorter one does. -/
-theorem holds_prefix {x x' : Sel} {q : Place} (pre : x.IsPrefix x') (h : x.holds q = true) : x'.holds q = true := by
-  obtain ⟨a, ha, cov⟩ := ov_holds_iff.mp h
-  exact ov_holds_iff.mpr ⟨a, prefix_cell pre ha, cov⟩
+theorem one_holds (w : Place) : (Sel.one w).holds w = true :=
+  ov_holds_iff.mpr ⟨w, ov_cell_one.mpr rfl, ov_covers_refl w⟩
 
 theorem Inside.under {x y : Sel} {w : Place} (h : Inside y w) (enc : Encloses (some y) x.places x.base?) :
     Inside x w := by
@@ -186,8 +184,8 @@ theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart
   -- Nothing under the parameter's own referent holds the storage.
   have below : ∀ {X : Sel} {ss : List (StepR T)}, (⟨.refParam x, ss⟩ : RPlace T).Stands o.tc val st act X →
       X.holds w = true → False := by
-    intro X ss hX under
-    obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp under
+    intro X ss hX there
+    obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
     obtain ⟨nd, z, hz, steps⟩ := steps_of_stands hX
     obtain rfl : u = z := Option.some.inj (hu.symm.trans hz)
     obtain ⟨p, hp, c⟩ := cell_under (encloses_steps nd steps (encloses_self u)) hq
@@ -195,14 +193,14 @@ theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart
     exact ne (covers_antisymm (ov_covers_trans c cov) up)
   by_cases same : x = y
   · subst same
-    rcases names with ⟨X, hX, under⟩ | ⟨ts', t, p, _, _, hW⟩
-    · exact below hX under
-    · exact below hW (ov_holds_iff.mpr ⟨w, ov_cell_one.mpr rfl, ov_covers_refl w⟩)
+    rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, _, _, hW⟩
+    · exact below hX there
+    · exact below hW (one_holds w)
   · have write : (k || true) = true := Bool.or_true _
-    rcases names with ⟨X, hX, under⟩ | ⟨ts', t, p, rfl, last, hW⟩
-    · obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp under
-      have clear := clears_iff.mp (H.around k true x y xs ts cx cy same kx ky write 0 u X start hX) q hq
-      rw [ov_covers_trans cov inside.2] at clear
+    rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, rfl, last, hW⟩
+    · obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
+      have clear : X.holds u.storage = false := H.around k true x y xs ts cx cy same kx ky write 0 u X start hX
+      rw [ov_holds_iff.mpr ⟨q, hq, ov_covers_trans cov inside.2⟩] at clear
       cases clear
     · refine inside.within ((H.removed k true x y xs ts' t p cx cy same kx ky write last w hW).1 0 u ?_ start)
       rw [List.take_zero]
@@ -250,8 +248,7 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
   obtain ⟨e, he, name, steps, wrote⟩ := stated_by_row exact_ lt mem root
   subst name
   have writes : (e.cat == .writes) = true := by
-    rw [wrote write]
-    rfl
+    simp [wrote write]
   have pre : e.steps <+: x.path.steps := steps.trans (ViewsProof.staticPrefix_prefix _ _)
   have cover : (true, ({ root := .refParam e.root, steps := e.steps } : CodePath)) ∈ comparedCovers self := by
     rw [← writes]
@@ -272,9 +269,10 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
   obtain ⟨l, u, held, target, sel, how⟩ := reaches
   -- A beginning of the known prefix selects storage around what is selected.
   have around : ∀ {ts : List (StepR T)}, SRoot.refParam e.root = l.known.root → ts <+: l.known.steps →
-      u.holds w = true → ∃ X, (⟨.refParam e.root, ts⟩ : RPlace T).Stands o.tc val st act X ∧ X.holds w = true := by
-    intro ts er sub under
-    obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp under
+      u.holds w = true →
+      ∃ X, (⟨.refParam e.root, ts⟩ : RPlace T).Stands o.tc val st act X ∧ X.holds w = true := by
+    intro ts er sub there
+    obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
     obtain ⟨X, sX, enc⟩ := cut_stands (ViewsProof.cut_of_held held target sel ts.length)
     have same : l.known.take ts.length = ⟨.refParam e.root, ts⟩ := by
       unfold RPlace.take
@@ -282,13 +280,12 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
     rw [same] at sX
     obtain ⟨p, hp, c⟩ := cell_under enc hq
     exact ⟨X, sX, ov_holds_iff.mpr ⟨p, hp, ov_covers_trans c cov⟩⟩
-  have itself : (Sel.one w).holds w = true := ov_holds_iff.mpr ⟨w, ov_cell_one.mpr rfl, ov_covers_refl w⟩
-  rcases how with ⟨res, under⟩ | ⟨t, p, last, res, rfl⟩
+  rcases how with ⟨res, there⟩ | ⟨t, p, last, res, rfl⟩
   · obtain ⟨ts, cutOf, at_⟩ := short l res
     refine ⟨e.root, ts, at_, .inl ?_⟩
     cases l with
-    | path P => exact around cutOf.1 cutOf.2 under
-    | cover a t s m => exact around cutOf.1 cutOf.2 under
+    | path P => exact around cutOf.1 cutOf.2 there
+    | cover a t s m => exact around cutOf.1 cutOf.2 there
   · obtain ⟨ts, cutOf, at_⟩ := short _ res
     refine ⟨e.root, ts, at_, ?_⟩
     cases l with
@@ -299,8 +296,8 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
       · refine .inr ⟨P.steps, t, p, whole, last, ?_⟩
         rw [er]
         exact ⟨held, sel⟩
-      · exact .inl (around er sub itself)
-    | cover a t' s m => exact .inl (around cutOf.1 cutOf.2 itself)
+      · exact .inl (around er sub (one_holds w))
+    | cover a t' s m => exact .inl (around cutOf.1 cutOf.2 (one_holds w))
 
 end
 
@@ -314,8 +311,7 @@ variable {og o : OverlapAt T} {vg v : Valuation} {S s : Store} {ga a : ActId} {t
 shows at the caller's node names it too, under the argument passed for the
 cover's parameter. -/
 theorem Linked.names (L : Linked ok og vg S ga tg callee args o v s a ch) (named : ∀ e ∈ callee.row, ok e.root)
-    {w : Place}
-    (called : ∀ en ∈ callee.row, ∀ l l', o.resolve ⟨.refParam en.root, en.steps⟩ = some l →
+    {w : Place} (called : ∀ en ∈ callee.row, ∀ l l', o.resolve ⟨.refParam en.root, en.steps⟩ = some l →
       og.resolve (ch en.root) = some l' → ∃ l'', og.resolve { ch en.root with
         steps := (ch en.root).steps ++ en.steps.map (substStep callee args) } = some l'')
     (h : CoverNames callee o v s a w) :
@@ -343,10 +339,11 @@ theorem Linked.names (L : Linked ok og vg S ga tg callee args o v s a ch) (named
   refine ⟨e, in_.resolve_right fun h => ?_, write, ⟨en.root, paths, arg, start⟩, ?_⟩
   · rw [write] at h
     cases h.1
-  rcases names with ⟨X, hX, under⟩ | ⟨ts', t, p, rfl, last, hW⟩
-  · obtain ⟨X', held, target, sel, pre⟩ := go ts.length X (by rw [List.take_length]; exact hX)
+  rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, rfl, last, hW⟩
+  · obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
+    obtain ⟨X', held, target, sel, pre⟩ := go ts.length X (by rw [List.take_length]; exact hX)
     rw [from_length shapes, List.take_length] at held target sel
-    exact ⟨_, X', held, target, sel, .inl ⟨hl', holds_prefix pre under⟩⟩
+    exact ⟨_, X', held, target, sel, .inl ⟨hl', ov_holds_iff.mpr ⟨q, prefix_cell pre hq, cov⟩⟩⟩
   · obtain ⟨us', rfl, len⟩ := from_part shapes
     obtain ⟨X', held, target, sel, pre⟩ := go ts'.length (.one w) (by rw [List.take_left]; exact hW)
     obtain rfl := prefix_one pre

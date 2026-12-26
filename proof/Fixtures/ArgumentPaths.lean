@@ -321,7 +321,7 @@ theorem plain_arg {prog : Prog FTy Clause} (h : plainArgs prog = true) {gn : Str
     cases start
 
 /-- Resolution step by step has the laws, in every program whose self-tail
-transfers name their own functions and that passes no part and no measure. -/
+transfers name their own functions and which passes no part and no measure. -/
 theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain : plainArgs prog = true)
     (at_ : Frame Pt → Nat) :
     PathsResolveByStep prog (reading exact at_) where

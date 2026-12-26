@@ -151,18 +151,16 @@ theorem part_depth' {t : T} {p : WinPart} (hp : p.holdsLast = true) :
 /-! ## Selections outside a storage -/
 
 theorem outside_of_clears {z : Sel} {w : Place} (h : (Sel.one w).clears z) : z.Outside w := by
-  have c : w.covers z.storage = false := clears_places h w List.mem_cons_self
-  refine ⟨fun yes => ?_, fun e => ?_⟩
+  have c : w.covers z.storage = false := clears_iff.mp h w (ov_cell_one.mpr rfl)
+  refine ⟨fun yes => ?_, fun b hb e => ?_⟩
   · rw [c] at yes
     cases yes
   · cases z with
-    | one =>
-      have e : (none : Option Place) = some w := e
-      cases e
-    | elems b es =>
-      have e : some b.toPlace = some w := e
-      cases e
-      exact absurd ((ov_covers_refl b.toPlace).symm.trans c) (by decide)
+    | one => cases hb
+    | elems b' es =>
+      cases hb
+      rw [show (Sel.elems b es).storage = w from e, ov_covers_refl] at c
+      cases c
 
 theorem outside_of_apart {z : Sel} {w : Place} (h : z.Apart (.one w)) : z.Outside w :=
   outside_of_clears (clears_of_apart h.swap)
@@ -170,9 +168,7 @@ theorem outside_of_apart {z : Sel} {w : Place} (h : z.Apart (.one w)) : z.Outsid
 theorem outside_of_le {z : Sel} {w : Place} (h : z.pathDepth ≤ w.path.length) : z.Outside w := by
   cases z with
   | one q =>
-    refine ⟨fun yes => ?_, fun e => by
-      have e : (none : Option Place) = some w := e
-      cases e⟩
+    refine ⟨fun yes => ?_, fun _ hb => by cases hb⟩
     obtain ⟨root, pre⟩ := ov_covers_iff.mp yes
     have eq : w.path = q.path := pre.eq_of_length (Nat.le_antisymm pre.length_le h)
     show q = w
@@ -183,10 +179,11 @@ theorem outside_of_le {z : Sel} {w : Place} (h : z.pathDepth ≤ w.path.length) 
     rfl
   | elems b es =>
     have lt : b.path.length < w.path.length := Nat.lt_of_lt_of_le (by simp [Sel.pathDepth]) h
-    refine ⟨fun yes => ?_, fun e => ?_⟩
-    · exact absurd ((ov_no_cover lt).symm.trans yes) (by decide)
-    · have e : some b.toPlace = some w := e
-      cases e
+    refine ⟨fun yes => ?_, fun b' hb e => ?_⟩
+    · rw [show (Sel.elems b es).storage = b.toPlace from rfl, ov_no_cover lt] at yes
+      cases yes
+    · cases hb
+      rw [e] at lt
       exact absurd lt (Nat.lt_irrefl _)
 
 /-- Two walks from one selection, the first no deeper than the second, which
@@ -206,7 +203,7 @@ theorem outside_of_depth {s t : List (StepR T)} {u z : Sel} {w : Place} (hwf : r
 
 /-- What the rows' answer that a path is apart from one to a window's last
 elements says of a store: a plain beginning of the path selects outside the
-window, and what the whole of a plain path selects is apart from it. -/
+window, and the whole of a plain path selects apart from it. -/
 def RowsRemoved (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (now : Store) (act : ActId) : Prop :=
   ∀ (p q : RPlace T) (t : T) (a : WinPart) (w : Place), a.holdsLast = true →
     (pr (.apart p (q.extend [.part t a])) = true ∨ pr (.apart (q.extend [.part t a]) p) = true) →
@@ -431,7 +428,7 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
         simpa [judgeLoc, Loc.extend, eq, ne] using hj
 
 /-- The whole of a plain location the judgment separates from a window's last
-elements selects storage apart from the window. -/
+elements selects apart from the window. -/
 theorem removed_apart (facts : RowFacts tc pr val entry st act)
     (gone : RowsRemoved tc pr val st act) {l r : Loc T} {t : T} {a : WinPart}
     (ha : a.holdsLast = true)

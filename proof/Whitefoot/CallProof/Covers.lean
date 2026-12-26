@@ -433,7 +433,7 @@ theorem rowApartOn (H : CoversApart ok self o val now act)
   · exact (both p q kept h).1 y hy
   · exact (both q p (fun a b ea eb => (kept b a eb ea).symm) h).2 y hy
 
-/-- The same of a place beside one that ends in a window's last elements. -/
+/-- The same of a place apart from one that ends in a window's last elements. -/
 theorem rowsRemoved {ans : Query T → Bool} (H : CoversApart ok self o val now act)
     (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
       l.known.root = .refParam x)

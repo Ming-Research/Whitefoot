@@ -116,7 +116,7 @@ def WinPart.holdsLast : WinPart → Bool
 elements, an empty one included: it keeps what it selects when elements of a
 window at `w` leave or move. It may be that storage itself. -/
 def Sel.Outside (x : Sel) (w : Place) : Prop :=
-  (w.covers x.storage = true → x.storage = w) ∧ x.base?.map RunBase.toPlace ≠ some w
+  (w.covers x.storage = true → x.storage = w) ∧ ∀ b ∈ x.base?, b.toPlace ≠ w
 
 /-- Every step of a location, those of a loop-header summary's suffix after
 those of its known prefix. -/
@@ -249,12 +249,13 @@ structure CoversApart [DecidableEq T] [ContractReads K] (ok : String → Prop) (
 
 /-- What a node's answer that two places of different roots are apart
 (`rowApart`) says of a store: a place that meets its bounds and shapes is
-apart from the other where that one does too (`Sel.Apart`), and clears the storage of every
-part of the other's path that does. Of two places at reference parameters it
-speaks where `ok` holds of both. -/
-def RowApartOn [DecidableEq T] [ContractReads K] (ok : String → Prop) (self : Boundary T K) (o : OverlapAt T) (val : Valuation)
-    (now : Store) (act : ActId) : Prop :=
-  ∀ (p q : RPlace T) (y : Sel), RootsKept ok p.root q.root → (rowApart self o p q = true ∨ rowApart self o q p = true) →
+apart from the other where that one does too (`Sel.Apart`), and clears the
+storage of every part of the other's path that does. Of two places at reference
+parameters it speaks where `ok` holds of both. -/
+def RowApartOn [DecidableEq T] [ContractReads K] (ok : String → Prop) (self : Boundary T K) (o : OverlapAt T)
+    (val : Valuation) (now : Store) (act : ActId) : Prop :=
+  ∀ (p q : RPlace T) (y : Sel), RootsKept ok p.root q.root →
+    (rowApart self o p q = true ∨ rowApart self o q p = true) →
     q.Stands o.tc val now act y →
     (∀ x, p.Stands o.tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
 

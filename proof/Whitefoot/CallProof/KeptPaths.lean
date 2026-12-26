@@ -25,7 +25,7 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {s u : 
 theorem prefix_trans {x y z : Sel} (h : x.IsPrefix y) (k : y.IsPrefix z) : x.IsPrefix z := by
   cases x <;> cases y <;> cases z <;> simp only [Sel.IsPrefix] at h k ⊢
   · exact h.trans k
-  · exact ⟨h.1.trans k.1, h.2.1.trans k.2.1, fun e => (h.2.2 e).trans (k.2.2 (by rw [← h.1]; exact e))⟩
+  · exact ⟨h.1.trans k.1, h.2.1.trans k.2.1, fun e => (h.2.2 e).trans (k.2.2 (h.1 ▸ e))⟩
 
 theorem offsets_prefix {lo hi hi' : Nat} (h : hi ≤ hi') : offsets lo hi <+: offsets lo hi' := by
   have grown : List.range (hi - lo) <+: List.range (hi' - lo) := by
@@ -186,7 +186,7 @@ theorem formation_keeps {a : StepR T} {z y : Sel} (nd : a ≠ .deref) (plain : a
       · subst eq
         have more : min ((val k + 1) * tc.pageSize t) n ≤ min ((val k + 1) * tc.pageSize t) n' :=
           Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) le⟩
-        exact ⟨rfl, (offsets_prefix more).map _, fun keyed => by cases keyed⟩
+        exact ⟨rfl, (offsets_prefix more).map _, fun e => by cases (show false = true from e)⟩
     | segAll t =>
       simp only [selStep] at sel
       obtain ⟨⟨n, hd, c⟩, d, eq⟩ := Option.map_eq_some_iff.mp sel
