@@ -497,15 +497,20 @@ pub(crate) const fn stands_for(kind: OwnKind, carried: Option<Position>) -> Opti
 }
 
 /// A test's withholding of the answers of one kind of record from what reads
-/// them.
+/// them, and its leaving a clause not judged.
 #[cfg(test)]
 pub(crate) mod withheld {
     use std::cell::Cell;
 
+    use crate::NodePath;
     pub(crate) use crate::semantic::kernel::sources::obligations::OwnKind;
+    use crate::semantic::kernel::sources::obligations::{RecordKind, kind};
+    use crate::semantic::kernel::sources::{Gap, OwnSlot, Slot, Sources, Unsupported};
+    use crate::semantic::model::CheckedFunction;
 
     thread_local! {
         static KIND: Cell<Option<OwnKind>> = const { Cell::new(None) };
+        static UNJUDGED: Cell<Option<&'static str>> = const { Cell::new(None) };
     }
 
     /// Whether the answers of `kind` are withheld on this thread.
@@ -520,5 +525,36 @@ pub(crate) mod withheld {
         let result = run();
         KIND.set(before);
         result
+    }
+
+    /// `run`'s result where the checker judges no local invariant and no
+    /// record of its own whose clause has `text` in it, as it would leave one
+    /// its derivation does not express.
+    pub(crate) fn unjudging<T>(text: &'static str, run: impl FnOnce() -> T) -> T {
+        let before = UNJUDGED.replace(Some(text));
+        let result = run();
+        UNJUDGED.set(before);
+        result
+    }
+
+    /// Takes from `sources`, of `function`, the answers [`unjudging`] says
+    /// the checker does not give on this thread; `spelling` writes a clause.
+    pub(crate) fn unjudge(function: &CheckedFunction, sources: &mut Sources, spelling: impl Fn(&NodePath) -> String) {
+        let Some(text) = UNJUDGED.get() else {
+            return;
+        };
+        for (index, record) in function.obligations.iter().enumerate() {
+            if kind(function, record) == RecordKind::LocalInvariant && spelling(&record.site).contains(text) {
+                sources.answers[index] = Slot::Unanswered;
+                sources.unanswered.push((u32::try_from(index).expect("a record's number"), Unsupported::RangeClause));
+            }
+        }
+        for (record, slot) in sources.own.records.iter().zip(&mut sources.own_answers) {
+            if spelling(&record.key.clause).contains(text) {
+                *slot = OwnSlot::Unanswered(Unsupported::RangeClause);
+                let at = Some(record.key.clause.clone());
+                sources.unformed.push(Gap { why: Unsupported::RangeClause, at, fact: false });
+            }
+        }
     }
 }

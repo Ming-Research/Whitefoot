@@ -7,9 +7,10 @@
 //! there. A postcondition no exit selects [REL-5] is judged in
 //! `variants`.
 
-use super::{LOOSE, MAIN, assert_accepted, cited_span, judge, rejected, span};
+use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
 use crate::{CompilationFailureKind, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::withheld::unjudging;
 
 /// What the draft's acceptance did with each function of `source`, by name,
 /// with the check's result.
@@ -604,30 +605,26 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
 }
 
 /// Decision `unimplemented-source-stops-as-unsupported`: a function with a goal
-/// the new checker does not judge, here beside a fact it does not express,
-/// stops at the goal's clause, whether or not the goal holds. One that owes
-/// nothing there is accepted. What the unjudged goal cannot mend is rejected: a
-/// goal elsewhere that the state refutes, and a postcondition no exit selects
-/// [REL-5]; a goal not proved that is not refuted may lack the fact.
+/// the new checker does not judge stops at the goal's clause, whether or not
+/// the goal holds. What the unjudged goal cannot mend is rejected: a goal
+/// elsewhere that the state refutes, and a postcondition no exit selects
+/// [REL-5]; a goal not proved that is not refuted may lack the fact. No source
+/// has such a goal, so the answer to the invariant `low` is taken away.
 #[test]
 fn a_function_with_a_goal_not_judged_stops_or_is_definitely_rejected() {
-    let probe = |head: &str, body: &str| format!("{LOOSE}fn probe{head} -> r: unit pure {{\n{body}  return unit;\n}}\n{MAIN}");
-    let made = "<fn make() -> made: Loose pure>(flag: Bool, n: u64)";
-    let branch = "  if flag {\n    let loose = make();\n    let m = 4_u64;\n    invariant low: m <= 5_u64;\n  }\n";
+    let probe = |head: &str, body: &str| format!("fn probe{head} -> r: unit pure {{\n{body}  return unit;\n}}\n{MAIN}");
+    let branch = "  if flag {\n    let m = 4_u64;\n    invariant low: m <= 5_u64;\n  }\n";
     let probed = |source: &str| {
-        let (verdict, decisions) = decided(source);
-        let made = decisions.into_iter().filter(|(function, _)| function.starts_with("probe")).map(|(_, decision)| decision);
+        let (verdict, decisions) = unjudging("low:", || decided(source));
+        let made = decisions.into_iter().filter(|(function, _)| function == "probe").map(|(_, decision)| decision);
         (verdict, made.collect::<Vec<_>>())
     };
-    let (verdict, made_of) = probed(&probe("(loose: Loose)", ""));
-    assert!(verdict.is_ok(), "{verdict:?}");
-    assert_eq!(made_of, [Decision::Decided { accepted: true }]);
     for (name, source, clause) in [
-        ("a goal that holds", probe("(loose: Loose)", "  let n = 4_u64;\n  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
-        ("a goal that need not hold", probe("(loose: Loose, n: u64)", "  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
+        ("a goal that holds", probe("()", "  let n = 4_u64;\n  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
+        ("a goal that need not hold", probe("(n: u64)", "  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
         (
             "a goal not proved beside one not judged",
-            probe(made, &format!("  invariant high: n <= 5_u64;\n{branch}")),
+            probe("(flag: Bool, n: u64)", &format!("  invariant high: n <= 5_u64;\n{branch}")),
             "invariant low: m <= 5_u64;",
         ),
     ] {
@@ -637,8 +634,8 @@ fn a_function_with_a_goal_not_judged_stops_or_is_definitely_rejected() {
         assert_eq!(&source[span(&failure)], clause, "{name}: {failure}");
         assert_eq!(made_of, [Decision::Unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause)], "{name}");
     }
-    let refuted = probe(made, &format!("  let k = 6_u64;\n  invariant high: k <= 5_u64;\n{branch}"));
-    let unselected = format!("{LOOSE}fn probe(loose: Loose) -> r: Option<u64> pure contract {{\n  ensures when Some(value: v): v <= 5_u64;\n}} {{\n  let n = 4_u64;\n  invariant low: n <= 5_u64;\n  return None<u64>();\n}}\n{MAIN}");
+    let refuted = probe("(flag: Bool)", &format!("  let k = 6_u64;\n  invariant high: k <= 5_u64;\n{branch}"));
+    let unselected = format!("fn probe() -> r: Option<u64> pure contract {{\n  ensures when Some(value: v): v <= 5_u64;\n}} {{\n  let n = 4_u64;\n  invariant low: n <= 5_u64;\n  return None<u64>();\n}}\n{MAIN}");
     for (name, source, rule) in [("a goal refuted", refuted, "REL-6"), ("a postcondition no exit selects", unselected, "REL-5")] {
         let (verdict, made_of) = probed(&source);
         let failure = verdict.expect_err(name);

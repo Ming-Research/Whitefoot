@@ -50,6 +50,8 @@ mod postcondition_subscripts;
 mod products;
 mod range_clauses;
 mod range_disequalities;
+mod range_relation_corners;
+mod range_relations;
 mod receipts;
 mod refusals;
 mod relation_shape_corners;
@@ -77,16 +79,6 @@ use crate::{
     CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
-
-/// A type whose range invariant concludes a domain query, which the new
-/// checker's derivation does not express: a function with a parameter `loose`
-/// of the type is without the fact it gives.
-const LOOSE: &str = "struct Loose {
-  cells: Array<u64, 2>;
-  invariant(loose): forall room(k in 0_u64..2_u64): loose^.cells[k] +defined 1_u64;
-}
-
-";
 
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
     check_under(

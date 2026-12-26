@@ -222,12 +222,30 @@ fn an_edit_of_anything_a_proof_reads_judges_it_again() {
     let field = |length: &str| {
         format!("struct Row {{\n  cells: Array<u64, {length}>;\n}}\n\nfn probe(it: &Row) -> result: u64 reads(it) {{\n  return it^.cells[7_u64];\n}}\n{MAIN}")
     };
+    // A range clause of a domain query or of a row over an element [REL-1].
+    let ranged = |known: &str, owed: &str| {
+        let clause = |conclusion: &str| format!("  requires forall all(k in 0_u64..2_u64): {conclusion};\n");
+        let taking = |name: &str, conclusion: &str, body: &str| {
+            format!("fn {name}(a: &Array<u64, 2>) -> result: unit pure contract {{\n{}}} {{\n{body}  return unit;\n}}\n", clause(conclusion))
+        };
+        format!("{}\n{}\n{MAIN}", taking("need", owed, ""), taking("probe", known, "  need(a: a);\n"))
+    };
     for (name, accepted, rejected) in [
         ("a constant", constant("8_u64"), constant("9_u64")),
         ("a callee's promise", promise("8_u64"), promise("9_u64")),
         ("a callee's requirement", requirement("8_u64"), requirement("7_u64")),
         ("a type's invariant", invariant("8_u64"), invariant("9_u64")),
         ("a field's type", field("8"), field("7")),
+        (
+            "a callee's range query",
+            ranged("a^[k] <= 9_u64", "a^[k] +defined 1_u64"),
+            ranged("a^[k] <= 9_u64", "a^[k] -defined 1_u64"),
+        ),
+        (
+            "a callee's range row",
+            ranged("imin(a^[k], 4_u64) <= 3_u64", "imin(a^[k], 4_u64) <= 4_u64"),
+            ranged("imin(a^[k], 4_u64) <= 3_u64", "imin(a^[k], 4_u64) <= 2_u64"),
+        ),
     ] {
         let records = Kept::default();
         let (first, _) = records.check(&accepted);

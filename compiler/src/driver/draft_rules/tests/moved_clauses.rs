@@ -4,9 +4,10 @@
 //! formation refuses each, and the new checker alone judges it.
 
 use super::expansion::Modules;
-use super::{LOOSE, MAIN, assert_accepted, judge, rejected};
+use super::{MAIN, assert_accepted, judge, rejected};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::take_reads_met;
+use crate::semantic::withheld::unjudging;
 use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
@@ -288,16 +289,19 @@ fn a_moved_clause_reads_no_private_field() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Decision `unimplemented-source-stops-as-unsupported`: a function with a
-/// fact the new checker does not form stops at its clause where every moved
-/// clause it owes, its own or its callee's, is proved.
+/// Decision `unimplemented-source-stops-as-unsupported`: a function stops at
+/// a moved clause it owes, its own or its callee's, that the new checker does
+/// not judge. No source has such a clause, so the answers are taken away.
 #[test]
-fn a_moved_clause_beside_a_fact_not_formed_stops() {
+fn a_moved_clause_that_is_not_judged_stops() {
     let bounded = "  requires n <= table[1_u64];\n";
-    stops("own clause", &format!("{LOOSE}{TABLE}{}", unit_fn("probe", "n: u64, loose: Loose", bounded, "")));
+    let own = format!("{TABLE}{}", unit_fn("probe", "n: u64", bounded, ""));
     let need = unit_fn("need", "n: u64", bounded, "");
-    let calls = unit_fn("probe", "loose: Loose", "", "  need(n: 5_u64);\n");
-    stops("callee's clause", &format!("{LOOSE}{TABLE}{need}{calls}"));
+    let calls = format!("{TABLE}{need}{}", unit_fn("probe", "", "", "  need(n: 5_u64);\n"));
+    for (name, items) in [("own clause", own), ("callee's clause", calls)] {
+        assert_accepted(&program(&items), RuleSet::Draft);
+        unjudging("n <= table", || stops(name, &items));
+    }
 }
 
 /// [REL-3, REL-4, REL-6] a type's invariant over a product with a const generic,

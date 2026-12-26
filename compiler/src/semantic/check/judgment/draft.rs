@@ -186,7 +186,13 @@ impl Checker<'_, '_> {
         self.types.draft_runs.clear();
         for (index, run) in bodies.into_iter().zip(runs) {
             let function = &mut functions[index].function;
-            let run = run?;
+            #[cfg_attr(not(test), expect(unused_mut, reason = "a test leaves a clause not judged"))]
+            let mut run = run?;
+            #[cfg(test)]
+            if let Ok(sources) = &mut run.sources {
+                let source = PermissionLedgerSource { tree: &self.types.declarations.tree };
+                crate::semantic::withheld::unjudge(function, sources, |clause| source.spelling(clause).unwrap_or_default());
+            }
             if run.sources.as_ref().is_ok_and(|sources| sources.uninhabited) {
                 function.body_disposition = CheckedBodyDisposition::Uninhabited { contradiction: None };
             }
