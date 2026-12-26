@@ -573,9 +573,16 @@ impl State<'_> {
     }
 
     /// Whether `value` was not yet said to be at most `bound` from `point`
-    /// on by a relation that reads it there [STATE-2]; it is from here.
-    pub(crate) fn first_bounded(&mut self, point: Point, value: ValueId, bound: ValueId) -> bool {
-        self.bounded.insert((point, value, bound))
+    /// on, where `guard`'s value holds its variant, by a relation that reads it
+    /// there [STATE-2]; it is from here.
+    pub(crate) fn first_bounded(
+        &mut self,
+        point: Point,
+        value: ValueId,
+        bound: ValueId,
+        guard: Option<(ValueId, u32)>,
+    ) -> bool {
+        self.bounded.insert((point, value, bound, guard))
     }
 
     /// Adds a fact that holds on `edge` [STATE-2]: it enters its target

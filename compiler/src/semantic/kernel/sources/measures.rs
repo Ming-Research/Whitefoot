@@ -9,8 +9,8 @@ use super::super::derive::Outcome;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
 use crate::ir::{IrAnalysisCall, IrPlaceId, IrStep, IrValueId};
-use crate::semantic::kernel::relation::{Read, Step as ReadStep, Written};
-use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::relation::{Read, Root, Step as ReadStep, Written};
+use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
 use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, IntegerType};
@@ -66,10 +66,13 @@ pub(crate) fn read(
 /// [STATE-2] what its cell states of each measure among `reads`, those a
 /// relation makes, each from the point `at` gives it: what [`read`] gives of
 /// a program's read, where the derivation gives nothing of the value. `value`
-/// gives what a read names.
+/// gives what a read names. `routed` is the result a route restricts, by its
+/// ordinal, with its value and the variant the route names: a read of it is
+/// one only where the value holds the variant, and states its bound there.
 pub(crate) fn relation_reads(
     state: &mut State<'_>,
     reads: &[Read],
+    routed: Option<(u32, ValueId, u32)>,
     at: impl Fn(&Read) -> Point,
     mut value: impl FnMut(&mut State<'_>, &Read) -> Result<Option<ValueId>, StateFailure>,
 ) -> Result<(), StateFailure> {
@@ -100,9 +103,27 @@ pub(crate) fn relation_reads(
         let Some(bound) = value(state, &other)? else {
             continue;
         };
+        let mut below = Vec::new();
+        super::contracts::read_reads(read, &mut below);
+        let guard = routed
+            .filter(|(ordinal, ..)| below.iter().any(|part| part.root == Root::Result(*ordinal)))
+            .map(|(_, result, variant)| (result, variant));
         let point = at(read);
-        if state.first_bounded(point, measured, bound) {
-            state.add(point, at_most(measured, bound));
+        if state.first_bounded(point, measured, bound, guard) {
+            let fact = at_most(measured, bound);
+            state.add(
+                point,
+                match guard {
+                    None => fact,
+                    Some((value, variant)) => Fact::When {
+                        guard: Box::new(Fact::Selection {
+                            value,
+                            selected: Selected::Tag(variant),
+                        }),
+                        fact: Box::new(fact),
+                    },
+                },
+            );
         }
     }
     Ok(())
