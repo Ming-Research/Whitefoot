@@ -206,10 +206,6 @@ theorem start_old (reach : Reaches c env (Machine.start c) m) (rows : RowsStayLo
       obtain rfl := List.mem_singleton.mp hq
       exact absurd (show Root.state o = .binding d i from eq) fun h => by cases h
     · cases hv
-      refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
-      obtain rfl := List.mem_singleton.mp hq
-      cases eq
-    · cases hv
 
 end
 
