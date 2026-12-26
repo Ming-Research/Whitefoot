@@ -682,8 +682,8 @@ def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationP
 /-- A terminal content or measure, or the support of a selection.
 Support records success and the layout or tag used at that step.
 Only a whole-value observation compares the whole subtree. `lookup` marks the
-word of the length by which an element is looked up: the position looked up,
-and whether the length admits it (`lookupOf`). -/
+word of the length by which an element or a segment is looked up: the position
+looked up, and whether the length admits it (`lookupOf`). -/
 structure ObservedPart where
   path : Path
   value : Option Owned := none
@@ -713,26 +713,31 @@ def lengthAdmits (w : Option Owned) (z : Int) : Bool :=
   | some (.int _ _ n) => decide (0 ≤ z ∧ z < n)
   | _ => false
 
-/-- What the lookup of an element takes of the word that holds the length:
-whether the length admits the position [WIN-1]. The length overlaps no element
-[WIN-2], so an element observed says no more of it. Any other word, and any
-word of another query, is taken whole. -/
+/-- What the lookup of an element or a segment takes of the word that holds the
+length: whether the length admits the position [WIN-1]. The length, which
+counts the segments of a run of them [OP-13], overlaps no element [WIN-2], so
+an element or a segment observed says no more of it. Any other word, a
+segment's boundaries among them, and any word of another query is taken
+whole. -/
 def lookupOf (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) (p : Path) : Option (Int × Bool) :=
   match q with
-  | .slot z => if σ.measurePath ty a "len" = some p then some (z, lengthAdmits (a.at? p) z) else none
+  | .slot z | .segment z => if σ.measurePath ty a "len" = some p then some (z, lengthAdmits (a.at? p) z) else none
   | _ => none
 
 /-- The value an observation lists of a word of a layout: none of the length an
-element is looked up by (`lookupOf`). -/
+element or a segment is looked up by (`lookupOf`). -/
 def listedValue (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) (p : Path) : Option Owned :=
   if (lookupOf σ ty a q p).isSome then none else a.at? p
 
 /-- The layout query must have the same result on re-resolution,
-including a failed lookup and the address of each descriptor. -/
+including a failed lookup and the address of each descriptor. A segment's is
+that of every name whose position is the one looked up. -/
 def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) : Prop :=
   layoutPaths σ ty a q = layoutPaths σ ty b q ∧
     match q with
     | .slot z => σ.slot ty a z = σ.slot ty b z
+    | .segment z => ∀ (x : String) (idx : String → Option Int), idx x = some z →
+        σ.rowSlots ty a (.segment x) idx = σ.rowSlots ty b (.segment x) idx
     | .rowSlots sel => ∀ idx, σ.rowSlots ty a sel idx = σ.rowSlots ty b sel idx
     | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
 
@@ -853,7 +858,7 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
       let deps := match sel with
         | .interval .. => []
-        | _ => dependencies (.rowSlots sel)
+        | _ => dependencies (.group idx sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
       | some positions => absent :: positions.flatMap fun i => match sel with

@@ -130,15 +130,24 @@ use std::collections::{BTreeMap, HashMap};
 use super::entailment::Reliance;
 use super::loop_permission::{LoopPermission, encloses};
 use super::model::{
-    BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
-    CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedRangeSource, CheckedSegmentSource,
-    CheckedSetTarget, CheckedStatePath, CheckedStatement, CheckedType, FunctionId,
+    BindingId, CheckedArrayRoot, CheckedEnumType, CheckedExpression, CheckedFunction,
+    CheckedMatchArm, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedPlaceStep,
+    CheckedRangeSource, CheckedSegmentSource, CheckedSetTarget, CheckedStatement, CheckedType,
     expression_children,
 };
+use super::overlap::recognize::{
+    CallProjection, argument_places, call_projection, collect_introduced, container_steps,
+    field_steps, named_binding,
+};
+use super::overlap::storage::{
+    CallStorageEffects, CallStoragePair, CalleeBoundary, PairSide,
+    statement_storage, storage_pairs, target_places,
+};
+use super::overlap::{Permitted, PermittedLoop, Site, conditional_call};
 use super::places::{
-    CaptureId, CapturedRange, CapturedValue, Listing, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
+    CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
-    range_separation_candidate,
+    range_separation_candidate, substituted_steps,
 };
 use crate::NodePath;
 
@@ -150,23 +159,6 @@ pub(crate) use layers::AskCertificates;
 #[cfg(test)]
 pub(crate) use layers::JUDGMENTS;
 use layers::{Layers, OverlappedRun};
-
-/// The declared effect row of one concrete function, as P reads it. This is
-/// the callable boundary only: no body fact enters.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct PermissionSignature {
-    pub(crate) name: String,
-    /// [SHARE-3] a signature that may observe or decide an independent cell.
-    pub(crate) decision_cell: bool,
-    pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
-    pub(crate) parameter_modes: Vec<CheckedMode>,
-    /// Whether consuming each owned parameter, or writing through each
-    /// reference parameter (including view elements), can release storage.
-    /// Used only by the lowering boundary, never by the permission verdict.
-    pub(crate) parameter_releases: Vec<bool>,
-    pub(crate) reads: Vec<CheckedStatePath>,
-    pub(crate) writes: Vec<CheckedStatePath>,
-}
 
 /// One bounded [PAR-1] range question, interpreted in the flow state before
 /// `first` executes and consumed only by this exact ordered statement pair.
@@ -206,13 +198,6 @@ pub(crate) struct PermissionSeparationProof {
     pub(crate) query: PermissionSeparationQuery,
     pub(crate) discharged: bool,
     pub(crate) derivations: Vec<super::entailment::DerivationId>,
-}
-
-/// Which statement of an analyzed adjacency a denial cites.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PairSide {
-    First,
-    Second,
 }
 
 /// One exit edge of a statement that does not reach the statement's ordinary
@@ -396,7 +381,8 @@ impl PermissionVerdict {
 pub(crate) struct PermissionSite {
     /// The statement node.
     pub(crate) statement: NodePath,
-    /// The binding the statement defines, or `None` where it defines none.
+    /// The binding the statement defines, for the compiler's tests.
+    #[cfg(test)]
     pub(crate) binding: Option<BindingId>,
     /// The named-function call this statement's right-hand side is, where it
     /// is one. Only a call-rooted member adds a hand-out; an ordinary
@@ -409,91 +395,6 @@ pub(crate) struct PermissionSite {
     /// Call-entry and argument-formation storage, resolved by the checker.
     /// This narrows actualization only; PAR-1 never reads it.
     pub(crate) storage_effects: CallStorageEffects,
-}
-
-/// Storage lifetime effects beyond the reads and writes PAR-1 separates.
-/// `None` is a place whose root is unknown and overlaps every place.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct CallStorageEffects {
-    borrowed: Vec<StoragePlace>,
-    released: Vec<StoragePlace>,
-}
-
-/// A resolved lifetime boundary and the actual that supplied it. A loaded
-/// owner slot or argument cleanup covers the owner of the cited selection.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct StoragePlace {
-    pub(crate) place: Option<ResolvedPlace>,
-    pub(crate) source: NodePath,
-    pub(crate) owner: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CallStorageConflict {
-    pub(crate) releasing: PairSide,
-    pub(crate) released: StoragePlace,
-    pub(crate) borrowed: StoragePlace,
-}
-
-impl CallStorageEffects {
-    /// Whether reference formation here loads an owner slot.
-    #[cfg(test)]
-    pub(crate) fn has_owner_slot_borrow(&self) -> bool {
-        self.borrowed.iter().any(|place| place.owner)
-    }
-
-    pub(crate) fn conflict(
-        &self,
-        oracle: &dyn SeparationOracle,
-        other: &Self,
-    ) -> Option<CallStorageConflict> {
-        for (releasing, released, borrowed) in [
-            (PairSide::First, &self.released, &other.borrowed),
-            (PairSide::Second, &other.released, &self.borrowed),
-        ] {
-            for release in released {
-                for borrow in borrowed {
-                    let overlaps = match (&release.place, &borrow.place) {
-                        // A loaded owner slot is not storage of any place
-                        // below it: those lie in the block it points to, and a
-                        // release frees and writes only its own subtree. Path
-                        // length alone is not ancestry (a range step and an
-                        // index name one slot at different depths); the full
-                        // formation borrow recorded beside every slot still
-                        // meets such a release.
-                        (Some(release), Some(slot)) if borrow.owner => {
-                            release.path.len() <= slot.path.len()
-                                && places_overlap(oracle, release, slot)
-                        }
-                        (Some(release), Some(borrow)) => places_overlap(oracle, release, borrow),
-                        _ => true,
-                    };
-                    if overlaps {
-                        return Some(CallStorageConflict {
-                            releasing,
-                            released: release.clone(),
-                            borrowed: borrow.clone(),
-                        });
-                    }
-                }
-            }
-        }
-        None
-    }
-}
-
-/// The lifetime boundary answered with this ordered pair's PAR-1 oracle,
-/// including every intervening statement's writes. Lowering never substitutes
-/// another pair's proof. The text is prepared while source spellings exist,
-/// and emitted only if this conflict actually ends an overlap group.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CallStoragePair {
-    pub(crate) first: NodePath,
-    pub(crate) second: NodePath,
-    pub(crate) first_name: String,
-    pub(crate) second_name: String,
-    pub(crate) conflict: Option<CallStorageConflict>,
-    pub(crate) ledger: String,
 }
 
 /// One ordered pair of adjacent statements and its verdict.
@@ -516,7 +417,6 @@ pub(crate) struct FunctionPermissions {
     pub(crate) function: String,
     pub(crate) pairs: Vec<PermissionPair>,
     pub(crate) runs: Vec<PermissionRun>,
-    pub(crate) storage_pairs: Vec<CallStoragePair>,
     /// The [PAR-2] verdict of every counted loop of this function, in source
     /// order.
     pub(crate) loops: Vec<LoopPermission>,
@@ -526,18 +426,45 @@ pub(crate) struct FunctionPermissions {
     pub(crate) unreported: Vec<(NodePath, PermissionVerdict)>,
 }
 
-/// The whole-program permission table, dense by [`FunctionId`].
+impl FunctionPermissions {
+    /// What lowering's table takes from this one, with the storage answers
+    /// `storage`.
+    fn permitted(&self, storage: Vec<CallStoragePair>) -> Permitted {
+        Permitted {
+            pairs: self
+                .pairs
+                .iter()
+                .filter(|pair| pair.verdict.is_eligible())
+                .map(|pair| [pair.first.statement.clone(), pair.second.statement.clone()])
+                .collect(),
+            runs: self
+                .runs
+                .iter()
+                .map(|run| run.sites.iter().map(|site| site.statement.clone()).collect())
+                .collect(),
+            storage,
+            loops: self
+                .loops
+                .iter()
+                .filter(|judged| judged.verdict.is_permitted())
+                .map(|judged| PermittedLoop {
+                    statement: judged.statement.clone(),
+                    shared: judged.shared.clone(),
+                    outlives: judged.outlives,
+                    written_places: Some(judged.written_places.clone()),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The whole-program permission table, dense by function identity.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct PermissionMetadata {
     pub(crate) functions: Vec<FunctionPermissions>,
 }
 
 impl PermissionMetadata {
-    /// The table of one concrete function by its dense identity.
-    pub(crate) fn of(&self, function: FunctionId) -> Option<&FunctionPermissions> {
-        self.functions.get(function.0 as usize)
-    }
-
     /// The table of one concrete function by its source name. Ledger and test
     /// convenience; the dense index is the identity.
     #[allow(dead_code)]
@@ -570,28 +497,28 @@ impl SharedHandles for NoHandles {
 
 /// Runs P over every concrete function of one checked program. `ask` judges a
 /// function's certificates again with facts withheld; it can only take
-/// permission away.
+/// permission away. Beside the table it hands in what lowering's own table
+/// needs a checker for.
 pub(crate) fn analyze_permission(
     functions: &[CheckedFunction],
-    signatures: &[PermissionSignature],
+    signatures: &[CalleeBoundary],
     handles: &dyn SharedHandles,
     selected: &[bool],
     ask: AskCertificates<'_>,
-) -> PermissionMetadata {
+) -> (PermissionMetadata, Vec<Permitted>) {
     let program = Program::new(functions, signatures, handles);
-    PermissionMetadata {
-        functions: functions
-            .iter()
-            .enumerate()
-            .map(|(index, function)| {
-                if selected[index] {
-                    program.analyze_function(function, ask)
-                } else {
-                    FunctionPermissions::default()
-                }
-            })
-            .collect(),
-    }
+    let (functions, permitted) = functions
+        .iter()
+        .zip(selected)
+        .map(|(function, selected)| {
+            if *selected {
+                program.analyze_function(function, ask)
+            } else {
+                <(FunctionPermissions, Permitted)>::default()
+            }
+        })
+        .unzip();
+    (PermissionMetadata { functions }, permitted)
 }
 
 /// Plans the finite proof-carrying range comparisons before entailment walks
@@ -600,7 +527,7 @@ pub(crate) fn analyze_permission(
 /// identifies questions; absence of a later proof remains ordinary overlap.
 pub(crate) fn plan_permission_separations(
     function: &CheckedFunction,
-    signatures: &[PermissionSignature],
+    signatures: &[CalleeBoundary],
 ) -> Vec<PermissionSeparationQuery> {
     let program = Program::new(&[], signatures, &NoHandles);
     program.plan_function_separations(function)
@@ -609,131 +536,8 @@ pub(crate) fn plan_permission_separations(
 pub(super) struct Program<'check> {
     pub(super) indexed_summaries: super::loop_permission::IndexedSummaries<'check>,
     functions: &'check [CheckedFunction],
-    signatures: &'check [PermissionSignature],
+    signatures: &'check [CalleeBoundary],
     handles: &'check dyn SharedHandles,
-}
-
-/// One call occurrence, reduced to what the [EFF-5] substitution reads.
-pub(super) struct CallProjection<'check> {
-    pub(super) formal_effects: Option<&'check CheckedEffects>,
-    pub(super) call: &'check NodePath,
-    pub(super) target: FunctionId,
-    pub(super) arguments: &'check [CheckedExpression],
-    pub(super) argument_nodes: &'check [NodePath],
-}
-
-/// The call one expression is, or `None` for every other expression form.
-pub(super) fn call_projection(value: &CheckedExpression) -> Option<CallProjection<'_>> {
-    match value {
-        CheckedExpression::UserCall {
-            function,
-            call,
-            argument_nodes,
-            arguments,
-            formal_effects,
-            ..
-        } => Some(CallProjection {
-            formal_effects: formal_effects.as_deref(),
-            call,
-            target: *function,
-            arguments,
-            argument_nodes,
-        }),
-        _ => None,
-    }
-}
-
-/// A Bool dispatch whose only action can be transported as one guarded call.
-/// Permission and lowering share this shape test so argument speculation has
-/// exactly the same boundary in both consumers.
-pub(crate) struct ConditionalCall<'check> {
-    pub(crate) scrutinee: &'check CheckedExpression,
-    pub(crate) statement: &'check CheckedStatement,
-    pub(crate) site: &'check NodePath,
-    pub(crate) tag: u32,
-}
-
-pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<ConditionalCall<'_>> {
-    let CheckedStatement::Match {
-        scrutinee,
-        match_type: super::model::CheckedMatchType::Enum(super::model::CheckedEnumType::Bool),
-        arms,
-        ..
-    } = statement
-    else {
-        return None;
-    };
-    if matches!(scrutinee, CheckedExpression::UserCall { .. }) {
-        return None;
-    }
-    let mut found = None;
-    for arm in arms {
-        if !arm.binders.is_empty() || !arm.covered.is_empty() || !arm.fallthrough_drops.is_empty() {
-            return None;
-        }
-        if arm.body.is_empty() {
-            continue;
-        }
-        let [
-            statement @ CheckedStatement::Evaluate {
-                value: CheckedExpression::UserCall {
-                    call, arguments, ..
-                },
-                ..
-            },
-        ] = arm.body.as_slice()
-        else {
-            return None;
-        };
-        if found.is_some() || !arguments.iter().all(unconditional_argument) {
-            return None;
-        }
-        found = Some(ConditionalCall {
-            scrutinee,
-            statement,
-            site: call,
-            tag: match arm.selection {
-                super::model::CheckedMatchSelection::Variant(tag) => tag,
-                _ => return None,
-            },
-        });
-    }
-    found
-}
-
-/// Only total place reads, references to those places, and constants may move
-/// outside the arm. Checked own-place reads carry their copy/consume judgment;
-/// reference holders do not consume, and non-copy takes of `Box` content or enum
-/// payloads have another form.
-/// Reject operators and every subscript even when its proof holds in the arm.
-fn unconditional_argument(value: &CheckedExpression) -> bool {
-    match value {
-        CheckedExpression::Constant(_)
-        | CheckedExpression::NamedConstant { .. }
-        | CheckedExpression::Binding {
-            consume_root: false,
-            ..
-        }
-        | CheckedExpression::DerefAddressed { .. } => true,
-        CheckedExpression::Project {
-            consume_root: false,
-            residual_drops,
-            ..
-        } => residual_drops.is_empty(),
-        CheckedExpression::ProjectValue { value, .. }
-        | CheckedExpression::BoxDeref { value, .. } => unconditional_argument(value),
-        CheckedExpression::ReadStorage { root, .. }
-        | CheckedExpression::BorrowAddressed { root, .. } => root.path.iter().all(|step| {
-            matches!(
-                step,
-                super::model::CheckedPlaceStep::Field(_)
-                    | super::model::CheckedPlaceStep::Payload { .. }
-                    | super::model::CheckedPlaceStep::BoxReferent(_)
-                    | super::model::CheckedPlaceStep::Measure(_)
-            )
-        }),
-        _ => false,
-    }
 }
 
 /// One statement of a block, classified once for every adjacency it takes
@@ -745,6 +549,34 @@ fn unconditional_argument(value: &CheckedExpression) -> bool {
 struct Classified {
     site: Option<PermissionSite>,
     footprint: Result<Footprint, Refusal>,
+}
+
+/// The statement that reports a refused Bool conditional, whose sole acting
+/// arm is one call statement, including a discarded result that needs
+/// release. Conditionals with multi-statement arms or multiple acting arms
+/// and other matches stay unreported.
+fn refused_conditional(
+    match_type: CheckedMatchType,
+    arms: &[CheckedMatchArm],
+) -> Option<&CheckedStatement> {
+    if !matches!(match_type, CheckedMatchType::Enum(CheckedEnumType::Bool)) {
+        return None;
+    }
+    let mut acting = arms.iter().filter(|arm| !arm.body.is_empty());
+    let arm = acting.next()?;
+    match arm.body.as_slice() {
+        [
+            call @ (CheckedStatement::Evaluate {
+                value: CheckedExpression::UserCall { .. },
+                ..
+            }
+            | CheckedStatement::DropExpression {
+                value: CheckedExpression::UserCall { .. },
+                ..
+            }),
+        ] if acting.next().is_none() => Some(call),
+        _ => None,
+    }
 }
 
 /// Why one statement cannot take part in an overlap as written.
@@ -761,7 +593,7 @@ enum Refusal {
 impl<'check> Program<'check> {
     pub(super) fn new(
         functions: &'check [CheckedFunction],
-        signatures: &'check [PermissionSignature],
+        signatures: &'check [CalleeBoundary],
         handles: &'check dyn SharedHandles,
     ) -> Self {
         Self {
@@ -866,20 +698,20 @@ impl<'check> Program<'check> {
         &self,
         function: &'check CheckedFunction,
         ask: AskCertificates<'_>,
-    ) -> FunctionPermissions {
+    ) -> (FunctionPermissions, Permitted) {
         let places = PlaceMap::for_function(function);
         // The loops are settled first: what separates two statements of a
         // body, and which of its layers a certificate holds beside, depend on
         // which loops overlap.
         let mut loops = super::loop_permission::judge_loops(self, &places, function);
         let mut layers = Layers::settle_loops(function, ask, &mut loops);
-        let mut permissions = loop {
-            let (permissions, runs) = self.analyze_blocks(&places, function, &loops, &layers);
+        let (mut permissions, storage) = loop {
+            let (permissions, storage, runs) = self.analyze_blocks(&places, function, &loops, &layers);
             // A statement that begins a run of its own may take in later ones
             // no run held before, so the runs are asked about until none is
             // new to its certificates.
             if !layers.settle_runs(&runs) {
-                break permissions;
+                break (permissions, storage);
             }
         };
         let eligible = permissions
@@ -890,7 +722,8 @@ impl<'check> Program<'check> {
             .collect::<Vec<_>>();
         super::loop_permission::withdraw_split_advice(&mut loops, &eligible);
         permissions.loops = loops;
-        permissions
+        let permitted = permissions.permitted(storage);
+        (permissions, permitted)
     }
 
     /// Judges the pairs and runs of every block, given the loops that overlap
@@ -901,12 +734,11 @@ impl<'check> Program<'check> {
         function: &'check CheckedFunction,
         loops: &[LoopPermission],
         layers: &Layers<'_>,
-    ) -> (FunctionPermissions, Vec<OverlappedRun>) {
+    ) -> (FunctionPermissions, Vec<CallStoragePair>, Vec<OverlappedRun>) {
         let mut permissions = FunctionPermissions {
             function: function.name.clone(),
             pairs: Vec::new(),
             runs: Vec::new(),
-            storage_pairs: Vec::new(),
             loops: Vec::new(),
             #[cfg(test)]
             unreported: Vec::new(),
@@ -946,11 +778,12 @@ impl<'check> Program<'check> {
                 }
             })
             .collect::<Vec<_>>();
+        let mut storage = Vec::new();
         let mut runs = Vec::new();
         let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
         while let Some(block) = blocks.pop() {
             let before = runs.len();
-            self.analyze_block(
+            storage.extend(self.analyze_block(
                 places,
                 &function.waiting.calls,
                 block,
@@ -959,7 +792,7 @@ impl<'check> Program<'check> {
                 layers,
                 &mut permissions,
                 &mut runs,
-            );
+            ));
             // The blocks inside a member are judged after the run it is in.
             for proof in proved.iter_mut().filter(|proof| proof.barred.is_none()) {
                 proof.barred = proof
@@ -998,7 +831,7 @@ impl<'check> Program<'check> {
                 .components()
                 .cmp(right.sites[0].statement.components())
         });
-        (permissions, runs)
+        (permissions, storage, runs)
     }
 
     /// Whether a call in `statement` tells what it ensures.
@@ -1024,9 +857,9 @@ impl<'check> Program<'check> {
         layers: &Layers<'_>,
         permissions: &mut FunctionPermissions,
         overlapped: &mut Vec<OverlappedRun>,
-    ) {
+    ) -> Vec<CallStoragePair> {
         if block.len() < 2 {
-            return;
+            return Vec::new();
         }
         let classified = block
             .iter()
@@ -1087,60 +920,45 @@ impl<'check> Program<'check> {
                 });
             }
         }
-        // Group calls need not be adjacent. Retain an answer for each call
-        // and every later statement: non-call statements run on the owning
-        // thread inside the window and can also form borrowed arguments.
+        let sites = block
+            .iter()
+            .map(|statement| Site::of(statement, self.signatures))
+            .collect::<Vec<_>>();
         // Missing optional proofs remain ordinary overlap.
-        for (index, first) in classified.iter().enumerate() {
-            let Some(first_site) = &first.site else {
-                continue;
+        storage_pairs(&sites, |index, later| {
+            let (Some(first), Some(second)) = (&classified[index].site, &classified[later].site)
+            else {
+                return statement_storage(places, self.signatures, &block[index]).conflict(
+                    &UnprovedSeparations,
+                    &statement_storage(places, self.signatures, &block[later]),
+                );
             };
-            if first_site.call.is_none() {
-                continue;
-            }
-            for (later, second) in classified.iter().enumerate().skip(index + 1) {
-                let Some(second_site) = &second.site else {
-                    continue;
-                };
-                let before_second = classified[index..later]
-                    .iter()
-                    .map(|member| member.footprint.as_ref().ok())
-                    .collect::<Option<Vec<_>>>();
-                // Lowering groups two calls only inside one run, whose
-                // separations rest on nothing from the run's start on.
-                let start = if starts[later] == starts[index] {
-                    starts[index]
-                } else {
-                    index
-                };
-                let conflict = if let Some(before_second) = before_second {
-                    let oracle = PairSeparationOracle {
-                        first: &first_site.statement,
-                        second: &second_site.statement,
-                        proved,
-                        reliance: &reliance,
-                        start,
-                        before_second,
-                        barred: false,
-                    };
-                    first_site
-                        .storage_effects
-                        .conflict(&oracle, &second_site.storage_effects)
-                } else {
-                    first_site
-                        .storage_effects
-                        .conflict(&UnprovedSeparations, &second_site.storage_effects)
-                };
-                permissions.storage_pairs.push(CallStoragePair {
-                    first: first_site.statement.clone(),
-                    second: second_site.statement.clone(),
-                    first_name: first_site.callee_name.clone(),
-                    second_name: second_site.callee_name.clone(),
-                    conflict,
-                    ledger: String::new(),
-                });
-            }
-        }
+            let (first, second) = (&first.storage_effects, &second.storage_effects);
+            let Some(before_second) = classified[index..later]
+                .iter()
+                .map(|member| member.footprint.as_ref().ok())
+                .collect::<Option<Vec<_>>>()
+            else {
+                return first.conflict(&UnprovedSeparations, second);
+            };
+            // Lowering groups two calls only inside one run, whose
+            // separations rest on nothing from the run's start on.
+            let start = if starts[later] == starts[index] {
+                starts[index]
+            } else {
+                index
+            };
+            let oracle = PairSeparationOracle {
+                first: &sites[index].statement,
+                second: &sites[later].statement,
+                proved,
+                reliance: &reliance,
+                start,
+                before_second,
+                barred: false,
+            };
+            first.conflict(&oracle, second)
+        })
     }
 
     /// The verdict of the adjacency of the statements at `index` and
@@ -1372,109 +1190,92 @@ impl<'check> Program<'check> {
 
     /// One statement, reduced to what [PAR-1] judges, or the reason it cannot
     /// be.
+    fn classify(&self, places: &PlaceMap, statement: &'check CheckedStatement) -> Classified {
+        let reported = match statement {
+            CheckedStatement::Break { .. }
+            | CheckedStatement::Continue { .. }
+            | CheckedStatement::Loop { .. } => None,
+            CheckedStatement::Match {
+                scrutinee,
+                match_type,
+                arms,
+                ..
+            } if !matches!(scrutinee, CheckedExpression::UserCall { .. })
+                && conditional_call(statement).is_none() =>
+            {
+                refused_conditional(*match_type, arms)
+            }
+            _ => Some(statement),
+        };
+        let site = reported.map(|reported| {
+            let site = Site::of(statement, self.signatures);
+            PermissionSite {
+                statement: if std::ptr::eq(reported, statement) {
+                    site.statement
+                } else {
+                    reported.statement_path().clone()
+                },
+                #[cfg(test)]
+                binding: site.binding,
+                call: site.call,
+                callee_name: site.callee_name,
+                storage_effects: statement_storage(places, self.signatures, statement),
+            }
+        });
+        Classified {
+            site,
+            footprint: self.statement_footprint(places, statement),
+        }
+    }
+
+    /// What [PAR-1] compares of one statement, or why it takes no part.
     ///
     /// The match is exhaustive on purpose: a statement form this analysis did
     /// not classify would contribute an empty footprint and *widen*
     /// permission. Every form is either given a footprint here or refused
     /// here.
-    fn classify(&self, places: &PlaceMap, statement: &'check CheckedStatement) -> Classified {
-        let conditional = conditional_call(statement);
-        let mut storage_effects = CallStorageEffects::default();
-        let (node, binding, call, label, footprint) = match statement {
+    fn statement_footprint(
+        &self,
+        places: &PlaceMap,
+        statement: &'check CheckedStatement,
+    ) -> Result<Footprint, Refusal> {
+        match statement {
             // A source proof is checked before permission and erased before
             // lowering: no runtime evaluation, effect, exit edge, or
             // scheduler-visible event, so its footprint is empty and it joins
             // a run without changing it.
-            CheckedStatement::Proof(proof) => (
-                Some(&proof.node_path),
-                None,
-                None,
-                "a proof statement",
-                Ok(Footprint::default()),
-            ),
+            CheckedStatement::Proof(_) => Ok(Footprint::default()),
             CheckedStatement::Let {
                 node_path,
                 binding,
                 value,
             } => {
-                let (footprint, effects) = self.member_effects(places, value, node_path, []);
-                storage_effects = effects;
+                let mut footprint = self.value_footprint(places, value, node_path);
                 // "a `let`'s defined binding is a write path" [PAR-1]. This
                 // is what makes reading what an earlier statement defines a
                 // footprint conflict rather than a rule of its own.
-                let footprint = footprint.map(|mut footprint| {
-                    footprint.writes.push(Access {
-                        place: ResolvedPlace::binding(*binding),
-                        argument: node_path.clone(),
-                    });
-                    footprint
+                footprint.writes.push(Access {
+                    place: ResolvedPlace::binding(*binding),
+                    argument: node_path.clone(),
                 });
-                let projection = call_projection(value);
-                let label = projection
-                    .as_ref()
-                    .map_or("a let statement", |_| "a call statement");
-                let call = projection.map(|projection| projection.call.clone());
-                (Some(node_path), Some(*binding), call, label, footprint)
+                Ok(footprint)
             }
             CheckedStatement::Set {
                 node_path,
                 target,
                 value,
-                releases_displaced_storage,
                 ..
             } => {
-                let (footprint, effects) = self.member_effects(places, value, node_path, []);
-                storage_effects = effects;
-                let footprint = footprint.map(|mut footprint| {
-                    let target_start = footprint.writes.len();
-                    self.set_target(places, target, node_path, &mut footprint);
-                    if *releases_displaced_storage {
-                        // Replacing an owner releases its old storage even
-                        // when the RHS contains no call. Keep that storage
-                        // alive until earlier borrowed calls have joined.
-                        storage_effects.released.extend(
-                            footprint.writes[target_start..]
-                                .iter()
-                                .map(|access| StoragePlace {
-                                    place: Some(access.place.clone()),
-                                    source: node_path.clone(),
-                                    owner: false,
-                                }),
-                        );
-                    }
-                    footprint
-                });
-                (Some(node_path), None, None, "a set statement", footprint)
+                let mut footprint = self.value_footprint(places, value, node_path);
+                self.set_target(places, target, node_path, &mut footprint);
+                Ok(footprint)
             }
             // Exit-bearing forms.
-            CheckedStatement::PropagateLet { node_path, .. } => (
-                Some(node_path),
-                None,
-                None,
-                "a propagate statement",
-                Err(Refusal::Exit(ExitKind::PropagateError)),
-            ),
-            CheckedStatement::Return { node_path, .. } => (
-                Some(node_path),
-                None,
-                None,
-                "a return statement",
-                Err(Refusal::Exit(ExitKind::BlockExit)),
-            ),
-            CheckedStatement::Give { node_path, .. } => (
-                Some(node_path),
-                None,
-                None,
-                "a give statement",
-                Err(Refusal::Exit(ExitKind::BlockExit)),
-            ),
-            CheckedStatement::Break { .. } | CheckedStatement::Continue { .. } => (
-                None,
-                None,
-                None,
-                "a loop transfer",
-                Err(Refusal::Exit(ExitKind::BlockExit)),
-            ),
+            CheckedStatement::PropagateLet { .. } => Err(Refusal::Exit(ExitKind::PropagateError)),
+            CheckedStatement::Return { .. }
+            | CheckedStatement::Give { .. }
+            | CheckedStatement::Break { .. }
+            | CheckedStatement::Continue { .. } => Err(Refusal::Exit(ExitKind::BlockExit)),
             // A call-rooted match can be the last actualized member: its
             // call joins before dispatch. PAR-1 still judges the complete
             // statement, so include every arm's footprint, not only the
@@ -1484,126 +1285,42 @@ impl<'check> Program<'check> {
                 arms,
                 ..
             } => {
-                let (footprint, effects) =
-                    self.match_effects(places, value, call, arms.iter().flat_map(|arm| &arm.body));
-                storage_effects = effects;
+                let mut footprint =
+                    self.match_footprint(places, value, call, arms.iter().flat_map(|arm| &arm.body))?;
                 // What an arm binds is storage this statement creates.
-                let footprint = footprint.map(|mut footprint| {
-                    if !footprint.handles.is_empty() {
-                        let mut own = Vec::new();
-                        super::loop_permission::collect_introduced(
-                            std::slice::from_ref(statement),
-                            &mut own,
-                        );
-                        footprint.handles.retain(|write| {
-                            !matches!(write.place.root, PlaceRoot::Binding(root) if own.contains(&root))
-                        });
-                    }
-                    footprint
-                });
-                (
-                    Some(call),
-                    None,
-                    Some(call.clone()),
-                    "a call-rooted match",
-                    footprint,
-                )
+                if !footprint.handles.is_empty() {
+                    let mut own = Vec::new();
+                    collect_introduced(std::slice::from_ref(statement), &mut own);
+                    footprint.handles.retain(|write| {
+                        !matches!(write.place.root, PlaceRoot::Binding(root) if own.contains(&root))
+                    });
+                }
+                Ok(footprint)
             }
-            CheckedStatement::Match { .. } if conditional.is_some() => {
-                let conditional = conditional.as_ref().expect("matched conditional call");
-                let (footprint, effects) = self.match_effects(
+            CheckedStatement::Match { .. } => match conditional_call(statement) {
+                Some(conditional) => self.match_footprint(
                     places,
                     conditional.scrutinee,
                     conditional.site,
                     [conditional.statement],
-                );
-                storage_effects = effects;
-                (
-                    Some(conditional.site),
-                    None,
-                    Some(conditional.site.clone()),
-                    "a conditional call",
-                    footprint,
-                )
+                ),
+                None => Err(Refusal::Form("a match statement")),
+            },
+            CheckedStatement::ValueMatchLet { .. } => {
+                Err(Refusal::Form("a value match or value if"))
             }
-            CheckedStatement::Match {
-                match_type, arms, ..
-            } => (
-                // Report a refused Bool conditional only when its sole acting
-                // arm is one call statement, including a discarded result that
-                // needs release. It gets a diagnostic site, not a call member.
-                // Multi-statement arms, multiple acting arms and other matches
-                // keep their existing unreported boundary.
-                matches!(
-                    match_type,
-                    super::model::CheckedMatchType::Enum(super::model::CheckedEnumType::Bool)
-                )
-                .then(|| {
-                    let mut acting = arms.iter().filter(|arm| !arm.body.is_empty());
-                    let arm = acting.next()?;
-                    if acting.next().is_some() {
-                        return None;
-                    }
-                    match arm.body.as_slice() {
-                        [
-                            CheckedStatement::Evaluate {
-                                node_path,
-                                value: CheckedExpression::UserCall { .. },
-                            }
-                            | CheckedStatement::DropExpression {
-                                node_path,
-                                value: CheckedExpression::UserCall { .. },
-                                ..
-                            },
-                        ] => Some(node_path),
-                        _ => None,
-                    }
-                })
-                .flatten(),
-                None,
-                None,
-                "a match statement",
-                Err(Refusal::Form("a match statement")),
-            ),
-            CheckedStatement::ValueMatchLet { node_path, .. } => (
-                Some(node_path),
-                None,
-                None,
-                "a value match or value if",
-                Err(Refusal::Form("a value match or value if")),
-            ),
-            CheckedStatement::Loop { .. } => {
-                (None, None, None, "a loop", Err(Refusal::Form("a loop")))
-            }
+            CheckedStatement::Loop { .. } => Err(Refusal::Form("a loop")),
             // [SHARE-2] an atomic statement counts as a waiting call, which
             // `classify_waiting` refuses by its node; the join plan looks
             // into it instead [WAIT-3].
-            CheckedStatement::Atomic { node_path, .. } => (
-                Some(node_path),
-                None,
-                None,
-                "an atomic statement",
-                Err(Refusal::Form("an atomic statement")),
-            ),
-            CheckedStatement::CountedRange { node_path, .. } => (
-                Some(node_path),
-                None,
-                None,
-                "a for loop",
-                Err(Refusal::Form("a for loop")),
-            ),
+            CheckedStatement::Atomic { .. } => Err(Refusal::Form("an atomic statement")),
+            CheckedStatement::CountedRange { .. } => Err(Refusal::Form("a for loop")),
             // [CALL-4] a binder list defines more than one place in one
             // statement, and this judgment describes one definition per
             // statement.
-            CheckedStatement::DestructuringLet { node_path, .. } => (
-                Some(node_path),
-                None,
-                None,
+            CheckedStatement::DestructuringLet { .. } => Err(Refusal::Form(
                 "a statement that binds an ordered result list",
-                Err(Refusal::Form(
-                    "a statement that binds an ordered result list",
-                )),
-            ),
+            )),
             // [GRAM-4] an expression statement is one call whose result is
             // discarded. Its footprint is that call's, formed exactly as a
             // `let` right-hand side's is: the substituted row [EFF-5], its
@@ -1613,224 +1330,34 @@ impl<'check> Program<'check> {
             CheckedStatement::Evaluate { node_path, value }
             | CheckedStatement::DropExpression {
                 node_path, value, ..
-            } => {
-                let (footprint, effects) = self.member_effects(places, value, node_path, []);
-                storage_effects = effects;
-                let projection = call_projection(value);
-                let label = projection
-                    .as_ref()
-                    .map_or("an expression statement", |_| "a call statement");
-                let call = projection.map(|projection| projection.call.clone());
-                (Some(node_path), None, call, label, footprint)
-            }
-        };
-        let callee_name = statement_value(statement)
-            .and_then(call_projection)
-            .and_then(|projection| {
-                self.signatures
-                    .get(projection.target.0 as usize)
-                    .map(|signature| signature.name.clone())
-            })
-            .unwrap_or_else(|| label.to_owned());
-        Classified {
-            site: node.cloned().map(|statement| PermissionSite {
-                statement,
-                binding,
-                call,
-                callee_name,
-                storage_effects,
-            }),
-            footprint,
+            } => Ok(self.value_footprint(places, value, node_path)),
         }
     }
 
-    /// Dispatch observes a borrowed scrutinee's tag separately from forming
-    /// its reference [EFF-2, OWN-13, PAR-1].
-    fn match_effects(
+    /// The scrutinee's footprint with that of every acting arm, even though
+    /// only the root or guarded call can be handed out. Dispatch observes a
+    /// borrowed scrutinee's tag separately from forming its reference
+    /// [EFF-2, OWN-13, PAR-1].
+    fn match_footprint(
         &self,
         places: &PlaceMap,
         value: &CheckedExpression,
         node: &NodePath,
         children: impl IntoIterator<Item = &'check CheckedStatement>,
-    ) -> (Result<Footprint, Refusal>, CallStorageEffects) {
-        let (footprint, effects) = self.member_effects(places, value, node, children);
-        let footprint = footprint.map(|mut footprint| {
-            collect_match_dispatch_reads(places, value, node, &mut footprint);
-            footprint
-        });
-        (footprint, effects)
-    }
-
-    /// Collect both boundaries from the same value and absorbed statements.
-    /// In particular, a match member includes its scrutinee and every acting
-    /// arm, even though only its root or guarded call can be handed out.
-    fn member_effects(
-        &self,
-        places: &PlaceMap,
-        value: &CheckedExpression,
-        node: &NodePath,
-        children: impl IntoIterator<Item = &'check CheckedStatement>,
-    ) -> (Result<Footprint, Refusal>, CallStorageEffects) {
+    ) -> Result<Footprint, Refusal> {
         let mut footprint = self.value_footprint(places, value, node);
-        let mut storage_effects = self.call_storage_effects(places, value, node);
-        let mut result = Ok(());
+        let mut refused = None;
         for statement in children {
-            let child = self.classify(places, statement);
-            match child.footprint {
+            match self.statement_footprint(places, statement) {
                 Ok(child) => footprint.absorb(&child),
-                Err(refusal) => result = Err(refusal),
-            }
-            if let Some(site) = child.site {
-                storage_effects
-                    .borrowed
-                    .extend(site.storage_effects.borrowed);
-                storage_effects
-                    .released
-                    .extend(site.storage_effects.released);
+                Err(refusal) => refused = Some(refusal),
             }
         }
-        (result.map(|()| footprint), storage_effects)
-    }
-
-    /// Resolve the call's lifetime boundary while the checker's reference
-    /// inventories are available. Neither these sets nor their conflicts
-    /// change source permission or its diagnostics. Their optional range
-    /// questions use the same pair-local proof planner as permission.
-    fn call_storage_effects(
-        &self,
-        places: &PlaceMap,
-        expression: &CheckedExpression,
-        source: &NodePath,
-    ) -> CallStorageEffects {
-        let mut effects = CallStorageEffects::default();
-        let mut pending = vec![(expression, source)];
-        while let Some((expression, source)) = pending.pop() {
-            if let Some(call) = call_projection(expression) {
-                if let Some(signature) = self.signatures.get(call.target.0 as usize) {
-                    let writes = call
-                        .formal_effects
-                        .map_or(&signature.writes, |row| &row.writes);
-                    for (index, mode) in signature.parameter_modes.iter().enumerate() {
-                        let argument = call.arguments.get(index);
-                        let source = call.argument_nodes.get(index).unwrap_or(call.call);
-                        if mode.is_reference() {
-                            extend_storage_places(&mut effects.borrowed, places, argument, source);
-                        }
-                        // A range parameter's type is its element type. A
-                        // write anywhere below a reference formal may release
-                        // an owning part of its referent.
-                        let written =
-                            signature
-                                .parameter_declarations
-                                .get(index)
-                                .is_none_or(|declaration| {
-                                    writes.iter().any(|path| path.root == *declaration)
-                                });
-                        if (*mode == CheckedMode::Own || written)
-                            && signature
-                                .parameter_releases
-                                .get(index)
-                                .copied()
-                                .unwrap_or(true)
-                        {
-                            extend_storage_places(&mut effects.released, places, argument, source);
-                        }
-                    }
-                } else {
-                    let unknown = StoragePlace {
-                        place: None,
-                        source: source.clone(),
-                        owner: false,
-                    };
-                    effects.borrowed.push(unknown.clone());
-                    effects.released.push(unknown);
-                }
-            }
-            match expression {
-                CheckedExpression::Project {
-                    binding,
-                    residual_drops,
-                    ..
-                } if !residual_drops.is_empty() => {
-                    // Moving a selected field also cleans up its siblings:
-                    // the consumed aggregate, not the selected argument, is
-                    // the lifetime boundary [WIN-3, STOR-3].
-                    effects.released.extend(
-                        storage_places_at(places, PlaceRoot::Binding(*binding), &[])
-                            .into_iter()
-                            .map(|place| StoragePlace {
-                                place,
-                                source: source.clone(),
-                                owner: true,
-                            }),
-                    );
-                }
-                CheckedExpression::BoxTake {
-                    binding, cleanup, ..
-                } if !cleanup.is_empty() => {
-                    effects.released.extend(
-                        storage_places_at(places, PlaceRoot::Binding(*binding), &[])
-                            .into_iter()
-                            .map(|place| StoragePlace {
-                                place,
-                                source: source.clone(),
-                                owner: true,
-                            }),
-                    );
-                }
-                CheckedExpression::BorrowAddressed { .. }
-                | CheckedExpression::BorrowRangeIndex { .. }
-                | CheckedExpression::BorrowSegment { .. }
-                | CheckedExpression::RangeOf { .. } => {
-                    extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
-                    // Selecting an entry to write may free another, so it
-                    // stays apart from every use of the map [SHARE-2].
-                    effects
-                        .released
-                        .extend(entered_maps(expression).into_iter().map(|map| StoragePlace {
-                            place: Some(map),
-                            source: source.clone(),
-                            owner: false,
-                        }));
-                    if let Some(named) = named_place(expression) {
-                        let mut prefix = Vec::new();
-                        for step in named.steps.iter().chain(&named.suffix) {
-                            if *step == PlaceStep::Deref {
-                                // Only the written formation loads this Box
-                                // slot. Forwarding a reference to a subtree
-                                // does not reload its resolved ancestors.
-                                effects.borrowed.extend(
-                                    storage_places_at(places, named.root, &prefix)
-                                        .into_iter()
-                                        .map(|place| StoragePlace {
-                                            place,
-                                            source: source.clone(),
-                                            owner: true,
-                                        }),
-                                );
-                            }
-                            prefix.push(*step);
-                        }
-                    }
-                }
-                _ => {}
-            }
-            if let Some(call) = call_projection(expression) {
-                pending.extend(call.arguments.iter().enumerate().map(|(index, argument)| {
-                    (
-                        argument,
-                        call.argument_nodes.get(index).unwrap_or(call.call),
-                    )
-                }));
-            } else {
-                pending.extend(
-                    expression_children(expression)
-                        .into_iter()
-                        .map(|child| (child, source)),
-                );
-            }
+        if let Some(refusal) = refused {
+            return Err(refusal);
         }
-        effects
+        collect_match_dispatch_reads(places, value, node, &mut footprint);
+        Ok(footprint)
     }
 
     /// The footprint of one statement's right-hand side: its own operand
@@ -2017,7 +1544,7 @@ impl<'check> Program<'check> {
                     continue;
                 };
                 for mut place in roots {
-                    place.path.extend(substituted_steps(path));
+                    place.path.extend(substituted_steps(&path.steps, &HashMap::new()));
                     let access = Access {
                         place,
                         argument: node.clone(),
@@ -2083,49 +1610,6 @@ fn waiting_call(waiting: &[NodePath], statement: &CheckedStatement) -> Option<No
         }
         CheckedStatement::Break { .. } | CheckedStatement::Continue { .. } => None,
     }
-}
-
-/// The statement's right-hand side, for the one classification that needs to
-/// read the callee's name back out of it.
-fn statement_value(statement: &CheckedStatement) -> Option<&CheckedExpression> {
-    match statement {
-        CheckedStatement::Let { value, .. }
-        | CheckedStatement::Evaluate { value, .. }
-        | CheckedStatement::DropExpression { value, .. } => Some(value),
-        CheckedStatement::Match { scrutinee, .. } => Some(scrutinee),
-        _ => None,
-    }
-}
-
-/// The resolved steps of one declared [EFF-1] path below its substituted root.
-///
-/// An index or range position of a signature names a value parameter of the
-/// same callable, and [EFF-5] replaces it with the value that parameter's own
-/// argument supplies. This analysis does not hold the call's argument values,
-/// so such a position becomes an unknown captured value, which no admitted
-/// family separates [checker-facts]. That is conservative in the direction
-/// permission must fail in: an unknown index overlaps every index.
-fn substituted_steps(path: &CheckedStatePath) -> Vec<PlaceStep> {
-    path.steps
-        .iter()
-        .map(|step| match step {
-            super::model::CheckedEffectStep::Field(field) => PlaceStep::Field(*field),
-            super::model::CheckedEffectStep::Deref => PlaceStep::Deref,
-            super::model::CheckedEffectStep::Payload { variant, field } => PlaceStep::Payload {
-                variant: *variant,
-                field: *field,
-            },
-            super::model::CheckedEffectStep::Index(_) => PlaceStep::Index(CapturedValue::unknown()),
-            super::model::CheckedEffectStep::Page(_) => PlaceStep::Page(CapturedValue::unknown()),
-            super::model::CheckedEffectStep::Range { .. } => PlaceStep::Range(CapturedRange {
-                start: CapturedValue::unknown(),
-                end: CapturedValue::unknown(),
-                all: false,
-            }),
-            super::model::CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
-            super::model::CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),
-        })
-        .collect()
 }
 
 /// A write or consumption of a place whose type is or holds a shared handle
@@ -2599,13 +2083,8 @@ pub(super) fn set_target_place(
             push_reference_reads(places, binding, node, footprint);
         }
     }
-    let resolved = match target {
-        CheckedSetTarget::Place(target) => places.resolve(
-            PlaceRoot::Binding(target.binding),
-            &field_steps(&target.fields),
-        ),
-        // [REF-4] a range reference names one path, so the element a
-        // subscript through it writes is that path extended by the index.
+    match target {
+        CheckedSetTarget::Place(_) => {}
         CheckedSetTarget::RangeIndex(target) => {
             if let Some(formation) = target.root.formation.as_deref() {
                 collect_operand_reads(places, formation, node, footprint);
@@ -2616,18 +2095,14 @@ pub(super) fn set_target_place(
                     collect_operand_reads(places, &index.offset, node, footprint);
                 }
             }
-            places.resolve(
-                PlaceRoot::Binding(target.root.binding),
-                &target.place_path(),
-            )
         }
         CheckedSetTarget::Storage(target) => {
             for offset in target.offsets() {
                 collect_operand_reads(places, offset, node, footprint);
             }
-            places.resolve(target.root, &container_steps(target))
         }
-    };
+    }
+    let resolved = target_places(places, target);
     for offset in target_offsets(target) {
         collect_key_reads(places, offset, node, footprint);
     }
@@ -2640,10 +2115,6 @@ pub(super) fn set_target_place(
             place,
             argument: node.clone(),
         }));
-}
-
-pub(super) fn field_steps(fields: &[u32]) -> Vec<PlaceStep> {
-    fields.iter().copied().map(PlaceStep::Field).collect()
 }
 
 /// A field-only projection of a binding reads the selected path, not the
@@ -2669,11 +2140,6 @@ pub(super) fn binding_read_projection(
     } else {
         (expression, Vec::new())
     }
-}
-
-/// The resolved steps of one checked storage path.
-pub(super) fn container_steps(root: &super::model::CheckedContainerRoot) -> Vec<PlaceStep> {
-    root.path.iter().map(CheckedPlaceStep::place_step).collect()
 }
 
 /// Every caller place one expression transfers away by consuming an `own`
@@ -2738,68 +2204,6 @@ fn push_nested_blocks<'check>(
         | CheckedStatement::Give { .. }
         | CheckedStatement::Break { .. }
         | CheckedStatement::Continue { .. } => {}
-    }
-}
-
-/// Every binding one expression tree mentions, for the counted judgment's
-/// accumulator count.
-///
-/// A range formation's source is left out: neither consumer asks about a
-/// binding a range is formed over.
-pub(super) fn visit_read_bindings(
-    expression: &CheckedExpression,
-    note: &mut impl FnMut(BindingId),
-) {
-    if !matches!(expression, CheckedExpression::RangeOf { .. })
-        && let Some(binding) = named_binding(expression)
-    {
-        note(binding);
-    }
-    for child in expression_children(expression) {
-        visit_read_bindings(child, note);
-    }
-}
-
-/// The binding one expression's own place is written at, leaving its child
-/// expressions to the caller.
-///
-/// The match is exhaustive so that a new expression form decides whether it
-/// names a binding.
-pub(super) fn named_binding(expression: &CheckedExpression) -> Option<BindingId> {
-    match expression {
-        CheckedExpression::Binding { binding, .. }
-        | CheckedExpression::Project { binding, .. }
-        | CheckedExpression::BoxTake { binding, .. }
-        | CheckedExpression::DerefAddressed { binding, .. } => Some(*binding),
-        CheckedExpression::BorrowAddressed { root, .. }
-        | CheckedExpression::ContainerMeasure { root, .. }
-        | CheckedExpression::ReadStorage { root, .. } => root.binding(),
-        CheckedExpression::BufferMeasure { root, .. }
-        | CheckedExpression::BufferIndex { root, .. } => Some(root.binding),
-        CheckedExpression::RangeMeasure { root, .. } => Some(root.binding),
-        CheckedExpression::RangeElementMeasure { place, .. }
-        | CheckedExpression::RangeIndex { place, .. }
-        | CheckedExpression::BorrowRangeIndex { place, .. } => Some(place.root.binding),
-        CheckedExpression::BorrowSegment { root, .. } => root.binding(),
-        CheckedExpression::RangeOf { source, .. } => source.binding(),
-        CheckedExpression::ArrayMeasure { root, .. }
-        | CheckedExpression::ArrayIndex { root, .. } => match root {
-            CheckedArrayRoot::Binding { binding, .. } => Some(*binding),
-            CheckedArrayRoot::Constant(_) => None,
-        },
-        CheckedExpression::Constant(_)
-        | CheckedExpression::NamedConstant { .. }
-        | CheckedExpression::UserCall { .. }
-        | CheckedExpression::IntegerOperation { .. }
-        | CheckedExpression::FloatOperation { .. }
-        | CheckedExpression::NumericConversion { .. }
-        | CheckedExpression::Reinterpret { .. }
-        | CheckedExpression::BooleanOperation { .. }
-        | CheckedExpression::ValueEquality { .. }
-        | CheckedExpression::BoxDeref { .. }
-        | CheckedExpression::ConstructStruct { .. }
-        | CheckedExpression::ConstructEnum { .. }
-        | CheckedExpression::ProjectValue { .. } => None,
     }
 }
 
@@ -3122,185 +2526,4 @@ fn collect_match_dispatch_reads(
             place,
             argument: node.clone(),
         }));
-}
-
-/// Resolve storage for the lowering boundary. An empty reference inventory
-/// leaves even the referent's root unknown: the holder is not that root.
-fn storage_places_at(
-    places: &PlaceMap,
-    root: PlaceRoot,
-    path: &[PlaceStep],
-) -> Vec<Option<ResolvedPlace>> {
-    let resolved = places.resolve(root, path);
-    if resolved.is_empty() {
-        vec![None]
-    } else {
-        resolved.into_iter().map(Some).collect()
-    }
-}
-
-fn extend_storage_places(
-    into: &mut Vec<StoragePlace>,
-    places: &PlaceMap,
-    expression: Option<&CheckedExpression>,
-    source: &NodePath,
-) {
-    let mut resolved = Vec::new();
-    resolve_storage_places(&mut resolved, places, expression);
-    into.extend(resolved.into_iter().map(|place| StoragePlace {
-        place,
-        source: source.clone(),
-        owner: false,
-    }));
-}
-
-fn resolve_storage_places(
-    into: &mut Vec<Option<ResolvedPlace>>,
-    places: &PlaceMap,
-    expression: Option<&CheckedExpression>,
-) {
-    if let Some(named) = expression.and_then(named_place) {
-        let path = named
-            .steps
-            .iter()
-            .chain(&named.suffix)
-            .copied()
-            .collect::<Vec<_>>();
-        into.extend(storage_places_at(places, named.root, &path));
-    } else if let Some(binding) = expression.and_then(named_binding) {
-        // A known root with no classified selection covers all of that
-        // root's storage. Resolve reference holders before widening it.
-        into.extend(
-            storage_places_at(places, PlaceRoot::Binding(binding), &[])
-                .into_iter()
-                .map(|place| {
-                    place.map(|mut place| {
-                        place.path.clear();
-                        place
-                    })
-                }),
-        );
-    } else {
-        into.push(None);
-    }
-}
-
-/// The maps in which forming the reference `expression`, which may be written
-/// through, may add an entry and free an emptied one: no other access of such
-/// a map may run beside it. A path selects entries of a map only by its last
-/// subscript [OP-4].
-pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace> {
-    let (last, entries) = match expression {
-        CheckedExpression::BorrowAddressed {
-            root,
-            writable: true,
-            write_places,
-            ..
-        } => (root.path.last(), write_places),
-        CheckedExpression::BorrowRangeIndex {
-            place,
-            writable: true,
-            write_places,
-            ..
-        } => (place.path.last(), write_places),
-        _ => return Vec::new(),
-    };
-    // Of the bases a subscript has, only a map is a nominal type.
-    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
-        return Vec::new();
-    }
-    entries
-        .above_last(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Entries(_)))
-        .list(Listing::HandOver)
-}
-
-/// The caller places one actual names [REF-1].
-///
-/// A reference argument names a path, so its actual resolves to the path the
-/// reference names rather than to any storage of its own; at a join a
-/// reference names a set, and every check on it must hold for every member.
-pub(super) fn argument_places(
-    places: &PlaceMap,
-    argument: &CheckedExpression,
-) -> Option<Vec<ResolvedPlace>> {
-    let resolved = named_place(argument)?.resolve(places, false);
-    (!resolved.is_empty()).then_some(resolved)
-}
-
-#[cfg(test)]
-mod storage_tests {
-    use super::*;
-    use crate::semantic::places::CapturedTerm;
-
-    /// The storage boundary must ask its caller's oracle for index proofs,
-    /// just as it does for the range proofs exercised through lowering.
-    struct DistinctIndices(CapturedValue, CapturedValue);
-
-    impl SeparationOracle for DistinctIndices {
-        fn indices_distinct(&self, left: CapturedValue, right: CapturedValue) -> bool {
-            (left == self.0 && right == self.1) || (left == self.1 && right == self.0)
-        }
-        fn ranges_disjoint(&self, _left: CapturedRange, _right: CapturedRange) -> bool {
-            false
-        }
-        fn index_is_live(&self, _window: &ResolvedPlace, _index: CapturedValue) -> bool {
-            false
-        }
-        fn index_outside_range(&self, _index: CapturedValue, _range: CapturedRange) -> bool {
-            false
-        }
-        fn range_within_length(&self, _window: &ResolvedPlace, _range: CapturedRange) -> bool {
-            false
-        }
-        fn window_length_is_shared(&self, _window: &ResolvedPlace) -> bool {
-            false
-        }
-    }
-
-    #[test]
-    fn storage_conflicts_consume_index_proofs_but_never_separate_unknown_roots() {
-        let left = CapturedValue::new(CaptureId::source(1), CapturedTerm::Binding(BindingId(1)));
-        let right = CapturedValue::new(CaptureId::source(2), CapturedTerm::Binding(BindingId(2)));
-        let oracle = DistinctIndices(left, right);
-        let place = |index| StoragePlace {
-            place: Some(ResolvedPlace {
-                root: PlaceRoot::Binding(BindingId(0)),
-                path: vec![PlaceStep::Index(index)],
-                atomic_aliases: Vec::new(),
-            }),
-            source: NodePath {
-                components: vec![0],
-            },
-            owner: false,
-        };
-        let mut release = CallStorageEffects {
-            released: vec![place(left)],
-            borrowed: Vec::new(),
-        };
-        let mut borrow = CallStorageEffects {
-            released: Vec::new(),
-            borrowed: vec![place(right)],
-        };
-        assert!(release.conflict(&UnprovedSeparations, &borrow).is_some());
-        assert!(release.conflict(&oracle, &borrow).is_none());
-        assert!(borrow.conflict(&oracle, &release).is_none());
-        borrow.borrowed[0].place = None;
-        assert!(release.conflict(&oracle, &borrow).is_some());
-        assert!(borrow.conflict(&oracle, &release).is_some());
-        borrow.borrowed[0] = place(right);
-        release.released[0].place = None;
-        assert!(release.conflict(&oracle, &borrow).is_some());
-        assert!(borrow.conflict(&oracle, &release).is_some());
-        release.released[0] = place(left);
-        borrow.borrowed[0] = place(left);
-        assert!(
-            release.conflict(&oracle, &borrow).is_some(),
-            "equal indices still overlap"
-        );
-        borrow.borrowed[0].place.as_mut().unwrap().path.clear();
-        assert!(
-            release.conflict(&oracle, &borrow).is_some(),
-            "a prefix still overlaps"
-        );
-    }
 }

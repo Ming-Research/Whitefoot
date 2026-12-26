@@ -862,11 +862,10 @@ fn a_constant_operand_is_one_valued_interval() {
     });
 }
 
-/// [MSR-1] a constant array's `len` is its length where it is read. A
-/// window's length at most its capacity is no fact of the read: the
-/// derivation gives it at every read of a length, a contract's included
-/// (`a_measure_has_the_measure_that_bounds_it_beside_it`), so the source
-/// states it once.
+/// [MSR-1, STATE-2] where it is read, a constant array's `len` is its length
+/// and a window's is at most its capacity. Each is a fact of the measure's
+/// cell and no other fact names the length, so it gives a join no state form
+/// [STATE-4].
 #[test]
 fn measure_reads_state_their_cells() {
     let items = "fn sized(a: Array<u64, 4>) -> r: u64 pure {\n  let n = a.len;\n  return n;\n}\n\nfn filled(row: &Slots<u64, 4>) -> r: u64 reads(row) {\n  let n = row^.len;\n  return n;\n}\n";
@@ -875,7 +874,7 @@ fn measure_reads_state_their_cells() {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
         form.sources(&mut state, &mut proved()).expect("the sources form");
-        let (at, result) = instructions(&form.form)
+        let (at, result, place) = instructions(&form.form)
             .into_iter()
             .find_map(|(at, instruction)| match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
@@ -884,23 +883,24 @@ fn measure_reads_state_their_cells() {
                         Some(crate::ir::IrStep::Measure(CheckedMeasure::Length))
                     ) =>
                 {
-                    Some((at, *result))
+                    Some((at, *result, *place))
                 }
                 _ => None,
             })
             .expect("a measure read");
         let n = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        let mentions = facts.iter().any(|fact| match fact {
-            Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                compare.terms().contains(&(n, Num::ONE))
+        let relation = match expect {
+            Some(length) => atom(&[(n, 1)], Written::Equal, &[], length),
+            None => {
+                let keep = form.form.analysis.places[place.index()].steps.len() - 1;
+                let capacity = state.place_measure(at, place, keep, CheckedMeasure::Capacity);
+                let capacity = capacity.expect("the capacity forms").expect("a capacity");
+                atom(&[(n, 1)], Written::LessEqual, &[(capacity, 1)], 0)
             }
-            _ => false,
-        });
-        match expect {
-            Some(length) => assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], length)), "{name}: {facts:?}"),
-            None => assert!(!mentions, "{name}: no fact of the read names its length: {facts:?}"),
-        }
+        };
+        let naming = facts.iter().filter(|fact| fact.values().contains(&n)).collect::<Vec<_>>();
+        assert_eq!(naming, [&Fact::Measured { relation }], "{name}: {facts:?}");
     }
 }
 

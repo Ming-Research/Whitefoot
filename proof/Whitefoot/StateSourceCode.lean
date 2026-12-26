@@ -277,7 +277,7 @@ def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt
     let phase := match stmtAt f.body pos with
       | some s0 =>
         let s := s0.stmt
-        if (testKind? s).isSome then testPhase prm src (scopeAt f pos) s else 0
+        if (testKind? s).isSome then testPhase prm src f.name (scopeAt f pos) s else 0
       | none => 0
     some { fn := f.name, pos, phase }
 

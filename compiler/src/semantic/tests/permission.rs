@@ -25,9 +25,10 @@ use crate::{SemanticOutcome, SemanticRule};
 
 use super::super::entailment::{DerivationNode, RangeSeparationOrdering};
 use super::super::permission::{
-    ConflictKind, Denial, ExitKind, FootprintHalf, FunctionPermissions, PairSide,
+    ConflictKind, Denial, ExitKind, FootprintHalf, FunctionPermissions,
     PermissionMetadata, PermissionPair, PermissionRun, PermissionVerdict,
 };
+use super::super::overlap::storage::PairSide;
 use super::super::places::ResolvedPlace;
 use super::{assert_rule_kind, with_semantics};
 
@@ -321,10 +322,10 @@ fn main() -> status: std::process::ExitStatus pure {
 /// The signatures of `functions` as written, none releasing storage.
 pub(super) fn signatures_of(
     functions: &[super::super::model::CheckedFunction],
-) -> Vec<super::super::permission::PermissionSignature> {
+) -> Vec<super::super::overlap::storage::CalleeBoundary> {
     functions
         .iter()
-        .map(|function| super::super::permission::PermissionSignature {
+        .map(|function| super::super::overlap::storage::CalleeBoundary {
             name: function.name.clone(),
             decision_cell: false,
             parameter_declarations: function
@@ -404,7 +405,7 @@ fn main() -> status: std::process::ExitStatus pure {
             *scrutinee = guard;
             let signatures = signatures_of(functions);
             // No loop here is certified, so nothing is asked.
-            let table = analyze_permission(
+            let (table, _) = analyze_permission(
                 functions,
                 &signatures,
                 &NoHandles,
@@ -541,7 +542,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 matches!(arguments[0], CheckedExpression::Binding { consume_root, .. } if consume_root != copy)
             );
             assert_eq!(
-                super::super::permission::conditional_call(&conditional).is_some(),
+                super::super::overlap::conditional_call(&conditional).is_some(),
                 copy
             );
         });

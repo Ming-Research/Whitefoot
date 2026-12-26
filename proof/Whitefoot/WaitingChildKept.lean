@@ -251,6 +251,7 @@ private theorem relay_walks (src : Source) : relayParams.Walks src firstCaseWalk
     exact firstCaseWalk_of (types x (List.mem_of_find?_eq_some found))
   remaining := (firstCase_walks src).remaining
   resultRelease := (firstCase_walks src).resultRelease
+  target := (firstCase_walks src).target
   displaced := (firstCase_walks src).displaced
   discarded := (firstCase_walks src).discarded
   handleWalk := (firstCase_walks src).handleWalk
