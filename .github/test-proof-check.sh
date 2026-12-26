@@ -131,6 +131,16 @@ for workflow in ('proof', 'map-sanitizers'):
         [steps] = junit['results_job_steps'](text, 'part')
         [step] = [step for step in steps if step[0].strip() == '- name: Pack what this machine made']
         (Path(sys.argv[1]) / 'proof-pack.sh').write_text(junit['step_run'](step))
+        [steps] = junit['results_job_steps'](text, 'proof')
+        [step] = [step for step in steps if step[0].strip() == '- name: Name the build to keep']
+        (Path(sys.argv[1]) / 'proof-keep.sh').write_text(junit['step_run'](step))
+        # The tests below set KIND themselves; only these lines take it from
+        # the dispatch.
+        for job, name in (('scope', 'Divide the build over the machines'), ('proof', 'Name the build to keep')):
+            [steps] = junit['results_job_steps'](text, job)
+            [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
+            if '          KIND: ${{ inputs.kind }}' not in [line.rstrip() for line in step]:
+                raise SystemExit(f"proof: '{name}' does not take the kind of the run")
 fast = Path('.github/workflows/fast.yml').read_text()
 for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof-start', 'Divide the build and look for room', 'fast-room.sh'),
@@ -1551,29 +1561,54 @@ expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-$fa
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
 
-# The workflow's own step: a waiting work's check before its turn is not divided,
-# and the next lot's early run and any other commit are. A module takes 100 times
-# as long as above, so that the build is over the step's limit.
+# The workflow's own step: a waiting work's check before its turn, which the
+# engine names by the kind of the run, is not divided, and the next lot's early
+# run, a check and a run with no kind are, whatever the commit's subject says. A
+# module takes 100 times as long as above, so that the build is over the step's
+# limit.
+# expect_divided PARTS KIND SUBJECT
 expect_divided() {
     local want=$1 runner=$work/divide-step
     rm -rf "$runner"
     mkdir "$runner"
     cp "$sources" "$runner/proof-start.pl"
-    git commit -q --allow-empty -m "$2"
-    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
-        || fail "the division of '$2' failed: $(cat "$runner/log")"
-    grep -q '^began=[0-9]' "$runner/output" || fail "'$2' has no time to begin from"
+    git commit -q --allow-empty -m "$3"
+    KIND=$2 RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
+        || fail "the division of '$3' as '$2' failed: $(cat "$runner/log")"
+    grep -q '^began=[0-9]' "$runner/output" || fail "'$3' as '$2' has no time to begin from"
     [ "$(grep -c '^part_jobs="Lean part (0)": "success", ' "$runner/output")" = "$want" ] \
-        || fail "'$2' was divided wrongly: $(cat "$runner/log" "$runner/output")"
+        || fail "'$3' as '$2' was divided wrongly: $(cat "$runner/log" "$runner/output")"
 }
 divided_times
 sed 's/^[0-9]*/&00/' proof/whitefoot-times > "$work/long-times"
 mv "$work/long-times" proof/whitefoot-times
 mkdir -p .github
 cp "$script" .github/proof-check.sh
-expect_divided 1 'Land a lot (#1)'
-expect_divided 1 'Run of W12 before its turn; never merged'
-expect_divided 0 'Check of W12 before its turn; never merged'
+expect_divided 0 precheck 'Land a lot (#1)'
+expect_divided 1 check 'Check of W12 before its turn; never merged'
+expect_divided 1 ahead 'Check of W12 before its turn; never merged'
+expect_divided 1 ahead 'Run of W12 before its turn; never merged'
+expect_divided 1 '' 'Check of W12 before its turn; never merged'
+
+# The step that names the build to keep: a check before its turn names none,
+# and every other run asks for one, whatever the commit's subject says.
+# expect_kept CALLS KIND SUBJECT
+expect_kept() {
+    local want=$1 runner=$work/keep-step
+    rm -rf "$runner"
+    mkdir "$runner"
+    printf 'open my $log, ">>", "$ENV{RUNNER_TEMP}/asked"; print $log "@ARGV\\n";\n' > "$runner/proof-start.pl"
+    : > "$runner/asked"
+    git commit -q --allow-empty -m "$3"
+    KIND=$2 RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output CONFIG=cfg KEPT='' MATCHED='' \
+        bash -e "$work/proof-keep.sh" > "$runner/log" 2>&1 || fail "naming the build of '$3' as '$2' failed: $(cat "$runner/log")"
+    [ "$(grep -c '^keep ' "$runner/asked")" = "$want" ] \
+        || fail "'$3' as '$2' named the build to keep wrongly: $(cat "$runner/log" "$runner/asked")"
+}
+expect_kept 0 precheck 'Land a lot (#1)'
+expect_kept 1 check 'Check of W12 before its turn; never merged'
+expect_kept 1 ahead 'Run of W12 before its turn; never merged'
+expect_kept 1 '' 'Check of W12 before its turn; never merged'
 
 # The fast workflow's steps: which build is large enough to ask about, and that
 # it is divided only where .github/proof-room.sh finds room.
