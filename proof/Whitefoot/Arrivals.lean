@@ -12,7 +12,8 @@ on the way, by a transfer of its activation, by a call or a strand's start,
 or by a return to the caller. `Execution` lists an execution's machines
 newest first, and every statement reads them from the start through
 `fromStart`. What an arrival reads of the arrivals before it, its
-activation's entry store and the edges its joins took, is kept in one pass
+activation's entry store, the edges its joins took and the places of the
+states its atomic statements opened, is kept in one pass
 over the machines (`arrivalRecords`), by strand and activation. The state
 monitor of `lake exe runs` takes its arrivals from `stepArrivals` and keeps
 its own records as it runs; the statement of the first concurrent case
@@ -99,30 +100,50 @@ def arrivalSteps {P : Type} (l : List (Machine P)) : List (StepArrival P × Mach
     | some m => (arrivalsAt l j).map (·, m)
     | none => []
 
-/-- The place in `store` of each root of activation `act`. A root that stands
-for what a reference of the activation points to, a reference parameter's
-referent or the state an atomic statement's handle reaches, is named by
-`referent` with the binding that holds that reference, and is where that
-reference points, for a run of elements the place it was taken of [REF-4];
-any other root is the activation's binding of its name. -/
-def placesAt (store : Store) (act : ActId) (referent : String → Option String) (r : String) :
-    Option Place :=
+/-- Whether a binding's name is one a statement declares, which carries the
+statement's position (`binderName`), and no parameter's, which is the source
+name alone: `@` is in no source name. -/
+def declaredInBody (x : String) : Bool := x.toList.contains '@'
+
+/-- The place the reference the binding `x` of activation `act` holds in
+`store` points to, for a run of elements the place it was taken of [REF-4],
+and none where the binding holds no reference. -/
+def referredPlace (store : Store) (act : ActId) (x : String) : Option Place :=
+  match store.get? (Place.binding act x) with
+  | some (.ref q _) => some q
+  | some (.range b _ _) => some b
+  | _ => none
+
+/-- The place of each root of activation `act`, whose entry store is `entry`.
+A root that stands for what a reference of the activation points to is named
+by `referent` with the binding that holds that reference. Such a root keeps
+one place, whatever the body assigns to the binding later, since an assignment
+moves no object [REF-1]. A reference parameter's referent is where that
+reference pointed at the activation's entry [STATE-6]. The state an atomic
+statement's handle reaches is where the statement's binding pointed as its
+block was entered, which `opened` gives by the root's name [SHARE-2]. Any
+other root is the activation's binding of its name; no state has a root of the
+name `referent` gives any other binding. -/
+def placesAt (entry : Store) (opened : List (String × Place)) (act : ActId) (referent : String → Option String)
+    (r : String) : Option Place :=
   match referent r with
   | some x =>
-    match store.get? (Place.binding act x) with
-    | some (.ref q _) => some q
-    | some (.range b _ _) => some b
-    | _ => none
+    match opened.lookup r with
+    | some p => some p
+    | none => if declaredInBody x then some (Place.binding act r) else referredPlace entry act x
   | none => some (Place.binding act r)
 
 /-- What an activation's arrivals so far give the next: the store at its
-first arrival, its entry; the point of its latest arrival; and for each join
+first arrival, its entry; the point of its latest arrival; for each join
 point it arrived at, named by `joinOf`, the index among that point's
-predecessors of the point it came from at its latest arrival there. -/
+predecessors of the point it came from at its latest arrival there; and for
+each root an atomic statement opened, named by `opens`, its place since the
+statement's block was last entered. -/
 structure ArrivalRecord (P : Type) where
   entry : Store
   last : P
   took : List (String × Nat)
+  opened : List (String × Place)
 
 /-- The records of an execution's arrivals so far, by strand and activation,
 each pair once, in the order of their first arrivals. -/
@@ -148,67 +169,80 @@ def setTook (took : List (String × Nat)) (j : String) : Option Nat → List (St
     else took ++ [(j, i)]
   | none => took.filter (·.1 != j)
 
+/-- The places of the roots atomic statements opened, `opened`, after
+activation `act` enters a block in `store`: `pairs` lists each root the
+statement opens with the statement's binding, and the root is where that
+binding points then. -/
+def openedAfter (store : Store) (act : ActId) (pairs : List (String × String)) (opened : List (String × Place)) :
+    List (String × Place) :=
+  pairs.foldl (fun os (r, x) => (referredPlace store act x).toList.map (r, ·) ++ os.filter (·.1 != r)) opened
+
 /-- The records after arrival `a`, in machine `m`. The record of the arrival's
 strand and activation begins with `m`'s store as its entry where it has none;
 at a join point, the join took the edge from the activation's latest point;
-the arrival's point becomes the latest. -/
-def arrivalStep {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P)
+where that point enters an atomic statement's block, the statement's state is
+where its binding points in `m` (`openedAfter`, by the pairs `opens` gives the
+point); the arrival's point becomes the latest. -/
+def arrivalStep {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
     (w : ArrivalState P) (a : StepArrival P) (m : Machine P) : ArrivalState P :=
   let here := a.frame.point
   let next : ArrivalRecord P :=
     match w.get a.strand a.frame.act with
-    | none => { entry := m.store, last := here, took := [] }
+    | none => { entry := m.store, last := here, took := [], opened := [] }
     | some r =>
       { entry := r.entry, last := here,
         took := match joinOf here with
           | some j => setTook r.took j ((preds here).findIdx? (· == r.last))
-          | none => r.took }
+          | none => r.took,
+        opened := openedAfter m.store a.frame.act (opens r.last) r.opened }
   w.put a.strand a.frame.act next
 
 /-- The records after the arrivals `as` of one step, into machine `m`, in
 order. -/
-def arrivalsInto {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P)
+def arrivalsInto {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
     (w : ArrivalState P) (as : List (StepArrival P)) (m : Machine P) : ArrivalState P :=
-  as.foldl (fun w a => arrivalStep joinOf preds w a m) w
+  as.foldl (fun w a => arrivalStep joinOf preds opens w a m) w
 
 /-- The records after each step of an execution, from machine `m` on to the
 machines `rest`, from the records `w` after the step into `m`. -/
-def recordsAfter {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) :
+def recordsAfter {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
     ArrivalState P → Machine P → List (Machine P) → List (ArrivalState P)
   | _, _, [] => []
   | w, m, m' :: rest =>
-    let w' := arrivalsInto joinOf preds w (stepArrivals m m') m'
-    w' :: recordsAfter joinOf preds w' m' rest
+    let w' := arrivalsInto joinOf preds opens w (stepArrivals m m') m'
+    w' :: recordsAfter joinOf preds opens w' m' rest
 
 /-- The records of an execution whose machines `l` lists from its start, in
 one pass over it: at index `j`, those after the arrivals of steps `0` to
 `j`. -/
-def arrivalRecords {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) :
+def arrivalRecords {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
     List (Machine P) → List (ArrivalState P)
   | [] => []
   | m₀ :: rest =>
-    let w₀ := arrivalsInto joinOf preds [] (startArrivals m₀) m₀
-    w₀ :: recordsAfter joinOf preds w₀ m₀ rest
+    let w₀ := arrivalsInto joinOf preds opens [] (startArrivals m₀) m₀
+    w₀ :: recordsAfter joinOf preds opens w₀ m₀ rest
 
 /-- What STATE-1 reads of an arrival of strand `s` in frame `f` at machine `m`
 [STATE-1], from the records `w` after `m`'s step: the store there; the
 activation's entry store; the history `hist` reads of the trace; the place
 of each root (`placesAt`); and the edges its joins took. An activation with no
-record has `m`'s store as its entry and has taken no edge. -/
+record has `m`'s store as its entry, has taken no edge and has opened no
+state. -/
 def arrivalRead {P : Type} (σ : StateSetting) (hist : Array Event → σ.History)
     (referent : String → Option String) (w : Option (ArrivalState P)) (s : StrandId) (f : Frame P)
     (m : Machine P) : ArrivalAt σ :=
   let r := w.bind fun w => w.get s f.act
-  { store := m.store, entry := (r.map (·.entry)).getD m.store, history := hist m.trace,
-    place := placesAt m.store f.act referent, took := fun j => r.bind fun r => r.took.lookup j }
+  let entry := (r.map (·.entry)).getD m.store
+  { store := m.store, entry, history := hist m.trace,
+    place := placesAt entry ((r.map (·.opened)).getD []) f.act referent, took := fun j => r.bind fun r => r.took.lookup j }
 
 /-- The arrivals of an execution whose machines `l` lists from its start, each
 with its point and what STATE-1 reads of it, from the records after its
 step. -/
 def arrivalsOf {P : Type} [BEq P] (σ : StateSetting) (hist : Array Event → σ.History)
-    (joinOf : P → Option String) (preds : P → List P) (referent : String → Option String)
+    (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
     (l : List (Machine P)) : List (P × ArrivalAt σ) :=
-  let records := arrivalRecords joinOf preds l
+  let records := arrivalRecords joinOf preds opens l
   (List.range l.length).flatMap fun j =>
     match l[j]? with
     | some m =>

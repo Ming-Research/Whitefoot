@@ -20,6 +20,10 @@ A fact active at the end of only some arms of a join stays active after it where
 The derivation runs to completion, and only the problem's size is bounded: more than 4096 atoms, or 256 instances of one fact, rejects the site naming the ceiling.
 - rejected: an agent proposed ceilings on the branches a derivation opens and the inequalities one elimination holds; the owner rejected it, because both count work that depends on the split and elimination order, so two checkers could accept differently.
 
+### decision an-exclusion-counts-its-expression
+In the draft `spec/next/`, an exclusion of values counts one atom for its expression and one for each distinct value it excludes, as in the active language.
+- rejected: an agent proposed counting the excluded values alone, as the new checker did; the overseer rejected it for the owner, because the count would differ from the active language's, and the Lean model's count and its proofs would change.
+
 ### decision tighten-literals-then-rational
 The draft's theory tightens each inequality a literal forms over the integers, a bound whose end a `!=` excludes included, then asks only for a rational solution; the active one skips excluded ends.
 - replaced: tightening an inequality only by the common divisor of its coefficients, in the draft and the new derivation, was on main; the overseer changed it for the owner, because the natural form of growing a full container was refused and a writer had to know to write `< 1` for `== 0`.
@@ -33,7 +37,7 @@ The theory solves a set's equalities over the integers, by integer changes of va
 - rejected: an agent proposed solving equalities over the rationals with each literal tightened in the problem's own atoms; the owner rejected it, because it loses refutations such as `i == 2k, j == 2m + 1, i == j`.
 
 ### decision split-on-any-open-item
-A branch is split on any open item into all of its cases, two reads kept from being one element split over their differing positions, so the verdict is the same in every split order.
+In the active specification's range judgment a branch is split on any open item into all of its cases, two reads over their differing positions, so no split order changes the verdict.
 - replaced: leaving unsplit a pair kept apart at two positions was on main; the owner changed it, because a refutation was found for a pair differing at one position and not at two, and a pair at strided indices was split again without end.
 - rejected: an agent proposed a split order stated in the specification; the owner rejected it, because it would fix the checker's search and keep these differences.
 
@@ -84,13 +88,13 @@ A range postcondition may conclude `P unchanged` for an element projection roote
 - rejected: an agent proposed expanding executable equality into projections, or a two-sided element relocation relation; the owner rejected it, because a generic append helper must keep facts about elements that own boxes and have no value equality.
 
 ### decision unchanged-by-whole-selection-read
-`unchanged` is equality of whole-selection reads: the active judgment proves none after a write in the selection, the draft one assigned its entry value whole, but none after a write to a part of it.
+`unchanged` equates whole-selection reads: the active judgment proves none after a write there, the draft one assigned its entry value whole but not in part; a known one gives the reads below it.
 - rejected: an agent proposed comparing every field value; the owner rejected it, because the version derivation can then certify that no overlapping write happened without a new theory.
 - rejected: an agent proposed having the active judgment treat restored equal contents as untouched storage; the owner rejected it, because an element written and then restored must stay unproved.
 - replaced: counting any write as a change, for the draft too, an array copied and assigned back included, was on main; the owner changed it, because it needs a rule of its own to tell a write from a change and refuses safe programs whose contents are equal.
 
 ### decision caller-expands-unchanged-lazily
-At the caller, the active judgment's `unchanged` conclusion defines only the existing reads of its exit selection, within two instantiation rounds and shared ceilings; the new derivation defines none.
+At the caller, an `unchanged` conclusion gives only the reads the problem has of its selection, and in the new derivation of the paths below it, within two instantiation rounds and shared ceilings.
 - rejected: an agent proposed expanding every possible projection at once, or adding instantiation rounds; the owner rejected it, because a caller needs only the projections it reads, and a generic instance's projections follow its element type.
 
 ### decision range-type-invariants

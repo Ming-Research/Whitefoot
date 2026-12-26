@@ -13,7 +13,7 @@ namespace Kernel.Prelude
 
 -- spec PRE-1 79e0b60540882cfa
 -- spec PRE-1 1634590e4d28f23e
--- spec PRE-1 dfa8e430f6f7b5b3
+-- spec PRE-1 057a119e9051baa9
 def Function.block (f : Function) : Option ContractBlock := do
   let some tree := f.contract | return ⟨[], [], []⟩
   let b ← RelRead.contractBlock tree
@@ -90,7 +90,7 @@ private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
            ensures := b.ensures.map fun e => { e with body := clause e.body } }
 
 -- spec PRE-1 c602848334d30c76
--- spec PRE-1 dfa8e430f6f7b5b3
+-- spec PRE-1 057a119e9051baa9
 /-- Convert a well-kinded application into the one callable boundary used
 at calls and in function-kind bindings. Result names enter contracts only. -/
 def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
@@ -137,8 +137,25 @@ def instanceOf (name : String) (types : List Ty) (consts : List CArg := [])
     (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option (Fn Ty RelClause) :=
   (specializationOf name types consts inv ctx).map (·.fn)
 
+-- spec STATE-2 907d69cfad4944e1
+/-- What a close of a shared object gives where the call hands back its
+result, of the type `resultTy`: each invariant the type of the object's state
+carries, over the state the result holds, under the route that it holds
+`Some`. They are premises of the call's continuation as declared
+postconditions are (`PostconditionsAtReturn`), since the build supplies the
+close. An atomic statement's entry has the same premise of the same state. -/
+def closedInvariants (σ : StateSetting) (resultTy : σ.Ty) : List Ensures :=
+  match σ.payloadField resultTy "Some" "value" with
+  | none => []
+  | some (_, state) =>
+    let held := "closed state"
+    (σ.carries state).map fun c =>
+      { route := some { result := none, variant := "Some", binds := [{ field := "value", bound := held }] },
+        body := (σ.carriedClause c).2.substMany [((σ.carriedClause c).1, Term.name held)] }
+
 /-- The declaration for L8's call transfer. Reconstruct reference kinds
-from L6's separate modes before mapping the types into the setting. -/
+from L6's separate modes before mapping the types into the setting. A close
+of a shared object also gives what its state carries (`closedInvariants`). -/
 def Specialization.declared (app : Specialization) (σ : StateSetting)
     (ty : MT → Option σ.Ty) : Option (DeclaredFn σ) := do
   let b := app.fn.boundary
@@ -149,8 +166,11 @@ def Specialization.declared (app : Specialization) (σ : StateSetting)
   let resultTy ← ty (.owned result)
   let written := b.refParams.filter fun x => b.row.any fun e => e.cat == .writes && e.root == x
   let consts := app.consts.flatMap fun a => (constTerm a).names
-  return { params := app.contract.params, contract := app.contract, resultTy,
-           ctx := { params, written, consts, results := [(app.contract.result, resultTy)], supplied := b.supplied } }
+  let given := if app.fn.name == "shared_close" then closedInvariants σ resultTy else []
+  let contract := { app.contract with ensures := app.contract.ensures ++ given }
+  return { params := contract.params, contract, resultTy,
+           ctx := { params, written, consts, results := [(app.contract.result, resultTy)], supplied := b.supplied,
+                    exchange := app.fn.name == "swap" } }
 
 /-- The row of the selected instance for StateSetting.rowWrites. Keep
 each terminal measure and window part separate from its base. -/

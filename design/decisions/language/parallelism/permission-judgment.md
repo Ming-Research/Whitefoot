@@ -11,9 +11,15 @@ Each statement's writes must be disjoint from the other's reads and writes under
 - rejected: an agent proposed a separate aliasing model for parallel permission, by reliance edges, schedule-parametric ownership, exclusive borrows read as writes, or a weakened overlap rule; the owner rejected it, because each one duplicates the ordinary judgment or weakens it.
 
 ### decision both-paths-read-in-the-first-state
-Both statements' paths and every member's obligations are read in the state before the run's first member, and the first's ensures map the second's indices into that state.
+Both statements' paths and each member's obligations, not counting a local invariant's proof, are read in the state before the run's first member; the first's ensures map the second's indices into it.
+- replaced: counting a local invariant's proof as an obligation of its member, in the draft, was on main; the owner changed it, because an added proof could cost statements their permission (data: `research/investigations/overlap-judged-alone/README.md`).
 - rejected: an agent proposed comparing the two paths in different entry states; the owner rejected it, because an index known only after an append must not look distinct from the append slot it names.
+- rejected: an agent proposed that no proof block, header invariants of inner loops and `apart` certificates included; the owner rejected it, because a loop with `apart` could lose its own overlap for that of two statements outside it (data: `research/investigations/overlap-judged-alone/README.md`).
 
 ### decision an-unresolved-path-overlaps-all
 An overlap not proved disjoint denies permission, and a path the implementation cannot resolve overlaps every path.
 - rejected: an agent proposed defaulting an unclassified statement or an unresolved path to an empty footprint; the owner rejected it, because permission would then be granted by omission.
+
+### decision a-call-overlaps-by-its-declared-row
+A call's accesses are those its declared row states, and a row wider than its body's writes is judged as written.
+- rejected: an agent proposed judging a call by what its callee's body writes; the owner rejected it, because an edit inside a function would then silently change whether its callers run in parallel, and no downstream loop gains from it.

@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 use super::super::loop_permission::{LoopDenial, LoopVerdict};
 use super::super::model::CheckedFunction;
 use super::super::permission::{
-    AskCertificates, Denial, FunctionPermissions, JUDGMENTS, PermissionVerdict, analyze_permission,
+    AskCertificates, Denial, FunctionPermissions, JUDGMENTS, NoHandles, PermissionVerdict,
+    analyze_permission,
 };
 use super::super::range_judgment::{Answer, Question};
 use super::apart_alone::{accepted, permissions};
@@ -1011,6 +1012,7 @@ fn asked(source: &str, ask: AskCertificates<'_>) -> FunctionPermissions {
         let table = analyze_permission(
             functions,
             &signatures_of(functions),
+            &NoHandles,
             &vec![true; functions.len()],
             ask,
         );

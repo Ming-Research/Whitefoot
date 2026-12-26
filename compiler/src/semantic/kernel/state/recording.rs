@@ -38,6 +38,7 @@ use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, Checke
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
 pub(crate) struct StateRecord {
+    pub(crate) id: FunctionId,
     pub(crate) function: String,
     pub(crate) outcome: Result<(), StateFailure>,
     /// What the one derivation found over the state [DER-1].
@@ -67,8 +68,24 @@ pub(crate) struct SourcesRun {
 pub(crate) struct JudgedSources {
     pub(crate) sources: Sources,
     pub(crate) kinds: Vec<RecordKind>,
+    /// The judgments of places that stand behind each record.
+    pub(crate) judgments: Vec<Vec<u32>>,
     /// Each local invariant's name and the index of its answer.
     pub(crate) locals: Vec<(String, usize)>,
+}
+
+impl JudgedSources {
+    pub(crate) fn of(function: &CheckedFunction, sources: Sources, locals: Vec<(String, usize)>) -> Self {
+        let records = || function.obligations.iter();
+        Self {
+            sources,
+            kinds: records().map(|record| obligations::kind(function, record)).collect(),
+            judgments: records()
+                .map(|record| sources::separations::judgments(function, record).unwrap_or_default().to_vec())
+                .collect(),
+            locals,
+        }
+    }
 }
 
 /// The active checker's answer to each record of one function.
@@ -358,13 +375,11 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     if judged_only {
         let judged = held.then(|| {
-            sources::judged(function, form, inputs, Shortcuts::On, vacuity).map(|(sources, _)| JudgedSources {
-                kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
-                sources,
-                locals: Vec::new(),
-            })
+            sources::judged(function, form, inputs, Shortcuts::On, vacuity)
+                .map(|(sources, _)| JudgedSources::of(function, sources, Vec::new()))
         });
         recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
+            id: function.id,
             function: function.name.clone(),
             outcome: Ok(()),
             derivation: Err(StateFailure("not exercised".to_owned())),
@@ -463,6 +478,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         });
     }
     recorded.records.push(StateRecord {
+        id: function.id,
         function: function.name.clone(),
         outcome,
         derivation,
@@ -530,11 +546,6 @@ fn judge_twice(
         )));
     }
     let audit = sources::audit::audit(&mut state, function, &first)?;
-    let kinds = function
-        .obligations
-        .iter()
-        .map(|record| obligations::kind(function, record))
-        .collect();
     let mut locals = Vec::new();
     for instruction in form.blocks.iter().flat_map(|body| &body.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::ir::IrProof::SourceProof(proof))) = instruction
@@ -545,7 +556,7 @@ fn judge_twice(
             locals.push((proof.name.clone(), index));
         }
     }
-    Ok((JudgedSources { sources: first, kinds, locals }, audit))
+    Ok((JudgedSources::of(function, first, locals), audit))
 }
 
 /// Records what the active checker answered for each record of `function`
@@ -570,7 +581,7 @@ pub(crate) fn answered(function: &CheckedFunction, refused: Option<(usize, Strin
         .records
         .iter_mut()
         .rev()
-        .find(|record| record.function == function.name)
+        .find(|record| record.id == function.id && record.function == function.name)
     {
         record.active = Some(ActiveAnswers { discharged, refused });
     }
@@ -665,7 +676,7 @@ pub(crate) fn exercise(
                 | IrInstruction::Drops(_) => {}
             }
         }
-        state.facts(entry)?;
+        state.facts_at(entry)?;
     }
     state.validate()
 }
@@ -685,10 +696,17 @@ fn check_accesses(
     let accesses = state.accesses(point)?;
     if !matches!(instruction, IrAnalysisInstruction::EntryContent { .. }) {
         for written in instruction.new_contents() {
-            if !accesses
-                .iter()
-                .any(|access| access.kind.writes() && access.place.may_reach(written.root))
-            {
+            let through_reference = matches!(
+                instruction,
+                IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }
+            );
+            // Where a write names its places, a root no write may reach is
+            // one the reference names only elsewhere.
+            let mut writes = accesses.iter().filter(|access| access.kind.writes());
+            if !writes.any(|access| {
+                access.place.may_reach(written.root)
+                    || (through_reference && matches!(access.place, super::accesses::Accessed::Places { .. }))
+            }) {
                 return Err(StateFailure(format!(
                     "root {} takes a new content at {point:?} with no write access: {accesses:?}",
                     written.root.0

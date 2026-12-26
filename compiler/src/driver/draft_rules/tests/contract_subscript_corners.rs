@@ -5,7 +5,7 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{MAIN, judge, span};
+use super::{KEPT, MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -292,9 +292,8 @@ fn a_nested_requirement_follows_a_range_requirement() {
 
 /// [EFF-5, OWN-7] the inner read of a nested requirement is a read of its own
 /// row alone, at the position the call gives, so a write of another row is
-/// apart from it and a write of that row is not. The active checker still
-/// answers the pair of two computed rows, and proves them apart by their
-/// order.
+/// apart from it and a write of that row is not. A row no fact tells apart is
+/// named as the callee's clause reads it, with the caller's arguments.
 #[test]
 fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let types = "struct Cursor {\n  slot: u64;\n}\n\n";
@@ -306,16 +305,18 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
             "mark",
             &format!("a: &Array<Slots<u8, 8>, 9>, b: &Array<Slots<u8, 8>, 8>, {head}, row: &Slots<u8, 8>"),
             "u64",
-            "writes(row.next), writes(row.len)",
+            "writes(row.len), writes(row.next)",
             &format!("  requires {offset} < 8_u64;\n  requires {};\n  requires row^.len < row^.cap;\n", read.replace("OFFSET", offset)),
             "  place_back(window: row, value: 0_u8);\n  return 0_u64;\n",
         );
-        let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
+        let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: &a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
         let body = if tested { format!("  if {offset} < 5_u64 {{\n{}  }}\n", indented(&call)) } else { call };
-        let of_rows = |offset: &str| format!("  requires {};\n", read.replace("b^", "rows^").replace("OFFSET", offset));
+        let of_rows = |offset: &str| {
+            format!("  requires {};\n", read.replace("a^", "a").replace("b^", "rows^").replace("OFFSET", offset))
+        };
         let probe = function(
             "probe",
-            &format!("a: &Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}"),
+            &format!("a: Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}"),
             "u64",
             &format!("{reads}writes(rows)"),
             &format!("  requires {offset} < 8_u64;\n{}{}", of_rows(offset), of_rows("0_u64")),
@@ -326,16 +327,36 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let nested = "a^[b^[OFFSET].len].len <= 3_u64";
     // The same reads of `b` in a clause the active formation forms.
     let flat = "b^[OFFSET].len <= 7_u64";
+    // [EFF-5] `probe` owns `a`, so only the read of its rows lies below one of
+    // its reference parameters.
+    let owned = |source: String| {
+        assert!(source.contains("probe(a: Array<") && source.contains("mark(a: &a,"));
+        source
+    };
+    // With `a` its own reference parameter the call asks whether `probe`'s
+    // contract names the nested read, which the active rules that judge it
+    // here do not form; the draft accepts it, and the call stops.
+    let passed_on = owned(source(nested, false, false, "0_u64", "5_u64"))
+        .replace("probe(a: Array<", "probe(a: &Array<")
+        .replace("a[rows^", "a^[rows^")
+        .replace("mark(a: &a,", "mark(a: a,");
     assert_verdicts(&[
         ("flat, a tested row", source(flat, false, true, "i", "5_u64"), Accepted),
         ("flat, a row a field selects, tested", source(flat, true, true, "at", "5_u64"), Accepted),
         ("two literal rows", source(nested, false, false, "0_u64", "5_u64"), Accepted),
+        ("two literal rows, the outer rows passed on", passed_on, Stops),
         ("one literal row", source(nested, false, false, "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", source(nested, false, true, "i", "5_u64"), Accepted),
-        ("an untested row", source(nested, false, false, "i", "5_u64"), Stops),
+        ("an untested row", source(nested, false, false, "i", "5_u64"), Rejected("EFF-5", "")),
         ("a row a field selects, tested", source(nested, true, true, "at", "5_u64"), Accepted),
-        ("a row a field selects, untested", source(nested, true, false, "at", "5_u64"), Stops),
+        ("a row a field selects, untested", source(nested, true, false, "at", "5_u64"), Rejected("EFF-5", "")),
     ]);
+    let untested = format!("{}{MAIN}", source(nested, true, false, "at", "5_u64"));
+    let failure = judge(&untested, RuleSet::Draft).expect_err("nothing tells the two rows apart").to_string();
+    assert!(
+        failure.contains("residual: rows^[5_u64].len and rows^[at^.slot].len require their captured indices to be distinct"),
+        "{failure}"
+    );
 }
 
 /// [REL-6] of the clauses one exit or one call owes and does not derive, the
@@ -455,23 +476,23 @@ fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
-/// says nothing of the one selected after. `Span` leaves the function to the
-/// active verdict.
+/// says nothing of the one selected after, also where an equality leaves the
+/// function to the active verdict.
 #[test]
 fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
-    let span = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
     let page = "p^.pages[b^[0_u64].len].len";
     let source = |kept: bool, bound: &str, body: &str| {
-        let (types, head) = if kept { (span, "span: Span, ") } else { ("", "") };
-        types.to_owned()
-            + &function(
-                "probe",
-                &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
-                "u64",
-                if body.contains("place_back") { "reads(p), writes(b)" } else { "pure" },
-                &format!("  requires 0_u64 < b^.len;\n{bound}"),
-                &format!("{body}  return 0_u64;\n"),
-            )
+        let (head, writes, stays) = if kept { ("out: &[u64], ", "writes(out)", KEPT) } else { ("", "", "") };
+        let (read, grown) = if body.contains("place_back") { ("reads(p)", "writes(b)") } else { ("", "") };
+        let row = [read, writes, grown].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
+        function(
+            "probe",
+            &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
+            "u64",
+            if row.is_empty() { "pure" } else { &row },
+            &format!("  requires 0_u64 < b^.len;\n{bound}"),
+            &format!("{stays}{body}  return 0_u64;\n"),
+        )
     };
     let bound = "  requires b^[0_u64].len < p^.pages.len;\n";
     let low = format!("  invariant low: 0_u64 <= {page};\n");

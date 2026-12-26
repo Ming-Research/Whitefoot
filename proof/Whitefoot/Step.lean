@@ -36,7 +36,7 @@ structure Cell where
 [HOST-3]. -/
 abbrev HostFn := String
 
--- spec SHARE-2 fbd7ae6ad7287e61
+-- spec SHARE-2 7154f885d295a0a3
 /-- A guard's test at an atomic statement's point: reads of places, then a
 `Bool`. It has no write, claim or consumption, so a guard writes nothing
 [SHARE-2]. -/
@@ -48,9 +48,11 @@ inductive Test where
 -- spec SHARE-1 00eb04b496506146
 -- spec SHARE-3 8a040f393bd3b2a1
 /-- What an atomic statement's header gives the machine: whether its handle
-is read-only [SHARE-1], the one-word cells its guard reads, each read a step
-of its own before the statement's point [SHARE-3], and the test the point
-evaluates with the values those reads observed. A statement with no guard
+is read-only [SHARE-1], one-word cells to read before the statement's point,
+each read a step of its own, and the test the point evaluates with the values
+those reads observed. SHARE-2 admits no guard that reaches a one-word cell, so
+the header of a source's statement names none (`atomicHeaderBy_words`): the
+machine runs headers wider than the language's. A statement with no guard
 reads no word and tests `true`. -/
 structure Atomic where
   readOnly : Bool := false
@@ -102,14 +104,14 @@ inductive Control (P : Type) where
   /-- Close the handle `handle` holds, consuming it; if it is the last end of
   a shared object's handles, `dest` receives the state [EXEC-2]. -/
   | close (handle : Place) (dest : Place) (next : P)
-  /-- Bindings leave scope: the step records that the roots `ends` leave
-  scope, then releases the values of the places of `rel`, one step each, each
-  ending the handles its value holds in the order its walk gives, the derived
-  walk of the place's type [STOR-3, EXEC-6], then goes on. The root of each
-  place admits its consumption [EXEC-2], so a read-only statement releases
-  nothing of its state [SHARE-2] and nothing releases a frozen value
-  [SHARE-1] but its end of life. -/
-  | scopeExit (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (next : P)
+  /-- Bindings leave scope: the step records that the running activation's
+  bindings named `ends` leave scope, then releases the values of the places of
+  `rel`, one step each, each ending the handles its value holds in the order
+  its walk gives, the derived walk of the place's type [STOR-3, EXEC-6], then
+  goes on. The root of each place admits its consumption [EXEC-2], so a
+  read-only statement releases nothing of its state [SHARE-2] and nothing
+  releases a frozen value [SHARE-1] but its end of life. -/
+  | scopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : P)
   /-- Begin an atomic statement on the object `target`, whose handle the row
   read: from this step the statement counts as one handle of the object
   until it completes [EXEC-2]; its guard's reads of one-word cells are steps
@@ -222,7 +224,7 @@ structure StrandReach where
   readOnly : Bool := false
   redirect : List (Place × Place) := []
 
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 18ef00b7a68701b6
 /-- The objects a write, consumption or claim is admitted under: a statement
 whose handle is read-only holds its object's state for reads only. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
@@ -270,7 +272,7 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
   | .outside why, _, _ => .stuck why
   | .finish c, s, acc => .ok s acc c
 
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 e21f139e01feccd2
 /-- Evaluate a guard's test at an atomic statement's point, on the store as
 it is then, for a statement that holds `holding`: its reads, each defined as
 a row's read is, and the value it gives. A one-word cell's word is read only

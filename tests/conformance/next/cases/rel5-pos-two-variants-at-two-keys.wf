@@ -1,0 +1,15 @@
+enum Step {
+  Jump(to: u64);
+  Branch(to: u64, other: u64);
+}
+
+fn probe(code: &[Step], k: u64, other: u64) -> result: unit pure contract {
+  define same = k;
+  requires forall targets(j in 0_u64..code^.len) when code^[k] is Jump: code^[other].Branch.to < 8_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

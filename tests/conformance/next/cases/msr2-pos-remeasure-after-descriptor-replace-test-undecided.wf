@@ -1,0 +1,35 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "MSR-2, OP-11: a Slots keeps capacity ten while its initialized length changes from four to ten on a whole-descriptor exchange. The swap writes the window's own descriptor storage and kills every measure of it, so a fresh length observation and guard are what prove the new last slot; the pre-exchange length is not reused.";
+  let line = slots_new::<u8, 10>();
+  place_back(window: &line, value: 0_u8);
+  place_back(window: &line, value: 0_u8);
+  place_back(window: &line, value: 0_u8);
+  place_back(window: &line, value: 0_u8);
+  let values = array_filled::<u8, 10>(value: 7_u8);
+  let grown = slots_from_array::<u8, 10>(values: values);
+  swap(first: &line, second: &grown);
+  let measured = line.len;
+  let second_end = 10_u64;
+  let second_fits = second_end <= measured;
+  let outcome_1 = seen_at_run(value: second_fits);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  let sample = line[9_u64];
+  let correct = sample == 7_u8;
+  let outcome_2 = seen_at_run(value: correct);
+  if outcome_2 {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}

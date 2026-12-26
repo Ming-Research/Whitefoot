@@ -78,6 +78,21 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
     return fun _ => constructed (some (u64V n))
   | _ => none
 
+-- spec OP-13 c1ed7db850e6c267
+/-- The result of a construction from the values it is given, as the step that
+runs it hands it back: a box holds the value as its content, a filled array
+holds it at every index, and a conversion holds each element at the index it
+was given at. None where the step returns no value for these operands. The
+lengths of segments are a range and no value, and a frozen object's content
+is no part of its handle, so this gives neither; their steps are
+`construction`'s and `objectOp`'s. -/
+def constructionResult (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List CArg)
+    (result : Ty) (args : List Owned) : Option Owned := do
+  let row ← construction (P := Unit) tc name ts cs result
+  match row (args.map Held.owned) with
+  | .finish (.ret [x]) => some x
+  | _ => none
+
 /-- All operands are fetched before either window of a two-window
 operation is written. Keep the window places in operand order. -/
 def operands : List Held → (List Owned → List (Place × Owned) → Row P) → Row P
@@ -106,12 +121,24 @@ def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
       | none => .outside "unfilled destination slot") done
   | _, _, _, _ => .outside "missing window descriptor"
 
+/-- The source of a split keeps its element references below the split: take
+out just the slots that leave it, then write its length. -/
+def shortenWindow (q : Place) (before after : Owned) (next : Row P) : Row P :=
+  match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
+      natAt? after [Layout.cap] with
+  | some old, some len, some head, some cap =>
+    (List.range (old - len)).foldr (fun i rest =>
+      .consume (q.below (Layout.slotPath ((head + len + i) % (max cap 1)))) fun _ => rest)
+      (Row.write (q.below [Layout.len]) (.owned (u64V len)) next)
+  | _, _, _, _ => .outside "missing window descriptor"
+
 def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owned) →
     List Owned → Row P → Row P
   | _, [], [], next => next
   | i, (q, old) :: qs, v :: vs, next =>
     let rest := writeWindows op index (i + 1) qs vs next
     if op.endsRefs i || op == .grow || op == .growPaged then .write q (.owned v) rest
+    else if op == .splitOff && i == 0 then shortenWindow q old v rest
     else extendWindow q old v index rest
   | _, _, _, _ => .outside "window result count"
 
@@ -119,9 +146,9 @@ def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owne
 order. Stage each as an owner and let pending releases run before return. -/
 def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
     Row P :=
-  let work := vs.zipIdx.map fun (v, i) => (Place.binding a s!"%cleared{i}", v)
-  let ctl := Control.scopeExit (work.map (·.1.root)) (work.map fun x => (x.1, walk)) next
-  work.foldr (fun x rest => Row.write x.1 (.owned x.2) rest) (.finish ctl)
+  let work := vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+  let ctl := Control.scopeExit (work.map (·.1)) (work.map fun x => (Place.binding a x.1, walk)) next
+  work.foldr (fun x rest => Row.write (Place.binding a x.1) (.owned x.2) rest) (.finish ctl)
 
 def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
     (args : List Held) (next : P) : Row P :=
@@ -137,14 +164,15 @@ def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
       let index := if row.op == .insertAt then vs[1]?.bind u64Of? else none
       writeWindows row.op index 0 ws out.windows last
 
-/-- Check emptiness before consuming the owning binding. The release
+/-- Check emptiness before consuming the owning binding `x`. The release
 of an empty boxed window includes the box itself. -/
-def freeEmpty (tc : TypeCells Ty) (t : Ty) (q : Place) (next : P) : Row P :=
+def freeEmpty (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) (next : P) : Row P :=
+  let q := Place.binding a x
   .read q fun h =>
     match h with
     | .owned v =>
       if (winFreeEmpty.eval Layouts.machine [t] [v]).isSome then
-        .finish (.scopeExit [q.root] [(q, releaseWalk tc t)] next)
+        .finish (.scopeExit [x] [(q, releaseWalk tc t)] next)
       else .outside "free_empty requires an empty window"
     | _ => .outside "free_empty requires an owner"
 

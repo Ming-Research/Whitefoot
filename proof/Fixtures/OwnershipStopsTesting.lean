@@ -191,6 +191,111 @@ def assignsAtSubscript (moved : String) : Lowered :=
           nd [.scopeExit [["a", "i", "j"]]] [5],
           nd [retStatus 0] []] }] }
 
+/-- `Some` of a box, and what no entry of a map can store: the same with the heap
+flag, and the payload under a third variant (`Sparse.pack`). -/
+def someBoxed : Owned := .agg false 1 (.full (boxed (u 5)) .nil)
+def heapBoxed : Owned := .agg true 1 (.full (boxed (u 5)) .nil)
+def thirdBoxed : Owned := .agg false 2 (.full (boxed (u 5)) .nil)
+
+/-- The events `use` on the entry of a map `m` that a key of two bytes names,
+`m[k^]`, with the functions `rest`. The entry's type is an enum of an empty
+variant and one with a box, or, for `Three`, of a third variant too. It has no
+copy: `resultsLandDead` admits no update of a target that has it and is not
+primitive. -/
+def onEntry (use : RPlace T → List (Ev T)) (e : T) (rest : OwnProgram T := []) : Lowered :=
+  { prog := { result := some "Status",
+              locals := [("m", s!"Map<{e}>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref)],
+              syms := [(5, "k")],
+              nodes := [
+                nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+                nd [.init "bytes" (.leaf (lit (full [.int 8 false 97, .int 8 false 98])))] [2],
+                nd [.formRange "k" (B "bytes") 0 2] [3],
+                nd (use (at_ "m" [.key 5])) [4],
+                nd [.scopeExit [["m", "bytes", "k"]]] [5],
+                nd [retStatus 0] []] } :: rest,
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "bytes"))] }
+
+/-- A map's entry updated by a function that returns `v`. -/
+def updatesEntry (v : Owned) (e : T := "Box<u64>") : Lowered :=
+  onEntry (fun p => [.update p 1 [] []]) e
+    [{ params := [("x", s!"Option<{e}>", .own)], result := some s!"Option<{e}>",
+       nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret (some (.leaf (lit v))) none] []] }]
+
+/-- A map's entry assigned `v`. -/
+def assignsEntry (v : Owned) (e : T := "Box<u64>") : Lowered :=
+  onEntry (fun p => [.assign p (.leaf (lit v)), .scopeExit []]) e
+
+/-- An owned selection of variant 0 of an `Either`, whose field it binds as
+the window `w`, and a read of `w.len` in the same node. The value `v` that `e`
+holds may be of the other variant, whose field is a word. -/
+def selectsThenReads (v : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("e", "Either", .own), ("w", "Slots<u8>", .own)],
+        nodes := [
+          nd [.init "e" (.leaf (lit v))] [1],
+          nd [.select (mv (B "e")) 0 [("w", 0)] [], .read (at_ "w" [.measure Layout.len]), .scopeExit []] [2],
+          nd [.scopeExit [["e", "w"]]] [3],
+          nd [retStatus 0] []] }] }
+
+/-- A row with the place of its access at index `i` changed by `g`. -/
+def movesAccess (g : Place → Place) : Option Nat → Row Pt → Row Pt
+  | i, .read p k => .read (if i == some 0 then g p else p) fun h => movesAccess g (after i) (k h)
+  | i, .consume p k mark =>
+    .consume (if i == some 0 then g p else p) (fun h => movesAccess g (after i) (k h)) mark
+  | i, .write p v next => .write (if i == some 0 then g p else p) v (movesAccess g (after i) next)
+  | i, .claim p up k => .claim (if i == some 0 then g p else p) up fun h => movesAccess g (after i) (k h)
+  | _, .outside why => .outside why
+  | _, .finish c => .finish c
+where
+  /-- The index from the next access on, if the one to change is still to come. -/
+  after : Option Nat → Option Nat
+    | some (n + 1) => some n
+    | _ => none
+
+/-- The code with a declared result in each function, as each returns a
+status. -/
+def declaring (L : Lowered) : Lowered :=
+  { L with prog := L.prog.map fun b => { b with result := some "Status" } }
+
+/-- An exchange of a pair's fields, with a change of its row, which reads
+both and then writes both. -/
+def exchanges (change : Row Pt → Row Pt) : Lowered :=
+  { prog := [{
+      result := some "Status",
+      locals := [("p", "Pair", .own)],
+      nodes := [
+        nd [.init "p" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.swap (at_ "p" [.field 0]) (at_ "p" [.field 1]), .scopeExit []] [2],
+        nd [.scopeExit [["p"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), change)] }
+
+/-- A reference to a window's first page, whose row reads the window's
+length first, with a change of that row. -/
+def formsPage (change : Row Pt → Row Pt) : Lowered :=
+  { prog := [{
+      result := some "Status",
+      locals := [("y", "Paged<u64>", .own), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "y" (.leaf (lit (full [u 2, u 3])))] [1],
+        nd [.formRef "s" (at_ "y" [.page "Paged<u64>" 0])] [2],
+        nd [.scopeExit [["y", "s"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), change)] }
+
+/-- A place that nothing holds. -/
+def nowhere (p : Place) : Place := ⟨p.root, [7]⟩
+
+/-- The block passes the state to a callee that updates it in place, so the
+callee's own callee's return writes it. -/
+def updatesThrough (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
+    [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
+       nodes := [nd [.update (via "p") 2 [] []] [1], nd [retUnit] []] },
+     { params := [("x", "u64", .own)], result := some "u64",
+       nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }] handle
+
 def suspects : List (String × Lowered) :=
   [("a read-only header, a block that assigns the state", assignsState true),
    ("a read-only header, a block that updates the state", updatesState true),
@@ -204,7 +309,17 @@ def suspects : List (String × Lowered) :=
    ("a read-only handle, a write through another reference", writesThrough true "SharedRead"),
    ("a read-only header, a block that consumes the state", consumesState true),
    ("an update of the binding an argument's subscript reads", updatesSubscript "i"),
-   ("an assignment that moves its own subscript's binding", assignsAtSubscript "i")]
+   ("an assignment that moves its own subscript's binding", assignsAtSubscript "i"),
+   ("a selection of a variant the value does not hold", selectsThenReads (.agg false 1 (Parts.ofList [some (u 7)]))),
+   ("an exchange that writes back to another place", exchanges (movesAccess nowhere (some 2))),
+   ("a page whose length is read at another place", formsPage (movesAccess nowhere (some 0))),
+   ("a binding formed to another place, read in the same node", declaring (storesOwned (patchRow (fun _ v =>
+      if v.targets.isSome then .ref (Place.binding ([], 0) "missing") else v) id))),
+   ("a read-only handle, a callee that updates the state", updatesThrough true "SharedRead"),
+   ("a map's entry assigned a value with the heap flag", assignsEntry heapBoxed),
+   ("a map's entry updated to a value with the heap flag", updatesEntry heapBoxed),
+   ("a map's entry assigned a third variant", assignsEntry thirdBoxed "Three"),
+   ("a map's entry updated to a third variant", updatesEntry thirdBoxed "Three")]
 
 /-- The same programs without the fault. -/
 def sound : List (String × Lowered) :=
@@ -212,7 +327,11 @@ def sound : List (String × Lowered) :=
    ("result received", callsForBox true (some "x")), ("start", startsForBox true),
    ("read-only handle", readsState), ("callee writes", passesState false), ("writes through", writesThrough false),
    ("consumes", consumesState false), ("updates another", updatesSubscript "j"),
-   ("assigns another", assignsAtSubscript "j")]
+   ("assigns another", assignsAtSubscript "j"),
+   ("selects the variant held", selectsThenReads (.agg false 0 (Parts.ofList [some (storage 0 0 0 [])]))),
+   ("exchanges", exchanges id), ("forms a page", formsPage id), ("reads what it formed", declaring (storesOwned id)),
+   ("callee updates", updatesThrough false), ("assigns an entry", assignsEntry someBoxed),
+   ("updates an entry", updatesEntry someBoxed)]
 
 /-- The codes stuck for a reason of chapter 7's that miss no premise. -/
 def stuckWithPremises (codes : List (String × Lowered)) : List String :=
@@ -227,7 +346,7 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
 -- The faultless programs meet every premise and stop nowhere, so a suspect
 -- fails for its fault alone.
 #eval expectEq "the faultless programs" (sound.map fun (_, L) => ((OwnStops.stop L).map (·.1), missed L))
-  (List.replicate 11 (none, []))
+  (List.replicate 18 (none, []))
 
 -- Each suspect is stuck where its fault says.
 #eval expectEq "the suspects' stops" (suspects.map fun (_, L) => (OwnStops.stop L).map fun (why, site) =>
@@ -238,15 +357,22 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.row),
    some (noConsumption, reprStr StopSite.row), some (noRead, reprStr StopSite.row),
-   some (noRead, reprStr StopSite.row)]
+   some (noRead, reprStr StopSite.row), some (noRead, reprStr StopSite.row),
+   some (whyWriteUndefined, reprStr StopSite.row), some (noRead, reprStr StopSite.row),
+   some (noRead, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
+   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
+   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret)]
 
 -- One premise alone refuses each suspect, so without it the suspect is a
--- counterexample.
+-- counterexample, but for a map whose entries have a third variant: its value
+-- has no shape, which typing and realization both read (`fitsF`).
 #eval expectEq "the premise that refuses each suspect" (suspects.map fun (_, L) => missed L)
   [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
    ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"],
    ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"],
-   ["programPlacesNamed"]]
+   ["programPlacesNamed"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"],
+   ["RowsAttemptTheirNode"], ["readOnlyStatesKept"], ["callsTyped"], ["realizes"],
+   ["callsTyped", "realizes"], ["callsTyped", "realizes"]]
 
 -- A code a premise refuses is stuck and not listed.
 #eval expectNone "a refused code listed" (stuckWithPremises [("reads a missing binding", readsMissing)])

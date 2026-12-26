@@ -611,6 +611,7 @@ fn contract_effect_place(
                 CheckedEffectStep::Range { start, end } => PlaceStep::Range(CapturedRange {
                     start: contract_index(ordinal(*start)?),
                     end: contract_index(ordinal(*end)?),
+                    all: false,
                 }),
                 CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
                 CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),
@@ -869,6 +870,7 @@ impl<'unit> DeclarationInventory<'unit> {
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),

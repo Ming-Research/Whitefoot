@@ -562,6 +562,10 @@ impl Env for GrownEnsures<'_> {
         }
     }
 
+    fn const_generic_name(&self, _: DeclarationId) -> Option<String> {
+        None
+    }
+
     fn const_field(&self, _: DeclarationId, _: &[u32]) -> Option<Num> {
         None
     }
@@ -576,6 +580,10 @@ impl Env for GrownEnsures<'_> {
 
     fn admits_bare_truth(&self) -> bool {
         false
+    }
+
+    fn limits_nodes(&self) -> bool {
+        true
     }
 
     fn variant(&self, _: CheckedType, _: NodeId) -> Result<u32, Unanswered> {

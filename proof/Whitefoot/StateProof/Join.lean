@@ -927,7 +927,7 @@ theorem wholeKeepsCovered_of {σ : StateSetting} (hB : WholeBoundsHold σ) (hE :
   obtain ⟨hbounds, hcarried⟩ := hB j fork inputs i st a v hl hjf hwf hi htook hc hff hfc hcar hcs hbasis
   refine ⟨⟨hc.1, hc.2.1, ht.chooses hrem hc.2.2.1, ht.roots hc, fun f hfm hh => ?_⟩, hcarried⟩
   rcases hbf f hfm with hfm | ⟨hsrc, hnm⟩
-  · rcases joinPlaces_facts hP fork hrem ht.rootJoined hgp f hfm with hfm | h
+  · rcases joinPlaces_facts hP fork hrem (fun q hq => ht.rootJoined q (mem_declaredOrder.1 hq)) hgp f hfm with hfm | h
     · rw [ht.made.facts] at hfm
       exact ht.baseFacts hc.2.2.2.2 f hfm hh
     · exact h hh

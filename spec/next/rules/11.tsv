@@ -17,7 +17,10 @@ ENT-4	all	merge	DER-1	S8	the three conclusions stay, given by the one derivation
 ENT-4.OT	all	merge	DER-1	S8	origin transport: two expressions with one origin are one value, which the one derivation reads
 CALL-6	all	keep	CALL-6	S8	
 PRF-1	all	keep	PRF-1	S8	three step forms, each derived in the entering state and then added to the target's problem; products fold by value (STATE-3); the sum S, DIRECT, a named earlier invariant and a decimal multiplicity leave; redundancy by the basis (DER-3), disposition redundant (DIAG-1), whose repair deletes the steps (DIAG-3); its text states the multiplicity lookup as its own condition: stage resolution, at the step
-RANGE-3	all	renumber	DER-1	S8	the one derivation, renamed from the range derivation
+RANGE-3	1-1	merge	REL-3	S8	the points where a relation's instance is owed
+RANGE-3	2-10	renumber	DER-1	S8	the one derivation, renamed from the range derivation
+RANGE-3	11-11	merge	DER-2	S8	its bounds, among the ceilings
+RANGE-3	12-12	merge	REL-6	S8	the rejection of an owed instance not derived
 RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
 -	-	new	STATE-1	S8	the state definition
 -	-	new	STATE-2	S8	the sources of facts: each publishes facts about values at one instruction or edge
@@ -31,5 +34,5 @@ DIAG-2	24-24	merge	STATE-5	S8	when a proved header invariant enters the state: a
 -	-	new	STATE-6	S8	a reference parameter's referent is known at entry only on the paths its effect row and relations name (SKELETON.md, the C2 interface)
 -	-	new	STATE-4	S8	joins: the owner's join rule of #450 (derivation-ceiling DESIGN.md, Version 2): bounds by state, transition, interval and arm forms, no split; absorbs #226; #787 leaves an input out by the basis (DER-3), takes arm forms from facts the fork lacks, reads another join's bound without following it and reads type ranges, and carries a state form by its margin (#783 carry-rule option 1, #787 equal-bound option 1, #787 kept-own-values option 1, #787 far-kept-form option 1); #1754 bounds the integers in an enum's payload under the variant that has it (#1654 payload-bounds-at-joins option 1), and those in a struct's fields and by values at the fork that no join made (#1754 bounds-scope option 1), and by each other (#1754 field-relations), and the measures in a payload and the integers in a `Box` in the same forms (#1754 lengths-and-boxes), the first 512 integers and measures of each joined value's type (#1754 parts-ceiling)
 -	-	new	STATE-5	S8	loop headers: by STATE-3's cases over each place written on a path to a next-header input, judged with no fact and any subscript value, a header version is a value of its own along a path that may be at or below such a place, composed from its parts along a path above one, and the read on entering the loop elsewhere; the counted binder; the header invariants' batch
--	-	new	DER-3	S8	the redundancy basis: the state's facts and type ranges by the theory step alone, which OP-5 and PRF-1 read (#450 redundancy-basis, #464 certificate-redundancy-basis)
+-	-	new	DER-3	S8	the redundancy basis: the state's facts and type ranges by the theory step alone, a combination by its members and a relation a fact with no condition states, which OP-5 and PRF-1 read (#450 redundancy-basis, #464 certificate-redundancy-basis, #1956 known-parts-of-a-combination option 1)
 -	-	new	INV-2	S8	the finite set of invariants a type carries through its owned parts, a container's elements as a range fact (#147; #464 invariant-positions), and the limit on the paths one invariant is carried on, with its rejection (#1105, #1104)

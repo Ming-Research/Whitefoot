@@ -46,6 +46,7 @@ mod invariants;
 mod one;
 mod ranges;
 mod reads;
+mod separations;
 mod shared;
 mod soundness;
 mod spawn;
@@ -107,7 +108,7 @@ type Residual = Box<dyn FnMut(&Goal) -> Option<Vec<Relation<ValueId>>>>;
 /// A derivation whose intervals, outcomes, residuals and contradictions a
 /// test writes, keeping each goal it judged: `contradictory` answers both
 /// questions of contradiction, and `no_split`, where it is given, the
-/// theory step's with no split alone.
+/// theory step's alone, no case tried.
 struct Scripted {
     outcome: Box<dyn FnMut(&Goal) -> Outcome>,
     residual: Residual,
@@ -158,7 +159,7 @@ impl Derivation for Scripted {
         Ok(Some(judged))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -219,7 +220,7 @@ impl Derivation for Narrowing {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -267,7 +268,7 @@ impl Derivation for Reading {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         state: &mut State<'_>,
         point: Point,
@@ -713,7 +714,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
 
 /// [OP-17] a fact whose computation does not fit i128 is not published, and
 /// a row publishes nothing at a point whose facts the theory step finds
-/// contradictory with no split, and publishes where only the whole state is
+/// contradictory with no case tried, and publishes where only the whole state is
 /// contradictory [STATE-1]; a branch's facts, which are no row's, are
 /// published on its edges at a point contradictory either way [STATE-2].
 #[test]
@@ -864,7 +865,7 @@ fn a_constant_operand_is_one_valued_interval() {
 /// [MSR-1] a constant array's `len` is its length where it is read. A
 /// window's length at most its capacity is no fact of the read: the
 /// derivation gives it at every read of a length, a contract's included
-/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
+/// (`a_measure_has_the_measure_that_bounds_it_beside_it`), so the source
 /// states it once.
 #[test]
 fn measure_reads_state_their_cells() {
@@ -1935,7 +1936,7 @@ fn a_record_that_reads_a_const_generic_is_answered() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Certified | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Certified | Slot::Unowed | Slot::Unanswered | Slot::Condition(_) => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }

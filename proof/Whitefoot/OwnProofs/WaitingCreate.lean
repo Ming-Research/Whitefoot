@@ -75,8 +75,6 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     Step R m m' s st f callers store evs v d (f.origin, (m.counts f.origin).creations) n := by
   have sid : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have reach := hfrom.1
-  have next : Reaches R.code R.env (Machine.start R.code) m' :=
-    Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
   obtain ⟨mc, e, hmc, he⟩ := create_machine hfrom run.2.2.2.1 run.2.2.2.2.1 hfr hres
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach run.2.1 hfrom.2.2.1).1
   rw [Strand.reached_nil straight, Machine.afterRow_counts, sid] at hmc
@@ -88,7 +86,7 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     unfold Machine.strand?
     rw [create_strands hmc]
     exact (ExitOthers.afterRow_strand? m s store evs s).trans hfrom.2.2.1
-  refine ⟨⟨reach.1, reach.2.1, next, reach.2.2.2⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨hfrom.next_reached, ?_, ?_, ?_, ?_⟩
   · rw [he]
     change mc.ended = none
     rw [create_ended hmc]
@@ -301,9 +299,9 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
     frameAgrees R.tc (R.val m f) (store.setRoot (.state o) (some (.owned v)))
       (stateWritten (m.afterRow s store evs) s a o v).trace
       (R.rootTy st.frames (store.setRoot (.state o) (some (.owned v)))) b f.act holes [] out = true := by
-  let r : RowRun C P Ty :=
+  let r : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input, output := out, store, events := evs
-      ctl := .create .shared w v d n, reached := reach, running := run, point, body, atNode, ordinary
+      ctl := .create .shared w v d n, runs := reach.bare, running := run, point, body, atNode, ordinary
       state, out := after, result := hres }
   have states : ExitFacts.frameStatesHeld store st.holding f.act b out := by
     refine output_states_held r hfr ?_ ?_

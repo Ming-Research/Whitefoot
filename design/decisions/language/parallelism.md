@@ -61,3 +61,8 @@ A counted loop is a site of parallel permission in its own right, judged by its 
 ### decision waiting-statements-never-overlap
 A statement or counted loop that contains a waiting call has no overlap permission.
 - rejected: an agent proposed overlapping waiting statements on the compute scheduler; the owner rejected it, because an overlapped member runs as a compute task, and a compute task never waits.
+
+### decision members-that-may-end-a-shared-handle-never-overlap
+A statement or loop iteration that writes or consumes a place it did not create, whose type holds a `Shared` or `SharedRead` handle, has no overlap permission.
+- rejected: an agent proposed delaying the handles' ends to the join, in member order; the owner rejected it, because the execution model, compiler and runtime would all need a delayed release, objects would be freed later, and the existing concurrency proofs would change.
+- rejected: an agent proposed not promising the order in which overlapped members end handles; the owner rejected it, because one program could then give overlapped a result it cannot give in order, which breaks the constitution's third article.

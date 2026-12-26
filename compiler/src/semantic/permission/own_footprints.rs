@@ -13,7 +13,7 @@
 //! variable names (`leave_out_rebound`).
 
 use super::{
-    Access, CheckedFunction, CheckedStatement, Footprint, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
+    Access, CheckedFunction, CheckedStatement, Footprint, NoHandles, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
     Program, ResolvedPlace, collect_match_dispatch_reads, push_nested_blocks, set_target_place, visit_read_bindings,
 };
 use crate::NodePath;
@@ -58,7 +58,7 @@ pub(crate) enum Held {
 /// Every statement's own footprint in `function`, at any depth.
 pub(crate) fn own_footprints(function: &CheckedFunction, signatures: &[PermissionSignature]) -> Vec<OwnFootprint> {
     let places = PlaceMap::for_function(function);
-    let program = Program::new(&[], signatures);
+    let program = Program::new(&[], signatures, &NoHandles);
     let mut footprints = Vec::new();
     let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
     while let Some(block) = blocks.pop() {

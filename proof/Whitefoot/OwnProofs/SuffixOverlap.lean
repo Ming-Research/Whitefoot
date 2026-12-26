@@ -160,6 +160,24 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
       subst x
       simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
 
+/-- Which steps select elements does not depend on the store. -/
+theorem ov_step_kind {z : Sel} {a : StepR Ty} (ha : a ≠ .deref) (he : selStep tc val st z a = some x) :
+    x.base?.isSome = a.selectsElems := by
+  cases z with
+  | one => exact (depth_one ha he).1
+  | elems b es =>
+    cases a with
+    | deref => contradiction
+    | index u i =>
+      rw [ov_sel_elems_index] at he
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp he
+      rfl
+    | range u lo hi =>
+      rw [ov_sel_elems_range] at he
+      cases he
+      rfl
+    | _ => cases he
+
 omit [DecidableEq Ty] in
 theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
     ss.foldl (ovStep tc val st) none = none := by
@@ -324,7 +342,7 @@ theorem ov_no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
 /-- The overlap and both REF-2 prefix comparisons of two covers of one
 identity protect the selected places and the base of a captured range. -/
 theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
-  intro Ty _ tc pr val entry st act sel x y a b id s t cells hwf hf start hs ht hx hy
+  intro Ty _ tc pr val entry st act sel x y a b id s t _ _ cells hwf hf start hs ht hx hy
   have init : SibsO (some sel) ∧ NodupO (some sel) := by
     cases sel with
     | one => exact ⟨trivial, trivial⟩

@@ -51,7 +51,7 @@ theorem named_back {b : Body Ty} {node : Node Ty} {out : AState Ty} (live : m.en
   · exact refs.back _ held ts (Creation.argument_machine i) root targets
 
 /-- What the holders of a node's output state stand for is resolved. -/
-theorem output_paths (d : RowContext C P Ty)
+theorem output_paths (d : RowDone C P Ty)
     (eq : d.output = (passEvents (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).1) :
     ∀ y ∈ d.output.holders, ∀ l ∈ y.targets, Joins.Resolved l ∧ l.suffixResolved := by
   have good := RowEdit.prefix_good (d := d.toRowRun) (List.prefix_refl d.node.evs)
@@ -85,8 +85,8 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary (at'.unbegun other)
-  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
       (ExitOthers.strand_id hs)
@@ -114,8 +114,7 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
     rintro g hg r ⟨x, held, ts, root, rest⟩
     rw [bindings g (sub g hg)] at root
     exact named_back live shares hs hfr after hg ⟨x, held, ts, root, rest⟩
-  have reached : R.Reached m' :=
-    ⟨reach.1, reach.2.1, Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1, reach.2.2.2⟩
+  have reached := hfrom.next_reached
   obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
   refine ⟨G, ?_, apart_same (fun n => bindings f top _) shared.2.2, ?_, ?_, ?_⟩
   · intro y hy valid ⟨a', state, z, hz, zvalid, name⟩
@@ -183,7 +182,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f top).trans (ExitOthers.strand_id hs)
-  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   obtain ⟨T, decl⟩ : ∃ T, b.decl? x = some (T, .own) := by
     have isOwn : b.isOwn x = true := Guards.own_of_formed at'.formed e (Ev.mem_of_getLast? last) x writes
     unfold Body.isOwn at isOwn
@@ -199,7 +198,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     unfold FrameSteps.Ready at ready
     simp only [hm, hfr] at ready
     have now : ReferenceNames.NamesAt R m.store f := ready.1.2.2
-    exact ReferenceNames.ordinary_names d.toRowRun (now fn j b at'.point at'.body)
+    exact ReferenceNames.ordinary_names d.toRowWhole (now fn j b at'.point at'.body)
   have mine : ∀ n, u.root? (.binding f.act n) = store.root? (.binding f.act n) := fun n => same s st hs _ fid
   have names' : ReferenceNames.Names u f.act b := by
     rintro y r ⟨held, ts, root, targets, sel⟩
@@ -420,8 +419,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   have run := running_of hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have sid := ExitOthers.strand_id hs
-  have reached : R.Reached m' :=
-    ⟨reach.1, reach.2.1, Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1, reach.2.2.2⟩
+  have reached := hfrom.next_reached
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   obtain ⟨S, strands, idS, framesS, modeS, pendingS, _⟩ := Hold.start_out step
   have stored := start_store step
@@ -437,10 +435,10 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
     next_of_start (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
   have quiet := quiet_of at'.formed last rfl rfl
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
     (at'.unbegun fun _ _ _ eq => by cases eq)
-  let row : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
-  have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowRun
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowWhole
   -- the started strand's identity is new
   have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
   have fresh : ∀ y ∈ m.strands, y.id ≠ S.id := by
