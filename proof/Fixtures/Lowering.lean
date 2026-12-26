@@ -231,7 +231,6 @@ def cells : TypeCells T where
   releaseAction t := (row t).releaseAction
   word := "u64"
   state t := (row t).state
-  scalar := namedScalar
   keyed t := (row t).keyed
   keySet t := (row t).keySet
   entryView t := (row t).entryView

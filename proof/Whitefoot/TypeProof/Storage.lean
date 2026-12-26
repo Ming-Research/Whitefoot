@@ -162,13 +162,6 @@ def contentType (inv : Inventory) (t : Ty) : Option (ObjKind × Ty) :=
   | .handle, _, .oneWordCell, _ => some (.word, Ty.prelude "DecisionState" [])
   | _, _, _, _ => none
 
-/-- Whether a value with no parts is a value of a primitive type, as
-`HasType` says of an integer, a float and `unit`. -/
-def rowScalar (t : Ty) (v : Owned) : Bool :=
-  match t, v with
-  | .unit, .unit => true
-  | _, _ => (NumTy.ofTy? t).any fun n => isValueOf n v
-
 /-- The const argument that a type's `len` or `cap` equals in every state,
 where its Measures cell gives a constant one: `Array<T, N>`, `Slots<T, N>` and
 `Ring<T, N>` [TYPE-12]. -/
@@ -209,7 +202,6 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     handle := rowHandle inv
     state := stateType inv
     content := contentType inv
-    scalar := rowScalar
     size := constantSize inv
     noValue := fun t => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
     readOnly := readOnlyHandle
