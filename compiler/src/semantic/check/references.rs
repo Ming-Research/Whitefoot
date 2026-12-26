@@ -2261,6 +2261,11 @@ impl<'unit> Checker<'_, 'unit> {
                 != CheckedType::Integer(crate::semantic::model::IntegerType::U64)
                 || value.mode != CheckedMode::Own
             {
+                self.types.declarations.reject_reference_operand(
+                    node,
+                    &value,
+                    CheckedType::Integer(crate::semantic::model::IntegerType::U64),
+                )?;
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
                     node,
@@ -2710,7 +2715,7 @@ impl<'unit> DeclarationInventory<'unit> {
             return Ok(());
         }
         self.issue_node(
-            SemanticRule::Own1,
+            self.cited(SemanticRule::Own1, SemanticRule::Own17),
             node,
             SemanticIssueKind::UseAfterMove {
                 mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
@@ -2995,6 +3000,23 @@ impl<'unit> TypeContext<'unit> {
             return Ok(false);
         };
         self.satisfies_referent_requirement(content.read(), required)
+    }
+    /// [TYPE-5] Rejects a reference written at `node` that is no implicit
+    /// read, where the position requires `expected`.
+    pub(super) fn reject_reference<Checked>(
+        &self,
+        node: NodeId,
+        value: &TypedExpression,
+        expected: &str,
+    ) -> Result<Checked, CheckStop> {
+        self.declarations.issue_node(
+            SemanticRule::Type5,
+            node,
+            SemanticIssueKind::type_mismatch(
+                expected,
+                self.checked_value_name(value.mode, value.expression.ty())?,
+            ),
+        )
     }
     pub(super) fn satisfies_referent_requirement(
         &self,

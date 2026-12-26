@@ -288,7 +288,7 @@ pub struct GraphIssue {
 impl GraphIssue {
     /// Returns the numbered rule owning the rejection.
     #[must_use]
-    pub const fn rule_id(&self) -> &'static str {
+    pub fn rule_id(&self, rules: crate::RuleSet) -> &'static str {
         match self.kind {
             GraphIssueKind::StandardPath { .. }
             | GraphIssueKind::UnknownStandardModule { .. }
@@ -296,9 +296,15 @@ impl GraphIssue {
             GraphIssueKind::InvalidLocation { .. }
             | GraphIssueKind::DuplicateBindingName { .. }
             | GraphIssueKind::DuplicatePackage { .. }
-            | GraphIssueKind::BindingCycle { .. }
-            | GraphIssueKind::UnboundPackage { .. }
-            | GraphIssueKind::UnknownBoundModule { .. } => "MOD-11",
+            | GraphIssueKind::BindingCycle { .. } => "MOD-11",
+            // A dependency rooted at a bound name, which the draft states
+            // apart from the binding.
+            GraphIssueKind::UnboundPackage { .. }
+            | GraphIssueKind::UnknownBoundModule { .. } => rules.select("MOD-11", "MOD-16"),
+            // An entry's fresh name and registered module, which the draft
+            // states with the entry.
+            GraphIssueKind::DuplicateEntry { .. }
+            | GraphIssueKind::UnregisteredEntryModule { .. } => rules.select("MOD-1", "MOD-9"),
             _ => "MOD-1",
         }
     }
@@ -530,6 +536,7 @@ pub(crate) fn form_package_graph(
     let reader = GraphReader {
         view: SyntaxView::new(unit)?,
     };
+    let rules = unit.classified_bundle().source_bundle().rule_set();
     let view = &reader.view;
     let graph = view.graph()?;
     let mut rows: Vec<(Vec<String>, Vec<Dependency>)> = Vec::new();
@@ -693,9 +700,12 @@ pub(crate) fn form_package_graph(
                 kind: GraphIssueKind::DuplicateEntry { name },
             }));
         }
+        // The draft's [MOD-9] rejects at the entry, the active [MOD-1] at the
+        // path it writes.
+        let refused_at = rules.select(target.coordinate, view.coordinate(entry)?);
         let unregistered = || {
             Ok(Err(GraphIssue {
-                coordinate: target.coordinate,
+                coordinate: refused_at,
                 kind: GraphIssueKind::UnregisteredEntryModule {
                     target: target.qualified(),
                 },

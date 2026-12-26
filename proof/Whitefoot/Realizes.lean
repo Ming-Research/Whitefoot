@@ -1687,9 +1687,9 @@ statement starts one: such a body has no node, since a host module has no
 implementation record, declares a result type, since the host produces a
 value for every call that completes [HOST-2], and has a row whose `writes`
 entries name places apart from each other (`writesUncovered`), so that the
-order in which the host writes them does not matter. [WAIT-3] admits a start of a
-host function that does not wait and takes values alone; the machine has no
-step that starts one, so this refuses it (#1896). -/
+order in which the host writes them does not matter. No accepted program starts
+a host function: [WAIT-3] starts a function that waits and takes values alone,
+and every host function that waits takes a reference [PRE-2]. -/
 def hostsFormed (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     (b.host.isNone || (b.nodes.isEmpty && (b.result.isSome && writesUncovered b.row))) &&
