@@ -303,6 +303,7 @@ import Fixtures.TypedWalks
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.ObjectEdges
 import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments
