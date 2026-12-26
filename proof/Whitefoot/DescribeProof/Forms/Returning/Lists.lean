@@ -275,8 +275,8 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
   have ofList : ∀ x ∈ names, ∃ i : Nat, x = s!"#list{i}" := by
     intro x mem
     rw [← isNames] at mem
-    obtain ⟨y, mem, rfl⟩ := List.mem_map.1 mem
-    obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨y, among, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨i, _, rfl⟩ := List.mem_map.1 among
     exact ⟨i, rfl⟩
   rw [isNames] at beside
   obtain ⟨own, isOwn⟩ : ∃ own,
