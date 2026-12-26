@@ -191,7 +191,7 @@ members were taken, so it speaks of the parameters the rows name (`ParamKept`):
 PAR-1 leaves a read of a contract out of what it compares.
 `CallProof.siblingsKeepArguments` proves it from the premises of
 `ArgumentsStillSelect`. -/
-def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def SiblingsKeepArguments [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (q : Nat) (src : StepSource) (y z : StrandId) (key key' : MemberKey) (act : ActId),
     q < p → stepAt c env (ms q) src = some (ms (q + 1)) →

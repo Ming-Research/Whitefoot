@@ -195,7 +195,7 @@ theorem TrackedLive.leaves {a : AState Ty} (ha : TrackedLive track a) (c : Ctx T
   exact TrackedLive.leaf hs c l
 
 theorem TrackedLive.call {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : TrackedLive track (callStep c a args ws d).1 := by
+    (ws : List (RPlace Ty)) (d : List String) : TrackedLive track (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : TrackedLive track z.1 := by
@@ -209,11 +209,9 @@ theorem TrackedLive.call {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
   | mk s rs =>
     have hw : TrackedLive track (ws.foldl (writeEffect c) s) :=
       fold_inv (TrackedLive track) (show TrackedLive track s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply TrackedLive.bind
-      apply TrackedLive.write
-      exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (TrackedLive track) (fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem TrackedLive.pop {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     TrackedLive track (popStep c a p x).1 := by
@@ -436,7 +434,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -505,7 +503,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     apply fold_inv (TrackedLive track) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
