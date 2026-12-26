@@ -231,6 +231,13 @@ impl<'unit> DeclarationInventory<'unit> {
     pub(super) fn cited(&self, active: SemanticRule, draft: SemanticRule) -> SemanticRule {
         self.rule_set().select(active, draft)
     }
+    /// Whether a reference of `mode` is judged as naming a run and no one
+    /// value: a position that requires a value of its element type is then no
+    /// implicit read [TYPE-7], and `^` gives no such value. The active rules'
+    /// judgments do not tell the two apart outside a call's arguments.
+    pub(super) fn names_run(&self, mode: crate::semantic::model::CheckedMode) -> bool {
+        self.rule_set() == crate::RuleSet::Draft && mode.is_range()
+    }
     /// The draft's [TYPE-7] condition 1 at a position that takes an owned
     /// value of type `required`: an operand that names a reference to one is an
     /// implicit read, not a value of another type. A reference to a run names
@@ -244,7 +251,7 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<(), CheckStop> {
         if self.rule_set() != crate::RuleSet::Draft
             || !value.reference_value
-            || value.mode.is_range()
+            || self.names_run(value.mode)
             || value.expression.ty() != required
         {
             return Ok(());

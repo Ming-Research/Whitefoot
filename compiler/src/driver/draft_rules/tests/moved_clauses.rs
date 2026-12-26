@@ -881,6 +881,51 @@ fn a_reference_in_a_value_s_place_is_an_implicit_read() {
     hold(&cases);
 }
 
+/// [TYPE-7] A reference to a run names no one value of its element type, so
+/// condition 1 does not hold where such a value is required: the position's
+/// own rule rejects it, bare or consumed, and no repair proposes `^`.
+#[test]
+fn a_reference_to_a_run_in_a_value_s_place_is_no_implicit_read() {
+    const ITEMS: &str = "nocopy struct Pair {\n  left: u64;\n}\n\nstruct Cell<T: copy> {\n  item: T;\n}\n\n";
+    let in_unit = |element: &str, statement: &str| {
+        format!("{ITEMS}{}", unit_fn("probe", &format!("p: &[{element}]"), "", &format!("  {statement}\n")))
+    };
+    let returned = |parameter: &str, results: &str, value: &str| {
+        format!("fn probe(p: {parameter}) -> {results} pure {{\n  return {value};\n}}\n")
+    };
+    let list = "(one: u64, other: u64)";
+    let scrutinee = "match @ {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }";
+    let propagated = "fn probe(p: &[Result<u64, u64>]) -> r: Result<u64, u64> pure {\n  let kept = propagate @;\n  return Ok<u64, u64>(value: kept);\n}\n";
+    // Each source with `@` for the operand, its rule, and the marked text.
+    let cases = [
+        ("a field", in_unit("u64", "let kept = Pair(left: @);"), "TYPE-5", "@"),
+        ("a generic field", in_unit("u64", "let kept = Cell<u64>(item: @);"), "TYPE-5", "@"),
+        ("a new value", in_unit("u64", "let kept = 1_u64;\n  set kept = @;"), "TYPE-5", "@"),
+        ("a condition", in_unit("Bool", "if @ {\n  }"), "GRAM-6", "@"),
+        ("a scrutinee", in_unit("Option<u64>", scrutinee), "TYPE-5", "@"),
+        ("an integer scrutinee", in_unit("u64", "match @ {\n    0_u64 => {\n    }\n    else => {\n    }\n  }"), "TYPE-5", "@"),
+        ("an endpoint", in_unit("u64", "for (i in 0_u64..@) {\n  }"), "TYPE-5", "@"),
+        ("a returned value", returned("&[u64]", "r: u64", "@"), "REF-3", "@"),
+        ("a result of a list", returned("&[u64]", list, "1_u64, @"), "REF-3", "@"),
+        ("a reference to another type in a list", returned("&u32", list, "1_u64, @"), "REF-3", "@"),
+        ("a propagated value", propagated.to_owned(), "ERR-3", "propagate @"),
+        ("a destructuring", in_unit("Pair", "let Pair(left: kept) = @;"), "TYPE-5", "let Pair(left: kept) = @;"),
+    ];
+    let mut wrong = Vec::new();
+    for (name, items, rule, at) in &cases {
+        for operand in ["p", "move p"] {
+            let source = program(&items.replace('@', operand));
+            let (failure, marked) = rejected(&source, RuleSet::Draft);
+            let text = failure.to_string();
+            let right = failure.rule_id() == Some(*rule) && marked.trim_end_matches(';') == at.replace('@', operand).trim_end_matches(';');
+            if !right || text.contains("p^") || text.contains("holder^") {
+                wrong.push(format!("== {name}, `{operand}`: expected {rule} at {at:?}, got {text}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [TYPE-7, OWN-1, DIAG-4] A consumption written on a reference variable is
 /// TYPE-7's implicit read where a value of its referent type is required, and
 /// OWN-1's rejection where none is, each at the variable; the active rules

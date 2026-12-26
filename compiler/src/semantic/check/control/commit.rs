@@ -584,11 +584,13 @@ impl<'unit> Checker<'_, 'unit> {
         // because its carried type agrees.
         let target_type = mutation.target.ty();
         if value.mode != CheckedMode::Own || target_type != value.expression.ty() {
-            if self.types.reads_implicitly_through_holder(
-                value.reference_value,
-                value.expression.ty(),
-                RequiredReferent::Exact(target_type),
-            )? {
+            if !self.types.declarations.names_run(value.mode)
+                && self.types.reads_implicitly_through_holder(
+                    value.reference_value,
+                    value.expression.ty(),
+                    RequiredReferent::Exact(target_type),
+                )?
+            {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type7,
                     value_node,

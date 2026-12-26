@@ -3001,6 +3001,23 @@ impl<'unit> TypeContext<'unit> {
         };
         self.satisfies_referent_requirement(content.read(), required)
     }
+    /// [TYPE-5] Rejects a reference to a run written at `node`, where the
+    /// position requires `expected`.
+    pub(super) fn reject_run<Checked>(
+        &self,
+        node: NodeId,
+        value: &TypedExpression,
+        expected: &str,
+    ) -> Result<Checked, CheckStop> {
+        self.declarations.issue_node(
+            SemanticRule::Type5,
+            node,
+            SemanticIssueKind::type_mismatch(
+                expected,
+                self.checked_value_name(value.mode, value.expression.ty())?,
+            ),
+        )
+    }
     pub(super) fn satisfies_referent_requirement(
         &self,
         ty: CheckedType,

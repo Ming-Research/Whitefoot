@@ -13,7 +13,7 @@ use super::super::super::model::{
     BindingId, CheckedMode, CheckedNominalKind, CheckedProjectedDrop, CheckedStatement,
     CheckedType, PropagationContext,
 };
-use super::super::{CheckStop, Checker, LocalBinding, PreludeType};
+use super::super::{CheckStop, Checker, LocalBinding, PreludeType, TypedExpression};
 use super::{ControlScope, StatementResult};
 
 // [DIAG-1] the return position asks TYPE-7's implicit read before the
@@ -197,6 +197,12 @@ impl<'unit> Checker<'_, 'unit> {
             scope.loops.len(),
             explicit_move,
         )?;
+        if self.types.declarations.names_run(value.mode) {
+            return self
+                .types
+                .declarations
+                .destructuring_shape_rejection(node, &written);
+        }
         if value.mode != CheckedMode::Own {
             // The draft's [TYPE-7] condition 1: a bare reference stands where
             // a value of its referent type is required.
@@ -440,6 +446,12 @@ impl<'unit> Checker<'_, 'unit> {
             }
             let value =
                 self.check_expression(context, *expression_node, bindings, scope.loops.len())?;
+            // [FN-1] the draft forms no return candidate for a reference.
+            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
+                self.types
+                    .declarations
+                    .reject_escaping_reference(&value, *expression_node)?;
+            }
             if value.expression.ty() != declared.ty || value.mode != CheckedMode::Own {
                 return Err(CheckStop::source_issue(crate::SemanticIssue {
                     rule: SemanticRule::Fn1,
@@ -517,7 +529,11 @@ impl<'unit> Checker<'_, 'unit> {
         // it names is reached only through `^`, so a bare holder written
         // here is that missing step. A `Box` is not one of these at v0.60:
         // its content is the ordinary field `inner` [TYPE-9], so a `Box`
-        // operand is [ERR-3]'s own wrong-operand rejection below.
+        // operand is [ERR-3]'s own wrong-operand rejection below, and so is a
+        // reference to a run, which names no one value.
+        if self.types.declarations.names_run(value.mode) {
+            return self.invalid_propagation(propagate, function.result, &value, false);
+        }
         if value.mode != CheckedMode::Own {
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
@@ -550,7 +566,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 false,
             );
         };
@@ -560,7 +576,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 false,
             );
         };
@@ -568,7 +584,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 true,
             );
         };
@@ -578,7 +594,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 true,
             );
         };
@@ -586,7 +602,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 true,
             );
         }
@@ -638,11 +654,16 @@ impl<'unit> Checker<'_, 'unit> {
         &self,
         node: NodeId,
         enclosing_return: CheckedType,
-        operand: CheckedType,
+        operand: &TypedExpression,
         operand_is_result: bool,
     ) -> Result<ResultValue, CheckStop> {
         let enclosing_return_type = self.types.checked_type_name(enclosing_return)?;
-        let operand_type = self.types.checked_type_name(operand)?;
+        let operand_type = if operand.mode.is_range() {
+            self.types
+                .checked_value_name(operand.mode, operand.expression.ty())?
+        } else {
+            self.types.checked_type_name(operand.expression.ty())?
+        };
         let mechanical_fix = super::super::repairs::writer_operations::propagation_repair(
             &enclosing_return_type,
             &operand_type,
@@ -1080,7 +1101,7 @@ impl<'unit> DeclarationInventory<'unit> {
         let Some(local) = bindings.get(&declaration) else {
             return Ok(None);
         };
-        if !local.live {
+        if !local.live || self.names_run(local.mode) {
             return Ok(None);
         }
         let implicit = local.mode != CheckedMode::Own && local.ty == required;

@@ -102,6 +102,13 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .scrutinee_spelling(expression_node)?;
+        if self.types.declarations.names_run(scrutinee.mode) {
+            return self.types.reject_run(
+                expression_node,
+                &scrutinee,
+                "an integer or enum scrutinee, whose values or variants the arms match",
+            );
+        }
         // [REF-1] a reference variable denotes the reference, and the storage
         // it names is reached only through `^`, so a bare holder written
         // where the enum itself is required is that missing step. A `Box` is
@@ -453,11 +460,13 @@ impl<'unit> Checker<'_, 'unit> {
         // through a holder is the implicit read, and its own `own Bool`
         // judgment forms no rejection. `RequiredReferent::Enum` already
         // admits `Bool`, the prelude enum this condition must be.
-        if self.types.reads_implicitly_through_holder(
-            condition.reference_value,
-            condition.expression.ty(),
-            RequiredReferent::Enum,
-        )? {
+        if !self.types.declarations.names_run(condition.mode)
+            && self.types.reads_implicitly_through_holder(
+                condition.reference_value,
+                condition.expression.ty(),
+                RequiredReferent::Enum,
+            )?
+        {
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 expression_node,
