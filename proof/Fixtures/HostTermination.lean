@@ -3,12 +3,12 @@ import Fixtures.ConcurrencyCounterexamples
 /-!
 # What overlapped execution keeps where the host terminates it (HOST-2)
 
-Instances of what a statement about a taken site the host terminates can say
-[HOST-1, HOST-2, EXEC-7]. What the execution observed before the termination
-is no prefix of what an execution in order observes: a later member's host
-effect may have come while an earlier member has not completed [HOST-1]. With
-those effects set aside, it is what an execution in order observes that the
-host terminates, with the same status, after the effects that are left.
+Instances of `TerminatedFollowsInOrder` [HOST-1, HOST-2, EXEC-7]. What an
+execution observed before the host's termination need not be a prefix of what
+an execution in order observes: a later member's host effect may have come
+while an earlier member has not completed [HOST-1]. With those effects set
+aside, the statement's `late`, it is what an execution in order observes that
+the host terminates, with the same status, after the effects that are left.
 -/
 
 namespace Probe.HostTermination
