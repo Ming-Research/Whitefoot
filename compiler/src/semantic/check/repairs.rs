@@ -108,6 +108,9 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
     })
 }
 
+/// [REF-4] a relation's range step over a base that is no run of elements.
+pub(super) const RANGE_STEP_OVER_NO_RUN: &str = "delete the range step: a relation reads the value itself, or a field, an element or a measure its type has";
+
 pub(super) mod writer_operations;
 pub(super) mod writer_ownership;
 pub(super) mod writer_references;
@@ -1146,6 +1149,15 @@ pub(super) fn construction_invariant(case: &GoalCase<'_>) -> String {
 pub(super) fn constant_construction_invariant(text: &str) -> String {
     format!(
         "`{text}` is false for the field values this constant writes: write values that satisfy it, or declare the constant with a struct that states no such invariant"
+    )
+}
+
+/// [REL-3, REL-6] a type invariant a `const` initializer's construction owes
+/// that what the declaration gives does not decide. A const item holds no
+/// step, guard or requirement, so only its values or its type can change.
+pub(super) fn unproved_constant_invariant(text: &str) -> String {
+    format!(
+        "`{text}` is not proved for the field values this constant writes: write values it follows from, or declare the constant with a struct that states no such invariant"
     )
 }
 

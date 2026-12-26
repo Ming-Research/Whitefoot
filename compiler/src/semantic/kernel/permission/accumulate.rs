@@ -237,7 +237,7 @@ fn called(instruction: &IrInstruction) -> Option<u32> {
 fn has_measure(value: &CheckedValue) -> bool {
     match value {
         CheckedValue::Array { .. } => true,
-        CheckedValue::Struct { fields, .. } => fields.iter().any(has_measure),
+        CheckedValue::Struct { fields, .. } | CheckedValue::Enum { fields, .. } => fields.iter().any(has_measure),
         _ => value.ty().measured().is_some(),
     }
 }
@@ -450,7 +450,9 @@ fn constant(state: &State<'_>, value: ValueId) -> Option<CheckedValue> {
     fn fixed(value: &CheckedValue) -> bool {
         match value {
             CheckedValue::ConstGeneric { .. } | CheckedValue::NumericIdentity { .. } => false,
-            CheckedValue::Array { elements: values, .. } | CheckedValue::Struct { fields: values, .. } => {
+            CheckedValue::Array { elements: values, .. }
+            | CheckedValue::Struct { fields: values, .. }
+            | CheckedValue::Enum { fields: values, .. } => {
                 values.iter().all(fixed)
             }
             CheckedValue::Unit | CheckedValue::Bool(_) | CheckedValue::Integer { .. } | CheckedValue::Float { .. } => true,
