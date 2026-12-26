@@ -363,7 +363,7 @@ def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
     statedShapedB g &&
     match g.checkedValues σ m [] with
-    | some g' => (problemOf t (mappedTyped st t m us) [] false g').any fun p =>
+    | some g' => (problemOf t (mappedTyped st t m us) [] false g' (made := mappedMade m us)).any fun p =>
         decide p.WellFormed && Der.basis Der.TheoryChoice.first p
     | none => false
 
