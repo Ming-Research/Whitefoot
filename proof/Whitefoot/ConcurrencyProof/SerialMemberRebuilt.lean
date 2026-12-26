@@ -462,7 +462,7 @@ theorem Stepped.fits (S : Stepped c env J T L m n m' n' os o x x' st later k aâ‚
   have live : r.store.placeExists (o.site.starter.reached cl.cell) = true :=
     (same cl hc).1.1.symm.trans (exists_of_put (cell_root S.run red hc) put)
   have held : v.store.get? (cl.copy (x.id, 0)) = m'.store.get? (o.site.starter.reached cl.cell) :=
-    (FrameStep.get?_of_root (p := cl.copy (x.id, 0))
+    (FrameStep.get?_of_root (q := cl.copy (x.id, 0))
       ((kept_bindings S.run S.first S.runs).roots (x.id, 0) (copyName cl.index))).trans
       (ReplayRows.projects_iff.mp (S.beside.cells cl hc)).2.symm
   rw [held]
