@@ -62,8 +62,7 @@ def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
   CutEntriesApart c env tc pr bodies nodeOf val ∧
-  (CreationsWalkTheirType c env tc bodies nodeOf ∧ SharedStates c env tc bodies nodeOf) ∧
-  CapturesKept c env tc pr bodies nodeOf val ∧ LawfulCells tc
+  CreationsWalkTheirType c env tc bodies nodeOf ∧ CapturesKept c env tc pr bodies nodeOf val ∧ LawfulCells tc
 
 /-- Code that realizes the rest realizes an accepted program whose two views
 agree: `programArgsApart` and `refArgsApart` follow from EFF-5 and OP-11,

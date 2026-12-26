@@ -65,7 +65,7 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
   let top : Frame P := { point := entry, act := a, dests, origin := o }
   let t := { resumeWith st (top :: rest) with pending := ps }
   change n = commit ((w.setCounts o { counts with acts := counts.acts + 1 }).setStrand t) eff at run
-  have q : Quiet st.origin [] v w :=
+  have q : Quiet Any st.origin [] v w :=
     .emit _ _ _ (bindKinds _ _ (.inl r.origin.symm))
   have pre := r.quiet.store r.turn.state.roots
   have init := bind (a := a) pre.1 argsOk
@@ -123,7 +123,7 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
   refine r.turn.finish upd ⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩
     (fun d hd => by rw [members]; exact hd) g
     (by rw [run]; exact post.1) sound (fun _ _ _ => keep _) (.none members) ?_
-  have trace : Trace st.origin [] m n := by
+  have trace : Trace Any st.origin [] m n := by
     rw [run]
     exact r.quiet.trace.trans ((Trace.same (m := u) (n := v) rfl).trans q.trace)
   have changed : Changes m n st.origin [] := by
@@ -189,11 +189,11 @@ def popped (u : Machine P) (s : StrandId) (a : ActId) : Machine P :=
 
 theorem Executing.pop {g : Frame P} {w : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)
-    (q : Quiet st.origin [] (popped u st.id f.act) w)
+    (q : Quiet Any st.origin [] (popped u st.id f.act) w)
     (eq : n = commit (w.setStrand (resumeWith st (g :: fs))) eff) :
     Advance c env last m n st.id := by
   let v := u.emit st.id (activationEnd u f.act)
-  have first : Quiet st.origin [] m v :=
+  have first : Quiet Any st.origin [] m v :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
   have pre := first.store r.turn.state.roots
   have post := q.store (pre.1.drop f.act)
@@ -223,7 +223,7 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     (by rw [eq]; exact post.1) (r.turn.ok.resumed r.turn.live growth stack)
     (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
     (.none members) ?_
-  have trace : Trace st.origin [] m n := by
+  have trace : Trace Any st.origin [] m n := by
     rw [eq]
     exact first.trace.trans ((Trace.same (m := v) (n := popped u st.id f.act) rfl).trans q.trace)
   have changed : Changes m n st.origin [] := by
@@ -262,7 +262,7 @@ theorem Executing.lastRet {res : Option Held}
     exact r.turn.quiet r.quiet edit eq
   rw [dropped] at eq
   let v := u.emit st.id (activationEnd u f.act)
-  have first : Quiet st.origin [] m v :=
+  have first : Quiet Any st.origin [] m v :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
   have pre := first.store r.turn.state.roots
   have post := pre.1.drop f.act
@@ -289,7 +289,7 @@ theorem Executing.lastRet {res : Option Held}
     (by rw [eq]; exact post) (r.turn.ok.completed growth res owned)
     (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
     (.none members) ?_
-  have trace : Trace st.origin [] m n := by
+  have trace : Trace Any st.origin [] m n := by
     rw [eq]
     exact first.trace.trans (Trace.same (m := v) (n := v.dropActivation f.act) rfl)
   have changed : Changes m n st.origin [] := by

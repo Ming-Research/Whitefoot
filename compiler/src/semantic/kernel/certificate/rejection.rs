@@ -121,9 +121,11 @@ pub(crate) enum Condition {
     Repeated { earlier: String },
     /// The step is not derived in the entering state.
     Derivation,
-    /// The product of the multiplicity with the term numbered `term` (from
-    /// 1) folds to no exact multiplication.
-    Fold { term: usize },
+    /// The product of the multiplicity with the term numbered `term`, from 1,
+    /// folds to no exact multiplication. With `iteration` the term is one of
+    /// a separation certificate's two names, whose product is one the loop's
+    /// body forms.
+    Fold { term: usize, iteration: bool },
 }
 
 impl Condition {
@@ -144,7 +146,10 @@ impl Condition {
             Self::Count { steps } => format!("the certificate holds {steps} steps, more than 4096"),
             Self::Repeated { earlier } => format!("the step states what the earlier step {earlier} states"),
             Self::Derivation => "the step is not derived in the entering state".to_owned(),
-            Self::Fold { term } => format!(
+            Self::Fold { term, iteration: true } => format!(
+                "the product of the multiplicity with the step's term {term} is the result of no exact multiplication of the multiplicity and the loop's binder in the loop's body with its domain derived where the body begins"
+            ),
+            Self::Fold { term, iteration: false } => format!(
                 "the product of the multiplicity with the step's term {term} is the result of no exact multiplication applied on every path to the step with its domain derived"
             ),
         }
@@ -311,6 +316,10 @@ pub(crate) enum Alternative {
         term: usize,
         step: String,
     },
+    /// The same where the value is one of a separation certificate's two
+    /// names: form the product with the binder in the loop's body, its domain
+    /// derived where the body begins.
+    BindBodyProduct { multiplicity: String },
     /// A target not derived with its steps: add the step that derives it.
     AddStep { clause: String },
 }
@@ -337,6 +346,7 @@ impl Alternative {
             Self::ReplaceOrDeleteStep { .. } => "replace-or-delete-step",
             Self::SplitStepProblem { .. } => "split-step-problem",
             Self::BindProduct { .. } => "bind-product",
+            Self::BindBodyProduct { .. } => "bind-body-product",
             Self::AddStep { .. } => "add-step",
         }
     }
