@@ -117,6 +117,9 @@ theorem support_beside_len (ty : MT) (a : Owned) (z : Int) (p : Path)
     · exact pathsApart_ne (by decide) _ _
     · exact pathsApart_ne (by decide) _ _
 
+theorem toNat_same {i z : Int} (hi : 0 ≤ i) (hz : 0 ≤ z) : i.toNat = z.toNat ↔ i = z :=
+  ⟨fun h => by rw [← Int.toNat_of_nonneg hi, ← Int.toNat_of_nonneg hz, h], fun h => by rw [h]⟩
+
 theorem slots_aligned (ty : MT) (a b : Owned) (i z : Int) (p q : Nat) (_ : a.tag? = b.tag?)
     (_ : a.partCount = b.partCount)
     (words : ∀ d ∈ I.chapterSetting.layoutSupport ty a (.slot i), a.at? d = b.at? d)
@@ -149,12 +152,7 @@ theorem slots_aligned (ty : MT) (a b : Owned) (i z : Int) (p q : Nat) (_ : a.tag
           rw [ep, eq]
           exact ⟨fun same => ((cells_lawful (I := I)).2.1 t (by rw [elem]; rfl) h c).2 _ _ below below' same,
             fun same => by rw [same]⟩
-    rw [key]
-    constructor
-    · intro same
-      omega
-    · intro same
-      rw [same]
+    exact key.trans (toNat_same i0 z0)
   | _ => cases hp
 
 theorem slot_within_both (ty : MT) (a b : Owned) (z n n' : Int) (_ : a.tag? = b.tag?)
