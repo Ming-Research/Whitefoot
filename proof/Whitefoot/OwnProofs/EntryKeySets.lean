@@ -1053,7 +1053,8 @@ releases an object whose end of life is past, a binding of the strand's top
 activation or the result of a context with no frame left. -/
 theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m) (live : m.ended = none)
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
-    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) : KeysHeld R m₂ := by
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
+    (later : m₂.statementsLive) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have id : st.id = s := ExitOthers.strand_id hs
   have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
@@ -1102,8 +1103,8 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       · exact key_off_top reach run live mem stack hy hg key x (root.symm.trans bound)
       · exact gone none y hy g hg k key a own _ root.symm
   | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
+    have due : ExitFacts.lifeReceiver R st.frames recv rest := origin
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
@@ -1114,9 +1115,23 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       refine still_keys (st := st) old mem h2 rfl (by
         rw [setStrand_store]
         exact StackOrder.life_plain reach hr) ?_ fun h => h
-      intro _ _ _ _ k _
+      intro y hy g hg k key
       show RootKept.Same k.root m.store m₃.store
-      exact .of_eq (StoreSame.endOfLife_none_store hr)
+      have read := key_readable reach run live hy hg key
+      refine StoreSame.endOfLife_same hr fun d to => ?_
+      subst to
+      obtain ⟨f, callers, x, stack, rfl⟩ := due.root
+      refine ⟨fun root => ?_, fun root => ?_, fun root => ?_, ?_⟩
+      · -- the object has no handle left, and a frame reads only the states its strand holds
+        rw [root] at read
+        refine ConsumeKeeps.life_unheld later hr rfl h2 (fun same => ?_) hy read
+        obtain rfl := strand_eq_of_id reach hy mem same
+        exact ⟨rfl, rfl⟩
+      · rw [root] at read
+        exact read
+      · rw [root] at read
+        exact read
+      · exact key_off_top reach run live mem stack hy hg key x
   | drop act =>
     obtain ⟨none, own, _⟩ := origin
     simp only [pendingStep] at hss
@@ -1247,15 +1262,15 @@ end Waits
 
 /-- A step of a strand keeps the key sets of every frame's arguments. -/
 theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
-    {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) :
-    KeysHeld R m₂ := by
+    {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive) : KeysHeld R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    exact pending_keys reach run old hend hs hp hss
+    exact pending_keys reach run old hend hs hp hss later
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
         ⟨g, rest, o, hd, seen, next, hfr, hmode, _, hwait⟩ | ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
@@ -1323,8 +1338,8 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
         split at next
         · exact (Option.some.inj next).symm
         · cases next
-      rw [eq]
-      exact carry (x := u) rfl rfl (step_keys here run (old here) hu)
+      rw [eq] at reach ⊢
+      exact carry (x := u) rfl rfl (step_keys here run (old here) hu reach.statementsLive)
     | host s => exact production_keys here run (old here) step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step

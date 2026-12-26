@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.Overlap
@@ -1179,6 +1180,72 @@ theorem endOfLife_shape {m m1 : Machine P} {s : StrandId} {o : ObjId} {pend : Li
        subst hk
        exact trivial)
 
+/-- What a step records, it records in order at the end of the trace. -/
+theorem emit_kinds (m : Machine P) (s : StrandId) (ks : List EvKind) (hr : m.record = true) :
+    ∃ evs : List Event, (m.emit s ks).trace = m.trace ++ evs.toArray ∧ evs.map (·.kind) = ks :=
+  ⟨ks.map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event),
+    by unfold Machine.emit; rw [ite_eq_left hr], by simp [List.map_map, Function.comp_def]⟩
+
+/-- An end of life that delivers leaves every strand, owes nothing more and
+records the end, the consumption of the object's state and the write of the
+close's result, in that order [EXEC-2]. `life_put` gives its store. -/
+theorem life_shape {m m1 : Machine P} {s : StrandId} {o : ObjId} {d : Place} {pend : List Pending}
+    (h : endOfLife m s o (some d) = .ok (m1, pend)) :
+    ∃ ob, m.obj? o = some ob ∧ m1.record = m.record ∧ m1.ended = m.ended ∧ m1.strands = m.strands ∧ pend = [] ∧
+      (m.record = true → ∃ evs : List Event, m1.trace = m.trace ++ evs.toArray ∧
+        evs.map (·.kind) = [.endOfLife o true, .access { kind := .consume, place := ⟨ob.kind.root o, []⟩ },
+          .access { kind := .write, place := d }]) := by
+  simp only [endOfLife, Option.isSome_some] at h
+  split at h
+  · cases h
+  rename_i ob look
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i t _
+  cases h
+  let a := m.setObj o { ob with live := false }
+  let b := a.emit s [.endOfLife o true]
+  let c : Machine P := { b with store := t }
+  have first := Extends.emit (fun _ => True) a s (ks := [.endOfLife o true]) fun _ _ => trivial
+  have second := Extends.emit (fun _ => True) c s (ks := [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ },
+    .access { kind := .write, place := d }]) fun _ _ => trivial
+  refine ⟨ob, look, second.record.trans first.record, second.ended.trans first.ended,
+    second.strands.trans first.strands, rfl, fun hr => ?_⟩
+  obtain ⟨xs, grown, kinds⟩ := emit_kinds a s [.endOfLife o true] hr
+  obtain ⟨ys, grown', kinds'⟩ := emit_kinds c s [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ },
+    .access { kind := .write, place := d }] (first.record.trans hr)
+  refine ⟨xs ++ ys, ?_, by rw [List.map_append, kinds, kinds']; rfl⟩
+  refine grown'.trans ?_
+  rw [show c.trace = m.trace ++ xs.toArray from grown, Array.append_assoc]
+  simp
+
+/-- An end of life leaves every strand and puts no reference into a root. -/
+theorem life_unbinding {m m1 : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place} {pend : List Pending}
+    (h : endOfLife m s o recv = .ok (m1, pend)) (hr : m.record = true) :
+    m1.strands = m.strands ∧ ∃ evs : List Event, m1.trace = m.trace ++ evs.toArray ∧
+      ∀ e ∈ evs, ∀ q ts b, e.kind ≠ .refBind q ts b := by
+  cases recv with
+  | none =>
+    have extends' := (endOfLife_shape h).1
+    obtain ⟨evs, grown, kinds⟩ := extends'.trace hr
+    refine ⟨extends'.strands, evs, grown, fun e he q ts b kind => ?_⟩
+    have inert := kinds e he
+    rw [kind] at inert
+    exact inert
+  | some d =>
+    obtain ⟨ob, _, _, _, strands, _, trace⟩ := life_shape h
+    obtain ⟨evs, grown, kinds⟩ := trace hr
+    refine ⟨strands, evs, grown, fun e he q ts b kind => ?_⟩
+    have mem := List.mem_map_of_mem (f := fun e : Event => e.kind) he
+    rw [kinds, kind] at mem
+    simp at mem
+
 theorem pendingPlaces_of_ends {pend : List Pending} (h : ∀ q ∈ pend, ∃ o r, q = Pending.endOfLife o r) :
     pendingPlaces pend = [] := by
   unfold pendingPlaces
@@ -1505,6 +1572,68 @@ theorem allAgree_of_step {R : Realized C P Ty} {m m' : Machine P} {d : Root} {s 
 end Step
 
 
+/-! ## The object whose life ends -/
+
+/-- An end of life leaves its object live no longer. -/
+theorem endOfLife_dead {P : Type} {m u : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
+    {pend : List Pending} (h : endOfLife m s o recv = .ok (u, pend)) :
+    ∃ ob, u.obj? o = some ob ∧ ob.live = false := by
+  simp only [endOfLife] at h
+  split at h
+  · cases h
+  rename_i ob look
+  have dead : ∀ (ks : List EvKind) (t : Store),
+      ({ (m.setObj o { ob with live := false }).emit s ks with store := t } : Machine P).obj? o =
+        some { ob with live := false } := by
+    intro ks t
+    show ((m.setObj o { ob with live := false }).emit s ks).obj? o = _
+    rw [HeldLive.obj?_emit, HeldLive.obj?_setObj_self, look]
+    rfl
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact ⟨_, dead _ _, rfl⟩)
+    | (cases h; rw [HeldLive.obj?_emit]; exact ⟨_, dead _ _, rfl⟩)
+
+/-- No strand holds, or has begun on, an object whose life ends in a step to a
+machine whose statements hold live objects: the step leaves what each strand
+holds and has begun, and its object is dead after it [SHARE-3, EXEC-2]. -/
+theorem life_untouched {P : Type} {m u n : Machine P} {st' y : Strand P} {s : StrandId} {o : ObjId}
+    {recv : Option Place} {pend : List Pending} (later : n.statementsLive)
+    (h : endOfLife m s o recv = .ok (u, pend)) (objects : n.objects = u.objects)
+    (strands : n.strands = setL m.strands st') 
+    (own : y.id = st'.id → y.holding = st'.holding ∧ y.mode = st'.mode) (mem : y ∈ m.strands) :
+    ¬(o ∈ y.holding ∨ y.mode.begun o = true) := by
+  intro held
+  obtain ⟨ob, found, dead⟩ := endOfLife_dead h
+  have here : n.obj? o = some ob := by
+    unfold Machine.obj? at found ⊢
+    rw [objects]
+    exact found
+  have refute : ∀ z ∈ n.strands, (o ∈ z.holding ∨ z.mode.begun o = true) → False := by
+    intro z hz has
+    obtain ⟨ob', found', alive⟩ := later z hz o has
+    rw [here] at found'
+    obtain rfl := Option.some.inj found'
+    rw [dead] at alive
+    cases alive
+  by_cases same : y.id = st'.id
+  · refine refute st' ?_ (by rw [← (own same).1, ← (own same).2]; exact held)
+    rw [strands]
+    exact List.mem_map.mpr ⟨y, mem, by simp [same]⟩
+  · refine refute y ?_ held
+    rw [strands]
+    exact List.mem_map.mpr ⟨y, mem, by simp [same]⟩
+
+/-- `life_untouched` of what a strand holds. -/
+theorem life_unheld {P : Type} {m u n : Machine P} {st' y : Strand P} {s : StrandId} {o : ObjId}
+    {recv : Option Place} {pend : List Pending} (later : n.statementsLive)
+    (h : endOfLife m s o recv = .ok (u, pend)) (objects : n.objects = u.objects)
+    (strands : n.strands = setL m.strands st')
+    (own : y.id = st'.id → y.holding = st'.holding ∧ y.mode = st'.mode) (mem : y ∈ m.strands) :
+    o ∉ y.holding :=
+  fun held => life_untouched later h objects strands own mem (.inl held)
+
 /-! ## The steps a strand owes -/
 
 section Owed
@@ -1550,12 +1679,12 @@ theorem release_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
     rw [hid] at hr
     exact ⟨m1, pend, _, hr, hm'⟩
 
-/-- The step that ends an object's life, with no receiver. -/
+/-- The step that ends an object's life. -/
 theorem endOfLife_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    {o : ObjId} {tail : List Pending}
+    {o : ObjId} {recv : Option Place} {tail : List Pending}
     (hstep : stepBy c env m s = some m') (hst : m.strand? s = some st)
-    (hp : st.pending = Pending.endOfLife o none :: tail) :
-    ∃ (m1 : Machine P) (pend : List Pending), endOfLife m s o none = .ok (m1, pend) ∧
+    (hp : st.pending = Pending.endOfLife o recv :: tail) :
+    ∃ (m1 : Machine P) (pend : List Pending), endOfLife m s o recv = .ok (m1, pend) ∧
       m' = commit (m1.setStrand { st with steps := st.steps + 1, pending := pend ++ tail }) [] := by
   obtain ⟨n, e, hs, hm'⟩ := stepBy_commit hstep
   obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
@@ -1563,7 +1692,7 @@ theorem endOfLife_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandI
   subst e0
   have hid : st0.id = s := strand?_id hst
   rw [stepStrand_pending hend hst hc hx hp] at hs
-  cases hr : endOfLife m st0.id o none with
+  cases hr : endOfLife m st0.id o recv with
   | error err => simp [pendingStep, hr] at hs
   | ok r =>
     obtain ⟨m1, pend⟩ := r

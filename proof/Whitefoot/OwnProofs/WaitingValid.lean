@@ -131,6 +131,17 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
       | true => exact absurd rfl (keeps.1.2.2.1 rs kind r (List.contains_iff_mem.mp has))
   · simp at hev
 
+/-- An access at another root than `r`, and not of the whole state of `o`. -/
+theorem keeps_of_access {r : Root} {o : ObjId} {e : Event} {a : Access} (kind : e.kind = .access a)
+    (other : a.place.root ≠ r) (state : a.place ≠ ⟨.state o, []⟩) : Keeps r o e := by
+  refine ⟨⟨fun q ts b k => ?_, fun b k _ => ?_, fun rs k => ?_, fun o' k => ?_⟩, fun b k _ _ => ?_, fun rs k => ?_,
+    fun o' k => ?_⟩
+  all_goals
+    rw [kind] at k
+    cases k
+  · exact other
+  · exact state
+
 /-- A valid reference to the whole state of an object stays valid over events
 that keep it. -/
 theorem extend {r : Root} {o : ObjId} : ∀ (new : List Event) {t : History} {i : Nat},
@@ -211,10 +222,57 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
   have origin := pendingHeadOrigin C P Ty R m s st p tail reach live found pending
   cases p with
   | endOfLife o' recv =>
-    obtain rfl : recv = none := origin
-    obtain ⟨_, _, ended, eq⟩ := ConsumeKeeps.endOfLife_step_shape step found pending
-    obtain ⟨new, grows, inert⟩ := (ConsumeKeeps.endOfLife_shape ended).1.trace agree.1
-    exact ⟨new, by rw [eq]; exact grows, fun e he => keeps_of_inert (inert e he)⟩
+    obtain ⟨m₁, pend, ended, eq⟩ := ConsumeKeeps.endOfLife_step_shape step found pending
+    cases recv with
+    | none =>
+      obtain ⟨new, grows, inert⟩ := (ConsumeKeeps.endOfLife_shape ended).1.trace agree.1
+      exact ⟨new, by rw [eq]; exact grows, fun e he => keeps_of_inert (inert e he)⟩
+    | some d =>
+      -- the closed object has no handle, so no statement waits for it, and the close's result is no
+      -- binding of a statement
+      have due : ExitFacts.lifeReceiver R st.frames (some d) tail := origin
+      rcases due with none_ | ⟨f, callers, _, to, stack, _, x', _, _, fn, j, b, rfl, point, body, _, _, off, _⟩
+      · cases none_
+      obtain rfl := Option.some.inj to
+      obtain ⟨ob, _, _, _, strands, _, trace⟩ := ConsumeKeeps.life_shape ended
+      obtain ⟨new, grows, kinds⟩ := trace agree.1
+      have sid : st.id = s := ExitOthers.strand_id found
+      have apart : o' ≠ o := by
+        rintro rfl
+        refine ConsumeKeeps.life_untouched h.next_reached.statementsLive ended (by rw [eq]; rfl)
+          (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [eq, ← strands]; rfl)
+          (fun same => ?_) mem (.inr (by rw [mode]; simp [Mode.begun]))
+        obtain rfl := self (by rw [own]; exact same.trans sid)
+        exact ⟨rfl, rfl⟩
+      have aside : Root.binding f.act x' ≠ .binding g.act x := by
+        intro same
+        obtain ⟨act, rfl⟩ := Root.binding.inj same
+        have fid : f.act.1 = s :=
+          (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans sid
+        obtain rfl := self (by rw [← act]; exact fid)
+        obtain ⟨rfl, _⟩ := List.cons.inj (stack.symm.trans frames)
+        obtain ⟨fn', j', b', node, point', body', atNode, place, guard, last⟩ := begins
+        rw [point] at point'
+        cases point'
+        obtain rfl := Option.some.inj (body.symm.trans body')
+        apply off
+        unfold Body.atomicBinders
+        exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
+          List.mem_filterMap.mpr ⟨.atomicBegin x' place guard, Ev.mem_of_getLast? last, rfl⟩⟩
+      refine ⟨new, by rw [eq]; exact grows, fun e he => ?_⟩
+      have kind := List.mem_map_of_mem (f := fun e : Event => e.kind) he
+      rw [kinds] at kind
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
+      rcases kind with kind | kind | kind
+      · exact keeps_of_inert (by rw [kind]; trivial)
+      · refine keeps_of_access kind (fun same => ?_) fun whole => ?_
+        · cases of_ : ob.kind <;> simp [of_, ObjKind.root] at same
+        · have root := congrArg Place.root whole
+          cases of_ : ob.kind <;> simp [of_, ObjKind.root] at root
+          exact apart root
+      · exact keeps_of_access kind aside fun whole => by
+          have root := congrArg Place.root whole
+          simp [Place.binding] at root
   | release q walk =>
     obtain ⟨_, _, _, released, eq⟩ := ConsumeKeeps.release_step_shape step found pending
     obtain ⟨_, _, ext, _⟩ := ConsumeKeeps.release_shape released

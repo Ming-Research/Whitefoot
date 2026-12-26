@@ -226,9 +226,9 @@ private theorem Kept.shared (h : Kept m) {holding : List ObjId} {o : ObjId} {d :
     | (cases he; done)
     | exact ((h.replace _ _).emit _ _ (by simp)).lifecycle he
 
-private theorem Kept.endOne (h : Kept m) {o : ObjId}
-    (he : endHandle m s o none = .ok (n, ps)) : Kept n := by
-  simp only [endHandle, ite_self] at he
+private theorem Kept.endOne (h : Kept m) {o : ObjId} {recv : Option Place}
+    (he : endHandle m s o recv = .ok (n, ps)) : Kept n := by
+  simp only [endHandle] at he
   repeat' split at he
   all_goals first
     | (cases he; done)
@@ -263,6 +263,17 @@ private theorem Kept.complete (h : Kept m) {os : List ObjId}
       · rename_i z zs hz
         cases he
         exact ih ((h.emit _ [.atomicEnd o] (by simp)).endOne hy) hz
+
+private theorem Kept.close (h : Kept m) {holding : List ObjId} {p d : Place}
+    (he : Kernel.close m s holding p d = .ok (n, ps)) : Kept n := by
+  simp only [Kernel.close] at he
+  split at he
+  · rename_i o store _ _ hp
+    have hu : Kept { m with store } :=
+      ⟨h.1, h.2.plain hp (by intros; contradiction)⟩
+    exact (hu.emit s _ (by simp)).endOne he
+  · cases he
+  · cases he
 
 private theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List ObjId}
     (he : Kernel.release walk m s p = .ok (n, ps)) : Kept n := by
@@ -435,6 +446,14 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
       cases hc
       apply Kept.install
       exact h.complete he
+    · cases hc
+  case close =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i he
+      cases hc
+      apply Kept.install
+      exact h.close he
     · cases hc
   case input =>
     simp only [applyControl] at hc

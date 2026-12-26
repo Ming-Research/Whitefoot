@@ -125,6 +125,7 @@ theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.str
 /-- A step of strand `s` leaves each root another strand with a frame reads,
 but for the constants, of which this says nothing. -/
 theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive)
     (hy : y ∈ m.strands) (ne : y.id ≠ s) (busy : y.frames ≠ []) (read : Readable y.id y.holding r)
     (plain : ∀ c, r ≠ .constant c) : RootKept.Same r m.store m₂.store := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
@@ -182,11 +183,11 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         refine StoreSame.endOfLife_same hr fun d to => ?_
         subst to
         obtain ⟨f, callers, x, stack, rfl⟩ := due.root
-        obtain ⟨ob, _, look, _, _, _, _, _⟩ := life_put hr
         refine ⟨fun root => ?_, fun root => ?_, fun root => ?_, ?_⟩
         · -- the object has no handle left, and the statement of another strand holds one
           rw [root] at read
-          exact ended_unheld reach mem hp hy read
+          refine ConsumeKeeps.life_unheld later hr rfl ?_ (fun same => (ne (same.trans id)).elim) hy read
+          rw [setStrand_strands, endOfLife_strands hr]
         · rw [root] at read
           exact read
         · rw [root] at read
@@ -363,7 +364,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
           obtain ⟨_, _, frames, _⟩ := StackOrder.waitingPlaces here before mode
           rw [frames]
           exact List.cons_ne_nil _ _
-        have same := step_root here run hn before ne busy read plain
+        have same := step_root here run hn (by rw [eq] at reach; exact reach.statementsLive) before ne busy read plain
         rw [eq]
         exact same
       · exact call here run (.step _ run step agree share fits) taken made

@@ -120,11 +120,9 @@ theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (du
     have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found h
     cases head with
     | endOfLife o receiver =>
-      have none_ : receiver = none := origin
-      subst none_
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found h
-      obtain ⟨new, trace, kinds⟩ := (ConsumeKeeps.endOfLife_shape ends).1.trace record
-      exact ⟨new, by rw [after]; exact trace, fun e he => OtherSteps.unbinding_of_inert (kinds e he)⟩
+      obtain ⟨_, new, trace, kinds⟩ := ConsumeKeeps.life_unbinding ends record
+      exact ⟨new, by rw [after]; exact trace, kinds⟩
     | release p walk =>
       obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found h
       obtain ⟨store, _, extends', _⟩ := ConsumeKeeps.release_shape released

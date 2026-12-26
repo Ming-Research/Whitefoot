@@ -872,7 +872,8 @@ state a strand holds: an object whose end of life released its state is live no
 longer. -/
 theorem pending_states (reach : R.Reached m) (live : m.ended = none)
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
-    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) :
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
+    (later : m₂.statementsLive) :
     (∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.frames = st.frames ∧
       st'.holding = st.holding ∧ st'.mode = st.mode ∧ st'.readOnly = st.readOnly) ∧
     ∀ y ∈ m.strands, ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store := by
@@ -910,8 +911,8 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
         cases root
       · cases root
   | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
+    have due : ExitFacts.lifeReceiver R st.frames recv rest := origin
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
@@ -920,9 +921,17 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [endOfLife_strands hr] at h2
       refine ⟨⟨_, h2, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
-      intro _ _ o' _
+      intro y hy o' held
       show RootKept.Same (.state o') m.store m₃.store
-      exact .of_eq (StoreSame.endOfLife_none_store hr)
+      refine StoreSame.endOfLife_same hr fun d to => ?_
+      subst to
+      obtain ⟨f, callers, x, _, rfl⟩ := due.root
+      refine ⟨fun root => ?_, by simp, by simp, by simp [Place.binding]⟩
+      -- the object has no handle left, so no strand holds it
+      obtain rfl := Root.state.inj root
+      refine ConsumeKeeps.life_unheld later hr rfl h2 (fun same => ?_) hy held
+      obtain rfl := strand_eq_of_id reach hy mem same
+      exact ⟨rfl, rfl⟩
   | drop act =>
     simp only [pendingStep] at hss
     split at hss
@@ -940,9 +949,9 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
 /-- A step a strand owes keeps the fit of the states strands hold. -/
 theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = none)
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
-    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) :
-    OpenFit R m₂ := by
-  obtain ⟨⟨_, strands, id, frames, holding, mode, readOnly⟩, same⟩ := pending_states reach live hs hp hss
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
+    (later : m₂.statementsLive) : OpenFit R m₂ := by
+  obtain ⟨⟨_, strands, id, frames, holding, mode, readOnly⟩, same⟩ := pending_states reach live hs hp hss later
   exact still_fit (st := st) old (List.mem_of_find?_eq_some hs) strands id frames holding
     (Strand.awaited_mode mode) readOnly same
 
@@ -1107,7 +1116,7 @@ end Waits
 of a host call and its resume do. -/
 theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m) {s : StrandId}
     {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m') (after : R.Reached m')
-    (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (hss : stepStrand R.code R.env m s = .next m₂ e) (later : m₂.statementsLive)
     (call : ∀ st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       RunningFrame R.code R.env m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs (.host name args waits d ws n) → OpenFit R m₂)
@@ -1118,7 +1127,7 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    exact pending_fit reach old hend hs hp hss
+    exact pending_fit reach old hend hs hp hss later
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
         ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ | ⟨g, rest, k, d, ws, v, hfr, hmode⟩
@@ -1191,6 +1200,7 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') 
       rw [eq] at fit
       exact carry (x := commit u e) rfl rfl fit
     have now := step_fit reach run run.fits taken after hu
+      (by rw [eq] at after; exact after.statementsLive)
       (fun st f callers store evs name args waits d ws n from_ running stack res =>
         back (call s st f callers store evs name args waits d ws n from_ running stack res))
       fun st from_ owes waits => back (resume s st from_ owes waits)

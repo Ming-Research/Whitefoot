@@ -400,8 +400,7 @@ theorem pending_clear (reach : R.Reached m) (old : ∀ y ∈ m.strands, Clear R 
         rw [setStrand_store]
         exact StackOrder.Plain.release .refl hr) fun h => h
   | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res

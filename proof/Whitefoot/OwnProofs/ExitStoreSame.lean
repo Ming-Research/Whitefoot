@@ -154,6 +154,15 @@ theorem endOfLife_same {m u : Machine P} {pend : List Pending} {sid : StrandId} 
     have own : r ≠ ob.kind.root o := by cases ob.kind <;> assumption
     exact (setRoot_same _ _ own).trans (put_same put (Ne.symm dest))
 
+/-- An end of life begins and ends no activation. -/
+theorem endOfLife_acts {m u : Machine P} {pend : List Pending} {sid : StrandId} {o : ObjId} {recv : Option Place}
+    (h : endOfLife m sid o recv = .ok (u, pend)) : u.store.acts = m.store.acts := by
+  cases recv with
+  | none => rw [endOfLife_none_store h]
+  | some d =>
+    obtain ⟨ob, _, _, _, _, _, put, _⟩ := life_put h
+    rw [FrameStep.put_acts put, FrameStep.setRoot_acts]
+
 /-- An end of life leaves every binding but the one it delivers to. -/
 theorem endOfLife_binding {m u : Machine P} {pend : List Pending} {sid : StrandId} {o : ObjId}
     {recv : Option Place} {a : ActId} {x : String} (h : endOfLife m sid o recv = .ok (u, pend))

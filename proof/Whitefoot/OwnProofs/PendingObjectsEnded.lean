@@ -246,6 +246,19 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
       exact QueueEnded.append
         (QueueEnded.of_entries (hD y rfl) (OtherStep.complete_ended he).2) base
     · cases hc
+  case close handle dest next =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i y ys he
+      cases hc
+      rw [setStrand_strands, OwnStep.close_strands he]
+      apply h.set
+      have base : QueueEnded D st.pending := by
+        rw [empty]
+        exact QueueEnded.nil
+      exact QueueEnded.append
+        (QueueEnded.of_entries (hD y rfl) (OtherStep.close_ended he).2) base
+    · cases hc
   case input => rw [ctlInput_strands hc]; apply h.empty; exact empty
   case host =>
     obtain ⟨_, same, _⟩ := ctlHost_strands hc
