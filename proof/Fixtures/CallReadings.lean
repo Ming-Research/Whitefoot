@@ -41,10 +41,10 @@ a body [FN-1], so none is given. -/
 def functions : Prog MT RelClause := [
   { name := "fill", body := none
     boundary := { params := [⟨"values", .ref, .owned cells⟩, ⟨"count", .owned, .owned u64⟩, ⟨"base", .owned, .owned u64⟩],
-                  results := [.owned .unit], row := [⟨.writes, "values", []⟩], waits := false, requires := [bounded],
+                  results := [.owned .unit], row := [{ cat := .writes, root := "values", steps := [] }], waits := false, requires := [bounded],
                   ensures := [], supplied := false } },
   { name := "total", body := none
-    boundary := { params := [⟨"values", .ref, .owned cells⟩], results := [.owned u64], row := [⟨.reads, "values", []⟩],
+    boundary := { params := [⟨"values", .ref, .owned cells⟩], results := [.owned u64], row := [{ cat := .reads, root := "values", steps := [] }],
                   waits := false, requires := [], ensures := [], supplied := false } },
   { name := "main", body := none
     boundary := { params := [], results := [.owned exitStatusTy], row := [], waits := false, requires := [],
@@ -165,8 +165,8 @@ def below (i : Term) : Stated := .rel (.cmp .le (.index (.deref (.name "a")) i) 
 /-- `lower`'s boundary, with the requirements given and `a` passed as `mode`. -/
 def lower (reqs : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
   { params := [⟨"a", mode, .array .u64 4⟩, ⟨"g", .ref, gauge⟩, ⟨"i", .owned, .int .u64⟩], results := [.int .u64],
-    row := [⟨.reads, "a", []⟩, ⟨.writes, "g", [.field "level"]⟩], waits := false,
-    requires := reqs, ensures := [], supplied := false }
+    row := [{ cat := .reads, root := "a", steps := [] }, { cat := .writes, root := "g", steps := [.field "level"] }],
+    waits := false, requires := reqs, ensures := [], supplied := false }
 
 /-- What the declaration writes. The type of `g` gives the rest. -/
 def owed : List RelClause := [requirement (below (.name "i"))]
@@ -198,27 +198,27 @@ def twoWindows (row : EffRow) : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
 
 /-- Reading `step` of `a` beside a write of `b`'s measure `m`. -/
 def beside (step : RStep) (m : String) : Bool :=
-  (twoWindows [⟨.reads, "a", [step]⟩, ⟨.writes, "b", [.measure m]⟩]).lengthsRead
+  (twoWindows [{ cat := .reads, root := "a", steps := [step] }, { cat := .writes, root := "b", steps := [.measure m] }]).lengthsRead
 
 #guard beside (.index "i") "len" && beside (.range "i" "j") "len"
 -- A window part and a page name their slots by the length.
 #guard [.part .last, .part .filled, .part .next, .part .free, .page "i"].all fun step => !beside step "len"
 -- So does a segment, which is written as an element is: the setting's row tells the two apart.
 #guard [(({ path := [], selection := .segment "i" } : RowRegion), false), ({ path := [.index "i"] }, true)].all
-  fun (r, within) => within == (twoWindows [⟨.reads, "a", [.index "i"]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+  fun (r, within) => within == (twoWindows [{ cat := .reads, root := "a", steps := [.index "i"] }, { cat := .writes, root := "b", steps := [.measure "len"] }]).lengthsRead
     (segmentAt (CallViews.LengthBesideElement.windows [r]) "grow")
 -- Each other measure an element is looked up by is compared.
 #guard ["cap", "head"].all fun m => !beside (.index "i") m && !beside (.range "i" "j") m && !beside (.part .last) m
 
 -- A whole read holds every measure of its place, and a length one parameter
 -- writes for itself asks nothing.
-#guard (twoWindows [⟨.reads, "a", []⟩, ⟨.reads, "a", [.part .last]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
-#guard (twoWindows [⟨.reads, "a", [.field "used"]⟩, ⟨.writes, "b", [.part .next]⟩,
-  ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+#guard (twoWindows [{ cat := .reads, root := "a", steps := [] }, { cat := .reads, root := "a", steps := [.part .last] }, { cat := .writes, root := "b", steps := [.measure "len"] }]).lengthsRead
+#guard (twoWindows [{ cat := .reads, root := "a", steps := [.field "used"] }, { cat := .writes, root := "b", steps := [.part .next] },
+  { cat := .writes, root := "b", steps := [.measure "len"] }]).lengthsRead
 -- The other way round: `a` grows itself while `b` names its next slot.
-#guard !(twoWindows [⟨.writes, "a", [.measure "len"]⟩, ⟨.writes, "b", [.part .next]⟩]).lengthsRead
+#guard !(twoWindows [{ cat := .writes, root := "a", steps := [.measure "len"] }, { cat := .writes, root := "b", steps := [.part .next] }]).lengthsRead
 -- A length inside another place of the parameter is not the one looked up by.
-#guard !(twoWindows [⟨.reads, "a", [.field "inner", .measure "len"]⟩, ⟨.reads, "a", [.part .last]⟩,
-  ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+#guard !(twoWindows [{ cat := .reads, root := "a", steps := [.field "inner", .measure "len"] }, { cat := .reads, root := "a", steps := [.part .last] },
+  { cat := .writes, root := "b", steps := [.measure "len"] }]).lengthsRead
 
 end CallReadings
