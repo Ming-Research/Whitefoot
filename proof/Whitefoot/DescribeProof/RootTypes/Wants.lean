@@ -71,7 +71,7 @@ theorem row_place {s e : Tree} (R : Root s) (he : e ∈ rowExprs s) :
     | nil => cases hc
     | cons c' l =>
       cases hc
-      exact .inr (.inl ⟨c', List.mem_cons_self, stmt_call R.derived.self, rfl⟩)
+      exact .inr (.inl ⟨_, List.mem_cons_self, stmt_call R.derived.self, rfl⟩)
   · obtain ⟨k, hk, h⟩ := List.exists_of_findSome?_eq_some (Option.mem_toList.1 he)
     split at h
     · next call =>
@@ -95,14 +95,14 @@ theorem row_written {s : Tree} (R : Root s) {e : Tree} (he : e ∈ rowExprs s) :
     · rfl
     · rfl
   have fit : Each Fit e := by
-    rcases place with ⟨_, k, rfl | hk, he⟩ | ⟨c, hc, is, rfl⟩ | ⟨k, hk, is, rfl⟩
-    · exact fits.kid he
-    · exact (fits.kid hk).kid he
+    rcases place with ⟨_, k, rfl | hk, inner⟩ | ⟨c, hc, is, rfl⟩ | ⟨k, hk, is, rfl⟩
+    · exact fits.kid inner
+    · exact (fits.kid hk).kid inner
     · exact expr_fit (by rw [is]; decide) (by rw [is]; decide) (fits.kid hc)
     · exact expr_fit (show "atom" ≠ "range_tail" by decide) (show "atom" ≠ "pbase" by decide) (move_fit is (fits.kid hk))
   rcases row_sourced R he with S | ⟨w, k, _, _, _, rfl⟩
   · refine ⟨prod, fit, fun ck hk => ?_, fun a ha => (operands_own R S a ha).2⟩
-    exact (S.own _ (by rw [hk]; exact List.mem_cons_self) (show "call" ∈ exprNames by decide)).derived R
+    exact (S.own (.node "call" ck) (by rw [hk]; exact List.mem_cons_self) (show "call" ∈ exprNames by decide)).derived R
   · refine ⟨prod, fit, fun ck hk => ?_, fun a ha => ?_⟩
     · have hk : [Tree.node "atom" [.leaf w, k]] = [.node "call" ck] := hk
       have e := congrArg Tree.prod (List.cons.inj hk).1
@@ -132,7 +132,6 @@ theorem held_numbered (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
   · cases hm
   · next s0 hs =>
     have R := root_of (stmt_derived reads hf hs)
-    dsimp only at hm
     split at hm
     · next es i _ stage =>
       obtain ⟨e, he, moves⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hm)
@@ -155,8 +154,7 @@ theorem held_one {phase : Nat} {m m' : PartMove} (h : m ∈ heldMoves prm src f 
     unfold heldMoves
     split
     · exact ⟨none, rfl⟩
-    · dsimp only
-      split
+    · split
       · exact ⟨_, rfl⟩
       · exact ⟨_, rfl⟩
   obtain ⟨o, shape⟩ := shape
@@ -273,7 +271,7 @@ theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
 /-- The machine's own roots may have any type. -/
 theorem want_machine (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (m : Machine r) (ty : σ.Ty) :
     Clean σ f rootTy r ty :=
-  ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun b _ e => absurd e (machine_no_referent m), .inr (.inr m),
+  ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun _ _ e => absurd e (machine_no_referent m), .inr (.inr m),
     machine_no_slot m⟩
 
 /-- The roots a function's state begins with have the types its entry states. -/
@@ -282,7 +280,7 @@ theorem want_entry (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     (formed : sig.formed = true) (h : rootAt (stateAtEntry σ sig) r = some ty) : Clean σ f rootTy r ty := by
   obtain ⟨p, hp, h⟩ := rootAt_entry laws formed h
   have param : p.1 ∈ bindingRoots f := by
-    obtain ⟨sig', entry', names, _⟩ := reads.entry f hf
+    obtain ⟨sig', entry', _, names, _⟩ := reads.entry f hf
     rw [entry] at entry'
     cases entry'
     exact List.mem_append_left _ (by rw [← names]; exact List.mem_map.2 ⟨p, hp, rfl⟩)
@@ -292,7 +290,7 @@ theorem want_entry (reads : StateReading src prm sp bound) (laws : StateLaws σ)
       refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨p, ?_, rfl⟩))
       rw [entry]
       exact hp)
-    rw [h, ← e]
+    exact (show rootTy p.1 = some t from h).trans (show some p.2.1 = some t from e).symm
   rcases h with ⟨rfl, rfl⟩ | ⟨_, rfl, refers⟩
   · exact want_binding reads hf param typed
   · refine want_referent reads hf ?_
