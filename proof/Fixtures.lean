@@ -396,3 +396,5 @@ import Fixtures.StoreWays
 import Fixtures.EndedTemporaries
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.OuterReferencesTesting
+import Fixtures.OuterReferencesRunTesting
