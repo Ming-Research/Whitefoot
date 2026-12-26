@@ -140,14 +140,15 @@ theorem into_again (first : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_s
   refine ⟨show (1 : Nat) ≠ 11 by decide, fun le => absurd (show (20 : Nat) ≤ 1 from le) (by decide), fun _ => ?_⟩
   exact first.elim (fun h => .inr (.inr ⟨rfl, h⟩)) fun h => .inr (.inl h)
 
-theorem into_resume {q : Option Arrival} (first : pt.phase = 0) (into : Into f pt q) :
+theorem into_resume {q : Option Arrival} (first : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt")
+    (into : Into f pt q) :
     Into f pt (q.map (stmtContinuation posInfo f pt.pos)) := by
   intro a h
   obtain ⟨b, found, rfl⟩ := Option.map_eq_some_iff.1 h
   unfold stmtContinuation
   split
   · exact into b found
-  · exact into_again (.inl first) _ rfl
+  · exact into_again first _ rfl
 
 theorem into_bind {α : Type} {o : Option α} {g : α → Option Arrival} (h : ∀ x, Into f pt (g x)) :
     Into f pt (o.bind g) := fun a e => by
@@ -329,7 +330,8 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       cases prm.discarded pt g with
       | none => exact into_none
       | some _ => exact into_mapped
-  have resumeInto : pt.phase = 0 → Into f pt resume := fun h => into_resume h hNext
+  have resumeInto : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → Into f pt resume :=
+    fun h => into_resume h hNext
   have againInto : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → Into f pt again := into_again
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
     startEdge edge apart site listed discarding
@@ -360,7 +362,8 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | (refine into_or (hDiscarding _) ?_)
       | exact into_enter
       | exact into_none
-      | exact resumeInto (by first | assumption | (subst_vars; assumption))
+      | exact resumeInto (.inl (by first | assumption | (subst_vars; assumption)))
+      | exact resumeInto (.inr (kind_expr prod (by first | assumption | (subst_vars; assumption))))
       | exact againInto (.inl (by first | assumption | (subst_vars; assumption)))
       | exact againInto (.inr (kind_expr prod (by first | assumption | (subst_vars; assumption))))
       | exact into_lit 2 (by decide) (by decide) (by decide)
@@ -372,7 +375,7 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact into_lit 15 (by decide) (by decide) (by decide)
       | exact into_following
       | exact into_joined
-      | exact into_resume (by first | assumption | (subst_vars; assumption)) into_following
+      | exact into_resume (.inl (by first | assumption | (subst_vars; assumption))) into_following
       | exact into_bind fun _ => into_following
       | exact into_entered (by assumption)
       | exact hApart _ rfl
