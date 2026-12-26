@@ -16,11 +16,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::super::number::Num;
 use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom};
+use super::super::sources::operations::{constant_domain_value, constant_operand};
 use super::super::state::conditions::ConditionId;
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
-use super::super::state::{Point, State, StateFailure};
+use super::super::state::{Evaluated, Point, State, StateFailure};
 use super::super::truth::{self, Stated};
 use super::instances::INSTANCES;
 use super::literal::{AtomId, Lin, Literal, Rel};
@@ -179,6 +180,14 @@ pub(crate) struct Forming<S> {
     /// What each subscript of the clause being formed is over the problem's
     /// atoms, by its address in that clause.
     clause_offsets: HashMap<usize, Option<Shared<super::instances::Template>>>,
+    /// The same of the operands of each application it is over.
+    clause_operands: HashMap<usize, Option<Vec<Shared<super::instances::Template>>>>,
+    /// The value of each application of the clause being formed at arbitrary
+    /// bound variables.
+    clause_applications: Evaluated,
+    /// The clauses' reads of a row's result over a bound variable, by the
+    /// number a clause's [`super::instances::Key::Apply`] gives one.
+    applied_reads: Vec<Shared<clauses::AppliedRead>>,
     /// The number of each row a domain atom names.
     domain_rows: HashMap<SelectedRow, u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
@@ -249,6 +258,9 @@ impl<S> Forming<S> {
             clause_reads: self.clause_reads,
             clause_read_places: self.clause_read_places,
             clause_offsets: self.clause_offsets,
+            clause_operands: self.clause_operands,
+            clause_applications: self.clause_applications,
+            applied_reads: self.applied_reads,
             domain_rows: self.domain_rows,
             join_names: self.join_names,
             joins: self.joins,
@@ -587,6 +599,23 @@ impl<'s, 'f> Former<'s, 'f> {
 
     fn lin_of(&mut self, linear: &Linear<ValueId>) -> Result<Lin, StateFailure> {
         self.sum(&linear.terms, &linear.constant)
+    }
+
+    /// The value of `atom` where each of its operands is one literal's value
+    /// [REL-2, OP-17].
+    fn domain_value(&mut self, atom: &DomainAtom<ValueId>) -> Result<Option<bool>, StateFailure> {
+        let mut values = Vec::with_capacity(atom.operands.len());
+        for (position, operand) in atom.operands.iter().enumerate() {
+            let lin = self.lin_of(operand)?;
+            let value = match operand.terms.as_slice() {
+                _ if lin.is_constant() => constant_operand(&atom.row, position, &lin.constant),
+                [(value, Num::Small(1))] if operand.constant.is_zero() => self.state.constant_value(*value),
+                _ => None,
+            };
+            let Some(value) = value else { return Ok(None) };
+            values.push(value);
+        }
+        Ok(constant_domain_value(&atom.row, &values).map(|holds| holds == atom.positive))
     }
 
     fn domain(&mut self, atom: &DomainAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {

@@ -5,8 +5,10 @@
 
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
+use super::super::super::number::Num;
 use super::super::super::relation::{
-    Atom, DomainAtom, Formed as FormedRelation, RangeClause, Read, Relation, SelectedRow, Version, Written,
+    Application, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, SelectedRow, Shared, Sum, Version,
+    Written, compare, computed,
 };
 use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
@@ -270,15 +272,15 @@ fn a_range_requirement_is_instantiated_at_the_read_a_goal_compares() {
     });
 }
 
-/// A guard the template language cannot express must stop the judgment,
-/// even when a different fact suffices for its goal.
+/// A guard over a row the operation table does not have, which has no value,
+/// must stop the judgment, even when a different fact suffices for its goal.
 fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_>, at: Point, mut goal: Goal) {
     let mut clause = range_requirement(kept);
-    clause.guards.push(Relation::Atom(Atom::Domain(DomainAtom {
+    let unknown = computed(Root::Apply(Shared::new(Application {
         row: SelectedRow { family: "/", types: Vec::new() },
-        operands: Vec::new(),
-        positive: true,
+        operands: vec![Linear::term(computed(Root::Bound(0)))],
     })));
+    clause.guards.push(compare(&Sum::term(unknown), Written::LessEqual, &Sum::constant(Num::ZERO)));
     goal.assuming.push(Fact::Clause {
         name: ClauseName::Unnamed,
         clause,
