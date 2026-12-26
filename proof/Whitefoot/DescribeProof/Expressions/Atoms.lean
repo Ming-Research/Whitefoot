@@ -57,6 +57,8 @@ theorem literal_evaluated (laws : StateLaws (R.setting src)) (wf : st.WellFormed
       lit_named laws wf formed (typed v ty value type) a u
     exact .here row (.refl _) taken (addValue_roots st name (.lit v) ty) fun u out _ => holds u out
 
+private theorem kids_node (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
+
 /-- A name of a binding of the function's own, which the row reads whole. -/
 theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
@@ -75,9 +77,9 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
   have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n :
       (Held → Row SourcePt) → Row SourcePt) = fun k => .read (Place.binding f.readAct r) k := by
     funext k
-    simp only [withAtom, kids, measure, withPlace, Tree.kids, scope, withSteps]
+    simp only [withAtom, kids, measure, withPlace, kids_node, scope, withSteps]
   have acts_ : acts = [.read name r []] ∧ x = name := by
-    simp [atomActs, kids, measure', placeActs, Tree.kids, scope, PlaceAt.reading] at gives
+    simp [atomActs, kids, measure', placeActs, kids_node, scope, PlaceAt.reading] at gives
     exact ⟨gives.1.symm, gives.2.symm⟩
   obtain ⟨rfl, rfl⟩ := acts_
   rw [walk] at row ⊢
