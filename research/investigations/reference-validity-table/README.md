@@ -56,10 +56,23 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   says that no relation names the bounds of `all`, so OWN-7 has nothing by which
   the two range steps are one. The new checker compares `all` as one step
   whatever formation it came from, and so does the Lean model (`segAll` in
-  `proof/Whitefoot/Places.lean`). A write that could
-  move the segments writes the storage both formations name, so by the rules it
-  ends both references and the program above reads no released memory. This last
-  point is an argument, not a run.
+  `proof/Whitefoot/Places.lean`). What the rule should say is with the owner in
+  #2060, so nothing here decides it. The difference lets the new checker read no
+  released memory. No operation changes the bounds of a `Segments`, so its
+  segments move only when the `Box` that holds them is replaced. Both checkers
+  refuse by REF-2 each use of a reference after its storage was replaced, over
+  `Segments<Box<u64>>`:
+  - `kept` below the second formation, after the same box, or one at an index
+    nothing compares, was replaced through the first;
+  - `kept` or the first formation, after the whole `Segments` was replaced by
+    `set`, `swap` or a call;
+  - the first formation, after the same replacement made between the two.
+
+  The bound of an index below the later formation must then be proved again
+  (OP-4). A box replaced through the first formation before the second is formed
+  ends the references into that box and leaves the first formation valid.
+  Three of these are cases of the table (run 51875262621); the others were
+  judged as programs of commit `c8318a268` (run 51875263204).
 - A whole element replaced beside a reference through `all` (#2035) and a range
   clause that reads an ended reference (#2016) were judged by those works and
   not again here.
