@@ -298,6 +298,7 @@ theorem lenOf_same {b : RPlace T} (off : ∀ i, i ≠ k → w i = val i) (fresh 
   unfold lenOf
   rw [concretize_congr b fun i hi => off i (fresh i hi)]
 
+omit [DecidableEq T] in
 theorem truth_keeps (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val st act = true)
     (off : ∀ i, i ≠ k → w i = val i) : Keeps pr (truth tc w st act) k where
   ne i j hi hj h := by
@@ -326,6 +327,7 @@ theorem truth_keeps (yes : ∀ q, q.isApart = false → pr q = true → q.holds 
     simp only [Query.holds, off i hi, lenOf_same off fresh] at h ⊢
     exact h
 
+omit [DecidableEq T] in
 theorem truth_within {lo hi : Sym} {j : Nat}
     (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val st act = true)
     (off : ∀ i, i ≠ k → w i = val i) (at_ : w k = j) (ge : val lo ≤ j) (lt : j < val hi) :
