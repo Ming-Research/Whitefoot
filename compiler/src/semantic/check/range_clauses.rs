@@ -38,7 +38,7 @@ use super::super::range_facts::{
     RangeComparison,
 };
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, range_formed};
+use super::relation_shadow::{Judged, RelationSite, range_formed};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -428,6 +428,15 @@ impl Checker<'_, '_> {
         };
         names.iterations.insert(first.id(), 0);
         names.iterations.insert(second.id(), 1);
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: Some([first.id(), second.id()]),
+            binder: None,
+        };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
         let mut uses = Vec::new();
         for step in self
             .types
@@ -437,7 +446,7 @@ impl Checker<'_, '_> {
         {
             // [PRF-1] The draft's certificate also takes a comparison and a
             // multiplied one; the new checker reads them from the written
-            // steps.
+            // steps, and what they read is judged here.
             if self.types.declarations.rule_set() == crate::RuleSet::Draft {
                 let premise = self
                     .types
@@ -452,6 +461,9 @@ impl Checker<'_, '_> {
                     .first_child_with(premise, Production::AtomList)?
                     .is_none()
                 {
+                    if self.types.declarations.tree.first_child_with(premise, Production::AffineExpr)?.is_some() {
+                        self.judge_premise_reads(site, judged(premise))?;
+                    }
                     continue;
                 }
             }
@@ -496,8 +508,11 @@ impl Checker<'_, '_> {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             };
             // [RANGE-1] a use of a fact that states nothing at this concrete
-            // instance instantiates nothing.
+            // instance instantiates nothing, and one of a fact the new
+            // checker alone judges is that checker's: only what the step's
+            // values read is judged here.
             if self.body.unformed_range_facts.contains(&declaration) {
+                self.judge_premise_reads(site, judged(premise))?;
                 continue;
             }
             let Some(arity) = facts.get(&declaration).copied() else {

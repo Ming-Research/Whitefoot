@@ -417,6 +417,111 @@ fn a_generic_declaration_s_malformed_clause_is_reported_once() {
     ]);
 }
 
+/// [REL-3, PRF-1] an ordering of a type parameter's values forms at the
+/// template, and an instance at `Bool` leaves it inactive wherever it stands:
+/// an invariant owes nothing and states nothing there, a step states nothing,
+/// and a definition without a value is no failure. An integer instance is
+/// judged as usual.
+#[test]
+fn a_relation_a_concrete_instance_does_not_admit_states_nothing_there() {
+    let keep = |clauses: &str, body: &str| {
+        format!("fn keep<T: copy>(a: T, b: T) -> r: unit pure contract {{\n{clauses}  requires a <= b;\n}} {{\n{body}  return unit;\n}}\n\n")
+    };
+    let looped = |invariant: &str| {
+        keep("", &format!("  for (\n    i in 0_u64..3_u64,\n    invariant {invariant}\n  ) {{\n    invariant still: a <= b;\n  }}\n"))
+    };
+    let sum = "  define sum = a + b;\n";
+    let bools = unit_fn("probe", "yes: Bool, no: Bool", "", "  keep::<Bool>(a: yes, b: no);\n");
+    let words = |a: u8, b: u8| unit_fn("probe", "", "", &format!("  keep::<u64>(a: {a}_u64, b: {b}_u64);\n"));
+    let mut cases = Vec::new();
+    for (name, kept) in [
+        ("local invariant", keep("", "  invariant still: a <= b;\n")),
+        ("header invariant", looped("still_so: a <= b")),
+        ("header range invariant", looped("forall low(j in 0_u64..1_u64): a <= b")),
+        ("definition", keep(&format!("{sum}  requires sum <= a;\n"), "")),
+        ("definition of a definition", keep(&format!("{sum}  define more = sum + a;\n  requires more <= a;\n"), "")),
+        ("definition in a range clause", keep(&format!("{sum}  requires forall low(j in 0_u64..1_u64): sum <= a;\n"), "")),
+        ("definition in a postcondition", keep(&format!("{sum}  ensures sum <= sum;\n"), "")),
+        ("definition no clause reads", keep(sum, "")),
+    ] {
+        cases.push((name, format!("{kept}{bools}"), None));
+        cases.push((name, format!("{kept}{}", words(0, 0)), None));
+        cases.push((name, format!("{kept}{}", words(3, 1)), Some(("REL-6", "keep::<u64>(a: 3_u64, b: 1_u64)"))));
+    }
+    // The two steps bound `n` by `count` through the element, which the target
+    // does not read.
+    let bounded = |instance: &str, element: &str, given: &str| {
+        format!(
+            "fn keep<T: copy, const n: u64>(values: &Array<T, 1>, count: u64) -> r: unit pure contract {{\n  requires forall between(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count;\n}} {{\n  invariant enough: n <= count {{\n    use (n <= values^[0_u64]);\n    use (values^[0_u64] <= count);\n  }}\n  return unit;\n}}\n\n{}",
+            unit_fn("probe", &format!("values: &Array<{element}, 1>, count: u64"), given, &format!("  keep::<{instance}>(values: values, count: count);\n"))
+        )
+    };
+    let within = "  requires forall within(q in 0_u64..1_u64): 5_u64 <= values^[q], values^[q] <= count;\n";
+    cases.push(("steps at an integer", bounded("u64, 5", "u64", within), None));
+    cases.push(("steps not needed at Bool", bounded("Bool, 0", "Bool", ""), None));
+    let needed = "invariant enough: n <= count {\n    use (n <= values^[0_u64]);\n    use (values^[0_u64] <= count);\n  }";
+    cases.push(("steps needed at Bool", bounded("Bool, 5", "Bool", ""), Some(("REL-6", needed))));
+    hold(&cases);
+}
+
+/// [MOD-5, OWN-17, REF-2] a step that names a range clause only the new
+/// formation forms reads in its values only what its place lets it read, in
+/// a local invariant and in a separation certificate, whose comparisons are
+/// judged alike.
+#[test]
+fn a_step_naming_a_moved_range_clause_reads_only_what_it_may() {
+    let below = "forall low(j in 0_u64..4_u64): rows^[j] <= table[j]";
+    let small = |value: &str| format!("  invariant small: rows^[i] <= 9_u64 {{\n    use low({value});\n  }}\n");
+    let apart = |step: &str| format!("  for (\n    k in 0_u64..4_u64,\n    apart(x, y) {{\n      use {step};\n    }}\n  ) {{\n  }}\n");
+    let probe = |parameters: &str, before: &str, value: &str| {
+        let one = |clauses: &str, body: &str| {
+            unit_fn("probe", &format!("{parameters}, rows: &Array<u64, 4>, i: u64"), &format!("{clauses}  requires i < 4_u64;\n"), &format!("{before}{body}"))
+        };
+        let required = format!("  requires {below};\n");
+        let headed = format!("  for (\n    k in 0_u64..4_u64,\n    invariant {below}\n  ) {{\n  {}  }}\n", small(value));
+        [
+            ("requirement", one(&required, &small(value))),
+            ("header invariant", one("  requires forall given(j in 0_u64..4_u64): rows^[j] <= table[j];\n", &headed)),
+            ("apart", one(&required, &apart(&format!("low({value})")))),
+            ("apart comparison", one(&required, &apart(&format!("({value} <= 3_u64)")))),
+        ]
+    };
+    let mut wrong = Vec::new();
+    let mut expect = |site: &str, value: &str, rule: Option<&str>, verdict: Result<(), CompilationFailure>| {
+        let cited = verdict.as_ref().err().and_then(CompilationFailure::rule_id);
+        let right = match rule {
+            Some(rule) => cited == Some(rule),
+            None => !matches!(cited, Some("MOD-5" | "OWN-1" | "REF-2")),
+        };
+        if !right {
+            wrong.push(format!("== {site}: {value}: {:?}", verdict.map_err(|failure| failure.to_string())));
+        }
+    };
+    let interface = "public struct Pair {\n  public left: u64;\n  right: u64;\n}\n";
+    for (value, rule) in [("p.right", Some("MOD-5")), ("p.left", None)] {
+        for (site, items) in probe("p: Pair", "", value) {
+            let main = format!("alias Pair = pkg::data::Pair;\n\n{}", program(&format!("{TABLE}{items}")));
+            let verdict = Modules::new(
+                "pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry main = pkg::main;\n",
+                &[("data/module.wfm", interface), ("main.wf", &main)],
+            )
+            .with(|graph, inputs| crate::check_module_program_under(graph, inputs, CompilerLimits::default(), RuleSet::Draft));
+            expect(site, value, rule, verdict);
+        }
+    }
+    let ended = "  let held = slots_new::<u64, 4>();\n  place_back(window: &held, value: 1_u64);\n  let at = &held[0_u64];\n  clear(window: &held);\n";
+    for (parameters, before, value, rule) in [
+        ("b: Box<u64>", "  let c = move b;\n", "b.inner", Some("OWN-1")),
+        ("n: u64", ended, "at^", Some("REF-2")),
+        ("n: u64", "", "n", None),
+    ] {
+        for (site, items) in probe(parameters, before, value) {
+            expect(site, value, rule, judge(&program(&format!("{TABLE}{items}")), RuleSet::Draft));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [REL-3, REL-4] the subscripts a requirement reads are judged at the
 /// function that declares it, whether or not anything calls it.
 #[test]

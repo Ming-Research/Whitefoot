@@ -427,11 +427,7 @@ impl Checker<'_, '_> {
         match self.decided(judged, shadow, active)? {
             Decided::Active(value) => Ok(Some(value)),
             Decided::Inactive(_) => {
-                self.types
-                    .contracts
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .deactivate(function, place, kept);
+                self.deactivate(function, place, kept);
                 Ok(None)
             }
             Decided::Moves(stop) => {
@@ -439,6 +435,16 @@ impl Checker<'_, '_> {
                 Ok(None)
             }
         }
+    }
+
+    /// Notes that the relation of `function` in `place` kept under `node`
+    /// states nothing at this instance [REL-3].
+    pub(super) fn deactivate(&self, function: crate::semantic::model::FunctionId, place: RelationPlace, node: &crate::NodePath) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .deactivate(function, place, node);
     }
 
     /// The relation of `function` in `place` kept under `node`, which the new
@@ -470,7 +476,8 @@ impl Checker<'_, '_> {
 
     /// The premise a certificate's step writes at `premise`, formed anew: the
     /// comparison, or the values a named step writes [PRF-1, PRF-2]. The
-    /// certificate's own judgment rejects one that does not form.
+    /// certificate's own judgment rejects one that does not form, and one a
+    /// concrete instance's types do not admit is inactive there [REL-3].
     pub(super) fn shadow_premise(&self, site: RelationSite<'_>, premise: NodeId) -> Result<Option<Shadow>, CheckStop> {
         if self.types.declarations.rule_set() != crate::RuleSet::Draft {
             return Ok(None);
@@ -497,7 +504,7 @@ impl Checker<'_, '_> {
             formed: formed.is_ok(),
             record: None,
             draft,
-            inactive: false,
+            inactive: !self.at_symbolic_instance(&site) && matches!(formed, Err(FormationFailure::Refused { .. })),
             unformed: false,
             limit: match formed {
                 Err(FormationFailure::Unsupported { node, .. }) => Some(node),
@@ -505,6 +512,20 @@ impl Checker<'_, '_> {
             },
             met: met.into_inner(),
         }))
+    }
+
+    /// Judges the reads of the step's premise at `judged.node` where no active
+    /// form of what it names or states is there to judge them with: the step
+    /// is the new checker's, which asks only for the values.
+    pub(super) fn judge_premise_reads(&mut self, site: RelationSite<'_>, judged: Judged<'_>) -> Result<(), CheckStop> {
+        let Some(shadow) = self.shadow_premise(site, judged.node)? else {
+            return Ok(());
+        };
+        // The certificate rejects a premise that does not form.
+        if !shadow.formed && shadow.limit.is_none() {
+            return recorded(Some(shadow), Ok(()));
+        }
+        self.judge_reads(judged, &shadow.met)
     }
 
     /// Judges what the relation or definition at `judged.node` reads by the
@@ -647,6 +668,21 @@ impl Checker<'_, '_> {
     ) -> Option<[FormationFailure; 2]> {
         let failure = |site| self.value_failure_in(definition_site(context, bindings, site), expression).0;
         Some([failure(Site::Requires)?, failure(Site::Ensures)?])
+    }
+
+    /// Whether the contract definition written as `expression` has no value at
+    /// this concrete instance alone, whose types its form does not admit: the
+    /// clauses that read it are inactive there [REL-3].
+    pub(super) fn definition_inactive(
+        &self,
+        context: FunctionContext<'_, '_>,
+        expression: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> bool {
+        !self.at_symbolic_instance(&definition_site(context, bindings, Site::Requires))
+            && self
+                .definition_failures(context, expression, bindings)
+                .is_some_and(|failures| failures.iter().all(|failure| matches!(failure, FormationFailure::Refused { .. })))
     }
 
     /// Keeps the certificate written after a local invariant of `function`

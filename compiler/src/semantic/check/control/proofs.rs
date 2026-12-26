@@ -94,23 +94,20 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// What the active checker reads of a relation one of the local
-    /// invariant's own parts writes, at `judged.node`: `None` where the new
-    /// checker alone judges the part, whose stop `stopped` keeps, the first.
+    /// invariant's own parts writes, at `judged.node`. Where the new checker
+    /// alone judges the part, `stopped` keeps its stop, the first.
     fn local_part<T>(
         &mut self,
         judged: Judged<'_>,
         shadow: Option<Shadow>,
         active: Result<T, CheckStop>,
         stopped: &mut Option<SemanticUnsupported>,
-    ) -> Result<Option<T>, CheckStop> {
-        match self.decided(judged, shadow, active)? {
-            Decided::Active(value) => Ok(Some(value)),
-            Decided::Inactive(stop) => Err(stop),
-            Decided::Moves(stop) => {
-                *stopped = stopped.take().or(Some(stop));
-                Ok(None)
-            }
+    ) -> Result<Decided<T>, CheckStop> {
+        let decided = self.decided(judged, shadow, active)?;
+        if let Decided::Moves(stop) = &decided {
+            *stopped = stopped.take().or_else(|| Some(stop.clone()));
         }
+        Ok(decided)
     }
 
     pub(super) fn check_local_invariant(
@@ -162,7 +159,25 @@ impl<'unit> Checker<'_, 'unit> {
             AffineProofOwner::InvariantTarget,
             &mut stopped,
         );
-        let target = self.local_part(judged(node), shadow, formed, &mut stopped)?;
+        let target = match self.local_part(judged(node), shadow, formed, &mut stopped)? {
+            Decided::Active(target) => Some(target),
+            Decided::Moves(_) => None,
+            // [REL-3] it owes nothing here and states no fact, and its
+            // certificate has no target: the block keeps no statement of it.
+            Decided::Inactive(_) => {
+                let node_path = self.types.declarations.tree.path(node)?.clone();
+                self.deactivate(context.function.id, RelationPlace::LocalInvariant, &node_path);
+                self.body.inactive_invariants.insert(declaration.id());
+                let inactive = CheckedSourceProof {
+                    node_path,
+                    declaration: declaration.id(),
+                    name,
+                    target: None,
+                    uses: Vec::new(),
+                };
+                return Ok(Checker::continuing_statement(CheckedStatement::Proof(inactive), EffectSet::NONE));
+            }
+        };
         let target_moves = target.is_none();
         let premise_nodes = self
             .types
@@ -215,8 +230,12 @@ impl<'unit> Checker<'_, 'unit> {
                     AffineProofOwner::ProofUse,
                     &mut stopped,
                 );
-                self.local_part(judged(premise), shadow, formed, &mut stopped)?
-                    .map_or(CheckedProofUseSource::Moved, CheckedProofUseSource::Relation)
+                match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
+                    Decided::Active(relation) => CheckedProofUseSource::Relation(relation),
+                    Decided::Moves(_) => CheckedProofUseSource::Moved,
+                    // [PRF-1] an inactive step states nothing.
+                    Decided::Inactive(_) => continue,
+                }
             } else {
                 let usage = self.types.declarations.use_at(
                     check_context,
@@ -242,10 +261,18 @@ impl<'unit> Checker<'_, 'unit> {
                         bindings,
                     );
                     match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
-                        Some(Some(instance)) => CheckedProofUseSource::Range(instance),
-                        Some(None) => continue,
-                        None => CheckedProofUseSource::Moved,
+                        Decided::Active(Some(instance)) => CheckedProofUseSource::Range(instance),
+                        // The fact has no active form, so nothing has judged
+                        // what the step's values read.
+                        Decided::Active(None) => {
+                            self.judge_premise_reads(site, judged(premise))?;
+                            continue;
+                        }
+                        Decided::Moves(_) => CheckedProofUseSource::Moved,
+                        Decided::Inactive(_) => continue,
                     }
+                } else if self.body.inactive_invariants.contains(&declaration) {
+                    continue;
                 } else if self.body.computed_invariants.contains(&declaration) {
                     return self
                         .types
