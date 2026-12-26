@@ -832,11 +832,11 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
       rw [row]
       exact .outside _
   · -- A join point.
-    have owed := fun x' => joined_owed (x := x') C.at' start block
+    have owed := fun j x' => joined_owed (j := j) (x := x') C.at' start block
     simp only [stmtRow, five, early5, own, block, kind, ↓reduceIte]
     split
     · rename_i n j more chain
-      refine .finish _ (joins_binding C five start rfl C.plain (.inl rfl) ?_ fun x' => (owed x').1 n more chain)
+      refine .finish _ (joins_binding C five start rfl C.plain (.inl rfl) ?_ fun x' => (owed j x').1 n more chain)
       have mem : j ∈ joinsAt f.body pt.pos.dropLast ss
           (siteKey ss (joinSiteOf f.body pt.pos.dropLast ss (pt.pos.getLast?.getD 0) x)) := by
         refine (List.dropWhile_sublist (fun i => i != pt.pos.getLast?.getD 0)).subset ?_
@@ -848,7 +848,7 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
       rw [stmtAt_snoc pt.pos.dropLast f.body j even, block, Option.bind_some, there]
     · rename_i last
       exact .finish _ (joins_binding C five start rfl C.plain (.inr rfl) ⟨t, _, C.at', start⟩ fun x' =>
-        (owed x').2 fun n j more chain => last n j more chain)
+        (owed 0 x').2 fun n j more chain => last n j more chain)
   · -- Past the last join.
     simp only [stmtRow, six, early6, own, block, kind, ↓reduceIte]
     refine of_edge fun a target => ?_
