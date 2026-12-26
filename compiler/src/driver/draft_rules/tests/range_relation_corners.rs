@@ -417,3 +417,31 @@ fn a_separation_certificate_names_rows_of_two_iterations() {
         ("a step twice", program(apart, row, &["inj(i, j)", "inj(i, j)"]), Some("PRF-1")),
     ]);
 }
+
+/// [DER-1, OP-17] An owed clause fails where every guard holds and some
+/// conclusion does not. So one guard that the bounds refute is enough, a
+/// guard that they give or leave open adds nothing to a conclusion it does
+/// not imply, and the rejection names the conclusion that fails [REL-6].
+#[test]
+fn an_owed_clause_fails_where_its_guards_hold_and_a_conclusion_does_not() {
+    let clauses = "v: &[u64], b: u64, c: u64";
+    let small = format!("{EACH}: v^[k] <= 9_u64");
+    let owed = |guards: &str, conclusions: &str| {
+        from(clauses, &[&small, "b <= 9_u64"], &format!("{EACH} when {guards}: {conclusions}"))
+    };
+    let either = "bor(bnot(v^[k] +defined b), c <= 4_u64)";
+    let both = "band(bnot(v^[k] +defined b), c <= 4_u64)";
+    let named = owed(either, "c <= 4_u64, c <= 3_u64");
+    assert_judged(&[
+        ("one of two guards fails", owed("c <= 4_u64, bnot(v^[k] +defined b)", "c <= 3_u64"), None),
+        ("a guard the bounds give", owed("v^[k] +defined b", "c <= 4_u64"), REFUSED),
+        ("a guard whose other member is the conclusion", owed(either, "c <= 4_u64"), None),
+        ("a guard whose other member is weaker", owed(either, "c <= 3_u64"), REFUSED),
+        ("a guard one of whose members fails", owed(both, "c <= 3_u64"), None),
+        ("two conclusions, the second not derived", named.clone(), REFUSED),
+    ]);
+    let failure = super::judge(&format!("{named}{}", super::MAIN), crate::RuleSet::Draft).expect_err("c may be 4");
+    let text = failure.to_string();
+    let atom = super::requirement_subscripts::field(&text, "atom");
+    assert!(atom.ends_with("c <= 3_u64") && !atom.contains("c <= 4_u64, c"), "{text}");
+}
