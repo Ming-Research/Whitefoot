@@ -278,6 +278,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
+import Fixtures.InPlaceMoments
 import Fixtures.InPlaceResults
 import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement

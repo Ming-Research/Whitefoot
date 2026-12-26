@@ -1358,6 +1358,7 @@ import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
+import Whitefoot.RowWalks
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
