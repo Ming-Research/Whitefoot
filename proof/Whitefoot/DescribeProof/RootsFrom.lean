@@ -329,7 +329,11 @@ theorem act_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tru
       (List.all_eq_true.1 h5 lo List.mem_cons_self)
       (List.all_eq_true.1 h5 hi (List.mem_cons_of_mem _ List.mem_cons_self)) (termReads_ok h6)).1
   | write root place wk ver => exact write_from _ _ _ _ _
-  | through ref place wk ver => exact writeThrough_from _ _ _ _ _ _ _
+  | through ref place wk ver =>
+    show RootsFrom st (st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
+      (st.canonWrite wk) ver)
+    exact writeThrough_from st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite wk)
+      ver none
   | branch c truth site => exact addFact_from _ _ _ _ _ _
   | arm s arms k site => exact arm_from _ _ _ _ _
   | binder x upper inside site => exact binderEdge_from laws w x upper inside site
