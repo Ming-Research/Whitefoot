@@ -23,8 +23,8 @@ records (#762). Three things stand between them.
 
 1. That the construct table's rows meet `RealizesProgram` is proved of one
    program (`firstCase_realizes`) and not of every program (#1225). The
-   relation itself admits no overlapped run, self-tail transfer, host call,
-   host input or end of the execution (#1888), and no closing of a shared
+   relation itself admits no overlapped run (#1890), no self-tail transfer
+   (#1889), no start of a host function (#1896), and no closing of a shared
    handle and no creation of a frozen object or a one-word cell (#1899). The
    witness takes only a program within the limit of `ViewPremises` (#1891).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
@@ -176,8 +176,8 @@ theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w s
     StatementsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.statementStops_never (R := w.realized src env)
     (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
-    (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
 reads one-word cells only before the statement's point. -/
@@ -186,9 +186,9 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
     GuardsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.guardStops_never (R := w.realized src env)
     (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
-    (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free) own.transfers
-    own.named
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
+    own.transfers own.named
     (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
 
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
@@ -218,7 +218,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     owned SiteCode SourcePt R.BodyTy (w.realized src env) (codeRealizes accepts h.ownership free)
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
-      (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+      (h.ownership.handles free) (h.ownership.quiet free)
+      (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.code src) env .contexts :=
