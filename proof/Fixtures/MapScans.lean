@@ -111,7 +111,7 @@ private def retryAndCopy (size : Nat) : Bool := Id.run do
   let run (n : Nat) : Row Unit := .mapScan trial.maps (.ref p) (.ref q) 0 4 (some n) fun answer =>
     match answer with
     | .needs 32 => .finish (.goto ())
-    | .next 4 => .keySetReadKey (.ref q) 4 (.range dst (bytes.take size)) fun len =>
+    | .next 4 => .keySetReadKey (.ref q) 4 (.range dst.run (bytes.take size)) fun len =>
         .finish (.ret [.int 64 false (Int.ofNat len)])
     | _ => .outside "unexpected scan step"
   let .ok before failed (.goto ()) := execRow {} (run 31) st [] | return false

@@ -71,7 +71,7 @@ theorem slots_root {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat} :
   rfl
 
 theorem under_slots {R : Root} {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat}
-    (hq : q.root = R) : under R (.elems q (slotPlaces sub q h c offs)) :=
+    (hq : q.root = R) : under R (.elems q.run (slotPlaces sub q h c offs)) :=
   ⟨hq, fun e he => (slots_root e he).trans hq⟩
 
 /-- The entries a key set selects in a map lie under the map's root. -/
@@ -202,9 +202,17 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
       obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
       exact hes e (List.mem_of_getElem? he)
     case range t lo hi =>
-      simp only [selStep, Option.some.injEq] at h
-      subst h
-      exact ⟨hb, fun e he => hes e (List.mem_of_mem_drop (List.mem_of_mem_take he))⟩
+      simp only [selStep] at h
+      split at h
+      · cases h
+      · obtain rfl := Option.some.inj h
+        exact ⟨hb, fun e he => hes e (List.mem_of_mem_drop (List.mem_of_mem_take he))⟩
+    case measure m =>
+      simp only [selStep] at h
+      split at h
+      · obtain rfl := Option.some.inj h
+        exact hb
+      · cases h
     all_goals first
       | exact absurd rfl ha
       | simp [selStep] at h
@@ -473,8 +481,8 @@ theorem placed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty}
   rw [typed_congr h]
   cases x with
   | one q =>
-    simp only [RowEdit.wordPos,
-      storageAt_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt) (q := ⟨q.root, q.path.dropLast⟩) h rfl]
+    simp only [wordPos_congr (q := q) fun z (root : z.root = q.root) =>
+      addressTy_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt) (q := z) (by rw [root]; exact h) rfl]
   | elems => rfl
 
 omit [DecidableEq Ty] in
@@ -510,9 +518,9 @@ theorem anchor_outside {st : Store} {act : ActId} {i : Nat} {v : Held} {x : Sel}
   | range b es ks =>
     simp only [Held.sel?, Option.some.injEq] at hx
     subst hx
-    have hb : b ∈ (Held.range b es ks).support.places := by
+    have hb : b.toPlace ∈ (Held.range b es ks).support.places := by
       simp [Held.support, Held.base, RefSupport.places]
-    exact ne b (List.all_eq_true.mp pass.2 b hb)
+    exact ne b.toPlace (List.all_eq_true.mp pass.2 b.toPlace hb)
 
 omit [DecidableEq Ty] in
 theorem selects_sel {h : Held} {x : Sel} (hs : h.selects x = true) : h.sel? = some x := by
