@@ -528,12 +528,12 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm (hst.top fr rfl rfl rfl rfl ⟨same rfl rfl top.1, rest⟩ rfl ⟨rfl, waits hk rfl⟩)
+    exact set hm (hst.top fr rfl rfl rfl rfl ⟨same (g := f) rfl rfl top.1, rest⟩ rfl ⟨rfl, waits hk rfl⟩)
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set hm (hst.top fr rfl rfl rfl rfl ⟨same rfl rfl top.1, rest⟩ rfl ⟨rfl, waits hk rfl⟩)
+      exact set hm (hst.top fr rfl rfl rfl rfl ⟨same (g := f) rfl rfl top.1, rest⟩ rfl ⟨rfl, waits hk rfl⟩)
     · cases h
   | overlap members cells next => exact hk.elim
   | create kind walk v dest next =>
@@ -578,7 +578,7 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
       exact set (keep hm (OwnStep.complete_strands _ (by assumption)))
         (hst.top fr rfl rfl rfl rfl (on hk rfl rfl) (before (calm_complete ended).2) (run_settled run))
     · cases h
-  | host fn args waits dest writes next =>
+  | host fn args blocks dest writes next =>
     simp only [applyControl] at h
     split at h
     · split at h

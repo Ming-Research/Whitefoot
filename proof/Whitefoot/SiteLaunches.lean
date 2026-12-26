@@ -147,6 +147,7 @@ def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace St
   store m f := m.store.renamed (swapOwner f.act (homeIn f.point.inside f.act))
   place pt act p := p.renamed (swapOwner act (homeIn pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (homeIn pt.inside act)) h
+  covers _ _ _ _ h := Place.renamed_covers h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
@@ -263,6 +264,16 @@ theorem siteCode_launchesSeparate {c : SiteCode} {env : Env} (answers : SiteAnsw
   launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
 
+/-- No place a member of a source's site writes overlaps a word another's place
+is found through, for a site of any form, where also no view writes such a word
+(`WritesSpareWords`). -/
+theorem siteCode_launchWordsApart {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+    (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env)
+    (spared : WritesSpareWords c env (siteReading c env)) :
+    LaunchWordsApart c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
+  launchWordsApart (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
+    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env) spared
+
 /-! ## The element a place names -/
 
 /-- The path below a place that a field or element step of this reading
@@ -343,6 +354,7 @@ theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : Act
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms siteCode_launchesSeparate
+#print axioms siteCode_launchWordsApart
 #print axioms concretize_kept
 
 end Kernel

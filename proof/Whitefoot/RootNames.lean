@@ -63,6 +63,11 @@ theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r
   simp only [Place.overlaps, Bool.or_eq_true] at h ⊢
   exact h.imp same same
 
+theorem Place.renamed_covers {g : Root → Root} {x y : Place} (h : x.covers y = true) :
+    (x.renamed g).covers (y.renamed g) = true := by
+  simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨by rw [h.1], h.2⟩
+
 /-! ## Rows from a store under other names -/
 
 section Names

@@ -707,8 +707,8 @@ theorem return_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
       obtain ⟨⟨g, args⟩, call⟩ := Option.isSome_iff_exists.1 calls
       obtain ⟨e, he, made, info, given⟩ := call_point reads hf at_ member.kind member.whole kids call
         (kept rfl c rest g args kids call) next state
-      have start : e.callPoint = SPt.of { fn := f.name, pos := pos, phase := memberReturnPhase,
-          caller := some (.call act) } := by
+      have start : e.callPoint = SPt.of
+          { fn := f.name, pos := pos, phase := memberReturnPhase, caller := some (.call act) } := by
         unfold SymEdge.callPoint
         rw [made.src, made.k, call_zero]
         first

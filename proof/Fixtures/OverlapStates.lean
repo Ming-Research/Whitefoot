@@ -619,8 +619,8 @@ def programs : List (String × String) := [
     "  let x = 1_u64;", "  let y = 2_u64;"]),
   ("a site of calls in a conditional that is a member", scopeBefore "  let sum = one +wrap one;"),
   ("a loop whose iterations end in a call",
-    text ["fn drop(value: u64) -> result: unit pure {", "  return unit;", "}", ""]
-      (array "a" 3 :: times 3 ["    set a[i] = i;", "    drop(value: i);"])),
+    text ["fn ignore(value: u64) -> result: unit pure {", "  return unit;", "}", ""]
+      (array "a" 3 :: times 3 ["    set a[i] = i;", "    ignore(value: i);"])),
   ("two loops, each a site inside a member", text []
     ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"])),
   ("a loop through a reference beside another", given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
