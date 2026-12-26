@@ -38,7 +38,8 @@ def Spread (f : SourceFn) (all now later : List (Act σ)) : Prop :=
     now = all.filter (fun a => !keep a) ∧ later = all.filter keep
 
 theorem spread_all (f : SourceFn) (all : List (Act σ)) : Spread f all all [] :=
-  ⟨fun _ => false, fun _ h => absurd h Bool.false_ne_true, by simp, by simp⟩
+  ⟨fun _ => false, fun _ h => absurd h Bool.false_ne_true, (List.filter_eq_self.2 fun _ _ => rfl).symm,
+    (List.filter_eq_nil_iff.2 fun _ _ => Bool.false_ne_true).symm⟩
 
 /-- The code's way from `p` to the point `d`, the acts from `p` on being
 `acts`. It passes no point of the machine between the two, and acts are left to
@@ -104,6 +105,12 @@ theorem chain_route (c : SrcCode σ) (f : SourceFn) (inv : SPos → Option Local
 
 /-! ## The points a function reaches -/
 
+private theorem range_some (n : Nat) : List.range (max 1 n) ≠ [] := by
+  intro none'
+  have len := congrArg List.length none'
+  rw [List.length_range, List.length_nil] at len
+  omega
+
 /-- A point that needs edges or ends by its statement's form needs one at
 least. -/
 theorem needed_some {prm : RowParams} {src : Source} {f : SourceFn} {s : Tree} {p : SourcePt} {ks ends : List Nat}
@@ -111,19 +118,16 @@ theorem needed_some {prm : RowParams} {src : Source} {f : SourceFn} {s : Tree} {
   unfold neededEdges at h
   dsimp only at h
   repeat' split at h
-  all_goals try (obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h)
+  all_goals first
+    | (simp only [Option.bind_eq_some_iff] at h
+       obtain ⟨_, _, h⟩ := h)
+    | skip
   all_goals repeat' split at h
   all_goals first
-    | exact absurd h (by simp)
-    | (simp only [Option.some.injEq, Prod.mk.injEq] at h
-       obtain ⟨rfl, rfl⟩ := h
-       first
-         | exact .inl (by simp)
-         | exact .inr (by simp)
-         | exact .inl fun none' => by
-             have len := congrArg List.length none'
-             rw [List.length_range, List.length_nil] at len
-             omega)
+    | (cases h; done)
+    | (cases h; exact .inl (List.cons_ne_nil _ _))
+    | (cases h; exact .inr (List.cons_ne_nil _ _))
+    | (cases h; exact .inl (range_some _))
 
 /-- The code goes on from each point it enters, or its activation ends
 there. -/
@@ -296,13 +300,13 @@ theorem nextInputs_listed (reads : R.Reads src) {H : SPt} {ins : List (SPt × Li
     | cons x l ih =>
       intro nodup mem
       rw [List.map_cons, List.nodup_cons] at nodup
-      rcases List.mem_cons.1 mem with rfl | mem
+      rcases List.mem_cons.1 mem with rfl | later
       · simp [List.lookup]
       · have apart : (H == x.1) = false := beq_eq_false_iff_ne.2 fun same =>
-          nodup.1 (List.mem_map.2 ⟨_, mem, same⟩)
+          nodup.1 (List.mem_map.2 ⟨_, later, same⟩)
         obtain ⟨y, z⟩ := x
         simp only [List.lookup, apart]
-        exact ih nodup.2 mem
+        exact ih nodup.2 later
   rw [keyed _ nodup h]
   rfl
 
@@ -374,7 +378,7 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
       · exact partIn x (List.mem_append_left _ (List.mem_cons_of_mem _ hx))
       · rw [goal]
         exact .last _ _ _ (.step (partIn _ (List.mem_append_right _ (List.mem_singleton.2 rfl))))
-    refine .via _ _ _ _ (headerPt f q) _ ?_ (by decide) (spread_all f _) (.inl rfl) onward
+    refine .via _ _ _ _ (headerPt f q) _ ?_ (show "header" ≠ "" by decide) (spread_all f _) (.inl rfl) onward
     rcases headerPart_takes _ _ _ f settled found he passes with ⟨info', ht⟩ | taken
     · exact .headerEnter info' (partIn _ ht)
     · refine .headerNext _ _ info (partIn _ (by rw [points]; exact List.mem_append_left _ List.mem_cons_self)) ?_

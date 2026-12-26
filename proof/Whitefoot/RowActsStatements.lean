@@ -444,16 +444,6 @@ inductive LeavesIn {σ : StateSetting} (act : ActId) (t : Array Event) (ends : L
       LeavesIn act t ends (st.perform (.leave root)) gone { a with history := h } b →
       LeavesIn act t ends st (.leave root :: gone) a b
 
-/-- Whether the store `s` holds the reference an arrival's store holds at the
-place of each ordinary root of the state `st`, where the arrival counts it as
-valid: what `Reader.holdsAt` says the other way, of references. An edge's acts
-can have a root no machine has, a scrutinee's or an outcome's value among them,
-whose binding is valid in no trace, so nothing is said of one. An owned value
-the row has taken and an act has not is no reference. -/
-def Reader.referencesAt {σ : StateSetting} (st : State σ) (s : Store) (a : ArrivalAt σ) : Bool :=
-  st.roots.all fun r => (st.formal? r.1).isSome || (a.place r.1).all fun p => (a.store.get? p).all fun h =>
-    h.targets.isNone || !σ.refValid a.history p.root || decide (s.get? p = some h)
-
 /-- The names of a started call's arguments stand, in the state `st` after the
 acts of its edge, for the values the row gave the started function. An edge
 that has an act settles them under each valuation `out` admits, whether or not
@@ -473,10 +463,8 @@ makes no call are taken from the reading of the machine `m` before the step.
 The edge ends with the acts `gone`, by which bindings leave scope. Those before
 them, `made`, lead to the arrival `a`, which has the validity of the moment `t`
 and, at each ordinary root the state there has, what the moment's store holds
-(`Reader.holdsAt`); and that store holds each valid reference `a`'s does
-(`Reader.referencesAt`), so the reference is the one the trace bound last. The
-bindings that leave change no store, so one comparison serves every arrival from
-there on.
+(`Reader.holdsAt`). The bindings that leave change no store, so one comparison
+serves every arrival from there on.
 
 `gone` is every such act at the edge's end, and each arrival they pass has the
 validity with the ends of `ends` so far (`LeavesIn`). They are so taken in any
@@ -524,7 +512,6 @@ def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (∀ root, .leave root ∈ made → ∀ pos, root ∉ rootsBefore fn pos) ∧
     (∀ root, .leave root ∈ gone → ∀ o, a.place root ≠ some { root := .state o, path := [] }) ∧
     Reader.holdsAt (st0.applyAll made) t.store a = true ∧
-    Reader.referencesAt (st0.applyAll made) t.store a = true ∧
     (∀ gone' : List (Act (R.setting src)), gone'.Perm gone →
       ∃ b, LeavesIn g.readAct t.trace ends (st0.applyAll made) gone' a b) ∧
     (∀ next, R.stateAt src (SPt.of g.point) = some next → ∀ r ∈ (st0.applyAll e.acts).roots,
