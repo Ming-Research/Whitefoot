@@ -46,7 +46,7 @@ def missed (L : Lowered) : List String :=
      ("programReleasesOwners", programReleasesOwners cells L.pr L.prog),
      ("releaseInputsFormed", releaseInputsFormed L.prog)]
   let ofRun := ["realizes", "CapturesKept", "ApartGround", "JoinsTakeUnboundStarts", "RowsKeepHandles",
-    "ExitsWalkTheirType", "StartsWalkTheirType"]
+    "ExitsWalkTheirType", "StartsWalkTheirType", "ReturnedCopiesOwnNothing"]
   let report := checkRun L
   (premises.filterMap fun (n, ok) => if ok then none else some n) ++ premisesMissed L ++
     ofRun.filter fun n => !(report.of n).isEmpty
@@ -199,9 +199,7 @@ def thirdBoxed : Owned := .agg false 2 (.full (boxed (u 5)) .nil)
 
 /-- The events `use` on the entry of a map `m` that a key of two bytes names,
 `m[k^]`, with the functions `rest`. The entry's type is an enum of an empty
-variant and one with a box, or, for `Three`, of a third variant too. It has no
-copy: `resultsLandDead` admits no update of a target that has it and is not
-primitive. -/
+variant and one with the type `e`, or, for `Three`, of a third variant too. -/
 def onEntry (use : RPlace T → List (Ev T)) (e : T) (rest : OwnProgram T := []) : Lowered :=
   { prog := { result := some "Status",
               locals := [("m", s!"Map<{e}>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref)],
