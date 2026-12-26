@@ -48,6 +48,7 @@ mod postcondition_subscripts;
 mod products;
 mod range_clauses;
 mod range_disequalities;
+mod range_relation_corners;
 mod range_relations;
 mod refusals;
 mod relation_shape_corners;

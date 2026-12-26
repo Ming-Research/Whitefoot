@@ -15,7 +15,7 @@ use crate::semantic::kernel::tallies::{Counting, Tally};
 /// the one a rejection cites, and fails with every program whose verdict or
 /// rule is another, or one of whose functions named `probe…` the new checker
 /// does not decide. A relation not formed [REL-5] is rejected before that.
-fn assert_judged(programs: &[(&str, String, Option<&str>)]) {
+pub(super) fn assert_judged(programs: &[(&str, String, Option<&str>)]) {
     let mut wrong = Vec::new();
     for (name, items, rule) in programs {
         let (verdict, made) = decisions(|| judge(&format!("{items}{MAIN}"), RuleSet::Draft));
@@ -30,21 +30,21 @@ fn assert_judged(programs: &[(&str, String, Option<&str>)]) {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
 }
 
-const REFUSED: Option<&str> = Some("REL-6");
+pub(super) const REFUSED: Option<&str> = Some("REL-6");
 
 /// The clause `text` as a requirement, or nothing where it is empty.
-fn requires(text: &str) -> String {
+pub(super) fn requires(text: &str) -> String {
     if text.is_empty() { String::new() } else { format!("  requires {text};\n") }
 }
 
-fn function(name: &str, head: &str, result: &str, contract: &str, body: &str) -> String {
+pub(super) fn function(name: &str, head: &str, result: &str, contract: &str, body: &str) -> String {
     let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
     format!("fn {name}({head}) -> r: {result}{contract} {{\n{body}}}\n")
 }
 
 /// A caller that holds `given` of the function that requires `owed`, both
 /// over the parameters `head`.
-fn called(head: &str, given: &str, owed: &str) -> String {
+pub(super) fn called(head: &str, given: &str, owed: &str) -> String {
     let arguments = head
         .split(", ")
         .filter_map(|parameter| parameter.split_once(':'))
@@ -58,11 +58,11 @@ fn called(head: &str, given: &str, owed: &str) -> String {
     )
 }
 
-const EACH: &str = "forall each(k in 0_u64..v^.len)";
-const WORDS: &str = "v: &[u64], b: u64";
+pub(super) const EACH: &str = "forall each(k in 0_u64..v^.len)";
+pub(super) const WORDS: &str = "v: &[u64], b: u64";
 
 /// `conclusion` of every element of `v`.
-fn each(conclusion: &str) -> String {
+pub(super) fn each(conclusion: &str) -> String {
     requires(&format!("{EACH}: {conclusion}"))
 }
 
