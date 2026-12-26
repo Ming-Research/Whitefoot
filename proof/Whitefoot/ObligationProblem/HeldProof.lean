@@ -269,12 +269,18 @@ theorem run_typed (laws : StateLaws σ) {S : Store} {es : List Place} {ty : σ.T
     exact ht
   cases o with
   | nil =>
-    rw [observePath]
-    simp only [hel, ite_true, List.all_map, List.all_eq_true, Function.comp_apply, Bool.or_eq_true]
-    refine fun i _ => Or.inr ?_
-    cases hx : (projectRange S es).at? [i] with
-    | none => rfl
-    | some x => exact typed i x hx
+    rw [observePath, ite_eq_left rfl]
+    split
+    · next el' a h1 h2 =>
+      rw [hel] at h1
+      cases h1
+      cases h2
+      simp only [List.all_map, List.all_eq_true, Function.comp_apply, Bool.or_eq_true]
+      refine fun i _ => Or.inr ?_
+      cases hx : (projectRange S es).at? [i] with
+      | none => rfl
+      | some x => exact typed i x hx
+    · next h => exact (h el _ hel rfl).elim
   | cons s o =>
     cases s with
     | field _ => exact False.elim hr
