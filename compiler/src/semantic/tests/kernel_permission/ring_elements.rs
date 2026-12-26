@@ -11,7 +11,7 @@ const ITEM: &str = "struct Item {\n  a: u64;\n  b: u64;\n}\n";
 /// A function over a ring of items with an element and a free slot.
 fn over_ring(name: &str, body: &str) -> String {
     format!(
-        "\nfn {name}(r: &Ring<Item, 4>, other: &Ring<Item, 4>, s: &Slots<Item, 4>, item: Item) -> result: unit writes(r), writes(other), writes(s) contract {{\n  requires 0_u64 < r^.len;\n  requires r^.len < r^.cap;\n  requires 0_u64 < other^.len;\n  requires other^.len < other^.cap;\n  requires 0_u64 < s^.len;\n}} {{\n  place_back(window: other, value: item);\n  set s^[0_u64].b = 3_u64;\n{body}  return unit;\n}}\n"
+        "\nfn {name}(r: &Ring<Item, 4>, other: &Ring<Item, 4>, s: &Slots<Item, 4>, item: Item) -> result: unit writes(r), writes(other), writes(s) contract {{\n  requires 0_u64 < r^.len;\n  requires r^.len < r^.cap;\n  requires 0_u64 < other^.len;\n  requires 0_u64 < s^.len;\n}} {{\n  set s^[0_u64].b = 3_u64;\n{body}  let left = take_front(window: r);\n  let right = take_front(window: other);\n  return unit;\n}}\n"
     )
 }
 
