@@ -42,8 +42,8 @@ theorem out (h : Vary V ks ls m n) : ∃ t, n = { m with store := t } ∧ Alike 
 
 theorem emit_on (m : Machine P) (t : Store) (s : StrandId) (es : List EvKind) :
     ({ m with store := t } : Machine P).emit s es = { m.emit s es with store := t } := by
-  unfold Machine.emit
-  cases h : m.record <;> simp only [h] <;> rfl
+  obtain ⟨_, _, _, _, record, _, _, _, _, _, _, _, _, _, _⟩ := m
+  cases record <;> rfl
 
 theorem emit (h : Vary V ks ls m n) (s : StrandId) (es : List EvKind) : Vary V ks ls (m.emit s es) (n.emit s es) := by
   obtain ⟨t, rfl, al⟩ := h.out
@@ -86,6 +86,10 @@ theorem commits (h : Vary V ks ls m n) (es : List Effect) : Vary V ks ls (commit
   obtain ⟨t, rfl, al⟩ := h.out
   exact .of (t := t) rfl al
 
+theorem obj (h : Vary V ks ls m n) (o : ObjId) : n.obj? o = m.obj? o := by
+  obtain ⟨_, rfl, _⟩ := h.out
+  rfl
+
 theorem claims (h : Vary V ks ls m n) (xs : List Access) : Vary V ks ls (m.noteClaims xs) (n.noteClaims xs) := by
   unfold Machine.noteClaims
   induction xs generalizing m n with
@@ -93,18 +97,23 @@ theorem claims (h : Vary V ks ls m n) (xs : List Access) : Vary V ks ls (m.noteC
   | cons x xs ih =>
     simp only [List.foldl_cons]
     apply ih
-    obtain ⟨t, rfl, al⟩ := h.out
-    show Vary V ks ls _ (match x.claim, x.place.root with
-      | true, .word w =>
-        match m.obj? w with
-        | some ob => ({ m with store := t } : Machine P).setObj w { ob with claims := ob.claims + 1 }
-        | none => { m with store := t }
-      | _, _ => { m with store := t })
-    split
-    · split
-      · exact h.setObj _ _
-      · exact h
-    · exact h
+    cases x.claim with
+    | false => exact h
+    | true =>
+      cases x.place.root with
+      | word w =>
+        show Vary V ks ls
+          (match m.obj? w with
+            | some ob => m.setObj w { ob with claims := ob.claims + 1 }
+            | none => m)
+          (match n.obj? w with
+            | some ob => n.setObj w { ob with claims := ob.claims + 1 }
+            | none => n)
+        rw [h.obj]
+        cases m.obj? w with
+        | none => exact h
+        | some ob => exact h.setObj _ _
+      | _ => exact h
 
 theorem counts (h : Vary V ks ls m n) (o : StrandId) : n.counts o = m.counts o := by
   obtain ⟨_, rfl, _⟩ := h.out
@@ -115,10 +124,6 @@ theorem strand (h : Vary V ks ls m n) (x : StrandId) : n.strand? x = m.strand? x
   rfl
 
 theorem strands (h : Vary V ks ls m n) : n.strands = m.strands := by
-  obtain ⟨_, rfl, _⟩ := h.out
-  rfl
-
-theorem obj (h : Vary V ks ls m n) (o : ObjId) : n.obj? o = m.obj? o := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
@@ -153,7 +158,7 @@ theorem write (h : Vary V ks ls m n) {hs : List ObjId} {d : Place} {v : Held}
   cases ok
   have def' := (h.store.defined (a := { kind := .write, place := d }) hs free).trans def_
   obtain ⟨u, put', al⟩ := h.store.put free put
-  exact ⟨_, by simp only [lifecycleWrite, def', put']; rfl, (h.withStore al).emit _ _⟩
+  exact ⟨_, by simp only [lifecycleWrite, def', put'], (h.withStore al).emit _ _⟩
 
 theorem writes {ps : List (Place × Held)} (h : Vary V ks ls m n) {hs : List ObjId}
     (ok : writePairs m s hs ps = .ok m') (free : ∀ x ∈ ps, V x.1.root = false) :
@@ -178,7 +183,9 @@ theorem create (h : Vary V ks ls m n) {hs : List ObjId} {o : ObjId} {k : ObjKind
   simp only [Kernel.create] at ok ⊢
   refine write (Vary.emit ?_ _ _) ok free
   obtain ⟨t, rfl, al⟩ := h.out
-  exact .of (t := t.setRoot (k.root o) (some (.owned v))) rfl (al.setRoot root _)
+  have made : Alike V ks ls (m.store.setRoot (k.root o) (some (.owned v))) (t.setRoot (k.root o) (some (.owned v))) :=
+    al.setRoot root _
+  exact .of (t := t.setRoot (k.root o) (some (.owned v))) rfl made
 
 theorem share (h : Vary V ks ls m n) {hs : List ObjId} {o : ObjId} {d : Place}
     (ok : Kernel.share m s hs o d = .ok m') (free : V d.root = false) :
@@ -189,7 +196,7 @@ theorem share (h : Vary V ks ls m n) {hs : List ObjId} {o : ObjId} {d : Place}
   rename_i ob found
   split at ok <;> try contradiction
   rename_i some_
-  simp only [found, some_, ↓reduceIte]
+  simp only [some_, ↓reduceIte]
   exact write ((h.setObj _ _).emit _ _) ok free
 
 theorem begin (h : Vary V ks ls m n) {o : ObjId} (ok : beginStatement m s o = .ok m') :
@@ -201,7 +208,7 @@ theorem begin (h : Vary V ks ls m n) {o : ObjId} (ok : beginStatement m s o = .o
   split at ok <;> try contradiction
   rename_i some_
   cases ok
-  simp only [found, some_, ↓reduceIte]
+  simp only [some_, ↓reduceIte]
   exact ⟨_, rfl, (h.setObj _ _).emit _ _⟩
 
 theorem endOne (h : Vary V ks ls m n) {o : ObjId} {r : Option Place} {ps : List Pending}
@@ -212,7 +219,7 @@ theorem endOne (h : Vary V ks ls m n) {o : ObjId} {r : Option Place} {ps : List 
   rename_i ob found
   split at ok <;> try contradiction
   rename_i some_
-  simp only [found, some_, Bool.false_eq_true, ↓reduceIte]
+  simp only [some_, Bool.false_eq_true, ↓reduceIte]
   split at ok
   · rename_i last
     cases ok
@@ -321,7 +328,7 @@ theorem life (h : Vary V ks ls m n) {o : ObjId} {r : Option Place} {ps : List Pe
       have there' := base.store.exist (p := d) (free d rfl)
       have held' := (base.store.get (p := ⟨ob.kind.root o, []⟩) (roots _)).trans held
       obtain ⟨u, put', al⟩ := (base.store.setRoot (roots ob.kind) none).put (free d rfl) put
-      simp only [Option.isSome_some] at there' held' put' ⊢
+      simp only [Option.isSome_some] at there there' held' put' ⊢
       rw [ite_eq_right alive, there', ite_eq_right there]
       simp only [held', put']
       exact ⟨_, rfl, (base.withStore al).emit _ _⟩
@@ -370,9 +377,9 @@ theorem reduceOne (h : Vary V ks ls m n) {r : StrandReach} {acts : List ActId} {
       refine WinFacts.filterMap_congr_mem _ fun a ha => ?_
       rw [copy q' (fun a ha => List.mem_cons_of_mem _ (List.mem_map.mpr ⟨a, ha, rfl⟩)) a ha]
     rw [(h.store.get free).trans held]
-    simp only [copies]
-    rw [ite_eq_right whole]
-    exact (h.emit _ _).write ok free
+    erw [copies]
+    obtain ⟨n', e', h'⟩ := (h.emit _ _).write ok free
+    exact ⟨n', (ite_eq_right whole).trans e', h'⟩
   | mark constant =>
     simp only [fam] at ok ⊢
     have reads : ∀ a ∈ acts, EvKind.access { kind := .read, place := copyPlace a i } ∈
@@ -453,7 +460,6 @@ theorem results {r : StrandReach} : ∀ {ids : List StrandId} {m n m' : Machine 
     rw [h.strand]
     split at ok
     · rename_i x found
-      simp only [found]
       split at ok
       · rename_i d v dest given
         split at ok <;> try contradiction
@@ -462,14 +468,12 @@ theorem results {r : StrandReach} : ∀ {ids : List StrandId} {m n m' : Machine 
         have q' := q.back ((Goes.refl _).results ok) rec'
         obtain ⟨n₁, e₁, h₁⟩ := h.write first (q'.write first rec)
         obtain ⟨n₂, e₂, h₂⟩ := results h₁ ok rec' q
-        exact ⟨n₂, by simp only [dest, given, e₁]; exact e₂, h₂⟩
+        exact ⟨n₂, by simp only [e₁]; exact e₂, h₂⟩
       · contradiction
       · rename_i none_
         obtain ⟨n₁, e₁, h₁⟩ := results h ok rec q
-        exact ⟨n₁, by simp only [none_]; exact e₁, h₁⟩
-    · rename_i none_
-      simp only [none_]
-      exact results h ok rec q
+        exact ⟨n₁, e₁, h₁⟩
+    · exact results h ok rec q
 
 end Vary
 
@@ -536,51 +540,53 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
     have bound := h.withStore (h.store.bind (old.calls _ (Nat.le_refl _)) args)
     exact ⟨_, rfl, ((bound.emit _ _).setCounts _ _).setStrand _⟩
   case ret results =>
-    split at ok
-    · cases ok
-    rename_i joined
-    rw [ite_eq_right joined]
-    split at ok
-    · rename_i root
+    by_cases joined : (!f.children.isEmpty) = true
+    · rw [ite_eq_left joined] at ok
       cases ok
-      rw [ite_eq_left root]
-      exact ⟨_, rfl, (h.finish _).emit _ _⟩
-    rename_i notRoot
-    rw [ite_eq_right notRoot]
-    split at ok
-    · cases ok
-    rename_i each
-    rw [ite_eq_right each]
-    split at ok
-    · cases ok
-    rename_i kept
+    rw [ite_eq_right joined] at ok ⊢
     cases fs with
     | nil =>
-      rw [h.store.held (last rfl), ite_eq_right kept]
-      split at ok
-      · rename_i discarded
-        rw [ite_eq_left discarded]
-        dsimp only at ok ⊢
-        split at ok
-        · cases ok
-        rename_i context
-        rw [ite_eq_right context]
-        split at ok
-        · rename_i own
-          rw [ite_eq_left own]
-          split at ok <;> try contradiction
-          rename_i walk none_ some_
-          simp only [none_, some_]
-          split at ok <;> try contradiction
-          rename_i m₁ first
+      simp only [List.isEmpty_nil, ↓reduceIte] at ok ⊢
+      by_cases root : (st.id.isEmpty && true) = true
+      · rw [ite_eq_left root] at ok ⊢
+        cases ok
+        exact ⟨_, rfl, (h.finish _).emit _ _⟩
+      rw [ite_eq_right root] at ok ⊢
+      by_cases each : (!st.resultTo.toList.isEmpty && results.length != st.resultTo.toList.length) = true
+      · rw [ite_eq_left each] at ok
+        cases ok
+      rw [ite_eq_right each] at ok ⊢
+      rw [h.store.held (last rfl)]
+      by_cases kept : (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork = true
+      · rw [ite_eq_left kept] at ok
+        cases ok
+      rw [ite_eq_right kept] at ok ⊢
+      by_cases discarded : (!!st.resultTo.toList.isEmpty && results.any Owned.releaseWork) = true
+      · rw [ite_eq_left discarded] at ok ⊢
+        by_cases context : st.member = true
+        · rw [ite_eq_left context] at ok
           cases ok
-          obtain ⟨n₁, e₁, h₁⟩ := h.write first (Quiet.write (m' := m₁) quiet first rec)
-          simp only [e₁]
-          exact ⟨_, rfl, h₁.setStrand _⟩
-        · cases ok
-      · rename_i received
-        rw [ite_eq_right received]
-        dsimp only at ok ⊢
+        rw [ite_eq_right context] at ok ⊢
+        by_cases own : f.act.1 = st.id
+        · rw [ite_eq_left own] at ok ⊢
+          revert ok
+          cases st.resultTo with
+          | some d => intro ok; cases ok
+          | none =>
+            cases st.resultRelease with
+            | none => intro ok; cases ok
+            | some walk =>
+              intro ok
+              dsimp only at ok ⊢
+              split at ok <;> try contradiction
+              rename_i m₁ first
+              cases ok
+              obtain ⟨n₁, e₁, h₁⟩ := h.write first (Quiet.write (m' := m₁) quiet first rec)
+              simp only [e₁]
+              exact ⟨_, rfl, h₁.setStrand _⟩
+        · rw [ite_eq_right own] at ok
+          cases ok
+      · rw [ite_eq_right discarded] at ok ⊢
         cases ok
         rcases Machine.lastReturn_cases m st.id f.act with ⟨first, eq⟩ | ⟨ne, eq⟩
         · refine ⟨_, rfl, ?_⟩
@@ -594,10 +600,19 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
           rw [eq, Machine.lastReturn_replaced ne, h.ends gone]
           exact ((h.emit _ _).drop gone).setStrand _
     | cons g rest =>
-      split at ok
-      · cases ok
-      rename_i received
-      dsimp only at ok ⊢
+      simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at ok ⊢
+      by_cases each : (!f.dests.isEmpty && results.length != f.dests.length) = true
+      · rw [ite_eq_left each] at ok
+        cases ok
+      rw [ite_eq_right each] at ok ⊢
+      by_cases kept : (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork = true
+      · rw [ite_eq_left kept] at ok
+        cases ok
+      rw [ite_eq_right kept] at ok
+      by_cases received : (!!f.dests.isEmpty && results.any Owned.releaseWork) = true
+      · rw [ite_eq_left received] at ok
+        cases ok
+      rw [ite_eq_right received] at ok
       split at ok <;> try contradiction
       rename_i m₁ writes
       cases ok
@@ -641,7 +656,6 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
     split at ok <;> try contradiction
     rename_i i found
     cases ok
-    simp only [found]
     exact ⟨_, rfl, h.setStrand _⟩
   case overlap members cells next =>
     rw [h.counts]
@@ -662,7 +676,7 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
     cases ok
     have free : V (st.reached dest).root = false := by
       simp only [create] at made
-      exact Quiet.write (m' := m₁) quiet made (rec.goes (((Goes.refl _).same rfl rfl).emit _ _))
+      exact Quiet.write (m' := m₁) quiet made (rec.goes (Goes.logged rfl rfl))
     obtain ⟨n₁, e₁, h₁⟩ := h.create made (object _ _) free
     simp only [e₁]
     exact ⟨_, rfl, (h₁.setCounts _ _).setStrand _⟩
@@ -743,7 +757,7 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
           hostCalls := (m.counts f.origin).hostCalls + 1 }).emit st.id [.hostNow fn args (m.counts f.origin).hostCalls
           (env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls)
           (((writes.map st.reached).zip (env.inputs.hostWrites f.origin (m.counts f.origin).hostCalls)).map Prod.snd)
-          xs]) := rec.goes (((Goes.refl _).same rfl rfl).emit _ _)
+          xs]) := rec.goes (Goes.logged rfl rfl)
       have rec₁ := rec₀.goes ((Goes.refl _).writes first)
       have quiet₁ := Quiet.back (m := m₂) quiet ((Goes.refl _).write second) rec₁
       obtain ⟨n₁, e₁, h₁⟩ := ((h.setCounts _ _).emit _ _).writes first (quiet₁.writes first rec₀)
@@ -864,7 +878,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
     (live : ∀ act x, V (.binding act x) = true → act ∈ m'.store.acts)
     (inOrder : ∀ o k, env.overlap o k = false) :
     ∃ n', stepBy c env n s = some n' ∧ Vary V ks ls m' n' := by
-  have rec : Open m.trace.size m := ⟨inv.record, Nat.le_refl _⟩
+  have opened : Open m.trace.size m := ⟨inv.record, Nat.le_refl _⟩
   obtain ⟨m₁, es, raw⟩ := stepBy_next ok
   simp only [stepBy, raw] at ok
   split at ok <;> try contradiction
@@ -888,7 +902,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
   | cons p rest =>
     rw [stepStrand_pending running found active room owed] at raw
     rw [stepStrand_pending running' found' active room' owed]
-    exact owedAlike h raw rec quiet fits.binds live
+    exact owedAlike h raw opened quiet fits.binds live
   | nil =>
     simp only [stepStrand, running, found, active, room, Bool.false_eq_true, ↓reduceIte] at raw
     simp only [stepStrand, running', found', active, room', Bool.false_eq_true, ↓reduceIte]
@@ -910,9 +924,9 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
       have origin : m.originOf s = f.origin := by
         simp only [Machine.originOf, found, Strand.origin, frames]
       have control := (Goes.walk c env s _).controls (Goes.refl _) found frames raw hid rfl rfl origin rfl
-        mode rfl (fun _ all => own_execRow_finishes _ all row) active rfl rfl
+        rfl rfl (fun _ all => own_execRow_finishes _ all row) rfl rfl rfl
         (fun y => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl) owed mode rfl
-      have quiet₁ := quiet.back control (rec.goes step)
+      have quiet₁ := quiet.back control (opened.goes step)
       have free : ∀ z ∈ RowEvent.accesses evs, V z.place.root = false := by
         intro z hz
         obtain ⟨v, hv⟩ : ∃ v, RowEvent.access z v ∈ evs := by
@@ -928,11 +942,12 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
             (({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
           rw [eq] at quiet₁
           exact quiet₁
-        exact emitted.new ⟨rec.record, rec.old⟩ (List.mem_map.mpr ⟨_, hv, rfl⟩)
+        exact emitted.new ⟨opened.record, opened.old⟩ (List.mem_map.mpr ⟨_, hv, rfl⟩)
       obtain ⟨u, row', al⟩ := h.store.row _ row free
-      simp only [row']
+      simp only [frames] at raw row'
+      rw [row']
       have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
-      refine controlAlike base raw (rec.goes step) quiet fits.binds ?_ live ?_ inOrder
+      refine controlAlike base raw (opened.goes step) quiet fits.binds ?_ live ?_ inOrder
       · have counts : ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
             (RowEvent.accesses evs)).counts f.origin = m.counts f.origin := by
           rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl
@@ -954,13 +969,12 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
       rw [waits]
       split at raw <;> try contradiction
       rename_i done
-      simp only [done]
       split at raw <;> try contradiction
       rename_i m₂ reduced
       split at raw <;> try contradiction
       rename_i m₃ joined
       cases raw
-      have rec₁ : Open m.trace.size (m.emit s (ids.map EvKind.join)) := rec.goes ((Goes.refl _).emit _ _)
+      have rec₁ : Open m.trace.size (m.emit s (ids.map EvKind.join)) := opened.goes ((Goes.refl _).emit _ _)
       have rec₂ := rec₁.goes ((Goes.refl _).reduceAll reduced)
       have rec₃ := rec₂.goes ((Goes.refl _).results joined)
       have quiet₃ : Quiet V m.trace.size m₃ := Quiet.back
@@ -996,11 +1010,10 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
     case host k dest ws next produced =>
       split at raw <;> try contradiction
       rename_i v
-      dsimp only
       split at raw <;> try contradiction
       rename_i m₂ first
       cases raw
-      have rec₁ : Open m.trace.size (m.emit s [.hostResume k]) := rec.goes ((Goes.refl _).emit _ _)
+      have rec₁ : Open m.trace.size (m.emit s [.hostResume k]) := opened.goes ((Goes.refl _).emit _ _)
       obtain ⟨n₂, e₂, h₂⟩ := (h.emit s [.hostResume k]).write first (Quiet.write (m' := m₂) quiet first rec₁)
       simp only [e₂]
       exact ⟨_, rfl, h₂.setStrand _⟩
@@ -1016,7 +1029,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
       · rename_i reads test
         cases raw
         have free : ∀ a ∈ reads, V a.place.root = false := fun a ha =>
-          Quiet.new (m := m) (y := st.id) quiet rec
+          Quiet.new (m := m) (y := st.id) quiet opened
             (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
         simp only [h.store.test _ test free]
         exact ⟨_, rfl, (h.emit _ _).setStrand _⟩
