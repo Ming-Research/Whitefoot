@@ -1,0 +1,15 @@
+fn choose(flag: Bool) -> result: Bool pure {
+  return flag;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let a = True();
+  let b = False();
+  let both = band(a, b);
+  let neither = bnot(both);
+  let chosen = choose(flag: neither);
+  if chosen {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}

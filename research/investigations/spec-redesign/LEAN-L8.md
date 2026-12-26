@@ -202,7 +202,7 @@ read premise of `DerivesSound`.
     (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
     (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
-    it (open; #2001, with `ReferencesSelect` of #2009). It includes that a
+    it (its reads of an entry are proved, `reads_at_entry`). It includes that a
     passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
@@ -520,7 +520,7 @@ Three assumptions that these statements share are stronger since #1205:
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
-  #2001 owes it with the rest of `ReadUse.available`.
+  #2028 owes it of what the invariants read and #2030 of a return's clauses.
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
@@ -2361,7 +2361,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
 (#1993 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #2009, #2010, #2025, #2026 and #2033) gives only the evaluation of the call's
+its parts are #2010, #2025, #2026, #2033 and #2096) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -3252,7 +3252,9 @@ every other root, the invariants holding) with the branch's
 `ConstantsKept`, `NewNodesTaken` and `StoreTyped`. Its decidable
 `AtomicPlacement` requires the new root's place and `StoreRootApart`.
 `.leave` changes only which references the history counts as valid: it ends
-those into the root's binding (`historyLeft`, [1999.md](LEAN-L8/1999.md)).
+those into the root's binding (`historyLeft`, [1999.md](LEAN-L8/1999.md)), or,
+of the state an atomic statement opened, those into the object's state
+([1911.md](LEAN-L8/1911.md#what-the-statements-say-of-a-live-reference-2009)).
 
 `StoreRootApart` asks that no root of the state reads under the object's
 store root: none is placed there, and no formal's capture selects a place
