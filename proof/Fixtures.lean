@@ -16,6 +16,7 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.RowLengthsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
@@ -148,6 +149,7 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
 import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
+import Fixtures.RangeMeasures
 import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
@@ -170,6 +172,7 @@ import Fixtures.OwnershipAtomicTesting
 import Fixtures.CancellationTesting
 import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
+import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.TwoStateTypes
@@ -265,6 +268,9 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.OwnershipHostTesting
+import Fixtures.OwnershipHostCornersTesting
+import Fixtures.HostCallRealizes
 import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
@@ -275,6 +281,8 @@ import Fixtures.ReaderConditions
 import Fixtures.LaunchConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
+import Fixtures.UntypedInvariantReadings
+import Fixtures.InvariantTypesTesting
 import Fixtures.StatePlacesTesting
 import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
@@ -290,6 +298,9 @@ import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
+import Fixtures.AtomicArrivals
+import Fixtures.SelectedReferencesTesting
+import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
@@ -297,6 +308,7 @@ import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
@@ -308,6 +320,7 @@ import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes

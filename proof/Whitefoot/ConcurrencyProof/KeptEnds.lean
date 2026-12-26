@@ -63,10 +63,10 @@ theorem shared_of_kind {e e' : Event} (kind : e.kind = e'.kind) : e.shared = e'.
 theorem endAdds {st : Strand P} {fr : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
     {eff e more : List Effect}
     (how : (st.id = [] ∧ fs = [] ∧ ∃ results, ctl = .ret results) ∨
-      ∃ fn args status, ctl = .endExecution fn args status)
+      ∃ fn args status dest, ctl = .endExecution fn args status dest)
     (control : applyControl env m st fr fs ctl accs eff = .next n e) (eq : e = eff ++ more) :
     more.count .shared = 0 := by
-  rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+  rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
   · simp only [applyControl, root, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
     split at control
     · cases control
@@ -92,7 +92,7 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
         m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ st.frames = fr :: fs ∧
         execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl ∧
         ((s = [] ∧ fs = [] ∧ ∃ results, ctl = .ret results) ∨
-          ∃ fn args status, ctl = .endExecution fn args status) := by
+          ∃ fn args status dest, ctl = .endExecution fn args status dest) := by
     rcases endsOnlyByItsSource C P c _ m w _ A.two A.going ends with
       h | ⟨s', fs, ctl, eq, ⟨st, fr, store, evs, look, pending, mode, frames, exec⟩, how⟩
     · cases h

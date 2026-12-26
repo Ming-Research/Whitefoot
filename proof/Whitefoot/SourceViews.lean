@@ -1,4 +1,4 @@
-import Whitefoot.Rows
+import Whitefoot.OperandMoves
 import Whitefoot.Sharing
 
 /-!
@@ -33,8 +33,7 @@ structure SourceTyping where
   resultDrops : String → Bool
 
 /-- Every statement position of a function's body. -/
-def SourceFn.positions (f : SourceFn) : List SPos :=
-  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+def SourceFn.positions (f : SourceFn) : List SPos := bodyPositions f.body
 
 /-- The written path of a call node's callee. -/
 def callPath (call : Tree) : List String :=
@@ -108,66 +107,77 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
     | some s => s.stmt.own
     | none => []
 
+/-- What the guard of the atomic statement `s` of the function `caller` writes:
+through the exchange or a function with a reference parameter, or by a `move`,
+a consumption being a write [EXEC-3]. -/
+def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) : List String :=
+  match atomicGuard? s with
+  | none => []
+  | some g =>
+    (g.own.filter (·.prod == "call")).filterMap (fun c =>
+      match prm.callee src (callPath c) with
+      | .exchange => some "the exchange's places"
+      | .function g =>
+        if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
+      | .external g =>
+        if (instanceAt prm caller c).any (!·.referenceParams.isEmpty) then some s!"the reference arguments of {g}"
+        else none
+      | _ => none) ++
+    (movesOf (s.tokens.length * 4 + 8) g).map fun a =>
+      s!"the place that {" ".intercalate (a.tokens.map (·.text))} consumes"
+
 -- spec SHARE-2 5bdd0e800c6a6414
-/-- The atomic statements of a source, each as `atomicRejection` reads it:
+/-- The atomic statement at a position of a function, if one is there, as
+`atomicRejection` reads it:
 the handles it names, each with its kind and its state's settles-once cell,
 from typing, and whether the guard or a statement of the block names its
-binding; the calls in its
+binding, or none where it names no handle, which SHARE-2 refuses; the calls in its
 guard and block whose callee is a function of the source, or an instance of
 one with no source body, that declares
-`waits`; whether its block holds another atomic statement; the places its
-guard writes, through the exchange or a function with a reference
-parameter; the types its guard reaches and the calls in its guard whose
+`waits`; whether its block holds another atomic statement; what its guard
+writes (`guardWritesOf`); the types its guard reaches and the calls in its
+guard whose
 declared boundary reaches a one-word cell, from typing. A statement on a read-only
 handle writes nothing here: the paths a call writes through its reference
 parameters [EFF-5] wait for part L6. -/
+def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : SourceFn) (p : SPos) :
+    Option AtomicStmt :=
+  match stmtAt f.body p with
+  | none => none
+  | some s0 =>
+    let s := s0.stmt
+    if s.prod != "atomic_stmt" then none
+    else
+      let targets := atomicTargets s
+      let guard := match atomicGuard? s with
+        | some g => g.own
+        | none => []
+      let inner := innerNodes f p
+      let calls := (guard ++ inner).filter (·.prod == "call")
+      let waiting := calls.filterMap fun c =>
+        match prm.callee src (callPath c) with
+        | .function g => if (src.fn? g).any (·.waits) then some g else none
+        | .external g => if (instanceAt prm f.name c).any (·.waits) then some g else none
+        | _ => none
+      let guardCellCalls := ((guard.filter (·.prod == "call")).map callPath).filter ty.reachesCell
+      let named := fun (x : String) => (guard.any fun n =>
+          n.prod == "pbase" && (match n.kids with
+            | [.leaf t] => t.text == x
+            | _ => false)) ||
+        ((positionsUnder f.body p).drop 1).any fun q =>
+          namesBinding f.body q x (binderName x (p ++ [0]))
+      some { location := s!"{f.name} {p}: atomic {((targets.map (·.1)).head?).getD ""}", functionWaits := f.waits,
+             handles := targets.zipIdx.map fun ((x, _), i) =>
+               { kind := ty.handle f.name p i, settles := ty.settles f.name p i, namesBinding := named x },
+             waitingCalls := waiting,
+             nested := ((positionsUnder f.body p).drop 1).any fun q =>
+               (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
+             guardWrites := guardWritesOf prm src f.name s, guardReaches := ty.guardReaches f.name p,
+             guardCellCalls := guardCellCalls.map ("::".intercalate ·) }
+
+/-- The atomic statements of a source, in the order of its positions. -/
 def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List AtomicStmt :=
-  src.fns.flatMap fun f =>
-    f.positions.filterMap fun p =>
-      match stmtAt f.body p with
-      | none => none
-      | some s0 =>
-        let s := s0.stmt
-        if s.prod != "atomic_stmt" then none
-        else
-          match atomicTargets s with
-          | [] => none
-          | targets@((x, _) :: _) =>
-            let guard := match atomicGuard? s with
-              | some g => g.own
-              | none => []
-            let inner := innerNodes f p
-            let calls := (guard ++ inner).filter (·.prod == "call")
-            let waiting := calls.filterMap fun c =>
-              match prm.callee src (callPath c) with
-              | .function g => if (src.fn? g).any (·.waits) then some g else none
-              | .external g => if (instanceAt prm f.name c).any (·.waits) then some g else none
-              | _ => none
-            let guardWrites := (guard.filter (·.prod == "call")).filterMap fun c =>
-              match prm.callee src (callPath c) with
-              | .exchange => some "the exchange's places"
-              | .function g =>
-                if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
-              | .external g =>
-                if (instanceAt prm f.name c).any (!·.referenceParams.isEmpty) then
-                  some s!"the reference arguments of {g}"
-                else none
-              | _ => none
-            let guardCellCalls := ((guard.filter (·.prod == "call")).map callPath).filter ty.reachesCell
-            let named := fun (x : String) => (guard.any fun n =>
-                n.prod == "pbase" && (match n.kids with
-                  | [.leaf t] => t.text == x
-                  | _ => false)) ||
-              ((positionsUnder f.body p).drop 1).any fun q =>
-                namesBinding f.body q x (binderName x (p ++ [0]))
-            some { location := s!"{f.name} {p}: atomic {x}", functionWaits := f.waits,
-                   handles := targets.zipIdx.map fun ((x, _), i) =>
-                     { kind := ty.handle f.name p i, settles := ty.settles f.name p i, namesBinding := named x },
-                   waitingCalls := waiting,
-                   nested := ((positionsUnder f.body p).drop 1).any fun q =>
-                     (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
-                   guardWrites, guardReaches := ty.guardReaches f.name p,
-                   guardCellCalls := guardCellCalls.map ("::".intercalate ·) }
+  src.fns.flatMap fun f => f.positions.filterMap (atomicStmtAt prm src ty f)
 
 -- spec SHARE-1 8ebec56cdf30b927
 /-- The type arguments of shared objects a source writes, each as
