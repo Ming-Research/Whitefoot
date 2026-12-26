@@ -1419,10 +1419,11 @@ def Parts.size : Parts → Nat
   | .vacant r => Parts.size r + 1
   | .full v r => Owned.size v + Parts.size r + 1
 
-/-- The nodes of the stored entries, and of a filled default. -/
+/-- The nodes of the stored entries. A filled default counts as the largest,
+so that an absent entry is smaller than what holds it. -/
 def Sparse.size : Sparse → Nat
   | .nil (.map _) => 0
-  | .nil (.filled w) => Parts.size w.parts + 1
+  | .nil (.filled _) => 4
   | .cell _ ps r => Parts.size ps + Sparse.size r + 1
 end
 

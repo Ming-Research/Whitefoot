@@ -290,7 +290,9 @@ def ownedKey : Owned → List Int
 
 def sparseKey : Sparse → List Int
   | .nil (.map numbers) => [9, if numbers then 1 else 0]
-  | .nil (.filled w) => 11 :: partsKey w.parts
+  | .nil (.filled .hole) => [11]
+  | .nil (.filled (.int bits signed value)) => [12, bits, if signed then 1 else 0, value]
+  | .nil (.filled (.bool b)) => [13, if b then 1 else 0]
   | .cell gap ps rest => 10 :: Int.ofNat gap :: (partsKey ps ++ sparseKey rest)
 
 /-- Parts as a list of numbers. -/

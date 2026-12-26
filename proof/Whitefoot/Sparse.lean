@@ -44,7 +44,7 @@ theorem parts_allocations (w : EntryFill) : w.parts.allocations = 0 := by
 /-- A filled default's payload tells it from every other. -/
 theorem parts_injective {v w : EntryFill} (h : v.parts = w.parts) : v = w := by
   cases v <;> cases w <;> simp only [EntryFill.parts, Parts.full.injEq, Owned.int.injEq, Owned.agg.injEq,
-    reduceCtorEq, eq_self, and_true, true_and, and_false, false_and] at h
+    reduceCtorEq, eq_self, and_true, true_and] at h
   · rfl
   · obtain ⟨rfl, rfl, rfl⟩ := h
     rfl

@@ -1338,7 +1338,7 @@ component. -/
 theorem filled_size {w : EntryFill} : ∀ s : Sparse, s.numbers = .filled w → w.parts.size + 1 ≤ s.size
   | .nil _, h => by
     obtain rfl : _ = EntryDefault.filled w := h
-    exact Nat.le_refl _
+    cases w <;> simp [EntryFill.parts, Sparse.size, Parts.size, Owned.size]
   | .cell _ _ tail, h => by
     have := filled_size tail h
     simp only [Sparse.size]
