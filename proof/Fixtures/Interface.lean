@@ -212,7 +212,7 @@ def liveBody : Body T :=
       nd [] [4, 5] none (some "i"),
       nd [.read (via "r")] [] (some 3),
       nd [.scopeExit [["acc", "gone", "kept", "r", "i"], ["n"]]] [6],
-      nd [.ret (some (.leaf (lit (status 0)))) none] []] }
+      nd [.ret [.leaf (lit (status 0))] none] []] }
 
 /-- The fixture's types in the relation language's probe setting. -/
 def tyInRel : T → RelProbe.T
