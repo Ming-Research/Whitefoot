@@ -731,7 +731,7 @@ private theorem Traced.launch (h : Traced a m) (s y : StrandId) (site : Nat)
                              origin := y ++ [(m.counts y).started] }],
                 member := true, starter := s,
                 redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
-                  (cl.cell, copyPlace (y ++ [(m.counts y).started], 0) i)) ++ reach.redirect,
+                  (cl.places, copyPlace (y ++ [(m.counts y).started], 0) i)) ++ reach.redirect,
                 within := reach.holding, withinReadOnly := reach.readOnly }, ?_, rfl⟩
       unfold startNext
       rw [Machine.emit_strands]

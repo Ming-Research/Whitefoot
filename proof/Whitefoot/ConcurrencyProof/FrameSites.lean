@@ -702,7 +702,7 @@ theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
       rw [← same]
       have g := bind_agree h.agree (ha _ mine starts_first)
         (args ++ ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-          cl.family.initialCopy.map fun x => (copyName i, x))
+          cl.initialCopy.map fun x => (copyName i, x))
       refine Pair.emit (h.silent ?_ ?_ ?_) hy _
       · refine Agree.setCounts ?_ _
         exact members_agree g _ _ _

@@ -266,6 +266,29 @@ def Cell.initialCopy (c : Cell) : Option Held :=
   | some _, .op identity _ => (EntryFill.of identity).map fun w => .owned (.keyed (.nil (.filled w)))
   | some _, .mark _ => some (.owned (.keyed (.nil (.filled .hole))))
 
+/-- A copy starts as a cell's own copy would, or as a keyed component without
+entries. -/
+theorem Cell.initial_cases {c : Cell} {h : Held} (start : c.initialCopy = some h) :
+    c.family.initialCopy = some h ∨ ∃ w, h = .owned (.keyed (.nil (.filled w))) := by
+  unfold Cell.initialCopy at start
+  split at start
+  · exact .inl start
+  · obtain ⟨w, _, rfl⟩ := Option.map_eq_some_iff.mp start
+    exact .inr ⟨w, rfl⟩
+  · exact .inr ⟨.hole, (Option.some.inj start).symm⟩
+
+/-- A copy starts holding no reference. -/
+theorem Cell.initial_owned {c : Cell} {h : Held} (start : c.initialCopy = some h) : ∃ v, h = .owned v := by
+  rcases Cell.initial_cases start with own | ⟨w, rfl⟩
+  · cases family : c.family with
+    | op identity _ =>
+      rw [family] at own
+      exact ⟨identity, (Option.some.inj own).symm⟩
+    | mark _ =>
+      rw [family] at own
+      cases own
+  · exact ⟨_, rfl⟩
+
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec WAIT-2 b9f9ca221f21ee68
 /-- Start the members of an overlap site whose permission is taken, each a

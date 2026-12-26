@@ -418,7 +418,7 @@ theorem startNext_begun (m : Machine P) (y o : StrandId) (site : Nat) (cells : L
                          origin := o ++ [(m.counts o).started] }],
             member := true, starter := y,
             redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
-              (cl.cell, copyPlace (o ++ [(m.counts o).started], 0) i)) ++ r.redirect,
+              (cl.places, copyPlace (o ++ [(m.counts o).started], 0) i)) ++ r.redirect,
             within := r.holding, withinReadOnly := r.readOnly }, ?_, ?_, ?_⟩
   · unfold startNext
     rw [Machine.emit_strands]

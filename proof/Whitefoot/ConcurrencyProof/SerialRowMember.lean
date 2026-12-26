@@ -158,7 +158,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 `varied`, whose step made the writes of the row and of the control. -/
 theorem row_beside (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     (redirect : y.reach.redirect = o.site.starter.reach.redirect) (reach : v.reach = x.reach)
     {alone below : Store} {evs : List RowEvent} {ctl : Control P} (plain : ctl.outsideCopies = true)
     (record : o.varied.record = true)

@@ -79,9 +79,9 @@ private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {s
 
 /-- A mark can write and an operation also reads, even with no
 contributions. Both use the target selected by the starter. -/
-private theorem reductionPlace (st : Strand P) (cl : Cell) (a : Access)
+private theorem reductionPlace (st : Strand P) (cl : CellPart) (a : Access)
     (h : a ∈ cl.reductionAccesses st.reach) : a.place = st.reached cl.cell := by
-  cases family : cl.family <;> simp [Cell.reductionAccesses, family] at h
+  cases family : cl.family <;> simp [CellPart.reductionAccesses, family] at h
   · rcases h with rfl | rfl <;> rfl
   · subst a
     rfl

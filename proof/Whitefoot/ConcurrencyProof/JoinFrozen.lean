@@ -325,19 +325,19 @@ theorem absentThrough {o : ObjId} (law : StepLaw (P := P) c) (hnc : ∀ z ∈ id
 
 /-- No cell of the site is at a frozen root or a word: the reduction writes it, which neither
 root admits. -/
-theorem cellRoot (avail : JoinAvailable c env T m y st b ids) {cl : Cell} (hcl : cl ∈ b.cells)
+theorem cellRoot (avail : JoinAvailable c env T m y st b ids) {cl : CellPart} (hcl : b.Uses c env cl)
     {o : ObjId} :
     (st.reached cl.cell).root ≠ .frozen o ∧ (st.reached cl.cell).root ≠ .word o := by
   obtain ⟨_, _, _, _, hdef⟩ := avail.targets cl hcl
   have mem : ({ kind := .write, place := st.reached cl.cell } : Access) ∈
       cl.reductionAccesses st.reach := by
-    unfold Cell.reductionAccesses
+    unfold CellPart.reductionAccesses
     cases cl.family <;> simp [Strand.reached]
   have := hdef _ mem
   exact ⟨fun h => by simp [Access.defined, Access.admitted, h] at this,
     fun h => by simp [Access.defined, Access.admitted, h] at this⟩
 
-theorem starterRoot (avail : JoinAvailable c env T m y st b ids) {cl : Cell} (hcl : cl ∈ b.cells)
+theorem starterRoot (avail : JoinAvailable c env T m y st b ids) {cl : CellPart} (hcl : b.Uses c env cl)
     {o : ObjId} :
     (b.starter.reached cl.cell).root ≠ .frozen o ∧ (b.starter.reached cl.cell).root ≠ .word o := by
   have h := cellRoot avail hcl (o := o)
@@ -383,7 +383,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
       x.store.root? (.frozen o) = none := fun x hx hn =>
     ((absent C P Q c env J V den T m facts o).2 y k start hms x hx hn).1
   have nd := inputs.launched.distinct
-  have apart : ∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false :=
+  have apart : ∀ cl : CellPart, b.Uses c env cl → p.overlaps (b.starter.reached cl.cell) = false :=
     fun cl hcl => apart_of hp (starterRoot inputs.available hcl).1
   have main : ∀ done rest q, JoinPrefix c env T m st b ids after done rest q →
       done ++ rest = ids ∧

@@ -597,7 +597,7 @@ theorem start {site : Nat} {cells : List Cell} {r : StrandReach} (other : o.leng
         within := r.holding, withinReadOnly := r.readOnly }
     have free : G member.id = false := fresh _ (Nat.le_refl _)
     have next := ((((h.bind (o ++ [(n.counts o).started], 0) (args ++ numbered.filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h))).push member free).key (o ++ [(n.counts o).started])
+      cl.initialCopy.map fun h => (copyName i, h))).push member free).key (o ++ [(n.counts o).started])
       { origin := o, site, index := i, taken := true } fun _ => other).setCounts o
         { n.counts o with started := (n.counts o).started + 1 }).quiet y
       (quiet_start (o ++ [(n.counts o).started]) (o ++ [(n.counts o).started], 0) args)

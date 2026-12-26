@@ -111,7 +111,7 @@ theorem originalCell {b : MemberSite P} {m : Machine P}
 
 /-- A cell a strand's redirects send to a copy covers no place those
 redirects give, when every redirect target is a copy. -/
-theorem redirectedAway {r : StrandReach} {p cl copy : Place}
+theorem redirectedAway {r : StrandReach} {p copy : Place} {cl : CellPlaces}
     (mem : (cl, copy) ∈ r.redirect) (orig : cl.outsideCopies = true)
     (copies : CopyNames r) : cl.covers (p.redirectBy r.redirect) ≠ true := by
   intro cover
@@ -120,11 +120,13 @@ theorem redirectedAway {r : StrandReach} {p cl copy : Place}
   | none =>
     rw [h] at cover
     have missing := List.find?_eq_none.mp h (cl, copy) mem
-    simp [cover] at missing
+    exact missing cover
   | some e =>
     obtain ⟨c, q⟩ := e
     rw [h] at cover
-    have eq : q.root = cl.root := (ov_covers_iff.mp cover).1
+    have eq : q.root = cl.root := by
+      obtain ⟨x, _, part, under⟩ := (cl.covers_iff _).mp cover
+      exact (ov_covers_iff.mp under).1.trans part.root
     have no := copies _ (List.mem_of_find?_eq_some h)
     change q.outsideCopies = false at no
     unfold Place.outsideCopies at no orig
@@ -160,8 +162,10 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
   have member := entries d _ look
   obtain ⟨xs, he⟩ := suffix
   refine ⟨q, hq, fun x hx => ?_⟩
-  rw [chosen x hx]
-  apply redirectedAway (p := p) (copy := copyPlace (z, 0) d) _ orig names
+  obtain ⟨sub, part⟩ := chosen x hx
+  intro cover
+  refine redirectedAway (p := p) (cl := (b.cells[d]'hd).places) (copy := copyPlace (z, 0) d) ?_ orig names
+    ((CellPlaces.covers_iff _ _).mpr ⟨x, sub, part, cover⟩)
   rw [← he]
   exact List.mem_append_right _ member
 
@@ -425,9 +429,9 @@ private theorem ordinary {m start n : Machine P} {y : StrandId} {k : MemberKey} 
     rw [root] at storage
     exact storage
 
-private theorem reductionWrite (cl : Cell) (st : Strand P) :
+private theorem reductionWrite (cl : CellPart) (st : Strand P) :
     ({ kind := .write, place := st.reached cl.cell } : Access) ∈ cl.reductionAccesses st.reach := by
-  cases family : cl.family <;> simp [Cell.reductionAccesses, Strand.reached, family]
+  cases family : cl.family <;> simp [CellPart.reductionAccesses, Strand.reached, family]
 
 /-- Even if no child contributes, the launch specifies the target of
 the possible write. This also protects the old value an operation reads. -/
@@ -435,7 +439,7 @@ theorem pendingFromBirth {m start n : Machine P} {y : StrandId} {k : MemberKey} 
     (facts : MemberFacts c env J V den T m) (path : OnPath c env m)
     (hist : MemberHistory c env start m y k st) (b : MemberSite P) (ids : List StrandId)
     (wait : MemberWaiting c env m y k st b ids n) (through : Reaches c env start b.before)
-    (targets : b.Targets V den T) (cl : Cell) (mem : cl ∈ b.cells) :
+    (targets : b.Targets c env V den T) (cl : CellPart) (mem : b.Uses c env cl) :
     OutsideFootprint c env start m y (b.starter.reached cl.cell) := by
   obtain ⟨_, paused⟩ := wait.paused
   obtain ⟨before, present, _, _, ⟨fs, frames⟩, _, _, step, after⟩ := wait.launch

@@ -23,7 +23,7 @@ including when no isolated access to it has yet occurred. -/
 theorem beforeRow (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n)
     (pos : MemberPosition c env b.before y k b.starter start n)
-    {cl : Cell} (mem : cl ∈ b.cells) :
+    {cl : CellPart} (mem : b.Uses c env cl) :
     PlaceAgrees b.before.store n.store (b.starter.reached cl.cell) := by
   obtain ⟨a, s, path, first, through, fresh, born, taken⟩ := pos.birth
   obtain ⟨_, _, _, _, _, _, _, step, rest⟩ := ready.wait.launch
@@ -72,8 +72,7 @@ theorem memberJoinStart : MemberJoinStart := by
   have eq : u = after := Option.some.inj (step.symm.trans ctx.launch)
   subst u
   refine ⟨?_, JoinProtection.waitingFrames ctx.ready.wait, ?_, ?_⟩
-  · intro i cl hi
-    have mem := List.mem_of_getElem? hi
+  · intro cl mem
     obtain ⟨_, _, same, away, defined⟩ := ctx.available.targets cl mem
     have valid := defined _ (JoinProtection.writeAt _ _)
     have live := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1

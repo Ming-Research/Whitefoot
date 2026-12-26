@@ -46,13 +46,13 @@ private theorem JoinSegments.path (segments : JoinSegments c env T m y st b ids 
 /-- Project one column from the same sequence of segment boundaries.
 In particular, no absent mark is filtered out of the list. -/
 theorem JoinSegments.chain (segments : JoinSegments c env T m y st b ids a u)
-    (i : Nat) (cl : Cell) (hi : b.cells[i]? = some cl) :
-    cl.family.CopyChain (T cl.cell) (returnedCopies m.store ids i)
+    (cl : CellPart) (hi : b.Uses c env cl) :
+    cl.family.CopyChain (T cl.cell) (returnedCopies m.store ids cl)
       (a.store.get? (st.reached cl.cell)) (u.store.get? (st.reached cl.cell)) := by
   induction segments with
   | nil => rfl
   | cons _ _ _ out _ _ link _ ih =>
-    exact ⟨out.store.get? (st.reached cl.cell), link i cl hi, ih⟩
+    exact ⟨out.store.get? (st.reached cl.cell), link cl hi, ih⟩
 
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {k : MemberKey} {n : Machine P}
 
@@ -81,10 +81,10 @@ theorem memberJoinFrom_of (launch : MemberJoinLaunch) (available : MemberJoinAva
   refine ⟨joinedBirth paused.birth ready.wait.launch actual,
     appendSolo paused.alone (.step _ _ _ trivial first rest), result.current, result.id,
     fun o h => (result.counts o).trans (ordered.counts o h), s, present, control, storage ?_⟩
-  intro i cl hi
-  apply result.endpoint i cl hi
-  rw [ordered.initial i cl hi]
-  exact ordered.segments.chain i cl hi
+  intro cl hi
+  apply result.endpoint cl hi
+  rw [ordered.initial cl hi]
+  exact ordered.segments.chain cl hi
 
 /-- Definedness of the first ordinary step uses the program facts at
 the actual successor. It requires no induction over execution prefixes. -/

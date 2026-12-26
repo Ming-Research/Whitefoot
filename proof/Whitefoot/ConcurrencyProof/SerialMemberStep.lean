@@ -59,7 +59,7 @@ theorem row_runs (faithful : ChoiceFaithful (P := P) c env J T)
 member's place stands for. -/
 theorem names_below (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     (below : y.reach.redirect = o.site.starter.reach.redirect) {p : Place} (plain : p.outsideCopies = true) :
     p.redirectBy y.reach.redirect = o.site.onStack x.id (p.redirectBy x.reach.redirect) := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
@@ -90,7 +90,7 @@ word as often. The row of the run from the launch is the member's. -/
 theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     {f : Frame P} {fs : List (Frame P)} (empty : x.pending = []) (frames : x.frames = f :: fs)
     {above : Store} {evs : List RowEvent} {ctl : Control P}
     (row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl) :
