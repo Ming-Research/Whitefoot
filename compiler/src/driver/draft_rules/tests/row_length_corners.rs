@@ -126,7 +126,7 @@ fn each_small_row_has_the_answer_of_the_drafts_conditions() {
                         .map(|row| {
                             let (entry, words) = answer(row).expect("a refused row");
                             let row = row_of(row);
-                            let source = formals("&Paged<Held>", &[row.clone()]);
+                            let source = formals("&Paged<Held>", std::slice::from_ref(&row));
                             let failure = match judge(&source, RuleSet::Draft) {
                                 Ok(()) => return Err(format!("{row} is accepted")),
                                 Err(_) => rejected(&source, RuleSet::Draft),
@@ -229,7 +229,7 @@ fn the_repair_of_a_written_measure_in_a_part_names_the_length() {
     ] {
         for category in ["reads", "writes"] {
             let repaired = with_the_replacement(ty, row, category);
-            if let Err(failure) = judge(&formals(ty, &[repaired.clone()]), RuleSet::Draft) {
+            if let Err(failure) = judge(&formals(ty, std::slice::from_ref(&repaired)), RuleSet::Draft) {
                 wrong.push(format!("{row} over {ty}, repaired as {repaired}: {failure}"));
             }
         }
