@@ -155,7 +155,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       cases q
       simp <;> rfl
     obtain ⟨m, res, judged⟩ := apart (effects_apart cut whole inRow (by rw [argx]; dsimp only; omega)
-      (by rw [write]; rfl) (plain q (ref_path hy hq)) (plain _ (row_path hx)))
+      (by rw [write, Bool.or_true]) (plain q (ref_path hy hq)) (plain _ (row_path hx)))
     obtain rfl := Option.some.inj (resq.symm.trans res)
     refine ⟨[], ?_⟩
     have none_ : r.extend [] = r := by cases r <;> simp [Loc.extend, RPlace.extend]
