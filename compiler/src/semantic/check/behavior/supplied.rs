@@ -199,10 +199,6 @@ impl TypeContext<'_> {
                 )
             })
             .min_by_key(|drafted| drafted.answer.order);
-        for drafted in sources.draft_only.iter().chain(&sources.unrecorded) {
-            eprintln!("TMP1955 {} {:?} {:?}", actual.name, drafted.kind, drafted.answer.outcome);
-        }
-        eprintln!("TMP1955 {} unformed {:?}", actual.name, sources.unformed);
         let unjudged = || self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
         if !sources.unformed.is_empty() {
             return unjudged();
@@ -310,7 +306,8 @@ fn unrecorded(mut contract: DeclaredContract) -> DeclaredContract {
 }
 
 /// Whether `formed` has each clause of `written` the contract below `formal`
-/// writes: one missing would be compared by nothing. The walk reads those a
+/// writes: one missing would be compared by nothing. A clause only the new
+/// formation has is taken from there. The walk reads those a
 /// type gives from the types.
 fn holds(formed: &DeclaredContract, written: &InterfaceContracts, formal: &NodePath) -> bool {
     let states = |clause: &NodePath| clause.components().starts_with(formal.components());

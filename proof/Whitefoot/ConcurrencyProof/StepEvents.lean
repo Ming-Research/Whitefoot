@@ -194,6 +194,10 @@ theorem setCounts (h : Before s x a m) (o : StrandId) (k : Counts)
   · next eq => rw [eq]; exact more
   · exact h.sites y
 
+theorem noteLaunch (h : Before s x a m) (o : StrandId) (site : Nat) (pt : P) :
+    Before s x a (m.noteLaunch o site pt) :=
+  h.same rfl rfl rfl
+
 theorem drops (h : Before s x a m) (acts : List ActId) : Before s x a (m.dropActivations acts) :=
   h.same rfl rfl rfl
 
@@ -468,10 +472,11 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
   case overlap entries cells next =>
     split at ok
     · cases ok
-      exact (Before.launch _ _ _ _ _ _ _ (h.setCounts _ _ (Nat.le_succ_of_le (h.sites _)))).set _
+      exact ((Before.launch _ _ _ _ _ _ _
+        (h.setCounts _ _ (Nat.le_succ_of_le (h.sites _)))).noteLaunch _ _ _).set _
     · cases ok
-      refine Before.set (Before.emit
-        (Before.inOrder _ _ _ _ _ (h.setCounts _ _ (Nat.le_succ_of_le (h.sites _)))) _ fun k hk => ?_) _
+      refine Before.set (Before.noteLaunch (Before.emit
+        (Before.inOrder _ _ _ _ _ (h.setCounts _ _ (Nat.le_succ_of_le (h.sites _)))) _ fun k hk => ?_) _ _ _) _
       obtain ⟨⟨g, _, args⟩, _, bound⟩ := List.mem_flatMap.mp hk
       exact Fits.binds _ _ k bound
   case create =>

@@ -3,7 +3,8 @@
 //! whose result it returns. The call is of the declaration itself where the
 //! question is whether its contract is contradictory [CALL-6], and of the
 //! supplied function where a function parameter's contract is judged at a
-//! binding [REL-6].
+//! binding [REL-6]. And the empty body by which it judges a goal over a
+//! constant's value.
 
 use std::sync::Arc;
 
@@ -14,12 +15,13 @@ use super::super::kernel::sources::contracts::ContractTable;
 use super::super::kernel::sources::{self, Sources};
 use super::super::kernel::sources::contradiction::{self, Judged};
 use super::super::model::{
-    CheckedConstant, CheckedExpression, CheckedFunction, CheckedNominal, CheckedStatement, CheckedType, DerivedConst,
-    FunctionId,
+    CheckedConstant, CheckedExpression, CheckedFunction, CheckedNominal, CheckedStatement, CheckedType, CheckedValue,
+    DerivedConst, FunctionId,
 };
 use super::super::places::{PlaceSets, Places, ResolvedPlace};
 use super::{AnalysisInputs, ConstGenericNames, SourceNames, Taken, build, validated};
-use crate::NodePath;
+use crate::ir::IrFunction;
+use crate::{DeclarationId, NodePath};
 
 /// What the judgment of a contract reads beside its declaration, as
 /// [`AnalysisInputs`] has it.
@@ -50,8 +52,52 @@ pub(crate) fn judge_contract(
     declaration: &NodePath,
     inputs: &ContractInputs<'_>,
 ) -> Result<ContractRun, SemanticCompilerFailure> {
-    // The judgment spells nothing and answers no record, so it reads no name.
-    let inputs = &AnalysisInputs {
+    unnamed(inputs, |inputs| {
+        let calling = calling(function, function.id, declaration);
+        let Ok(form) = build(&calling, inputs) else {
+            return Ok(ContractRun::Unbuilt);
+        };
+        validated(&calling, &form)?;
+        Ok(contradiction::judge(&calling, &form, inputs).map_or(ContractRun::Unbuilt, ContractRun::Judged))
+    })
+}
+
+/// The analysis phase of a body that only returns, for the item `declaration`
+/// at `node`, which has none: the state of its entry holds no fact, so a goal
+/// judged there follows from its own values alone. It is of the function
+/// [`ALONE`], whose row is [`alone`]'s.
+pub(crate) fn empty_form(
+    declaration: DeclarationId,
+    node: &NodePath,
+    inputs: &ContractInputs<'_>,
+) -> Result<IrFunction, SemanticCompilerFailure> {
+    let function = CheckedFunction {
+        body: Some(vec![CheckedStatement::Return {
+            node_path: node.clone(),
+            value: CheckedExpression::Constant(CheckedValue::Unit),
+            drops: Vec::new(),
+        }]),
+        ..CheckedFunction::declared(ALONE, declaration, crate::ModuleId::BUNDLE_ROOT, "", CheckedType::Unit)
+    };
+    unnamed(inputs, |inputs| {
+        let form = build(&function, inputs)?;
+        validated(&function, &form)?;
+        Ok(form)
+    })
+}
+
+/// The function of an [`empty_form`], which no function of the unit calls.
+pub(crate) const ALONE: FunctionId = FunctionId(0);
+
+/// The callee rows an [`empty_form`] is built with: its own.
+pub(crate) fn alone() -> [EntailmentCallee; 1] {
+    [EntailmentCallee::from_signature(std::iter::empty(), &[], None)]
+}
+
+/// `judge` with `inputs` and no names: a judgment that spells nothing and
+/// answers no record reads none.
+fn unnamed<T>(inputs: &ContractInputs<'_>, judge: impl FnOnce(&AnalysisInputs<'_>) -> T) -> T {
+    judge(&AnalysisInputs {
         callees: inputs.callees,
         contracts: inputs.contracts,
         rule_set: crate::RuleSet::Draft,
@@ -72,13 +118,26 @@ pub(crate) fn judge_contract(
             judged_at_template: &|_: FunctionId| false,
             const_generics: &ConstGenericNames::default(),
         },
-    };
-    let calling = calling(function, function.id, declaration);
+    })
+}
+
+/// The fact sources of `function`, declared at `declaration`, over that body:
+/// where the table of `inputs` holds a requirement as one without a record,
+/// they judge what it reads at the entry [REL-3, REL-4]. `None` where the call
+/// or its state does not form.
+pub(crate) fn judge_entry(
+    function: &CheckedFunction,
+    declaration: &NodePath,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<Option<Sources>, SemanticCompilerFailure> {
+    let mut calling = calling(function, function.id, declaration);
+    calling.requirements.retain(|requirement| requirement.subject.is_some());
     let Ok(form) = build(&calling, inputs) else {
-        return Ok(ContractRun::Unbuilt);
+        return Ok(None);
     };
     validated(&calling, &form)?;
-    Ok(contradiction::judge(&calling, &form, inputs).map_or(ContractRun::Unbuilt, ContractRun::Judged))
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
+    Ok(judged.ok().map(|(sources, _)| sources))
 }
 
 /// The fact sources of `formal`, a function parameter's declaration, over the

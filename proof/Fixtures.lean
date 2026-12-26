@@ -259,6 +259,10 @@ import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.SiteViews
+import Fixtures.SourceHandles
+import Fixtures.ContextParts
+import Fixtures.ReaderConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting

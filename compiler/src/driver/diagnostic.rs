@@ -1213,7 +1213,7 @@ variant_names! {
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
         ContractConsistency,
-        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause,
         UnjudgedSeparationCertificate,
         UnjudgedBinding,
     }
@@ -1379,6 +1379,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     EscapingReference { mechanical_fix };
     RangeOverRing { mechanical_fix };
     RangeOverEntries { mechanical_fix };
+    RangeStepOverNoRun { base, mechanical_fix };
     MoveOutOfSlot { mechanical_fix };
     MissingDereference { mechanical_fix };
     RangeReferentUse { mechanical_fix };
@@ -1618,10 +1619,10 @@ impl Report for SemanticUnsupported {
                 &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
             );
         }
-        if *feature == UnsupportedSemanticFeature::UnjudgedConstantInvariant {
+        if *feature == UnsupportedSemanticFeature::UnjudgedClause {
             fields.field(
                 "reason",
-                &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+                &"not yet supported: the compiler does not yet judge this clause, or the function that relies on it, under these rules",
             );
         }
         if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {

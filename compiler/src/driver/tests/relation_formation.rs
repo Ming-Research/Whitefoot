@@ -863,6 +863,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
         Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Untyped { .. }) => "no row takes the operands".to_owned(),
+        Err(FormationFailure::Rangeless { .. }) => "a range step over no run".to_owned(),
         Err(FormationFailure::Pending(_)) => "PendingSpawnResult".to_owned(),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
@@ -881,11 +882,19 @@ fn line(case: &Path, record: &FormationRecord) -> String {
     )
 }
 
+/// The relations the active checker forms and the draft refuses by design: by
+/// case and by the relation's spelling. A relation writes no infix operation
+/// row there [REL-1], so the draft's verdict ledger removes the case, whose
+/// `define` writes `*wrap`, and names its replacement.
+const REMOVED_FORMS: [(&str, &str); 1] =
+    [("x-base64-rfc-vectors-run.wf", "required_input_length <= required_covered_input")];
+
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the
-/// new formation forms too. Every relation the new formation forms also forms
-/// alike under each other site's environment over the same scope, or
-/// is refused there for a name or version that environment does not bind.
+/// new formation forms too, except exactly the forms [`REMOVED_FORMS`] names.
+/// Every relation the new formation forms also forms alike under each other
+/// site's environment over the same scope, or is refused there for a name or
+/// version that environment does not bind.
 /// The test prints the relations the active checker refuses and the new
 /// formation forms, and those both refuse, for the research record.
 #[test]
@@ -915,11 +924,20 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let mut both_refuse = Vec::new();
     let mut unlike: Vec<_> = differences.into_iter().flatten().collect();
     let mut formed = 0_usize;
+    let mut removed = 0_usize;
     for case in cases {
         let path = &case.case;
         for record in &case.relations {
             match (&record.old, &record.new) {
                 (OldOutcome::Formed, Ok(_)) => formed += 1,
+                (OldOutcome::Formed, Err(FormationFailure::Refused { .. }))
+                    if REMOVED_FORMS.iter().any(|(case, spelling)| {
+                        path.file_name().is_some_and(|name| name == *case)
+                            && record.spelling == *spelling
+                    }) =>
+                {
+                    removed += 1;
+                }
                 (OldOutcome::Formed, Err(_)) => lost.push(line(path, record)),
                 (OldOutcome::Refused(_), Ok(_)) => widened.push(line(path, record)),
                 (OldOutcome::Refused(_), Err(_)) => both_refuse.push(line(path, record)),
@@ -952,6 +970,7 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
         lost.join("\n")
     );
     assert!(formed > 1000, "the corpus reaches relations: {formed}");
+    assert!(removed >= REMOVED_FORMS.len(), "each removed form is still met: {removed}");
 }
 
 /// [OP-16, FN-8] `!=` between two values of one non-integer equality type

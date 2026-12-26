@@ -7,7 +7,7 @@
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
 //! PRF-2], and the clauses among them without a record, the range clauses
-//! and the contract clauses the active formation stops at
+//! and the clauses only the new formation forms
 //! ([`crate::semantic::model::MovedClause`]): a callee's requirement at each call, a range invariant
 //! at each input of its loop's header and a postcondition at each exit it
 //! selects [REL-3]; and each invariant a type carries, at each call,
@@ -29,11 +29,11 @@
 //! So is one whose contract is contradictory at its declaration [CALL-6]
 //! ([`super::contradictory_contracts`]), type invariants included.
 //!
-//! A function whose contract has a clause the active formation stops at, or
-//! that calls one, or whose body has a local invariant the flow has no value
-//! for, itself or in its certificate, reports that stop where the new checker
-//! does not decide it, unless a postcondition has no exit: the active checker
-//! judged the clause nowhere, so its verdict does not speak for the function.
+//! A function whose contract or body has a clause only the new formation
+//! forms, or that calls a function whose contract has one, reports that
+//! clause's stop where the new checker does not decide it, unless a
+//! postcondition has no exit: the active checker judged the clause nowhere, so
+//! its verdict does not speak for the function.
 //!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, posed every goal, answered its records and found an exit
@@ -49,10 +49,12 @@
 //! stops it as unsupported, unless something else rejects it.
 //!
 //! The callee's own records check reads in its requirements at entry after
-//! the earlier requirements [REL-3, REL-4]. The walk's draft-only goals
-//! for those reads at a call do not decide the verdict. A return without
-//! an admitted postcondition datum [FN-9] is judged under REL-6 when the
-//! new checker decides the function. Otherwise the active rejection stands.
+//! the earlier requirements [REL-3, REL-4], and no call owes them again. A
+//! signature has no records, so where its contract has a clause the active
+//! checker has no form of, [`TypeContext::entry_verdict`] judges those reads
+//! by the walk alone. A return without an admitted postcondition datum [FN-9]
+//! is judged under REL-6 when the new checker decides the function. Otherwise
+//! the active rejection stands.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::PoisonError;
@@ -230,7 +232,7 @@ impl TypeContext<'_> {
                 // Nothing the active checker found of the function counts
                 // beside such a clause, whose facts it never had.
                 if let Some(stop) = unjudged_clause(function, functions) {
-                    return Some(Err(unselected.unwrap_or_else(|| CheckStop::Unsupported(stop.clone()))));
+                    return Some(Err(unselected.unwrap_or_else(|| CheckStop::Unsupported(stop))));
                 }
                 if let Some(stop) = self.unadmitted_return(function) {
                     return Some(Err(stop));
@@ -289,6 +291,39 @@ impl TypeContext<'_> {
             }),
         };
         Some(Err(issue.map_or_else(|stop| stop, CheckStop::source_issue)))
+    }
+
+    /// The verdict of the reads of the requirements of `member`, a signature
+    /// declared at `declaration`, by `sources`, which judged them at the entry
+    /// [REL-3, REL-4]: the first not proved is rejected, and a clause the walk
+    /// has no form of stops as unsupported.
+    pub(super) fn entry_verdict(
+        &self,
+        declaration: NodeId,
+        member: &CheckedFunction,
+        sources: &Sources,
+    ) -> Result<(), CheckStop> {
+        let failed = sources
+            .draft_only
+            .iter()
+            .filter(|drafted| matches!(drafted.kind, DraftKind::MovedRequirementReads | DraftKind::RangeEndpoints))
+            .filter(|drafted| drafted.answer.outcome != Outcome::Proved)
+            .min_by_key(|drafted| drafted.answer.order);
+        if let Some(drafted) = failed {
+            let missing = SemanticCompilerFailure::ObligationContract;
+            let (kind, place) = clause_kind(drafted).ok_or(missing)?;
+            let by = drafted.owed.as_ref().ok_or(missing)?;
+            let failure = Failure { answer: &drafted.answer, owed: Owed::Clause { place, by }, kind, certificate: None };
+            return Err(CheckStop::source_issue(self.draft_issue(member, sources, &failure)?));
+        }
+        if !sources.unformed.is_empty() {
+            let stop = member.moved_clauses.first().map(|clause| clause.stop.clone());
+            return match stop {
+                Some(stop) => Err(CheckStop::Unsupported(stop)),
+                None => self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedClause, declaration),
+            };
+        }
+        Ok(())
     }
 
     /// The stop of `function`, which keeps the active verdict, where it owes
@@ -912,27 +947,28 @@ fn moved(function: &CheckedFunction, place: RelationPlace) -> usize {
 /// the first of the contract of the first function it calls with one, in
 /// source order. A function with no body owes its contract to no walk, and its
 /// callers answer for it.
-fn unjudged_clause<'f>(function: &'f CheckedFunction, functions: &[&'f CheckedFunction]) -> Option<&'f SemanticUnsupported> {
+fn unjudged_clause(function: &CheckedFunction, functions: &[&CheckedFunction]) -> Option<SemanticUnsupported> {
     let body = function.body.as_deref()?;
-    let first = |function: &'f CheckedFunction, owed: fn(&MovedClause) -> bool| {
+    let first = |function: &CheckedFunction, owed: fn(&MovedClause) -> bool| {
         function
             .moved_clauses
             .iter()
             .filter(|clause| owed(clause))
             .min_by(|left, right| left.node.components().cmp(right.node.components()))
-            .map(|clause| &clause.stop)
+            .map(|clause| clause.stop.clone())
     };
-    if let Some(stop) = function.stopped_definition.as_ref().or_else(|| first(function, |_| true)) {
+    if let Some(stop) = function.stopped_definition.clone().or_else(|| first(function, |_| true)) {
         return Some(stop);
     }
-    let mut called: Option<(NodePath, &SemanticUnsupported)> = None;
+    let mut called: Option<(NodePath, SemanticUnsupported)> = None;
     for_each_call(body, &mut |callee, site, bound| {
         // [FN-5] a call through a function parameter rests on the formal's
-        // contract, whose clauses the binding's judgment compares.
-        if bound.is_some() {
-            return;
-        }
-        if let Some(stop) = functions.get(callee.0 as usize).and_then(|callee| first(callee, of_contract))
+        // contract alone.
+        let stop = match bound {
+            Some(formal) => formal.unjudged.clone(),
+            None => functions.get(callee.0 as usize).and_then(|callee| first(callee, of_contract)),
+        };
+        if let Some(stop) = stop
             && called.as_ref().is_none_or(|(at, _)| site.components() < at.components())
         {
             called = Some((site.clone(), stop));
@@ -1281,18 +1317,24 @@ fn clause_kind(drafted: &Drafted) -> Option<(RecordKind, RelationPlace)> {
         }
         DraftKind::RangeRequirement => Some((RecordKind::CallRequirement, RelationPlace::Requirement)),
         DraftKind::RangeEndpoints => Some((RecordKind::RangeEndpoints, RelationPlace::Requirement)),
-        DraftKind::RangeHeaderInvariant => Some((RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant)),
+        DraftKind::RangeHeaderInvariant | DraftKind::MovedHeaderInvariant => Some((RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant)),
         DraftKind::RangePostcondition => Some((RecordKind::Postcondition, RelationPlace::Postcondition)),
         DraftKind::MovedRequirement => Some((RecordKind::CallRequirement, RelationPlace::Requirement)),
         DraftKind::MovedRequirementReads => {
             Some((RecordKind::RelationBounds(RelationPlace::Requirement), RelationPlace::Requirement))
         }
+        DraftKind::MovedHeaderReads => Some((
+            RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
+            RelationPlace::LoopHeaderInvariant,
+        )),
+        DraftKind::MovedLocalReads => {
+            Some((RecordKind::RelationBounds(RelationPlace::LocalInvariant), RelationPlace::LocalInvariant))
+        }
         DraftKind::MovedPostcondition => Some((RecordKind::Postcondition, RelationPlace::Postcondition)),
         DraftKind::MovedPostconditionReads => {
             Some((RecordKind::RelationBounds(RelationPlace::Postcondition), RelationPlace::Postcondition))
         }
-        DraftKind::RequirementReads
-        | DraftKind::PostconditionReads
+        DraftKind::PostconditionReads
         | DraftKind::IntegerDomain
         | DraftKind::ConversionDomain
         | DraftKind::CallRequirement => None,
@@ -1446,6 +1488,7 @@ mod tests {
         let ids = || (0..).map(CheckedLoopId);
         let counted = |id: CheckedLoopId| CheckedRangeLoop {
             invariants: Vec::new(),
+            moved: Vec::new(),
             apart: Some(CheckedApart { node: node(id.0), uses: Vec::new() }),
         };
         let loops: BTreeMap<_, _> = ids().take(verdicts.len()).map(|id| (id, counted(id))).collect();

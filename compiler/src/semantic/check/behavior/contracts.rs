@@ -21,7 +21,7 @@ use super::super::super::goal::{
 use super::super::super::model::{
     BindingId, CheckedBoundPostcondition, CheckedCallContract, CheckedContractFrame,
     CheckedContractQuery, CheckedEffectStep, CheckedExpression, CheckedFunction, CheckedParameter,
-    CheckedStatePath, CheckedType, ContractQueryId, FunctionId,
+    CheckedStatePath, CheckedType, ContractQueryId, FunctionId, MovedClause,
 };
 use super::super::super::kernel::sources::contracts::DeclaredContract;
 use super::super::super::places::{
@@ -36,11 +36,26 @@ use super::supplied::Bound;
 use super::super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::super::type_invariants::{substitute_expanded, substitute_relation};
 use super::super::{CheckStop, Checker, ControlCounters, FunctionSignature};
+use crate::semantic::UnsupportedSemanticFeature;
 
 #[derive(Eq, PartialEq)]
 pub(super) struct InterfaceContracts {
+    /// The requirements and postconditions the active formation formed.
     pub(super) requires: Vec<InterfaceRequirement>,
     pub(super) ensures: Vec<InterfaceEnsures>,
+    /// The clauses only the new formation formed, under the draft's rules.
+    moved: Vec<MovedClause>,
+    /// Whether it states a range clause, which only the draft's rules let a
+    /// signature do [RANGE-1].
+    ranges: bool,
+}
+
+impl InterfaceContracts {
+    /// Whether the active checker has no form of one of its clauses, so that
+    /// only the new checker can judge the contract.
+    const fn beyond_the_active(&self) -> bool {
+        self.ranges || !self.moved.is_empty()
+    }
 }
 
 #[derive(Eq, PartialEq)]
@@ -96,7 +111,14 @@ impl<'unit> Checker<'_, 'unit> {
             .iter()
             .map(|ensures| (ensures.selector.clone(), ensures.relation.clone()))
             .collect();
-        self.types.keep_member_contract(signature, requirements, written);
+        // [REL-3, REL-4] each requirement's reads are judged where the ones
+        // written before it hold, so one the active checker does not know
+        // makes all of them the new checker's.
+        if contracts.beyond_the_active() {
+            self.types.keep_member_contract(signature, requirements, written, Some(contracts.moved));
+            return Ok(());
+        }
+        self.types.keep_member_contract(signature, requirements, written, None);
         self.types
             .judge_formal_requirement_places(signature, &contracts.requires)
     }
@@ -278,6 +300,14 @@ impl<'unit> Checker<'_, 'unit> {
         } else {
             None
         };
+        let unjudged = match formal_contracts.moved.first() {
+            Some(clause) => Some(clause.stop.clone()),
+            None if formal_contracts.ranges => {
+                let declarations = &self.types.declarations;
+                Some(declarations.unsupported_at(UnsupportedSemanticFeature::UnjudgedClause, formal.node)?)
+            }
+            None => None,
+        };
         Ok(CheckedCallContract {
             formal: kept,
             held_parameters: held,
@@ -292,6 +322,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .collect(),
             requirement_queries: query_ids,
             postconditions,
+            unjudged,
         })
     }
 
@@ -319,6 +350,19 @@ impl<'unit> Checker<'_, 'unit> {
         check_context: &CheckContext<'_>,
         signature: &FunctionSignature,
     ) -> Result<InterfaceContracts, CheckStop> {
+        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+        let mut check_context = *check_context;
+        if draft {
+            // [MOD-5] a contract's reads are its declaring module's, wherever
+            // it is bound.
+            check_context.writing_module = self
+                .types
+                .declarations
+                .resolved
+                .declaration(signature.declaration)
+                .and_then(crate::DeclarationRecord::module);
+        }
+        let check_context = &check_context;
         let Some(block) = self
             .types
             .declarations
@@ -328,6 +372,8 @@ impl<'unit> Checker<'_, 'unit> {
             let mut contracts = InterfaceContracts {
                 requires: Vec::new(),
                 ensures: Vec::new(),
+                moved: Vec::new(),
+                ranges: false,
             };
             self.append_type_invariant_contracts(signature, &mut contracts)?;
             return Ok(contracts);
@@ -355,18 +401,16 @@ impl<'unit> Checker<'_, 'unit> {
             next_loop: &mut next_loop,
             binding_names: &mut names,
         };
-        let checked = self.check_requires(
-            FunctionContext {
-                check_context,
-                function: signature,
-            },
-            block,
-            &mut bindings.clone(),
-            &mut counters,
-        )?;
+        let context = FunctionContext {
+            check_context,
+            function: signature,
+        };
+        let mut moved = Vec::new();
+        let checked = self.check_requires(context, block, &mut bindings.clone(), &mut counters, &mut moved)?;
+        let mut ranges = draft && !checked.range.is_empty();
         // [RANGE-1] a range clause is a requirement of a declared function
         // only; a signature's contract names none.
-        if let Some(clause) = checked.range.first() {
+        if let Some(clause) = checked.range.first().filter(|_| !draft) {
             let node = self
                 .types
                 .declarations
@@ -394,7 +438,19 @@ impl<'unit> Checker<'_, 'unit> {
             })
             .collect();
         let mut ensures = Vec::new();
-        let selectors = self.types.postcondition_selectors_from_source(signature)?;
+        let mut selectors = self.types.postcondition_selectors_from_source(signature)?;
+        if draft {
+            let mut ranged = Vec::new();
+            let mut relations = Vec::new();
+            for selector in selectors {
+                match self.types.declarations.is_range_postcondition(&selector.block)? {
+                    true => ranged.push(selector),
+                    false => relations.push(selector),
+                }
+            }
+            ranges |= !self.check_range_postconditions(context, &ranged, &bindings, &mut moved)?.is_empty();
+            selectors = relations;
+        }
         // [RANGE-1] a signature's contract states no range clause.
         for selector in &selectors {
             if self
@@ -426,25 +482,14 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let mut relations = Vec::with_capacity(selectors.len());
         for (relation_ordinal, selector) in selectors.iter().enumerate() {
-            let (relation, _) = self.check_postcondition_clause(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                selector,
-                &mut bindings.clone(),
-                &mut counters,
-            )?;
+            let formed =
+                self.check_postcondition_clause(context, selector, &mut bindings.clone(), &mut counters, &mut moved)?;
+            let Some((relation, _)) = formed else {
+                continue;
+            };
             relations.push(relation.clone());
-            let (mut expression, _) = self.expand_postcondition_clause(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                selector,
-                &mut bindings.clone(),
-                &mut counters,
-            )?;
+            let (mut expression, _) =
+                self.expand_postcondition_clause(context, selector, &mut bindings.clone(), &mut counters)?;
             normalize_substituted_constants(&mut expression);
             ensures.push(InterfaceEnsures {
                 clause: selector.block.clone(),
@@ -464,7 +509,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .declarations
                 .check_published_relation_consistency(signature, &selectors, &relations)?;
         }
-        let mut contracts = InterfaceContracts { requires, ensures };
+        let mut contracts = InterfaceContracts { requires, ensures, moved, ranges };
         self.append_type_invariant_contracts(signature, &mut contracts)?;
         Ok(contracts)
     }

@@ -714,7 +714,7 @@ impl super::TypeContext<'_> {
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
 pub(super) struct CheckerNames<'t> {
-    tree: &'t TreeView<'t>,
+    pub(super) tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
     /// Whether the build supplies each function instance's definition, by
@@ -755,12 +755,15 @@ impl<'t> CheckerNames<'t> {
     }
 
     fn taken(&self, function: crate::semantic::model::FunctionId) -> Taken {
-        let Some(checked) = self.functions.get(function.0 as usize) else {
-            return Taken::default();
-        };
+        self.functions
+            .get(function.0 as usize)
+            .map_or_else(Taken::default, |checked| self.taken_by(&checked.function))
+    }
+
+    pub(super) fn taken_by(&self, function: &crate::semantic::model::CheckedFunction) -> Taken {
         self.taken
             .get_or_init(|| TakenNames::collect(self.resolved, self.tree))
-            .of(self.resolved, self.tree, &checked.function)
+            .of(self.resolved, self.tree, function)
     }
 
     fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {

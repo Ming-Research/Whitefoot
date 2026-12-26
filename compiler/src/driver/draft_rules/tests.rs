@@ -30,6 +30,7 @@ mod library;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod moved_clauses;
 mod misplaced_types;
 mod measures;
 mod nested_definitions;
@@ -1097,14 +1098,15 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
 }
 
 /// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
-/// the complement of their equality, so the relation forms and the draft's
-/// rules give the active checker's rejection of it.
+/// the complement of their equality, so the relation forms, where the active
+/// formation refuses it.
 #[test]
 fn draft_rules_form_a_range_disequality_of_two_bools() {
     let source =
         include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
-    let (failure, _) = rejected(source, RuleSet::Draft);
+    let (failure, _) = rejected(source, RuleSet::Active);
     assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
+    assert_accepted(source, RuleSet::Draft);
 }
 
 /// [REL-3] a generic function's relation is formed at its symbolic instance,

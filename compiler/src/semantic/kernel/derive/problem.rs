@@ -27,7 +27,7 @@ use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrValueId};
-use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::model::{CheckedMeasure, IntegerType};
 
 mod clauses;
 mod combine;

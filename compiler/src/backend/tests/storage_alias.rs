@@ -1017,3 +1017,39 @@ fn main() -> status: std::process::ExitStatus pure {
     let form = emitted_function(&llvm, "form");
     assert!(!form.contains("= load "), "{form}");
 }
+
+/// An enum's payload lies after its tag as the emitted type lays it out: a
+/// tag of few variants is one byte, so a one-byte payload follows at offset 1.
+#[test]
+fn a_variant_s_payload_offset_follows_the_tag_s_own_width() {
+    let source = br#"enum Small {
+  Empty();
+  Byte(value: u8);
+}
+
+fn make(value: u8) -> made: Small pure {
+  return Small::Byte(value: value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let made = make(value: 3_u8);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    super::system::with_ir(source, |program| {
+        let ty = program
+            .functions()
+            .iter()
+            .find(|function| function.name() == "make")
+            .expect("the constructor")
+            .result();
+        let crate::IrType::Nominal(id) = ty else {
+            panic!("Small is nominal");
+        };
+        let target = crate::target::TargetLayout::host().expect("the native host is supported");
+        let payload = crate::target::representation_variant(target, program, id, 1).expect("the payload's place");
+        assert_eq!(payload.iter().map(|(_, offset)| *offset).collect::<Vec<_>>(), [1]);
+        let whole = crate::target::representation_layout(target, program, ty).expect("the value's extent");
+        assert_eq!(whole.size(), 2);
+    });
+}

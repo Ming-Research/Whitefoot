@@ -28,7 +28,7 @@ use crate::{
 
 use super::super::model::{
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, IntegerType,
-    MeasureCell, WindowShape,
+    MeasureCell, MovedClause, WindowShape,
 };
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::super::range_facts::{
@@ -38,7 +38,7 @@ use super::super::range_facts::{
     RangeComparison,
 };
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, recorded_optional};
+use super::relation_shadow::{RelationSite, range_formed};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -217,6 +217,7 @@ impl Checker<'_, '_> {
         context: FunctionContext<'_, '_>,
         selectors: &[CheckedPostconditionSelector],
         bindings: &HashMap<DeclarationId, LocalBinding>,
+        moved: &mut Vec<MovedClause>,
     ) -> Result<Vec<CheckedRangePostcondition>, CheckStop> {
         let FunctionContext {
             check_context,
@@ -284,7 +285,9 @@ impl Checker<'_, '_> {
                     Some(selector),
                 );
                 let formed = self.check_range_clause(context, range, bindings);
-                if let Some(clause) = recorded_optional(shadow, formed)? {
+                let settled =
+                    self.postcondition_outcome(context, selector, bindings, range_formed(shadow, formed), moved)?;
+                if let Some(clause) = settled.flatten() {
                     out.push(CheckedRangePostcondition {
                         clause,
                         route,
@@ -362,8 +365,8 @@ impl Checker<'_, '_> {
     /// The draft's [REL-4] says that a guard's or a conclusion's read owes
     /// nothing, and its [REF-2] refuses every use of an invalid reference;
     /// until #2036 settles which holds there, the draft's rules let it pass.
-    fn range_read_needs_valid_reference(&self, names: &RangeNames) -> bool {
-        !names.in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
+    pub(super) fn range_read_needs_valid_reference(&self, in_relation: bool) -> bool {
+        !in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// How the function's type parameters stand in its range clauses.
@@ -1304,7 +1307,7 @@ impl Checker<'_, '_> {
                 self.types.declarations.tree.place_suffix(*first)?,
                 PlaceSuffix::Dereference
             )
-            && self.range_read_needs_valid_reference(names)
+            && self.range_read_needs_valid_reference(names.in_relation)
         {
             self.check_reference_valid(local, place)?;
         }
