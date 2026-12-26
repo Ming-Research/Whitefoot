@@ -519,7 +519,7 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
   · have what : ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
         Reader.RunsIn n' s f.act ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
-          between.length < later.length → ¬ Reader.RunsIn x s f.act) ∧ t = n'.trace := by
+          between.length < later.length → ¬ Reader.RunsIn x s f.act) ∧ t = n'.view := by
       split at what
       · exact absurd ⟨_, _, _, rfl⟩ exits
       · exact what
