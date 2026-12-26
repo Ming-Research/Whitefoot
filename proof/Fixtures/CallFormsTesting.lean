@@ -19,7 +19,6 @@ open Kernel Kernel.Prelude FirstCaseCorners Fixture CallForms
 
 private def u8 : Ty := .int 8 false
 private def sharedU8 : Ty := Ty.prelude "Shared" [u8]
-private def codeV (n : Int) : Owned := .int 8 false n
 private def news (n : Nat) : List Pick := List.replicate n ("shared_new", [u8], [])
 
 /-- What is wrong with a run whose one host call is `exit_status` of the
@@ -128,7 +127,7 @@ private def joinsAndEnds (m : Machine (CallPoint SourcePt)) : List (String × Na
 
 /-- A list returned by a function that started a call as a whole statement:
 the join comes after the list's values are held [WAIT-3, GRAM-13]. -/
-private def listAfterStart : String := "fn tick(x: u8) -> r: unit pure waits {
+def listAfterStart : String := "fn tick(x: u8) -> r: unit pure waits {
   return unit;
 }
 
@@ -270,7 +269,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 /-- A loop whose body discards a box and then a handle, so that one hidden
 slot is written and released again in each iteration [STOR-3]. -/
-private def inLoop : String := "fn main() -> status: std::process::ExitStatus pure {
+def inLoop : String := "fn main() -> status: std::process::ExitStatus pure {
   let sum = 0_u8;
   for (i in 0_u64..3_u64) {
     box_new::<u8>(value: 1_u8);
@@ -290,7 +289,7 @@ private def inLoop : String := "fn main() -> status: std::process::ExitStatus pu
 /-- The last close of an object whose state is a handle of another: its
 discarded result ends that handle and so the other object [EXEC-2, STOR-3];
 where the call is started, the started context releases it [WAIT-3]. -/
-private def nestedClose (marker : String) : String := "fn main() -> status: std::process::ExitStatus pure waits {
+def nestedClose (marker : String) : String := "fn main() -> status: std::process::ExitStatus pure waits {
   let a = shared_new::<u8>(value: 7_u8);
   let b = shared_new::<Shared<u8>>(value: move a);
   " ++ marker ++ "shared_close::<Shared<u8>>(shared: move b);
@@ -298,7 +297,7 @@ private def nestedClose (marker : String) : String := "fn main() -> status: std:
 }
 "
 
-private def nestedPicks : List Pick :=
+def nestedPicks : List Pick :=
   [("shared_new", [u8], []), ("shared_new", [sharedU8], []), ("shared_close", [sharedU8], [])]
 
 #eval expectNone "a discarded close of a handle's object" (ends (nestedClose "") nestedPicks 4 (also := allEnded 2))
@@ -328,12 +327,12 @@ fn main() -> status: std::process::ExitStatus pure {
 The programs below name functions no compiler links, or a boundary the
 fixture gives them. -/
 
-private def okV (n : Int) : Owned := .agg false okTag (Parts.ofList [some (codeV n)])
-private def errV (n : Int) : Owned := .agg false errTag (Parts.ofList [some (codeV n)])
+def okV (n : Int) : Owned := .agg false okTag (Parts.ofList [some (codeV n)])
+def errV (n : Int) : Owned := .agg false errTag (Parts.ofList [some (codeV n)])
 
 /-- Forwarding of a waiting host call's outcome [ERR-3]: success goes on with
 the payload, failure returns the outcome unchanged. -/
-private def forwarded : String := "fn shut(f: &u8, d: u8) -> r: Result<u8, u8> writes(f) waits {
+def forwarded : String := "fn shut(f: &u8, d: u8) -> r: Result<u8, u8> writes(f) waits {
   let u = propagate std::fs::close_directory(factory: f, directory: d);
   let more = u +wrap 1_u8;
   return Ok(value: more);
@@ -398,8 +397,6 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: n);
 }
 "
-
-private def ticketV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (codeV n)])
 
 -- 20 for the false condition, 8 from the state, 30 from the moved field's
 -- update and 2 from the field beside it.

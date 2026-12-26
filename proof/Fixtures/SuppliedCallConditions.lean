@@ -1,0 +1,249 @@
+import Fixtures.SuppliedCallStates
+import Whitefoot.SuppliedConditions
+
+/-!
+# What is refused of calls of library and host functions, and what they rest on (#2023)
+
+The programs of `SuppliedCallStates.lean` are accepted. Here each has a variant
+the states refuse, and each condition of `SuppliedConditions.lean` has an
+instance that meets it and one that does not, read on the definitions a program
+is linked with.
+-/
+
+namespace SuppliedCallConditions
+
+open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
+
+private def u8 : Ty := .int 8 false
+private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (·, .owned t)
+
+/-- Whether a program is refused, and each refusal is of this kind. -/
+def refusedFor (p : Prog) (why : String) : List String :=
+  let found := p.refused
+  if !found.isEmpty && found.all fun r => (r.splitOn why).length > 1 then [] else [s!"{p.what}: refused for {found}"]
+
+/-! ## Requirements at the call -/
+
+-- `place_back` requires room, which a window of one slot has once.
+#eval FirstCaseCorners.expectNone "a full window" (refusedFor (placing 2) "a requirement at")
+
+private def smallDecl := ["fn small(x: u8) -> r: u8 pure contract {", "  requires x <= 5_u8;", "} {", "  return x;", "}", ""]
+
+/-- A list of two results, one or both of them calls of `small`. -/
+private def listing (what first second : String) (code : Int := 34) : Prog :=
+  { what, env := ends 0 code
+    text := FirstCaseCorners.textOf (smallDecl ++ ["fn pair(b: u8) -> (first: u8, second: u8) pure {",
+        s!"  return {first}, {second};", "}", ""] ++
+      mainOf ["  let (a, c) = pair(b: 4_u8);", "  let t = a *wrap 10_u8;", "  let s = t +wrap c;", exits "s"])
+    own := [("pair results", record [("first", u8), ("second", u8)])], tys := owned ["x", "b", "a", "c", "t", "s"] u8 }
+
+#eval report "calls in a result list" [
+  listing "a call and a value" "small(x: 3_u8)" "b", listing "two calls of one function" "small(x: 3_u8)" "small(x: 4_u8)"]
+#eval FirstCaseCorners.expectNone "an unmet requirement in a result list"
+  (refusedFor (listing "the first call" "small(x: 9_u8)" "b") "a requirement at" ++
+    refusedFor (listing "the second call" "small(x: 3_u8)" "small(x: 9_u8)") "a requirement at")
+
+/-! ## One function at two types -/
+
+-- With the declarations of the two instances exchanged, neither call is
+-- formed: its argument is of another type.
+#eval FirstCaseCorners.expectNone "exchanged declarations" <|
+  match forms.find? (·.what == "one function at two types") with
+  | some p => refusedFor { p with declaredAs := [("release#2", "release#3"), ("release#3", "release#2")] } "is not formed"
+  | none => ["no such program"]
+
+/-! ## Host calls -/
+
+/-- Whether the state at a statement of `main` derives that a binding has a
+value. -/
+def derivesAt (p : Prog) (pos : SPos) (x : String) (n : Int) : Bool :=
+  (p.linked.map fun l => ((Kernel.statesOf (p.sym l) p.derives).lookup { fn := "main", pos }).any fun st =>
+    [Cmp.ge, .le].all fun op =>
+      p.derives st (.holds .localInvariant 0 (.rel (.cmp op (.name x) (.lit 8 false n))) none)).getD false
+
+private def stirred : Prog :=
+  { what := "a host call that does not wait and writes through a reference", env := ends 0 9 [codeV 4] [.owned (codeV 50)]
+    text := FirstCaseCorners.textOf (mainOf ["  let x = 1_u8;", "  let y = 2_u8;",
+      "  let a = std::probe::stir(left: &x, into: &y);", "  let t = x;", "  let u = y;", exits "9_u8"])
+    tys := owned ["x", "y", "a", "t", "u"] u8 }
+
+/-- What is wrong of the facts on both sides of a host call, the third
+statement of `main`: it reads through `x` and writes through `y`. -/
+private def factProblems (p : Prog) : List String :=
+  let x := binderName "x" [0]
+  let y := binderName "y" [1]
+  FirstCaseCorners.problem (derivesAt p [2] y 2) s!"{p.what}: the value before the call is not derived" ++
+    FirstCaseCorners.problem (derivesAt p [3] x 1) s!"{p.what}: the call loses a value it only reads" ++
+    FirstCaseCorners.problem (!derivesAt p [3] y 2) s!"{p.what}: a value from before the call is derived of what it wrote"
+
+#eval report "host calls" [stirred]
+#eval FirstCaseCorners.expectNone "facts over a host call" <|
+  factProblems stirred ++ ((forms.filter (·.what == "a waiting host call of three results")).flatMap factProblems)
+
+private def leaving (after : List String) : Prog :=
+  let nothing : Owned := .agg false 0 .nil
+  { what := "a call that ends the execution", env := answering [(([], 0), nothing), (([], 1), nothing), (([], 2), .unit)]
+    text := FirstCaseCorners.textOf (mainOf (["  let e = std::probe::exit();", "  let s = std::process::exit_status(code: 3_u8);",
+      "  std::process::exit_now(exit: &e, status: move s);"] ++ after ++ [exits "0_u8"]) " waits")
+    tys := [("e", .owned (.named (.host "std::process::ProcessExit") [] [] [])),
+      ("s", .owned (.named (.host "std::process::ExitStatus") [] [] []))] ++ owned ["d"] u8 }
+
+#eval report "the end of an execution" [leaving [], leaving ["  let d = 3_u8 - 2_u8;"]]
+-- The statements after the call are judged though the run never reaches them.
+#eval FirstCaseCorners.expectNone "an operation after the end" (refusedFor (leaving ["  let d = 2_u8 - 3_u8;"]) "refused")
+
+/-! ## The state a close hands back -/
+
+private def bound : String × Stated := ("m", .rel (.cmp .le (.field (.name "m") "value") (.lit 8 false 9)))
+
+/-- The caller adds to a field of the state the close hands back, a sum that
+is in range by the invariant of the state's type alone. -/
+private def metered (marker : String) (carried : Bool) : Prog :=
+  { what := s!"a {marker}close of a state with{if carried then "" else " no"} invariant", env := ends 0 205
+    text := FirstCaseCorners.textOf (["struct Meter {", "  value: u8;", "}", ""] ++ mainOf ["  let made = Meter(value: 5_u8);",
+      "  let h = shared_new::<Meter>(value: made);", s!"  let r = {marker}shared_close::<Meter>(shared: move h);",
+      "  let n = match r {", "    Some(value: v) => {", "      let t = v.value + 200_u8;", "      give t;", "    }",
+      "    None() => {", "      give 0_u8;", "    }", "  }", exits "n"] " waits")
+    picks := [("shared_new", [ownTy "Meter"], []), ("shared_close", [ownTy "Meter"], [])]
+    own := [("Meter", record [("value", u8)])], carried := if carried then [(ownTy "Meter", bound)] else []
+    tys := owned ["made", "v"] (ownTy "Meter") ++ owned ["h"] (shared (ownTy "Meter")) ++
+      owned ["r"] (optional (ownTy "Meter")) ++ owned ["t", "n"] u8 }
+
+#eval report "closed states" [metered "" true, metered "spawn " true]
+#eval FirstCaseCorners.expectNone "a closed state with no invariant"
+  (refusedFor (metered "" false) "refused" ++ refusedFor (metered "spawn " false) "refused")
+
+/-! ## The two declarations (`DeclarationAgrees.contract`) -/
+
+/-- What a caller reads of an instance has its declaration's contract, with
+only the invariants of a closed state beside it. -/
+theorem declared_contract {app : Specialization} {σ : StateSetting} {ty : MT → Option σ.Ty} {d : DeclaredFn σ}
+    (h : app.declared σ ty = some d) :
+    d.contract = app.contract.promising (if app.fn.name == "shared_close" then closedInvariants σ d.resultTy else []) := by
+  simp only [Specialization.declared, bind, Option.bind, pure] at h
+  split at h
+  · cases h
+  · split at h
+    · split at h
+      · cases h
+      · cases h
+        rfl
+    · cases h
+
+/-- So a contract with one more postcondition is another: the condition fails
+where the caller reads one the trusted base does not speak of, and where the
+trusted base speaks of the closed state's invariants itself. -/
+theorem promising_more (c : Contract) (more : List Ensures) (e : Ensures) :
+    (c.promising more).promising [e] ≠ c.promising more := by
+  intro same
+  have lengths := congrArg (·.ensures.length) same
+  simp [Contract.promising] at lengths
+
+-- The state's invariant is such a clause, so the second case is not empty.
+#guard (metered "" true).linked.any fun l =>
+  ((metered "" true).declared l.src "shared_close#1").any fun d => (closedInvariants (metered "" true).setting d.resultTy).length == 1
+#guard ((metered "" true).spec? "shared_close#1").any (·.contract.ensures.isEmpty)
+
+/-! ## What the definitions do -/
+
+/-- The machine at whose entry a frame runs the definition of index `i`, and
+that of its return, each with the frame. -/
+def definitionRuns (l : Linked) (ms : List (Machine SourcePt)) (i : Nat) :
+    List ((Machine SourcePt × StrandId × Frame SourcePt) × (Machine SourcePt × Store × List Owned)) :=
+  let at_ := ms.flatMap fun m => (readyOf m).filterMap fun (s, f) =>
+    if f.point.fn == suppliedFn && f.point.pos == [i] then some (m, s, f) else none
+  (at_.filter fun (_, _, f) => f.point.phase == 0).filterMap fun (m, s, f) =>
+    (at_.findSome? fun (m', s', f') => if s' == s && f'.act == f.act then
+      match rowOf l m' s' f' with
+      | some (.ok store _ (.ret rs)) => some (m', store, rs)
+      | _ => none
+      else none).map fun last => ((m, s, f), last)
+
+/-- What a definition's parameters hold at its entry. -/
+def enteredWith (p : Prog) (l : Linked) (m : Machine SourcePt) (f : Frame SourcePt) (name : String) :
+    List (RootEntry p.setting.toRelSetting) :=
+  ((p.declared l.src name).map fun d => d.ctx.params.filterMap fun (x, ty) =>
+    (m.store.get? (.binding f.act x)).map fun held =>
+      ({ name := x, root := .binding f.act x, held, ty } : RootEntry p.setting.toRelSetting)).getD []
+
+/-- Whether each run of a definition does what its table row says
+(`rowExecuted`), with its store at the return as `alter` gives it. -/
+def rowFollowed (p : Prog) (i : Nat) (name : String) (alter : Store → Store := id) : Option (List Bool) := do
+  let l ← p.linked
+  let d ← p.declared l.src name
+  return (definitionRuns l (p.run l) i).map fun ((m, _, f), (_, store, rs)) =>
+    rowExecuted p.setting name (enteredWith p l m f name)
+      { name := d.contract.result, root := .binding f.act d.contract.result, held := .owned (packResults rs), ty := d.resultTy }
+      m.store (alter store)
+
+private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
+
+#guard rowFollowed (placing 1) 1 "place_back#1" == some [true]
+-- A definition that places another value, and one that places none.
+#guard rowFollowed (placing 1) 1 "place_back#1" (fun s =>
+  (s.set? (windowPlace.below (Layout.slotPath 0)) (.owned (codeV 8))).getD s) == some [false]
+#guard ((placing 1).linked.bind fun l => ((placing 1).run l).head?).any fun m =>
+  rowFollowed (placing 1) 1 "place_back#1" (fun _ => m.store) == some [false]
+-- The row gives a value at those operands, so the condition asks something.
+#guard (placing 1).linked.any fun l => (definitionRuns l ((placing 1).run l) 1).any fun ((m, _, f), _) =>
+  (storeGives (placing 1).setting "place_back" m.store (enteredWith (placing 1) l m f "place_back#1")).isSome
+
+/-- The state the close of `metered` hands back beside the one its object held
+at the definition's entry. -/
+private def handedBack (p : Prog) : Option (List (Option Owned × Option Held)) := do
+  let l ← p.linked
+  let d ← p.declared l.src "shared_close#1"
+  return (definitionRuns l (p.run l) 1).map fun ((m, _, f), (_, _, rs)) =>
+    (closedState? p.setting.toRelSetting d.resultTy (packResults rs),
+     (m.store.get? (.binding f.act "shared")).bind fun h => match h with
+      | .owned (.handle o) => m.store.get? { root := .state o, path := [] }
+      | _ => none)
+
+private def meterV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (codeV n)])
+
+-- `ClosesHandBackState`: the value is the object's, and another is not.
+#eval show IO Unit from do
+  for marker in ["", "spawn "] do
+    FirstCaseCorners.expectNone "what a close hands back" <| match handedBack (metered marker true) with
+      | some [(some w, some (.owned held))] =>
+        FirstCaseCorners.problem (w == held && w == meterV 5 && meterV 6 != held) s!"{marker}: another value"
+      | some found => [s!"{marker}: {found.length} runs of the definition, with {found.map fun x => (x.1.isSome, x.2.isSome)}"]
+      | none => ["it does not link"]
+
+/-! ## Frames inside a definition (`Reader.InSource`) -/
+
+/-- The code without a state at one point. -/
+private def without (p : Prog) (l : Linked) (q : SourcePt) : SrcCode p.setting :=
+  let c := p.sym l
+  { c with table := c.table.filter fun e => e.1 != SPt.of q }
+
+private def beside : Prog :=
+  { metered "spawn " true with
+    what := "a close beside its caller"
+    text := ((metered "spawn " true).text.replace "  let n = match r" "  let k = 1_u8;\n  let j = k;\n  let i = j;\n  let n = match r")
+    tys := (metered "spawn " true).tys ++ owned ["k", "j", "i"] u8 }
+
+#eval report "a definition beside its caller" [beside]
+
+private def insideDefinition (m : Machine SourcePt) (other : StrandId → Bool) : Bool :=
+  (readyOf m).any fun (s, f) => other s && f.point.fn == suppliedFn
+
+#eval show IO Unit from do
+  -- The run has frames in a definition with no state, which are not counted.
+  let .some l := (placing 1).linked | throw (IO.userError "it does not link")
+  let ms := (placing 1).run l
+  let all := (((placing 1).carried_ l ((placing 1).sym l) ms).getLast?.map (·.problems)).getD []
+  unless all.any fun q => !l.src.has q.point && q.text == "no state" do
+    throw (IO.userError "no frame runs in a definition")
+  -- A frame of the source with no state is counted, also at a machine in which
+  -- another strand runs a definition.
+  let .some l := beside.linked | throw (IO.userError "it does not link")
+  let ms := beside.run l
+  let points := (ms.filter (insideDefinition · (· != []))).flatMap fun m =>
+    (readyOf m).filterMap fun (s, f) => if s == [] then some f.point else none
+  let .some q := points.getLast? | throw (IO.userError "the caller is never ready while the definition runs")
+  let found := (beside.carried_ l (without beside l q) ms).any fun k =>
+    insideDefinition k.prev (· != []) && k.problems.any fun x => x.point == q && x.strand == [] && x.text == "no state"
+  unless found do throw (IO.userError s!"no state at {q.pos} is not counted")
+
+end SuppliedCallConditions

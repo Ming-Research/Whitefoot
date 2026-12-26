@@ -35,7 +35,7 @@ private structure Trial where
 
 /-- The sources of the edges of a code, each edge taken away alone, that
 `incompleteFlow` does not name then. -/
-private def unnoticedOf {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ)
+def unnoticedOf {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List String :=
   let states := Kernel.statesOf c derives
   let edges := (c.arrivals.flatMap fun (key, es) => es.map fun e => (key.1, e.choice)).eraseDups
