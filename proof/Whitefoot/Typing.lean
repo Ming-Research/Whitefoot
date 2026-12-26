@@ -734,7 +734,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
 
 -- spec FN-2 7a64fd0d3c0c2b6e
 -- spec FN-2 36bde1be445b54b8
--- spec TYPE-7 2326ca7f0b052300
+-- spec TYPE-7 7f0aec389e5ed509
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
 bound [FN-2]; a read or a move takes its place's (`placeReadTy`); a borrow forms a
