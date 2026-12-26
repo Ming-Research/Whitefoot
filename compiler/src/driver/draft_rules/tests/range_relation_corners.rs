@@ -153,6 +153,30 @@ fn a_query_in_an_exclusive_or_and_of_a_row_is_derived_by_its_cell() {
             REFUSED,
         ),
         (
+            "an exclusive or of a denied query",
+            from(clauses, &[&small, "b <= 9_u64"], &format!("{EACH}: bxor(bnot(v^[k] +defined b), v^[k] <= 9_u64)")),
+            None,
+        ),
+        (
+            "an exclusive or of a denied query, no bound",
+            from(clauses, &[&small], &format!("{EACH}: bxor(bnot(v^[k] +defined b), v^[k] <= 9_u64)")),
+            REFUSED,
+        ),
+        (
+            "an exclusive or within another",
+            from(
+                clauses,
+                &[&small, "b <= 9_u64"],
+                &format!("{EACH}: bxor(bxor(v^[k] +defined b, v^[k] <= 9_u64), c <= 18446744073709551615_u64)"),
+            ),
+            None,
+        ),
+        (
+            "a guard that is an exclusive or",
+            from(clauses, &[&small, "b <= 9_u64"], &format!("{EACH} when bxor(v^[k] +defined b, v^[k] <= 9_u64): c <= 4_u64")),
+            None,
+        ),
+        (
             "a query over a row of the element",
             from(clauses, &[&least, "b <= 9_u64"], &format!("{EACH}: imin(v^[k], c) +defined b")),
             None,

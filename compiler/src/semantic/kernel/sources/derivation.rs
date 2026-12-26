@@ -203,11 +203,11 @@ impl One {
         self.range(state, point, goal, derive::Posed::Instance(&instance))
     }
 
-    /// `clause` posed by `pose`, its conclusions derived as a goal over the
-    /// state's values is: by their rows' Domain cells as well, and where that
-    /// does not prove it, with each domain atom over constant operands as its
-    /// value [OP-17]; and the clause last posed. `terms` gives its reads at
-    /// the goal's own values of its bound variables.
+    /// `clause` posed by `pose`, derived as a goal over the state's values
+    /// is: by its rows' Domain cells as well, and where that does not prove
+    /// it, with each domain atom over constant operands as its value [OP-17];
+    /// and the clause last posed. `terms` gives its reads at the goal's own
+    /// values of its bound variables.
     fn judge_clause<'c>(
         &mut self,
         state: &mut State<'_>,
@@ -217,10 +217,10 @@ impl One {
         clause: &'c RangeClause<Read>,
         pose: PoseClause,
     ) -> Result<Option<JudgedClause<'c>>, StateFailure> {
-        if !clause.conclusions.iter().any(Relation::names_domain) {
+        if !clause.guards.iter().chain(&clause.conclusions).any(Relation::names_domain) {
             return Ok(pose(self, state, point, goal, clause, terms)?.map(|judged| (judged, Cow::Borrowed(clause))));
         }
-        let posed = self.clause_with_cells(state, point, terms, clause, &clause.conclusions)?;
+        let posed = self.clause_with_cells(state, point, terms, clause)?;
         let Some(judged) = pose(self, state, point, goal, &posed, terms)? else {
             return Ok(None);
         };
@@ -229,32 +229,40 @@ impl One {
         }
         let facts = state.facts_at(point)?;
         let facts = facts.iter().collect::<Vec<_>>();
-        let mut folded = Vec::with_capacity(clause.conclusions.len());
-        for conclusion in &clause.conclusions {
-            folded.push(with_constants(state, point, &facts, terms, conclusion)?);
+        let mut folded = clause.clone();
+        for relation in folded.guards.iter_mut().chain(&mut folded.conclusions) {
+            *relation = with_constants(state, point, &facts, terms, relation)?;
         }
-        if folded == clause.conclusions {
+        if folded == *clause {
             return Ok(Some((judged, Cow::Owned(posed))));
         }
-        let posed = self.clause_with_cells(state, point, terms, clause, &folded)?;
+        let posed = self.clause_with_cells(state, point, terms, &folded)?;
         Ok(pose(self, state, point, goal, &posed, terms)?.map(|judged| (judged, Cow::Owned(posed))))
     }
 
-    /// `clause` with `conclusions` for its own, each as [`Self::with_cells`]
-    /// gives it.
+    /// `clause` with each conclusion as [`Self::with_cells`] gives it, and
+    /// each guard as the negation of what that gives for the guard's own: an
+    /// owed clause says that a guard fails or its conclusions hold, so a
+    /// query that a guard denies is in a positive place [DER-1].
     fn clause_with_cells(
         &mut self,
         state: &mut State<'_>,
         point: Point,
         terms: &AtTuple<'_>,
         clause: &RangeClause<Read>,
-        conclusions: &[Relation<Read>],
     ) -> Result<RangeClause<Read>, StateFailure> {
-        let mut derived = Vec::with_capacity(conclusions.len());
-        for conclusion in conclusions {
-            derived.push(self.with_cells(state, point, terms, conclusion)?);
+        let mut derived = clause.clone();
+        for guard in &mut derived.guards {
+            let fails = guard.denied();
+            let by_cells = self.with_cells(state, point, terms, &fails)?;
+            if by_cells != fails {
+                *guard = by_cells.denied();
+            }
         }
-        Ok(RangeClause { conclusions: derived, ..clause.clone() })
+        for conclusion in &mut derived.conclusions {
+            *conclusion = self.with_cells(state, point, terms, conclusion)?;
+        }
+        Ok(derived)
     }
 
     pub(crate) fn new(shortcuts: Shortcuts) -> Self {
@@ -342,13 +350,12 @@ fn atom_values<K>(
 }
 
 impl One {
-    /// `relation` with each positive domain atom it states in a positive
-    /// place derived by its row's Domain cell as well as by a fact [OP-17]:
-    /// the atom or the cell's relation, or the cell alone where every operand
-    /// is constant and the cell equals the domain, the atom then having the
-    /// cell's value. A multiplication
-    /// of two values is derived where the products of their intervals'
-    /// endpoints lie in the type's range.
+    /// `relation` with each domain atom that is positive once its negations
+    /// are moved to its atoms [DER-1] derived by its row's Domain cell as
+    /// well as by a fact [OP-17]: the atom or the cell's relation, or the
+    /// cell alone where every operand is constant and the cell equals the
+    /// domain, the atom then having the cell's value. `relation` itself where
+    /// no cell adds a way to derive it.
     fn with_cells<K: Ord + Clone>(
         &mut self,
         state: &mut State<'_>,
@@ -365,30 +372,7 @@ impl One {
                     let value = terms.value(state, term)?;
                     constant &= value.is_some_and(|value| constant_of(state, AtomKey::Value(value)).is_some());
                 }
-                let cell = match domain_cell(atom) {
-                    DomainCell::Relation(cell) => Some(cell),
-                    DomainCell::Products { a, b, range } => {
-                        let (Some(va), Some(vb)) = (terms.value(state, &a)?, terms.value(state, &b)?) else {
-                            return Ok(relation.clone());
-                        };
-                        let (ia, ib) = (self.interval(state, point, va)?, self.interval(state, point, vb)?);
-                        let within = ia.zip(ib).is_some_and(|((a0, a1), (b0, b1))| {
-                            [(a0, b0), (a0, b1), (a1, b0), (a1, b1)].iter().all(|(x, y)| {
-                                x.checked_mul(*y)
-                                    .is_some_and(|product| (range.0..=range.1).contains(&product))
-                            })
-                        });
-                        if within {
-                            Some(Relation::True)
-                        } else if state.is_symbolic_constant(va) || state.is_symbolic_constant(vb) {
-                            Some(within_range(&Sum::term(terms.product(state, a, b)?), range))
-                        } else {
-                            None
-                        }
-                    }
-                    DomainCell::None => None,
-                };
-                match cell {
+                match self.cell_of(state, point, terms, atom)? {
                     Some(cell) if constant && cell_decides(atom) => cell,
                     Some(cell) => Relation::Or(vec![relation.clone(), cell]),
                     None => relation.clone(),
@@ -406,39 +390,97 @@ impl One {
                     .map(|part| self.with_cells(state, point, terms, part))
                     .collect::<Result<_, _>>()?,
             ),
-            // A side holds positively in one of the ways each combination
-            // holds: for an exclusive or that side and not the other, for its
-            // negation both. A way is added where a cell gives a side more.
-            Relation::Xor(sides) => {
-                let (left, right) = (self.with_cells(state, point, terms, &sides[0])?, self.with_cells(state, point, terms, &sides[1])?);
-                let mut ways = vec![relation.clone()];
-                if left != sides[0] {
-                    ways.push(Relation::And(vec![left, sides[1].denied()]));
-                }
-                if right != sides[1] {
-                    ways.push(Relation::And(vec![sides[0].denied(), right]));
-                }
-                one_or_any(ways)
-            }
+            Relation::Xor(sides) => self.with_cells_of(state, point, terms, relation, sides)?,
             Relation::Not(inner) => {
-                let Relation::Xor(sides) = inner.as_ref() else {
-                    return Ok(relation.clone());
+                let moved = match inner.as_ref() {
+                    Relation::Xor(sides) => return self.with_cells_of(state, point, terms, relation, sides),
+                    Relation::Not(relation) => Relation::clone(relation),
+                    Relation::And(parts) => Relation::Or(parts.iter().map(Relation::denied).collect()),
+                    Relation::Or(parts) => Relation::And(parts.iter().map(Relation::denied).collect()),
+                    Relation::True | Relation::False | Relation::Atom(_) => return Ok(relation.clone()),
                 };
-                let (left, right) = (self.with_cells(state, point, terms, &sides[0])?, self.with_cells(state, point, terms, &sides[1])?);
-                let mut ways = vec![relation.clone()];
-                if left != sides[0] || right != sides[1] {
-                    ways.push(Relation::And(vec![left, right]));
-                }
-                one_or_any(ways)
+                let derived = self.with_cells(state, point, terms, &moved)?;
+                if derived == moved { relation.clone() } else { derived }
             }
-            other => other.clone(),
+            Relation::True | Relation::False | Relation::Atom(_) => relation.clone(),
+        })
+    }
+
+    /// `relation`, which is the exclusive or of `sides` or its negation, or
+    /// some domain atom of the sides failing where its cell holds, which no
+    /// state allows [OP-17]. Such an atom is positive in one way the relation
+    /// holds and negative in another, so no one place of it takes the cell.
+    fn with_cells_of<K: Ord + Clone>(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        terms: &impl Terms<K>,
+        relation: &Relation<K>,
+        sides: &[Relation<K>; 2],
+    ) -> Result<Relation<K>, StateFailure> {
+        let mut atoms = Vec::new();
+        for side in sides {
+            domain_atoms(side, &mut atoms);
+        }
+        let mut ways = vec![relation.clone()];
+        for atom in atoms {
+            if let Some(cell) = self.cell_of(state, point, terms, atom)? {
+                let fails = Relation::Not(Box::new(Relation::Atom(Atom::Domain(atom.clone()))));
+                ways.push(Relation::And(vec![cell, fails]));
+            }
+        }
+        Ok(if ways.len() == 1 { ways.remove(0) } else { Relation::Or(ways) })
+    }
+
+    /// The relation that derives `atom`'s row defined [OP-17], where its
+    /// Domain cell gives one. A multiplication of two values is derived where
+    /// the products of their intervals' endpoints lie in the type's range.
+    fn cell_of<K: Ord + Clone>(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        terms: &impl Terms<K>,
+        atom: &DomainAtom<K>,
+    ) -> Result<Option<Relation<K>>, StateFailure> {
+        Ok(match domain_cell(atom) {
+            DomainCell::Relation(cell) => Some(cell),
+            DomainCell::Products { a, b, range } => {
+                let (Some(va), Some(vb)) = (terms.value(state, &a)?, terms.value(state, &b)?) else {
+                    return Ok(None);
+                };
+                let (ia, ib) = (self.interval(state, point, va)?, self.interval(state, point, vb)?);
+                let within = ia.zip(ib).is_some_and(|((a0, a1), (b0, b1))| {
+                    [(a0, b0), (a0, b1), (a1, b0), (a1, b1)].iter().all(|(x, y)| {
+                        x.checked_mul(*y)
+                            .is_some_and(|product| (range.0..=range.1).contains(&product))
+                    })
+                });
+                if within {
+                    Some(Relation::True)
+                } else if state.is_symbolic_constant(va) || state.is_symbolic_constant(vb) {
+                    Some(within_range(&Sum::term(terms.product(state, a, b)?), range))
+                } else {
+                    None
+                }
+            }
+            DomainCell::None => None,
         })
     }
 }
 
-/// The one relation of `ways`, or their disjunction.
-fn one_or_any<K>(mut ways: Vec<Relation<K>>) -> Relation<K> {
-    if ways.len() == 1 { ways.remove(0) } else { Relation::Or(ways) }
+/// Adds each domain atom of `relation` to `atoms`, once.
+fn domain_atoms<'r, K: PartialEq>(relation: &'r Relation<K>, atoms: &mut Vec<&'r DomainAtom<K>>) {
+    match relation {
+        Relation::True | Relation::False | Relation::Atom(Atom::Compare(_) | Atom::Whole(_)) => {}
+        Relation::Atom(Atom::Domain(atom)) => {
+            if !atoms.contains(&atom) {
+                atoms.push(atom);
+            }
+        }
+        Relation::Not(inner) => domain_atoms(inner, atoms),
+        Relation::And(parts) | Relation::Or(parts) => parts.iter().for_each(|part| domain_atoms(part, atoms)),
+        Relation::Xor(sides) => sides.iter().for_each(|side| domain_atoms(side, atoms)),
+    }
 }
 
 /// `relation` with each domain atom over constant operands as its value, of
@@ -569,8 +611,9 @@ impl One {
         self.work = derive::add(self.work, judgment.work);
         // The conjuncts left are in the goal's order, and two may have one
         // derived form, so each is looked for after the one before it.
+        // A goal that is no conjunction may have one for its derived form.
         let mut from = 0;
-        let residual = judgment
+        let mut residual = judgment
             .residual
             .into_iter()
             .map(|left| match derived.iter().skip(from).position(|part| *part == left) {
@@ -580,7 +623,10 @@ impl One {
                 }
                 None => relation.clone(),
             })
-            .collect();
+            .collect::<Vec<_>>();
+        if parts.len() == 1 {
+            residual.truncate(1);
+        }
         Ok(Some(Judged {
             outcome: judgment.outcome,
             residual,
@@ -651,7 +697,7 @@ impl Derivation for One {
                         let one = RangeClause {
                             conclusions: posed.conclusions[index..=index].to_vec(),
                             conclusion_reads: clause.conclusion_reads.get(index..=index).map_or_else(Vec::new, <[_]>::to_vec),
-                            ..clause.clone()
+                            ..RangeClause::clone(&posed)
                         };
                         if self.clause(state, point, goal, &one, &terms)?.is_some_and(|judged| judged.outcome != Outcome::Proved) {
                             judged.conclusion = Some(index);
