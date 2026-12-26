@@ -109,6 +109,7 @@ instance : TypeSys Letter where
   variants _ := some ["A"]
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 def cells : TypeCells Letter :=
   { copy := fun _ => true, dropStatus := fun _ => .allowed, fields := fun _ => [], variants := fun _ => [],

@@ -92,33 +92,33 @@ def kept : String := hiddenName "ret0" [1]
 the match on `k +wrap 1_u8`, which reads `k`. -/
 def mainBody : Body FTy where
   locals := [(k, .u8, .own), (fromRun, resT, .own), (kept, .u8, .own)]
-  result := some .u8
+  results := [.u8]
   nodes := [
     { evs := [.init k (.leaf (.lit (.int 8 false 7)))], succ := [1] },
-    { evs := [.call 1 [.own (copied k), .own (copied k)] [] (some fromRun) false], succ := [2] },
+    { evs := [.call 1 [.own (copied k), .own (copied k)] [] [fromRun] false], succ := [2] },
     { evs := [.select (moved fromRun) 1 [] [0], .scopeExit []], succ := [3] },
     { evs := [.read (whole k)], succ := [4] },
     { evs := [.init kept (.leaf (copied k)), leave [k]], succ := [5] },
-    { evs := [.ret (some (.leaf (copied kept))) none] }]
+    { evs := [.ret [.leaf (copied kept)] none] }]
 
 /-- `run`: 1 is the forwarding construct, where it goes on. -/
 def runBody : Body FTy where
   params := [("flag", .u8, .own), ("buf", .u8, .own)]
   locals := [(fromRead, resT, .own), (n, .u8, .own), (kept, resT, .own)]
-  result := some resT
+  results := [resT]
   nodes := [
-    { evs := [.call 2 [.own (copied "flag")] [] (some fromRead) false], succ := [1] },
+    { evs := [.call 2 [.own (copied "flag")] [] [fromRead] false], succ := [1] },
     { evs := [.select (moved fromRead) 0 [(n, 0)] [], .scopeExit []], succ := [2] },
     { evs := [.init kept (.agg false 0 [copied n]), leave [n, "buf", "flag"]], succ := [3] },
-    { evs := [.ret (some (.leaf (moved kept))) none] }]
+    { evs := [.ret [.leaf (moved kept)] none] }]
 
 def readBody : Body FTy where
   params := [("flag", .u8, .own)]
   locals := [(kept, resT, .own)]
-  result := some resT
+  results := [resT]
   nodes := [
     { evs := [.init kept (.agg false 1 [copied "flag"]), leave ["flag"]], succ := [1] },
-    { evs := [.ret (some (.leaf (moved kept))) none] }]
+    { evs := [.ret [.leaf (moved kept)] none] }]
 
 def bodies : OwnProgram FTy := [mainBody, runBody, readBody]
 
