@@ -197,31 +197,31 @@ theorem fold_steps {ss : List (StepR T)} {z x : Sel} (h : stepsFrom tc val st z 
     rw [List.foldl_cons, Option.bind_some, formation_sel formed]
     exact ih rest
 
+theorem held_steps {ts : List (StepR T)} {z x : Sel} (h : stepsFrom tc val st z ts = some x) :
+    stepsHeld tc val st z ts = true := by
+  induction ts generalizing z with
+  | nil => rfl
+  | cons a ts ih =>
+    obtain ⟨y, formed, rest⟩ := from_cons h
+    have sel := formation_sel formed
+    unfold formationStep at formed
+    split at formed
+    · rename_i ok
+      obtain ⟨b, sh⟩ := Bool.and_eq_true_iff.mp ok
+      unfold stepsHeld
+      rw [b, sh, sel]
+      exact ih rest
+    · cases formed
+
 theorem held_append {ss ts : List (StepR T)} {z y x : Sel} (h : stepsHeld tc val st z ss = true)
     (hy : ss.foldl (fun acc a => acc.bind fun sel => selStep tc val st sel a) (some z) = some y)
     (hx : stepsFrom tc val st y ts = some x) :
     stepsHeld tc val st z (ss ++ ts) = true ∧
       (ss ++ ts).foldl (fun acc a => acc.bind fun sel => selStep tc val st sel a) (some z) = some x := by
-  have formed {a : StepR T} {z y : Sel} (h : formationStep tc val st z a = some y) :
-      z.stepBound tc val st a = true ∧ z.stepShaped tc val st a = true := by
-    unfold formationStep at h
-    split at h
-    · exact Bool.and_eq_true_iff.mp ‹_›
-    · cases h
   induction ss generalizing z with
   | nil =>
-    cases hy
-    refine ⟨?_, fold_steps hx⟩
-    rw [List.nil_append]
-    clear h
-    induction ts generalizing z with
-    | nil => rfl
-    | cons a ts ih =>
-      obtain ⟨y, one, rest⟩ := from_cons hx
-      obtain ⟨b, sh⟩ := formed one
-      unfold stepsHeld
-      rw [b, sh, formation_sel one]
-      exact ih rest
+    obtain rfl := Option.some.inj hy
+    exact ⟨held_steps hx, fold_steps hx⟩
   | cons a ss ih =>
     unfold stepsHeld at h
     rw [Bool.and_eq_true, Bool.and_eq_true] at h
@@ -284,7 +284,41 @@ theorem location_extend {l : Loc T} {ts : List (StepR T)} {targets : Nat × Stri
 
 /-! ## Two walks alike -/
 
-omit [DecidableEq T] in
+section
+omit [DecidableEq T]
+
+/-! A step reads of the valuation the values of its positions alone. -/
+
+theorem index_value {z : Sel} {t : T} {i : Sym} :
+    formationStep tc v st z (.index t i) = formationStep tc (fun _ => v i) st z (.index t 0) := by
+  cases z <;> rfl
+
+theorem key_value {z : Sel} {i : Sym} :
+    formationStep tc v st z (.key i) = formationStep tc (fun _ => v i) st z (.key 0) := by
+  cases z <;> rfl
+
+theorem keys_value {z : Sel} {i : Sym} :
+    formationStep tc v st z (.keys i) = formationStep tc (fun _ => v i) st z (.keys 0) := by
+  cases z <;> rfl
+
+theorem segment_value {z : Sel} {t : T} {i : Sym} :
+    formationStep tc v st z (.segment t i) = formationStep tc (fun _ => v i) st z (.segment t 0) := by
+  cases z <;> rfl
+
+theorem page_value {z : Sel} {t : T} {i : Sym} :
+    formationStep tc v st z (.page t i) = formationStep tc (fun _ => v i) st z (.page t 0) := by
+  cases z <;> rfl
+
+/-- The values of a range's two ends, at the symbols 0 and 1. -/
+def rangeEnds (lo hi : Nat) : Valuation
+  | .at 0 => lo
+  | _ => hi
+
+theorem range_value {z : Sel} {t : T} {lo hi : Sym} :
+    formationStep tc v st z (.range t lo hi) =
+      formationStep tc (ends (v lo) (v hi)) st z (.range t (.at 0) (.at 1)) := by
+  cases z <;> rfl
+
 /-- Steps of one shape whose positions have the same values form alike. -/
 theorem formation_alike {a b : StepR T} {z : Sel} (shape : a.shape = b.shape) (vals : a.syms.map v = b.syms.map w) :
     formationStep tc v st z a = formationStep tc w st z b := by
@@ -293,31 +327,30 @@ theorem formation_alike {a b : StepR T} {z : Sel} (shape : a.shape = b.shape) (v
     cases b <;> simp only [StepR.shape, StepR.index.injEq, and_true, reduceCtorEq] at shape
     subst shape
     simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-    cases z <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, selStep, vals]
+    rw [index_value (v := v), index_value (v := w), vals]
   | key i =>
     cases b <;> simp only [StepR.shape, reduceCtorEq] at shape
     simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-    cases z <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, selStep, vals]
+    rw [key_value (v := v), key_value (v := w), vals]
   | keys i =>
     cases b <;> simp only [StepR.shape, reduceCtorEq] at shape
     simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-    cases z <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, selStep, vals]
+    rw [keys_value (v := v), keys_value (v := w), vals]
   | segment t i =>
     cases b <;> simp only [StepR.shape, StepR.segment.injEq, and_true, reduceCtorEq] at shape
     subst shape
     simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-    cases z <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, selStep, vals]
-  | range t lo hi =>
-    cases b <;> simp only [StepR.shape, StepR.range.injEq, and_true, reduceCtorEq] at shape
-    subst shape
-    simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-    obtain ⟨lo', hi'⟩ := vals
-    cases z <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, selStep, lo', hi']
+    rw [segment_value (v := v), segment_value (v := w), vals]
   | page t i =>
     cases b <;> simp only [StepR.shape, StepR.page.injEq, and_true, reduceCtorEq] at shape
     subst shape
     simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-    cases z <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, selStep, vals]
+    rw [page_value (v := v), page_value (v := w), vals]
+  | range t lo hi =>
+    cases b <;> simp only [StepR.shape, StepR.range.injEq, and_true, reduceCtorEq] at shape
+    subst shape
+    simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
+    rw [range_value (v := v), range_value (v := w), vals.1, vals.2]
   | _ =>
     -- A step with no position is its own shape.
     cases b <;> simp only [StepR.shape, reduceCtorEq] at shape
@@ -325,6 +358,8 @@ theorem formation_alike {a b : StepR T} {z : Sel} (shape : a.shape = b.shape) (v
       | (cases shape
          cases z <;> rfl)
       | (cases z <;> rfl)
+
+end
 
 /-- A step that is no referent step selects under the roots it starts from. -/
 theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsIn ok) (nd : a ≠ .deref)
