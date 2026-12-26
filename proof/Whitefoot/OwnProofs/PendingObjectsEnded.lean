@@ -302,7 +302,7 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
           intro ends rs next eq
           subst ctl
           refine QueueEnded.of_exit fun pw hpw => ?_
-          obtain ⟨x, hx⟩ := scope_places reach run res pw hpw
+          obtain ⟨x, hx⟩ := ScopeOwn.exit_places reach run res rfl pw hpw
           exact ⟨f.act, x, hx⟩
     · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte] at step
       split at step

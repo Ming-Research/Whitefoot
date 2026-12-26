@@ -97,6 +97,9 @@ structure RowFacts (R : Realized C P Ty) (f : Frame P) (u : Store) (ctl : Contro
   /-- A started function has at most one result [WAIT-3]. -/
   startOne : ∀ entry args dest n walk, ctl = .start entry args dest n walk → ∀ fn' cb,
     R.nodeOf entry = some (fn', 0) → R.prog[fn']? = some cb → cb.results.length ≤ 1
+  /-- A self-tail transfer's node neither begins nor ends a statement, and has none open. -/
+  tail : ∀ entry args rel, ctl = .tail entry args rel → LastPlain node ∧
+    ∀ x, (b.opensOnEntry[j]?).bind id ≠ some (some x)
 
 theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
@@ -116,7 +119,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
     fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,
-    ?_, ?_, ?_⟩⟩
+    ?_, ?_, ?_, ?_⟩⟩
   · intro o hd n hctl
     subst hctl
     exact begin_ctl hcm
@@ -154,6 +157,18 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
         rw [hr] at two
         cases d <;> simp at two
     · cases kind
+  · intro entry args rel hctl
+    subst hctl
+    refine ⟨⟨fun x h g last => ?_, fun x last => ?_⟩, fun x label => ?_⟩
+    · rcases Guards.tail_plain formed edge.1 last with call | exit
+      · cases call
+      · cases exit
+    · rcases Guards.tail_plain formed edge.1 last with call | exit
+      · cases call
+      · cases exit
+    · have quiet := Guards.open_label_noTail closed hnd label formed
+      rw [edge.1] at quiet
+      cases quiet
 
 /-! ## Where a frame is -/
 
@@ -558,7 +573,7 @@ theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List Ob
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((scopeExit_store hss).trans S.hM1))
   obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  obtain ⟨fn', j', b', hn', hb', hown⟩ := ScopeOwn.scope_places_own reach run res
+  obtain ⟨fn', j', b', hn', hb', hown⟩ := ScopeOwn.scope_places_own reach run res rfl
   have e3 : (fn, j) = (fn', j') := Option.some.inj (S.rf.point.symm.trans hn')
   have efn : fn = fn' := (Prod.mk.inj e3).1
   rw [← efn] at hb'

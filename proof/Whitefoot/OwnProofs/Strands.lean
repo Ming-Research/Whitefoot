@@ -463,6 +463,7 @@ def ControlStays (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty
   | .input _ n => ∃ k, nodeOf n = some (fn, k)
   | .host _ _ _ _ _ n => ∃ k, nodeOf n = some (fn, k)
   | .endExecution .. => True
+  | .tail entry _ _ => nodeOf entry = some (fn, 0)
   | _ => False
 
 theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
@@ -483,6 +484,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
     obtain ⟨⟨k, at_, _⟩, _⟩ := controlMatches_host h0
     exact ⟨k, at_⟩
   case endExecution => trivial
+  case tail entry args rel => exact (controlMatches_tail h0).2.1
   case goto n =>
     show ∃ k, nodeOf n = some (fn, k)
     simp only [Bool.and_eq_true] at h
@@ -774,6 +776,50 @@ theorem call_strands {entry resume : P} {args : List (String × Held)} {dests : 
   cases h
   (rw [setStrand_strands, setCounts_strands, Machine.emit_strands]) <;> rfl
 
+/-- A self-tail transfer puts a frame at the function's entry in place of the
+running one, with its saved destinations, and owes the releases it carries
+and then the end of the activation it replaces [FN-10]. -/
+theorem tail_strands {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (h : applyControl env m1 st f callers (.tail entry args rel) accs eff = .next m₂ e) :
+    m₂.strands = setL m1.strands { st with
+      frames :=
+        { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
+          origin := f.origin } :: callers,
+      pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
+        (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] } := by
+  simp only [applyControl] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  cases h
+  (rw [setStrand_strands, setCounts_strands, Machine.emit_strands]) <;> rfl
+
+/-- Its store is the row's, with the function's parameters bound in the new
+activation. -/
+theorem tail_store {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (h : applyControl env m1 st f callers (.tail entry args rel) accs eff = .next m₂ e) :
+    m₂.store = bindArgs m1.store (f.origin, (m1.counts f.origin).acts) args := by
+  simp only [applyControl] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  cases h
+  show (Machine.emit _ _ _).store = _
+  rw [Machine.emit_store]
+
+/-- The transfer runs only where the activation it replaces has joined the
+contexts it started [WAIT-3]. -/
+theorem tail_joined {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (h : applyControl env m1 st f callers (.tail entry args rel) accs eff = .next m₂ e) :
+    f.children = [] := by
+  simp only [applyControl] at h
+  split at h
+  · cases h
+  · rename_i none
+    simpa using none
+
 /-- A return keeps the strands, finishes the strand, queues the release of
 its unreceived result, or resumes the caller below. A result the finished
 strand holds is the first value returned. -/
@@ -1019,7 +1065,7 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
 /-- A step of a strand waiting at an atomic statement reads a word of its
 guard or tries the guard again, waiting still, or takes effect: it then holds
 the statement's object and runs rows at the statement's next point. -/
-theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
+theorem atomic_record {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
@@ -1027,7 +1073,7 @@ theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
     (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ (st'.id = st.id ∧ st'.resultTo = st.resultTo ∧
       st'.redirect = st.redirect ∧ st'.within = st.within ∧ st'.completed = false ∧
-      st'.result = st.result ∧
+      st'.result = st.result ∧ st'.pending = [] ∧
       ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
         (st'.holding = [o] ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest))) := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
@@ -1035,7 +1081,7 @@ theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
   split at h
   · split at h
     · cases h
-      exact pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+      exact pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
     · cases h
   · split at h
     · cases h
@@ -1046,8 +1092,23 @@ theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
         simp [Strand.goto, hfr]
       · split at h
         · cases h
-          exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
         · cases h
+
+theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
+    {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
+    {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
+    (h : stepStrand c env m s = .next m₂ e) :
+    ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ (st'.id = st.id ∧ st'.resultTo = st.resultTo ∧
+      st'.redirect = st.redirect ∧ st'.within = st.within ∧ st'.completed = false ∧
+      st'.result = st.result ∧
+      ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
+        (st'.holding = [o] ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest))) :=
+  let ⟨st', set, id, to, red, within, going, result, _, kind⟩ :=
+    atomic_record hend hs hc hx hp hm hfr h
+  ⟨st', set, id, to, red, within, going, result, kind⟩
 
 /-- The resume of a strand whose host call has its outcome: it runs rows at
 the point the call goes on at. -/

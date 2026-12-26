@@ -907,7 +907,7 @@ open ExitPlaces in
 /-- No pending release of an exit is of the place of an earlier one or of a
 place under it. -/
 theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1.covers y.1 = false := by
-  intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
+  intro C P Ty _ _ R m st f fn j hr he store evs ctl rel hrow hc
   have real := realizes_of_runs hr
   obtain ⟨c, a, nd, hat⟩ := nodeAt_running hr
   have formed := nodeFormed_of_programFormed real.2.1 hat
@@ -929,14 +929,14 @@ theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1
     (List.all_eq_true.mp refs) inputs (running_event_not_rejected hr hb hn state)
   apply concrete sep
   intro i q w hi
-  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running hr hrow hb hn state i q w hi
+  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running hr hrow hc hb hn state i q w hi
   exact ⟨(l, t), hl, hq⟩
 
 open ExitPlaces in
 /-- STOR-3. No two pending releases of the same exit select the same place. -/
 theorem distinctReleases : DistinctReleases := by
-  intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
-  have apart := releasesOrdered C P Ty R m st f fn j hr he store evs ends rel n hrow
+  intro C P Ty _ _ R m st f fn j hr he store evs ctl rel hrow hc
+  have apart := releasesOrdered C P Ty R m st f fn j hr he store evs ctl rel hrow hc
   exact List.pairwise_map.mpr (apart.imp fun {x y} off eq => by
     rw [← eq, covers_self] at off
     cases off)

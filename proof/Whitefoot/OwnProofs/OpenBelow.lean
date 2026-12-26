@@ -71,9 +71,50 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     · exact old edge.1
     all_goals exact edge.elim
   case endExecution => exact old edge
+  case tail entry args rel => exact old (rf.tail entry args rel rfl).1
   all_goals first
     | exact old edge.1
     | exact edge.elim
+
+/-- A new activation holds no reference in the binding of a statement of its
+function: its references are its parameters' and their entry copies'. -/
+private theorem entered_below {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) {entry : P}
+    {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
+    (refs : ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
+      (args.map Prod.fst).Nodup ∧ cb.boundNames.Nodup ∧
+      ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
+        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y) :
+    Below R (bindArgs u (f.origin, (m.counts f.origin).acts) args)
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } rest := by
+  rintro fn j b pt hb y hy ⟨r, point⟩
+  exfalso
+  obtain ⟨callee, cb, hcb, hentry, nodup, _, refs⟩ := refs
+  change R.nodeOf entry = some (fn, j) at pt
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
+  obtain rfl : cb = b := Option.some.inj (hcb.symm.trans hb)
+  by_cases hx : y ∈ args.map Prod.fst
+  · obtain ⟨⟨z, w⟩, hw, hz⟩ := List.mem_map.mp hx
+    change z = y at hz
+    subst hz
+    obtain ⟨held, ts, get, ht, _⟩ := point
+    change (bindArgs u (f.origin, (m.counts f.origin).acts) args).root?
+      (.binding (f.origin, (m.counts f.origin).acts) z) = some held at get
+    rw [Kernel.bindArgs_root nodup hw] at get
+    cases get
+    rcases refs z w hw (by rw [ht]; rfl) with ⟨t, par⟩ | ⟨x, eq⟩
+    · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp par
+      exact Guards.binder_not_param (Guards.atomicsFormed_of_form reach.1.2.1 hcb) hy i t .ref hi
+    · have user := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hcb hy
+      rw [eq, Creation.entry_machine] at user
+      cases user
+  · have top := top_frame reach run
+    have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
+      intro eq
+      have lt := top.2.2
+      rw [← eq] at lt
+      exact Nat.lt_irrefl _ lt
+    exact unbound reach run res ne (fresh_call reach f.origin) hx point
 
 /-- The fact as one of the induction over a run. It reads the store, and the
 points of the frames. -/
@@ -104,6 +145,7 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro
+    case tail => exact True.intro
     case create kind walk value dest n =>
       cases kind
       · exact to edge.2
@@ -118,36 +160,12 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
     case host => exact to edge.2
     case endExecution => exact True.intro
     all_goals exact edge.elim
-  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
+  call {m s st f callers u es entry n args dests N} reach run _ res _ _ hN _ := by
     rw [hN]
-    rintro fn j b pt hb y hy ⟨r, point⟩
-    exfalso
-    obtain ⟨callee, cb, hcb, hentry, nodup, _, refs⟩ := ReferenceNames.call_refs reach run res
-    change R.nodeOf entry = some (fn, j) at pt
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
-    obtain rfl : cb = b := Option.some.inj (hcb.symm.trans hb)
-    by_cases hx : y ∈ args.map Prod.fst
-    · obtain ⟨⟨z, w⟩, hw, hz⟩ := List.mem_map.mp hx
-      change z = y at hz
-      subst hz
-      obtain ⟨held, ts, get, ht, _⟩ := point
-      change (bindArgs u (f.origin, (m.counts f.origin).acts) args).root?
-        (.binding (f.origin, (m.counts f.origin).acts) z) = some held at get
-      rw [Kernel.bindArgs_root nodup hw] at get
-      cases get
-      rcases refs z w hw (by rw [ht]; rfl) with ⟨t, par⟩ | ⟨x, eq⟩
-      · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp par
-        exact Guards.binder_not_param (Guards.atomicsFormed_of_form reach.1.2.1 hcb) hy i t .ref hi
-      · have user := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hcb hy
-        rw [eq, Creation.entry_machine] at user
-        cases user
-    · have top := top_frame reach run
-      have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
-        intro eq
-        have lt := top.2.2
-        rw [← eq] at lt
-        exact Nat.lt_irrefl _ lt
-      exact unbound reach run res ne (fresh_call reach f.origin) hx point
+    exact entered_below reach run res (ReferenceNames.call_refs reach run res)
+  tail {m s st f callers u es entry args rel N} reach run _ res _ _ hN _ _ := by
+    rw [hN]
+    exact entered_below reach run res (ReferenceNames.tail_refs reach run res)
   start _ _ _ _ _ _ _ _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil
 
 /-- While a running frame holds a reference in the binding of an atomic

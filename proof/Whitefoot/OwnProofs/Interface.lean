@@ -932,9 +932,9 @@ theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace 
 end
 
 /-- The places a step's control leaves to the strand to release: a scope
-exit's. -/
+exit's and a self-tail transfer's. -/
 def Control.releasedPlaces {P : Type} : Control P → List Place
-  | .scopeExit _ rel _ => rel.map (·.1)
+  | .scopeExit _ rel _ | .tail _ _ rel => rel.map (·.1)
   | _ => []
 
 /-- The places of the releases a strand owes. An end of life and the drop of

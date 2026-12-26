@@ -325,8 +325,11 @@ theorem host_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
       rw [sel, rowSels_none] at chosen
       exact absurd chosen ov_mem_none
     | some z =>
-      exact argument_source d.toRowWhole readOnly stack same plain input h.last h.callee h.called sub arg targets hl
-        holds (d.passedStorage h.last h.callee h.body actual.actual param
+      have here : l ∈ resolve (d.captures d.node.evs.dropLast).input p := by
+        rw [(d.capturePositions _).2.2.1]
+        exact hl
+      exact argument_source d.toRowWhole readOnly stack same plain input (StructuralRow.split_last h.last)
+        (.of_callee h.callee) (call_quiet h.callee) h.called sub arg targets here holds (d.passedStorage h.last h.callee h.body actual.actual param
           (List.any_eq_true.mpr ⟨r, inRow, by simp [cat]⟩) hl) sel (actual.selection.formed.trans sel) _ chosen o root
 
 /-- So a frame of the strand has a statement open whose handle is not

@@ -91,7 +91,24 @@ private theorem Due.ended (h : Due R s fs ps) {o : ObjId}
 
 private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : a.1 = s) :
     Due R s [] [.release (discardedResultPlace a) walk, .drop a] :=
-  Due.cons (.inr (.inr ⟨a, rfl, id, rfl, rfl⟩)) (Due.cons ⟨rfl, id, rfl⟩ Due.nil)
+  Due.cons (.inr (.inr (.inl ⟨a, rfl, id, rfl, rfl⟩))) (Due.cons ⟨.inl rfl, id, rfl⟩ Due.nil)
+
+/-- What a self-tail transfer owes: the releases of the activation it
+replaced, then that activation's end [FN-10]. -/
+private theorem Due.replaced {a : ActId} (at_ : ExitFacts.replaced fs a) (id : a.1 = s) :
+    ∀ (rs : Releases), (∀ i p w qs, rs.drop i = (p, w) :: qs → ∃ x, p.root = .binding a x ∧
+        (∀ y, x ≠ entryName y) ∧ (p.path ≠ [] → ∃ q ∈ qs.map Prod.fst, q.root = p.root) ∧
+        ∀ g rest, fs = g :: rest → ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+          ∀ t, b.decl? x ≠ some (t, .ref)) →
+      Due R s fs (queued rs ++ [.drop a])
+  | [], _ => Due.cons ⟨.inr at_, id, rfl⟩ Due.nil
+  | (p, w) :: rs, each => by
+    obtain ⟨x, root, entry, part, own⟩ := each 0 p w rs rfl
+    refine Due.cons (.inr (.inr (.inr ⟨a, x, at_, id, root, entry, fun proper => ?_, own, by simp⟩)))
+      (Due.replaced at_ id rs fun i => each (i + 1))
+    show ∃ q ∈ pendingPlaces (queued rs ++ [.drop a]), q.root = p.root
+    rw [queued_drop_places]
+    exact part proper
 
 private def Queues (R : Realized C P Ty) (xs : List (Strand P)) :=
   ∀ x ∈ xs, Due R x.id x.frames x.pending
@@ -186,6 +203,9 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     (ok : (ctl.realizable || ctl.concurrent) = true)
     (exit : ∀ ends rs next, ctl = .scopeExit ends rs next →
       Due R st.id ({ f with point := next } :: callers) (queued rs))
+    (tail : ∀ entry args rs, ctl = .tail entry args rs →
+      Due R st.id ({ point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
+        origin := f.origin } :: callers) (queued rs ++ [.drop f.act]))
     (hc : applyControl env m st f callers ctl accs eff = .next n e) : Queues R n.strands := by
   cases ctl
   case goto => rw [goto_strands hc]; apply h.empty; exact empty
@@ -241,9 +261,31 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     apply h.empty
     exact empty
   case endExecution => rw [ctlEnd_strands hc]; exact h
+  case tail entry args rel =>
+    rw [tail_strands hc]
+    apply h.set
+    simp only [empty, List.nil_append, List.map_map, Function.comp_def, Strand.reached_nil red]
+    exact tail entry args rel rfl
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 variable [Code C P]
+
+/-- What `Due.replaced` asks of the releases a self-tail transfer leaves: its
+first frame goes on in the function whose bindings they are. -/
+private theorem tail_names {K : Machine P → Prop} (reach : R.ReachedWith K m) {f : Frame P}
+    (run : RunningFrame R.code R.env m s st f) {store : Store} {es : List RowEvent} {entry : P}
+    {args : List (String × Held)} {rs : Releases} (res : R.result m st f = .ok store es (.tail entry args rs))
+    (callers : List (Frame P)) {act : ActId} {dests : List Place} {origin : StrandId} :
+    ∀ i p w qs, rs.drop i = (p, w) :: qs → ∃ x, p.root = .binding f.act x ∧ (∀ y, x ≠ entryName y) ∧
+      (p.path ≠ [] → ∃ q ∈ qs.map Prod.fst, q.root = p.root) ∧
+      ∀ g rest, ({ point := entry, act, dests, origin } : Frame P) :: callers = g :: rest →
+        ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ ∀ t, b.decl? x ≠ some (t, .ref) := by
+  obtain ⟨fn, _, b, _, _, _, _, hb, _, _, control, each⟩ := exit_names reach run res rfl
+  intro i p w qs rest
+  obtain ⟨x, _, root, entry', part, own⟩ := each i p w qs rest
+  refine ⟨x, root, entry', part, fun g below eq => ?_⟩
+  obtain ⟨rfl, _⟩ := List.cons.inj eq
+  exact ⟨fn, 0, b, (controlMatches_tail control).2.1, hb, own⟩
 
 private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m)
     (step : stepStrand R.code R.env m s = .next n e) : Queues R n.strands := by
@@ -281,10 +323,15 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
             rw [Machine.afterRow_strands]
             exact h
           refine post.control (st := { st with steps := st.steps + 1, frames := f :: callers })
-            hp shape.redirect (controlMatches_realizable acts.2) ?_ step
-          intro ends rs next eq
-          subst ctl
-          exact scope_due reach run res callers
+            hp shape.redirect (controlMatches_realizable acts.2) ?_ ?_ step
+          · intro ends rs next eq
+            subst ctl
+            exact scope_due reach run res callers
+          · intro entry args rs eq
+            subst ctl
+            rw [Machine.afterRow_counts]
+            exact Due.replaced (StackOrder.replaces reach mem hfr rfl)
+              (frame_ids reach hend mem f (by rw [hfr]; exact List.mem_cons_self)) rs (tail_names reach run res callers)
     · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte] at step
       split at step
       · cases step

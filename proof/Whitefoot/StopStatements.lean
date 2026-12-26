@@ -144,9 +144,9 @@ def siteGroup (site : StopSite) (why : String) : StopGroup :=
   | .endOfLife => if why ∈ machineReasons then .machine else .unadmitted
   | .share => if why = whyWriteUndefined then .releases else .handles
   | .atomicEnd => .handles
-  | .discardedDrop | .ret | .scopeExit | .create | .joinedResult => .releases
+  | .tailDrop | .tail | .discardedDrop | .ret | .scopeExit | .create | .joinedResult => .releases
   | .hostCall | .input | .hostResume => .hosts
-  | .tailDrop | .tail | .close | .reduction => .unadmitted
+  | .close | .reduction => .unadmitted
 
 /-- What the exclusion of a reason at a site rests on. -/
 inductive StopGround where
@@ -197,6 +197,9 @@ def stopSites : List StopEntry :=
    ⟨.ret, whyWriteUndefined, .releases, .rules ["OWN-17", "OP-12"]⟩,
    ⟨.scopeExit, "a release of a place whose root does not admit its consumption", .releases,
       .rules ["STOR-3"]⟩,
+   ⟨.tail, "a release of a place whose root does not admit its consumption", .releases,
+      .rules ["FN-10", "STOR-3"]⟩,
+   ⟨.tailDrop, whyTailRelease, .releases, .rules ["FN-10", "STOR-3"]⟩,
    ⟨.release, "a release of a place that holds no value", .releases, .rules ["STOR-3", "LIV-1", "EXEC-6"]⟩,
    ⟨.create, whyWriteUndefined, .releases, .rules ["EXEC-2", "OWN-17"]⟩,
    ⟨.share, whyWriteUndefined, .releases, .rules ["EXEC-2", "OWN-17"]⟩,
@@ -213,9 +216,6 @@ def stopSites : List StopEntry :=
    ⟨.endOfLife, "the end of life of an object whose root holds no value", .unadmitted, closed⟩,
    ⟨.close, "a close whose place does not admit the state's write", .unadmitted, closed⟩,
    ⟨.close, "a close of a place that holds no handle", .unadmitted, closed⟩,
-   ⟨.tail, "a release of a place whose root does not admit its consumption", .unadmitted,
-      .notTaken "a realized transfer is a jump [FN-10]"⟩,
-   ⟨.tailDrop, whyTailRelease, .unadmitted, .notTaken "a realized transfer is a jump [FN-10]"⟩,
    ⟨.hostCall, whyWriteUndefined, .hosts, .rules ["HOST-2", "OWN-17", "OP-12", "REF-2"]⟩,
    ⟨.hostResume, whyWriteUndefined, .hosts, .rules ["HOST-2", "WAIT-3", "OWN-17", "OP-12"]⟩,
    ⟨.input, whyWriteUndefined, .hosts, .rules ["EXEC-7", "OWN-17"]⟩,
@@ -259,10 +259,11 @@ def HandleStopsExcluded : Prop :=
     R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R →
     StartsWalkTheirType R → ¬ StopsAt R.code R.env m s why .handles
 
-/-- STOR-3, LIV-1, OP-12 and WAIT-3: in a realized run each release a step
-owes is of a place that admits its consumption and holds a value; a return
-leaves no value whose release does work, in its activation or among results
-no destination receives; and each place a result, a creation or a share is
+/-- STOR-3, FN-10, LIV-1, OP-12 and WAIT-3: in a realized run each release a
+step owes is of a place that admits its consumption and holds a value; neither
+a return nor the end of an activation a self-tail transfer replaced leaves a
+value whose release does work, in the activation or, for a return, among
+results no destination receives; and each place a result, a creation or a share is
 written to exists and admits the write. A result no destination receives owns
 nothing by the callee's signature (`resultsReceived`), and an update's result
 lands in the state of no statement on a read-only handle
@@ -300,9 +301,8 @@ def HostStopsExcluded : Prop :=
         ∃ m', produce m s st.writes k (R.env.inputs.hostOutcome st.origin k)
           ((writes.map st.reached).zip (R.env.inputs.hostWrites st.origin k)) = .ok m'
 
-/-- A realized run takes none of the steps that give the reasons of a close,
-of a self-tail transfer that is a control of its own, or of an undefined
-write by a reduction, since `controlMatches` admits
+/-- A realized run takes none of the steps that give the reasons of a close or
+of an undefined write by a reduction, since `controlMatches` admits
 no such control. Whatever admits one owes the exclusion of its reasons. -/
 def UnadmittedStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)

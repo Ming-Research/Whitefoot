@@ -511,6 +511,53 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
       exact (Bool.false_ne_true ((primitive_quiet law hp hfit).symm.trans hw)).elim
     · contradiction
 
+/-! ## Self-tail transfers -/
+
+/-- A value a self-tail transfer finds in a binding of the activation it
+replaces, whose release does work, is released: the node's events leave no
+owning binding live but one of a primitive type (`scopesClosed`) [FN-10]. -/
+private theorem tail_releases (row : RowEventsAgree) (frames : R.ReachableFrames) (hr : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
+    (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    {entry : P} {args : List (String × Held)} (hres : R.result m st f = .ok store evs (.tail entry args rs))
+    (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs store
+      f.act (.tail entry args rs) = true)
+    (x : String) (v : Owned) (hv : store.root? (.binding f.act x) = some (.owned v)) (hw : v.releaseWork = true) :
+    Place.binding f.act x ∈ rs.map Prod.fst := by
+  obtain ⟨fit, owners, _⟩ := agree_after row frames hr run hn hb hj ha hres
+  obtain ⟨tails, _, _, matched⟩ := controlMatches_tail hc
+  rcases owner_cases owners hv hw with ⟨t, hd, hl⟩ | ⟨q, hq, hroot⟩
+  · exfalso
+    have hfit := List.all_eq_true.mp (Bool.and_eq_true_iff.mp fit).1 x hl
+    simp [hd, Control.pendingDest, holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, hv] at hfit
+    obtain ⟨_, hp⟩ := Joins.final_pass hr.1.1 hr.1.2.1 hb
+    obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hj
+    have hrec := hp.atNode lt
+    have hi := Realized.ins_of_stateAt hb ha
+    rw [hrec.before] at hi
+    have he := Option.some.inj (Option.some.inj hi)
+    have ho := hrec.after
+    unfold Joins.output at ho
+    rw [he, hj, Option.getD_some, pass_after] at ho
+    have closed : scopesClosed R.tc R.pr R.prog = true :=
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hr.1.2.1).1).1).2
+    unfold scopesClosed at closed
+    obtain ⟨ltf, _⟩ := List.getElem?_eq_some_iff.mp hb
+    have here := List.all_eq_true.mp closed fn (List.mem_range.mpr ltf)
+    simp only [hb] at here
+    have here := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp here j (List.mem_range.mpr lt))).2
+    have tailCalls : node.tailCalls = true := tails
+    simp only [hj, ho, Option.bind_some, id, tailCalls, Bool.not_true, Bool.false_or] at here
+    have prim := List.all_eq_true.mp here x hl
+    simp only [hd] at prim
+    have law : LawfulCells R.tc := by
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
+      exact hlaw
+    exact Bool.false_ne_true ((primitive_quiet law prim hfit).symm.trans hw)
+  · obtain ⟨_, _, _, whole⟩ := Ordered.concrete (node_complete _ 0 a node.evs) matched 0 q hq
+    rw [hroot] at whole
+    exact whole
+
 /-! ## The roots selected through reference parameters -/
 
 /-- Only a reference parameter has a saved entry binding. -/
@@ -1606,6 +1653,11 @@ private theorem Stack.pop (h : Stack R store (f :: fs)) : Stack R (store.dropAct
       (by rw [hv]; simp)).2
     exact h.entries g (.tail _ hg) fn j b hn hb x v (he.symm.trans hv)
 
+/-- The frames below the first. -/
+private theorem Stack.rest (h : Stack R store (f :: fs)) : Stack R store fs :=
+  ⟨fun g hg => h.live g (.tail _ hg), (List.nodup_cons.mp h.distinct).2, fun g hg => h.dest g (.tail _ hg),
+    fun g hg => h.entries g (.tail _ hg)⟩
+
 private theorem bind_effect (store : Store) (act : ActId) (args : List (String × Held)) :
     (bindArgs store act args).acts = act :: store.acts ∧
     ∀ a x, (bindArgs store act args).root? (.binding a x) ≠ none →
@@ -1712,6 +1764,7 @@ private def Route (R : Realized C P Ty) (fn : Nat) : Control P → Prop
   | .create .shared _ _ d p | .share _ d p | .input d p => Continues R fn p ∧ Ordinary d.root
   | .start entry args dest p _ => Continues R fn p ∧ Callee R entry args ∧ SafeDest dest.toList
   | .host _ _ _ d ws p => Continues R fn p ∧ SafeDest (d :: ws)
+  | .tail entry args _ => Callee R entry args
   | .ret _ | .join _ | .joinOne .. | .atomicBegin .. | .endExecution .. => True
   | _ => False
 
@@ -1829,6 +1882,11 @@ private theorem route (hr : R.Reached m)
   case host name args waits d ws p =>
     exact ⟨goes (controlMatches_host whole).1, host_dests hr hb hj ha entries ht whole passed⟩
   case endExecution => exact True.intro
+  case tail entry args rel =>
+    obtain ⟨_, at_, bound, _⟩ := controlMatches_tail whole
+    refine callee_names names at_ ?_
+    rw [hb]
+    exact bound
   all_goals contradiction
 
 /-- The same row facts are used before committing a control and in
@@ -1870,18 +1928,19 @@ private theorem row_facts (row : RowEventsAgree)
 
 /-! ## Pending releases and lifecycle writes -/
 
--- Scope exits queue releases and those can end objects without a receiver.
+-- Scope exits and self-tail transfers queue releases and those can end objects without a receiver.
 private def SafePending (ps : List Pending) : Prop :=
   ∀ p ∈ ps, match p with
     | .release .. => True
     | .endOfLife _ r => r = none
     | .drop _ => False
 
-/-- What a strand owes. Only its last return queues the drop of an
-activation, one of its own, after the release of a result no binding
-receives [WAIT-3]; no frame is left then. -/
+/-- What a strand owes. Its last return queues the drop of an activation,
+after the release of a result no binding receives [WAIT-3], and a self-tail
+transfer that of the activation it replaced, after its releases [FN-10]: one of
+its own that no frame of it runs. -/
 private def Owes (y : Strand P) : Prop :=
-  ∀ p ∈ y.pending, SafePending [p] ∨ (y.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ a.1 = y.id)
+  ∀ p ∈ y.pending, SafePending [p] ∨ ∃ a : ActId, p = .drop a ∧ a.1 = y.id ∧ ∀ g ∈ y.frames, g.act ≠ a
 
 /-- What holds of each strand between its steps. -/
 private structure Sound (R : Realized C P Ty) (store : Store) (y : Strand P) : Prop where
@@ -2074,7 +2133,7 @@ private theorem complete_keeps : ∀ (os : List ObjId) {m m' : Machine P} {ps : 
 private theorem pending_keeps {p : Pending} {eff : List Effect}
     (old : ∀ z ∈ m.strands, Sound R m.store z) (own : Strands.FramesOwn m.strands)
     (mine : Sound R m.store st)
-    (hp : SafePending [p] ∨ (st.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ a.1 = st.id))
+    (hp : SafePending [p] ∨ ∃ a : ActId, p = .drop a ∧ a.1 = st.id ∧ ∀ g ∈ st.frames, g.act ≠ a)
     (h : pendingStep m st p = .next m' eff) : Valid R m' := by
   have queue {ps : List Pending} (clean : SafePending ps) :
       Owes ({st with pending := ps ++ st.pending} : Strand P) := by
@@ -2096,9 +2155,9 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
       rw [release_strands hr] at hz
       exact (old z hz).keep (kept.away _)
   | drop act =>
-    obtain ⟨noFrame, a, eq, fst⟩ := hp.resolve_left fun h => (show False from h _ (.head _))
+    obtain ⟨a, eq, fst, off⟩ := hp.resolve_left fun h => (show False from h _ (.head _))
     injection eq with eq
-    rw [← eq] at fst
+    rw [← eq] at fst off
     simp only [pendingStep] at h
     split at h
     · cases h
@@ -2113,11 +2172,13 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
         exact (old z hz).other (fun g hg => (own z hz g hg).1) ne
           ((drop_away m.store act).mono fun b hb eq => hb (by rw [eq]; exact fst))
       · change Stack R _ st.frames
-        rw [noFrame]
-        exact Stack.nil
+        rw [store_eq]
+        refine mine.stack.keep ((drop_away m.store act).mono fun b hb => ?_)
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hb
+        exact off g hg
   | endOfLife o r =>
     have he : r = none := by
-      rcases hp with h | ⟨_, _, h, _⟩
+      rcases hp with h | ⟨_, h, _⟩
       · exact h _ (.head _)
       · cases h
     subst r
@@ -2233,7 +2294,7 @@ private theorem return_keeps (own : Strands.FramesOwn m.strands)
          · refine .inl fun q hq => ?_
            rw [List.mem_singleton.mp hq]
            exact True.intro
-         · exact .inr ⟨rfl, f.act, List.mem_singleton.mp hm, hf⟩)
+         · exact .inr ⟨f.act, List.mem_singleton.mp hm, hf, fun _ none => nomatch none⟩)
       | (cases h
          exact hset _ _ (Machine.lastReturn_strands _ _ _) rfl (last_away hf) rfl (owes hp) Stack.nil)
   | cons g rest =>
@@ -2324,6 +2385,37 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
     simp only [applyControl] at h
     cases h
     refine hset _ _ (by simp only [Machine.setCounts, Machine.emit_strands]) rfl ?_ rfl (owes hp) ?_
+    · simp only [Machine.setCounts, emit_store]
+      exact (bind_away m.store g.act args).mono fun a ne eq => ne (by rw [eq]; exact hf.2)
+    · simp only [Machine.setCounts, emit_store]
+      exact stack
+  case tail entry args rel =>
+    let g : Frame P := { point := entry, act := (f.origin, (m.counts f.origin).acts),
+                         dests := f.dests, origin := f.origin }
+    have fresh : g.act ∉ m.store.acts := fun mem => Nat.lt_irrefl _ (inv.acts _ mem).1
+    have stack := ha.rest.push (g := g) fresh (free _ fresh) (ha.dest f (.head _)) route
+    have owed : Owes ({ st with frames := g :: callers, pending := st.pending ++
+        (rel.map fun (p, w) => (st.reached p, w)).map (fun (p, w) => Pending.release p w) ++
+          [Pending.drop f.act] } : Strand P) := by
+      intro p hm
+      rcases List.mem_append.mp hm with hm | hm
+      · rcases List.mem_append.mp hm with hm | hm
+        · exact .inl (hp.one hm)
+        · obtain ⟨⟨q, w⟩, _, rfl⟩ := List.mem_map.mp hm
+          refine .inl fun q hq => ?_
+          rw [List.mem_singleton.mp hq]
+          exact True.intro
+      · refine .inr ⟨f.act, List.mem_singleton.mp hm, hf.1, fun k hk same => ?_⟩
+        rcases List.mem_cons.mp hk with rfl | hk
+        · exact fresh (same ▸ ha.live f (.head _))
+        · exact (List.nodup_cons.mp ha.distinct).1 (List.mem_map.mpr ⟨k, hk, same⟩)
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    refine hset _ _ (by simp only [Machine.setCounts, Machine.emit_strands]) rfl ?_ rfl owed ?_
     · simp only [Machine.setCounts, emit_store]
       exact (bind_away m.store g.act args).mono fun a ne eq => ne (by rw [eq]; exact hf.2)
     · simp only [Machine.setCounts, emit_store]
@@ -2789,7 +2881,7 @@ open ReleaseOwners
 
 /-- Clauses 4 and 5 of release exactly once, of a row at a machine the run
 reaches. The successful row already accounts for every exiting owner,
-including at an entry return or when the input order does not let the control
+including at an entry return, at a self-tail transfer or when the input order does not let the control
 commit. -/
 theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (row : RowEventsAgree) (frames : R.ReachableFrames)
@@ -2802,18 +2894,23 @@ theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
       ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
         v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
     (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
-      v.releaseWork = false) := by
+      v.releaseWork = false) ∧
+    (∀ entry args rel, ctl = .tail entry args rel → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+      v.releaseWork = true → Place.binding f.act x ∈ rel.map (·.1)) := by
   have stack := (valid_reached row frames hr run.2.1 st (List.mem_of_find?_eq_some run.2.2.1)).stack
   obtain ⟨b, node, a, facts⟩ := row_facts row frames hr run hn stack result
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro ends rel n he
     subst ctl
     exact exit_releases row frames hr run hn facts.body facts.atNode facts.state result facts.control
   · intro h he
     subst ctl
     exact return_quiet row frames graph copies hr run hn facts.body facts.atNode facts.state result facts.control
+  · intro entry args rel he
+    subst ctl
+    exact tail_releases row frames hr run hn facts.body facts.atNode facts.state result facts.control
 
-/-- The scope and return part of release exactly once. -/
+/-- The scope, return and self-tail transfer part of release exactly once. -/
 theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.ScopeAndReturn :=
   fun _ row _ frames _ _ graph copies _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>

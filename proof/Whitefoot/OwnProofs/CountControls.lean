@@ -465,7 +465,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       · exact .setStrand _ _
       · exact ((Moves.emit _ _ _).trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun _ => by simp
     · cases hss
-  have places := ExitHistory.scope_places T.reach T.running T.res
+  have places := ScopeOwn.exit_places T.reach T.running T.res rfl
   have owes : st.pending ++ (rs.map fun (p, w) =>
       (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached p, w)).map
         (fun (p, w) => Pending.release p w) = rs.map fun (p, w) => Pending.release p w := by
@@ -494,9 +494,9 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       · obtain ⟨frames, inputs, free⟩ := back.early edge
         have runs : R.runs m st f fn' j' := ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach,
           free, T.reach.2.2.2⟩, ⟨st.id, T.running⟩, J.point⟩
-        exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs es rs n T.res,
-          releasesOrdered C P Ty R m st f fn' j' runs inputs u evs es rs n T.res⟩
-      · exact (exits m st.id st f fn' j' b' node' a u evs es rs n T.running J.point J.body J.atNode J.state T.res
+        exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl,
+          releasesOrdered C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl⟩
+      · exact (exits m st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
           k q w hk).2 v hv
     rw [← owes, ← store] at ready
     exact ready

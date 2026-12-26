@@ -52,7 +52,12 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
       {u : Store} {es : List RowEvent} {entry n : P} {args : List (String × Held)} {dests : List Place},
       R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
       R.result m st f = .ok u es (.call entry args dests n) → F f.point callers →
-      F entry ({ f with point := n } :: callers)) : FrameSteps.Tracking R K where
+      F entry ({ f with point := n } :: callers))
+    (tails : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+      {u : Store} {es : List RowEvent} {entry : P} {args : List (String × Held)}
+      {rel : List (Place × (Owned → List ObjId))},
+      R.ReachedWith K m → RunningFrame R.code R.env m s st f →
+      R.result m st f = .ok u es (.tail entry args rel) → F f.point callers → F entry callers) : FrameSteps.Tracking R K where
   At _ _ _ g rest := F g.point rest
   Wait _ _ _ _ _ := True
   Closed _ := True
@@ -73,6 +78,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro
+    case tail => exact True.intro
     case create kind walk value dest n =>
       cases kind
       · exact to edge.2
@@ -88,6 +94,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
     case endExecution => exact True.intro
     all_goals exact edge.elim
   call reach run stack res input _ _ _ := calls reach run stack res input
+  tail reach run _ res input _ _ _ _ := tails reach run res input
   start _ _ _ _ _ _ _ _ := empty _
 
 /-- A tracked fact at a running frame. -/
@@ -151,7 +158,7 @@ def statedTracking (R : Realized C P Ty) (K : Machine P → Prop) : FrameSteps.T
           exact ⟨_, _, _, rfl⟩
         obtain ⟨c, a, nd, hat⟩ := hat
         exact ⟨fn, k, c, a, nd, hk, hat⟩
-      · exact input x below)
+      · exact input x below) (fun _ _ _ input => input)
 
 /-! ## Which functions wait, along a run -/
 
@@ -220,6 +227,11 @@ def waitingTracking {waits : Nat → Bool} (formed : WaitsFormed waits R.prog) (
       rcases List.mem_cons.mp hx with rfl | below
       · exact closed
       · exact input fn j point here x below)
+    (by
+      intro m s st f callers u es entry args rel reach run res input callee i enters waiting
+      obtain ⟨fn, j, _, _, rf⟩ := Hold.row_facts reach run res
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (rf.edge.2.symm.trans enters))
+      exact input fn j rf.point waiting)
 
 omit [Code C P] [DecidableEq Ty] in
 /-- Frames none of which has a statement open account for no holding. -/

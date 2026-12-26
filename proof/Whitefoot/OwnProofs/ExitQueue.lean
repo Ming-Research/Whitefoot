@@ -42,14 +42,17 @@ def DueHead [DecidableEq Ty] (R : Realized C P Ty) (s : StrandId) (fs : List (Fr
   | .release p _ =>
     (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
     (∃ f callers, fs = f :: callers ∧ DueBinding R f p tail) ∨
-    ∃ a : ActId, fs = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]
-  | .drop a => fs = [] ∧ a.1 = s ∧ tail = []
+    (∃ a : ActId, fs = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]) ∨
+    replacedRelease R fs s p tail
+  | .drop a => (fs = [] ∨ replaced fs a) ∧ a.1 = s ∧ tail = []
 
 def Due [DecidableEq Ty] (R : Realized C P Ty) (s : StrandId) (fs : List (Frame P))
     (ps : List Pending) : Prop :=
   ∀ i head tail, ps.drop i = head :: tail → DueHead R s fs head tail
 
-private def Eligible (b : Body Ty) (a : AState Ty) (x : String) : Prop :=
+/-- A binding whose value a node may release: one of the body that owns no live
+value after it, or a temporary of the node. -/
+def Eligible (b : Body Ty) (a : AState Ty) (x : String) : Prop :=
   (b.isOwn x = true ∧ x ∉ a.live) ∨ ∃ k, ExitPlaces.TempName k x
 
 private theorem Eligible.declared (names : ExitPlaces.SourceNames b) {x : String}
@@ -133,11 +136,17 @@ private theorem ordered (c : Ctx Ty) (k : Nat) (es : List (Ev Ty)) (ha : a.live.
       have miss := (List.mem_filter.mp live).2
       simp [hx] at miss
 
-private abbrev Releases := List (Place × (Owned → List ObjId))
+abbrev Releases := List (Place × (Owned → List ObjId))
 
 def queued (rs : Releases) := rs.map fun (p, w) => Pending.release p w
 
 private theorem queued_places (rs : Releases) : pendingPlaces (queued rs) = rs.map Prod.fst := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih => exact congrArg (List.cons r.1) ih
+
+theorem queued_drop_places (rs : Releases) (a : ActId) :
+    pendingPlaces (queued rs ++ [.drop a]) = rs.map Prod.fst := by
   induction rs with
   | nil => rfl
   | cons r rs ih => exact congrArg (List.cons r.1) ih
@@ -215,15 +224,22 @@ private theorem drop_queued (i : Nat) (rs : Releases) :
     | nil => rfl
     | cons r rs => exact ih rs
 
-/-- Use the analysis of the actual edge even while the destination
-cannot run because releases are due. -/
-private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
+/-- What a row says of the releases its scope exit or self-tail transfer
+leaves: each is of a binding of its activation that is neither an entry copy nor
+a reference variable of its function, owns no live value after the node, and
+whose root a later one of them releases where it releases a part [STOR-3]. -/
+theorem exit_names {st : Strand P} {f : Frame P} {store : Store} {s : StrandId}
+    {events : List RowEvent} {ctl : Control P} {rs : Releases}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
-    Due R st.id ({ f with point := n } :: callers) (queued rs) ∧
-      ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
+    (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) :
+    ∃ fn j b node input o, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
+      (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o) ∧
+      controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) input node.evs store f.act ctl =
+        true ∧
+      ∀ i p w qs, rs.drop i = (p, w) :: qs → ∃ x, Eligible b o x ∧ p.root = .binding f.act x ∧
+        (∀ y, x ≠ entryName y) ∧ (p.path ≠ [] → ∃ q ∈ qs.map Prod.fst, q.root = p.root) ∧
+        ∀ t, b.decl? x ≠ some (t, .ref) := by
+  obtain ⟨fn, j, here, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, input, node, atNode, acts, _⟩ := stepRealizes_ok hz
@@ -246,55 +262,20 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
   have reuse := formed.1.1.1.1.1.1.1.2
   have groups := ordered ctx 0 node.evs nd clean reuse
   simp only [stepActs, Bool.and_eq_true] at acts
-  have control := acts.2
   change Ordered (Eligible b (after ctx input node.evs)) (nodeReleases ctx input node.evs).1 at groups
-  change controlMatches ctx fn R.prog R.nodeOf (R.val m f) input node.evs store f.act
-    (.scopeExit ends rs n) = true at control
-  unfold controlMatches at control
-  generalize nodeReleases ctx input node.evs = pair at control groups
-  obtain ⟨rels, names⟩ := pair
-  cases point : R.nodeOf n with
-  | none => simp [point] at control
-  | some pos =>
-    obtain ⟨g, k⟩ := pos
-    simp only [point, ctx, ctxAt, hn, Option.map_some, Option.getD_some, Bool.and_eq_true,
-      Bool.or_eq_true, List.contains_iff_mem, beq_iff_eq] at control
-    obtain ⟨⟨_, matched, _⟩, rfl, edge⟩ := control
-    obtain ⟨_, _, _, _, _, _, _, _, namesOK, _⟩ := reach.1
-    have written := ExitPlaces.sourceNames namesOK (List.mem_of_getElem? hb)
-    refine ⟨?_, ?_⟩
-    · intro i head tail hd
-      rw [drop_queued] at hd
-      cases rest : rs.drop i with
-      | nil => rw [rest] at hd; contradiction
-      | cons pair qs =>
-        obtain ⟨p, w⟩ := pair
-        rw [rest] at hd
-        cases hd
-        obtain ⟨x, eligible, root, whole⟩ :=
-          groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
-        have entry := Eligible.apart written eligible
-        refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, ?_, ⟨_, _, _, point, hb, ?_⟩, ?_⟩)
-        · intro proper
-          rw [rest, List.map_cons, List.mem_cons] at whole
-          refine ⟨⟨p.root, []⟩, ?_, rfl⟩
-          change (⟨p.root, []⟩ : Place) ∈ pendingPlaces (queued qs)
-          rw [queued_places]
-          exact whole.resolve_left fun eq => proper (congrArg Place.path eq.symm)
-        · intro t decl
-          have own : (b.decl? x).map (·.2) = some BindMode.own :=
-            beq_iff_eq.mp (eligible.declared written (by rw [decl]; rfl)).1
-          rw [decl] at own
-          exact nomatch (Option.some.inj own : BindMode.ref = BindMode.own)
-        · intro fn' k' b' a pt body state
-          change R.nodeOf n = _ at pt
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
-          obtain rfl := Option.some.inj (body.symm.trans hb)
-          exact disjoint reach hb hn output edge state eligible
-    · intro pw hpw
-      obtain ⟨x, _, root, _⟩ := groups.concrete matched 0 pw.1
-        (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
-      exact ⟨x, root⟩
+  have matched := controlMatches_releases acts.2 releases
+  obtain ⟨_, _, _, _, _, _, _, _, namesOK, _⟩ := reach.1
+  have written := ExitPlaces.sourceNames namesOK (List.mem_of_getElem? hb)
+  refine ⟨fn, j, b, node, input, after ctx input node.evs, here, hb, hn, output, acts.2, fun i p w qs rest => ?_⟩
+  obtain ⟨x, eligible, root, whole⟩ :=
+    groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
+  refine ⟨x, eligible, root, Eligible.apart written eligible, fun proper => ?_, fun t decl => ?_⟩
+  · rw [rest, List.map_cons, List.mem_cons] at whole
+    exact ⟨⟨p.root, []⟩, whole.resolve_left fun eq => proper (congrArg Place.path eq.symm), rfl⟩
+  · have own : (b.decl? x).map (·.2) = some BindMode.own :=
+      beq_iff_eq.mp (eligible.declared written (by rw [decl]; rfl)).1
+    rw [decl] at own
+    exact nomatch (Option.some.inj own : BindMode.ref = BindMode.own)
 
 /-- Use the analysis of the actual edge even while the destination
 cannot run because releases are due. -/
@@ -302,16 +283,36 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
-    Due R st.id ({ f with point := n } :: callers) (queued rs) :=
-  (scope_both reach run res callers).1
-
-/-- A scope exit queues only releases of bindings of the activation that
-leaves scope: no release of an object's state or value. -/
-theorem scope_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
-    ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x :=
-  (scope_both reach run res []).2
+    Due R st.id ({ f with point := n } :: callers) (queued rs) := by
+  obtain ⟨fn, j, b, node, input, o, _, hb, hn, output, control, each⟩ := exit_names reach run res rfl
+  unfold controlMatches at control
+  generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) input node.evs = pair at control
+  obtain ⟨rels, names⟩ := pair
+  cases point : R.nodeOf n with
+  | none => simp [point] at control
+  | some pos =>
+    obtain ⟨g, k⟩ := pos
+    simp only [point, ctxAt, hn, Option.map_some, Option.getD_some, Bool.and_eq_true,
+      Bool.or_eq_true, List.contains_iff_mem, beq_iff_eq] at control
+    obtain ⟨_, rfl, edge⟩ := control
+    intro i head tail hd
+    rw [drop_queued] at hd
+    cases rest : rs.drop i with
+    | nil => rw [rest] at hd; contradiction
+    | cons pair qs =>
+      obtain ⟨p, w⟩ := pair
+      rw [rest] at hd
+      cases hd
+      obtain ⟨x, eligible, root, entry, part, own⟩ := each i p w qs rest
+      refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, ?_, ⟨_, _, _, point, hb, own⟩, ?_⟩)
+      · intro proper
+        change ∃ q ∈ pendingPlaces (queued qs), q.root = p.root
+        rw [queued_places]
+        exact part proper
+      · intro fn' k' b' a pt body state
+        change R.nodeOf n = _ at pt
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
+        obtain rfl := Option.some.inj (body.symm.trans hb)
+        exact disjoint reach hb hn output edge state eligible
 
 end Kernel.ExitHistory

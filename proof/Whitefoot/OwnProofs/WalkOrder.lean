@@ -439,7 +439,7 @@ theorem releaseWalkOrder : ReleaseWalkOrder := by
   · intro o w hw
     obtain ⟨t, _, eq⟩ := WalkOrder.objects (R := R) hp.1 hp.2.2.1 o w hw
     exact ⟨t, eq⟩
-  intro st f fn j hr store evs ends rel n hres b node a hb hn ha
-  exact releaseWalkOrder_edges hr hres hb hn ha
+  intro st f fn j hr store evs ctl rel hres hc b node a hb hn ha
+  exact releaseWalkOrder_edges hr hres hc hb hn ha
 
 end Kernel

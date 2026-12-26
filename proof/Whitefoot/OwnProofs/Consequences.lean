@@ -43,9 +43,9 @@ def OccupiedReleases : Prop := OnReleaseEdge fun store rel => ∀ pw ∈ rel, st
 
 theorem releaseFixedPerEdge_of_parts (hd : DistinctReleases) (ho : OccupiedReleases) :
     ReleaseFixedPerEdge := by
-  intro C P Ty _ _ R m st f fn j hr he store es ends rel n hrow
-  exact ⟨hd C P Ty R m st f fn j hr he store es ends rel n hrow,
-    ho C P Ty R m st f fn j hr he store es ends rel n hrow⟩
+  intro C P Ty _ _ R m st f fn j hr he store es ctl rel hrow hc
+  exact ⟨hd C P Ty R m st f fn j hr he store es ctl rel hrow hc,
+    ho C P Ty R m st f fn j hr he store es ctl rel hrow hc⟩
 
 /-! ## The type of a present field or slot -/
 
@@ -419,9 +419,9 @@ theorem releasesMatch_at {tc : TypeCells Ty} {val : Valuation} {store : Store} {
 at the same index. Selection is in the store left by the row. Only the
 walk equality requires that the selected place hold an owned value. -/
 theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
-    {rel : List (Place × (Owned → List ObjId))} {n : P}
-    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
+    (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
@@ -455,28 +455,23 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
   rw [hctx]
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  have hcm := hacts.2
-  unfold controlMatches at hcm
-  generalize hnr : nodeReleases c a node.evs = r at hcm
-  obtain ⟨rels, ends'⟩ := r
-  simp only [Bool.and_eq_true] at hcm
-  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2.1 hk
+  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at (controlMatches_releases hacts.2 hc) hk
   subst hcq
   exact ⟨l, t, hl, hsel, hw⟩
 
-/-- STOR-3, line 6, on an edge: each release a realized scope exit carries
+/-- STOR-3, line 6, on an edge: each release a realized scope exit or self-tail transfer carries
 walks the value it releases by the derived walk of the type of the node's
 release at its index, the second conjunct of `ReleaseWalkOrder`. -/
 theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
-    {rel : List (Place × (Owned → List ObjId))} {n : P}
-    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
+    (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
         ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v := by
   intro k q w hk
-  obtain ⟨l, t, hl, _, hw⟩ := releaseAt_running hr hres hb hn ha k q w hk
+  obtain ⟨l, t, hl, _, hw⟩ := releaseAt_running hr hres hc hb hn ha k q w hk
   exact ⟨l, t, hl, hw⟩
 
 /-! ## The statements -/

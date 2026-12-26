@@ -68,6 +68,7 @@ def ControlEdge (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty)
   | .input _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .host _ _ _ _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .endExecution .. => LastPlain node
+  | .tail entry _ _ => node.evs.any Ev.isTailCall = true ∧ nodeOf entry = some (fn, 0)
   | _ => False
 
 omit [DecidableEq Ty] in
@@ -101,6 +102,7 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : P → Option (Nat �
   case endExecution name args status dest =>
     obtain ⟨_, _, _, _, hl, _⟩ := controlMatches_end h0
     exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
+  case tail entry args rel => exact ⟨(controlMatches_tail h0).1, (controlMatches_tail h0).2.1⟩
   case goto n =>
     show LastPlain node ∧ EdgeTo nodeOf fn node n
     simp only [Bool.and_eq_true] at h

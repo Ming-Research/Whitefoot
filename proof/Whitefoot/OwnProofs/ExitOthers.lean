@@ -184,16 +184,14 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
   simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde, hla]
 
 /-- A waiting frame keeps ready the places the frame above it saved for its
-return, where the store agrees at every root the strand reads and the states
-those places lie in are held. -/
-theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
-    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
-    (hids : ∀ g ∈ frames, g.act.1 = id)
-    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
+return, where the store agrees at the bindings of the frames, the constants and
+the states those places lie in. -/
+theorem pendingHeld_roots {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {Z : Root → Prop} (hSame : SameOn Z m.store m'.store)
+    (hframes : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)) (hconst : ∀ c, Z (.constant c))
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ∀ o, d.root = .state o → Z d.root) :
     ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
-  have hframes : ∀ g ∈ frames, ∀ n, Readable id holding (.binding g.act n) :=
-    fun g hg _ => hids g hg
   intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend, distinct⟩
   refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [hSame.root _ (hframes g hg z.name)] at hx
@@ -208,7 +206,7 @@ theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
     have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
       stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
         (fun x hx => .of_all (hframes x (hsub x hx)))
-    have hdz : Readable id holding d.root := by
+    have hdz : Z d.root := by
       have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
         have hp2 := hpos
         simp only [pendingPosition, Bool.and_eq_true] at hp2
@@ -218,12 +216,23 @@ theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
       · rw [hroot]
         exact hframes g' (hsub g' hg') n
       · rw [hroot]
-        exact trivial
-      · have held := hdests above habove d (List.mem_of_getElem? hd)
-        rw [hroot] at held ⊢
-        exact held
+        exact hconst c
+      · exact hdests above habove d (List.mem_of_getElem? hd) o hroot
     rw [hrt, pendingPosition_same hSame hdz]
     exact hpos
+
+/-- The case where the store agrees at every root the strand reads and the
+states the saved places lie in are held. -/
+theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
+    (hids : ∀ g ∈ frames, g.act.1 = id)
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
+    ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
+      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above :=
+  pendingHeld_roots hSame (fun g hg _ => hids g hg) (fun _ => trivial) fun above habove d hd o hroot => by
+    have held := hdests above habove d hd
+    rw [hroot] at held ⊢
+    exact held
 
 end ExitOthers
 

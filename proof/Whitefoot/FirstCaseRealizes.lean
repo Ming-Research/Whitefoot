@@ -136,14 +136,15 @@ def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=
 
 /-- `ReleaseWalkOrder` of the first case: at every machine an execution
 reaches, under every environment, every object's walk is the derived walk of
-a type, and every release a scope exit makes applies the derived walk of the
+a type, and every release a scope exit or a self-tail transfer makes applies the derived walk of the
 type its node's release names to the value it releases. -/
 theorem firstCase_releaseWalkOrder (env : Env) (m : Machine SourcePt)
     (hr : Reaches firstCaseCode env (Machine.start firstCaseCode) m) :
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk firstCaseCells t) ∧
     ∀ (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat), (firstCaseRun env).runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
-      (n : SourcePt), (firstCaseRun env).result m st f = .ok store evs (.scopeExit ends rel n) →
+      ∀ (store : Store) (evs : List RowEvent) (ctl : Control SourcePt)
+        (rel : List (Place × (Owned → List ObjId))),
+        (firstCaseRun env).result m st f = .ok store evs ctl → ctl.exitReleases = some rel →
         ∀ (b : Body String) (node : Node String) (a : AState String), firstCaseBodies[fn]? = some b →
           b.nodes[j]? = some node → (firstCaseRun env).stateAt fn j = some a →
           ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →

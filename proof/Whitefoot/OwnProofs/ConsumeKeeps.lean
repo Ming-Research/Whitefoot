@@ -1761,36 +1761,28 @@ end Origins
 section Unheld
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- No frame reads the binding that a release of a binding of the running
-frame consumes (`bindingRelease`): the running frame by the release's own
-facts, every other frame because its activation is another activation of
-its strand and cannot reach this strand's bindings. -/
-theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {callers : List (Frame P)} {p : Place} {tail : List Pending}
+/-- No frame reads a binding of an activation of the strand that its frames
+below the first lie strictly below, where the first frame reads nothing of it
+and saves no destination there: a caller's activation and another strand's reach
+none of its bindings. -/
+theorem rootUnheld_first {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {callers : List (Frame P)} {a : ActId} {x : String}
     (hO : ExitStackOrigins) (hreach : R.Reached m) (hend : m.ended = none)
     (hst : m.strand? s = some st) (howes : st.pending ≠ []) (hfr : st.frames = f :: callers)
-    (hbr : ExitFacts.bindingRelease R m.store f p tail) : RootUnheld R m s p.root := by
-  obtain ⟨x, hx, hne1, _, hat⟩ := hbr
-  rw [hx] at hat
+    (hid : a.1 = s) (hcallers : ∀ g ∈ callers, g.act.2 < a.2)
+    (hfirst : FrameUnread R m (.binding a x) f) (hdests : ∀ q ∈ f.dests, q.root ≠ .binding a x) :
+    RootUnheld R m s (.binding a x) := by
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hst
-  have hids : st.id = s := strand?_id hst
-  have horder := StackOrder.activationOrder hreach hmem
-  rw [hfr] at horder
-  have hcallers : ∀ g ∈ callers, g.act.1 = f.act.1 ∧ g.act.2 < f.act.2 := (List.pairwise_cons.mp horder).1
-  have hfid : f.act.1 = s :=
-    (ExitHistory.frame_ids hreach hend hmem f (by rw [hfr]; exact List.mem_cons_self)).trans hids
   have hsame : ∀ t st', m.strand? t = some st' → t = s → st' = st := by
     intro t st' hst' hts
     rw [hts] at hst'
     exact Option.some.inj (hst'.symm.trans hst)
   have apart : ∀ t st', m.strand? t = some st' → ∀ g ∈ (if t = s then st'.frames.drop 1 else st'.frames),
-      ¬ ExitFacts.accessible g.act p.root ∧ ∀ n, Root.binding g.act n ≠ p.root := by
+      ¬ ExitFacts.accessible g.act (.binding a x) ∧ ∀ n, Root.binding g.act n ≠ .binding a x := by
     intro t st' hst' g hg
-    rw [hx]
     by_cases hts : t = s
     · rw [ite_eq_left hts, hsame t st' hst' hts, hfr] at hg
-      have hg' : g ∈ callers := hg
-      obtain ⟨he1, hlt⟩ := hcallers g hg'
+      have hlt := hcallers g hg
       refine ⟨?_, ?_⟩
       · intro hacc
         obtain ⟨_, h2⟩ := hacc
@@ -1806,10 +1798,10 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
       refine ⟨?_, ?_⟩
       · intro hacc
         obtain ⟨h1, _⟩ := hacc
-        exact hts (hid'.symm.trans (hgid.symm.trans (h1.symm.trans hfid)))
+        exact hts (hid'.symm.trans (hgid.symm.trans (h1.symm.trans hid)))
       · intro n h
         have := (Root.binding.inj h).1
-        exact hts (hid'.symm.trans (hgid.symm.trans ((congrArg Prod.fst this).trans hfid)))
+        exact hts (hid'.symm.trans (hgid.symm.trans ((congrArg Prod.fst this).trans hid)))
   have hmemIf : ∀ (t : StrandId) (st' : Strand P) (g : Frame P),
       g ∈ (if t = s then st'.frames.drop 1 else st'.frames) → g ∈ st'.frames := by
     intro t st' g hg
@@ -1819,7 +1811,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
     · rw [ite_eq_right hts] at hg
       exact hg
   have unreadApart : ∀ t st', m.strand? t = some st' →
-      ∀ g ∈ (if t = s then st'.frames.drop 1 else st'.frames), FrameUnread R m p.root g := by
+      ∀ g ∈ (if t = s then st'.frames.drop 1 else st'.frames), FrameUnread R m (.binding a x) g := by
     intro t st' hst' g hg
     obtain ⟨hacc, hoff⟩ := apart t st' hst' g hg
     exact frameUnread_of_inaccessible hacc hoff
@@ -1830,20 +1822,19 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
     · have e := hsame t st' hst' hts
       rw [e, hfr] at hg
       rcases List.mem_cons.mp hg with hgf | hgc
-      · rw [hgf, hx]
-        exact frameUnread_running_binding hne1 hat
-          ((hO C P Ty R m s st hreach hend hst).2.2 f (by rw [hfr]; exact List.mem_cons_self))
+      · rw [hgf]
+        exact hfirst
       · exact unreadApart t st' hst' g (by rw [ite_eq_left hts, e, hfr]; exact hgc)
     · exact unreadApart t st' hst' g (by rw [ite_eq_right hts]; exact hg)
   · intro t st' hst' g hg q hq hqd
     have hmem' : st' ∈ m.strands := List.mem_of_find?_eq_some hst'
-    obtain ⟨hacc, hnb⟩ := StackOrder.destsBelow hreach hmem' g hg q hq
+    obtain ⟨hacc, _⟩ := StackOrder.destsBelow hreach hmem' g hg q hq
     by_cases hts : t = s
     · have e := hsame t st' hst' hts
       rw [e, hfr] at hg
       rcases List.mem_cons.mp hg with hgf | hgc
-      · rw [hgf] at hnb
-        exact hnb x (hqd.trans hx)
+      · rw [hgf] at hq
+        exact hdests q hq hqd
       · exact (apart t st' hst' g (by rw [ite_eq_left hts, e, hfr]; exact hgc)).1 (hqd ▸ hacc)
     · have hg' : g ∈ (if t = s then st'.frames.drop 1 else st'.frames) := by rw [ite_eq_right hts]; exact hg
       exact (apart t st' hst' g hg').1 (hqd ▸ hacc)
@@ -1855,6 +1846,51 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
       rw [hsame t st' hst' hts, Strand.awaited_owing hreach.1 hreach.2.2.1 hmem howes] at hq
       cases hq
     exact (apart t st' hst' g (by rw [ite_eq_right hts]; exact hg)).1 (hqd ▸ hacc)
+
+/-- No frame reads the binding that a release of a binding of the running
+frame consumes (`bindingRelease`): the running frame by the release's own
+facts, every other frame because its activation is another activation of
+its strand and cannot reach this strand's bindings. -/
+theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {callers : List (Frame P)} {p : Place} {tail : List Pending}
+    (hO : ExitStackOrigins) (hreach : R.Reached m) (hend : m.ended = none)
+    (hst : m.strand? s = some st) (howes : st.pending ≠ []) (hfr : st.frames = f :: callers)
+    (hbr : ExitFacts.bindingRelease R m.store f p tail) : RootUnheld R m s p.root := by
+  obtain ⟨x, hx, hne1, _, hat⟩ := hbr
+  rw [hx] at hat ⊢
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hst
+  have hf : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+  have horder := StackOrder.activationOrder hreach hmem
+  rw [hfr] at horder
+  refine rootUnheld_first hO hreach hend hst howes hfr
+    ((ExitHistory.frame_ids hreach hend hmem f hf).trans (strand?_id hst))
+    (fun g hg => ((List.pairwise_cons.mp horder).1 g hg).2)
+    (frameUnread_running_binding hne1 hat ((hO C P Ty R m s st hreach hend hst).2.2 f hf))
+    fun q hq hqd => (StackOrder.destsBelow hreach hmem f hf q hq).2 x hqd
+
+/-- No frame reads a binding of an activation a self-tail transfer replaced:
+the strand's first frame, which replaced it, selects only what lies below it
+and returns there, and it lies above every other frame's [FN-10]. -/
+theorem rootUnheld_replaced {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+    {p : Place} {a : ActId} {x : String}
+    (hO : ExitStackOrigins) (hreach : R.Reached m) (hend : m.ended = none)
+    (hst : m.strand? s = some st) (howes : st.pending ≠ []) (hrep : ExitFacts.replaced st.frames a)
+    (hid : a.1 = s) (howed : Pending.drop a ∈ st.pending) (hx : p.root = .binding a x) :
+    RootUnheld R m s p.root := by
+  rw [hx]
+  have hne := hrep.ne
+  obtain ⟨g, rest, hfr, _, _, above⟩ := hrep
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hst
+  have hg : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+  have off : ∀ n, Root.binding g.act n ≠ .binding a x := fun n h => hne g hg (Root.binding.inj h).1
+  have avoids : ∀ y, NamedAvoids (.binding a x) m.store g.act y := fun y held hheld =>
+    heldAvoids_of_rootsOf (fun _ h eq => h.2 x eq)
+      (fun _ hts => StackOrder.replacedRefs hreach hmem howed hfr hheld hts)
+  refine rootUnheld_first hO hreach hend hst howes hfr hid above ?_
+    fun q hq hqd => ((StackOrder.replacedOrder hreach hmem howed hfr).2 q hq).2 x hqd
+  exact frameUnread_of_origins (fun _ => off _) (fun _ _ _ _ _ _ _ y _ => off y)
+    (fun _ _ _ _ _ _ _ y _ _ _ => avoids (entryName y)) (fun _ _ _ _ _ _ _ h _ _ => avoids h.name)
+    fun fn j b st0 hn hb ha => ((hO C P Ty R m s st hreach hend hst).2.2 g hg fn j b st0 hn hb ha).2
 
 /-- No frame reads a root no activation reaches and no binding is: the
 frozen value or the word of an object. -/

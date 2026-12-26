@@ -574,7 +574,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             · exact Records.set look active hM1s hs
                 (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
           | tail entry args rel =>
-            exact Records.set look active hM1s (ReplaySteps.tail_strands raw)
+            exact Records.set look active hM1s (Strands.tail_strands raw)
               (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
           | start entry args dest next walk =>
             simp only [applyControl] at raw

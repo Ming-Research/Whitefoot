@@ -14,10 +14,12 @@ has its own statement:
 
 * the end of an object's life, which changes no store (`OwedNoStore.lean`);
 * the release of the root of an object whose life has ended (`OwedObject.lean`);
-* the release of a binding of the running frame, or of a part of one
-  (`OwedBinding.lean`), which holds no reference (`ReferenceNames.lean`);
+* the release of a binding of the running frame or of an activation a self-tail
+  transfer replaced, or of a part of one (`OwedBinding.lean`), which holds no
+  reference (`ReferenceNames.lean`);
 * the release of a result no binding receives, and the retirement of the
-  strand's last activation, both with no frame left (`OwedRetire.lean`).
+  strand's last activation, both with no frame left, and that of a replaced
+  activation (`OwedRetire.lean`).
 
 `owedStepAgrees_of_stateRootsHeld` puts them together, and `owedStepAgrees`
 gives it the premise `StateRootsHeld`, which `StateHeld.lean` proves. The
@@ -43,15 +45,15 @@ theorem owedStepAgrees_of_stateRootsHeld : StateRootsHeld → OwedStepAgrees := 
     cases head with
     | endOfLife o r => exact owedEndOfLifeAgrees pendingHeadOrigin C P Ty R m m' s st hfrom ⟨o, r, tail, hp⟩
     | release p walk =>
-      rcases origin with hobj | ⟨f, callers, hfr, hbr⟩ | ⟨a, hnil, ha, rfl, _⟩
+      rcases origin with hobj | ⟨f, callers, hfr, hbr⟩ | ⟨a, hnil, ha, rfl, _⟩ | hrep
       · exact owedObjectReleaseAgrees exitStackOrigins hS awaitedStatesHeld C P Ty R m m' s st p walk tail hfrom hp hobj
-      · obtain ⟨x, root, _⟩ := hbr
-        exact owedBindingStepAgrees exitStackOrigins wholeBindingReleaseHoldsNoRef C P Ty R m m' s st f callers
-          p walk tail hfrom hp hfr ⟨f.act, x, root⟩
+      · exact owedBindingStepAgrees exitStackOrigins wholeBindingReleaseHoldsNoRef C P Ty R m m' s st f callers
+          p walk tail hfrom hp hfr hbr
       · exact owedDiscardAgrees hS C P Ty R m m' s st a walk tail hfrom hp hnil ha
+      · exact owedReplacedStepAgrees exitStackOrigins replacedReleaseHoldsNoRef hfrom hp hrep
     | drop a =>
-      obtain ⟨hnil, ha, _⟩ := origin
-      exact owedDropAgrees hS C P Ty R m m' s st a tail hfrom hp hnil ha
+      obtain ⟨left, ha, _⟩ := origin
+      exact owedDropAgrees hS C P Ty R m m' s st a tail hfrom hp left ha
 
 /-- Block E (#1072, #1630): every step a strand owes keeps the frame
 invariant. -/

@@ -215,10 +215,10 @@ def HandlesFaithfulFollows : Prop :=
 /-! ## What part L4's premises give of these -/
 
 /-- Whether `Control.carriedHandles` lists the handles a control carries out
-of its row. It lists none of a site's members' arguments and none of a tail
-transfer's, though both carry them. -/
+of its row. It lists none of a site's members' arguments, though the site
+carries them. -/
 def Control.countsCarried {P : Type} : Control P → Bool
-  | .overlap _ _ _ | .tail _ _ _ => false
+  | .overlap _ _ _ => false
   | _ => true
 
 /-- `RowsKeepHandles` gives the first part of `HandlesNotMade.rows` at every

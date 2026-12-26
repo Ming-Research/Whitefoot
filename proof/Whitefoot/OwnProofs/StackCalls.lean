@@ -124,6 +124,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
   case scopeExit n => exact go n stays
   case call n => exact go n stays.2
   case ret => exact True.intro
+  case tail => exact True.intro
   case create kind walk value dest n =>
     cases kind
     · exact go n stays
@@ -228,6 +229,14 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts w
   call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ => by
     have kept := call_entries_recorded reach run res after store
     exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
+  tail {m s st f callers u es entry args rel N} reach run _ res input _ _ _ kept := by
+    obtain ⟨fn, _, node, point, stays⟩ := row_stays reach run res
+    have same : (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst := by
+      rw [point, show R.nodeOf entry = some (fn, 0) from stays]
+      rfl
+    change CalledBy R (EntriesRecorded N.store N.trace) ((R.nodeOf entry).map Prod.fst) f.dests callers
+    rw [same]
+    exact CalledBy.keep input kept
   start reach run _ res _ _ _ _ := ⟨rfl, start_values reach run res⟩
 
 /-- The saved call of each frame, with the caller's entry references read in

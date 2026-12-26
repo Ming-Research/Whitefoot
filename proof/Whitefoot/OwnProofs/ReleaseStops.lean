@@ -12,7 +12,9 @@ Each step of the group of releases finds what it needs in what a run keeps:
 - a release finds a value at its place, a binding's by the order the strand
   owes its releases in (`StrandCount.Ready`), a state's since the state is
   there and owed its release once (`StrandCount.Count.released`);
-- a return leaves nothing to release in its activation (`rowReleases`).
+- a return leaves nothing to release in its activation, nor does a self-tail
+  transfer beside the releases it owes before the activation's end
+  (`rowReleases`).
   Results that no destination receives own nothing where a call dropped them
   (`unreceived`), and one is released by the walk its strand was started with
   where a start did (`StrandJoins.Walked`);
@@ -247,6 +249,30 @@ theorem scope_runs {ends : List String} {rel : List (Place × (Owned → List Ob
   · cases step
   · rename_i no
     exact no all
+
+/-- A self-tail transfer whose releases are of bindings is stuck only for a
+context not joined [FN-10]. -/
+theorem tail_stops {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (reached : ∀ p, x.reached p = p) (roots : ∀ pw ∈ rel, ∃ y, pw.1.root = .binding f.act y)
+    (step : applyControl env M x f rest (.tail entry args rel) accs eff = .stop (.stuck why)) :
+    why = whyTailUnjoined := by
+  have all : ((rel.map fun (p, w) => (x.reached p, w)).all fun (p, _) =>
+      ({ kind := .consume, place := p } : Access).admitted x.writes) = true := by
+    refine List.all_eq_true.mpr fun pw h => ?_
+    obtain ⟨⟨p, w⟩, mem, rfl⟩ := List.mem_map.mp h
+    obtain ⟨y, root⟩ := roots _ mem
+    have root : p.root = .binding f.act y := root
+    show ({ kind := .consume, place := x.reached p } : Access).admitted x.writes = true
+    rw [reached]
+    simp only [Access.admitted, root]
+  simp only [applyControl] at step
+  split at step
+  · cases step
+    rfl
+  · split at step
+    · cases step
+    · rename_i no
+      exact (no all).elim
 
 /-- A creation whose handle goes to a whole binding of the frame is not stuck. -/
 theorem create_runs {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {y : String} {n : P}
@@ -495,7 +521,7 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
         exact (rowReleases
           (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
           (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) S.graph S.copies S.reach running
-          J.point res).2 r rfl y v root
+          J.point res).2.1 r rfl y v root
       | _ => rfl
     have unique : Unique store := by
       have exec := res
@@ -543,7 +569,10 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
     rcases only with rfl | rfl
     · exact Stops.other (o := .contexts) owned (by decide +kernel) (by decide)
     · exact absurd owned (by decide +kernel)
-  case scopeExit ends rel n => exact scope_runs reached (ExitHistory.scope_places S.reach running res) step
+  case scopeExit ends rel n => exact scope_runs reached (ScopeOwn.exit_places S.reach running res rfl) step
+  case tail entry args rel =>
+    obtain rfl := tail_stops reached (ScopeOwn.exit_places S.reach running res rfl) step
+    exact Stops.other (o := .contexts) owned (by decide +kernel) (by decide)
   case create kind w v dest n =>
     obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged S.reach running res
     obtain ⟨y, rfl⟩ := create_dest J

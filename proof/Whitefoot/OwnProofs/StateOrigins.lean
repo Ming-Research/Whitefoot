@@ -148,6 +148,8 @@ def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held 
     trackedFrame R store trace held {f with point := n} ∧
       ∀ y v, (y, v) ∈ args → ∀ ts o, v.targets = some ts →
         UsesState ts v.support o → stateOrigin held trace f.act b j o
+  | .tail _ args _ =>
+    ∀ y v, (y, v) ∈ args → ∀ ts o, v.targets = some ts → UsesState ts v.support o → stateOrigin held trace f.act b j o
   | .join n | .joinOne _ n =>
     trackedFrame R store trace held {f with point := n} ∧ originsAt store trace held f.act b j a
   | .atomicBegin o _ n =>

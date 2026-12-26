@@ -1954,7 +1954,12 @@ B), a reference. Each control but a scope
 exit and a `goto` names the last event it ends; those two go on only after an
 event that goes on (`Ev.goesOn`), and a `goto` only where no binding leaves scope, so a step cannot leave out the start, join, call,
 return, creation, further handle or atomic begin or end its node ends with,
-or the end of a scope. -/
+or the end of a scope. A self-tail transfer ends the node of a self-tail call,
+and no other control does, since that node has no successor and no backedge
+(`Body.edgesFormed`): it goes to the function's own entry, binds the names
+`Body.boundNames` gives, and carries the releases of every scope it leaves,
+which run before the activation it replaces ends [FN-10]; the arguments it
+passes are `callArgsMatch`'s. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
     (ctl : Control P) : Bool :=
@@ -2053,6 +2058,9 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
      | _ => false)
   | .goto n =>
     rels.isEmpty && ((evs.getLast?.all Ev.goesOn && ends.isEmpty) && next n)
+  | .tail entry args rel =>
+    releasesMatch c.tc val store act rels rel &&
+      (evs.any Ev.isTailCall && (nodeOf entry == some (fn, 0) && args.map (·.1) == c.body.boundNames))
   | _ => false
 
 /-- Whether a reference with targets `ts` and range base `base` is one that a
@@ -2997,7 +3005,9 @@ whether a host call passes its event's arguments (`hostPassed`) under the
 same judgment, an update's first its target's value, and names the places its
 row lets the host write, each of which holds a value of its type
 (`hostWritesMatch`) [HOST-2]. A host call that ends
-the execution writes nothing. Any other control passes nothing; that a step's
+the execution writes nothing. A self-tail transfer passes its call event's
+arguments, judged in the state before that event, and each reference
+parameter's entry target is the reference it takes [FN-10]. Any other control passes nothing; that a step's
 control is the one its node's last event gives, a call's included, is
 `controlMatches`'s. An update saves
 exactly the place selected at the call (`updateMatches`), and its callee takes
@@ -3025,6 +3035,11 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuatio
       variantsProved (fun q => q.holds c.tc val store act) p &&
       entries f args
   | .call .., _ => false
+  | .tail _ args _, _ =>
+    (tailCallArgs c st0 evs).any fun (st, eargs) =>
+      argsMatch c val store act st (c.body.params.map (·.2.1)) eargs
+          ((args.take c.body.params.length).map (·.2)) &&
+        entriesPaired c.body args
   | .start _ args _ _ _, some (.start f eargs _) =>
     argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
   | .endExecution _ args _ _, some (.call f eargs _ _ false) =>

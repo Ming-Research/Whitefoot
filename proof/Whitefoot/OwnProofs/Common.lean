@@ -136,12 +136,13 @@ theorem Machine.start_root?_state [Code C P] (c : C) (record : Bool := true) (o 
 
 /-- Whether a control is one a realized step of a program that starts and
 joins no strand ends with: going on at a node, leaving scopes, a call, a
-return, the creation of a shared object, a host call, an input, or a host call
+self-tail transfer, a return, the creation of a shared object, a host call, an input, or a host call
 that ends the execution. -/
 def Control.realizable : Control P → Bool
   | .goto _ => true
   | .scopeExit .. => true
   | .call .. => true
+  | .tail .. => true
   | .ret _ => true
   | .create .shared .. => true
   | .host .. => true
@@ -377,6 +378,37 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
     have h3 := Bool.and_eq_true_iff.mp h2
     exact ⟨x, t, hl, beq_iff_eq.mp h3.1, .of_next h3.2⟩
   · cases h2
+
+/-- A self-tail transfer `controlMatches` admits ends a node of a self-tail call,
+enters the enclosing function's first node with its parameters, and owes the
+releases of the node's scope exit, in order [FN-10]. -/
+theorem controlMatches_tail {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act (.tail entry args rel) = true) :
+    evs.any Ev.isTailCall = true ∧ nodeOf entry = some (fn, 0) ∧ args.map (·.1) = c.body.boundNames ∧
+      releasesMatch c.tc val store act (nodeReleases c st0 evs).1 rel = true := by
+  unfold controlMatches at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨h.2.1, h.2.2.1, h.2.2.2, h.1⟩
+
+/-- The releases an admitted control leaves on its node's edge are the node's,
+in order [STOR-3]. -/
+theorem controlMatches_releases {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
+    (hc : ctl.exitReleases = some rel) :
+    releasesMatch c.tc val store act (nodeReleases c st0 evs).1 rel = true := by
+  unfold controlMatches at h
+  generalize nodeReleases c st0 evs = r at h ⊢
+  obtain ⟨rels, ends⟩ := r
+  cases ctl <;> first | (cases hc; done) | skip
+  all_goals
+    cases hc
+    simp only [Bool.and_eq_true] at h
+    first | exact h.1.2.1 | exact h.1
 
 /-- A host call that ends the execution and that `controlMatches` admits ends
 a node whose last event calls a host function that waits, and names that

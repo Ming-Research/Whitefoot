@@ -916,7 +916,7 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
       intro y hy o ho
       show RootKept.Same (.state o) m.store m₃.store
       refine StoreSame.release_same hr (.other fun root => ?_)
-      rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, _, x, bound, _⟩ | ⟨a, _, _, rfl, _⟩
+      rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, _, x, bound, _⟩ | ⟨a, _, _, rfl, _⟩ | ⟨_, x, _, _, bound, _⟩
       · cases k with
         | shared =>
           obtain rfl : o' = o := Root.state.inj root
@@ -933,6 +933,8 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
       · rw [bound] at root
         cases root
       · cases root
+      · rw [bound] at root
+        cases root
   | endOfLife o recv =>
     obtain rfl : recv = none := origin
     cases hr : endOfLife m st.id o none with

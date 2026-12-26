@@ -154,7 +154,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         cases hss
         show RootKept.Same r m.store m₃.store
         refine StoreSame.release_same hr (.other fun root => ?_)
-        rcases origin with ⟨kind, o, rfl⟩ | ⟨f, callers, stack, x, bound, _⟩ | ⟨a, none, own, rfl, _⟩
+        rcases origin with ⟨kind, o, rfl⟩ | ⟨f, callers, stack, x, bound, _⟩ | ⟨a, none, own, rfl, _⟩ |
+          ⟨a, x, _, own, bound, _⟩
         · rw [← root] at read
           cases kind with
           | shared =>
@@ -181,7 +182,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         show RootKept.Same r m.store m₃.store
         exact .of_eq (StoreSame.endOfLife_none_store hr)
     | drop act =>
-      obtain ⟨none, own, _⟩ := origin
+      obtain ⟨_, own, _⟩ := origin
       simp only [pendingStep] at hss
       split at hss
       · cases hss

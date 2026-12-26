@@ -271,10 +271,7 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
       simp only [siteGroup] at hgroup
       split at hgroup <;> cases hgroup
     | drop a =>
-      have none : st.frames = [] := head.1
-      simp only [none, List.isEmpty_nil, ↓reduceIte] at hsite
-      cases hsite
-      simp [siteGroup] at hgroup
+      split at hsite <;> cases hsite <;> cases hgroup
     | endOfLife o r =>
       cases hsite
       have quiet : r = none := head

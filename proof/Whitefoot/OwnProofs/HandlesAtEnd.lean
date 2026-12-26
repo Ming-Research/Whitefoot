@@ -128,7 +128,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
         rw [← act]
         intro x v root
         cases v with
-        | owned v => exact (rowReleases row frames graph copies before running facts.point result).2 r rfl x v root
+        | owned v => exact (rowReleases row frames graph copies before running facts.point result).2.1 r rfl x v root
         | _ => rfl
       · rw [(over y hy (rest y hy root)).2.2.2.2] at hg
         cases hg

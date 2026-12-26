@@ -1223,7 +1223,7 @@ theorem control (w : Ready m m1 x f fs)
       · exact .inr ⟨⟨v, List.mem_map.mpr ⟨d, hd, eq⟩, rfl⟩, _, n', er, w.call⟩
   | ret results => exact w.ret h
   | tail entry args rel =>
-    have hs := ReplaySteps.tail_strands h
+    have hs := Strands.tail_strands h
     simp only [applyControl] at h
     split at h
     · cases h

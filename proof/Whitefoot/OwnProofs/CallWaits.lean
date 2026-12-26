@@ -44,40 +44,6 @@ private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnPro
       simp [evTyped, hb] at ht
     | _ => cases hc
 
-/-- Only scope exits come after a self-tail call (`tailCallEnds`), so a list
-whose last event is neither a self-tail call nor a scope exit holds none. -/
-theorem no_tail_of_ends [DecidableEq Ty] {e : Ev Ty} (nt : e.isTailCall = false)
-    (ne : e.isScopeExit = false) {evs : List (Ev Ty)} (ends : tailCallEnds evs = true)
-    (last : evs.getLast? = some e) : evs.any Ev.isTailCall = false := by
-  induction evs with
-  | nil => rfl
-  | cons x xs ih =>
-    cases hx : x.isTailCall with
-    | true =>
-      have exits : xs.all Ev.isScopeExit = true := by
-        simpa [tailCallEnds, List.findIdx?_cons, hx] using ends
-      cases xs with
-      | nil =>
-        have : x = e := by simpa using last
-        subst this
-        rw [hx] at nt
-        cases nt
-      | cons y ys =>
-        rw [List.getLast?_cons_cons] at last
-        rw [List.all_eq_true.mp exits e (Ev.mem_of_getLast? last)] at ne
-        cases ne
-    | false =>
-      have ends' : tailCallEnds xs = true := by
-        cases hi : xs.findIdx? Ev.isTailCall with
-        | none => simp [tailCallEnds, hi]
-        | some i => simpa [tailCallEnds, List.findIdx?_cons, hx, hi] using ends
-      cases xs with
-      | nil => simp [hx]
-      | cons y ys =>
-        rw [List.getLast?_cons_cons] at last
-        rw [List.any_cons, hx, Bool.false_or]
-        exact ih ends' last
-
 /-- A node whose last event calls and resumes makes no self-tail call: only
 scope exits come after one (`tailCallEnds`), and that event is neither. -/
 private theorem call_no_tail [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}

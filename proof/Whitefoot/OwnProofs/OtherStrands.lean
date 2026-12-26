@@ -1032,7 +1032,8 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       exact SameOn.refl _
     | release p walk =>
       have unread : ¬ Readable t other.holding p.root := by
-        rcases origin with ⟨k, o, rfl⟩ | ⟨f, callers, frames, x, root, _⟩ | ⟨a, _, own, rfl, _⟩
+        rcases origin with ⟨k, o, rfl⟩ | ⟨f, callers, frames, x, root, _⟩ | ⟨a, _, own, rfl, _⟩ |
+            ⟨a, x, _, own, root, _⟩
         · cases k with
           | frozen => exact id
           | word => exact id
@@ -1050,6 +1051,8 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
             ((ExitHistory.frame_ids reach live mem f (by rw [frames]; exact List.mem_cons_self)).trans
               (ExitOthers.strand_id found)) ne
         · exact OwedRetire.own_unread own ne
+        · rw [root]
+          exact OwedRetire.own_unread own ne
       obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found due
       obtain ⟨store, put, extends', _⟩ := ConsumeKeeps.release_shape released
       have kept := ConsumeKeeps.Released.of_put put
@@ -1062,7 +1065,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       exact unread hr
     | drop a =>
       obtain ⟨_, own, _⟩ := origin
-      obtain ⟨X, e, _, _, after⟩ := OwedRetire.drop_step_shape step found due
+      obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found due
       have eq : m'.store = m.store.dropActivation a := by
         rw [after]
         show ((m.emit s (activationEnd m a)).dropActivation a).store = _

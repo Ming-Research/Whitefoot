@@ -145,6 +145,10 @@ structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : S
     ((∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) →
     (o ∈ st.holding ∧ Opened R { f with point := n }) ∨ Names m.trace f o
+  /-- What a self-tail transfer passes is in a state the frame names: no
+  statement is open there. -/
+  tails : ∀ entry args rel, ctl = .tail entry args rel → ∀ o,
+    (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) → Names m.trace f o
   /-- A place a call to the host names is in such a state too. -/
   hosts : ∀ name args waits dest writes n, ctl = .host name args waits dest writes n → ∀ o,
     (∃ q ∈ dest :: writes, q.root = .state o) → (o ∈ st.holding ∧ Opened R f) ∨ Names m.trace f o
@@ -344,6 +348,21 @@ private theorem ordinary_calls (tin : TrackedIn d.toRowRun) {entry n : P} {args 
       cases plain _ mem
   · exact .inr named
 
+/-- A reference a self-tail transfer passes is in a state the frame names
+[FN-10, WAIT-6]. -/
+private theorem ordinary_tails (tin : TrackedIn d.toRowRun) {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry args rel) {o : ObjId}
+    (used : ∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) : Names d.m.trace d.f o := by
+  obtain ⟨y, v, ts, mem, ht, sel⟩ := used
+  rcases tail_args_origin d tin ctl y v mem ts o ht sel with ⟨x, label, _⟩ | records
+  · exfalso
+    have control := ordinary_control d
+    rw [ctl] at control
+    have quiet := Guards.open_label_noTail (closed_of_formed d.reached.1.2.1 d.body) d.atNode label d.binding_formed
+    rw [(controlMatches_tail control).1] at quiet
+    cases quiet
+  · exact ordinary_names d (.inl records)
+
 private theorem ordinary_leaves (H : AtomicStackHolds) {callers : List (Frame P)}
     (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) :
     RowLeaves d.R d.m d.strand d.st d.f callers d.store d.events d.ctl where
@@ -351,6 +370,7 @@ private theorem ordinary_leaves (H : AtomicStackHolds) {callers : List (Frame P)
   ends _ ctl := ordinary_ends d H frames ctl
   uses _ _ _ _ ctl _ used := ordinary_uses d tin ctl used
   calls _ _ _ _ ctl _ used := ordinary_calls d tin ctl used
+  tails _ _ _ ctl _ used := ordinary_tails d tin ctl used
   hosts _ _ _ _ _ _ ctl _ used := ordinary_host d tin ctl used
   starts _ _ _ _ _ ctl := by
     have passed := StackOrder.arguments d
@@ -449,6 +469,13 @@ def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C
     · exact ⟨held, _, List.mem_cons_self, opened⟩
     · obtain ⟨held, x, hx, opened⟩ := input o older
       exact ⟨held, x, List.mem_cons_of_mem _ hx, opened⟩
+  tail {m s st f callers u es entry args rel N} reach run stack res input _ _ passed _ := by
+    intro o named
+    refine input o ?_
+    rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
+    · obtain ⟨v, mem, ht, hb⟩ := passed _ k ts base last
+      exact (row_leaves H reach run stack res).tails entry args rel rfl o ⟨_, v, ts, mem, ht, by rw [hb]; exact sel⟩
+    · exact .inr saved
   start {m s st f callers u es entry n args dest walk N} reach run stack res _ _ _ passed := by
     rintro o (⟨x, k, ts, base, last, _⟩ | ⟨_, mem, _⟩)
     · obtain ⟨v, mem, ht, _⟩ := passed _ k ts base last

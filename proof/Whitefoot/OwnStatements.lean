@@ -364,15 +364,23 @@ def EdgeInputs {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
       edgeMovesFit R.tc b f.act st.reach (Code.rowAt R.code f.point f.act) f.point m.store
         node.evs (RowEvent.accesses evs) = true
 
-/-- A property of the store and releases immediately after a scope-exit
-row, before the pending releases. Part L2 supplies `EdgeInputs`. -/
+/-- The releases a control leaves to its strand on the edge its node leaves by:
+a scope exit's, and a self-tail transfer's, which run before the activation it
+replaces ends [STOR-3, FN-10]. -/
+def Control.exitReleases {P : Type} : Control P → Option (List (Place × (Owned → List ObjId)))
+  | .scopeExit _ rel _ | .tail _ _ rel => some rel
+  | _ => none
+
+/-- A property of the store and releases immediately after a row that ends in
+a scope exit or a self-tail transfer, before the pending releases. Part L2
+supplies `EdgeInputs`. -/
 def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → EdgeInputs R →
-    ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
-      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) → post store rel
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P) (rel : List (Place × (Owned → List ObjId))),
+      R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel → post store rel
 
-/-- STOR-3, line 1: the releases a scope exit carries are of distinct places,
+/-- STOR-3, line 1: the releases a scope exit or a self-tail transfer carries are of distinct places,
 each holding a value at that step, so each runs once on its edge. -/
 def ReleaseFixedPerEdge : Prop :=
   OnReleaseEdge fun store rel => (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
@@ -405,11 +413,12 @@ def stateHandles (s : Store) : List ObjId :=
     | _ => []
 
 /-- The handles of objects the values a step's control carries out of its
-row are or hold: a call's and a starting call's arguments, a return's values,
+row are or hold: a call's, a self-tail transfer's and a starting call's arguments, a return's values,
 a creation's value, and the arguments of a host call and of a host call that
 ends the execution. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
+  | .tail _ args _ => args.flatMap fun a => a.2.handleList
   | .start _ args _ _ _ => args.flatMap fun a => a.2.handleList
   | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
@@ -473,7 +482,7 @@ earlier release of the exit names consumed. -/
 def Store.releasedBefore (store : Store) (rel : List (Place × (Owned → List ObjId))) (k : Nat) : Store :=
   (rel.take k).foldl (fun s qw => (s.put qw.1 none).getD s) store
 
-/-- Every scope exit a step of a running frame ends with carries, as its
+/-- Every scope exit and self-tail transfer a step of a running frame ends with carries, as its
 `k`th release's walk, the derived walk of the type of its node's `k`th
 release, as a function, and that walk ends exactly the handles the value it
 meets holds, the value its place holds after the releases before it, which
@@ -484,11 +493,11 @@ the row leaves at a place it releases is of no type's shape that realization
 judges, the binding having left scope. -/
 def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
-    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
-    (rel : List (Place × (Owned → List ObjId))) (n : P),
+    (a : AState Ty) (store : Store) (evs : List RowEvent) (ctl : Control P)
+    (rel : List (Place × (Owned → List ObjId))),
     RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     b.nodes[j]? = some node → R.stateAt fn j = some a →
-    R.result m st f = .ok store evs (.scopeExit ends rel n) →
+    R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel →
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
@@ -587,7 +596,9 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
         ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
           v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
       (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
-        v.releaseWork = false)
+        v.releaseWork = false) ∧
+      (∀ entry args rel, ctl = .tail entry args rel → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+        v.releaseWork = true → Place.binding f.act x ∈ rel.map (·.1))
 
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
@@ -604,7 +615,8 @@ allocation an owned value holds is ended or freed once.
   strand of, a consumption of the place whose value owned them. A consumption
   leaves that place holding no value, so no allocation is freed twice.
 - No owner of an allocation or a handle is lost: every root a scope exit ends
-  that holds a value owning one is among the places the exit releases, and no
+  that holds a value owning one is among the places the exit releases, so is
+  every such binding of an activation a self-tail transfer replaces, and no
   binding of an activation that returns holds such a value.
 
 Allocations have no identity in the machine, so that an allocation is freed
@@ -634,8 +646,8 @@ def ReleasedExactlyOnce : Prop :=
         d.kind = .access a ∧ a.kind = .consume) ∧
     R.OwnersReleasedAtRows m
 
-/-- STOR-3, lines 6 and 7: in a realized run each release a scope exit
-carries walks the value by the derived walk of the type of the place the
+/-- STOR-3, lines 6 and 7: in a realized run each release a scope exit or a
+self-tail transfer carries walks the value by the derived walk of the type of the place the
 node releases, and each object's end of life walks its state by the walk of
 its state's type. -/
 def ReleaseWalkOrder : Prop :=
@@ -643,8 +655,8 @@ def ReleaseWalkOrder : Prop :=
     R.premises m →
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
     ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
-      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
+      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P) (rel : List (Place × (Owned → List ObjId))),
+        R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel →
         ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
           R.stateAt fn j = some a →
           ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →

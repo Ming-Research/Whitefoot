@@ -188,13 +188,13 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
     have here : m.strand? y.id = some y := strand?_of_nodup shape.1 mem
     rw [← own, same, found] at here
     exact (Option.some.inj here).symm
-  -- the last activation of a strand with no frame is none of a strand that waits
-  have finished : ∀ (a : ActId) z, a.1 = s → st.frames = [] → Root.binding a z ≠ .binding g.act x := by
-    intro a z ours none same
+  -- an activation its strand has left is none of a strand that waits
+  have finished : ∀ (a : ActId) z, a.1 = s → (st.frames = [] ∨ ExitFacts.replaced st.frames a) →
+      Root.binding a z ≠ .binding g.act x := by
+    intro a z ours left same
     have act : a = g.act := (Root.binding.inj same).1
     have eq := self (by rw [← act]; exact ours)
-    rw [← eq, frames] at none
-    cases none
+    exact ExitFacts.finished_ne left g (by rw [← eq, frames]; exact List.mem_cons_self) act.symm
   have origin := pendingHeadOrigin C P Ty R m s st p tail reach live found pending
   cases p with
   | endOfLife o' recv =>
@@ -207,7 +207,8 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
     obtain ⟨_, _, ext, _⟩ := ConsumeKeeps.release_shape released
     obtain ⟨new, grows, harmless⟩ := ext.trace agree.1
     refine ⟨new, by rw [eq]; exact grows, fun e he => keeps_of_harmless (harmless e he) ?_ ?_⟩
-    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩
+    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩ |
+        ⟨a, z, left, ours, root, _⟩
       · intro same
         cases k <;> cases same
       · intro same
@@ -223,8 +224,11 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
             List.mem_filterMap.mpr ⟨.atomicBegin x place guard, Ev.mem_of_getLast? last, rfl⟩⟩
         exact (Hold.hold_inv reach).pn _ mem g rest frames q walk (by rw [pending]; exact List.mem_cons_self) x
           same fn j b point body binder
-      · exact finished a _ ours none
-    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩
+      · exact finished a _ ours (.inl none)
+      · rw [root]
+        exact finished a z ours (.inr left)
+    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩ |
+        ⟨a, z, left, ours, root, _⟩
       · intro same
         cases k with
         | shared =>
@@ -244,15 +248,18 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         cases same
       · intro same
         cases same
+      · intro same
+        rw [root] at same
+        cases same
   | drop a =>
-    obtain ⟨none, ours, _⟩ := origin
-    obtain ⟨_, _, _, _, eq⟩ := OwedRetire.drop_step_shape step found pending
+    obtain ⟨left, ours, _⟩ := origin
+    obtain ⟨_, _, _, _, _, eq⟩ := OwedRetire.drop_step_shape step found pending
     obtain ⟨new, grows, ends⟩ := ExitSeparate.emit_new m s (activationEnd m a) agree.1
     refine ⟨new, by rw [eq]; exact grows, fun e he => ?_⟩
     obtain ⟨roots, kind, named⟩ := OwedRetire.activationEnd_own (ends e he)
     refine ⟨ExitOthers.evApart_scopeEnd kind fun z hz => ?_, fun _ access => ?_, fun rs scope => ?_⟩
     · obtain ⟨name, rfl⟩ := named z hz
-      exact finished a name ours none
+      exact finished a name ours left
     · rw [kind] at access
       cases access
     · rw [kind] at scope

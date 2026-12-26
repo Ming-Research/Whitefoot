@@ -4,7 +4,7 @@ import Whitefoot.OwnProofs.ExitTrace
 /-!
 # Where a successful row leaves the references of each activation
 
-A call or a start binds the bindings of a new activation and no other. Its
+A call, a self-tail transfer or a start binds the bindings of a new activation and no other. Its
 parameters select no binding of that activation. Other edges transport
 roots through the settled pass.
 -/
@@ -121,6 +121,7 @@ def Landing (R : Realized C P Ty) (u : Store) (f : Frame P) : Control P → Prop
   | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n
   | .join n | .joinOne _ n | .atomicBegin _ _ n | .atomicEnd n | .input _ n | .host _ _ _ _ _ n =>
     RootAligned R u {f with point := n}
+  | .tail entry args _ => Entry R entry args
   | .ret _ | .endExecution .. => True
   | _ => False
 
@@ -163,6 +164,13 @@ private theorem landed (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store 
   case scopeExit =>
     exact follow _ (Bool.and_eq_true_iff.mp control).2
   case ret => trivial
+  case tail entry args rel =>
+    have matchTail := acts.2
+    rw [ctl] at matchTail
+    obtain ⟨_, at_, names, _⟩ := controlMatches_tail matchTail
+    refine ⟨_, at_, ?_⟩
+    rw [d.body]
+    exact names
   case call entry args dest n =>
     have last := (Bool.and_eq_true_iff.mp control).2
     split at last

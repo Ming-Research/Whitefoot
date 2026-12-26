@@ -1631,7 +1631,7 @@ open Occupancy in
 /-- STOR-3. The row leaves each listed value in place for cleanup. The
 separate distinctness clause is not needed to establish presence. -/
 theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedReleases := by
-  intro C P Ty _ _ R m st f fn j hr inputs store evs ends rel n run pw hm
+  intro C P Ty _ _ R m st f fn j hr inputs store evs ctl rel run hc pw hm
   obtain ⟨q, w⟩ := pw
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
   have real := realizes_of_runs hr
@@ -1650,11 +1650,11 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   have nd : a.live.Nodup := by
     rw [(pass.atNode lt).before] at ha
     exact Option.some.inj (Option.some.inj ha) ▸ (pass.goodAt lt).1.liveNodup
-  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running runs run hb hn state i q w hi
+  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running runs run hc hb hn state i q w hi
   have listed := List.mem_of_getElem? hl
   obtain ⟨_, formed, _, typed, _, rows, _, _, names, _⟩ := real
   have ord := ordinary_of_release (nodeFormed_of_programFormed formed atNode) listed
-  have moves := inputs.2 m st f fn j runs b node hb hn ord store evs _ run
+  have moves := inputs.2 m st f fn j runs b node hb hn ord store evs ctl run
   have bodyMem := List.mem_of_getElem? hb
   have unbound : ∀ f args ws d ds, Ev.call f args ws (d :: ds) true ∉ node.evs := by
     intro f args ws d ds mem

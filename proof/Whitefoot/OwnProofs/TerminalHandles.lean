@@ -1105,7 +1105,7 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       unfold y
       rw [(note_fields _ _).1, (note_fields _ _).2]
       unfold Machine.emit; split <;> exact ⟨rfl, rfl⟩
-    have ha := (owners m prem st f fn j ⟨prem, ⟨s, run⟩, node⟩ store evs ctl hx).2
+    have ha := (owners m prem st f fn j ⟨prem, ⟨s, run⟩, node⟩ store evs ctl hx).2.1
     have cc : Clean ({st with id := [], frames := f :: fs, steps := st.steps + 1} : Strand P) :=
       ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
     simp only [hc.id] at he

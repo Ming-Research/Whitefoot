@@ -330,7 +330,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       rw [frames, e]
       exact List.mem_cons_of_mem _ h
   | tail entry args rel =>
-    exact .set look hL (ReplaySteps.tail_strands ok) rfl (.runs calm hm rfl rfl (headKids frames rfl bare))
+    exact .set look hL (Strands.tail_strands ok) rfl (.runs calm hm rfl rfl (headKids frames rfl bare))
   | start entry args dest next walk =>
     obtain ⟨S, hs, id, _⟩ := Strands.start_strands ok
     refine .set look (Strands.strandAt_append_some hL) hs rfl (.runs calm hm rfl rfl (headKids frames rfl ?_))

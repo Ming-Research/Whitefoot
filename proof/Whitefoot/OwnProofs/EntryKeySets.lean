@@ -962,24 +962,29 @@ theorem still_keys {st' : Strand P} (old : KeysHeld R m) (mem : st ∈ m.strands
 
 /-- A step a strand owes writes no root in which an argument's key set lies: it
 releases an object whose end of life is past, a binding of the strand's top
-activation or the result of a context with no frame left. -/
+activation or of one it replaced, or the result of a context with no frame left. -/
 theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m) (live : m.ended = none)
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have id : st.id = s := ExitOthers.strand_id hs
   have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
-  -- a strand with no frame left is no strand a key set's activation belongs to
-  have gone : st.frames = [] → ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q →
-      ∀ a : ActId, a.1 = s → ∀ x, q.root ≠ .binding a x := by
-    intro none y hy g hg q key a own x root
+  -- no frame was passed a key set in an activation of a strand with no frame left, or in one a
+  -- self-tail transfer replaced
+  have gone : ∀ a : ActId, st.frames = [] ∨ (ExitFacts.replaced st.frames a ∧ Pending.drop a ∈ st.pending) →
+      ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q → a.1 = s → ∀ x, q.root ≠ .binding a x := by
+    intro a left y hy g hg q key own x root
     have near := (key_place reach run live hy hg key).1
     rw [root] at near
     have same : y.id = st.id :=
       (ExitHistory.frame_ids reach live hy g hg).symm.trans (near.1.symm.trans (own.trans id.symm))
     obtain rfl := strand_eq_of_id reach hy mem same
-    rw [none] at hg
-    cases hg
+    rcases left with none | ⟨left, owed⟩
+    · rw [none] at hg
+      cases hg
+    · obtain ⟨_, _, _, _, _, _, _, saved, he⟩ := key
+      obtain ⟨ts, ht⟩ := selectors_targets he
+      exact ((StackOrder.replacedBelow reach hy owed left hg saved ht).2 q (List.mem_append.mpr (.inr he))).2 x root
   cases p with
   | release q walk =>
     cases hr : release walk m st.id q with
@@ -996,7 +1001,8 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       intro y hy g hg k key
       show RootKept.Same k.root m.store m₃.store
       refine StoreSame.release_same hr (.other fun root => ?_)
-      rcases origin with ⟨kind, o, rfl⟩ | ⟨f, callers, stack, x, bound, _⟩ | ⟨a, none, own, rfl, _⟩
+      rcases origin with ⟨kind, o, rfl⟩ | ⟨f, callers, stack, x, bound, _⟩ | ⟨a, none, own, rfl, _⟩ |
+          ⟨a, x, left, own, bound, _, _, _, last⟩
       · have read := key_readable reach run live hy hg key
         rw [← root] at read
         cases kind with
@@ -1012,7 +1018,9 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
         | frozen => exact read
         | word => exact read
       · exact key_off_top reach run live mem stack hy hg key x (root.symm.trans bound)
-      · exact gone none y hy g hg k key a own _ root.symm
+      · exact gone a (.inl none) y hy g hg k key own _ root.symm
+      · exact gone a (.inr ⟨left, by rw [hp]; exact List.mem_cons_of_mem _ (List.mem_of_getLast? last)⟩) y hy g hg k key
+          own x (root.symm.trans bound)
   | endOfLife o recv =>
     obtain rfl : recv = none := origin
     cases hr : endOfLife m st.id o none with
@@ -1030,7 +1038,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       show RootKept.Same k.root m.store m₃.store
       exact .of_eq (StoreSame.endOfLife_none_store hr)
   | drop act =>
-    obtain ⟨none, own, _⟩ := origin
+    obtain ⟨left, own, _⟩ := origin
     simp only [pendingStep] at hss
     split at hss
     · cases hss
@@ -1047,7 +1055,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       refine still_keys (st := st) old mem h2 rfl (by rw [after]; exact .drop .refl _) ?_ fun h => h
       intro y hy g hg k key
       rw [after]
-      exact RootKept.dropActivation_same _ _ (gone none y hy g hg k key act own)
+      exact RootKept.dropActivation_same _ _ (gone act (left.imp id fun left => ⟨left, by rw [hp]; exact List.mem_cons_self⟩) y hy g hg k key own)
 
 /-- A join writes the joined strands' results to a binding of the waiting
 activation and ends the joined strands' first activations. -/

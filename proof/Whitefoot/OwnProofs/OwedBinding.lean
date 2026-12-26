@@ -7,19 +7,17 @@ import Whitefoot.OwnProofs.OwedRelease
 # Part L4, block E (#1634): a pending release of a binding keeps the frames in agreement
 
 `OwedStepAgrees` (`OwnProofs/Interface.lean`) asks that every step a strand
-owes after a scope exit keeps the frame invariant. `PendingHeadOrigin` says
-what the head of a nonempty queue can be: the release of an object's root, the
-release of a binding of the running frame, the release of the result a context
-with no frame left discards, or the retirement of an activation. This file
-takes the second case, a release whose place is under a binding root, and
-proves it from the consumed-root lemma of `OwnProofs/ConsumeKeeps.lean`.
+owes after a scope exit or a self-tail transfer keeps the frame invariant.
+`PendingHeadOrigin` says what the head of a nonempty queue can be: the release
+of an object's root, of a binding of the running frame, of a binding of an
+activation a transfer replaced, or of the result a context with no frame left
+discards, or the retirement of an activation. This file takes the releases of a
+binding, of the running frame (`owedBindingStepAgrees`) or of a replaced
+activation (`owedReplacedStepAgrees`), and proves both from the consumed-root
+lemma of `OwnProofs/ConsumeKeeps.lean`. The release of an object's root, of a
+discarded result and the steps that change no store are other statements.
 
-The two cases that name a root apart are told apart by the root's form: an
-object's root is a state, frozen or word root, a binding's a `binding` root
-(`release_head_is_binding`). The release of an object's root, of a discarded
-result and the steps that change no store are other statements.
-
-`ConsumeKeeps.releaseOfBindingKeepsFrames` judges every frame under the
+`ConsumeKeeps.allAgree_release` judges every frame under the
 valuation of the machine before the step. `allAgree_of_valuedAt_kept` (#1632)
 carries it to the machine after, as the step keeps every strand's frames
 (`release_keeps_frames`, #1633).
@@ -30,9 +28,9 @@ binding holds an owned value, so it follows (`noRef_of_part`). A release of a
 whole binding is defined for a reference too (`release` in `Objects.lean`), and
 `ExitFacts.bindingRelease` constrains the valid holders and the places
 references select, not the value the binding holds. That the binding a scope
-exit queued for release holds none is the statement
-`WholeBindingReleaseHoldsNoRef`, proved in `OwnProofs/ReferenceNames.lean`
-(#1630).
+exit or a transfer queued for release holds none are the statements
+`WholeBindingReleaseHoldsNoRef` and `ReplacedReleaseHoldsNoRef`, proved in
+`OwnProofs/ReferenceNames.lean` (#1630).
 -/
 
 namespace Kernel
@@ -70,29 +68,6 @@ theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {s
   cases hv
   rfl
 
-/-- The head of the queue is a release of a binding of the running frame where
-its place is under a binding root: the other releases name another root or no
-frame (`PendingHeadOrigin`). -/
-theorem release_head_is_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {callers : List (Frame P)} {p : Place} {walk : Owned → List ObjId}
-    {tail : List Pending} (hreach : R.Reached m) (hend : m.ended = none)
-    (hst : m.strand? s = some st) (hp : st.pending = Pending.release p walk :: tail)
-    (hfr : st.frames = f :: callers) (hb : ∃ (a : ActId) (x : String), p.root = .binding a x) :
-    ExitFacts.bindingRelease R m.store f p tail := by
-  rcases pendingHeadOrigin C P Ty R m s st (Pending.release p walk) tail hreach hend hst hp with
-    ⟨k, o, hpo⟩ | ⟨g, cs, hg, hbr⟩ | ⟨a, hnil, _⟩
-  · exfalso
-    obtain ⟨a, x, hbx⟩ := hb
-    subst hpo
-    have hroot : k.root o = Root.binding a x := hbx
-    cases k <;> simp [ObjKind.root] at hroot
-  · rw [hfr] at hg
-    obtain ⟨hgf, _⟩ := List.cons.inj hg
-    subst hgf
-    exact hbr
-  · rw [hfr] at hnil
-    cases hnil
-
 end OwedBinding
 
 /-- Block E (#1634): a binding the running frame owes a release of, whole, holds
@@ -107,7 +82,15 @@ def WholeBindingReleaseHoldsNoRef : Prop :=
     st.frames = f :: callers → ExitFacts.bindingRelease R m.store f p tail → p.path = [] →
     ConsumeKeeps.NoRef p.root m.store
 
-/-- Block E (#1634): a step that releases a place under a binding root, which
+/-- A binding of a replaced activation a strand owes a release of holds no
+reference [FN-10]. -/
+def ReplacedReleaseHoldsNoRef : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+    (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
+    R.Reached m → m.ended = none → m.strand? s = some st → st.pending = Pending.release p walk :: tail →
+    ExitFacts.replacedRelease R st.frames s p tail → ConsumeKeeps.NoRef p.root m.store
+
+/-- Block E (#1634): a step that releases a binding of the running frame, which
 the strand owes after a scope exit, keeps the invariant. -/
 def OwedBindingStepAgrees : Prop :=
   ExitStackOrigins → WholeBindingReleaseHoldsNoRef →
@@ -115,20 +98,40 @@ def OwedBindingStepAgrees : Prop :=
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (p : Place) (walk : Owned → List ObjId)
     (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail → st.frames = f :: callers →
-    (∃ (a : ActId) (x : String), p.root = .binding a x) → R.AllAgree m'
+    ExitFacts.bindingRelease R m.store f p tail → R.AllAgree m'
 
 theorem owedBindingStepAgrees : OwedBindingStepAgrees := by
-  intro hO hN C P Ty _ _ R m m' s st f callers p walk tail hfrom hp hfr hb
+  intro hO hN C P Ty _ _ R m m' s st f callers p walk tail hfrom hp hfr hbr
   have hfrom' := hfrom
   obtain ⟨hreach, _, hst, hstep, _⟩ := hfrom
   obtain ⟨_, _, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
   obtain ⟨hend, _⟩ := stepStrand_next_shape hs
-  have hbr := OwedBinding.release_head_is_binding hreach hend hst hp hfr hb
   have hnr : ConsumeKeeps.NoRef p.root m.store := by
     by_cases hpath : p.path = []
     · exact hN C P Ty R m s st f callers p walk tail hreach hend hst hp hfr hbr hpath
     · exact OwedBinding.noRef_of_part hfrom' hp hpath
   exact allAgree_of_valuedAt_kept hfrom' (release_keeps_frames hfrom' hp)
     (releaseOfBindingKeepsFrames hO C P Ty R m m' s st f callers p walk tail hfrom' hp hfr hbr hnr)
+
+/-- A step that releases a binding of an activation a self-tail transfer
+replaced keeps the invariant: no frame reads one (`rootUnheld_replaced`)
+[FN-10]. -/
+theorem owedReplacedStepAgrees (hO : ExitStackOrigins) (hN : ReplacedReleaseHoldsNoRef) {C P Ty : Type}
+    [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    {p : Place} {walk : Owned → List ObjId} {tail : List Pending} (hfrom : R.StepFrom m s st m')
+    (hp : st.pending = Pending.release p walk :: tail) (hrep : ExitFacts.replacedRelease R st.frames s p tail) :
+    R.AllAgree m' := by
+  have hfrom' := hfrom
+  obtain ⟨hreach, _, hst, hstep, _⟩ := hfrom
+  obtain ⟨_, _, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
+  obtain ⟨hend, _⟩ := stepStrand_next_shape hs
+  have hnr := hN C P Ty R m s st p walk tail hreach hend hst hp hrep
+  obtain ⟨a, x, replaced, own, root, _, part, _, last⟩ := hrep
+  have owed : Pending.drop a ∈ st.pending := by
+    rw [hp]
+    exact List.mem_cons_of_mem _ (List.mem_of_getLast? last)
+  exact allAgree_of_valuedAt_kept hfrom' (release_keeps_frames hfrom' hp)
+    (ConsumeKeeps.allAgree_release hfrom' hp hnr part
+      (ConsumeKeeps.rootUnheld_replaced hO hreach hend hst (by rw [hp]; simp) replaced own owed root))
 
 end Kernel
