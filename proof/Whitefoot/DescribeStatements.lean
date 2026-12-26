@@ -1213,7 +1213,7 @@ inductive TakenSparing (h : Held) :
 /-- The reference value `ref` is live after some acts of an edge, which lead from
 the arrival `a0` in the state `st` to `a`, under a valuation they admit.
 
-- `held`: a valid binding holds it (`referenceValid`).
+- `held`: a valid binding holds it (`heldReferenceValid`).
 - `made`: one of the acts gave it its name (`Act.givesReference`), and no act
   since ends it. An act that takes a run of a reference takes it of one that is
   live there. That is asked here because `sliceAt` and `rangeAt` read an unheld
@@ -1225,7 +1225,7 @@ makes it and ends it on one edge. -/
 inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation → Prop) :
     List (Act σ) → ArrivalAt σ → (SValuation → Prop) → SValuation → String → Prop
   | held (acts : List (Act σ)) (a : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation) (ref : String) :
-      referenceValid (st.applyAll acts) a v ref = true → LiveReference st a0 inputs acts a out v ref
+      heldReferenceValid (st.applyAll acts) a v ref = true → LiveReference st a0 inputs acts a out v ref
   | made (before since : List (Act σ)) (act : Act σ) (b c a : ArrivalAt σ) (there after out : SValuation → Prop)
       (v : SValuation) (ref : String) (h : Held) :
       ActsTaken σ st before a0 b inputs there → ActsTaken σ (st.applyAll before) [act] b c there after →
