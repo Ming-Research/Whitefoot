@@ -177,37 +177,68 @@ def Term.footSteps (pos : Term → PosFacts) : Term → List FootStep
   | .index t i => Term.footSteps pos t ++ [.position (.index (termKey i)) (pos i)]
   | _ => []
 
-/-- The places a clause reads, each rooted at a name, with what EFF-5 reads
-of each position [EFF-5, REL-1]: outside a range clause every whole read;
-in a range clause those of its ranges, guards and conclusions, its bound
-variables counting as clause-bound. A call keeps those rooted at a
-reference parameter (`footprint`). -/
-def RelClause.reads (c : RelClause) : List FootRead :=
+/-- One whole read of a clause, rooted at a name, with what EFF-5 reads of
+each position [EFF-5]; none for a read of a computed value. -/
+def RelClause.footRead (c : RelClause) (t : Term) : Option FootRead :=
   let bound := c.stated.boundVars
   let pos : Term → PosFacts := fun i =>
     { values := [termParts i],
       boundOrResult := i.names.any fun x => bound.contains x || c.results.contains x,
       inRequirement := c.requirement,
       closedArithmetic := i.closedArith c.closed }
-  c.stated.wholeReads.filterMap fun t => t.root?.map fun x => { param := x, steps := t.footSteps pos }
+  t.root?.map fun x => { param := x, steps := t.footSteps pos }
+
+/-- The places a clause reads, each rooted at a name, with what EFF-5 reads
+of each position [EFF-5, REL-1]: outside a range clause every whole read;
+in a range clause those of its ranges, guards and conclusions, its bound
+variables counting as clause-bound. A call keeps those rooted at a
+reference parameter (`footprint`). -/
+def RelClause.reads (c : RelClause) : List FootRead := c.stated.wholeReads.filterMap c.footRead
 
 instance : ContractReads RelClause := ⟨RelClause.reads⟩
 
 /-! ## The invariants a parameter's type carries -/
 
+/-- Whether a read selects within the referent of the reference `x` holds. -/
+def Term.throughReferent (x : String) : Term → Bool
+  | .deref (.name y) => y == x
+  | .entry t | .field t _ | .payload t _ _ | .deref t | .index t _ | .measure t _ => t.throughReferent x
+  | _ => false
+
+/-- A piece of a value a type's invariant names. Its referent is the carrying
+parameter's; any other name is the type's own, a bound variable or a
+constant, which no call replaces. -/
+def KeyPart.ofType : KeyPart → KeyPart
+  | .value x => .text x
+  | part => part
+
+/-- A step of a read a type's invariant makes, its values in such pieces. -/
+def FootStep.ofType : FootStep → FootStep
+  | .plain s => .plain s
+  | .position s f => .position s { f with values := f.values.map (·.map KeyPart.ofType) }
+
 /-- What an invariant carried by the type of reference parameter `param`'s
 referent reads through the parameter [INV-2, EFF-5], as a requirement or as a
 postcondition [REL-3]: the reads of the declared invariant over the part its
 path reaches. The path's subscripts are bound variables the invariant adds,
-as a range clause's are. `consts` are the names that stand for constants. -/
+as a range clause's are. `consts` are the names that stand for constants.
+
+The clause's bound variables and constants are the declaring type's names, and
+a parameter of the callee may have the same spelling [TYPE-6]. So only a read
+through `param`'s referent counts, and no other name in a position is one a
+call replaces. -/
 def Lifted.reads {Ty : Type} (consts : List String) (param : String) (requirement : Bool) (c : Lifted Ty) :
     List FootRead :=
   let t : Term := .deref (.name param)
-  ({ requirement, stated := c.stated t, results := c.names t, closed := consts } : RelClause).reads
+  let clause : RelClause := { requirement, stated := c.stated t, results := c.names t, closed := consts }
+  ((clause.stated.wholeReads.filter (·.throughReferent param)).filterMap clause.footRead).map fun r =>
+    { r with steps := r.steps.map FootStep.ofType }
 
 /-- The reads of every invariant a type carries, at a reference parameter
 whose referent has the type: the meaning of `TypeSys.invariantReads`, which
-the reading of a program (#762) gives over the program's types. -/
+the reading of a program (#762) gives over the program's types. A constant
+keeps its text in a caller's paths, so that reading spells each constant by a
+name no binding of a caller has, as a qualified name is. -/
 def carriedReads (base : RelSetting) (inp : CarryInputs base) (consts : List String) (ty : base.Ty)
     (param : String) (requirement : Bool) : List FootRead :=
   (carried base inp ty).flatMap (Lifted.reads consts param requirement)

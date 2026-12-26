@@ -94,7 +94,7 @@ theorem returnsHeld_retAll {P : Type} (rs : List Held) : ReturnsHeld rs (retAll 
 /-- The fixture's types. `record` is a record that supplies every step but
 an unknown descendant, each of which selects another such record, the type of
 the probes' reference parameters, whose rows name steps of every kind. The
-last five carry invariants (`FTy.invariants`). -/
+last six carry invariants (`FTy.invariants`). -/
 inductive FTy where
   | u8
   | u64
@@ -108,18 +108,21 @@ inductive FTy where
   | holder
   | headed
   | cursor
+  | capped
   deriving DecidableEq, Repr
 
 /-- The invariants the fixture's types carry: `mark` declares
 `m.value == 0` of its value `m`; `marks`, a run of `mark`, carries it of each
-element, and `holder` of its field `first`; `headed` declares `m.items[0].value == 0`; and `cursor` declares
-`m.items[m.at].value == 0`. -/
+element, and `holder` of its field `first`; `headed` declares `m.items[0].value == 0`; `cursor` declares
+`m.items[m.at].value == 0`; and `capped` declares `m.items[limit].value == 0`,
+`limit` a constant. -/
 def FTy.invariants : FTy → List (Lifted FTy)
   | .mark => [⟨[], .mark, 0, declared (.name "m")⟩]
   | .marks => [⟨[(0, .index .mark)], .mark, 0, declared (.name "m")⟩]
   | .holder => [⟨[(0, .field "first" .mark)], .mark, 0, declared (.name "m")⟩]
   | .headed => [⟨[], .headed, 0, declared (.index (.field (.name "m") "items") (.lit 64 false 0))⟩]
   | .cursor => [⟨[], .cursor, 0, declared (.index (.field (.name "m") "items") (.field (.name "m") "at"))⟩]
+  | .capped => [⟨[], .capped, 0, declared (.index (.field (.name "m") "items") (.name "limit"))⟩]
   | _ => []
 where
   /-- The invariant `value == 0` of a part of `m`. -/
@@ -150,7 +153,7 @@ instance : TypeSys FTy where
     | _, .below _ _ => none
     | .record, _ => some .record
     | _, _ => none
-  invariantReads t param requirement := t.invariants.flatMap (Lifted.reads [] param requirement)
+  invariantReads t param requirement := t.invariants.flatMap (Lifted.reads ["limit"] param requirement)
 
 /-- A fixture contract clause: the places it reads through reference
 parameters. -/
@@ -185,7 +188,7 @@ resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
     "c", "i", "j", "k", "marker", "len", "lo", "hi", "at", "c^.at", "x.at", "y.at", "0u64",
-    "(k + 1u64)"]
+    "(k + 1u64)", "limit"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -715,12 +718,37 @@ private def cursorWrites : EffRow := [ent .writes "part" [.field "at"], ent .wri
 -- What the reads of a carried invariant are: the element's subscript is a
 -- bound variable, and the field's a value read through the parameter.
 #guard FTy.marks.invariants.flatMap (Lifted.reads [] "part" true) ==
-  [⟨"part", [.position (.index "#0") ⟨[[.value "#0"]], true, true, false⟩, .plain (.field "value")]⟩, ⟨"#0", []⟩]
+  [⟨"part", [.position (.index "#0") ⟨[[.text "#0"]], true, true, false⟩, .plain (.field "value")]⟩]
 #guard FTy.cursor.invariants.flatMap (Lifted.reads [] "part" false) ==
   [⟨"part", [.plain (.field "items"),
       .position (.index "part^.at") ⟨[[.referent "part", .text ".at"]], false, false, false⟩,
       .plain (.field "value")]⟩,
     ⟨"part", [.plain (.field "at")]⟩]
+
+/-- `helper(part: &capped, limit, other)`, which writes `other.value` and
+names its second parameter as the type of `part` names a constant. -/
+def besideConstant (mode : PassMode) : Boundary FTy Clause :=
+  bnd [refP "part" .capped, { name := "limit", mode, type := .record }, refP "other" .mark]
+    [ent .writes "other" [.field "value"]]
+
+-- The constant is the declaring type's, so a call replaces it by no argument.
+-- The value `k` passed for `limit` is not the invariant's position: `j` apart
+-- from `k` alone leaves the call refused, and `j` apart from the constant
+-- lets it pass.
+#guard (footprint (besideConstant .owned) [.ref [loc "x"], .byValue false none [] "k", .ref [loc "y"]]).map
+    (·.access.path) ==
+  [loc "x" [.field "items", .index "limit", .field "value"]]
+private def constantCall (facts : List (String × String)) : Bool :=
+  (eff5Check (overlapAt facts) (besideConstant .owned)
+    { callee := "helper",
+      args := [.ref [loc "x"], .byValue false none [] "k", .ref [loc "x" [.field "items", .index "j"]]] }).isNone
+#guard !constantCall [("j", "k"), ("k", "j")]
+#guard constantCall [("j", "limit"), ("limit", "j")]
+-- A reference parameter of that name is not read through either, nor is the
+-- carrying parameter itself where it has the constant's name.
+#guard (footprint (besideConstant .ref) [par "a", par "b", par "c"]).map (·.arg) == [0]
+#guard (footprint (bnd [refP "limit" .capped] []) [.ref [loc "x"]]).map (·.access.path) ==
+  [loc "x" [.field "items", .index "limit", .field "value"]]
 
 /-- `outer(part, other)`, which writes `other.value`, names `part` in neither
 its row nor a contract, and passes both on to `helper`. -/
