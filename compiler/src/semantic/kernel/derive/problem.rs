@@ -453,34 +453,64 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// Names the reads the operands of the row `value` is an application of,
-    /// or a part of one, come down to. A row's value is that row of its operands' values
-    /// [STATE-3], so a clause about the row at a read is about this value
-    /// whether or not a result fact names the read.
+    /// or a part of one, come down to: those the problem would name with each
+    /// operand an atom and its definition open. A row's value is that row of
+    /// its operands' values [STATE-3], so a clause about the row at a read is
+    /// about this value whether or not a result fact names the read.
     fn name_operands(&mut self, copy: u8, value: ValueId) -> Result<(), StateFailure> {
         // A truth value's atom is the number of its variant.
         let row = match self.state.node(value) {
             Node::Sub { value: whole, .. } => *whole,
             _ => value,
         };
-        let mut open = self.state.operands(row).to_vec();
-        while let Some(operand) = open.pop() {
+        let mut open = self.state.operands(row).iter().map(|operand| (copy, *operand)).collect::<Vec<_>>();
+        while let Some((copy, operand)) = open.pop() {
             let key = AtomKey::Value(operand);
             let keyed = (self.copy_of(copy, key), key);
             if !self.row_operands.insert(keyed) {
                 continue;
             }
-            match self.state.node(operand) {
-                Node::Operation { operands, .. } | Node::Product(operands) => open.extend_from_slice(operands),
-                Node::Sum { terms, .. } => open.extend(terms.iter().map(|(term, _)| *term)),
-                _ => {
-                    if let Some((base, _)) = self.read_base(copy, operand)? {
-                        let base = self.base_id(base);
-                        self.named_reads.push((base, keyed));
-                    }
+            let parts = match self.state.node(operand).clone() {
+                Node::InIteration { copy, value } => {
+                    open.push((copy, value));
+                    continue;
                 }
-            }
+                Node::Operation { operands, .. } | Node::Product(operands) => operands,
+                Node::Sum { terms, .. } => terms.into_iter().map(|(term, _)| term).collect(),
+                Node::Cond { conditions, then, otherwise } => {
+                    conditions.iter().flat_map(Condition::operands).chain([then, otherwise]).collect()
+                }
+                Node::Select { arms, .. } => arms,
+                Node::ReadBack { written, .. } => vec![written],
+                node => {
+                    let Some((base, mut parts)) = self.read_base(copy, operand)? else {
+                        continue;
+                    };
+                    let base = self.base_id(base);
+                    self.named_reads.push((base, keyed));
+                    if let Node::Header { content, path } = node
+                        && let Some(before) = self.entered(copy, content, path)?
+                    {
+                        parts.push(before);
+                    }
+                    parts
+                }
+            };
+            open.extend(parts.into_iter().map(|part| (copy, part)));
         }
         Ok(())
+    }
+
+    /// In a problem over two iterations, what a header value but the
+    /// binder's, the value of `content` along `path`, entered the loop with
+    /// [PAR-2].
+    fn entered(&mut self, copy: u8, content: IrValueId, path: Vec<Step>) -> Result<Option<ValueId>, StateFailure> {
+        let entered = self
+            .iterations
+            .as_ref()
+            .filter(|_| copy != 0)
+            .and_then(|iterations| iterations.entered.get(&content).copied());
+        entered.map(|entered| self.state.leaf(entered, path)).transpose()
     }
 
     fn kind(&mut self, (copy, key): Key) -> Result<AtomKind, StateFailure> {
@@ -1313,15 +1343,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
             Node::OverCeiling(_) if cases => self.over_atoms = true,
-            // In a problem over two iterations, every header value but the
-            // binder's is the value its root entered the loop with [PAR-2].
-            Node::Header { content, path } if copy != 0 => {
-                let entered = self
-                    .iterations
-                    .as_ref()
-                    .and_then(|iterations| iterations.entered.get(&content).copied());
-                if let Some(entered) = entered {
-                    let before = self.state.leaf(entered, path)?;
+            Node::Header { content, path } => {
+                if let Some(before) = self.entered(copy, content, path)? {
                     let before = self.lin_at(copy, AtomKey::Value(before))?;
                     self.give(Literal::equal(&this, &before), true);
                 }

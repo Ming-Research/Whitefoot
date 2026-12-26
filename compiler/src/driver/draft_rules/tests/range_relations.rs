@@ -241,6 +241,37 @@ fn a_clause_over_a_row_reaches_the_row_a_body_computes() {
     assert_judged(&programs);
 }
 
+/// [DER-1, STATE-3] Where nothing names a row's operand, the reads it comes
+/// down to select a clause's instances: one a subscript of the operand makes,
+/// and one a case of the operand names, as the element after a call that may
+/// have written it is the old one or what the call left.
+#[test]
+fn a_row_is_reached_through_the_reads_its_operand_comes_down_to() {
+    let holds = "fn holds(n: Bool) -> r: unit pure contract {\n  requires n is True;\n} {\n  return unit;\n}\n\n";
+    let indirect = |first: &str| {
+        let contract = format!(
+            "  requires i < w^.len;\n  requires forall inside(k in 0_u64..w^.len): w^[k] < v^.len;\n  requires forall low(k in {first}..w^.len): fge(v^[w^[k]], 0.0_f64) is True;\n"
+        );
+        let body = "  let j = w^[i];\n  let one = v^[j];\n  let made = fge(one, 0.0_f64);\n  holds(n: made);\n  return unit;\n";
+        format!("{holds}{}", function("probe", "w: &[u64], v: &[f64], i: u64", "unit reads(w), reads(v)", &contract, body))
+    };
+    // `put` promises of its own call what that call promises.
+    let written = |first: &str| {
+        let head = "v: &[f64], i: u64";
+        let promise = format!("  requires i < v^.len;\n  ensures forall low(k in {first}..v^.len): fge(v^[k], 0.0_f64) is True;\n");
+        let put = function("put", head, "unit writes(v[i])", &promise, "  return put(v: v, i: i);\n");
+        let body = "  put(v: v, i: i);\n  let one = v^[j];\n  let made = fge(one, 0.0_f64);\n  holds(n: made);\n  return unit;\n";
+        let bounds = "  requires i < v^.len;\n  requires j < v^.len;\n";
+        format!("{holds}{put}\n{}", function("probe", "v: &[f64], i: u64, j: u64", "unit writes(v)", bounds, body))
+    };
+    assert_judged(&[
+        ("an element another selects", indirect("0_u64"), None),
+        ("an element another selects, past the range", indirect("1_u64"), REFUSED),
+        ("an element of two cases", written("0_u64"), None),
+        ("an element of two cases, past the range", written("1_u64"), REFUSED),
+    ]);
+}
+
 /// [REL-1, REL-4] The end of a later range may apply a row to an element the
 /// earlier variable selects, and owes that element's read.
 #[test]
