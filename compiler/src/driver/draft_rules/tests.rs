@@ -44,6 +44,7 @@ mod nested_subscripts;
 mod node_forms;
 mod node_limit;
 mod permissions;
+mod probe1955;
 mod postcondition_subscripts;
 mod products;
 mod range_clauses;
