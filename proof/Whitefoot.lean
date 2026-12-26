@@ -141,6 +141,7 @@ import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Writes.Observations
 import Whitefoot.StateProof.Writes.Contents
 import Whitefoot.StateProof.Writes
+import Whitefoot.StateProof.WholeTyped
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.Extend.Base
 import Whitefoot.StateProof.Extend.Reads
@@ -1436,6 +1437,7 @@ import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.OwnWriteTaken
+import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames

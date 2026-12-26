@@ -1,4 +1,5 @@
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateRows
 import Whitefoot.WriteActs
 
 /-!
@@ -253,7 +254,9 @@ is the state's type for what it refers to and `t` chapter 7's type of the parame
 - `written`: each region counted as written goes the way of a written path.
 - `counted`: each written path is the way of a region counted as written, the whole of
   it where that is no measure (`Whole`), and is that of a measure where the region
-  is. -/
+  is.
+- `selects`: each entry of the row selects by what its tokens write at the types it is
+  taken from, and the state's setting gives the slots (`RowRegion.Selects`). -/
 structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T) (own : Boundary T K)
     (o : OverlapAt T) (d : FormalReads) (ty : σ.Ty) (t : T) : Prop where
   read : ∀ eval val, CoversRead own o (positionTerms σ d) eval val → ∀ r ∈ d.regions σ eval false,
@@ -268,6 +271,7 @@ structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells 
       ∃ row ∈ d.writes, Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
         (row.measured = false → Whole val (row.region eval) ts) ∧
         (row.measured = true → ∃ m, StepR.measure m ∈ ts)
+  selects : ∀ row ∈ d.rows, row.Selects σ ty
 
 /-- The regions the states of the symbolic code read of each parameter are compared
 paths of chapter 9, at each point, in the state after any of the acts of an edge.

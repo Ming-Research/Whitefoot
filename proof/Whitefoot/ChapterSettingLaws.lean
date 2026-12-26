@@ -106,6 +106,11 @@ def ChapterPartPresent : Prop := ChapterLaw fun σ =>
   ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
 
+/-- What a value of a type holds in a slot is one of the type's elements [TYPE-12]. -/
+def ChapterSlotsTyped : Prop := ChapterLaw fun σ =>
+  ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
+
 /-- Where a subscript selects one element, each offset below the length selects
 a slot. -/
 def ChapterSlotInside : Prop := ChapterLaw fun σ =>
@@ -139,8 +144,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (measureFactsStable : ChapterMeasureFactsStable) (ranges : ChapterRanges) (parts : ChapterParts)
     (partReplaced : ChapterPartReplaced)
     (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
-    (partPresent : ChapterPartPresent) (slotInside : ChapterSlotInside) (measurePresent : ChapterMeasurePresent)
-    (equalValues : ChapterEqualValues) :
+    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (slotInside : ChapterSlotInside)
+    (measurePresent : ChapterMeasurePresent) (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
   theory_sup := (ChapterInput.theory_laws (I := I)).2.1
@@ -185,6 +190,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slot_outside := ChapterInput.slot_outside
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
+  slots_typed := slotsTyped I L
   slot_inside := slotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned
