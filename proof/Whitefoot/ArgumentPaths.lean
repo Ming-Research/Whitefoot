@@ -284,6 +284,7 @@ that waits or owes releases included, the references the store holds are well
 formed for its activation (`heldWellFormed`). -/
 def FramesHoldReferencesAt (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, ∀ h ∈ y.frames, heldWellFormed m.store h.act = true
+
 /-- Owed by the reading's valuation (#762) and part L4's of a frame's captured
 symbols [EFF-1, STATE-6]: at each running frame of machine `n`, each position
 of a cover of its function, whatever term it is, has the value it had where the

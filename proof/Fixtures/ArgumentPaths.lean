@@ -14,12 +14,17 @@ and for one the caller reaches through a reference parameter: the premises
 `RowApartSound` and `ArgumentsStillSelect` take of the arguments hold there,
 and so does what they give of the callee's covers (`CoversApart`).
 `PathsResolveByStep` is proved of the reading. The same call as the one that
-starts an execution is `EntryCall.Made`.
+starts an execution is `EntryCall.Made`. A third run ends `f`'s first activation
+by a self-tail transfer: what it was passed is kept while the activation the
+transfer began runs. A started call passes values alone (`StartArgsAreValues`),
+so it has no referents to keep.
 
 Each premise fails where it should: of an activation that has ended, whose
-caller has taken elements back; of a parameter that refers to another window
+caller has taken elements back; of one in use through a transfer, whose
+successor takes elements away; of a parameter that refers to another window
 later; of a position that has another value than at the call; and of a reading
-that resolves a path the call substitutes to another place.
+that resolves a path the call substitutes to another place, a cover to another
+field at a later node, or two nodes by two tables of cells.
 -/
 
 namespace ArgumentPathCases
@@ -86,6 +91,24 @@ def through : Script :=
   ⟨[main fun a => .finish (.call (3, 0) (passing [("x", .ref (v a "a")), ("i", num 3)]) [] (0, 2)),
     twice false, push, mid]⟩
 
+/-- `f` that ends by a self-tail transfer while the window has a free slot
+(`tailingBody`). Once it is full, the last activation takes three elements away
+where `takes` says so, which its row does not state. -/
+def tailing (takes : Bool := false) : Script :=
+  ⟨[main fun a => .finish (.call (1, 0) (passing [("v", .ref (element (v a "a"))), ("w", .ref (v a "a"))]) [] (0, 2)),
+    [ fun a => .read (v a "w") fun w => .finish (.call (2, 0) (passing [("w", w)]) [] (1, 1)),
+      fun a => .read (v a "w") fun w => withRef w fun p => .read (p.below [Layout.len]) fun
+        | .owned (.int _ _ n) =>
+          if n < 6 then .finish (.goto (1, 2))
+          else if takes then .write (p.below [Layout.len]) (num 3) (.finish (.goto (1, 3)))
+          else .finish (.goto (1, 3))
+        | _ => .outside "not a length",
+      fun a => .read (v a "v") fun e => .read (v a "w") fun w =>
+        .finish (.tail (1, 0) (passing [("v", e), ("w", w)]) []),
+      fun a => .read (v a "v") fun e => withRef e fun p => .read p fun _ => .finish (.goto (1, 4)),
+      fun _ => .finish (.ret []) ],
+    push, mid]⟩
+
 /-! ## What chapter 9 reads of it -/
 
 /-- A body whose nodes run one after another. -/
@@ -127,6 +150,20 @@ def program (call : CallSite) : Prog FTy Clause :=
 def callsDirect : CallSite := site (loc "a")
 def callsThrough : CallSite := { callee := "mid", args := [.ref [loc "a"], .byValue false none [] "i"] }
 
+/-- `f` with a self-tail transfer: it appends, and transfers to itself with the
+references it was passed until the window is full, then reads `v`. -/
+def tailingBody : BodyView FTy :=
+  { nodes := [pushes, .other,
+      .tail { callee := "f", args := [.ref [par "v"], .ref [par "w"]] } { goodTail with liveOwned := [] },
+      .other, .ret []],
+    statements := List.range 5, entry := 0, normalExit := 6, returnSink := 5, vertices := 7,
+    succ := fun i => ([[1], [2, 3], [5], [4], [5]][i]?).getD [],
+    contributes := fun i => if i == 1 then [⟨false, par "w" [.measure "len"]⟩]
+      else if i == 3 then [⟨false, par "v"⟩] else [] }
+
+def tailingProgram : Prog FTy Clause :=
+  (program callsDirect).map fun f => if f.name == "f" then { f with body := some tailingBody } else f
+
 /-! ## The reading -/
 
 /-- A step resolved over the fixture's names, `len` the window's word. -/
@@ -159,6 +196,7 @@ def usual : Realization FTy Pt := reading exact
 
 #guard (program callsDirect).all fun f => (fnCheck (program callsDirect) (usual.states f.name) f).isNone
 #guard (program callsThrough).all fun f => (fnCheck (program callsThrough) (usual.states f.name) f).isNone
+#guard tailingProgram.all fun f => (fnCheck tailingProgram (usual.states f.name) f).isNone
 -- Chapter 7's rows end before a window's part, so its judgment of this call
 -- refuses it.
 #guard !coarseCallsOk (program callsDirect) usual.states
@@ -227,14 +265,16 @@ theorem steps_of {root : SRoot} {ss : List RStep} {p : RPlace FTy} (h : exact �
     p.steps = ss.map placed :=
   congrArg RPlace.steps (Loc.path.inj (exact_some h).2)
 
-def noTails (prog : Prog FTy Clause) : Bool :=
+/-- Every node marked as a direct self transfer names its own function. -/
+def tailsSelf (prog : Prog FTy Clause) : Bool :=
   prog.all fun f => f.body.all fun b => b.nodes.all fun
-    | .tail .. => false
+    | .tail site facts => !facts.directSelf || site.callee == f.name
     | _ => true
 
-theorem no_tail {prog : Prog FTy Clause} (h : noTails prog = true) {gn : String} {g : Fn FTy Clause} {b : BodyView FTy}
-    {k : Nat} {site : CallSite} {facts : TailFacts} (hg : prog.fn? gn = some g) (hb : g.body = some b)
-    (hk : b.node k = .tail site facts) : False := by
+theorem tail_self {prog : Prog FTy Clause} (h : tailsSelf prog = true) {gn : String} {g : Fn FTy Clause}
+    {b : BodyView FTy} {k : Nat} {site : CallSite} {facts : TailFacts} (hg : prog.fn? gn = some g)
+    (hb : g.body = some b) (hk : b.node k = .tail site facts) (direct : facts.directSelf = true) :
+    site.callee = gn := by
   have all := List.all_eq_true.mp h g (List.mem_of_find?_eq_some hg)
   rw [hb] at all
   have all : ∀ x ∈ b.nodes, _ := List.all_eq_true.mp all
@@ -247,12 +287,14 @@ theorem no_tail {prog : Prog FTy Clause} (h : noTails prog = true) {gn : String}
   | some x =>
     rw [at_] at hk
     cases (show x = .tail site facts from hk)
-    have no := all _ (List.mem_of_getElem? at_)
-    cases no
+    have own : (!facts.directSelf || site.callee == g.name) = true := all _ (List.mem_of_getElem? at_)
+    rw [direct] at own
+    have name : (g.name == gn) = true := List.find?_some hg
+    exact (eq_of_beq (show (site.callee == g.name) = true from own)).trans (eq_of_beq name)
 
-/-- Resolution step by step has the laws, in every program without a
-self-tail transfer. -/
-theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (at_ : Frame Pt → Nat) :
+/-- Resolution step by step has the laws, in every program whose
+self-tail transfers name their own functions. -/
+theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (at_ : Frame Pt → Nat) :
     PathsResolveByStep prog (reading exact at_) where
   cells _ _ _ _ := rfl
   rooted fn i a l h := by
@@ -287,10 +329,12 @@ theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (at_ : F
       rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
         ((rd.param, ⟨.refParam rd.param, []⟩) :: own)).map placed from steps_of h]
       exact kept_shapes _ _ _
-  selfTail gn g gb k site facts hg hb hk _ := (no_tail tails hg hb hk).elim
+  selfTail gn g gb k site facts hg hb hk direct := tail_self tails hg hb hk direct
 
 theorem direct_resolves : PathsResolveByStep (program callsDirect) usual := resolves (by decide +kernel) _
 theorem through_resolves : PathsResolveByStep (program callsThrough) usual := resolves (by decide +kernel) _
+
+theorem tailing_resolves : PathsResolveByStep tailingProgram usual := resolves (by decide +kernel) _
 
 /-- A reading that resolves the length of the window the call passes to that of
 another window. -/
@@ -337,6 +381,49 @@ example : ¬ PathsResolveByStep (program callsDirect) (reading otherWord) := by
   · exact absurd same (by decide +kernel)
   · exact absurd same.2 (by decide +kernel)
 
+/-- A function whose row reads one field of its parameter. -/
+def reader : Prog FTy Clause :=
+  [{ name := "f", boundary := bnd [refP "v"] [ent .reads "v" [.field "left"]],
+     body := some (inOrder [.other, .ret []]) }]
+
+/-- A path with another field in place of each it names. -/
+def otherField (p : CodePath) : CodePath :=
+  { p with steps := p.steps.map fun | .field _ => .field "right" | s => s }
+
+/-- A reading that resolves the function's cover to that field at its first node
+and to another field after it. -/
+def drifting : Realization FTy Pt :=
+  { usual with states := fun fn i =>
+      { usual.states fn i with resolve := fun p => if i == 0 then exact p else exact (otherField p) } }
+
+example : PathsResolveByStep reader usual := resolves (by decide +kernel) _
+
+example : ¬ PathsResolveByStep reader drifting := by
+  intro h
+  obtain ⟨ts, first, each⟩ := h.own "f" _ (inOrder [.other, .ret []]) 0 false (par "v" [.field "left"]) "v"
+    (.path ⟨.refParam "v", [.field (nameIx "left")]⟩) rfl rfl (by decide +kernel) (by decide +kernel) rfl
+    (by decide +kernel)
+  obtain ⟨us, second, same⟩ := each 1 (by decide +kernel)
+  have at_ : (drifting.states "f" 1).resolve (par "v" [.field "left"]) =
+      some (.path ⟨.refParam "v", [.field (nameIx "right")]⟩) := by decide +kernel
+  have one : [StepR.field (nameIx "left")] = ts := congrArg (fun l : Loc FTy => l.known.steps) first
+  have two : us = [StepR.field (nameIx "right")] :=
+    congrArg (fun l : Loc FTy => l.known.steps) (Option.some.inj (second.symm.trans at_))
+  subst one two
+  have same : [StepR.field (nameIx "left")].map StepR.shape =
+    ([StepR.field (nameIx "right")].map StepR.shape : List (StepR FTy)) := same
+  exact absurd same (by decide +kernel)
+
+/-- A reading whose table of cells is another at a function's second node. -/
+def twoTables : Realization FTy Pt :=
+  { usual with states := fun fn i =>
+      { usual.states fn i with tc := if i == 0 then callCells else { callCells with word := .record } } }
+
+example (prog : Prog FTy Clause) : ¬ PathsResolveByStep prog twoTables := by
+  intro h
+  have same : FTy.u64 = FTy.record := congrArg TypeCells.word (h.cells "f" 0 "f" 1)
+  cases same
+
 /-! ## The run, machine by machine -/
 
 def runFrom (c : Script) : Nat → Machine Pt → List (Machine Pt)
@@ -364,13 +451,21 @@ def begun (ms : List (Machine Pt)) : List Begun :=
     let before ← ms[j]?
     let after ← ms[j + 1]?
     let frame ← top before
-    let next ← top after
+    let next ← (after.strand? []).bind (·.frames.head?)
     guard (before.strands.all fun y => y.frames.all fun h => h.act != next.act)
     return { before, frame, after, act := next.act, number := j + 1 }
 
-/-- Whether an activation has a frame. The activations of these runs end after
-all they began, so this is `InUse`. -/
+/-- Whether an activation has a frame. -/
 def hasFrame (m : Machine Pt) (act : ActId) : Bool := m.strands.any fun y => y.frames.any fun h => h.act == act
+
+/-- The activations a chain of the steps `bs` begins from `act`, itself first
+(`BegunFrom`). The first number bounds the chain. -/
+def descends (bs : List Begun) : Nat → ActId → List ActId
+  | 0, act => [act]
+  | n + 1, act => act :: (bs.filter (·.frame.act == act)).flatMap fun b => descends bs n b.act
+
+/-- `InUse`: the activation, or one begun from it, has a frame. -/
+def inUse (bs : List Begun) (m : Machine Pt) (act : ActId) : Bool := (descends bs bs.length act).any (hasFrame m)
 
 /-- `Sel.IsPrefix`, decided. -/
 def begins : Sel → Sel → Bool
@@ -429,8 +524,9 @@ def keeps (b : Begun) (m : Machine Pt) (last : Nat) : Bool :=
 
 /-- `ArgumentsStillSelectAt` at every machine of the run. -/
 def argumentsKept : Bool :=
-  (List.range ms.length).all fun j => (ms[j]?).all fun m => (begun ms).all fun b =>
-    j < b.number || !hasFrame m b.act || keeps prog r ms b m j
+  let bs := begun ms
+  (List.range ms.length).all fun j => (ms[j]?).all fun m => bs.all fun b =>
+    j < b.number || !inUse bs m b.act || keeps prog r ms b m j
 
 /-- `CoverPositionsKeptAt`, of the rows' positions. -/
 def positionsKept : Bool :=
@@ -488,6 +584,37 @@ def referencesHeld (ms : List (Machine Pt)) : Bool :=
 #guard (run (direct)).all (coversApart (program callsDirect) usual)
 #guard (run through).all (coversApart (program callsThrough) usual)
 
+/-! ### A caller that ended by a self-tail transfer -/
+
+#guard ((run (tailing)).getLast?).any (·.ended.isSome)
+#guard (begun (run (tailing))).map (·.frame.point) == [(0, 1), (1, 0), (1, 2), (1, 0)]
+#guard passed tailingProgram usual (run (tailing))
+#guard argumentsKept tailingProgram usual (run (tailing))
+#guard positionsKept tailingProgram usual (run (tailing))
+#guard referencesHeld (run (tailing))
+#guard (run (tailing)).all (coversApart tailingProgram usual)
+
+/-- At the last activation's read of `v`, of the activation begun from `point`:
+whether it has a frame, whether it is in use, whether the store still holds the
+references of the one that began it, and whether its arguments are kept. -/
+def afterTransfer (takes : Bool) (point : Pt) : Option (Bool × Bool × Bool × Bool) := do
+  let ms := run (tailing takes)
+  let j ← ms.findIdx? fun m => (top m).any (·.point == (1, 3))
+  let m ← ms[j]?
+  let b ← (begun ms).find? (·.frame.point == point)
+  return (hasFrame m b.act, inUse (begun ms) m b.act, m.store.holdsReference (.binding b.frame.act (entryName "v")),
+    keeps tailingProgram usual ms b m j)
+
+-- The first activation has ended and is in use through the one it began.
+#guard afterTransfer false (0, 1) == some (false, true, false, true)
+-- The one the transfer began: its caller's references are gone from the store,
+-- and its paths are read with them as they were at the transfer.
+#guard afterTransfer false (1, 2) == some (true, true, false, true)
+-- Where the last activation takes the elements away, neither keeps `a[3]`.
+#guard afterTransfer true (0, 1) == some (false, true, false, false)
+#guard afterTransfer true (1, 2) == some (true, true, false, false)
+#guard !argumentsKept tailingProgram usual (run (tailing true))
+
 /-! ### The slot the second append writes -/
 
 /-- The machine at the second append, `f` at its node 1. -/
@@ -521,7 +648,7 @@ def keptAtReturn (c : Script) (prog : Prog FTy Clause) (point : Pt) : Option (Bo
   let j ← ms.findIdx? fun m => (top m).any (·.point == (0, 3))
   let m ← ms[j]?
   let b ← (begun ms).find? (·.frame.point == point)
-  return (hasFrame m b.act, keeps prog usual ms b m j)
+  return (inUse (begun ms) m b.act, keeps prog usual ms b m j)
 
 -- `f` has ended, and `a[3]` with it: `InUse` is needed.
 #guard keptAtReturn (direct) (program callsDirect) (0, 1) == some (false, false)
