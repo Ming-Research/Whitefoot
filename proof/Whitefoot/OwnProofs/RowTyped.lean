@@ -308,10 +308,10 @@ theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : List (
     have last := d.toRowRun.finalBoundary
     rw [only] at last
     exact last
-  obtain rfl := finish (d := d.toRowContext) final inside (by
+  have same := finish (d := d.toRowContext) final inside (by
     rw [List.length_append, List.length_singleton, ← Nat.add_assoc]
     exact at2)
-  refine ⟨after, fun p mem => ?_⟩
+  refine ⟨by rw [← same]; exact after, fun p mem => ?_⟩
   unfold Handed at handed
   generalize d.ctl = ctl at handed mem
   cases ctl <;> first | exact (List.not_mem_nil mem).elim | exact handed p mem

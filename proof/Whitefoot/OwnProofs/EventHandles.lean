@@ -517,8 +517,8 @@ theorem pop_kept {p : RPlace Ty} {dest : String} (S : Here d pre (.pop p dest) p
 
 /-! ## A selection and a destructuring -/
 
-theorem arm_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandles d.R.prog = true)
-    (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s)
+theorem arm_kept (S : Here d pre e post s prior) (typed : Typed d.R H d.m)
+    (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s)
     {l : Leaf Ty} {v : Option Nat} {bs : List (String × Nat)} {cov : List Nat}
     (places : ∀ p m, l = .use p m → p ∈ e.places) (operands : e.operands = [l])
     (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e =
@@ -639,7 +639,7 @@ theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandl
   | swap p q => exact swap_kept S typed once sound kept cut'
   | pop p dest => exact pop_kept S typed once sound kept cut'
   | select l v bs cov =>
-    refine arm_kept S plain typed once sound (l := l) (v := some v) (bs := bs) (cov := cov) ?_ rfl ?_ ?_
+    refine arm_kept S typed once sound (l := l) (v := some v) (bs := bs) (cov := cov) ?_ rfl ?_ ?_
       (RowEditEvents.select_shape _ _ _ _ _ _ S.clean).1 S.typed ?_ kept cut'
     · intro p m eq
       subst eq
@@ -659,7 +659,7 @@ theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandl
         exact ⟨hp, ps, rfl⟩
       | _ => simp at h
   | destructure l bs cov =>
-    refine arm_kept S plain typed once sound (l := l) (v := none) (bs := bs) (cov := cov) ?_ rfl ?_ ?_
+    refine arm_kept S typed once sound (l := l) (v := none) (bs := bs) (cov := cov) ?_ rfl ?_ ?_
       (RowEditEvents.destructure_shape _ _ _ _ _ S.clean).1 S.typed (fun n w eq => by cases eq) kept cut'
     · intro p m eq
       subst eq
