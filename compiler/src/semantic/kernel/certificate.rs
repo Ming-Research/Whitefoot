@@ -39,7 +39,7 @@ use super::number::Num;
 use super::derive::problem::Former;
 use super::relation::{
     Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, PayloadRead, RangeClause, Read, Refusal, Relation, Root,
-    Selection, Subscript, Sum, Written, WrittenComparison, compare, selections,
+    Selection, Subscript, Sum, Written, WrittenComparison, compare, in_one_order, selections,
 };
 use super::sources::contracts::{Binder, clause_measures, length_text, linear_measures, relation_measures, subscript_bound};
 use super::sources::measures;
@@ -323,13 +323,18 @@ struct FormedStep {
 impl FormedStep {
     /// Whether two steps state one comparison or instance once each is
     /// written as DER-1 writes it, whatever their multiplicities [PRF-1]: a
-    /// comparison of integers by its bound, any other comparison by its
-    /// formed relation. Range steps are also compared after substitution
+    /// comparison of integers by its bound, an equality's or a
+    /// disequality's up to its sign, any other comparison by its formed
+    /// relation, `one_order` giving each step's the form it has in either
+    /// order of its sides. Range steps are also compared after substitution
     /// by [`Former::repeated_instance`].
-    fn repeats(&self, earlier: &Self) -> bool {
+    fn repeats(&self, earlier: &Self, one_order: [Option<&Relation<ValueId>>; 2]) -> bool {
         match (&self.bound, &earlier.bound) {
-            (Some(bound), Some(other)) => bound == other,
-            (None, None) => self.claim == earlier.claim,
+            (Some(bound), Some(other)) => bound.is_one_with(other),
+            (None, None) => match one_order {
+                [Some(relation), Some(other)] => relation == other,
+                _ => self.claim == earlier.claim,
+            },
             _ => false,
         }
     }
@@ -517,10 +522,19 @@ pub(crate) fn judge_owed(
     } else {
         None
     };
+    let one_order = compared
+        .iter()
+        .map(|step| match (&step.claim, &step.bound) {
+            (Claim::Relation(relation), None) => Some(in_one_order(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
     let written = |index: usize| shapes[index].0;
     for (later, step) in compared.iter().enumerate() {
         let by_instance = repeated.and_then(|(first, second)| (second == later).then_some(first));
-        if let Some(earlier) = by_instance.or_else(|| formed[..later].iter().position(|other| step.repeats(other))) {
+        if let Some(earlier) = by_instance.or_else(|| {
+            (0..later).find(|&other| step.repeats(&formed[other], [one_order[later].as_ref(), one_order[other].as_ref()]))
+        }) {
             return Ok(rejected(Prf1 {
                 node: written(later).node.clone(),
                 step: Some(written(later).spelling.clone()),
@@ -590,28 +604,20 @@ pub(crate) fn judge_owed(
                 None => return Ok(underived(format!("the step {} states a range clause", written.spelling))),
             },
             Some((factor, multiplicity)) => {
-                // A side that is no integer has no exact multiplication with
-                // the multiplicity: the product with its first value folds
-                // to nothing, and no binding can give one.
-                let folded = match &step.bound {
-                    Some(bound) => fold(state, derivation, point, bound, factor)?,
-                    None => Folded::Unfolded { term: 1, iteration: false },
+                let Some(bound) = &step.bound else {
+                    return Ok(underived(format!("the multiplied step {} compares no integers", written.spelling)));
                 };
-                match folded {
+                match fold(state, derivation, point, bound, factor)? {
                     Folded::Relation(relation) => Fact::Relation(relation),
                     Folded::Unfolded { term, iteration } => {
                         let repair = if iteration {
                             Alternative::BindBodyProduct {
                                 multiplicity: multiplicity.clone(),
                             }
-                        } else if step.bound.is_some() {
+                        } else {
                             Alternative::BindProduct {
                                 multiplicity: multiplicity.clone(),
                                 term,
-                                step: written.spelling.clone(),
-                            }
-                        } else {
-                            Alternative::DeleteStep {
                                 step: written.spelling.clone(),
                             }
                         };
@@ -976,12 +982,14 @@ fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
 }
 
 /// Whether a multiplied step's comparison, as written, is one of `<`,
-/// `<=`, `==`, `>=` and `>` [PRF-1], the multiplicity's group of
-/// conditions, judged once the comparison forms; whether its sides are
-/// integers only its fold judges.
+/// `<=`, `==`, `>=` and `>` between two integers [PRF-1], the
+/// multiplicity's group of conditions, judged once the comparison forms.
 fn scalable(step: &Step, shape: Option<&WrittenComparison<Read>>) -> Result<(), Fault> {
-    match shape {
-        Some(shape) if shape.written == Written::NotEqual => {}
+    let reason = match shape {
+        Some(shape) if shape.written == Written::NotEqual => {
+            "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`"
+        }
+        Some(shape) if shape.bound.is_none() => "a multiplied step's comparison is not between two integers",
         Some(_) => return Ok(()),
         None => {
             return Err(Fault::Unsupported(format!(
@@ -989,13 +997,11 @@ fn scalable(step: &Step, shape: Option<&WrittenComparison<Read>>) -> Result<(), 
                 step.spelling
             )));
         }
-    }
+    };
     Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
         node: step.node.clone(),
         step: Some(step.spelling.clone()),
-        condition: Condition::Multiplicity {
-            reason: "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`",
-        },
+        condition: Condition::Multiplicity { reason },
         derivation: None,
         repair: vec![Alternative::DeleteStep {
             step: step.spelling.clone(),

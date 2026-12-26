@@ -45,7 +45,7 @@ use super::super::model::{
 };
 use super::number::Num;
 
-pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
+pub(crate) use equality::{NoParts, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
     Arguments, CallForm, Connective, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
     Unanswered, Untyped, WrittenText, form_atoms, form_with_text, selections, value_failure, written_comparison,
@@ -366,6 +366,14 @@ pub(crate) struct Bound<K: Ord> {
 }
 
 impl<K: Ord + Clone> Bound<K> {
+    /// Whether two bounds are one comparison: equal, or two equalities or
+    /// two disequalities whose expressions are each the negation of the
+    /// other, as `a == b` and `b == a` are written [PRF-1].
+    pub(crate) fn is_one_with(&self, other: &Self) -> bool {
+        self.op == other.op
+            && (self.sum == other.sum || self.op != CompareOp::Le && self.sum.scaled(&Num::from(-1_i128)) == other.sum)
+    }
+
     fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Bound<L> {
         Bound {
             sum: self.sum.map_keys(map),
