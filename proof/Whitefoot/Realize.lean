@@ -63,16 +63,27 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
     (i : Nat) (a : CodePath) : List Place :=
   (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
 
+/-- The places an access through path `a` may lie under at frame `fr` of
+machine `m`: a write under those the path selects, and a read also under the
+number of the entries it selects (`OverlapAt.readPlaces`). -/
+def Realization.accessPlaces [DecidableEq T] (r : Realization T P) (write : Bool) (m : Machine P) (fr : Frame P)
+    (fn : String) (i : Nat) (a : CodePath) : List Place :=
+  match write with
+  | true => r.placesAt m fr fn i a
+  | false => (r.states fn i).readPlaces (r.val m fr) m.store fr.act (r.targets m fr) a
+
 /-- The machine places an access of a step reaches through path `a`
 (`OverlapAt.reached`), at frame `fr` of machine `m` and node `i` of function
 `fn`: read in the store `now` the step's accesses before it leave [EXEC-5], a
 reference parameter's root naming the target the step started with
-(`formationStore`). -/
+(`formationStore`). For a read they include, where the path selects entries of
+a map, the map's lengths, where the number of them is (`Sel.reach`); no program
+writes one [TYPE-2]. -/
 def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
     (fn : String) (i : Nat) (write : Bool) (a : CodePath) : List Place :=
   ((r.states fn i).reached write a).flatMap fun l =>
     ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
-      (r.targets m fr)).map Sel.places).getD []
+      (r.targets m fr)).map (if write then Sel.places else Sel.reach)).getD []
 
 /-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
 function `fn`, the conditions under which OWN-7's judgment speaks of its
@@ -724,8 +735,9 @@ def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
 
 /-- OWN-7's judgment read through chapter 9's view, at one machine: where it
 proves two paths disjoint at a node over the state's own answers
-(`Realization.states`), what one selects at a running frame there shares no
-storage with what the other does (`Sel.beside`), for paths that meet the conditions of part L4's
+(`Realization.states`), what one selects at a running frame there is apart
+from what the other does, the number of the entries of a map that a path
+selects included (`Sel.Apart`), for paths that meet the conditions of part L4's
 `OverlapSound` in the machine's store (`Realization.standsAt`). A subscript
 past its base's length may select, through a ring's slot map, the slot of
 another offset, so the verdict says nothing of a path without them. The
@@ -745,7 +757,7 @@ def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : R
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
     r.standsAt m fr fn i a = true → r.standsAt m fr fn i b = true →
-    ∀ x y, r.selectedAt m fr fn i a = some x → r.selectedAt m fr fn i b = some y → x.beside y
+    ∀ x y, r.selectedAt m fr fn i a = some x → r.selectedAt m fr fn i b = some y → x.Apart y
 
 /-- The state's own answers at a running frame's node are true in the
 machine's store (`Query.holds`), parts L8 and L9. -/
@@ -788,7 +800,7 @@ def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env)
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     ∀ a ∈ RowEvent.accesses evs, a.writes = write → OutsideActivation fr.act a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
-        ∃ q ∈ r.placesAt m fr fn i e.path, q.covers a.place = true
+        ∃ q ∈ r.accessPlaces write m fr fn i e.path, q.covers a.place = true
 
 /-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view
 (`RowKindCovered`). `rowWrites_of_views` (`ViewsProof/Written.lean`) proves it

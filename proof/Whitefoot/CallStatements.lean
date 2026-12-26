@@ -62,8 +62,9 @@ accepted program's function makes at a place of another activation
 (`OutsideActivation`), through a callee's reference parameter included, lies
 under a machine place an entry of the function's declared row reaches in the
 store the access is made in (`Realization.reachedAt`): a write under a place
-of a write entry's path, a read under a place of an entry's path or at a word
-that says which place a position of the path selects. A return writes its results into the destinations its
+of a write entry's path, a read under a place of an entry's path, at the number
+of the map's entries the path selects or at a word that says which place a
+position of the path selects. A return writes its results into the destinations its
 call named, which may be in another activation: an update's target [OP-12]
 under a reference parameter of the caller. Such a place lies under a write
 entry of the caller's row where the call names it, since the caller's node
@@ -143,8 +144,8 @@ one machine. Where the state's own answers and the row's are true there
 transfer, which is judged as every call is [FN-10], of two compared effects of
 which one writes:
 
-- what the two select shares no storage, the bases of ranges included
-  (`Sel.beside`), where both paths meet the conditions OWN-7's judgment speaks
+- what the two select is apart, the bases of ranges and the numbers of
+  selected entries included (`Sel.Apart`), where both paths meet the conditions OWN-7's judgment speaks
   under (`Realization.standsAt`);
 - what one selects clears the storage at which a part of the other's path ends
   (`Sel.clears`), where the one path and that part meet them. -/
@@ -164,7 +165,7 @@ def ArgumentsDoNotInterfere : Prop :=
     (x.access.write || y.access.write) = true → r.standsAt m fr fn i y.access.path = true →
     ∀ Y, r.selectedAt m fr fn i y.access.path = some Y →
       (∀ X, r.standsAt m fr fn i x.access.path = true → r.selectedAt m fr fn i x.access.path = some X →
-        X.beside Y) ∧
+        X.Apart Y) ∧
       ∀ n Z, r.standsAt m fr fn i (x.access.path.upTo n) = true →
         r.selectedAt m fr fn i (x.access.path.upTo n) = some Z → Y.clears Z
 

@@ -103,7 +103,7 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
     have sX := selects hx hX
     rcases j with j | j
     · exact ViewsProof.locationsApart facts j hlx hly tlx tly sX sY
-    · exact swap (ViewsProof.locationsApart facts j hly hlx tly tlx sY sX)
+    · exact (ViewsProof.locationsApart facts j hly hlx tly tlx sY sX).swap
   · cases res : (r.states fn i).resolve (x.access.path.upTo n) with
     | none =>
       unfold Realization.standsAt at sz
@@ -135,9 +135,9 @@ theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractRea
   refine ⟨fun x y pair writes sx sy p hp q hq => ?_, fun x y pair wy sy n z sz hz q hq => ?_, ?_⟩
   · obtain ⟨X, hX, memX⟩ := ViewsProof.mem_places hp
     obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
-    exact ((both x y (.inl pair) writes sy Y hY).1 X sx hX).1 p memX q memY
+    exact ((both x y (.inl pair) writes sy Y hY).1 X sx hX).beside.1 p memX q memY
   · obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
-    exact (both x y pair (by rw [wy, Bool.or_true]) sy Y hY).2 n z sz hz q memY
+    exact clears_places ((both x y pair (by rw [wy, Bool.or_true]) sy Y hY).2 n z sz hz) q memY
   · intro k move place offsets v bits signed z arg value e _ n q l t last res end_
     exact realized.2.2 m s st fr fn i f b site store evs ctl args run at_ hf hb call ran passed k move place offsets v
       bits signed z arg value _ q l t last res end_

@@ -384,7 +384,7 @@ theorem runElements_captured {st : State σ} (hw : st.WellFormed = true) {v : SV
 holds, where a `u64` has that number. -/
 theorem length_content {st V : State σ} {bs : List (String × String)} (hw : st.WellFormed = true)
     (h : OperandView st V bs) {v : SValuation} {x ref : String} {ty : σ.Ty}
-    (hn : (⟨x, .val (.extent ref), ty⟩ : SNode σ) ∈ V.nodes) {b : Place} {es ks : List Place}
+    (hn : (⟨x, .val (.extent ref), ty⟩ : SNode σ) ∈ V.nodes) {b : RunBase} {es ks : List Place}
     (hc : contentIn (evalAll σ v st) ref = some (.range b es ks))
     (hr : inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) ty = true) :
     contentIn (viewContents σ st V v) x = some (.owned (.int 64 false (Int.ofNat es.length))) := by
@@ -446,7 +446,7 @@ theorem asked_length (hl : StateLaws σ) {derives : State σ → Obligation → 
     (lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
       typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true)
     {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    (folds : StoresFold a) {op : Cmp} {ref x root ver : String} {b : Place} {es ks : List Place} {z : Int}
+    (folds : StoresFold a) {op : Cmp} {ref x root ver : String} {b : RunBase} {es ks : List Place} {z : Int}
     (hr : contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks))
     (hx : OperandHolds σ st v x (.owned (.int 64 false z))) (hle : (es.length : Int) ≤ z)
     (h1 : MadeName root) (h2 : MadeName ver) {r : State σ × Term}

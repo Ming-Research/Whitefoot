@@ -61,7 +61,7 @@ theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizati
   have rows : rowsCover R.tc R.pr R.prog = true := real.2.2.2.2.2.1
   unfold stepActs at acts
   simp only [Bool.and_eq_true] at acts
-  obtain ⟨w, hw, kind, l, hl, under, now, selects⟩ := matchedNodeWrite at' rows acts.1.2 ha write
+  obtain ⟨w, hw, kind, l, hl, under, now, selects, _⟩ := matchedNodeWrite at' rows acts.1.2 ha write
   have formed' := formed m s st fr k j c st0 node store evs ctl run point at' result a ha write w hw kind l hl now
   obtain ⟨b, hb, state, hn, same⟩ := nodeAt?_some at'
   have cells : c.tc = R.tc := by rw [same]
@@ -130,7 +130,7 @@ theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizati
     rw [← List.prefix_iff_eq_take.mp cut]
     show _ = CodePath.mk y.path.root _
     rw [yroot]
-  unfold Realization.placesAt OverlapAt.places OverlapAt.selected
+  unfold Realization.accessPlaces Realization.placesAt OverlapAt.places OverlapAt.selected
   dsimp only
   rw [path, res, va.cells k j, runs.2.2 m fr]
   exact hq

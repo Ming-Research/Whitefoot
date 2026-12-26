@@ -470,7 +470,7 @@ def inUse (bs : List Begun) (m : Machine Pt) (act : ActId) : Bool := (descends b
 /-- `Sel.IsPrefix`, decided. -/
 def begins : Sel → Sel → Bool
   | .one p, .one q => p == q
-  | .elems p xs, .elems q ys => p == q && xs.isPrefixOf ys
+  | .elems p xs, .elems q ys => p == q && xs.isPrefixOf ys && (!p.keyed || xs == ys)
   | _, _ => false
 
 /-- `RPlace.Stands`, decided: what a place that meets its conditions selects. -/
@@ -513,7 +513,7 @@ def keeps (b : Begun) (m : Machine Pt) (last : Nat) : Bool :=
         | .refParam x => (rootSel n.store b.act (.refParam x)).all fun u =>
             (match callee.argument site.args x with
              | some (.ref [a]) =>
-               (u.places ++ u.base?.toList).all (fun p =>
+               (u.places ++ (u.base?.map RunBase.toPlace).toList).all (fun p =>
                  !n.store.recalls m.store b.act p.root && !b.before.store.recalls m.store b.frame.act p.root) &&
                (o.resolve a).any fun l =>
                  l.heldAt o.tc val now b.frame.act (fun _ => none) &&
@@ -550,13 +550,13 @@ def coversApart (m : Machine Pt) : Bool :=
     (covers.all fun (w, p) => covers.all fun (w', q) => p.root == q.root || !(w || w') ||
       ((standing m.store fr.act q).all fun y =>
         ((standing m.store fr.act p).all fun x =>
-          (x.places.all fun a => y.places.all fun b => !a.overlaps b) &&
-            (x.places.all fun a => y.base?.all fun b => !a.covers b) &&
-            y.places.all fun a => x.base?.all fun b => !a.covers b) &&
+          (x.reach.all fun a => y.reach.all fun b => !a.overlaps b) &&
+            (x.reach.all fun a => y.base?.all fun b => !a.covers b) &&
+            y.reach.all fun a => x.base?.all fun b => !a.covers b) &&
         (List.range (p.steps.length + 1)).all fun n => (standing m.store fr.act (p.take n)).all fun z =>
-          y.places.all fun a => !a.covers z.storage)) &&
+          !y.holds z.storage)) &&
     self.row.all fun e => e.cat != .writes || (rootSel m.store fr.act (.refParam e.root)).all fun u =>
-      (u.places ++ u.base?.toList).all fun p => match p.root with
+      (u.places ++ (u.base?.map RunBase.toPlace).toList).all fun p => match p.root with
         | .constant _ => false
         | _ => true
 

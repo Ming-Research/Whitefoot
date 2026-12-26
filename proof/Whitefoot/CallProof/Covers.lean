@@ -197,36 +197,40 @@ theorem disjoint_locations {st : OverlapAt T} {p q : CodePath} (h : st.disjoint 
 
 /-! ## Roots -/
 
+theorem cell_root {z : Sel} {ok : Root → Prop} (hz : z.RootsIn ok) {a : Place} (ha : ovCell (some z) a) :
+    ok a.root := by
+  cases z with
+  | one p =>
+    rw [ov_cell_one.mp ha]
+    exact hz.1 p List.mem_cons_self
+  | elems b es =>
+    rcases ov_cell_elems.mp ha with ha | ⟨_, n, rfl⟩
+    · exact hz.1 a ha
+    · exact hz.2 b rfl
+
 theorem roots_under {x z : Sel} {ok : Root → Prop} (h : Encloses (some z) x.places x.base?) (hz : z.RootsIn ok) :
     x.RootsIn ok := by
   have under : ∀ q, Under (some z) q → ok q.root := by
     rintro q ⟨a, ha, cov⟩
     rw [(ov_covers_iff.mp cov).1]
-    exact hz.1 a ha
+    exact cell_root hz ha
   refine ⟨fun p hp => under p (h.1 p hp), fun b hb => ?_⟩
   rcases h.2 b hb with low | ⟨es, eq⟩
   · exact under b low
   · cases eq
     exact hz.2 b rfl
 
-/-- Selections under roots of two kinds share no storage. -/
+/-- Selections under roots of two kinds are apart. -/
 theorem roots_apart {A B : Root → Prop} {x y : Sel} (no : ∀ R, A R → ¬ B R) (hx : x.RootsIn A) (hy : y.RootsIn B) :
-    x.beside y ∧ y.clears x := by
-  have ne : ∀ {a b : Place}, A a.root → B b.root → a.root ≠ b.root := fun ha hb e => no _ ha (e ▸ hb)
-  have miss : ∀ {a b : Place}, a.root ≠ b.root → a.covers b = false := by
-    intro a b h
-    cases c : a.covers b with
-    | false => rfl
-    | true => exact absurd (ov_covers_iff.mp c).1.symm h
-  have storage : A x.storage.root := by
-    cases x with
-    | one q => exact hx.1 q List.mem_cons_self
-    | elems b es => exact hx.2 b rfl
-  refine ⟨⟨fun a ha b hb => ?_, fun a ha b hb => miss (ne (hx.1 a ha) (hy.2 b hb)),
-    fun b hb a ha => miss (ne (hx.2 a ha) (hy.1 b hb)).symm⟩, fun b hb => miss (ne storage (hy.1 b hb)).symm⟩
-  show (a.covers b || b.covers a) = false
-  rw [miss (ne (hx.1 a ha) (hy.1 b hb)), miss (ne (hx.1 a ha) (hy.1 b hb)).symm]
-  rfl
+    x.Apart y ∧ y.clears x := by
+  have root {z : Sel} {ok : Root → Prop} (hz : z.RootsIn ok) (a : Place)
+      (h : a ∈ z.places ∨ z.base?.map RunBase.toPlace = some a) : ok a.root := by
+    rcases h with h | h
+    · exact hz.1 a h
+    · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact hz.2 b hb
+  have apart : x.Apart y := apart_of_roots fun a ha b hb e => no a.root (root hx a ha) (e ▸ root hy b hb)
+  exact ⟨apart, clears_of_apart apart.swap⟩
 
 theorem state_root {st : Store} {act : ActId} {a : String} {v : Sel} (h : rootSel st act (.state a) = some v) :
     ∃ o, v = .one ⟨.state o, []⟩ := by
@@ -246,30 +250,30 @@ theorem one_root {ok : Root → Prop} {R : Root} (h : ok R) : (Sel.one ⟨R, []�
 section
 variable {self : Boundary T K} {o : OverlapAt T} {val : Valuation} {now entry : Store} {act : ActId}
 
-/-- What the first place selects is beside what the second does, and the
+/-- What the first place selects is apart from what the second does, and the
 second clears the storage of each part of the first. -/
 def Separate (tc : TypeCells T) (val : Valuation) (now : Store) (act : ActId) (p q : RPlace T) : Prop :=
   ∀ y, q.Stands tc val now act y →
-    (∀ x, p.Stands tc val now act x → x.beside y) ∧ ∀ k z, (p.take k).Stands tc val now act z → y.clears z
+    (∀ x, p.Stands tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands tc val now act z → y.clears z
 
 theorem separate_covers (H : CoversApart self o val now act) {v w : Bool} {x y : String} {ps qs : List (StepR T)}
     {n m : Nat} (cx : o.CoverAt self v x (ps.take n)) (cy : o.CoverAt self w y (qs.take m)) (ne : x ≠ y)
     (write : (v || w) = true) : Separate o.tc val now act ⟨.refParam x, ps⟩ ⟨.refParam y, qs⟩ := by
   intro Y hY
   obtain ⟨Y₀, sY, eY⟩ := take_stands (n := m) hY
-  have beside : ∀ (as : List (StepR T)) (X : Sel), as.take n = ps.take n →
-      (⟨.refParam x, as⟩ : RPlace T).Stands o.tc val now act X → X.beside Y := by
+  have apart : ∀ (as : List (StepR T)) (X : Sel), as.take n = ps.take n →
+      (⟨.refParam x, as⟩ : RPlace T).Stands o.tc val now act X → X.Apart Y := by
     intro as X same hX
     obtain ⟨X₀, sX, eX⟩ := take_stands (n := n) hX
     rw [same] at sX
-    exact beside_under (H.apart v w x y _ _ cx cy ne write X₀ Y₀ sX sY) eX eY
-  refine ⟨fun X hX => beside ps X rfl hX, fun k Z hZ => ?_⟩
+    exact apart_under (H.apart v w x y _ _ cx cy ne write X₀ Y₀ sX sY) eX eY
+  refine ⟨fun X hX => apart ps X rfl hX, fun k Z hZ => ?_⟩
   rcases Nat.lt_or_ge k n with lt | ge
   · have short : (⟨.refParam x, (ps.take n).take k⟩ : RPlace T).Stands o.tc val now act Z := by
       rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt)]
       exact hZ
-    exact clears_under (H.around v w x y _ _ cx cy ne write k Z Y₀ short sY) eY.1
-  · refine clears_of_beside (swap (beside (ps.take k) Z ?_ hZ))
+    exact clears_under (H.around v w x y _ _ cx cy ne write k Z Y₀ short sY) eY
+  · refine clears_of_apart (apart (ps.take k) Z ?_ hZ).swap
     rw [List.take_take, Nat.min_eq_left ge]
 
 theorem separate_roots {tc : TypeCells T} {A B : Root → Prop} {p q : RPlace T}
@@ -402,18 +406,18 @@ theorem rowFacts (cells : LawfulCells o.tc) (held : heldWellFormed now act = tru
     (answers : ∀ q, o.pr q = true → q.holds o.tc val entry act = true) (h : RowApartOn self o val now act) :
     RowFacts o.tc (o.withRow self).pr val entry now act ∧ RowsClear o.tc (o.withRow self).pr val now act := by
   have rows : ∀ {p q : RPlace T} {y : Sel}, (rowApart self o p q = true ∨ rowApart self o q p = true) →
-      Cut o.tc val now act q y → (∀ x, Cut o.tc val now act p x → x.beside y) ∧
+      Cut o.tc val now act q y → (∀ x, Cut o.tc val now act p x → x.Apart y) ∧
         ∀ k z, concretize o.tc val now act (p.take k) = some z → Cut o.tc val now act (p.take k) z → y.clears z := by
     intro p q y says hy
     obtain ⟨v, sv, ev⟩ := cut_stands hy
     obtain ⟨one, two⟩ := h p q v says sv
     refine ⟨fun x hx => ?_, fun k z hz cz => ?_⟩
     · obtain ⟨u, su, eu⟩ := cut_stands hx
-      exact beside_under (one u su) eu ev
+      exact apart_under (one u su) eu ev
     · obtain ⟨u, su, _⟩ := cut_stands cz
       have same : u = z := Option.some.inj (su.2.symm.trans hz)
       subst same
-      exact clears_under (two k u su) ev.1
+      exact clears_under (two k u su) ev
   refine ⟨⟨cells, held, fun q no yes => answers q ?_, fun p q x y hp hx hy => (rows (.inl hp) hy).1 x hx⟩,
     fun p q k z y hp hz cz hy => (rows hp hy).2 k z hz cz⟩
   cases q <;> first
@@ -599,10 +603,10 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
     have er := er (Nat.le_refl _)
     subst el
     subst er
-    refine prefix_beside pX pY ?_
+    refine prefix_apart pX pY ?_
     rcases judged with h | h
     · exact ViewsProof.locationsApart facts h hl hr tl tr sX sY
-    · exact swap (ViewsProof.locationsApart facts h hr hl tr tl sY sX)
+    · exact (ViewsProof.locationsApart facts h hr hl tr tl sY sX).swap
   · intro w w' x y xs ys cx cy ne write k Z Y hZ hY
     obtain ⟨l, r, judged, ⟨known, target, l', Z', cut, _, hl, tl, sZ, pZ⟩, ⟨_, _, r', Y', _, er, hr, tr, sY, pY⟩⟩ :=
       pair cx cy ne write hZ (whole hY)
