@@ -184,18 +184,21 @@ structure PlaceAt where
 
 /-- What a run of elements is formed from [REF-4]: the root and the path of
 the storage it lies in, where the code knows them, the kind of reference its
-formation gives, and, for a part of another run, that run's reference value,
-whose paths give the place where the code does not. -/
+formation gives, and, for a part of another run or where the code does not know
+them, the reference value its base is reached through, whose paths give the
+place. The base is then at `below` from what that reference names. -/
 structure RunSource where
   place : Option (String × SPath)
   mode : RangeMode
   parent : Option String := none
+  below : SPath := []
 
 /-- What the run a borrow of type `ty` names is formed from, its base being
 at `q`. The root and the path of a run taken of another, or below a
 reference whose referent is no whole root, are those of the place the
 reference binding refers to, known where they name no wildcard, which is no
-value of the state. -/
+value of the state. Where they are not known, as below an element of a run,
+the run is taken of the one place the reference value names. -/
 def runSource {σ : StateSetting} (rd : ActReads σ) (run : RunBorrow) (q : PlaceAt) (ty : σ.Ty) :
     Option RunSource := do
   let baseTy ← rd.exprTy (.node "expr" [.node "atom" [run.base]])
@@ -208,9 +211,9 @@ def runSource {σ : StateSetting} (rd : ActReads σ) (run : RunBorrow) (q : Plac
     match q.root with
     | some root => return { place := some (root, q.path), mode }
     | none =>
-      let r ← known
-      guard !r.run
-      return { place := some (r.root, r.path ++ q.path), mode }
+      match known.filter (!·.run) with
+      | some r => return { place := some (r.root, r.path ++ q.path), mode }
+      | none => return { place := none, mode, parent := some (← q.through), below := q.path }
 
 /-- The act that reads the place, named `name`: a read of its root, or, where
 the code does not know that, a read through the reference. -/
@@ -299,7 +302,9 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
 
 /-- The acts that form the run of elements `run` names, a reference value
 named `name` of the type of the borrow `e`, with what it is formed from: its
-base's, both endpoints' values, then the formation [REF-4]. -/
+base's, both endpoints' values, then the formation [REF-4]. A base below what a
+reference names, whose place the code does not know, is named first by a
+reference of its own, which no name of the source stands for. -/
 def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → RunBorrow → Tree → Option (List (Act σ) × RunSource)
   | 0, _, _ => none
   | fuel + 1, run, e => do
@@ -311,10 +316,14 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
     let extent := Term.sub (.name hi) (.name lo)
     let form ← match src.place, src.parent with
       | some (root, path), _ =>
-        some (Act.formRange (σ := σ) name (name ++ " length") root path ty (.interval src.mode lo hi src.parent) extent)
-      | none, some parent => some (.slice name (name ++ " length") parent src.mode lo hi ty extent)
+        some [Act.formRange (σ := σ) name (name ++ " length") root path ty (.interval src.mode lo hi src.parent) extent]
+      | none, some parent =>
+        if src.below.isEmpty then some [.slice name (name ++ " length") parent src.mode lo hi ty extent]
+        else (rd.exprTy (borrowOf run.base)).map fun baseTy =>
+          [.refPart (name ++ " base") parent src.below baseTy,
+            .slice name (name ++ " length") (name ++ " base") src.mode lo hi ty extent]
       | none, none => none
-    return (as ++ ls ++ us ++ [form], src)
+    return (as ++ ls ++ us ++ form, src)
 
 /-- The acts that read the measure a place `p` ends in, named `name`, its base
 being `b`: a run's length, of the reference to it, which a range step forms
