@@ -73,19 +73,24 @@ end Refilled
 
 namespace Appended
 
-def st : State calls := ({} : State calls).applyAll
-  [.lit "a" (slots [7] 4) list, .declare "v" "v" "a" "v start", .form "rv" "v" [] (T.ref list) none]
+def st : State calls :=
+  (stateAtEntry calls
+    { fn := "probe", ctx := {}, params := [("v", list, false)]
+      contract := { params := ["v"], result := "result", ensures := [], requires := [] } }).applyAll
+    [.form "rv" "v" [] (T.ref list) none]
 def call : CallInfo calls := info "grow" []
 def after : State calls := callContinuation calls st call
 def stored (es : List Int) : Store := storeOf [("v", .owned (slots es 4))]
 def a1 : ArrivalAt calls :=
   { store := stored [7], entry := stored [7], history := [], took := fun _ => none, place := fun x => some (pl x) }
 def v : SValuation :=
-  { base := fun _ => none, own := fun _ => some (.owned (slots [7, 8, 9] 4)), took := fun _ => none, place := a1.place }
+  { base := fun _ => some (slots [7] 4), own := fun _ => some (.owned (slots [7, 8, 9] 4)), took := fun _ => none, place := a1.place }
 def places : List (String × Place) := callPlaces calls st call v a1.store
 def slot (k : Nat) : Place := (pl "v").below [Layout.slots, k]
 
-#guard st.WellFormed && after.WellFormed && call.formedIn st
+#guard st.WellFormed
+#guard after.WellFormed
+#guard call.formedIn st
 #guard places == [("v", (pl "v").below [Layout.len]), ("v", slot 1)]
 
 theorem reads_window (a : ArrivalAt calls) (same : a.place = a1.place) : pl "v" ∈ coverPlaces calls after v a := by
