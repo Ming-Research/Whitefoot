@@ -1919,6 +1919,8 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
               intro l mem
               have clear := frozenUnwritten_of_accepted d.reached.1.1 d.body d.atWhole
                 (Realized.ins_of_stateAt d.body d.state) (d.whole_split events)
+              have clear : writesFrozen d.R.prog (pre.foldl (fun st e => (evStep d.context st e).1) d.input)
+                  (.swap p q0) = false := clear
               rw [← (d.capturePositions pre).2.2.1] at clear
               simp only [writesFrozen, Bool.or_eq_false_iff] at clear
               have clear := Bool.eq_false_iff.mpr (List.any_eq_false.mp clear.2 l mem)

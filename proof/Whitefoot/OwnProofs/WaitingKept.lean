@@ -9,6 +9,7 @@ import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.WaitingWrites
+import Whitefoot.OwnProofs.WrittenUnfrozen
 
 /-!
 # A frame that waits, after a row of the frame running above it
@@ -375,12 +376,12 @@ theorem dead_apart {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m
   · exact off (by rw [root]; exact Foot.own x)
 
 /-- No target a parameter the function's row reaches was passed lies strictly
-inside a place that is under one the frame above may write, or in a root the
-frames from `g` down do not name. -/
+inside a place of no frozen value that is under one the frame above may write,
+or in a root the frames from `g` down do not name. -/
 theorem entry_protects {fn r : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (suf : (g :: rest) <:+ st.frames) (order : Order R (g :: rest))
     (waits : Waits R m g above fn r b a) {p : Place} (place : WaitingWrites.Apart R m id above (g :: rest) p)
-    (apart : rowsApartHeld m.store b g.act = true) (wf : heldWellFormed m.store g.act = true)
+    (nf : p.root.isFrozen = false) (apart : rowsApartHeld m.store b g.act = true) (wf : heldWellFormed m.store g.act = true)
     {x : String} (row : b.inRow x = true) {v : Held}
     (root : m.store.root? (.binding g.act (entryName x)) = some v) {z : Place} (hz : z ∈ v.targets.getD []) :
     Protected p z := by
@@ -407,15 +408,10 @@ theorem entry_protects {fn r : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Rea
           exact (List.pairwise_cons.mp order.opened).1 u hu
             ⟨fn, r, b, y, waits.point, waits.body, label⟩ opened
         | constant c => simp [hr] at own
-        | frozen o => rw [← wroot, hr] at foot; exact foot
+        | frozen o => rw [same, ← wroot, hr] at nf; cases nf
         | word o => rw [← wroot, hr] at foot; exact foot
       · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
         obtain ⟨e, he, writes, selected⟩ := written_entry waits.unprepared hq
-        have nf : p.root.isFrozen = false := by
-          rw [same]
-          cases hr : z.root with
-          | frozen o => rw [hr] at foot; exact (foot : False).elim
-          | _ => rfl
         exact EntriesTyped.entry_protected apart wf row root hz he writes selected (ov_covers_trans hc cover) nf
     · exact (off (by rw [same]; exact foot)).elim
   · exact EntriesTyped.protect_apart same
@@ -427,6 +423,12 @@ end EntryTargets
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty}
   {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty} {a : AState Ty}
   {L : List Place} {q : Place}
+
+/-- No entry of the row covers a place of a frozen value. -/
+theorem entry_unfrozen {p : Place} (h : RowEdits.Entry d p) : p.root.isFrozen = false := by
+  obtain ⟨e, mem, writes, w, selected, cover⟩ := h
+  rw [(ov_covers_iff.mp cover).1]
+  exact d.toRowContext.entry_unfrozen mem writes selected
 
 /-- The widest limits the edits of the row respect. -/
 def limits (d : RowDone C P Ty) : Limits where
@@ -608,7 +610,7 @@ theorem entry_kept (apart : rowsApartHeld d.m.store b g.act = true) (wf : heldWe
     (limits d).kept z := by
   obtain ⟨ts, ht, mem⟩ := targets_mem hz
   exact ⟨h.outside (entry_foot d.reached d.running h.suf root ht mem), .inl fun p entry _ =>
-    entry_protects d.reached d.running h.suf h.order h.waits (h.apart p entry) apart wf row root hz⟩
+    entry_protects d.reached d.running h.suf h.order h.waits (h.apart p entry) (entry_unfrozen entry) apart wf row root hz⟩
 
 /-- What a valid reference of the frame selects is kept, and so are the slots
 of its range's base. -/
@@ -682,7 +684,10 @@ theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passe
         exact (List.pairwise_cons.mp h.order.opened).1 u hu
           ⟨fn, r, b, n, h.waits.point, h.waits.body, label⟩ opened
       | constant c => simp [hr] at own
-      | frozen o => rw [wroot, hr] at foot; exact foot
+      | frozen o =>
+        have nf := entry_unfrozen covered
+        rw [(ov_covers_iff.mp top).1.symm, wroot, hr] at nf
+        cases nf
       | word o => rw [wroot, hr] at foot; exact foot
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp under
       obtain ⟨e, he, writes, selected⟩ := written_entry h.waits.unprepared hq

@@ -1049,7 +1049,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
       have wroot : x.access.place.root = .binding d.f.act y :=
         path_root matched (hlocs.trans (RowEditEvents.resolve_own hy)) proot plain
-          (by rw [made, skind, hkind]; decide)
+          (by rw [made, skind, hkind]; intro e; cases e)
       have ne : x.access.place.root ≠ R := by
         intro eq'
         rw [wroot] at eq'

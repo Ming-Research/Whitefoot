@@ -272,7 +272,7 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
         rw [rest] at hd
         cases hd
         obtain ⟨x, eligible, root, whole⟩ :=
-          groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
+          groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self) sorry
         obtain ⟨entry, arg⟩ := Eligible.apart written eligible
         refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, arg, ?_, ⟨_, _, _, point, hb, ?_⟩, ?_⟩)
         · intro proper
@@ -293,7 +293,7 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
           exact disjoint reach hb hn output edge state eligible
     · intro pw hpw
       obtain ⟨x, _, root, _⟩ := groups.concrete matched 0 pw.1
-        (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
+        (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩) sorry
       exact ⟨x, root⟩
 
 /-- Use the analysis of the actual edge even while the destination

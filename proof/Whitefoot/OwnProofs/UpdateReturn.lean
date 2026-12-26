@@ -45,6 +45,7 @@ def around (q : Place) : Limits where
 structure Write (tc : TypeCells Ty) (rt : Root → Option Ty) (s t : Store) (tr tr' : History) (q : Place)
     (ty : Ty) (v : Owned) : Prop where
   law : LawfulCells tc
+  closed : RowEdit.ClosedTypes rt
   put : s.put q (some (.owned v)) = some t
   fixed : ∀ c, q.root ≠ .constant c
   position : pendingPosition tc s rt ty q = true
@@ -194,7 +195,8 @@ theorem chain : Chain (around q) tc rt s t :=
     protect := fun _ kept => kept
     clear := fun _ apart => apart
     under := fun _ _ _ => ⟨q, List.mem_singleton_self _, ov_covers_refl q, ty, h.typed⟩
-    form := .inr (.inl ⟨ty, h.address⟩) }
+    form := .inr (.inl ⟨ty, h.address⟩)
+    closed := h.closed }
 
 theorem root_kept {r : Root} (ne : q.root ≠ r) : t.root? r = s.root? r := h.chain.root (still_around ne)
 
@@ -664,7 +666,8 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
     refine ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, ?_⟩, ?_,
       ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, ?_⟩, ?_⟩, ?_⟩
     · exact k.frame h share dead (fun x row w root z hz =>
-        entry_protects d.reached d.running h.suf h.order h.waits place parts.1 parts.2 row root hz)
+        entry_protects d.reached d.running h.suf h.order h.waits place
+          (RowEdit.ClosedTypes.outside (fun _ => rfl) k.write.address) parts.1 parts.2 row root hz)
         (fun z mem valid w root => (open' z mem valid w root).1) settled' held
     · obtain ⟨fn₃, r₃, fa, ja, point₃, pointA, waits⟩ := waiting
       have point₃ : d.R.nodeOf g.point = some (fn₃, r₃) := point₃
@@ -757,17 +760,10 @@ written. -/
 theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
     (wf : heldWellFormed d.m.store g.act = true) {x : String} (row : b.inRow x = true) {w : Held}
     (root : d.m.store.root? (.binding g.act (entryName x)) = some w) {z : Place} (hz : z ∈ w.targets.getD []) :
-    Protected q z := by
+    (nf : q.root.isFrozen = false) : Protected q z := by
   rcases src with ⟨e, he, writes, t, ht, cover⟩ | ⟨x', root', _⟩ | ⟨o, root', opened⟩
   · by_cases same : q.root = z.root
-    · obtain ⟨ts, targets, mem⟩ := targets_mem hz
-      have foot := entry_foot d.reached d.running h.suf root targets mem
-      have nf : q.root.isFrozen = false := by
-        rw [same]
-        cases hr : z.root with
-        | frozen o => rw [hr] at foot; exact (foot : False).elim
-        | _ => rfl
-      exact EntriesTyped.entry_protected apart wf row root hz he writes ht cover nf
+    · exact EntriesTyped.entry_protected apart wf row root hz he writes ht cover nf
     · exact EntriesTyped.protect_apart same
   · exact EntriesTyped.protect_apart fun same =>
       ov_entry_outside (Bool.and_eq_true_iff.mp wf).1 x root z hz x' (same.symm.trans root')

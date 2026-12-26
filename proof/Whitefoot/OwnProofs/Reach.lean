@@ -160,7 +160,8 @@ theorem Leads.above {xs : List ObjId} (h : Leads st q xs o) (cover : p.covers q 
 
 theorem entered_iff : p.enters st q = true ↔ EnteredFrom st p q := by
   unfold Place.enters EnteredFrom
-  cases q.root with
+  generalize q.root = r
+  cases r with
   | frozen o =>
     rw [show (leadsTo st (st.roots.length + 1) p o = true) = _ from propext Leads.iff_found]
     exact ⟨fun ⟨xs, h⟩ => ⟨xs, o, rfl, h⟩, fun ⟨xs, _, eq, h⟩ => by cases eq; exact ⟨xs, h⟩⟩

@@ -479,7 +479,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
             obtain ⟨_, _, apart⟩ := atomicStackHolds C P Ty R m s st reach live hs
             exact apart t o ne ho i held reads
           | constant c => exact fixed c eq.symm
-          | frozen _ => exact acc
+          | frozen _ => exact reads
           | word _ => exact acc
         rw [set, Store.root?_setRoot_other _ _ clear]
         exact dropped.trans before

@@ -290,7 +290,7 @@ theorem fold_inside {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root
       · subst hc
         obtain ⟨o, rfl⟩ := selStep_enters (formation_sel hy)
         refine .inr ⟨List.mem_cons_self, ?_⟩
-        rcases fold_inside rest _ x (R := .frozen o) rfl hrest h with ⟨_, inner⟩ | ⟨_, inner⟩
+        rcases fold_inside rest (.one ⟨.frozen o, []⟩) x (R := .frozen o) rfl hrest h with ⟨_, inner⟩ | ⟨_, inner⟩
         · exact ⟨o, inner⟩
         · exact inner
       · rcases fold_inside rest y x (selStep_under hz ha hc (formation_sel hy)) hrest h with ⟨no, inner⟩ | ⟨mem, inner⟩

@@ -691,7 +691,7 @@ private theorem reference_start {x : String} {trace : History} {rootTy : Root â†
       have read : st.get? (Place.binding act x) = some held := hg
       have matchSel : held.sel? = some sel := by
         cases held <;> simp [Held.targets] at targets <;>
-          simpa [concretize, rootSel, selStep, read, Held.sel?] using hc
+          simpa [concretize, rootSel, selStep, read, Held.sel?, Place.binding, Root.isFrozen] using hc
       rw [matchSel] at fit
       cases sel <;> exact held_selection fit
 

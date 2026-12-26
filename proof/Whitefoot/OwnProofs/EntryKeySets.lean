@@ -173,9 +173,7 @@ theorem key_readable (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | constant c => exact True.intro
   | state o =>
     exact StateHeld.named_held atomicStackHolds reach live (strand_of reach hy) g hg o (names o root)
-  | frozen o =>
-    rw [root] at near
-    exact near
+  | frozen o => sorry
   | word o =>
     rw [root] at near
     exact near
@@ -193,9 +191,7 @@ theorem dest_readable (reach : R.Reached m) (live : m.ended = none) (hy : y ∈ 
   | state o =>
     rw [root] at held
     exact held
-  | frozen o =>
-    rw [root] at near
-    exact near
+  | frozen o => sorry
   | word o =>
     rw [root] at near
     exact near

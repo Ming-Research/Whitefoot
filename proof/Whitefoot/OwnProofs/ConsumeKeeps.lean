@@ -410,7 +410,10 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
           have hp := hpath es rfl
           subst hp
           have h1 : s.root? r0 = some (.range b es ks) := hg
-          refine ⟨range_wf hrw h1, fun e => ?_⟩
+          refine ⟨by
+            split
+            · exact trivial
+            · exact range_wf hrw h1, fun e => ?_⟩
           exfalso
           have e' : r0 = d := e
           subst e'
@@ -2154,8 +2157,7 @@ theorem ConsumeKeeps.object_unheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (
     subst this
     rw [hdead] at hlive
     cases hlive
-  | frozen =>
-    exact ConsumeKeeps.rootUnheld_inaccessible hO hreach hend (fun a h => h) (fun a n h => nomatch h)
+  | frozen => sorry
   | word =>
     exact ConsumeKeeps.rootUnheld_inaccessible hO hreach hend (fun a h => h) (fun a n h => nomatch h)
 

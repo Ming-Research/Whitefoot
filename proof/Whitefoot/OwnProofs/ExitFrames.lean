@@ -55,7 +55,7 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := by
-    intro fn j b a pt hb ha g hg valid name p
+    intro fn j b a pt hb ha g hg valid name _ p
     obtain ⟨held, ts, get, ht, _⟩ := p
     obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
     cases ht

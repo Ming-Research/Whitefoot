@@ -1645,6 +1645,7 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
     obtain ⟨ht, hb⟩ := encloses_slots out hp hs
     have hq := (protected_ancestor keep ht hb hold).2 wr
     exact storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
+  have crossed : step ≠ .content := fun e => no_content hd out hen hold (e ▸ List.mem_of_getElem? hn)
   cases hty : step.baseTy? with
   | none =>
     cases z with
@@ -1654,6 +1655,7 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
       cases step with
       | key _ => simp only [RowEdit.slotBase, kept rfl]
       | keys _ => simp only [RowEdit.slotBase, kept rfl]
+      | content => exact (crossed rfl).elim
       | _ => simp [RowEdit.slotBase, hty]
     | elems q es =>
       cases step with
@@ -1664,7 +1666,9 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
     | one q =>
       have hq := safe q step ⟨ov_isSlot_of_baseTy hty, n, hn, hz⟩ wr
       have same := storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
-      simp only [RowEdit.slotBase, hty, same]
+      cases step with
+      | content => exact (crossed rfl).elim
+      | _ => simp only [RowEdit.slotBase, hty, same]
     | elems q es => simp only [RowEdit.slotBase, hty, elems q es hz]
 
 private theorem walk_kept {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}

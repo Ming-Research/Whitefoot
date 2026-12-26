@@ -279,6 +279,7 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
             ho⟩ q (by rw [saved]; exact List.mem_cons_self)
       write :=
         { law := RowEdits.lawful d.toRowWhole
+          closed := fun _ => rfl
           put, fixed, position, fit
           ranges := RootKept.dropActivation_ranges d.f.act
             (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
@@ -290,7 +291,8 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
     k.write.root_kept (dead x (here.machine_dead special))
   refine ⟨⟨_, _, _, _, here.waits.point, here.waits.body, here.waits.state, ?_⟩, ?_⟩
   · exact k.frame here share dead
-      (fun _ row _ root _ hz => After.source_entries here src parts.1 parts.2 row root hz)
+      (fun _ row _ root _ hz => After.source_entries here src parts.1 parts.2 row root hz
+        (k.write.closed.outside k.write.address))
       (fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ mem => by cases mem) agreeY
   · exact k.below fs [] g (by rw [stack]; exact List.suffix_cons _ _) (After.source_apart here src) same
       (fun _ mem => by cases mem) older

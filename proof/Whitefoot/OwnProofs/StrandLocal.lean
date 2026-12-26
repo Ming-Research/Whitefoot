@@ -1061,7 +1061,10 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           have hp := hpath [p] rfl
           subst hp
           have hr : s.root? r = some (.ref p ks) := hg
-          obtain ⟨_, _, rfl⟩ := hf.refs _ _ _ hr rfl
+          have plain : r.isFrozen = false := by
+            obtain ⟨_, _, e⟩ := hf.refs _ _ _ hr rfl
+            rw [e]; rfl
+          simp only [plain, Bool.false_eq_true, if_false]
           exact ⟨⟨hf.closed r _ hz hr, trivial⟩, fun hn => absurd hz hn⟩
         | range b es ks =>
           simp only [selStep, hg, Option.some.injEq] at hs
@@ -1070,7 +1073,10 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           have hp := hpath es rfl
           subst hp
           have hr : s.root? r = some (.range b es ks) := hg
-          obtain ⟨_, _, rfl⟩ := hf.refs _ _ _ hr rfl
+          have plain : r.isFrozen = false := by
+            obtain ⟨_, _, e⟩ := hf.refs _ _ _ hr rfl
+            rw [e]; rfl
+          simp only [plain, Bool.false_eq_true, if_false]
           exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es ks hr⟩, fun hn => absurd hz hn⟩
   · cases sel with
     | one q =>
@@ -1555,7 +1561,7 @@ theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells 
     closed := fun r x hz hr => by
       have lift {q : Root} (h : Z q ∨ NB q) : (Z q ∧ q.isFrozen = false) ∨ NB q := by
         cases e : q.isFrozen with
-        | false => exact h.imp_left fun z => ⟨z, e⟩
+        | false => exact h.imp_left fun z => ⟨z, rfl⟩
         | true => exact .inr (NB.of_frozen e)
       have here := hf.closed r x hz.1 hr
       cases x with
@@ -1578,6 +1584,7 @@ theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells 
 
 /-! ## The valuation a frame has after a step -/
 
+omit [DecidableEq Ty] in
 /-- The answer of the locations of a holder, under the valuation the frame has
 after a step, in a store that agrees on `Z`: each valid holder of the frame
 keeps the value of its symbols or, where the loop head rebinds it, still has
