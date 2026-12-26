@@ -229,7 +229,6 @@ theorem apart_row {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn}
   · cases moved : hasLeaf pi.stmt.kids "move" <;>
       simp only [stmtRow, early0, kind, form, target, moved, Bool.false_eq_true, ↓reduceIte] <;> rfl
   · intro h
-    dsimp only
     split
     · rename_i v tag fields is
       refine .inl ⟨v, tag, fields, rfl, ?_, ?_⟩
