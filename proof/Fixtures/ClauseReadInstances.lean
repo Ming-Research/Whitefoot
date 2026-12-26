@@ -209,15 +209,6 @@ def readsJoined {σ : StateSetting} (st : State σ) (us : List ReadUse) : Bool :
       | NodeKind.ver (Ver.joined ..) => true
       | _ => false
 
-def readThrough (ss : List Stated) : Bool := ss.any fun s => s.readUses.any (·.selection.isSome)
-
-/-- Whether a use reads through a reference whose version in the state is a
-join's, made of the versions its arms give it. -/
-def readsJoined {σ : StateSetting} (st : State σ) (us : List ReadUse) : Bool :=
-  us.any fun u => u.selection.isSome && match (((st.names.lookup u.root).bind st.rootVer).bind st.node?).map (·.kind) with
-    | some (.ver (.joined ..)) => true
-    | _ => false
-
 /-- The signature of the entry from which a point is reached by steps. -/
 def entrySigOf {σ : StateSetting} (c : SrcCode σ) : Nat → SPt → Option (EntrySig σ)
   | 0, _ => none
