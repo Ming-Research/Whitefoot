@@ -326,44 +326,6 @@ theorem HeldRead.atom {pos : SPos} {rd : ActReads (R.setting src)} (h : HeldRead
     rw [same] at typed
     exact typed
 
-section Plains
-
-variable {σ : StateSetting}
-
-theorem holding_crosses {act : Act σ} (h : holding act = true) : crosses act = false := by
-  cases act <;> first | rfl | cases h
-
-theorem held_holding {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String → String} :
-    ∀ (ops : List (String × Tree)) {holds : List (List (Act σ))}, ops.mapM (heldActs rd fuel pos nm) = some holds →
-      ∀ act ∈ holds.flatten, holding act = true
-  | [], holds, gives => by
-    have none_ : holds = [] := by simpa using gives.symm
-    subst none_
-    exact fun _ mem => nomatch mem
-  | (x, a) :: ops, holds, gives => by
-    obtain ⟨one, more, rfl, first, others⟩ := DomainAtom.mapM_cons_some gives
-    obtain ⟨as, v, atom, rfl, _⟩ := heldActs_some first
-    intro act mem
-    rw [List.flatten_cons] at mem
-    rcases List.mem_append.1 mem with mem | mem
-    · rcases List.mem_append.1 mem with mem | mem
-      · have eaten := atom_eats atom act mem
-        cases act <;> first | rfl | exact eaten
-      · rw [List.mem_singleton.1 mem] <;> rfl
-    · exact held_holding ops others act mem
-
-/-- The acts of a part move's first row stay in the row. -/
-theorem partMoveActs_within {rd : ActReads σ} {fuel : Nat} {pos : SPos} {move : PartMove} {nm : String → String}
-    {acts : List (Act σ)} (gives : partMoveActs rd fuel pos move nm = some acts) : Within acts := by
-  obtain ⟨holds, held, rfl⟩ := partMoveActs_some gives
-  intro act mem
-  rcases List.mem_append.1 mem with mem | mem
-  · exact holding_crosses (held_holding _ held act mem)
-  · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
-    rfl
-
-end Plains
-
 /-- The statement itself is one a point's row reads. -/
 theorem base_reads {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {pt : SourcePt}
     (stands : stmtAt fn.body pt.pos = some s0) :

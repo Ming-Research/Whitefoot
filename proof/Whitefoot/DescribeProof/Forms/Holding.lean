@@ -138,6 +138,38 @@ theorem heldActs_some {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String 
   rw [Bool.true_and, Bool.not_eq_true'] at none_
   exact Option.not_isSome_iff_eq_none.1 (List.any_eq_false.1 none_ p mem)
 
+theorem holding_crosses {act : Act σ} (h : holding act = true) : crosses act = false := by
+  cases act <;> first | rfl | cases h
+
+theorem held_holding {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String → String} :
+    ∀ (ops : List (String × Tree)) {holds : List (List (Act σ))}, ops.mapM (heldActs rd fuel pos nm) = some holds →
+      ∀ act ∈ holds.flatten, holding act = true
+  | [], holds, gives => by
+    have none_ : holds = [] := by simpa using gives.symm
+    subst none_
+    exact fun _ mem => nomatch mem
+  | (x, a) :: ops, holds, gives => by
+    obtain ⟨one, more, rfl, first, others⟩ := DomainAtom.mapM_cons_some gives
+    obtain ⟨as, v, atom, rfl, _⟩ := heldActs_some first
+    intro act mem
+    rw [List.flatten_cons] at mem
+    rcases List.mem_append.1 mem with mem | mem
+    · rcases List.mem_append.1 mem with mem | mem
+      · have eaten := atom_eats atom act mem
+        cases act <;> first | rfl | exact eaten
+      · rw [List.mem_singleton.1 mem] <;> rfl
+    · exact held_holding ops others act mem
+
+/-- The acts of a part move's first row stay in the row. -/
+theorem partMoveActs_within {rd : ActReads σ} {fuel : Nat} {pos : SPos} {move : PartMove} {nm : String → String}
+    {acts : List (Act σ)} (gives : partMoveActs rd fuel pos move nm = some acts) : Within acts := by
+  obtain ⟨holds, held, rfl⟩ := partMoveActs_some gives
+  intro act mem
+  rcases List.mem_append.1 mem with mem | mem
+  · exact holding_crosses (held_holding _ held act mem)
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    rfl
+
 end Acts
 
 section Releases
@@ -360,6 +392,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
     (dst : e.dst = { pt with phase := second }) (call : e.call = none) (exit : e.exit = none) (opens : e.opens = []) :
     Does strand.reach (Went R src m prior s f st0 inputs strand.reach es) (R.SiteReached src)
       (holdRow (fun q _ => q) (R.params src) (R.source src) pt f.readAct pi move second) s0 acc := by
+  have within := partMoveActs_within gives
   obtain ⟨holds, held_, rfl⟩ := partMoveActs_some gives
   unfold holdRow at ahead ⊢
   rw [remains] at ahead ⊢
@@ -381,7 +414,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
     (fun before c after eq => ⟨s1, acc, [], left, _, before.map (endOf f.readAct), after.map (endOf f.readAct), ran, by
       rw [owed, eq, List.map_append, List.map_cons], rfl⟩)
     ⟨acc, _, ran⟩
-    fun x held at_ refers => ahead1.holed.complete ⟨.binding f.readAct x, []⟩ held at_ (by
+    fun x held at_ refers => ahead1.holed.complete.kept ⟨.binding f.readAct x, []⟩ held at_ (by
       cases held with
       | owned v => simp [Held.targets] at refers
       | _ => rfl)
@@ -389,7 +422,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
       (.scopeExit [] left ({ pt with phase := second } : SourcePt)) = move.ended.map (endOf f.readAct) := owed
   refine ⟨e, mem, call, exit, opens, _, [], [], [], [], b', out', {
     acts := by rw [acts_]; simp
-    last := fun root eq => ?_
+    early := fun _ mem => (within.leaves (by simpa using mem)).elim
     bound := fun _ no => nomatch no
     leads := .inr ⟨left, by rw [dst]; rfl⟩
     hidden := fun _ no => nomatch no
@@ -401,11 +434,6 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
         rw [owes, emptied_ended]
         exact ⟨fun r _ => (holed.alike.root r trivial).symm, fun x n _ => (holed.alike.act x n trivial).symm⟩
       apart := fun _ no => nomatch no } }⟩
-  exfalso
-  rcases List.eq_nil_or_concat move.ended with none_ | ⟨init, c, split_⟩
-  · exact some_ none_
-  · rw [split_, List.concat_eq_append, List.map_append, ← List.append_assoc] at eq
-    simp at eq
 
 end Holding
 

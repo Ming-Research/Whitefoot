@@ -199,8 +199,8 @@ theorem acts_formal? (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have eaten := each act List.mem_cons_self
     have one : (st.perform act).formal? r = none := by
-      have quiet : Extend.quieting act = true → (st.perform act).formal? r = none := fun quiet =>
-        ((Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.formal? r).trans plain
+      have quiet : Extend.valuesOnly act = true → (st.perform act).formal? r = none := fun quiet =>
+        ((Extend.perform_quietWF laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.formal? r).trans plain
       cases act with
       | write => exact write_formal?.trans plain
       | constant => exact constRead_formal?.trans plain
@@ -220,8 +220,8 @@ theorem acts_roots (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ} 
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have eaten := eating act List.mem_cons_self
     have one : ∃ r' ∈ (st.perform act).roots, r'.1 = r.1 := by
-      have quiet : Extend.quieting act = true → ∃ r' ∈ (st.perform act).roots, r'.1 = r.1 := fun quiet =>
-        ⟨r, by rw [(Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.roots]; exact mem, rfl⟩
+      have quiet : Extend.valuesOnly act = true → ∃ r' ∈ (st.perform act).roots, r'.1 = r.1 := fun quiet =>
+        ⟨r, by rw [(Extend.perform_quietWF laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.roots]; exact mem, rfl⟩
       cases act with
       | write => exact write_keeps mem
       | constant => exact constRead_keeps mem
@@ -312,9 +312,9 @@ theorem consumed_comes {st : State σ} {root : String} {place : SPath} {ver : St
 theorem act_comes (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {act : Act σ}
     (formed : act.formedIn st = true) (eaten : eats act = true) {a b : ArrivalAt σ} {v : SValuation}
     (taken : ActTaken σ st v a b act) : Comes st a (st.perform act) b := by
-  have quiet : Extend.quieting act = true → b = a → Comes st a (st.perform act) b := by
+  have quiet : Extend.valuesOnly act = true → b = a → Comes st a (st.perform act) b := by
     rintro quiet rfl
-    exact comes_same (Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) act formed quiet).1.roots
+    exact comes_same (Extend.perform_quietWF laws (Extend.wellFormed_iff.1 wf) act formed quiet).1.roots
   cases act with
   | write root place w ver =>
     cases w with
