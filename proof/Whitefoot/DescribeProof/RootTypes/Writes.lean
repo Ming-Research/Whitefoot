@@ -421,7 +421,7 @@ theorem cut_last (acts : List (Act σ)) (after : List (Act σ))
     | false =>
       have none_ : after = [] := by rw [e]; simp [is]
       rw [none_]
-      exact .inl ⟨rfl, by simp⟩
+      exact .inl ⟨rfl, List.take_length⟩
     | true =>
       have one : after = [a] := by rw [e]; simp [is]
       rw [one]
