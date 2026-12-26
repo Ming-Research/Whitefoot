@@ -1,4 +1,8 @@
 import Whitefoot.RowCover
+import Whitefoot.CallProof.ClosedStates
+import Whitefoot.CallProof.OtherAccesses
+import Whitefoot.CallProof.RowCovered
+import Whitefoot.CallProof.RowOutside
 import Fixtures.ArgumentRuns
 
 /-!
@@ -647,5 +651,11 @@ def crossedMembers : Case where
 #eval expectEq "a write of another member's callee"
   (crossedMembers.reasons.isEmpty,
     crossedMembers.reasons.all fun f => f.contains "RowUntouchedFromOutside" && f.contains "PermittedChoice") (false, true)
+
+#print axioms Kernel.CallProof.calleesOpenNoState
+#print axioms Kernel.CallProof.rowCoveredFromStart
+#print axioms Kernel.CallProof.nodesCoverAccesses
+#print axioms Kernel.CallProof.otherAccesses
+#print axioms Kernel.CallProof.untouched
 
 end ArgumentRuns
