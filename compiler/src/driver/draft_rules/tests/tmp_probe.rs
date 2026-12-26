@@ -27,6 +27,7 @@ fn tmp_probe() {
         "rel1-neg-truth-rows-nest-over-relations-unproved",
         "gram10-neg-enum-multi-field-clause",
         "gram9-neg-range-binder-call",
+        "prf1-neg-a-multiplied-comparison-of-bools",
     ]
     .iter()
     .map(|name| {
