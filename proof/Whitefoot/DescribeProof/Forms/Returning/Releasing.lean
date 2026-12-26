@@ -450,7 +450,7 @@ releases `rs`.
 
 - `beside`: the row may have filled bindings `aside` that no act names.
 - `owned`: what the row releases holds no reference.
-- `reserved`, `scoped`: `aside` and `slots` have names no reference is formed of,
+- `reserved`, `rooted`: `aside` and `slots` have names no reference is formed of,
   and each binding of the scope is a root of the state.
 - `stays`: the state at the point where the row goes on has the bindings of
   the scope that the state here has. -/
@@ -472,7 +472,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) (beside : Beside f.readAct aside a.store t)
     (off : ∀ x ∈ aside, ¬ HasRoot (st0.applyAll done) x) (gone : ∀ x ∈ slots, ¬ HasRoot (st0.applyAll done) x)
-    (reserved : ∀ x ∈ aside ++ slots, ¬ OpenName x) (scoped : ∀ x ∈ scope, HasRoot (st0.applyAll done) x)
+    (reserved : ∀ x ∈ aside ++ slots, ¬ OpenName x) (rooted : ∀ x ∈ scope, HasRoot (st0.applyAll done) x)
     (apart : ∀ x ∈ slots, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding f.readAct x))
     (names : ∀ x ∈ scope, referentBinding x = none)
     (stays : ∀ x ∈ scope, HasRoot (st0.applyAll done) x → ∀ st1,
@@ -562,7 +562,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     · rcases List.mem_append.1 mem with mem | mem
       · exact .inl ⟨reserved x (List.mem_append_right _ mem), fun y hy is =>
           there ((consumes_roots ver x rs (st0.applyAll done)).1 ⟨y, hy, is⟩)⟩
-      · exact absurd (scoped x mem) there
+      · exact absurd (rooted x mem) there
   · rw [owed]
     refine ⟨fun r mem => ?_, ?_, fun x mem => .inr ⟨reserved x (List.mem_append_left _ mem), fun y hy is => ?_⟩⟩
     · have whole := valid' r mem
@@ -604,7 +604,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     (owes : ((R.params src).release ⟨name, pos, 9, none⟩ f.readAct
       (returnScope posInfo fn pi.stmt pos 9 slots)).isEmpty = false)
     (gone : ∀ x ∈ slots, ¬ HasRoot st0 x) (reserved : ∀ x ∈ slots, ¬ OpenName x)
-    (scoped : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], HasRoot st0 x)
+    (inScope : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], HasRoot st0 x)
     (apart : ∀ x ∈ slots, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding f.readAct x))
     (names : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], referentBinding x = none)
     (stays : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], HasRoot st0 x → ∀ next,
@@ -619,7 +619,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     rw [← isScope]
     rfl
   rw [split_] at owes
-  rw [isScope] at names stays scoped
+  rw [isScope] at names stays inScope
   obtain ⟨rel, isRel⟩ : ∃ rel, (R.params src).release ⟨name, pos, 9, none⟩ f.readAct (slots ++ scope) = rel := ⟨_, rfl⟩
   obtain ⟨rs, isRs⟩ : ∃ rs, releasedRoots (R.params src) ⟨name, pos, 9, none⟩ scope = rs := ⟨_, rfl⟩
   obtain ⟨ver, isVer⟩ : ∃ ver : String → String, ver = fun r => s!"{pos}.{9} {s!"{r} released"}" := ⟨_, rfl⟩
@@ -657,7 +657,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     isRel isRs ran made (by rw [isE])
     (releases_listed (row.listed e (by rw [edges]; exact List.mem_singleton.2 rfl)) DescribeProof.Formed.within_nil made)
     (fun _ h => by cases h) begun.along (fun r => by rw [begun.along.begins]) begun.stood.valid (.refl _)
-    (fun _ h => by cases h) gone reserved scoped apart names stays (owned _ _ _ ran)
+    (fun _ h => by cases h) gone reserved inScope apart names stays (owned _ _ _ ran)
   unfold Takes
   rw [steps, edges]
   exact does_finish ⟨e, List.mem_singleton.2 rfl, by rw [isE], by rw [isE],

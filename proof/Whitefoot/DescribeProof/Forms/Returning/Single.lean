@@ -206,7 +206,7 @@ structure Returns : Prop where
     (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos)
   off : ∀ x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot st0 x
   names : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], referentBinding x = none
-  scoped : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot st0 x
+  inScope : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot st0 x
   stays : ∀ done, OnEdge R src f st0 done → DescribeProof.Formed.Rootless done →
     ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x → ∀ next,
       R.stateAt src (SPt.of { fn := name, pos, phase := 4 }) = some next → (next.rootVer x).isSome = true
@@ -224,7 +224,7 @@ theorem Returns.scope (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x := by
   obtain ⟨after, there⟩ := edge
   exact fun x mem => acts_root row.laws done row.wellFormed (row.formed _ after there) (rootless_stays rootless)
-    (h.scoped x mem)
+    (h.inScope x mem)
 
 theorem Returns.absent (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
     {done : List (Act (R.setting src))} (rootless : DescribeProof.Formed.Rootless done) :

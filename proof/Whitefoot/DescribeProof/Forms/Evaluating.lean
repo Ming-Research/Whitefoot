@@ -13,9 +13,9 @@ namespace Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting}
 
-/-- Whether an act gives the state a root, as the read of a constant may, takes
-one from it, or is a counted loop's test, which reads bindings and no value of
-the edge's. -/
+/-- Whether an act gives the state a root, as the first read of a named constant
+does too, takes one from it, or is a counted loop's test, which reads bindings
+and no value of the edge's. -/
 def rooting : Act σ → Bool
   | .declare .. | .atomic .. | .leave _ | .binder .. | .constant .. => true
   | _ => false

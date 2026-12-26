@@ -1526,7 +1526,8 @@ theorem states_induction {c : SrcCode σ} {derives : State σ → Obligation →
               simp only [Option.some.injEq] at result
               rw [hf, hs] at into2
               have both : joinFormed j fs sts = true ∧ sts.all (·.knownRooted) = true := by
-                simpa only [Bool.and_eq_true] using into2
+                simp only [Bool.and_eq_true] at into2
+                exact into2.1
               refine result ▸ join q here' j fork ins fs sts kind (forkLook.symm.trans hf) (wf fork fs hf) both.1
                 fun s hs' => ?_
               have members : ∀ (l : List (SPt × List (Act σ))) (out : List (State σ)),

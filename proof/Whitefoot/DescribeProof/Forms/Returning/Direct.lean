@@ -291,7 +291,7 @@ activation returns.
 - `apart`, `off`: no reference selects a place of the bindings the row keeps
   the values in or took them from, and the state has none of them.
 - `reserved`: these have names no reference is formed of.
-- `scoped`: each binding of the scope is a root of the state.
+- `inScope`: each binding of the scope is a root of the state.
 - `beside`, `outer`: the row's store `t` differs from the arrival's at bindings
   `aside`, to which no reference given on entry refers.
 - `stays`: the state where the row goes on once it has released what is in
@@ -313,7 +313,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
     (off : ∀ x ∈ aside ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot (st0.applyAll done) x)
     (reserved : ∀ x ∈ aside ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ OpenName x)
-    (scoped : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x)
+    (inScope : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x)
     (outer : GivenApart R src m prior s f aside)
     (names : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], referentBinding x = none)
     (stays : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x → ∀ next,
@@ -519,7 +519,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       split at mem
       · exact mem
       · cases mem
-    rw [isScope] at names stays scoped
+    rw [isScope] at names stays inScope
     obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = {
         src := ⟨name, pos, phase, none⟩
         k
@@ -546,7 +546,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       made.early along places (valid' more same) (total beside) (fun x mem => off x (List.mem_append_left _ mem))
       (fun x mem => off x (List.mem_append_right _ (within_slots x mem)))
       (fun x mem => reserved x ((List.mem_append.1 mem).elim (List.mem_append_left _) fun mem =>
-        List.mem_append_right _ (within_slots x mem))) scoped
+        List.mem_append_right _ (within_slots x mem))) inScope
       (fun x mem => apart.after path x (List.mem_append_right _ (within_slots x mem))) names stays
       (owned _ _ _ _ _ ran)
     exact does_finish (.inl ⟨e, List.mem_singleton.2 rfl, by rw [isE], by rw [isE], shut, _, _, _, _, _, b, out, going⟩)

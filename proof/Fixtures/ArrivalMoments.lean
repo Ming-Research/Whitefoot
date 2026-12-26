@@ -286,6 +286,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900)
               (rowAt k g).map fun (_, store, events, _) => k.prev.afterRow [] store events
           | _ => some (after events)
         let some atEnd := ended | .error "the callee's last row does not complete"
+        let some next := ks[i + 1]? | .error "the row is the run's last"
         let (owed, trace, ends, stood, bare) : List RowEvent × History × List Root × Store × Store := match c with
           | .scopeExit names rel _ =>
             let gone := names.map (Root.binding f.act)
@@ -293,6 +294,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900)
             let owed := owedConsumes reach left rel
             (owed, (after (events ++ owed)).trace, gone, store.emptied ((RowEvent.accesses owed).map (·.place)),
               store.emptied (rel.map (·.1)))
+          | .join _ => ([], next.prev.trace, [], next.prev.store, next.prev.store)
           | _ => ([], resumed.prev.trace, [], resumed.prev.store, resumed.prev.store)
         let wayFrom := fun (k : FactsCarry) (f : Frame SourcePt) =>
           walk change recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took

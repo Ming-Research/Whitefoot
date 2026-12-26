@@ -337,6 +337,7 @@ import Fixtures.ChapterSetting
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
+import Fixtures.WaitingArrivals
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.TemporaryBases

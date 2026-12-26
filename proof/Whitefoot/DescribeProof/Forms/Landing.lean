@@ -533,7 +533,7 @@ theorem came_fresh {d : SourcePt} (fn_ : (R.source src).fn? d.fn = some fn) (cam
   · exact .inr (.inl h)
   · exact .inr (.inr (.inl h))
   · exact .inr (.inr (.inr (.inl ⟨h, prod k⟩)))
-  · exact .inr (.inr (.inr (.inr (.inr ⟨h, prod k⟩))))
+  · exact .inr (.inr (.inr (.inr (.inr ⟨.inr h, prod k⟩))))
 
 /-- The row at a point is the statement's, or that of a site's launch, which
 begins at no hidden binding. -/

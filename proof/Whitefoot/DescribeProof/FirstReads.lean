@@ -552,16 +552,16 @@ private theorem begins_neverHeld {ps : List (Place × Option Bool)} {k : List He
 /-- The phase of a statement at which control comes to it from another, or, of
 a call statement that moves no part, at which its edge is taken: its first, the
 join of a call it started, the end of an atomic statement's block, an empty
-loop body's own point, and a counted loop's update. -/
+loop body's own point, and a counted loop's header and update. -/
 def Fresh (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ phase = 5 ∨ phase = 7 ∨ (phase = 1 ∧ pi.stmt.prod = "loop_stmt") ∨
     (phase = 1 ∧ pi.stmt.prod = "expr_stmt" ∧ partMove? pi.scope pi.stmt = none) ∨
-      (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+      ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- The phases `Fresh` admits whose row evaluates in the statement's scope. -/
 private def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ (phase = 1 ∧ (pi.stmt.prod = "loop_stmt" ∨ pi.stmt.prod = "expr_stmt")) ∨
-    (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+    ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- Close a branch of `stmtRow` whose phase is none of `Evaluates`. -/
 local macro "elsewhere " h:term : tactic => `(tactic|
@@ -746,10 +746,11 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
     (stage : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
       listStage? prm src pt.fn pi.stmt pt.phase = none) (act : ActId) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
-  have stmt : ∀ (f : SourceFn) (pi : PosInfo),
+  have stmt : ∀ p : SourcePt, p.phase = pt.phase → ∀ (f : SourceFn) (pi : PosInfo),
       Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos))
-        (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
-    intro f pi
+        (stmtRow (fun q _ => q) prm src posInfo p act f pi) := by
+    intro p same f pi
+    rw [← same] at late
     rcases late with late | twelve
     · simp only [stmtRow]
       rw [ite_eq_left late]
@@ -777,10 +778,10 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, none_, moves]
-        exact stmt _ _
+        exact stmt _ rfl _ _
       | some m =>
         simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
-        exact stmt _ _
+        exact stmt _ rfl _ _
 
 end FirstReads
 end DescribeProof
