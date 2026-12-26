@@ -153,12 +153,14 @@ theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same
       row.positions.map fun x => (x, contentIndex (evalAll σ u st) x) :=
     List.map_congr_left fun x hx => by rw [C.index (hrow x hx)]
   have hin := heldWithin_at (rowPlaces_within h) hb
-  rw [← hpar, ← C.content _ hrefh, ← C.types _ hrefh, ← C.types _ hbh, ← C.value hbh] at hin
+  rw [show (st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u st)) =
+      (st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)) from hpar.symm,
+    ← C.content _ hrefh, ← C.types _ hrefh, ← C.types _ hbh, ← C.value hbh] at hin
   show (if (st.writeSource st.locationsOf t.root ref).within σ (u.place t.root)
       ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)))
       (contentIn (evalAll σ u S) (st.rangeSource t.root ref).ref) (S.tyOf (st.rangeSource t.root ref).ref)
       (S.tyOf before) (contentValue (evalAll σ u S) before) = true then _ else none) = _
-  rw [if_pos hin]
+  rw [ite_eq_left hin]
   show (st.writeSource st.locationsOf t.root ref).applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ u S) x))
     (u.place t.root) ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)))
     (contentIn (evalAll σ u S) (st.rangeSource t.root ref).ref) (S.tyOf (st.rangeSource t.root ref).ref)

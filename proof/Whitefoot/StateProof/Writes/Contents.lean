@@ -316,7 +316,7 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
         ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ u S)))
         (contentIn (evalAll σ u S) (st.rangeSource root ref).ref) (S.tyOf (st.rangeSource root ref).ref)
         (S.tyOf old) (contentValue (evalAll σ u S) old) = true then _ else none) = _
-    rw [hold', if_pos hin]
+    rw [hold', ite_eq_left hin]
     show ((st.rangeSource root ref).address σ (contentIndex (evalAll σ u S)) (u.place (st.rangeSource root ref).root)
       ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ u S)))
       (contentIn (evalAll σ u S) (st.rangeSource root ref).ref) (S.tyOf (st.rangeSource root ref).ref) (some w)
