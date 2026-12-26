@@ -14,15 +14,17 @@ jobs:
           alias ExitStatus = std::process::ExitStatus;
           alias exit_status = std::process::exit_status;
 
-          fn record(values: &Slots<u64, 8>, lo: u64, hi: u64, slot: u64) -> result: unit reads(values[lo..hi]), writes(values[slot]) contract {
+          fn record(values: &Slots<u64, 8>, lo: u64, hi: u64, slot: u64) -> result: unit ROW contract {
             requires slot < values^.len;
           } {
-            doc "Writes the length of the run values[lo..hi] into values[slot] where the run is formed, and zero otherwise.";
+            doc "Writes the first element of the run values[lo..hi] into values[slot] where the run is formed and not empty, and zero otherwise.";
             let count = 0_u64;
             if lo <= hi {
               if hi <= values^.len {
                 let run = &values^[lo..hi];
-                set count = run^.len;
+                if 0_u64 < run^.len {
+                  set count = run^[0_u64];
+                }
               }
             }
             set values^[slot] = count;
@@ -41,4 +43,10 @@ jobs:
           }
           WF
           perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
-          compiler/target/gate/whitefootc --check "$RUNNER_TEMP/probe.wf"; echo "exit $?"
+          for row in 'reads(values.len), reads(values[lo..hi]), writes(values[slot])' \
+                     'reads(values.len), reads(values[lo..hi].len), reads(values[lo..hi]), writes(values[slot])' \
+                     'reads(values[lo..hi]), writes(values[slot])'; do
+            sed "s/ROW/$row/" "$RUNNER_TEMP/probe.wf" > "$RUNNER_TEMP/one.wf"
+            echo "== $row"
+            if compiler/target/gate/whitefootc --check "$RUNNER_TEMP/one.wf"; then echo accepted; else echo "exit $?"; fi
+          done
