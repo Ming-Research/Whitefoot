@@ -1894,7 +1894,8 @@ def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : Stat
     Bool :=
   nexts.all fun s =>
     entering.knownRooted &&
-      entering.known.all (fun x => h.overlayRoots.contains x.1 || s.rootVer x.1 == entering.rootVer x.1) &&
+      entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
+        s.roots.contains x) &&
       State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
 
 /-- Whether the transfer into a point is formed in the states it is computed

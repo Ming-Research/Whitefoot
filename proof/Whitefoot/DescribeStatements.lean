@@ -1404,24 +1404,22 @@ the other places the entering version holds what the input's does, since the
 transfers of the loop's body write only at listed places
 (`HeaderInfo.writes`), and that is a fact of the code `srcCode` builds alone.
 
-`v` is a valuation of the input and `w` one of the header, as `FromHeader`
-relates them. -/
+`T` is the header's state, `v` a valuation of the input and `w` one of the
+header, as `FromHeader` relates them. -/
 def HeaderPartsFollow : Prop :=
   AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) →
-    ∀ q e p eacts acts h est st, SymCode.into (R.symbolic src) q = .header e eacts h →
+    ∀ q e p eacts acts h est st T, SymCode.into (R.symbolic src) q = .header e eacts h →
       (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q →
-      R.stateAt src e = some est → R.stateAt src p = some st →
+      R.stateAt src e = some est → R.stateAt src p = some st → R.stateAt src q = some T →
     ∀ r d ver, (est.applyAll eacts).formal? r = some d → r ∈ h.overlayRoots →
-      (∀ c ∈ h.writes, c.1 = r → c.2.whole = false) →
-      (header (R.setting src) (R.derives src) (est.applyAll eacts) h).rootVer r = some ver →
+      (∀ c ∈ h.writes, c.1 = r → c.2.whole = false) → (r, ver) ∈ T.roots →
     ∀ (a : ArrivalAt (R.setting src)) v w, CoversUnder (R.setting src) (st.applyAll acts) a v →
       versionsFollow (R.setting src) (st.applyAll acts) v a = true →
       KeepsInputs (est.applyAll eacts) v w → w.own (h.name ++ " " ++ r) = rootContent (est.applyAll eacts) a r →
-      CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) a w →
-      let memo := evalAll (R.setting src) w (header (R.setting src) (R.derives src) (est.applyAll eacts) h)
-      rootFollows (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) a memo
-        (capturesOf (header (R.setting src) (R.derives src) (est.applyAll eacts) h) memo) r ver = true
+      CoversUnder (R.setting src) T a w →
+      let memo := evalAll (R.setting src) w T
+      rootFollows (R.setting src) T a memo (capturesOf T memo) r ver = true
 
 /-! ## Piece 6: the steps of an overlap site (#2024) -/
 
