@@ -39,8 +39,12 @@ pub(in crate::semantic) struct Splits<'f> {
     functions: &'f [CheckedFunction],
     /// By function and parameter; none while it is being read, so that a
     /// cycle of helpers has no updates.
-    helpers: RefCell<HashMap<(u32, usize), Option<Vec<IndexedReduction>>>>,
+    helpers: RefCell<HashMap<(u32, usize), HelperFamilies>>,
 }
+
+/// The families one helper updates through one parameter; none where it does
+/// anything else with what that names.
+type HelperFamilies = Option<Vec<IndexedReduction>>;
 
 impl<'f> Splits<'f> {
     pub(in crate::semantic) fn new(functions: &'f [CheckedFunction]) -> Self {
@@ -99,7 +103,7 @@ impl<'f> Splits<'f> {
     /// The families `function` updates through its reference parameter
     /// `parameter`, and nothing else of what that names; none where it does
     /// anything else with it.
-    fn helper(&self, function: FunctionId, parameter: usize) -> Option<Vec<IndexedReduction>> {
+    fn helper(&self, function: FunctionId, parameter: usize) -> HelperFamilies {
         let key = (function.0, parameter);
         if let Some(known) = self.helpers.borrow().get(&key) {
             return known.clone();
@@ -110,7 +114,7 @@ impl<'f> Splits<'f> {
         updates
     }
 
-    fn read_helper(&self, function: FunctionId, parameter: usize) -> Option<Vec<IndexedReduction>> {
+    fn read_helper(&self, function: FunctionId, parameter: usize) -> HelperFamilies {
         let function = self.functions.get(function.0 as usize)?;
         let parameter = function
             .parameters
