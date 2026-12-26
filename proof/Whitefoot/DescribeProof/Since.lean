@@ -354,7 +354,13 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
         have gone := ((frameRecords C P R.code R.env y0 y from_ reach.2.2.1 step).1 s ne changed).1
         rw [found] at gone
         cases gone
-      have kept := source_keeps reach run next step mine found busy
+      have away : from_ ≠ .host s := by
+        intro eq
+        subst eq
+        obtain ⟨z, _, _, _, _, _, hz, _, _, _, waiting, _⟩ := HostCalls.produced_strands step
+        cases found.symm.trans hz
+        cases mode.symm.trans waiting
+      have kept := source_keeps reach run next step mine away found busy
       refine ⟨st1, same.trans found, mode, frames, fun b => (since b).trans (.kept (kept.root _ strand)),
         new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
       · rw [trace', trace, Array.append_assoc]
