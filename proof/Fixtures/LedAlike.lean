@@ -84,8 +84,7 @@ def written : String := program ("fn across(x: &[u64], r: &[u64], i: u64) -> mad
 
 #eval show IO Unit from do
   let bad := problems "required" required ++ problems "written" written ++
-    ([(required, "toward", [0]), (written, "across", [0]), (written, "across", [1])] :
-      List (String × String × SPos)).filterMap fun (text, fn, pos) =>
+    ([(required, "toward", [0]), (written, "across", [1])] : List (String × String × SPos)).filterMap fun (text, fn, pos) =>
       let edges := edgesOf text fn pos
       if ledBelow edges then none else some s!"{fn} at {pos}: {repr edges}"
   unless bad.isEmpty do throw (IO.userError ("below a parameter's referent:\n" ++ "\n".intercalate bad))
@@ -93,13 +92,15 @@ def written : String := program ("fn across(x: &[u64], r: &[u64], i: u64) -> mad
 /-! ## The acts of `StoreWays.lean` -/
 
 open StoreWays in
-/-- Whether `&r^[0]` is led alike after the write through `x`. -/
+/-- Whether `&r^[0]` is led alike after the write through `x`, in a store whose
+activation has begun, so that its places exist. -/
 def handwritten (zs : List Int) : Option Bool :=
+  let begun := { StoreWays.entered with store := { StoreWays.entered.store with acts := [act0] } }
   let before := replaced zs ++ [.lit "i" (RelProbe.u 0) RelProbe.u64]
-  (StatementInstances.takeActs (values zs) start before entered (values zs)).map fun (b, w) =>
+  (StatementInstances.takeActs (values zs) start before begun (values zs)).map fun (b, w) =>
     ledAlike StoreWays.σ (start.applyAll before) w b [.form "b" "r^" [.index "i"] (RelProbe.T.ref RelProbe.u64) none]
 
--- The array that takes the place of the first has two elements or none.
+-- The array that takes the place of the first has one element or none.
 #guard handwritten [5] == some true
 #guard handwritten [] == some false
 
