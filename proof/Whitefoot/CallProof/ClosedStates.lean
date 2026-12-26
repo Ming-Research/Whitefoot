@@ -146,7 +146,7 @@ end
 /-- Where the two views of a program agree, a function with a state open at a
 node of chapter 7's body waits, if the assignment that chapter 7's bodies fit
 [WAIT-1] is what the boundaries declare. -/
-theorem opensWait_of_views [DecidableEq T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
+theorem opensWait_of_views [DecidableEq T] [TypeSys T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
     {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
     (va : ViewsAgree tc pr bodies prog states vm) {waits : Nat → Bool} (formed : WaitsFormed waits bodies)
     (declared : ∀ k f, prog.fn? (vm.name k) = some f → waits k = f.boundary.waits) {k j : Nat} {b : Body T}

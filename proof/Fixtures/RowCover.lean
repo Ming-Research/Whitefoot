@@ -43,7 +43,7 @@ structure Run where
 
 def Run.of (h : List Taken) : Run where
   steps := h
-  machines := machines h
+  machines := ArgumentRuns.machines h
   begun := beginnings h
   made := h.zipIdx.flatMap fun (t, k) =>
     (stepAccesses t.before t.after).zipIdx.filterMap fun ((s, a), n) =>
@@ -388,16 +388,18 @@ def resultInto : Case :=
   let x := oneArg "Slots<u64>" (window 4 8) [writesAll] [(callTo 2 [] 1, [1], [wr (par "w")]), finished]
     [into "w" fun w => call 2 [] (1, 1) [w], leave]
   { x with
-    prog := x.prog ++ [{ name := fnName 2, boundary := bnd [] [] ["Slots<u64>"],
-      body := bodyOf [(.ret [(.owned, "Slots<u64>")], [], [])] }]
+    prog := x.prog ++
+      [{ name := fnName 2, boundary := bnd [] [] ["Slots<u64>"],
+         body := bodyOf [(.ret [(.owned, "Slots<u64>")], [], [])] }]
     code := x.code ++ [[fun _ => .finish (.ret [window 2 8])]] }
 
 /-- `f(w)` passes `w` to a host function that waits and writes through it. -/
 def hostWritesInto : Case :=
   let x := oneArg "u64" (u 1) [writesAll] [(callTo 2 [.ref [par "w"]] 1, [1], []), finished]
     [fun act => into "w" (fun w => .finish (.host (fnName 2) [] true (v act "r") [w] (1, 1))) act, leave]
-  ({ x with prog := x.prog ++ [{ name := fnName 2, host := true, body := none,
-      boundary := bnd [refP "w" "u64"] [writesAll] ["Slots<u64>"] }] } : Case).waiting [0, 1, 2]
+  let host : Fn T Clause :=
+    { name := fnName 2, host := true, body := none, boundary := bnd [refP "w" "u64"] [writesAll] ["Slots<u64>"] }
+  Case.waiting { x with prog := x.prog ++ [host] } [0, 1, 2]
 
 /-- `f(w, h)` opens `h` where the guard finds `w^` below 5. -/
 def guardReads (row : EffRow) (shown : List PathAccess) : Case := ({
