@@ -27,7 +27,7 @@ private theorem keep_record {r : Root} {ts : List Place} {base : RefSupport}
   exact ⟨i, lo, same.trans last, b,
     (get_old t e (Array.getElem?_eq_some_iff.mp at_i).1).trans at_i, kind⟩
 
-private theorem Logged.push (h : Logged u t) (e : Event)
+theorem Logged.push (h : Logged u t) (e : Event)
     (quiet : ∀ r ts b, e.kind ≠ .refBind r ts b) : Logged u (t.push e) := by
   intro r x ts hr ht
   apply keep_record (h _ _ _ hr ht)
@@ -43,7 +43,7 @@ private theorem Logged.quiet (h : Logged u t) (ks : List EvKind)
     rw [append_cons]
     exact ih (h.push _ (hq k (by simp))) (fun x hx => hq x (List.mem_cons_of_mem _ hx))
 
-private theorem Logged.plain (h : Logged u t) {p : Place} {w : Option Held}
+theorem Logged.plain (h : Logged u t) {p : Place} {w : Option Held}
     (hp : u.put p w = some v) (hw : ∀ x, w = some x → x.targets = none) : Logged v t := by
   intro r x ts hr ht
   rcases reference_after_put hp hr ht with old | ⟨_, eq⟩
@@ -90,7 +90,7 @@ private theorem Logged.args (h : Logged u t) (act : ActId) (args : List (String 
       simp only [bindEvents, List.filterMap_cons, hw, Option.map_some, append_cons]
       exact ih _ _ (hv.bind hw)
 
-private theorem Logged.write (h : Logged u t) {p : Place} {x : Held} {acc : Access}
+theorem Logged.write (h : Logged u t) {p : Place} {x : Held} {acc : Access}
     (hp : u.put p (some x) = some v) :
     Logged v (appendEvents t s a (EvKind.ofWrite acc p x)) := by
   have ha := h.push (⟨s, .access acc, a, false⟩ : Event) (by simp)
