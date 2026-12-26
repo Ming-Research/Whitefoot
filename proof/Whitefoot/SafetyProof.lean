@@ -65,7 +65,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env) :
     AfterRaceFree (R.code src) env fun m =>
       StepsFaithful (R.code src) env (R.judges src) (viewsAt (R.code src) (R.views src) m)
         (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m) m :=
-  .of_parts h.covered (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src))) h.waits
+  .of_parts h.covered (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src)) h.cells) h.waits
     h.places h.counted (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed h.names h.places)
 
 /-- No execution has a race, by induction on its steps: the start's trace is

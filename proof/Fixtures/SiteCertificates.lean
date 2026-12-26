@@ -79,7 +79,7 @@ theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
 
 /-- Its views are of its sites' forms. -/
 theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.launchView :=
-  siteCode_viewsHaveTheirMembers _ _
+  siteCode_viewsHaveTheirMembers _
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, listed) =>

@@ -175,8 +175,9 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
 
 /-- A member's view waits where the member does. -/
 private theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {v : Member SitePlace × Bool} (h : memberOf prm src f outer m = some v) :
-    (MemberCtx.of prm src f outer m).waits = v.1.mayWait := by
+    {m : SoloMember} {cells : List String} {v : Member SitePlace × Bool}
+    (h : memberOf prm src f outer m cells = some v) :
+    (MemberCtx.of prm src f outer m cells).waits = v.1.mayWait := by
   unfold memberOf at h
   dsimp only at h
   repeat' split at h
@@ -190,10 +191,11 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
     (hm : m ∈ s.solo) {p : SPos} {t : Tree} (inside : m.region <+: p) (at' : stmtAt f.body p = some t) :
     spawnBinding? t = none ∧ spawnStatement? t = none := by
-  unfold sitePermitted SourceSite.members at ok
+  unfold sitePermitted SourceSite.members membersOf at ok
   rw [fn] at ok
   dsimp only at ok
-  cases views : s.solo.mapM (memberOf prm src f s.outer) with
+  cases views : s.solo.mapM (fun m => memberOf prm src f s.outer m
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root))) with
   | none =>
     rw [views] at ok
     cases ok
@@ -204,7 +206,7 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
     have quiet : v.1.mayWait = false := by
       have := (Bool.and_eq_true_iff.mp quiet).1
       simpa using this
-    exact waits_startless (c := MemberCtx.of prm src f s.outer m) ((memberOf_waits view).trans quiet) inside at'
+    exact waits_startless (c := MemberCtx.of prm src f s.outer m _) ((memberOf_waits view).trans quiet) inside at'
 
 /-- The sites a source's code derives hold no join between two members, and no
 member of one starts a context. -/

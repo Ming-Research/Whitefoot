@@ -69,14 +69,14 @@ def SourceSite.Launches (prm : RowParams) (src : Source) (s : SourceSite) (pt : 
           ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)
 
 /-- The row of a site stops for a reason of its own, goes on to the point that
-holds what the members are given, or launches the site's members, with no
-cell. -/
+holds what the members are given, or launches the site's members, with the
+cells they accumulate. -/
 theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     (∃ why, siteRow prm src s pt act = .outside why) ∨ RowFinishes Control.Straight (siteRow prm src s pt act) ∨
-      ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms [] next) := by
+      ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms (s.launchCells prm src pt act) next) := by
   have loop : ∀ f, src.fn? s.fn = some f → s.form ≠ .run →
       (∃ why, siteRow prm src s pt act = .outside why) ∨
-        ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms [] next) := by
+        ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms (s.launchCells prm src pt act) next) := by
     intro f fn form
     cases info : posInfo f s.first with
     | none =>
@@ -150,7 +150,8 @@ before. -/
 theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {act : ActId} {t t' : Store}
     {evs : List RowEvent} {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
     (h : execRow r (Code.rowAt c pt act) t [] = .ok t' evs (.overlap members cells next)) :
-    ∃ s, c.siteAt pt = some s ∧ s.Launches c.base.params c.base.source pt act members ∧ cells = [] ∧
+    ∃ s, c.siteAt pt = some s ∧ s.Launches c.base.params c.base.source pt act members ∧
+      cells = s.launchCells c.base.params c.base.source pt act ∧
       (Code.rowAt c pt act : Row SourcePt) = .finish (.overlap members cells next) := by
   rcases c.rowAt_straight pt act with straight | ⟨s, site, row⟩
   · exact (own_execRow_finishes r straight h).elim
@@ -344,20 +345,57 @@ private theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
         cases h
         rw [List.length_cons, List.length_cons, mapM_ok_length more]
 
+/-- A row's family is an operation's and a mark's a mark's. -/
+theorem CellBy.family_kind {h : CellBy} {fam : Family} (e : h.family? = some fam) :
+    match h, fam with
+    | .op _ _, .op _ _ => True
+    | .mark _, .mark _ => True
+    | _, _ => False := by
+  cases h with
+  | mark v =>
+    cases e
+    exact True.intro
+  | op o t =>
+    unfold CellBy.family? Family.ofRow at e
+    dsimp only at e
+    repeat' split at e
+    all_goals first
+      | (cases e; done)
+      | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp e; exact True.intro)
+
+/-- The family a launch reduces a cell by is the one its members accumulate it
+by. -/
+theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite} {x : SiteCell}
+    (h : x ∈ s.cells prm src) : x.how.family? = some x.family := by
+  unfold SourceSite.cells at h
+  split at h
+  · unfold cellsOf at h
+    dsimp only at h
+    split at h
+    · cases h
+    · obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
+      obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact family
+      · cases h
+  · cases h
+
 /-- Each launch of a source's code fits the view of the place it is made
-from, where the reader's sites are formed and its views have their members. -/
+from, where the reader's sites are formed, its views have their members and
+their accesses of a cell are of the place the launch lists. -/
 theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} (formed : SitesFormed c) (read : ViewsHaveTheirMembers c J views)
-    (den : Machine SourcePt → Frame SourcePt → Nat → Q → Place → Prop) :
+    (den : Machine SourcePt → Frame SourcePt → Nat → Q → Place → Prop) (denoted : CellsStandForThemselves c env views den) :
     LaunchesFitTheirViews c env J views den := by
-  intro _ m _ _ _ _ m₀ st f callers s' accs members cells next passed there mode pending frames row
+  intro w m src reach free step m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
-  obtain ⟨s, here, ⟨_, _, entries⟩, none, _⟩ := SiteCode.launch_row row
-  subst none
+  obtain ⟨s, here, ⟨_, _, entries⟩, listed, _⟩ := SiteCode.launch_row row
+  subst listed
   rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
-  obtain ⟨view, plain⟩ := read f.point s here
+  obtain ⟨view, count, agree⟩ := read f.point s here
   obtain ⟨_, _, sound⟩ := formed s (List.mem_of_find?_eq_some here)
   refine ⟨?_, fun i => ?_, fun i cl h => ?_⟩
   · unfold SourceSite.HasView at view
@@ -382,8 +420,17 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
       obtain ⟨_, view⟩ := view
       rw [view]
       rfl
-  · rw [plain i]
-    simp
-  · simp at h
+  · rw [count i]
+    simp [SourceSite.launchCells]
+  · refine ⟨?_, fun k u hu cell => ?_⟩
+    · obtain ⟨x, at', rfl⟩ : ∃ x, (s.cells c.base.params c.base.source)[i]? = some x ∧
+          (⟨Place.binding ((f.point.inside.map fun w => w.home f.act x.root).getD f.act) x.root, x.family⟩ : Cell) = cl := by
+        simpa [SourceSite.launchCells, List.getElem?_map, Option.map_eq_some_iff] using h
+      obtain ⟨a, acc, same⟩ := agree i x at'
+      have kind := CellBy.family_kind (SourceSite.cells_family (List.mem_of_getElem? at'))
+      rw [acc]
+      revert same kind
+      cases x.how <;> cases a <;> cases x.family <;> simp [CellBy.Agrees]
+    · exact denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
 
 end Kernel

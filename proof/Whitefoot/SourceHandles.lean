@@ -492,9 +492,9 @@ theorem siteCode_viewsTellHandles (answers : AnswersFollowTypes J tc typeOf outs
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
     (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
-    (read : ViewsHaveTheirMembers c J views) :
+    (read : ViewsHaveTheirMembers c J views) (cells : CellsStandForThemselves c env views den) :
     AfterRaceFree c env fun m => ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m :=
-  viewsTellHandles answers writes handles permitted (siteCode_launchesFit formed read den)
+  viewsTellHandles answers writes handles permitted (siteCode_launchesFit formed read den cells)
 
 /-- Both facts `HandleViewsFaithful` asks of the views, at one pair of views
 and places, at every machine a race-free execution of a source's code
@@ -503,7 +503,7 @@ theorem siteCode_handleViews (answers : AnswersFollowTypes J tc typeOf outside)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
     (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
-    (read : ViewsHaveTheirMembers c J views) {m : Machine SourcePt}
+    (read : ViewsHaveTheirMembers c J views) (cells : CellsStandForThemselves c env views den) {m : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) m) (free : ¬ Race m.trace) :
     ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m ∧
       LaunchValuesCovered c env J (viewsAt c views m) (denotesAt c env den m) m := by
@@ -518,7 +518,7 @@ theorem siteCode_handleViews (answers : AnswersFollowTypes J tc typeOf outside)
     exact absurd (SerialSites.members_kept start (.step _ _ _ src first rest) _ member) List.not_mem_nil
   · have clean : ¬ Race w.trace := fun race =>
       free (race_of_prefix race (prefix_of_reaches before (.step _ _ _ src step (.refl _))))
-    exact siteCode_viewsTellHandles answers writes handles permitted formed read w m src before clean step
+    exact siteCode_viewsTellHandles answers writes handles permitted formed read cells w m src before clean step
 
 end Source
 

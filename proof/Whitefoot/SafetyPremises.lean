@@ -356,8 +356,10 @@ structure StatePremises : Prop where
   objects from that count.
 - `sites` and `views`: the reader's sites are of statements and counted loops
   of the source, and the view it gives of each has their members (#762). With
-  them the launches fit their views (`siteCode_launchesFit`), and no member's
+  them and `cells` the launches fit their views (`siteCode_launchesFit`), and no member's
   first frame makes a self-tail transfer (`firstFramesMakeNoTail`).
+- `cells`: each access the views tell as one of an accumulated cell names the
+  place the launch lists, read by `launchDenotes` (#762).
 - `follow`: control goes from one member of a run to the next at once, so no
   join stands between them, and no statement of a member starts a context.
   `sitesFollow_of_sitesOf` gives it of the sites `sitesOf` derives; #2081 owes
@@ -390,6 +392,7 @@ structure ContextPremises : Prop where
   sites : SitesFormed (R.code src)
   follow : SitesFollow (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
+  cells : CellsStandForThemselves (R.code src) env (R.views src) (launchDenotes (w.launchReading src))
   names : ReaderNames (R.code src).base.params (R.code src).base.source
 
 /-! ## The other reasons a row gives -/

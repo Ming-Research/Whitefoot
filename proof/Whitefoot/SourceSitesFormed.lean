@@ -171,8 +171,8 @@ theorem mapM_some_of {A B : Type} {f : A → Option B} :
 
 /-- A statement that has a view is one the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}
-    {outer : List SoloMember} {m : Member SitePlace × Bool}
-    (h : memberOf prm src f outer (.statement first p) = some m) (inside : Option MemberAt)
+    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String}
+    (h : memberOf prm src f outer (.statement first p) cells = some m) (inside : Option MemberAt)
     (caller : ActId) (refs : List (String × Held)) : ∃ e, siteMember prm src s f inside caller refs p = .ok e := by
   unfold memberOf at h
   dsimp only at h
@@ -200,7 +200,7 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
   intro s hs
   obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
   rcases form with ⟨form, two⟩ | ⟨form, f, found, name, pi, info, kind, body⟩
-  · unfold sitePermitted SourceSite.members at ok
+  · unfold sitePermitted SourceSite.members membersOf at ok
     cases fn : base.source.fn? s.fn with
     | none =>
       rw [fn] at ok
@@ -208,7 +208,8 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
     | some f =>
       rw [fn] at ok
       dsimp only at ok
-      cases views : s.solo.mapM (memberOf base.params base.source f s.outer) with
+      cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
+          ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root))) with
       | none =>
         rw [views] at ok
         cases ok
