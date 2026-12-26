@@ -400,10 +400,12 @@ structure ContextPremises : Prop where
   row.
 - `texts`: the operation table, name resolution and forwarding outcome the
   reader supplies give only reasons that have an owner, and none of chapter
-  12's; the entry it gives for a supplied definition is the first point of no
-  function of the source and no member's at a site; and a host function it
-  gives that waits takes a reference, so no start calls one (#762). The machine's and the rows' own reasons all have one, so no
-  strand is stuck for a reason of no part (`siteCode_stops`). -/
+  12's (#762); the entry it gives for a supplied definition is the first point
+  of no function of the source and no member's at a site; and a host function
+  it gives that waits takes a reference, as each one PRE-2 declares does, so no
+  start calls one (#2081 owes these two). The machine's and the rows' own
+  reasons all have an owner, so no strand is stuck for a reason of no part
+  (`siteCode_stops`). -/
 structure RowPremises : Prop where
   form : StopsExcluded (R.code src) env .form
   typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing

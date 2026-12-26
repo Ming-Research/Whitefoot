@@ -130,8 +130,8 @@ theorem machineStops_contexts : ∀ why ∈ machineStops, stuckOwner why = some 
 and none is chapter 12's, whose texts only the machine and the construct
 table's rows give. And what its instances of the functions with no source body
 are: the entry of a supplied definition is the first point of no function of
-the source, and no member's; and a host function that waits takes a reference
-[HOST-2], so no start calls one [WAIT-3]. -/
+the source, and no member's; and a host function that waits takes a reference,
+as each one PRE-2 declares does, so no start calls one [WAIT-3]. -/
 structure ReaderTexts (prm : RowParams) (src : Source) : Prop where
   operation : ∀ row targs vs why, prm.operation row targs vs = .error why →
     stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
