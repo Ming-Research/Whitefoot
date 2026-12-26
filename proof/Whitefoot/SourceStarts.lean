@@ -702,9 +702,18 @@ private theorem inside_call {e : Tree} {ck ops : List Tree}
     (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (mem : .node "call" ck ∈ (withOperands e ops).kids) :
     (∃ ck0, .node "call" ck0 ∈ e.kids ∧ SameCall ck ck0) ∨
       ∃ k ∈ e.kids, k.prod = "infix_tail" ∧ .node "call" ck ∈ k.kids := by
-  obtain ⟨r, whole⟩ : ∃ r, (withOperands e ops).kids = r := ⟨_, rfl⟩
-  rw [whole] at mem
-  have eq := whole
+  by_cases call : ∃ ck0, e.kids = [.node "call" ck0]
+  · obtain ⟨ck0, kids⟩ := call
+    cases e with
+    | leaf _ => simp [Tree.kids] at kids
+    | node p ks =>
+      obtain rfl : ks = [.node "call" ck0] := kids
+      obtain ⟨ck1, made, same⟩ := withOperands_call p ck0 ops
+      rw [made] at mem
+      obtain rfl : ck = ck1 := by simpa [Tree.kids] using mem
+      exact .inl ⟨ck0, List.mem_singleton_self _, same⟩
+  obtain ⟨r, eq⟩ : ∃ r, (withOperands e ops).kids = r := ⟨_, rfl⟩
+  rw [eq] at mem
   unfold withOperands at eq
   simp only [kids_node] at eq
   split at eq
@@ -730,16 +739,7 @@ private theorem inside_call {e : Tree} {ck ops : List Tree}
     simp [operandsOf, kids, Tree.prod] at here
   · subst eq
     simp at mem
-  · rename_i ck0 kids
-    cases e with
-    | leaf _ => simp [Tree.kids] at kids
-    | node p ks =>
-      obtain rfl : ks = [.node "call" ck0] := kids
-      obtain ⟨ck1, made, same⟩ := withOperands_call p ck0 ops
-      rw [made] at whole
-      rw [← whole] at mem
-      obtain rfl : ck = ck1 := by simpa [Tree.kids] using mem
-      exact .inl ⟨ck0, List.mem_singleton_self _, same⟩
+  · exact absurd ⟨_, by assumption⟩ call
   · rw [← eq] at mem
     exact .inl ⟨ck, mem, rfl, rfl⟩
 
@@ -794,7 +794,7 @@ theorem first_call {s s' e : Tree} {ck : List Tree} (kind : s.prod ∈ firstKind
     have refilled : ∀ l, (withRowExprs s l).kids = refill (·.prod == "expr") s.kids l := by
       intro l
       simp only [firstKinds, List.mem_cons, List.not_mem_nil, or_false] at kind
-      rcases kind with k | k | k | k | k | k <;> simp only [withRowExprs, k, kids_node]
+      rcases kind with k | k | k | k | k | k <;> simp [withRowExprs, k, Tree.kids]
     have mem := List.mem_of_find?_eq_some expr
     rw [stmt, kids_node, refilled] at mem
     rcases mem_refill _ _ mem with mem | made
