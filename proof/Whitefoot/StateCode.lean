@@ -2051,6 +2051,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/
   int_no_payload : ∀ (b : Nat) (s : Bool) (v f : String), σ.payloadField (σ.int b s) v f = none
+  /-- A type with a referent is a reference's, which has neither a least and a
+  greatest value nor variants, so a reference is a value of it as it stands
+  [TYPE-12, REF-1] (L3). -/
+  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.range ty = none ∧ σ.variants ty = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true

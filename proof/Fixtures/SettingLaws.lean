@@ -12,7 +12,9 @@ the right one and shows the law it breaks:
 - `layout_stable`: a slot that reads how many slots an array has reads a word
   that no path of `layoutPaths` names;
 - `projection_slots`: a range's private projection that keeps the array's own
-  type has the slots of the array and not those of the elements selected.
+  type has the slots of the array and not those of the elements selected;
+- `referent_plain`: bounds for the type of a reference leave no reference a
+  value of it.
 
 The last part is the other side of `ReadsTrace`: a reference an entry receives
 is valid in the trace, for its binding is recorded (`bindEvents`).
@@ -64,6 +66,16 @@ theorem unprojected_not_lawful : ¬ StateLaws unprojected := by
   have e := (laws.projection_slots oneByte (MT.owned (.int 8 false)) rfl).2.2.2 .nil 0
   have e' : some ([Layout.slots, 0] : Path) = none := e
   cases e'
+
+/-- The second program's setting with the bounds of a `u64` for every reference:
+no reference would be a value of its own type. -/
+def bounded : StateSetting :=
+  { secondCaseStateSetting with range := fun t => match t with | .ref _ => some (0, 1) | t => MT.range t }
+
+theorem bounded_not_lawful : ¬ StateLaws bounded := by
+  intro laws
+  have e := (laws.referent_plain (.ref (.one (.int 8 false))) (MT.owned (.int 8 false)) rfl).1
+  cases e
 
 /-! ## The references an entry receives -/
 
