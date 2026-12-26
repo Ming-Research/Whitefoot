@@ -111,7 +111,7 @@ theorem subscript_after_consumption :
       (Machine.start taken) = true := by
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
-  exact ⟨m, reach, row_read (R := takenRun) (taken_reached reach) (by decide +kernel) (by decide +kernel) test⟩
+  exact ⟨m, reach, row_read (R := takenRun) (taken_reached reach) (by decide +kernel) test⟩
 
 end
 

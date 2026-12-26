@@ -69,7 +69,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
           have h : passedOutside act (.binding act (entryName name), .range c ps ks) = true :=
             List.all_eq_true.mp outside _ (ov_root?_mem get)
           have hne : (act != act) = false := by simp
-          simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne, Bool.false_or,
+          simp only [passedOutside, ov_isEntryName, Bool.not_true, hne, Bool.false_or,
             Bool.and_eq_true] at h
           have out : outsideAct act c.toPlace = true :=
             List.all_eq_true.mp h.2 c.toPlace (by simp [Held.support, RefSupport.places, Held.base])
@@ -107,7 +107,7 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
   obtain ⟨G, shared⟩ := S.row.shared
   have quiet : ∀ e ∈ S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e he n p guard rfl
-    have goes := S.goes he
+    have goes := S.goes _ he
     simp [Ev.endsStep] at goes
   rcases RowKeySets.boundaries_keyed S.row shared quiet pre d.store d.events S.row.finalBoundary g mem' valid w.held
       root₁ q hk with entry | ⟨k, hk, _, v, _, sel⟩

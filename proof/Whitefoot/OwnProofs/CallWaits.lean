@@ -1908,8 +1908,6 @@ theorem LengthsPlaced.of_held {p : RPlace Ty} (bound : FrameStep.Bound before)
   intro n i b es step pick
   have len := h n i b es step pick
   obtain ⟨_, m, _, _, _, ⟨_, small⟩, value⟩ := lengthPlace_iff.mp len
-  obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   refine PlacedAt.of_word (lengthPlace_word len) (rel_placeExists_of_get ?_ value).1
     (RowHeldFit.holdsFit_mk (k := 1) value (number_fits law small _))

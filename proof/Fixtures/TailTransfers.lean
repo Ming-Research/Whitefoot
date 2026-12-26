@@ -94,7 +94,7 @@ def transferOf (L : Lowered) (pt : Pt) : Option (Pt × List String × List Place
 def first (x : String) : Place := Place.binding ([], 1) x
 
 #guard transferOf nestedScopes (1, 3) ==
-  some ((1, 0), ["more", "r", entryName "r"], [first "inner", first "outer"])
+  some ((1, 0), ["more", "r", entryName "r"], [first "inner", first "outer", first "more"])
 
 /-- An atomic update whose callee calls itself twice before it returns the
 new value: the return writes the target the first activation's caller named. -/

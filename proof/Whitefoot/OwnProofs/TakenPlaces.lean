@@ -351,22 +351,21 @@ variable {p : RPlace Ty} {y : Sel} (target : Reaches I p y) (hT : T ∈ y.places
   (validp : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
 include target hT validp
 
-/-- Where the place taken and a place `W` selected now are in one root,
-locations of the state before the event select both. -/
+omit hT in
+/-- Where the place taken and a place `W` selected now are both in no binding
+emptied since, locations of the state before the event select both. -/
 theorem both_selected {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)
     (valid : ∀ x, holderOf d.context q = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
-    (off : Off d gone W.root) (same : W.root = T.root) :
+    (off : Off d gone W.root) :
     ∃ G, ∃ l ∈ resolve (d.after pre) p, ∃ r ∈ resolve (d.after pre) q,
       RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G l y ∧
         RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G r x := by
   obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act
     G d.input = true := I.S.row.shares
-  obtain ⟨t, top⟩ := E.rooted
-  have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
-  have hy := (E.reaches root valid fresh hW off).chosen entry valid hW
-    (Option.isSome_iff_exists.mpr ⟨t, by rw [same]; exact top⟩)
+  have hx := target.chosen entry validp
+  have hy := (E.reaches root valid fresh hW off).chosen entry valid
   obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
   obtain ⟨⟨r, hr, sy⟩, _⟩ := hy
   exact ⟨G, l, hl, r, hr, sx, sy⟩
@@ -381,8 +380,7 @@ theorem prefix_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : T.covers W = true → Off d gone W.root) : T.covers W = false := by
   refine Bool.eq_false_iff.mpr fun cover => ?_
-  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW (off cover)
-    (ov_covers_iff.mp cover).1
+  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target validp root valid fresh hW (off cover)
   have no := (chosen_compared I sx sy).2.1 (apart l hl r hr)
   rw [no.1 T hT W hW] at cover
   cases cover
@@ -396,7 +394,7 @@ theorem place_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : W.root = T.root → Off d gone W.root) : T.overlaps W = false := by
   by_cases same : W.root = T.root
-  · obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW (off same) same
+  · obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target validp root valid fresh hW (off same)
     exact (chosen_beside I sx sy (apart l hl r hr)).1 T hT W hW
   · exact ov_overlaps_of_root fun eq => same eq.symm
 
@@ -427,16 +425,13 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
   have mem := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
   rcases word_base fresh mem with ⟨q, base, at_, parent⟩ | ⟨len, _⟩
   · rw [at_] at same off ⊢
-    have rootT : q.root = T.root := same
     have above : T.covers (q.below [w]) = false := by
       refine Bool.eq_false_iff.mpr fun cover => ?_
       obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b
         d.f.act G d.input = true := I.S.row.shares
-      obtain ⟨t, top⟩ := E.rooted
-      have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
+      have hx := target.chosen entry validp
       have reach := E.reaches root valid base (List.mem_singleton_self q) off
-      have hy := reach.chosen entry valid (List.mem_singleton_self q)
-        (Option.isSome_iff_exists.mpr ⟨t, by rw [rootT]; exact top⟩)
+      have hy := reach.chosen entry valid
       rcases cover_one cover with above | eq
       · rw [chosen_misses I hx hy target.1 reach.1 slot apart hT] at above
         cases above

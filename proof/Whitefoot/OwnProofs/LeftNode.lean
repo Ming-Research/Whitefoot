@@ -294,7 +294,8 @@ theorem row_tails (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mod
   have strands := tail_strands control
   rw [Machine.afterRow_strands m s store evs] at strands
   have after := (congrArg Machine.strands eq).trans strands
-  refine ⟨_, SharesKept.own_strand h after (ExitOthers.strand_id h.2.2.1), hm, ?_⟩
+  have sid : st.id = s := ExitOthers.strand_id h.2.2.1
+  refine ⟨_, SharesKept.own_strand h after sid, hm, ?_⟩
   exact List.mem_append_right _ (List.mem_singleton_self _)
 
 /-- A step of a strand that owes the end of an activation leaves it owed, or

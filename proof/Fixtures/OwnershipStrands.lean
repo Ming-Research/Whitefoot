@@ -16,8 +16,8 @@ join's node, and every machine by the shape of its strands
 The accepted programs: F1 starts a function, binds its result, joins it and
 uses the result; F2 starts two calls as whole statements and joins them at
 the return; F3's started function calls another function in a loop; F4 closes
-the scope of a bound start's binding before its join; F5 makes a self
-transfer with a bound start unjoined and joins it after the transfer; F6 joins
+the scope of a bound start's binding before its join; F5 starts
+a function that calls itself in tail position beside another strand; F6 joins
 onto a live binding a reference names; F7 starts a function whose entry node is
 a loop's head. Each keeps a started function, and the starter's stretch between a start and its
 join, to a few steps: the walk follows a tree of interleavings.
@@ -120,20 +120,19 @@ def f4 : Lowered := { prog := [
       nd [retStatus 0] []] },
   echo] }
 
-/-- F5: function 1 starts `echo`, makes a self transfer with the start
-unjoined, and joins it in the activation the transfer enters. -/
+/-- F5: function 1, started beside `echo`, calls itself in tail position, so
+the self transfer may run before, after or between the steps of the other
+strands. -/
 def f5 : Lowered := { prog := [
-  { locals := [("r", "u64", .own)],
-    nodes := [
-      nd [.call 1 [.own (lit (bool true))] [] ["r"] false] [1],
-      nd [.scopeExit [["r"]]] [2],
+  { nodes := [
+      nd [.start 1 [lit (bool true)] none] [1],
+      nd [.start 2 [lit (u 1)] none] [2],
+      nd [.join] [3],
       nd [retStatus 0] []] },
   { params := [("more", "bool", .own)], results := ["u64"],
     nodes := [
-      nd [.branch (B "more")] [1, 3],
-      nd [.start 2 [lit (u 3)] none] [2],
+      nd [.branch (B "more")] [1, 2],
       nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [],
-      nd [.join] [4],
       nd [.ret [.leaf (lit (u 3))] none] []] },
   echo] }
 

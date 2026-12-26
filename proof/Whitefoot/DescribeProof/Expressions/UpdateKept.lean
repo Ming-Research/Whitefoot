@@ -92,7 +92,7 @@ theorem entry_missed (I : Inside d pre post e) {u : Store} (same : ∀ R, u.root
       (same _).symm.trans bound
     have saved : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
       WriteSource.binder_start I.S.row.toRowRun binder (fun p g mem => by
-        have goes := I.S.goes mem
+        have goes := I.S.goes _ mem
         simp [Ev.endsStep] at goes) I.S.row.finalBoundary now
     obtain ⟨⟨name, t, mode⟩, param, held, get, mem⟩ := entry
     have apart := I.S.row.apart name t mode held q o param get (.inr mem) (root.trans opened)
@@ -146,11 +146,6 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     reads_roots (I.recut path) shape size fun s hs => resolveAccesses_read hs
   have kind : a.kind = .consume := (RowOwners.match_loc matched).1
   -- the locations that select the place taken and what the reference holds
-  obtain ⟨_, _, typed⟩ := consume_address (d := d.cut path) kind held
-  obtain ⟨t, top, _⟩ := Option.bind_eq_some_iff.mp typed
-  have types : d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames I.s₁ :=
-    types_since (d := d) (gone := []) (by simp) fun R _ => same R
-  have top : d.R.rootTy d.st.frames s a.place.root = some t := top
   simp only [accessHeld] at held
   split at held
   case h_2 => cases held
@@ -160,8 +155,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
   obtain ⟨G, shared⟩ := I.S.row.shared
   have entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
     d.input = true := shared.1
-  obtain ⟨⟨l, hl, sx⟩, _⟩ := reach.chosen (I := I) entry validp hT
-    (Option.isSome_iff_exists.mpr ⟨t, by rw [← types]; exact top⟩)
+  obtain ⟨⟨l, hl, sx⟩, _⟩ := reach.chosen (I := I) entry validp
   have good : Joins.Good (fun _ => True) (d.after pre) := by
     have h := RowEdit.prefix_good (d := I.S.row.toRowRun) (pre := pre) (List.prefix_refl _)
     rw [I.S.state] at h
@@ -193,7 +187,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
   -- a key set
   have quiet : ∀ e ∈ I.S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e he n p guard rfl
-    have goes := I.S.goes he
+    have goes := I.S.goes _ he
     simp [Ev.endsStep] at goes
   have inKeys : z ∈ (old.capture ks).selectors := by cases old <;> exact key
   rcases RowKeySets.boundaries_keyed I.S.row shared quiet pre I.s₁ I.acc₁ I.S.row.finalBoundary g mem' valid
