@@ -24,7 +24,7 @@ fn pass(p: Parcel) -> result: Parcel pure {
 
 被拒：少了 `move`。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-16
 nocopy struct Parcel {
   value: u8;
 }
@@ -36,7 +36,7 @@ fn pass(p: Parcel) -> result: Parcel pure {
 
 被拒：反过来，给能复制的值写 `move`。一种意思只有一种写法。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-16
 fn main() -> status: std::process::ExitStatus pure {
   let flag = 1_u64 == 1_u64;
   let dup = move flag;
@@ -68,7 +68,7 @@ fn spend() -> result: u32 pure {
 
 被拒：同一张票交了两次。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-17
 nocopy struct Ticket {
   number: u32;
 }
@@ -218,7 +218,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：`move guard.value` 越过了 `Guard` 自己的 `nodrop` 声明。
 
-```whitefoot reject PROV-6
+```whitefoot reject PROV-7
 nodrop struct Guard {
   value: Box<u64>;
 }
@@ -274,7 +274,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：`first` 里的旧 `Token` 不能丢。
 
-```whitefoot reject WIN-3
+```whitefoot reject WIN-4
 nodrop struct Token {
   value: u64;
 }

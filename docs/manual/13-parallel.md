@@ -30,7 +30,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：下标换成 `done`。`done == k` 靠前面每次迭代都给 `done` 加了一才成立，一次迭代自己证不出来，两次迭代的 `done` 就分不开。
 
-```whitefoot reject RANGE-5
+```whitefoot reject PAR-3
 fn mark(out: &[u64]) -> result: unit writes(out) {
   let n = out^.len;
   let done = 0_u64;

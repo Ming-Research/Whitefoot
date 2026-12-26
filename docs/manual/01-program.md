@@ -32,7 +32,7 @@ fn other(x: u8) -> result: u8 pure {
 
 被拒：用制表符缩进。
 
-```whitefoot reject FORM-2
+```whitefoot reject FORM-8
 fn keep(x: u8) -> result: u8 pure {
 	return x;
 }
@@ -139,7 +139,7 @@ fn split(total: u64) -> (half: u64, rest: u64) pure {
 
 被拒：结果和参数都叫 `total`，契约里也没有 `ensures`。
 
-```whitefoot reject FN-9
+```whitefoot reject TYPE-6
 fn keep(total: u64) -> total: u64 pure {
   return total;
 }
@@ -207,7 +207,7 @@ fn main() -> status: ExitStatus pure {
 
 被拒：一个别名挪到了函数后面。
 
-```whitefoot reject MOD-4
+```whitefoot reject MOD-12
 alias ExitStatus = std::process::ExitStatus;
 
 fn main() -> status: ExitStatus pure {

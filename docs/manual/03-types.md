@@ -128,7 +128,7 @@ fn twice(p: Pair) -> result: u8 pure {
 
 被拒：其中一个字段是 `Box<u8>`。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-16
 struct Pair {
   left: u8;
   right: Box<u8>;
@@ -160,7 +160,7 @@ fn same(a: Point, b: Point) -> result: Bool pure {
 
 被拒：多了一个浮点字段。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 struct Point {
   x: u32;
   y: f64;
@@ -173,7 +173,7 @@ fn same(a: Point, b: Point) -> result: Bool pure {
 
 被拒：声明了 `nocopy`。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 nocopy struct Point {
   x: u32;
   y: u32;
@@ -270,7 +270,7 @@ fn pair() -> result: u8 pure {
 
 被拒：实参是 `Box<u8>`。
 
-```whitefoot reject PROV-6
+```whitefoot reject FN-2
 fn twice<T: copy>(value: T) -> (first: T, second: T) pure {
   return value, value;
 }
@@ -305,7 +305,7 @@ fn end() -> result: unit pure {
 
 被拒：`Lease` 声明成 `nodrop`。
 
-```whitefoot reject PROV-6
+```whitefoot reject FN-2
 nodrop struct Lease {
   slot: u8;
 }
@@ -558,7 +558,7 @@ fn whole() -> result: u64 pure {
 
 被拒：`Window` 声明成 `nocopy`。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-16
 nocopy struct Window {
   width: u64;
   height: u64;
