@@ -712,8 +712,7 @@ theorem opens_at (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} 
   obtain ⟨g, hg, gfn, s1, stands1, edge⟩ := point_edge accepts reads caller state
   obtain rfl : f = g := same_of_nodup_map reads.functionKeys f hf g hg (named.symm.trans gfn)
   obtain rfl : s0 = s1 := Option.some.inj (stands.symm.trans stands1)
-  have test : (testKind? s0.stmt).getD s0.stmt.prod = "atomic_stmt" := by simp [testKind?, valueForm?, kind]
-  obtain ⟨e, live, at_⟩ := edge fun isMatch => absurd (test.symm.trans isMatch) (by decide)
+  obtain ⟨e, live, at_⟩ := edge
   have mem : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p := by
     have : e ∈ (fnPoints f).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) f) := by
       rcases live with live | live <;>

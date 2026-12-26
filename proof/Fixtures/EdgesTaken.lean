@@ -156,6 +156,33 @@ def assigned : Step :=
 #guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 (acts := unwritten) ==
   [some { assigned with state := false, versions := false }]
 
+/-! ## A reference parameter to a part of a caller's value -/
+
+/-- `bump` writes through a reference to one field of `main`'s pair. -/
+def partPassed : String := program (pairDecl ++ "fn bump(slot: &u64) -> made: u64 writes(slot) {\n" ++
+    "  set slot^ = 9_u64;\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let x = bump(slot: &s.left);", "  let y = x;"]
+
+/-- The store with `main`'s pair holding these fields. -/
+def paired (left right : Int) (s : Store) : Store :=
+  { s with roots := s.roots.map fun (r, h) => match r with
+    | .binding _ x => (r, if x == binderName "s" [0] then
+        .owned (.agg false 0 (.full (.int 64 false left) (.full (.int 64 false right) .nil))) else h)
+    | _ => (r, h) }
+
+def bumped : Step := { assigned with from_ := ([0], 0), to_ := ([1], 0) }
+
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 == [some bumped]
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 (store := fun _ => paired 9 2) == [some bumped]
+-- The parameter's root is placed below the whole pair, and the clause on the
+-- roots the state is read under is of that pair. Another value of the field the
+-- reference does not select is refused by it, and the versions do not see it.
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 (store := fun _ => paired 9 3) ==
+  [some { bumped with state := false }]
+-- Another value of the field it selects is refused by both.
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 (store := fun _ => paired 8 2) ==
+  [some { bumped with state := false, versions := false }]
+
 /-! ## A displaced value -/
 
 /-- The parameters where an assignment's target holds a value, whose release

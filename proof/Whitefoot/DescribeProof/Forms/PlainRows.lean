@@ -255,7 +255,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       · rw [first] at one
         cases one
       · exact opening
-    obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads (match_arms premises.reads h.mem h.stands)
+    obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads
     have takes := opening_takes row first (read.whole first).1 (grown_at premises.reads h.mem h.stands) here h.stands
       premises.reads.types h.mem rfl opening spare fits unnamed begun
     rw [source, read.row, read.edges, ← h.own]

@@ -161,12 +161,11 @@ theorem Here.goes_on (h : Here R src m prior s f strand fn s0 st0 inputs) (accep
     (reads : R.Reads src) {e : SymEdge (R.setting src)}
     (he : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (exit : e.exit = none) :
     ∃ T, R.stateAt src (SPt.of e.dst) = some T := by
-  obtain ⟨g, hg, named, t0, stands, edge⟩ := point_edge accepts reads h.caller h.state
+  obtain ⟨g, hg, named, t0, stands, e0, he0, at_⟩ := point_edge accepts reads h.caller h.state
   have same : g = fn := same_of_nodup_map reads.functionKeys g hg fn h.mem (named.symm.trans h.named)
   subst same
   have same : t0 = s0 := Option.some.inj (stands.symm.trans h.stands)
   subst same
-  obtain ⟨e0, he0, at_⟩ := edge (match_arms reads hg stands)
   obtain ⟨mem, live⟩ : e0 ∈ (fnPoints g).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) g) ∧
       (reachable (entryOf g) (fnEdges (R.params src) (R.stateParams src) (R.source src) g).2).contains e0.src := by
     rcases he0 with h | h <;>
@@ -194,10 +193,9 @@ theorem stated_edges (accepts : R.Accepts src) (reads : R.Reads src) (mem : fn �
     (caller : p.caller = none) (named : p.fn = fn.name) (stands : stmtAt fn.body p.pos = some s0)
     {T : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some T) :
     symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn p ≠ [] := by
-  obtain ⟨g, hg, named', t0, stands', edge⟩ := point_edge accepts reads caller state
+  obtain ⟨g, hg, named', t0, _, e, he, at_⟩ := point_edge accepts reads caller state
   have same : g = fn := same_of_nodup_map reads.functionKeys g hg fn mem (named'.symm.trans named)
   subst same
-  obtain ⟨e, he, at_⟩ := edge (match_arms reads hg stands')
   have all : e ∈ (fnPoints g).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) g) := by
     rcases he with he | he <;>
     · have mem := (List.mem_filter.1 he).1
@@ -477,7 +475,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
   have mine : f.readAct.1 = s := by
     rw [H.own, ExitHistory.frame_ids (Others.owned_reached h free reach).1 run.2.1 (List.mem_of_find?_eq_some H.at_) f
       (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id H.at_]
-  obtain ⟨acts', begins, transfer⟩ := (H.listed h.accepts h.reads (match_arms h.reads H.mem H.stands)).2.1 e edge_
+  obtain ⟨acts', begins, transfer⟩ := (H.listed h.accepts h.reads).2.1 e edge_
   rw [begins.2 passed, acts] at transfer
   have formed := H.formed _ transfer
   have known : (st0.rootVer (referentName b)).isSome = true := by
@@ -567,7 +565,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
     · exact code
     · rw [code] at ran
       cases ran
-  have some_ := (H.listed h.accepts h.reads (match_arms h.reads H.mem H.stands)).1
+  have some_ := (H.listed h.accepts h.reads).1
   obtain ⟨pi, rd, fuel, whole, edges, row⟩ := late_stands (prm := R.params src) (sp := R.stateParams src) H.caller
     H.fn_ H.stands (by rcases phase with ⟨h, _⟩ | h <;> simp [h])
   have row := code.trans (row f.act)

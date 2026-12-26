@@ -260,10 +260,8 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
           · exact absurd zero (away atomic)
           · exact .inr ⟨rfl, .inl seven⟩
           · exact .inr ⟨rfl, .inr eight⟩
-          · have test : (testKind? t.stmt).getD t.stmt.prod = "atomic_stmt" := by simp [testKind?, valueForm?, kind]
-            obtain rfl := Option.some.inj (stands.symm.trans G.stands)
-            exact absurd (no_second stands kind eleven)
-              (G.listed h.accepts h.reads fun isMatch => absurd (test.symm.trans isMatch) (by decide)).1
+          · obtain rfl := Option.some.inj (stands.symm.trans G.stands)
+            exact absurd (no_second stands kind eleven) (G.listed h.accepts h.reads).1
         obtain ⟨o, place⟩ := before_ in_
         exact ⟨r, o, record, by rw [opened]; exact place⟩
 

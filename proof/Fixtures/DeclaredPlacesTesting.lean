@@ -345,4 +345,37 @@ private def otherReferences : List String :=
   let bad := (moves ++ values ++ matches_).flatMap Trial.failures ++ ends ++ derived ++ headers ++ otherReferences
   unless bad.isEmpty do throw (IO.userError ("more declared places: " ++ " | ".intercalate bad))
 
+/-! ## An input a join leaves out [STATE-4]
+
+The basis finds the inner arm's state contradictory, so the join after it is
+made without it. The arm moves one binding of the block outside, as every other
+way to the end does [LIV-1], and moves a part of another and makes that owner
+again. A moved binding stays a root of the state, so that input has each root
+the join has, as `Into.formedIn` asks (`State.hasRootsOf`). -/
+
+private def movedInLeftOut := withPurse ["  let t = Token(number: 5_u64, mark: 1_u64);", "  let k = s.count;", "  let n = 0_u64;",
+  "  if k <= 3_u64 {", "    if k > 5_u64 {", "      burn(old: move s.token);", "      set s = make_purse(first: 1_u64);",
+  "      burn(old: move t);", "      set n = 1_u64;", "    } else {", "      burn(old: move t);", "    }", "    set n = 2_u64;",
+  "  } else {", "    burn(old: move t);", "  }", "  let e = n;"]
+
+/-- The joins of a program that leave an input out: whether each has a root of
+the binding `x` of the statement at `pos`. -/
+private def leavingOut (text x : String) (pos : SPos) : List Bool :=
+  (treeOf text).toList.flatMap fun tree =>
+    let c := symOf tree
+    let states := Kernel.statesOf c srcDerives
+    c.table.filterMap fun (q, i) => match i with
+      | .join _ _ inputs =>
+        let ends := inputs.filterMap fun (p, acts) => (states.lookup p).map (·.applyAll acts)
+        if ends.any (basisContradictory _) then
+          some ((states.lookup q).any fun st => (st.rootVer (binderName x pos)).isSome)
+        else none
+      | _ => none
+
+#eval show IO Unit from do
+  let bad := Trial.failures { what := "moved in an arm left out", text := movedInLeftOut, holds := [("e", [5], 0)] }
+  unless bad.isEmpty do throw (IO.userError ("moves in an input left out: " ++ " | ".intercalate bad))
+#guard leavingOut movedInLeftOut "t" [1] == [true]
+#guard leavingOut movedInLeftOut "s" [0] == [true]
+
 end DeclaredPlaces
