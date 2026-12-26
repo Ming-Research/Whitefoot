@@ -51,7 +51,7 @@ def symRead (b : Body Ty) (i : Sym) : List (SAccess Ty) :=
 
 /-- What a list of accesses holds of the two reads that the source and a step
 count differently: the number of reads each key's bytes take, and whether the
-length a range reference captured (`capturedLength`) is read at all. -/
+length a range reference captured (`isCapturedLength`) is read at all. -/
 structure ReadWidths where
   key : Sym → Nat
   length : Bool
@@ -173,7 +173,7 @@ theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p 
 /-- Whether a written place is the length of the run of elements a reference
 variable names, `r^.len`: the count the reference captured when it was formed,
 which no place holds. -/
-def capturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+def isCapturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   match p.root, p.steps with
   | .binding r, [.deref, .measure w] =>
     w == Layout.len &&
@@ -184,49 +184,49 @@ def capturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
 
 /-- Whether a list with the widths `kw` holds no read at `p` itself. -/
 def lengthOmitted (kw : ReadWidths) (c : Ctx Ty) (p : RPlace Ty) : Bool :=
-  !kw.length && capturedLength c.tc c.body p
+  !kw.length && isCapturedLength c.tc c.body p
 
 /-- The read of a written place by value, after those that resolve it: none
 where it is a captured length the list leaves out, for reading a measure reads
 only the storage that holds it [OP-15], here the reference. -/
-def readAt (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+def valueRead (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   if lengthOmitted kw c p then [] else [⟨.read, resolve st p, false, some p, none⟩]
 
 omit [DecidableEq Ty] in
-theorem readAt_cases (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    readAt kw c st p = [] ∨ readAt kw c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
-  unfold readAt
+theorem valueRead_cases (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    valueRead kw c st p = [] ∨ valueRead kw c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
+  unfold valueRead
   split
   · exact .inl rfl
   · exact .inr rfl
 
 omit [DecidableEq Ty] in
-theorem readAt_mem {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
-    (h : sa ∈ readAt kw c st p) : sa = ⟨.read, resolve st p, false, some p, none⟩ := by
-  rcases readAt_cases kw c st p with e | e
+theorem valueRead_mem {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
+    (h : sa ∈ valueRead kw c st p) : sa = ⟨.read, resolve st p, false, some p, none⟩ := by
+  rcases valueRead_cases kw c st p with e | e
   · rw [e] at h
     cases h
   · rw [e] at h
     exact List.mem_singleton.mp h
 
 omit [DecidableEq Ty] in
-theorem readAt_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
-    (h : sa ∈ readAt kw c st p) : sa.kind = .read := by
-  rw [readAt_mem h]
+theorem valueRead_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
+    (h : sa ∈ valueRead kw c st p) : sa.kind = .read := by
+  rw [valueRead_mem h]
 
 omit [DecidableEq Ty] in
 /-- The static list holds the read of every place read by value. -/
-theorem readAt_static (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    readAt oneRead c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
-  simp [readAt, lengthOmitted, oneRead]
+theorem valueRead_static (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    valueRead oneRead c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
+  simp [valueRead, lengthOmitted, oneRead]
 
 omit [DecidableEq Ty] in
 /-- A captured length is resolved by one read, of the reference. -/
 theorem captured_resolve {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
-    (h : capturedLength c.tc c.body p = true) :
+    (h : isCapturedLength c.tc c.body p = true) :
     p.steps.getLast? = some (.measure Layout.len) ∧
       ∃ r, resolveAccesses kw c st p = [⟨.read, [bindingLoc r], false, none, none⟩] := by
-  unfold capturedLength at h
+  unfold isCapturedLength at h
   split at h
   · rename_i r w root steps
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -245,10 +245,10 @@ theorem captured_resolve {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RP
   · cases h
 
 /-- The accesses of an operand: its resolution, then a read of a bare place
-(`readAt`) or a consumption. -/
+(`valueRead`) or a consumption. -/
 def leafAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Leaf Ty → List (SAccess Ty)
   | .lit _ => []
-  | .use p .bare => resolveAccesses kw c st p ++ readAt kw c st p
+  | .use p .bare => resolveAccesses kw c st p ++ valueRead kw c st p
   | .use p .move => resolveAccesses kw c st p ++ [⟨.consume, resolve st p, false, some p, none⟩]
 
 /-- The temporary a node's step puts a value in that its control releases. -/
@@ -376,7 +376,7 @@ statement reads its handle once and writes its binding the reference to the
 object's state before it begins; its guard's reads, and its completion, are
 steps of the statement and not of the node's row [SHARE-2, SHARE-3]. Forming
 a map's entries reads the key set that selects them [OP-4]. A place read by
-value is read as `readAt` says. The event
+value is read as `valueRead` says. The event
 is the node's at index `k`, which names its temporaries (`evTempReleases`). -/
 def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess Ty)
   | .init x s => s.leaves.flatMap (leafAccesses kw c st) ++ [⟨.write, [bindingLoc x], false, none, none⟩]
@@ -398,7 +398,7 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
     resolveAccesses kw c st p ++ resolveAccesses kw c st q ++
       [⟨.read, resolve st p, false, some p, none⟩, ⟨.read, resolve st q, false, some q, none⟩,
        ⟨.write, resolve st p, false, some p, none⟩, ⟨.write, resolve st q, false, some q, none⟩]
-  | .read p => resolveAccesses kw c st p ++ readAt kw c st p
+  | .read p => resolveAccesses kw c st p ++ valueRead kw c st p
   | .formRef r p => resolveAccesses kw c st p ++ [⟨.write, [bindingLoc r], false, none, none⟩]
   | .formEntries r m keys _ =>
     resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
@@ -1777,7 +1777,7 @@ They are accesses of the statement and none of the row that begins it, so
 def Ev.guardAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
   | .atomicBegin x h g =>
     let inside := (evStep c st (.atomicBegin x h g)).1
-    g.flatMap fun p => resolveAccesses kw c inside p ++ readAt kw c inside p
+    g.flatMap fun p => resolveAccesses kw c inside p ++ valueRead kw c inside p
   | _ => []
 
 /-- Whether every function's effect row covers what its body reaches through
@@ -3310,11 +3310,11 @@ theorem leaf_split (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace T
     | false =>
       have eq : leafAccesses kw c st (.use p .bare) =
           resolveAccesses kw c st p ++ [⟨.read, resolve st p, false, some p, none⟩] := by
-        simp [leafAccesses, readAt, omitted]
+        simp [leafAccesses, valueRead, omitted]
       exact .inl ⟨.read, rfl, eq, made eq (by rw [omitted]; rfl)⟩
     | true =>
       have eq : leafAccesses kw c st (.use p .bare) = resolveAccesses kw c st p := by
-        simp [leafAccesses, readAt, omitted]
+        simp [leafAccesses, valueRead, omitted]
       obtain ⟨last, r, one⟩ := captured_resolve (kw := kw) (st := st) (Bool.and_eq_true_iff.mp omitted).2
       refine .inr ⟨rfl, eq, last, ⟨r, one⟩, fun before accs n => ?_⟩
       rw [use, omitted, eq, one]

@@ -1630,8 +1630,8 @@ theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (
   fun _ h _ nonread => absurd (resolveAccesses_read h) nonread
 
 omit [DecidableEq Ty] in
-theorem bound_readAt (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (readAt kw c st p) :=
-  fun _ h _ nonread => absurd (readAt_read h) nonread
+theorem bound_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (valueRead kw c st p) :=
+  fun _ h _ nonread => absurd (valueRead_read h) nonread
 
 omit [DecidableEq Ty] in
 theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafAccesses kw c st l) := by
@@ -1641,7 +1641,7 @@ theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafA
     cases mode with
     | bare =>
       simp only [leafAccesses]
-      exact .append (bound_resolve c st p) (bound_readAt c st p)
+      exact .append (bound_resolve c st p) (bound_valueRead c st p)
     | move =>
       simp only [leafAccesses]
       exact .append (bound_resolve c st p) (.cons bound_placed .nil)
@@ -1656,7 +1656,7 @@ theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       | exact AllBound.nil
       | exact leaves _
       | exact bound_resolve _ _ _
-      | exact bound_readAt _ _ _
+      | exact bound_valueRead _ _ _
       | exact bound_leaf _ _ _
       | exact bound_word _ _ _
       | exact bound_binding

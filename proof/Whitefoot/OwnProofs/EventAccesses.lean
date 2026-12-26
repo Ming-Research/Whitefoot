@@ -418,8 +418,8 @@ theorem operand_access {x : Arg Ty} {left right : List (SAccess Ty)} {sa : SAcce
     | use p m =>
       cases m with
       | bare =>
-        have eq : resolveAccesses kw c a p ++ readAt kw c a p = left ++ sa :: right := eq
-        rcases readAt_cases kw c a p with none_ | read
+        have eq : resolveAccesses kw c a p ++ valueRead kw c a p = left ++ sa :: right := eq
+        rcases valueRead_cases kw c a p with none_ | read
         · rw [none_, List.append_nil] at eq
           exact ⟨fun s hs => resolveAccesses_read (eq ▸ List.mem_append_left _ hs), p, rfl, .inl (by rw [eq]; simp)⟩
         · rw [read] at eq

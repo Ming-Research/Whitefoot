@@ -651,13 +651,13 @@ theorem moved_resolve (c : Ctx Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : R
   AllOf.reads (fun _ h => moved_read h) (RowEditEvents.allRead_resolveAccesses c st p)
 
 omit [DecidableEq Ty] in
-theorem placed_readAt (c : Ctx Ty) (a st : AState Ty) (p : RPlace Ty) : AllOf (Placed a) (readAt kw c st p) :=
-  fun _ h => placed_read (readAt_read h)
+theorem placed_valueRead (c : Ctx Ty) (a st : AState Ty) (p : RPlace Ty) : AllOf (Placed a) (valueRead kw c st p) :=
+  fun _ h => placed_read (valueRead_read h)
 
 omit [DecidableEq Ty] in
-theorem moved_readAt (c : Ctx Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
-    AllOf (MovedFrom ls) (readAt kw c st p) :=
-  fun _ h => moved_read (readAt_read h)
+theorem moved_valueRead (c : Ctx Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
+    AllOf (MovedFrom ls) (valueRead kw c st p) :=
+  fun _ h => moved_read (valueRead_read h)
 
 omit [DecidableEq Ty] in
 theorem placed_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) : AllOf (Placed a) (leafAccesses kw c a l) := by
@@ -667,7 +667,7 @@ theorem placed_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) : AllOf (Placed a
     cases mode with
     | bare =>
       simp only [leafAccesses]
-      exact .append (placed_resolve c a a p) (placed_readAt c a a p)
+      exact .append (placed_resolve c a a p) (placed_valueRead c a a p)
     | move =>
       simp only [leafAccesses]
       exact .append (placed_resolve c a a p) (.cons placed_at .nil)
@@ -681,7 +681,7 @@ theorem moved_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf 
     cases mode with
     | bare =>
       simp only [leafAccesses]
-      exact .append (moved_resolve c ls a p) (moved_readAt c ls a p)
+      exact .append (moved_resolve c ls a p) (moved_valueRead c ls a p)
     | move =>
       simp only [leafAccesses]
       exact .append (moved_resolve c ls a p) (.cons (fun _ q h => by cases h; exact mem) .nil)
@@ -719,7 +719,7 @@ theorem placed_other (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     repeat' first
       | exact AllOf.nil
       | exact placed_resolve _ _ _ _
-      | exact placed_readAt _ _ _ _
+      | exact placed_valueRead _ _ _ _
       | exact placed_leaf _ _ _
       | exact placed_at
       | exact placed_none
@@ -813,7 +813,7 @@ theorem moved_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     repeat' first
       | exact AllOf.nil
       | exact moved_resolve _ _ _ _
-      | exact moved_readAt _ _ _ _
+      | exact moved_valueRead _ _ _ _
       | exact moved_none
       | exact moved_read rfl
       | refine AllOf.append ?_ ?_

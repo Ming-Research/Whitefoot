@@ -409,10 +409,10 @@ theorem noWrites_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     NoWrites (resolveAccesses kw c st p) :=
   fun _ h => by rw [resolveAccesses_read h]; decide
 
-theorem noWrites_readAt (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : NoWrites (readAt kw c st p) :=
-  fun _ h => by rw [readAt_read h]; decide
+theorem noWrites_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : NoWrites (valueRead kw c st p) :=
+  fun _ h => by rw [valueRead_read h]; decide
 
-attribute [local simp] noWrites_resolve noWrites_readAt
+attribute [local simp] noWrites_resolve noWrites_valueRead
 
 theorem noWrites_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     NoWrites (leafAccesses kw c st l) := by
@@ -1693,7 +1693,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
   | read p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)
-    · exact absurd hk (noWrites_readAt c a p sa h)
+    · exact absurd hk (noWrites_valueRead c a p sa h)
   | test p _ | branch p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)

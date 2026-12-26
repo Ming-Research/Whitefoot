@@ -788,10 +788,10 @@ theorem Here.read {p : RPlace Ty} (H : Here d pre (.read p) post s prior) (next 
     BoundaryShaped d (pre ++ [.read p]) u := by
   refine H.reads next (fun a ha => ?_) rfl rfl cut'
   have ha' : a ∈ resolveAccesses d.widths d.context (d.captures pre).input p ++
-      readAt d.widths d.context (d.captures pre).input p := ha
+      valueRead d.widths d.context (d.captures pre).input p := ha
   rcases List.mem_append.mp ha' with h | h
   · exact RowEditEvents.allRead_resolveAccesses _ _ p a h
-  · exact readAt_read h
+  · exact valueRead_read h
 
 theorem Here.storeRef {r : String} {p : RPlace Ty} (H : Here d pre (.storeRef r p) post s prior) (next : InnerBoundary d (pre ++ [.storeRef r p]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.storeRef r p]) u prior') :

@@ -843,10 +843,10 @@ private theorem targets_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
 omit [DecidableEq Ty] in
-private theorem targets_readAt (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Targets ok (readAt kw c a p) :=
-  fun _ h kind => by rw [readAt_read h] at kind; cases kind
+private theorem targets_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Targets ok (valueRead kw c a p) :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
 
-attribute [local simp] targets_resolve targets_readAt
+attribute [local simp] targets_resolve targets_valueRead
 
 omit [DecidableEq Ty] in
 private theorem targets_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
@@ -1183,11 +1183,11 @@ private theorem consumes_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
 omit [DecidableEq Ty] in
-private theorem consumes_readAt (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    Targets ok (readAt kw c a p) .consume :=
-  fun _ h kind => by rw [readAt_read h] at kind; cases kind
+private theorem consumes_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    Targets ok (valueRead kw c a p) .consume :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
 
-attribute [local simp] consumes_resolve consumes_readAt
+attribute [local simp] consumes_resolve consumes_valueRead
 
 omit [DecidableEq Ty] in
 private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Leaf Ty)

@@ -416,7 +416,7 @@ def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
 /-- A place read by value: the length a range reference captured is counted
 from the reference, which alone is read. -/
 def readRow (b : Body T) (act : ActId) (p : RPlace T) (k : Held → Row Pt) : Row Pt :=
-  match p.root, capturedLength cells b p with
+  match p.root, isCapturedLength cells b p with
   | .binding r, true =>
     .read (Place.binding act r) fun h =>
       match h with

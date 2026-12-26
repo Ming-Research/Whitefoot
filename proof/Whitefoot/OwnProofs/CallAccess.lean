@@ -65,7 +65,7 @@ private theorem operand_kind (c : Ctx Ty) (s : AState Ty) {args : List (Arg Ty)}
       cases mode <;> simp only [leafAccesses, List.mem_append, List.mem_singleton] at atArg
       · rcases atArg with rd | rd
         · exact .inl (RowBinding.resolution_reads c s p rd)
-        · exact .inl (readAt_read rd)
+        · exact .inl (valueRead_read rd)
       · rcases atArg with rd | eq
         · exact .inl (RowBinding.resolution_reads c s p rd)
         · exact .inr ⟨p, ha, eq⟩

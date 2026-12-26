@@ -81,7 +81,7 @@ private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allo
     cases mode with
     | bare =>
       simp only [leafAccesses]
-      exact .append (rooted_resolve c a p) (.reads fun _ h => readAt_read h)
+      exact .append (rooted_resolve c a p) (.reads fun _ h => valueRead_read h)
     | move =>
       simp only [leafAccesses]
       exact .append (rooted_resolve c a p)
@@ -166,7 +166,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
       (.cons (fun h => absurd rfl h) (.cons (fun _ => binder r) .nil))
   | read p =>
     simp only [evAccesses]
-    exact .append (rooted_resolve _ _ _) (.reads fun _ h => readAt_read h)
+    exact .append (rooted_resolve _ _ _) (.reads fun _ h => valueRead_read h)
   | test p v | branch p | handle x p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil)

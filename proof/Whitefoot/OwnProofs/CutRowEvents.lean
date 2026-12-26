@@ -71,10 +71,10 @@ private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     split <;> simp [wordRead] <;> split <;> simp
 
 omit [DecidableEq Ty] in
-private theorem unmarked_readAt (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Unmarked (readAt kw c st p) :=
-  fun _ h => by rw [readAt_mem h]
+private theorem unmarked_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Unmarked (valueRead kw c st p) :=
+  fun _ h => by rw [valueRead_mem h]
 
-attribute [local simp] unmarked_resolve unmarked_readAt
+attribute [local simp] unmarked_resolve unmarked_valueRead
 
 omit [DecidableEq Ty] in
 private theorem unmarked_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : Unmarked (leafAccesses kw c st l) := by

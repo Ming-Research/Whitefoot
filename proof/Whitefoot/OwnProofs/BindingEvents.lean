@@ -245,9 +245,9 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
     · exact writes_go I T rest (whole_if (whole_map (tempName "arg") _))
   | read p =>
     have ok : accessRejection d.context (d.after pre) p = none := by simpa [evStep] using clean
-    have here : resolveAccesses d.widths d.context (d.after pre) p ++ readAt d.widths d.context (d.after pre) p =
+    have here : resolveAccesses d.widths d.context (d.after pre) p ++ valueRead d.widths d.context (d.after pre) p =
         left ++ sa :: right := whole
-    rcases readAt_cases d.widths d.context (d.after pre) p with none_ | one
+    rcases valueRead_cases d.widths d.context (d.after pre) p with none_ | one
     · rw [none_] at here
       exact form (named p (by simp [Ev.places])) (FirstEvent.access ok) (no_part ok) here (by simp)
     · rw [one] at here

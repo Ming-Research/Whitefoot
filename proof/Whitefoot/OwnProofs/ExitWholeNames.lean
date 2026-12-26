@@ -122,7 +122,7 @@ theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     cases mode with
     | bare =>
       simp only [leafAccesses]
-      exact .append (.of_reads (allReads_resolve c st p)) (.of_reads fun _ h => readAt_read h)
+      exact .append (.of_reads (allReads_resolve c st p)) (.of_reads fun _ h => valueRead_read h)
     | move =>
       simp only [leafAccesses]
       exact .append (.of_reads (allReads_resolve c st p)) (.cons wholeIn_placed .nil)
@@ -172,7 +172,7 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       (.cons wholeIn_placed (.cons wholeIn_placed (.cons wholeIn_placed (.cons wholeIn_placed .nil))))
   | read p =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _)) (.of_reads fun _ h => readAt_read h)
+    exact .append (.of_reads (allReads_resolve _ _ _)) (.of_reads fun _ h => valueRead_read h)
   | formRef r p =>
     simp only [evAccesses]
     exact .append (.of_reads (allReads_resolve _ _ _))

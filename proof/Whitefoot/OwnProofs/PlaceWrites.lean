@@ -518,7 +518,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
               | use q m =>
                 cases m <;> rcases List.mem_append.mp hx with hx | hx
                 · rw [resolveAccesses_read hx]; simp
-                · rw [readAt_read hx]; simp
+                · rw [valueRead_read hx]; simp
                 · rw [resolveAccesses_read hx]; simp
                 · rw [List.mem_singleton.mp hx]; simp
             · rcases List.mem_append.mp hx with hx | hx

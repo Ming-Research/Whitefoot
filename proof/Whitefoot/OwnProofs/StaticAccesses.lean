@@ -65,10 +65,10 @@ theorem resolveAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (
     | key i => exact keyAccesses_listed c.body st i
     | _ => exact .refl _
 
-theorem readAt_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Listed (readAt kw c st p) (readAt oneRead c st p) := by
+theorem valueRead_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Listed (valueRead kw c st p) (valueRead oneRead c st p) := by
   intro a ha
-  rw [readAt_static, readAt_mem ha]
+  rw [valueRead_static, valueRead_mem ha]
   exact ⟨_, List.mem_singleton_self _, rfl, rfl, rfl⟩
 
 theorem leafAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
@@ -77,7 +77,7 @@ theorem leafAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (l :
   | lit => exact .refl _
   | use p m =>
     cases m with
-    | bare => exact .append (resolveAccesses_listed c st p) (readAt_listed c st p)
+    | bare => exact .append (resolveAccesses_listed c st p) (valueRead_listed c st p)
     | move => exact .append (resolveAccesses_listed c st p) (.refl _)
 
 variable [DecidableEq Ty]
@@ -89,7 +89,7 @@ theorem evAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (k : N
     repeat' first
       | exact leafAccesses_listed _ _ _
       | exact resolveAccesses_listed _ _ _
-      | exact readAt_listed _ _ _
+      | exact valueRead_listed _ _ _
       | apply Listed.append
       | (apply Listed.flatMap; intro x; try dsimp only)
       | exact Listed.refl _

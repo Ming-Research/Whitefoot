@@ -858,8 +858,8 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   List.filter_eq_nil_iff.mpr fun _ h => by rw [resolveAccesses_read h]; decide
 
 omit [DecidableEq Ty] in
-private theorem readAt_takes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : staticTakes (readAt kw c a p) = [] :=
-  List.filter_eq_nil_iff.mpr fun _ h => by rw [readAt_read h]; decide
+private theorem valueRead_takes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : staticTakes (valueRead kw c a p) = [] :=
+  List.filter_eq_nil_iff.mpr fun _ h => by rw [valueRead_read h]; decide
 
 private def moves (ls : List (Leaf Ty)) : List (RPlace Ty) :=
   ls.filterMap fun
@@ -875,7 +875,7 @@ private theorem leaf_takes (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
   cases l with
   | lit => rfl
   | use p sp =>
-    cases sp <;> simp only [leafAccesses, static_append, resolve_reads, readAt_takes, List.nil_append] <;> rfl
+    cases sp <;> simp only [leafAccesses, static_append, resolve_reads, valueRead_takes, List.nil_append] <;> rfl
 
 omit [DecidableEq Ty] in
 private theorem leaves_take (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
@@ -943,7 +943,7 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   case pop => exact (np ⟨_, _, rfl⟩).elim
   all_goals
     refine ⟨?_, by exact eq _⟩
-    simp only [evAccesses, Ev.operands, static_append, resolve_reads, readAt_takes, leaves_take, leaf_takes,
+    simp only [evAccesses, Ev.operands, static_append, resolve_reads, valueRead_takes, leaves_take, leaf_takes,
       binder, covered, tail, List.append_nil, List.nil_append]
     <;> try rfl
   case init => simp [staticTakes]

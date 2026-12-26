@@ -213,7 +213,7 @@ theorem guardAccesses_read {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev
     simp only [Ev.guardAccesses, List.mem_flatMap, List.mem_append] at h
     obtain ⟨q, _, h | h⟩ := h
     · exact resolveAccesses_read h
-    · exact readAt_read h
+    · exact valueRead_read h
   | _ => simp [Ev.guardAccesses] at h
 
 /-- What chapter 9's judgments give of the locations one event reaches. -/

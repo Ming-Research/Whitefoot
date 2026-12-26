@@ -597,7 +597,7 @@ theorem leaf_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (l : Leaf Ty)
       simp only [leafAccesses, List.mem_append] at hs
       rcases hs with hs | hs
       · exact .of_read (allRead_resolveAccesses c a p sa hs)
-      · exact .of_read (readAt_read hs)
+      · exact .of_read (valueRead_read hs)
     | move =>
       simp only [leafAccesses, List.mem_append, List.mem_singleton] at hs
       rcases hs with hs | hs
@@ -1208,7 +1208,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | assign p s => exact cert_assign c a k p s facts clean
   | update p f args ws => exact cert_update c a k p f args ws facts clean
   | swap p q => exact cert_swap c a k p q facts clean
-  | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append fun _ h => readAt_read h)
+  | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append fun _ h => valueRead_read h)
   | formRef r p => exact cert_formRef c a k r p facts
   | formEntries r m ks i => exact cert_formEntries c a k r m ks i facts
   | formRange r b lo hi => exact cert_formRange c a k r b lo hi facts

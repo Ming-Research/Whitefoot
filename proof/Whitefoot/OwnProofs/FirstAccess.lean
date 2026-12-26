@@ -334,8 +334,8 @@ theorem place_first (fit : Fit c a p) (owner : ∀ x, ownRoot c p = some x → x
 /-- The same of a place read by value. -/
 theorem read_first (fit : Fit c a p) (owner : ∀ x, ownRoot c p = some x → x ∈ a.live)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x ∧ AccessKind.read = .read)
-    (h : (resolveAccesses kw c a p ++ readAt kw c a p).head? = some sa) : First c a sa := by
-  rcases readAt_cases kw c a p with none_ | one
+    (h : (resolveAccesses kw c a p ++ valueRead kw c a p).head? = some sa) : First c a sa := by
+  rcases valueRead_cases kw c a p with none_ | one
   · rw [none_, List.append_nil] at h
     exact resolve_first fit h
   · rw [one] at h
