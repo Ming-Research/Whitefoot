@@ -175,7 +175,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
     (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have out := count.out mem (Moves.still (s := st.id) (hs := st.holding) (m' := m) rfl rfl rfl rfl rfl)
+  have out := count.out mem (Moves.still (Θ := .nothing) (s := st.id) (hs := st.holding) (m' := m) rfl rfl rfl rfl rfl)
   have ready := (count.queue st mem).ready
   have item := (count.queue st mem).items p (by rw [due]; exact List.mem_cons_self)
   have once := count.owed_once mem
@@ -448,7 +448,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
               · cases wrote
           · cases joined
     obtain ⟨a, mv, amount, same⟩ := written
-    have out := count.out mem (Moves.still (s := st.id) (hs := st.holding) (m' := m) rfl rfl rfl rfl rfl)
+    have out := count.out mem (Moves.still (Θ := .nothing) (s := st.id) (hs := st.holding) (m' := m) rfl rfl rfl rfl rfl)
     have ended := mv.trans (.emit M st.id ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd M)))
     have dropped := ended.trans (.drops (as := ids.map fun i => ((i, 0) : ActId)) (ended.unique unique)
       (fun o ho => by rw [outstanding_emit, same]; exact out o ho) (fun x hx n v root => by
@@ -560,16 +560,16 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
   rcases atomic_full live found open_ more idle mode frames hss with ⟨seen', strands⟩ | strands
   · refine count.same live nd mv mem rfl (by exact rfl) strands rfl rfl (by simp [kids, awaited, mode]) (fun q => ?_)
       (fun _ h => h) idle idle open_ (fun k hk => ⟨k, hk, rfl⟩) (fun i hi => by cases hi) back
-      (fun a i => Linked.back rfl fun k hk j hj => ⟨k, hk, rfl, hj⟩)
+      (fun a i link => Linked.back (by exact rfl) (fun k hk j hj => ⟨k, hk, rfl, hj⟩) link)
     simp [mark, mode, Mode.begun]
   · refine count.same live nd mv mem rfl (by exact rfl) strands rfl rfl (by simp [kids, awaited, mode, frames])
       (fun q => ?_) (fun q hq => by rw [free] at hq; cases hq) idle idle open_ (fun k hk => ?_)
       (fun i hi => by cases hi) back
-      (fun a i => Linked.back rfl fun k hk j hj => by
+      (fun a i link => Linked.back (by exact rfl) (fun k hk j hj => by
         rw [frames]
         rcases List.mem_cons.mp hk with rfl | hk
         · exact ⟨g, List.mem_cons_self, rfl, hj⟩
-        · exact ⟨k, List.mem_cons_of_mem _ hk, rfl, hj⟩)
+        · exact ⟨k, List.mem_cons_of_mem _ hk, rfl, hj⟩) link)
     · have marks := contains_one o q
       have here : mark st q = if ([] : List ObjId).contains q || o == q then 1 else 0 := by
         simp only [mark, free, mode, Mode.begun]
@@ -728,6 +728,7 @@ theorem step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts 
     · exact joining reach joins count live found open_ more due mode frames waits hss back
     · exact atomic reach count live found open_ more due mode frames free hss back
 
+omit [DecidableEq Ty] in
 /-- The start of a run holds no handle. -/
 theorem typed_start : Typed R [] (Machine.start R.code : Machine P) := by
   refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result => ?_⟩
@@ -845,13 +846,13 @@ theorem counted (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
     Count R (fun _ => 0) m ∨ (m.ended.isSome = true ∧ m.endedByHost = true ∧ HandlesCountedIn m ∧
       ∃ e ∈ m.trace.toList, ∃ status, e.kind = .hostTermination status) := by
   induction run with
-  | start _ _ => exact .inl (start fun _ h => nomatch h)
+  | start _ _ => exact .inl (start (hist := none) fun _ h => by cases h)
   | @step m m' src run taken _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) taken
     cases src with
     | strand s =>
       rcases old here with old | ⟨done, _⟩
-      · exact .inl (strand_step keeps exits starts here run old (fun _ h => nomatch h) taken)
+      · exact .inl (strand_step (hist' := none) keeps exits starts here run old (fun _ h => by cases h) taken)
       · obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
         rw [(stepStrand_next_shape hu).1] at done
         cases done
