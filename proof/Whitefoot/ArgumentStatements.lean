@@ -106,10 +106,12 @@ the strand reaches under an atomic statement [SHARE-2, SHARE-3], since an
 immutable root admits reads only [EXEC-2], and one of these holds.
 
 - The storage lies in a binding of the activation at the strand's head, or a
-  write shown at that frame's node names it (`Realization.WriteNames`), as the
-  frame ran the node: at this turn, or at an earlier one, where the frame has
-  waited there since for a host's outcome, which the host produces, or for a
-  join.
+  write shown at the node that activation last ran names it
+  (`Realization.WriteNames`), as its frame ran the node: at this turn, or at an
+  earlier one, where the strand has waited since for a host's outcome, which
+  the host produces, or for a join. The frame that waits for a host already
+  stands at the point it goes on at, so its point does not say which node made
+  the call.
 - The frame runs code of a definition the build supplies, which is at no node,
   and a write shown at the call on the same strand that began its activation
   names it [PRE-1]. A start passes only values [WAIT-3], so code it runs
@@ -128,7 +130,8 @@ def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog :
       ((∃ d x, w.root = .binding d x) ∨ ∃ o, w.root = .state o ∧ o ∈ st.reach.holding) ∧
       ((∃ x, w.root = .binding fr.act x) ∨
         (∃ (q : Nat) (st₀ : Strand P) (g : Frame P), q ≤ p ∧ RunningFrame c env (ms q) s st₀ g ∧
-          g.act = fr.act ∧ g.point = fr.point ∧ r.WriteNames prog (ms q) g (ms p).store w) ∨
+          g.act = fr.act ∧ (∀ q' z h, q < q' → q' ≤ p → RunningFrame c env (ms q') s z h → h.act ≠ fr.act) ∧
+          r.WriteNames prog (ms q) g (ms p).store w) ∨
         ∃ (j : Nat) (st₀ : Strand P) (g : Frame P) (next : ActId),
           j < p ∧ BeginsAt c env (ms j) s st₀ g (ms (j + 1)) next ∧
           ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨

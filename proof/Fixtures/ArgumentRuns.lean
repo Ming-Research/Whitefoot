@@ -83,8 +83,12 @@ def values : Valuation
   | .at 104 => 1
   | _ => 0
 
-/-- Every overlapped run is taken; a case with none has no choice to make. -/
-def env : Env := { overlap := fun _ _ => true }
+/-- Every overlapped run is taken; a case with none has no choice to make. A
+host's outcome is a window of two elements. -/
+def env : Env where
+  overlap _ _ := true
+  inputs := { hostOutcome := fun _ _ =>
+    .owned (storage 2 8 0 ((List.range 8).map fun k => if k < 2 then some (u k) else none)) }
 
 namespace Case
 
@@ -108,7 +112,7 @@ def states (x : Case) (fn : String) (i : Nat) : OverlapAt T where
 def real (x : Case) : Realization T Pt where
   site := x.site
   entry := fun fn => if x.number fn < x.prog.length then some (x.number fn, 0) else none
-  supplied := fun pt => (x.prog[pt.1]?).bind fun f => if f.body.isNone then some f.name else none
+  supplied := fun pt => (x.prog[pt.1]?).bind fun f => if f.body.isNone && !f.host then some f.name else none
   inMember := fun pt => if x.inRun.contains pt then some (fnName pt.1) else none
   memberEnd := fun pt => if x.ends.contains pt then some (fnName pt.1) else none
   states := x.states
@@ -135,8 +139,8 @@ structure Taken where
 def runsFrom (c : Rows) : Nat → Machine Pt → List (List Taken)
   | 0, _ => [[]]
   | n + 1, m =>
-    let next := m.strands.filterMap fun st =>
-      (stepAt c env m (.strand st.id)).map fun m' => (StepSource.strand st.id, m')
+    let next := m.strands.flatMap fun st => [StepSource.strand st.id, .host st.id].filterMap fun src =>
+      (stepAt c env m src).map fun m' => (src, m')
     if next.isEmpty then [[]]
     else next.flatMap fun (src, m') => (runsFrom c n m').map (⟨m, src, m'⟩ :: ·)
 
@@ -334,7 +338,9 @@ def Case.changeNamed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (
         | _ => false
       let on := fun (m : Machine Pt) (g : Frame Pt) =>
         (running m).any fun y => y.1.id == st.id && y.2.act == g.act && y.2.point == g.point
-      let ran := (ms.take (p + 1)).any fun m => on m fr && x.writeNames m fr t.before.store w
+      let last := ((ms.take (p + 1)).filterMap fun m =>
+        ((running m).find? fun y => y.1.id == st.id && y.2.act == fr.act).map fun y => (m, y.2)).getLast?
+      let ran := last.any fun (m, g) => x.writeNames m g t.before.store w
       held && (own || ran || bs.any fun b => decide (b.index ≤ p) && on b.before b.frame &&
         ((b.act == fr.act && (x.real.supplied fr.point).isSome) ||
           (returns && (rest.head?).any fun g => g.act == b.frame.act)) &&
@@ -434,11 +440,14 @@ def kindless : Control Pt → Bool
   | .call .. | .start .. | .host .. | .endExecution .. | .ret .. | .tail .. => false
   | _ => true
 
-/-- The control is one the kind of its node ends with (`NodeRealized`). -/
+/-- The control is one the kind of its node ends with (`NodeRealized`). A host
+function of the cases has no row, so the host writes only the outcome. -/
 def Case.kindRealized (x : Case) (f : Fn T Clause) (node : NodeView T) (ctl : Control Pt) : Bool :=
   match node, ctl with
+  | .call site _, .host fn _ waits _ writes _ => (x.prog.fn? site.callee).any fun g =>
+      g.host && fn == g.name && waits == g.boundary.waits && g.boundary.row.isEmpty && writes.isEmpty
   | .call site _, .call e _ dests _ => (x.prog.fn? site.callee).any fun g =>
-      !site.starts && x.real.entry site.callee == some e && dests.length == g.boundary.results.length
+      !g.host && !site.starts && x.real.entry site.callee == some e && dests.length == g.boundary.results.length
   | .call site _, .start e _ dest _ walk => (x.prog.fn? site.callee).any fun g =>
       site.starts && x.real.entry site.callee == some e && (dest.isNone || g.boundary.results.length == 1) &&
         walk.isSome == dest.isNone
@@ -471,6 +480,7 @@ def Case.controlRealized (x : Case) (t : Taken) : Bool :=
       let returned := match ctl with
         | .call _ _ dests _ => resultsGo dests
         | .start _ _ dest _ _ => resultsGo dest.toList
+        | .host _ _ _ dest _ _ => resultsGo [dest]
         | _ => true
       let passed : Option (List (String × Held)) :=
         match ctl with
@@ -491,6 +501,9 @@ def Case.controlRealized (x : Case) (t : Taken) : Bool :=
                 | _ => true
               | _, _, _ => false
         | none, none => true
+        | some _, none => match ctl with
+          | .host .. => true
+          | _ => false
         | _, _ => false
       x.kindRealized f (b.node i) ctl && returned && named
   | _, _ => true
@@ -536,7 +549,7 @@ def Case.membersStay (x : Case) (t : Taken) : Bool :=
 /-- `SuppliedCodeConfined` of the points: a function with no body starts at a
 point of its own, which is no node's. -/
 def Case.suppliedPlaced (x : Case) : Bool :=
-  x.prog.zipIdx.all fun (f, k) => f.body.isSome ||
+  x.prog.zipIdx.all fun (f, k) => f.body.isSome || f.host ||
     x.real.entry f.name == some (k, 0) && x.real.supplied (k, 0) == some f.name && (x.site (k, 0)).isNone
 
 /-- `SuppliedCodeConfined` at a step: supplied code returns its results or
@@ -972,6 +985,19 @@ def returnsInto (shown : List PathAccess) : Case :=
        body := bodyOf [(.ret [(.owned, "Slots<u64>")], [], [])] }]
     [[fun _ => .finish (.ret [window 2 8])]]
 
+/-- `returnsInto` with a host function in place of `g`, whose call waits. While
+it waits, the frame of `f` stands at the point after the call. -/
+def hostReturnsInto (shown : List PathAccess) : Case :=
+  let x := returnsInto shown
+  { x with
+    prog := x.prog.map fun f =>
+      { f with
+        body := if f.name == fnName 2 then none else f.body
+        host := f.name == fnName 2
+        boundary := { f.boundary with waits := true } }
+    code := [(x.code[0]?).getD [], [into "w" fun w => appendTo w (goTo (1, 1)),
+      into "w" fun w => .finish (.host (fnName 2) [] true w [] (1, 2)), leave]] }
+
 /-- The callee's code sets what its first parameter was passed to the window. -/
 def retargets : Case :=
   pairOn slots4 appendRow
@@ -1006,10 +1032,14 @@ realizes no such call, whose result would go to a binding of the caller
 #eval expectEq "a shorter window returned into the parameter"
   ((returnsInto [wr (par "w")]).refusals, (returnsInto []).refusals)
   ([["Accepted"]], [["RealizesCalls", "StorageChangesNamedAt"]])
+/- The write a host makes is named at the node that made the call. -/
+#eval expectEq "a shorter window a host returns into the parameter"
+  ((hostReturnsInto [wr (par "w")]).refusals, (hostReturnsInto []).refusals)
+  ([["Accepted"]], [["RealizesCalls", "StorageChangesNamedAt"]])
 
 #eval expectNone "rows of a case that no execution runs"
   ((kept.map (·.2) ++ [onlyLen, onlyHead appendRow, startedWithReference, lowersInState appendRow, overwritesInState,
-    suppliedLowers, suppliedOverwrites, returnsInto [], retargets, memberTakes, takenAfter]).zipIdx.flatMap
+    suppliedLowers, suppliedOverwrites, returnsInto [], hostReturnsInto [], retargets, memberTakes, takenAfter]).zipIdx.flatMap
       fun (x, k) => x.idleRows.map fun pt => s!"case {k}: {pt}")
 
 /-- Cases that break a premise no case above does: a callee that goes on where

@@ -59,23 +59,24 @@ theorem before (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode =
   have live := (stepStrand_next_shape hss).1
   refine ⟨⟨h.1.2.2.1, live, h.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
   have stack := h.2.1.2 live s st h.2.2.1
-  rw [hp] at stack
+  rw [Strand.awaited_run hm, hp] at stack
   rw [hfr] at stack ⊢
   exact stack
 
 /-- The stack agrees after a step that leaves the running frame at another
-node of its function and the frames below it waiting. -/
+node of its function and the frames below it waiting, but at the places
+`holes` a later step of the strand writes. -/
 theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
-    {n : P} {cs : List StrandId} {releasing : List Place} (found : m'.strand? s = some X)
+    {n : P} {cs : List StrandId} {holes releasing : List Place} (found : m'.strand? s = some X)
     (now : X.frames = { f with point := n, children := cs } :: callers) {fn j k : Nat} {b : Body Ty}
     (here : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (there : R.nodeOf n = some (fn, k))
     {a : AState Ty} (state : R.stateAt fn k = some a)
     (agree : CapturesCarried R.tc (reboundAt b k) a (R.val m f)
         (R.val m' { f with point := n, children := cs }) m'.store f.act →
       frameAgrees R.tc (R.val m' { f with point := n, children := cs }) m'.store m'.trace
-        (R.rootTy st.frames m'.store) b f.act [] releasing a = true)
-    (waits : (R.valuedAt m).SuspendedAgree m' st.frames [] f callers) :
-    R.StackAgrees m' releasing X.frames := by
+        (R.rootTy st.frames m'.store) b f.act holes releasing a = true)
+    (waits : (R.valuedAt m).SuspendedAgree m' st.frames holes f callers) :
+    R.StackAgrees m' holes releasing X.frames := by
   have real := h.1.1
   have reach := h.1.2.2.1
   have step := h.2.2.2.1
@@ -84,7 +85,7 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
     exact List.mem_cons_self
   have carried : CapturesCarried R.tc (reboundAt b k) a (R.val m f)
       (R.val m' { f with point := n, children := cs }) m'.store f.act :=
-    ((capturesKept_of_realizes real m m' s s s st X f
+    ((capturesKept_step real m m' s s s st X f
       { f with point := n, children := cs } reach step h.2.2.1 mem found rfl).1 callers now fn k b a there
       body (Realized.ins_of_stateAt body state)).1
   have types : R.rootTy ({ f with point := n, children := cs } :: callers) = R.rootTy st.frames := by
@@ -92,38 +93,38 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
     exact (stackRootTy_point (f := { f with children := cs }) here there).trans rootTy_children
   rw [now]
   show R.FrameAgreesAt m' ({ f with point := n, children := cs } :: callers)
-      { f with point := n, children := cs } [] releasing ∧
-    R.SuspendedAgree m' ({ f with point := n, children := cs } :: callers) []
+      { f with point := n, children := cs } holes releasing ∧
+    R.SuspendedAgree m' ({ f with point := n, children := cs } :: callers) holes
       { f with point := n, children := cs } callers
   constructor
   · refine ⟨fn, k, b, a, there, body, state, ?_⟩
     rw [types]
     exact agree carried
   · apply (suspendedAgree_after (R := R) real reach step h.2.2.1 frames found now
-      ({ f with point := n, children := cs } :: callers) []).mp
+      ({ f with point := n, children := cs } :: callers) holes).mp
     have above := (suspendedAgree_point (R := R.valuedAt m) (m := m') (frames := st.frames)
-      (f := { f with children := cs }) here there [] callers).mpr (suspendedAgree_children waits)
-    exact Creation.stack_types (R := R.valuedAt m) (fs := st.frames) types []
+      (f := { f with children := cs }) here there holes callers).mpr (suspendedAgree_children waits)
+    exact Creation.stack_types (R := R.valuedAt m) (fs := st.frames) types holes
       { f with point := n, children := cs } callers above
 
 /-- The stack agrees after a step along an edge of the running frame's node. -/
 theorem along (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
-    {n : P} {cs : List StrandId} {releasing : List Place} (found : m'.strand? s = some X)
+    {n : P} {cs : List StrandId} {holes releasing : List Place} (found : m'.strand? s = some X)
     (now : X.frames = { f with point := n, children := cs } :: callers) {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} {o : AState Ty} (here : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (atNode : b.nodes[j]? = some node) (there : R.nodeOf n = some (fn, k))
     (edge : k ∈ node.succ ∨ node.back = some k) (left : R.outAt fn j = some o)
-    (agree : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames m'.store) b f.act [] releasing o
+    (agree : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames m'.store) b f.act holes releasing o
       = true)
-    (waits : (R.valuedAt m).SuspendedAgree m' st.frames [] f callers) :
-    R.StackAgrees m' releasing X.frames := by
+    (waits : (R.valuedAt m).SuspendedAgree m' st.frames holes f callers) :
+    R.StackAgrees m' holes releasing X.frames := by
   have real := h.1.1
   obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 body
   have state := Realized.stateAt_of (R := R) body
     (pass.atNode (ExitHistory.edge_lt (R := R) real.2.1 body atNode edge)).before
   exact moved h frames found now here body there state (fun carried =>
     edgeKeepsAgreement C P Ty R fn j k b node o _ (R.val m f) (R.val m' { f with point := n, children := cs })
-      m'.store m'.trace (R.rootTy st.frames m'.store) f.act [] releasing real.1 real.2.1 body atNode edge left state
+      m'.store m'.trace (R.rootTy st.frames m'.store) f.act holes releasing real.1 real.2.1 body atNode edge left state
       carried agree) waits
 
 end StackNext

@@ -450,7 +450,8 @@ theorem Given.own (G : Given prog c r env e ms (n + 1)) (old : PathsKept prog c 
     (frames : sty.frames = fr :: rest) (from_ : BegunFrom c env ms n act fr.act)
     (how : (∃ i, w.root = .binding fr.act i) ∨
       (∃ (q : Nat) (st₀ : Strand P) (g : Frame P), q ≤ n ∧ RunningFrame c env (ms q) y st₀ g ∧
-        g.act = fr.act ∧ g.point = fr.point ∧ r.WriteNames prog (ms q) g (ms n).store w) ∨
+        g.act = fr.act ∧ (∀ q' z h, q < q' → q' ≤ n → RunningFrame c env (ms q') s z h → h.act ≠ fr.act) ∧
+          r.WriteNames prog (ms q) g (ms n).store w) ∨
       ∃ (i : Nat) (st₀ : Strand P) (g : Frame P) (next : ActId),
         i < n ∧ BeginsAt c env (ms i) y st₀ g (ms (i + 1)) next ∧
         ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
