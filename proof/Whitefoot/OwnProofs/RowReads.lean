@@ -842,10 +842,9 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       · rcases edit_placed edit (fun i h => last ⟨i, h⟩) ty with addr | ⟨eq, _⟩
         · cases (RowEdit.wordPos_untyped (lengthPlace_word nl)).symm.trans addr
         · exact eq
-    obtain ⟨_, n, _, _, _, _, value⟩ := lengthPlace_iff.mp nl
+    obtain ⟨_, n, _, _, _, ⟨_, small⟩, value⟩ := lengthPlace_iff.mp nl
     rw [bef, hv] at value
-    have prim : d.R.tc.primitive d.R.tc.word = true := (RowEditAccess.lawful d).word_primitive
-    exact ⟨.int 64 false n, 1, Option.some.inj value, by simp [wordy, fitsF, prim]⟩
+    exact ⟨.int 64 false n, 1, Option.some.inj value, by rw [wordy]; exact number_fits (RowEditAccess.lawful d) small _⟩
   | false =>
   rw [types_at H.before.noBegin x, bef] at fresh edit
   -- a value found at a descriptor word

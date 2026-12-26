@@ -195,6 +195,12 @@ def subscriptOf (t : T) : Subscript :=
     { injective := true, reads := true, slot := fun h c i => if c == 0 then 0 else (h + i) % c }
   else { injective := true, reads := false, slot := fun _ _ i => i }
 
+/-- The values of the fixtures' three primitive types [TYPE-1]. -/
+def scalarOf (t : T) (v : Owned) : Bool :=
+  if t == "u64" then v.isInt 64 false
+  else if t == "u8" then v.isInt 8 false
+  else t == "unit" && v.isUnit
+
 /-- The cells chapter 7 reads, from `rows`. -/
 def cells : TypeCells T where
   copy t := (row t).copy
@@ -210,6 +216,7 @@ def cells : TypeCells T where
   segmented t := (row t).segmented
   handle t := (row t).handle
   primitive t := (row t).primitive
+  scalar := scalarOf
   releaseAction t := (row t).releaseAction
   word := "u64"
   state t := (row t).state

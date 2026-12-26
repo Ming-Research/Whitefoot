@@ -1021,7 +1021,7 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
     rcases types x hx with address | word
     case inr =>
       obtain ⟨c, ws, T, rfl, path, address⟩ := wordPos_iff.mp word
-      obtain ⟨plain, ⟨i, rfl, _⟩ | ⟨n, e, rfl, el, keyed⟩⟩ := wordPath_shape path
+      obtain ⟨plain, ⟨i, rfl, _⟩ | ⟨n, e, rfl, el, keyed, _⟩⟩ := wordPath_shape path
       rotate_left
       · have out := outside _ cover (.inl ⟨_, hx, rfl⟩)
         have kept := keptTargets _ hx

@@ -71,9 +71,29 @@ def slotCell (row : TypeRow) : Subscript :=
     reads := ring
     slot := fun h c => if ring then slotOf (some h) (some c) else slotOf none none }
 
-def rowPrimitive : Ty → Bool
+def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
+  match (rowOf inv t).parts, inv.declOf t, t with
+  | .fieldsOwned, some d, .named id ts cs fs
+  | .payloadFieldsOwned, some d, .named id ts cs fs =>
+    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs fs
+  | _, _, _ => []
+
+/-- The types no place selects a part of: the primitives, and an enum its
+declaration gives no variant, which has no value [TYPE-1, GRAM-4]. The second
+is one here since a type with no payload variants reads as a struct in the
+cells, and a struct with no fields has a value. -/
+def rowPrimitive (inv : Inventory) : Ty → Bool
   | .int .. | .float _ | .unit => true
-  | _ => false
+  | t => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
+
+/-- The values of a primitive type [TYPE-1], decided: those `HasType` gives it
+(`scalarOf_iff`, `CellTypes.lean`). -/
+def scalarOf : Ty → Owned → Bool
+  | .int bits signed, v => v.isInt bits signed
+  | .float bits, .float b x =>
+    b == bits && [FloatFmt.f32, FloatFmt.f64].any fun f => f.width == bits && isFloatValue f x
+  | .unit, v => v.isUnit
+  | _, _ => false
 
 def rowHandle (inv : Inventory) (t : Ty) : Bool :=
   (rowOf inv t).release == .handle
@@ -93,7 +113,8 @@ page subscript admits a page selection. -/
 def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
     (rest : TypeCells Ty) : TypeCells Ty :=
   { rest with
-    primitive := rowPrimitive
+    primitive := rowPrimitive inv
+    scalar := scalarOf
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     handle := rowHandle inv
     word := Ty.u64
@@ -114,13 +135,6 @@ def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
   | .contentOwned, _, .named _ ts _ _ => ts.take 1
   | .fieldsOwned, some d, .named _ ts cs fs
   | .payloadFieldsOwned, some d, .named _ ts cs fs => d.fields.map fun f => f.ty.subst ts cs fs
-  | _, _, _ => []
-
-def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
-  match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named id ts cs fs
-  | .payloadFieldsOwned, some d, .named id ts cs fs =>
-    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
 /-- The entry type is independent of whether a subscript names a
@@ -173,7 +187,8 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     run := fun t => match t with
       | .run .. => true
       | _ => false
-    primitive := rowPrimitive
+    primitive := rowPrimitive inv
+    scalar := scalarOf
     releaseAction := releaseAction inv []
     word := Ty.u64
     subscript := fun t => slotCell (rowOf inv t)

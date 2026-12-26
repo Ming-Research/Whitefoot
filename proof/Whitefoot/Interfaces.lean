@@ -194,18 +194,18 @@ def OverlapAt.readPlaces {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Val
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.reach).getD []
 
-/-- What chapter 9 reads of the types, which part L3 defines: the values of a
-type [TYPE-1]; the decoded range of an integer type; the variants of an enum
-type; for the prelude's success-or-failure enum [PRE-1], its success and
-failure types; and the type a step selects from a place of a type, none where
-the type does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the
-reading of a path's steps by its root's type. Types are compared by equality,
-with no conversion [TYPE-4]. `l3Step` gives `step` over part L3's types; an
-instance over a program's types reads that program's own declarations, its
-inventory read from part L13's record view by the reading of a program
-(#762). -/
+/-- What chapter 9 reads of the types, which part L3 defines: the decoded
+range of an integer type; the variants of an enum type; for the prelude's
+success-or-failure enum [PRE-1], its success and failure types; and the type a
+step selects from a place of a type, none where the type does not supply the
+step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the reading of a path's steps by
+its root's type. Types are compared by equality, with no conversion [TYPE-4].
+Which values a type has is no part of it: chapter 9 takes chapter 7's judgment
+of them (`fitsTy`), so the two chapters read one judgment. `L3.typeSys`
+(`CellTypes.lean`) gives these over part L3's types from a program's own
+declarations, its inventory read from part L13's record view by the reading of
+a program (#762). -/
 class TypeSys (T : Type) where
-  values : T → Owned → Prop
   intRange : T → Option (Int × Int)
   variants : T → Option (List String)
   resultParts : T → Option (T × T)

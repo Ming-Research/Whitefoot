@@ -935,7 +935,7 @@ private theorem totalKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
   | _ => simp [Owned.setAt] at h
 
 private theorem fixedLawful : LawfulCells (table false) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => rfl⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
   · intro _ _ _ _

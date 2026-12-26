@@ -324,6 +324,7 @@ def siteCells : TypeCells String where
   segmented := fun _ => false
   handle := fun _ => false
   primitive := fun _ => true
+  scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
 

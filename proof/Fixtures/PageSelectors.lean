@@ -86,6 +86,7 @@ def cells : TypeCells MT where
   segmented _ := false
   handle _ := false
   primitive _ := false
+  scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := word
 
