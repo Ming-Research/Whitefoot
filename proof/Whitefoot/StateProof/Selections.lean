@@ -4388,7 +4388,8 @@ theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bo
   | range b es ks =>
     simp only [hh] at hsh ⊢
     exact ⟨hsh.1, hsh.2.1, hsh.2.2.1.owned, hsh.2.2.1.element, hsh.2.2.2⟩
-  | _ => simpa only [hh] using hsh
+  | ref p ks => simpa only [hh] using hsh
+  | _ => simp only [hh] at hsh
 
 /-- The capture a range formal's root is read through has a reference type to
 the root's own type. -/
