@@ -360,8 +360,18 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
             wrong.push(format!("{name}: {found}"));
         }
     }
+    // A step of an `apart` clause is a certificate's step too.
+    let apart = |step: &str| {
+        format!(
+            "fn probe(xs: &[u64], j: u64) -> r: unit writes(xs) {{\n  for (\n    k in 0_u64..xs^.len,\n    apart(a, b) {{\n      use (a + 1_u64 <= b);\n      use ({step});\n    }}\n  ) {{\n    set xs^[k] = j;\n  }}\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let found = text(&apart("missing <= j"));
+    if !found.contains("[PRF-1]") {
+        wrong.push(format!("a missing root in an apart step: {found}"));
+    }
     let header = body("  for (\n    k in 0_u64..4_u64,\n    invariant low: i <= xs^\n  ) {\n  }\n");
-    for (name, source) in [("a step", step("i <= xs^")), ("a header", header)] {
+    for (name, source) in [("a step", step("i <= xs^")), ("a header", header), ("an apart step", apart("j <= xs^"))] {
         let found = text(&source);
         if !found.contains("[TYPE-7]") || !found.contains("such as `xs^[i]`, or its length `xs^.len`") {
             wrong.push(format!("{name}, a run: {found}"));
