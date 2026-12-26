@@ -1128,7 +1128,11 @@ its handles reach the atomic statements through the bindings of both.
 witness gives it: the trusted base says so under some typing of the start
 (`StartFormed.typed`), and the handle a statement begins on is typed by the
 witness's (`CreatedAs`). `created` says that the value a row makes an object
-with has the type of the event that makes it in chapter 7's body. -/
+with has the type of the event that makes it in chapter 7's body.
+`constantsSeen` says that no state has a binding in scope under the spelling of
+a named constant, which TYPE-6 forbids: a type invariant names the constants it
+reads by their spellings, and a state in which a binding hides one judges the
+invariant of the binding. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -1148,6 +1152,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
       (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
       w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b → b.nodes[n]? = some node →
       node.evs.getLast? = some (.share y from_ own) → R.ownType src ty = some own
+  constantsSeen : ∀ p st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    acts = pre ++ post → ∀ x, ((R.setting src).constant x).isSome = true → (st.applyAll pre).names.lookup x = none
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)

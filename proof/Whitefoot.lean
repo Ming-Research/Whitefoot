@@ -1385,6 +1385,7 @@ import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.FormedUses
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.Carried
 import Whitefoot.DescribeProof.ClauseReads.AtState
 import Whitefoot.DescribeProof.ClauseReads.HeaderReads
 import Whitefoot.DescribeProof.ClauseReads.AtHeader
@@ -1421,6 +1422,7 @@ import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.UnheldStates
+import Whitefoot.DescribeProof.LeftStates
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
@@ -1460,6 +1462,7 @@ import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.StateProof.ValueFrames
+import Whitefoot.StateProof.NamedClauses
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs

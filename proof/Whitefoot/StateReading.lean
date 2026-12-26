@@ -217,6 +217,8 @@ named constants hold at the start of an execution.
   type of an object's state is given of a handle's type alone [SHARE-1].
 - `carried`: the types carry an invariant only where a struct declares one,
   and each struct's invariants read [INV-2].
+- `carriers`: a type that carries an invariant is a struct's, so it refers to
+  nothing and each of its values is an aggregate [INV-2, TYPE-2].
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
   statement is a local invariant exactly where it is written as one, each
   measure they name read as one by the types the program gives the names in
@@ -272,6 +274,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
+  carriers : ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
+    ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
   headers : HeadersRead src prm sp
   locals : LocalsRead src prm sp
   separations : SeparationsRead src prm sp
