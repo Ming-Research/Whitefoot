@@ -1,4 +1,4 @@
-//! [PAR-1, PAR-2, SHARE-1] a member that writes or consumes an outside place
+//! [PAR-1, PAR-2, SHARE-1, CAP-1] a member that writes or consumes an outside place
 //! whose type holds a shared handle, judged by both checkers: the last handle
 //! to end decides which context's close receives the object's state, so no
 //! such member overlaps another.
