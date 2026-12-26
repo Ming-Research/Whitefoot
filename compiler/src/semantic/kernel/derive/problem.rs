@@ -258,6 +258,7 @@ impl<S> Forming<S> {
             bases: self.bases,
             read_atoms: self.read_atoms,
             named_reads: self.named_reads,
+            row_operands: self.row_operands,
             version_reads: self.version_reads,
             surveyed: self.surveyed,
             clause_reads: self.clause_reads,
