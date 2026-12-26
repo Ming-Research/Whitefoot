@@ -51,7 +51,12 @@ structure CertSetting (σ : RelSetting) (D : Derivation σ) where
   outcome : D.State → Obligation → Disposition × String
   /-- The applications of the exact multiplication row [OP-17] that the state
   holds on every path to its point with their domain derived: each as its two
-  operands and its result [STATE-3] (L8, L5). -/
+  operands and its result [STATE-3] (L8, L5). At a separation certificate's
+  state they hold, besides, for each application in the loop's body whose
+  operands are the multiplicity and the binder and whose domain is derived
+  where the body begins, that application at each of the two iterations the
+  certificate names [PRF-1, PAR-3]: every iteration then has the product as a
+  value, whichever path it takes. -/
   products : D.State → List (Term × Term × Term)
   /-- Whether two values are one value in the state [STATE-3] (L8). -/
   same : D.State → Term → Term → Bool

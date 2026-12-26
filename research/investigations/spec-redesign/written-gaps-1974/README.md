@@ -71,7 +71,9 @@ forms.
 A key keeps its value across a write whose constant positions do not meet its
 bytes. The state now reads any element that way, as it already did across a
 write at another constant index, so a test of such an element against the value
-it was given is decided too. The draft's STATE-3 states it once for both, and
+it was given is decided too. A position a named const gives settles nothing
+alone: its value is a fact of its declaration, which the derivation opens. The
+draft's STATE-3 states it once for both, and
 the `op5-…` cases on an element beside a write and the
 `op4-neg-a-map-key-whose-…` cases hold its boundaries. Two cases of the active corpus test one:
 `own7-pos-two-row-ranges-separate` and `share-pos-key-set-read-key`. The draft

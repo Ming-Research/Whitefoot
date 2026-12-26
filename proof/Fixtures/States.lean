@@ -19,8 +19,8 @@ The probes are the fragments F2, F3 and F4 of
 `research/investigations/spec-redesign/SKELETON.md`, the exchange of
 `CHAPTER-11.md` (#309), #216's write under another outer subscript,
 STATE-6's path that no relation names, SKELETON.md's S2, a write through a
-joined reference, reads beside writes at constant positions (STATE-3), a join's input check and a state form whose margin is 0
-(STATE-4), a call's writes through a reference parameter
+joined reference, reads beside writes at constant positions (STATE-3), a
+join's input check and a state form whose margin is 0 (STATE-4), a call's writes through a reference parameter
 (CALL-6), an exit's view of its result and a parameter the body set (REL-3),
 a routed postcondition's state at an exit (REL-6, CALL-6), and the entry of
 an atomic statement's block (STATE-2, STATE-3).
@@ -636,6 +636,9 @@ def atJ : St := entry.applyAll (reads "old" ++ [.write "a" [.index "vj"] (.value
 -- `i` and `j` are no literals, so their comparisons with anything else settle nothing.
 #guard !at2.oneValue 8 "old i" "new i" && !atJ.oneValue 8 "old i" "new i" && !atJ.oneValue 8 "new i" "nine"
 #guard at2.WellFormed && atJ.WellFormed
+-- A value holds one variant, so a write of another variant's payload leaves a payload's read.
+#guard SPath.apart (fun _ => none) [.payload "A" "x"] [.payload "B" "x"]
+#guard !SPath.apart (fun _ => none) [.payload "A" "x"] [.payload "A" "x"]
 
 /-- A call that writes the elements from `lo` below `hi`. -/
 def run (lo hi : String) : St :=

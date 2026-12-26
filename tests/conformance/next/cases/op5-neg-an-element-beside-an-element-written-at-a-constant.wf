@@ -1,9 +1,7 @@
-const written: u64 = 2_u64;
-
 fn f(values: &Array<u64, 5>) -> r: u64 writes(values) {
   doc "The write is of element 2 alone.";
   let before_1 = values^[1_u64];
-  set values^[written] = 7_u64;
+  set values^[2_u64] = 7_u64;
   if values^[1_u64] == before_1 {
     return 2_u64;
   }

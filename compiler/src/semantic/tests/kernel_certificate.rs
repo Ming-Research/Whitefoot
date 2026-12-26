@@ -788,7 +788,7 @@ fn a_repeated_step_rejects_at_the_later() {
 fn a_product_folds_only_to_a_multiplication_on_every_path() {
     // No multiplication of n by j.
     let outcome = verdict(&scaled("    use n times (j < n);\n    use n times (p < k);\n"));
-    assert_eq!(prf1(&outcome).condition, Condition::Fold { term: 1 });
+    assert_eq!(prf1(&outcome).condition, Condition::Fold { term: 1, iteration: false });
     assert_eq!(prf1(&outcome).repair.first().map(Alternative::kind), Some("bind-product"));
     // The multiplication of n by p in one arm only.
     assert!(matches!(prf1(&verdict(ONE_ARM)).condition, Condition::Fold { .. }));

@@ -1,0 +1,21 @@
+fn probe(a: &Ring<u64, 8>, b: &Ring<u64, 8>, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a), reads(b) {
+  let r = a;
+  if f1 {
+    set r = b;
+  }
+  let s = a;
+  if f2 {
+    set s = b;
+  }
+  let w = r;
+  if f3 {
+    set w = s;
+  }
+  let n = w^.head;
+  invariant last: n <= 8_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

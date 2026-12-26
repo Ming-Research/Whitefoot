@@ -17,7 +17,7 @@ open ExitFacts BinderSet Pr Strands ControlSame
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
 /-- No frame has the activation the next call of an origin begins. -/
-theorem act_ne_called (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o, (m.counts o).acts) := by
   intro hact
   have hc := StackOrder.counted reach hy hg
@@ -25,7 +25,7 @@ theorem act_ne_called (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands
   exact Nat.lt_irrefl _ hc
 
 /-- No strand has the identity of the strand an origin starts next. -/
-theorem id_ne_started (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
+theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
     y.id ≠ o ++ [(m.counts o).started] := by
   intro hid
   have r := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids y hy
@@ -33,7 +33,7 @@ theorem id_ne_started (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands
   exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 
 /-- No frame has the first activation of the strand an origin starts next. -/
-theorem act_ne_started (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+theorem act_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
   intro hact
   have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2 y hy g hg).1
@@ -80,7 +80,7 @@ variable {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store} {M
   {fn j : Nat} {b : Body Ty} {node : Node Ty} {env : Env} {accs : List Access} {eff e : List Effect}
 
 theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List Place}
-    (reach : R.Reached m) (hinv : HoldInv R m)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.call entry args dests resume) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.call entry args dests resume) accs eff = .next m₂ e) : HoldInv R m₂ := by
@@ -164,7 +164,7 @@ theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List
   exact set_inv_da0 hinv S.hmem hs hid same sh' (wr_run hmode') (wl_run hmode')
     (pn_nil (by rw [hp']; exact S.hpend0)) da
 
-theorem ret_inv {r : List Owned} (reach : R.Reached m) (hinv : HoldInv R m)
+theorem ret_inv {r : List Owned} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.ret r) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.ret r) accs eff = .next m₂ e) : HoldInv R m₂ := by
@@ -269,7 +269,7 @@ theorem start_out {entry n : P} {args : List (String × Held)} {dest : Option Pl
   (rw [setStrand_strands, Machine.emit_strands, setCounts_strands]) <;> rfl
 
 theorem start_inv {entry n : P} {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)} (reach : R.Reached m) (hinv : HoldInv R m)
+    {walk : Option (Owned → List ObjId)} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.start entry args dest n walk) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.start entry args dest n walk) accs eff = .next m₂ e) : HoldInv R m₂ := by

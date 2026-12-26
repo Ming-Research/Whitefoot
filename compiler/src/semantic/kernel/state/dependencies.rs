@@ -3,28 +3,12 @@
 //! as its places are (`targets`). Every use of a reference finds its entries
 //! through them, so a statement that names the reference reads them [PAR-1].
 
-use std::collections::HashSet;
-
 use super::accesses::{Access, AccessKind, Accessed};
 use super::sides::Through;
 use super::table::Subscripts;
-use super::targets::{From, Naming, Offset, Origin, Raw};
-use super::types::Named;
-use super::values::ValueId;
 use super::{Point, State, StateFailure};
-use crate::ir::{IrPlaceId, IrRootId, IrRootKey, IrValueId};
+use crate::ir::{IrPlaceId, IrRootKey};
 use crate::semantic::model::CheckedType;
-
-/// What a walk back from one reference has found.
-#[derive(Default)]
-struct Found {
-    /// The subscripts that name the key sets, in the order they were found.
-    sets: Vec<IrValueId>,
-    /// Whether a selection may have been by a key set nothing here names.
-    unknown: bool,
-    /// The references still to walk.
-    pending: Vec<ValueId>,
-}
 
 impl State<'_> {
     /// Adds a read of each key set the reference variable `place` is reached
@@ -55,132 +39,30 @@ impl State<'_> {
         if !matches!(form.analysis.roots[base.index()].key, IrRootKey::Holder(_)) {
             return Ok(());
         }
-        let mut found = Found::default();
-        match self.content_at(base, point) {
-            Some(content) => found.pending.push(self.class(content)?),
-            None => found.unknown = true,
-        }
-        self.walk_dependencies(&mut found)?;
-        for set in found.sets {
-            self.key_accesses(set, subscripts, accesses)?;
-        }
-        if found.unknown {
-            accesses.push(Access {
-                kind: AccessKind::Read,
-                place: Accessed::Unresolved { within: None },
-                argument: None,
-                through: Through::Itself,
-            });
-        }
-        Ok(())
-    }
-
-    /// Follows each pending reference to where it was formed, over every arm
-    /// of a join, and each key set found to the references it is itself
-    /// reached through, whose dependencies the entries inherit [SHARE-2].
-    fn walk_dependencies(&mut self, found: &mut Found) -> Result<(), StateFailure> {
-        let mut visited = HashSet::new();
-        while let Some(value) = found.pending.pop() {
-            if !visited.insert(value) {
-                continue;
+        // The one derivation of the key sets a reference follows, as EFF-5
+        // and REF-2 ask it.
+        let sets = match self.content_at(base, point) {
+            Some(content) => {
+                let reference = self.class(content)?;
+                self.key_sets(reference)?.map(|sets| (reference, sets))
             }
-            match self.origin(value)? {
-                Some(Origin::Storage(_)) => {}
-                Some(Origin::Formed(naming)) => self.formation_dependencies(&naming, found)?,
-                Some(Origin::Joined { arms, .. }) => found.pending.extend(arms),
-                Some(Origin::Described { places, .. }) => {
-                    for (root, path) in places {
-                        self.held_dependencies(root, found)?;
-                        self.described_dependencies(&path, found)?;
-                    }
+            None => None,
+        };
+        let read = |place, through| Access {
+            kind: AccessKind::Read,
+            place,
+            argument: None,
+            through,
+        };
+        match sets {
+            Some((reference, sets)) => {
+                for node in sets.nodes {
+                    let roots = self.places.roots(node);
+                    accesses.push(read(Accessed::Places { node, roots }, Through::KeySets(reference)));
                 }
-                None => found.unknown = true,
             }
+            None => accesses.push(read(Accessed::Unresolved { within: None }, Through::Itself)),
         }
         Ok(())
-    }
-
-    /// The key sets the steps of one formation select by, and the reference
-    /// it was formed through or the state an atomic statement holds.
-    fn formation_dependencies(
-        &mut self,
-        naming: &Naming,
-        found: &mut Found,
-    ) -> Result<(), StateFailure> {
-        for step in &naming.below {
-            if let Raw::Index(offset) = *step {
-                self.note_offset(offset, found)?;
-            }
-        }
-        match naming.from {
-            From::Reference(through) => {
-                found.pending.push(through);
-                Ok(())
-            }
-            From::Root(root) => self.held_dependencies(root, found),
-        }
-    }
-
-    /// The key set an atomic statement selected `root` by [SHARE-2]; none
-    /// where `root` is no state one holds.
-    fn held_dependencies(&mut self, root: IrRootId, found: &mut Found) -> Result<(), StateFailure> {
-        match self.graph.held_keys.get(&root).copied() {
-            Some(key) => self.note_key(key, found),
-            None => Ok(()),
-        }
-    }
-
-    /// The key sets a place a loop header describes was selected by. Unknown
-    /// steps may hide one: a map may lie at any depth, as a value in a field,
-    /// a payload or another map's entry.
-    fn described_dependencies(&mut self, path: &[Raw], found: &mut Found) -> Result<(), StateFailure> {
-        for step in path {
-            match *step {
-                Raw::Index(offset) => self.note_offset(offset, found)?,
-                Raw::Tail(_) => found.unknown = true,
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn note_offset(&mut self, offset: Offset, found: &mut Found) -> Result<(), StateFailure> {
-        match offset {
-            Offset::Ir(value) => self.note_key(value, found),
-            // A subscript given as a value names none the function defines, so
-            // a key set there is not known; an integer or a key's bytes
-            // select by none.
-            Offset::Value(value) => {
-                found.unknown |= self.may_be_key_set(value);
-                Ok(())
-            }
-        }
-    }
-
-    /// Whether a subscript given as a value is a key set or is of no known
-    /// type. The content of a key's bytes is a run, and is neither.
-    pub(super) fn may_be_key_set(&self, subscript: ValueId) -> bool {
-        matches!(self.values.named(subscript), None | Some(Named::Value(CheckedType::KeySet)))
-    }
-
-    /// Notes the subscript `key` where it is a key set. Every other subscript
-    /// is an integer or a key's bytes, on which no reference depends.
-    fn note_key(&mut self, key: IrValueId, found: &mut Found) -> Result<(), StateFailure> {
-        match self.value_type(key) {
-            Some(CheckedType::KeySet) => {}
-            Some(_) => return Ok(()),
-            None => {
-                found.unknown = true;
-                return Ok(());
-            }
-        }
-        if found.sets.contains(&key) {
-            return Ok(());
-        }
-        found.sets.push(key);
-        match self.naming_of(key)? {
-            Some(naming) => self.formation_dependencies(&naming, found),
-            None => Ok(()),
-        }
     }
 }

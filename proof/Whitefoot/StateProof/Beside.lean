@@ -176,8 +176,8 @@ theorem look_nil (idx : String → Option Int) (w : Owned) (ty : σ.Ty) : look �
 
 theorem look_tail (idx : String → Option Int) (w : Owned) (t : Path) (b : Bool) (el : σ.Ty) (rest : SPath) :
     ((match w.at? t with
-      | some w' => (walkPath σ idx w' el rest).map fun (p, t') => (t ++ p, t')
-      | none => if rest.isEmpty && b then some (t, el) else none).bind fun e => w.at? e.1) =
+      | some w' => (walkPath σ idx w' el rest).map fun (e : Path × σ.Ty) => (t ++ e.1, e.2)
+      | none => if rest.isEmpty && b then some (t, el) else none : Option (Path × σ.Ty)).bind fun e => w.at? e.1) =
       (w.at? t).bind fun c => look σ idx c el rest := by
   cases h : w.at? t with
   | none =>
@@ -428,7 +428,8 @@ value's part. -/
 theorem stepAt_same {lit idx : String → Option Int} (hlit : ∀ x z, lit x = some z → idx x = some z) {s t : SStep}
     (h : s.same lit t = true) : stepAt idx s = stepAt idx t := by
   unfold SStep.same at h
-  rcases Bool.or_eq_true_iff.1 h with h | h
+  replace h := Bool.or_eq_true_iff.1 h
+  rcases h with h | h
   · rw [beq_iff_eq.1 h]
   · split at h
     · next i j =>

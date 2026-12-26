@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.Growing
 
 /-!
 # The exit's view describes the frame of the return (#903)

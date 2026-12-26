@@ -938,7 +938,7 @@ def TableCall.puts (σ : StateSetting) (v : SValuation) (memo : List (String × 
   | _, _ => none
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 a5220dd7285f88a0
+-- spec STATE-3 903a84450cbeb198
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-5 3d121cdac1098a25
@@ -1586,7 +1586,7 @@ def writeVersion (st : State σ) (root old : String) (path : SPath) (wk : WriteK
   | some r => .slots old (st.rangeSource root r) path wk
   | none => .write old path wk
 
--- spec STATE-3 a5220dd7285f88a0
+-- spec STATE-3 903a84450cbeb198
 -- spec STATE-3 1575058549a22603
 /-- A step that writes a place of a root gives the root a new version, named
 `ver`, whose read along a path `evalNode` gives by STATE-3's cases; a step
@@ -1686,7 +1686,7 @@ def litIndex (st : State σ) (x : String) : Option Int :=
   | some ⟨_, .val (.lit (.int b s z)), ty⟩ => if inTypeRange σ (.owned (.int b s z)) ty then some z else none
   | _ => none
 
--- spec STATE-3 834344ebffe262fd
+-- spec STATE-3 640c6c82b4ebf8f5
 /-- The version whose content along `p` the version `ver` keeps, where `ver`
 is a write whose place the steps alone separate from `p` [STATE-3]. -/
 def beforeWrite (st : State σ) (ver : String) (p : SPath) : Option String :=
@@ -1695,7 +1695,7 @@ def beforeWrite (st : State σ) (ver : String) (p : SPath) : Option String :=
     if SPath.apart st.litIndex p place && (st.tyOf old).any (σ.sameTy ty) then some old else none
   | _ => none
 
--- spec STATE-3 834344ebffe262fd
+-- spec STATE-3 640c6c82b4ebf8f5
 /-- `beforeWrite`, for a write through a reference too: under no condition
 its version is the write's own, and under one that selects a target the read
 is known where the version keeps the old content along `p` either way, the
@@ -1708,7 +1708,7 @@ def unwritten (st : State σ) (ver : String) (p : SPath) : Option String :=
     else if st.beforeWrite chosen p == some other then some other else none
   | _ => st.beforeWrite ver p
 
--- spec STATE-3 834344ebffe262fd
+-- spec STATE-3 640c6c82b4ebf8f5
 /-- The value a write gave the version `ver`, with the rest of `p` below the
 place it wrote, where the steps alone put `p` at or below that place
 [STATE-3]. -/
@@ -1755,7 +1755,7 @@ def apartFromRow (st : State σ) : SPath → SPath → Option (String × String)
   | s :: p, t :: q, run => s.apart st.litIndex t || (s.passes st.litIndex t && st.apartFromRow p q run)
   | _, _, _ => false
 
--- spec STATE-3 834344ebffe262fd
+-- spec STATE-3 640c6c82b4ebf8f5
 /-- Where the value of the read of `src` along `p` comes from, `src` a
 version or a value: past each write the steps alone separate from the path
 [STATE-3], a call's own included, and into the value a write put at or above
@@ -1782,7 +1782,7 @@ def readSource (st : State σ) : Nat → String → SPath → String × SPath
       | _ => (src, p)
     | _, _, _ => (src, p)
 
--- spec STATE-3 834344ebffe262fd
+-- spec STATE-3 640c6c82b4ebf8f5
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, which for
 the exact multiplication row may stand in either order, the reads of one

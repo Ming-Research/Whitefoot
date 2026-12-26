@@ -120,6 +120,10 @@ pub(crate) enum Fact {
     /// gives a later join no state form; a bound the join also carries does,
     /// as a [`Carried`] form.
     Bound { relation: Relation<ValueId> },
+    /// A measure's bound by the one beside it, given where a value that is no
+    /// read of its own is read [STATE-2]. It connects the two as a relation
+    /// does, and gives a later join no state form.
+    Measured { relation: Relation<ValueId> },
 }
 
 /// What a named step's lookups find a range clause by [PRF-2].
@@ -170,7 +174,7 @@ impl Fact {
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match self {
             Self::Selection { value, .. } => vec![*value],
-            Self::Relation(relation) | Self::Bound { relation } => {
+            Self::Relation(relation) | Self::Bound { relation } | Self::Measured { relation } => {
                 let mut values = Vec::new();
                 relation_keys(relation, &mut values);
                 values
@@ -574,6 +578,12 @@ impl State<'_> {
             self.cache.entries.truncate(position + 1);
             self.unbridge(position, Some(point.index));
         }
+    }
+
+    /// Whether `value` was not yet said to be at most `bound` from `point`
+    /// on by a relation that reads it there [STATE-2]; it is from here.
+    pub(crate) fn first_bounded(&mut self, point: Point, value: ValueId, bound: ValueId) -> bool {
+        self.bounded.insert((point, value, bound))
     }
 
     /// Adds a fact that holds on `edge` [STATE-2]: it enters its target

@@ -1,0 +1,26 @@
+fn need(w: &Slots<u64, 8>) -> result: unit pure contract {
+  requires w^.len <= 7_u64;
+} {
+  return unit;
+}
+
+fn probe(a: &Slots<u64, 8>, b: &Slots<u64, 8>, f1: Bool, f2: Bool, f3: Bool) -> result: unit pure {
+  let r = a;
+  if f1 {
+    set r = b;
+  }
+  let s = a;
+  if f2 {
+    set s = b;
+  }
+  let w = r;
+  if f3 {
+    set w = s;
+  }
+  need(w: w);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

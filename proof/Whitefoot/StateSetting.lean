@@ -89,12 +89,12 @@ def SStep.same (lit : String → Option Int) (s t : SStep) : Bool :=
       | _, _ => false
     | _, _ => false
 
-/-- Two steps that select different storage whatever the state: two fields,
-two payload fields of a variant, or two different literal subscripts
-[OWN-7]. -/
+/-- Two steps no read and write along which meet, whatever the state: two
+fields, two payload fields, of one variant or of two, only one of which a
+value holds [STATE-3], or two different literal subscripts [OWN-7]. -/
 def SStep.apart (lit : String → Option Int) : SStep → SStep → Bool
   | .field f, .field g => f != g
-  | .payload v f, .payload w g => v == w && f != g
+  | .payload v f, .payload w g => v != w || f != g
   | .index i, .index j =>
     match lit i, lit j with
     | some a, some b => a != b
@@ -661,7 +661,7 @@ structure StateSetting extends RelSetting where
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
 
--- spec STATE-3 834344ebffe262fd
+-- spec STATE-3 640c6c82b4ebf8f5
 /-- Whether the results of row `r` at two lists of operands are one value:
 the operands are one in order, or in the other order where the row's two
 operands may stand in either [STATE-3]. `same` says which two operands are
