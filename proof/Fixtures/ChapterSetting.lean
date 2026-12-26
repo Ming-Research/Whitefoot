@@ -113,6 +113,10 @@ def ring : Owned := storage 3 4 2 [some (byte 7), none, some (byte 5), some (byt
 #guard slots ringT ring [0, 1, 2, 3] == [some 2, some 3, some 0, none]
 #guard measures ringT ring == [some 3, some 4, some 2, none, none]
 #guard [SRowSelection.window "next", .window "last", .all].map (rows ringT ring) == [some [1], some [0], some [2, 3, 0]]
+-- Words that say it holds five elements in four slots give it no last one, for
+-- that would be the slot of the first.
+#guard rows ringT (storage 5 4 0 (full [5, 6, 7, 8])) (.window "last") == none
+#guard σ.slot (.owned ringT) (storage 5 4 0 (full [5, 6, 7, 8])) 0 == some 0
 #guard !typed ringT (storage 3 4 1 [some (byte 7), none, some (byte 5), some (byte 6)])
 -- A head past the capacity, though the elements lie where it would put them.
 #guard !typed ringT (storage 3 4 6 [some (byte 7), none, some (byte 5), some (byte 6)])

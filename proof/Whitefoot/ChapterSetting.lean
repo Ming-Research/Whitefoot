@@ -327,7 +327,9 @@ def offsetAt (idx : String → Option Int) (x : String) : Option Nat :=
   (idx x).bind fun z => if 0 ≤ z then some z.toNat else none
 
 /-- The offsets a row's selector names in a storage of length `n` and capacity
-`c` [REF-4, WIN-2]. An interval's are the positions themselves. -/
+`c` [REF-4, WIN-2]. An interval's are the positions themselves. Words that say
+a window holds more than its capacity give it no parts, for in a ring the slot
+of its last offset would be an earlier element's [WIN-1]. -/
 def rowOffsets (t : Ty) (w : Owned) (n c : Nat) (idx : String → Option Int) : SRowSelection → Option (List Nat)
   | .page i =>
     if I.cells.pageSize t = 0 then none else
@@ -336,7 +338,8 @@ def rowOffsets (t : Ty) (w : Owned) (n c : Nat) (idx : String → Option Int) : 
     if I.cells.segmented t then
       (offsetAt idx i).map fun k => ((I.cells.segmentExtent t w k).map fun (a, b) => offsets a b).getD []
     else none
-  | .window p => if I.cells.window t then (windowPart? p).map fun part => partOffsets part n c else none
+  | .window p =>
+    if I.cells.window t && decide (n ≤ c) then (windowPart? p).map fun part => partOffsets part n c else none
   | .all => some (offsets 0 (filledEnd I.cells t n c))
   | _ => none
 
