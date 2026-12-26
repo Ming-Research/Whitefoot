@@ -226,7 +226,8 @@ theorem join_ends (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {ids :
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (mode : st.mode = .joining ids [] next)
     (free : ∀ i ∈ ids, ((Strands.strandAt m.strands i).bind (·.resultTo)).isNone = true) :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
-      st'.pending = [] ∧ st'.holding = st.holding ∧ SameOn (Readable s st.holding) m.store m'.store ∧
+      st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = st.completed ∧
+      SameOn (Readable s st.holding) m.store m'.store ∧
       ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
   have reach := hfrom.1
   have found := hfrom.2.2.1
@@ -247,7 +248,8 @@ theorem join_ends (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {ids :
     (st := Strand.goto { st with steps := st.steps + 1, mode := .run } next) found (by simp [Strand.goto, frames])
   rw [← strands] at at_
   refine ⟨_, at_, by simp [Strand.goto, frames], ?_, by simp [Strand.goto, frames, pend],
-    by simp [Strand.goto, frames], ⟨fun r reads => ?_, fun a y (reads : a.1 = s) => ?_⟩, J ++ E, ?_, fun x hx => ?_⟩
+    by simp [Strand.goto, frames], by simp [Strand.goto, frames],
+    ⟨fun r reads => ?_, fun a y (reads : a.1 = s) => ?_⟩, J ++ E, ?_, fun x hx => ?_⟩
   · show (Strand.goto { st with steps := st.steps + 1, mode := .run } next).frames = _
     unfold Strand.goto
     simp [frames]
@@ -303,14 +305,16 @@ activation started, to a later one before which it did not run: it waits still,
 or runs at the point the join goes on at. What it can read is the same, and no
 reference there is ended or made. -/
 theorem join_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (pend : st.pending = [])
+    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going : st.completed = false)
+    (pend : st.pending = [])
     {ids : List StrandId} {next : P} (mode : st.mode = .joining ids [] next) {g : Frame P} {callers : List (Frame P)}
     (frames : st.frames = g :: callers) (all : JoinsAll R g) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) → y.ended = none →
-      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ RootsLive.Acts n s g.act) →
+      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Ready n s { g with point := next }) →
       (∃ st', y.strand? s = some st' ∧ (st' = st ∨ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
-        st'.pending = [] ∧ st'.holding = st.holding)) ∧ SameOn (Readable s st.holding) x.store y.store ∧
+        st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = false)) ∧
+        SameOn (Readable s st.holding) x.store y.store ∧
         ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
   have busy : st.frames ≠ [] := by
     rw [frames]
@@ -339,16 +343,18 @@ theorem join_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
       have := shorter.length_le
       simp only [List.length_cons] at this
       omega
-    rcases which with rfl | ⟨run, stack, _⟩
+    rcases which with rfl | ⟨run, stack, owes, _, open_⟩
     rotate_left
-    · exact absurd ⟨st1, _, _, found, run, stack, rfl⟩ (none_ y0 before (List.suffix_refl _) far)
+    · exact absurd ⟨running_of_stepAt step, st1, found, open_, owes, run, _, stack⟩
+        (none_ y0 before (List.suffix_refl _) far)
     obtain ⟨owned, run⟩ := good y0 reached
     have after := (good y (newest_reached ex)).1
     by_cases mine : from_ = .strand s
     · subst mine
-      obtain ⟨st2, found2, run2, frames2, pend2, holds, same2, more, trace2, apart2⟩ :=
+      obtain ⟨st2, found2, run2, frames2, pend2, holds, open2, same2, more, trace2, apart2⟩ :=
         join_ends (RootsLive.step_from good reached found step) pend frames mode (joins_free owned found frames mode all)
-      refine ⟨⟨st2, found2, .inr ⟨run2, frames2, pend2, holds⟩⟩, same.trans same2, new ++ more, ?_, fun e he => ?_⟩
+      refine ⟨⟨st2, found2, .inr ⟨run2, frames2, pend2, holds, open2.trans going⟩⟩, same.trans same2, new ++ more, ?_,
+        fun e he => ?_⟩
       · rw [trace2, trace, Array.append_assoc]
         simp
       · exact (List.mem_append.mp he).elim (apart e) (apart2 e)
@@ -419,7 +425,9 @@ theorem waits_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store 
     (row : execRow st.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.join next))
     (step : stepBy c env n s = some n1) :
     ∃ st1 callers, n1.strand? s = some st1 ∧ st1.mode = .joining g.children [] next ∧
-      st1.frames = { g with children := [] } :: callers ∧ st1.pending = [] := by
+      st1.frames = { g with children := [] } :: callers ∧ st1.pending = [] ∧ st1.completed = false := by
+  obtain ⟨_, _, there0, going, _⟩ := id ready
+  obtain rfl := Option.some.inj (running.symm.trans there0)
   obtain ⟨sid, _, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
   have strands := Strands.join_strands raw
   rw [Machine.afterRow_strands] at strands
@@ -427,7 +435,7 @@ theorem waits_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store 
     steps := st.steps + 1, mode := .joining g.children [] next, frames := { g with children := [] } :: callers })
     running rfl
   rw [← strands] at there
-  exact ⟨_, callers, there, rfl, rfl, pending⟩
+  exact ⟨_, callers, there, rfl, rfl, pending, going⟩
 
 /-- The node of a row that joins every started context ends with that join. -/
 theorem joinsAll_of {g : Frame P} (reach : R.Reached m) (ready : Ready m s g) (running : m.strand? s = some st)

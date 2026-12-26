@@ -822,6 +822,10 @@ end of those already left (`ValidIn`).
   machine.
 - Of a row that ends scopes or leaves releases it is what the row's own events
   and those consumptions leave (`leftView`).
+- Of a row that joins every context the activation started it is the machine
+  right after the row. The strand waits there and holds what it held, so what
+  it can read stays the same until it runs again. The state of an object it does
+  not hold does not, and an arrival has to agree there too (`holdsAt`).
 - Of any other row it is the first machine after it at which the strand runs in
   the activation again. -/
 def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
@@ -831,6 +835,7 @@ def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine S
     match c with
     | .scopeExit names rel _ => ends = names.map (Root.binding f.readAct) ∧
         t = R.leftView src n s f strand.reach store events ends rel
+    | .join _ => ends = [] ∧ ∃ n1, (n1 :: n :: earlier) <:+ (m :: prior) ∧ t = n1.view
     | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.readAct ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < later.length → ¬ RunsIn x s f.readAct) ∧ t = n'.view
