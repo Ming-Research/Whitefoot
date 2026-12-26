@@ -61,7 +61,7 @@ theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
-    exact ⟨fun own => by rw [through] at own; cases own,
+    exact ⟨fun own => absurd (through.symm.trans own) (by simp),
       .inr ⟨_, List.mem_singleton.2 rfl, ⟨.through ref, q.path⟩, by simp [PlaceAt.paths, through], [],
         by simp [Act.place?]⟩⟩
   | none =>
@@ -136,9 +136,10 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
         exact ⟨act, path, mem, used, edge⟩
       · refine rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _) fun there w holds covers => ?_
         have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
-          have last := formed.2
-          simp only [State.actsFormed, Bool.and_true] at last
-          exact last
+          obtain ⟨after, mem⟩ := edge
+          have all := row.formed _ after mem
+          rw [actsFormed_append, Bool.and_eq_true] at all
+          simpa only [State.actsFormed, Bool.and_true] using all.2
         refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
         rw [State.applyAll_append] at covers ⊢
         exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
