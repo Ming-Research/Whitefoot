@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.SyntaxProof.Select
+import Whitefoot.ConcurrencyProof.OwedEdges
 
 /-!
 # The point where a statement moves a part (part L8, #2122)
@@ -161,7 +162,7 @@ theorem partMove_covers {s : Tree} {move : PartMove} (moves : partMove? scope s 
         simp at there
       | cons e rest =>
         rw [rows] at short there
-        have : rest = [] := List.length_eq_zero_iff.1 (by simp at short; exact short)
+        have : rest = [] := by simpa using short
         subst this
         simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at there
         exact ⟨e, List.mem_cons_self, a, there, y, moved, look⟩
@@ -216,11 +217,70 @@ theorem partMove_ended {s : Tree} {move : PartMove} (moves : partMove? scope s =
       have moves := Option.some.inj moves
       subst moves
       exact ⟨rfl, List.cons_ne_nil _ _⟩
-  refine ⟨all.2, all.1 ▸ nodup_eraseDups _ _ (Nat.le_refl _), fun c mem => ?_⟩
+  refine ⟨all.2, all.1 ▸ SelectProof.nodup_eraseDups _ _ (Nat.le_refl _), fun c mem => ?_⟩
   rw [← all.1] at mem
   unfold endedOwners at mem
   obtain ⟨y, _, look⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 mem)
   exact ⟨y, look⟩
+
+/-! ## The nodes of a return -/
+
+/-- The statement at a position is a tree its records derive. -/
+theorem statement_grown {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {fn : SourceFn} (mem : fn ∈ src.fns)
+    {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0) : Grown s0.stmt := by
+  obtain ⟨dks, rfl, shapes, _⟩ := fn_derived reads mem
+  have whole : Grown (.node "fn_decl" dks) := by
+    rintro p ks eq
+    cases eq
+    exact shapes
+  exact (Grown.stmtAt (fun x inside => whole.firstBraced (List.mem_filter.1 inside).1) stands).stmt
+
+theorem return_production : ∀ p ∈ grammar, p.name = "return_stmt" →
+    ∀ q ∈ DeliveryProof.refsE p.rhs, q = "expr" := by decide +kernel
+
+/-- Each node a return writes is an expression. -/
+theorem return_kids {t : Tree} (grown : Grown t) (is : t.prod = "return_stmt") :
+    ∀ k ∈ t.kids, k.prod = "expr" ∨ ∃ tok, k = .leaf tok := by
+  obtain ⟨ks, eq⟩ := node_of_prod (n := t) (p := "return_stmt") (by decide) is
+  have shapes := grown _ ks eq
+  subst eq
+  intro k mem
+  cases k with
+  | leaf tok => exact .inr ⟨tok, rfl⟩
+  | node q cs =>
+    refine .inl ?_
+    cases shapes with
+    | ref found inner =>
+      obtain ⟨inside, named⟩ := DeliveryProof.production_mem found
+      exact return_production _ inside named q (DeliveryProof.kid_ref inner mem)
+
+theorem return_none {t : Tree} (grown : Grown t) (is : t.prod = "return_stmt") {q : String} (other : q ≠ "expr")
+    (some_ : q ≠ "") : ∀ k ∈ t.kids, (k.prod == q) = false := by
+  intro k mem
+  refine beq_eq_false_iff_ne.2 fun eq => ?_
+  rcases return_kids grown is k mem with expr | ⟨tok, rfl⟩
+  · exact other (eq.symm.trans expr)
+  · exact some_ eq.symm
+
+/-- Only an in-place update keeps an owner whose part it moves, and it
+evaluates one expression. -/
+theorem update_rows {t : Tree} (grown : Grown t) : updateOperands t = 0 ∨ (rowExprs t).length ≤ 1 := by
+  have single : ∀ o : Option Tree, o.toList.length ≤ 1 := fun o => by cases o <;> simp
+  by_cases is : t.prod = "return_stmt"
+  · refine .inl ?_
+    have none_ : t.kids.find? (·.prod == "place") = none :=
+      List.find?_eq_none.2 fun k mem => by
+        rw [return_none grown is (by decide) (by decide) k mem]
+        decide
+    simp [updateOperands, isInPlaceUpdate, none_]
+  · refine .inr ?_
+    unfold rowExprs
+    split
+    · exact absurd (by assumption) is
+    all_goals first
+      | exact single _
+      | exact Nat.zero_le _
 
 /-! ## What a part move's operands are read as -/
 
@@ -286,7 +346,8 @@ theorem held_holding {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String �
     rw [List.flatten_cons] at mem
     rcases List.mem_append.1 mem with mem | mem
     · rcases List.mem_append.1 mem with mem | mem
-      · exact holding_eats (atom_eats atom) act mem
+      · have eaten := atom_eats atom act mem
+        cases act <;> first | rfl | exact eaten
       · rw [List.mem_singleton.1 mem] <;> rfl
     · exact held_holding ops others act mem
 
@@ -331,6 +392,58 @@ theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) {w : W
   writes := writes
   reads := reads
 
+/-- A row that holds a part move's operands goes on by the one edge its point
+has. -/
+theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
+    (writes : WritesTake R src env m prior) (recording : m.record = true) {pi : PosInfo} {stmt : Tree} {second : Nat}
+    (scope : pi.scope = scopeAt fn f.point.pos) (fuels : pi.fuel = s0.stmt.tokens.length * 4 + 8)
+    (holds : Code.rowAt (R.code src) f.point f.act =
+      holdRow (fun q _ => q) (R.params src) (R.source src) f.point f.readAct pi move second)
+    (moves : partMove? (scopeAt fn f.point.pos) stmt = some move)
+    (one : updateOperands stmt = 0 ∨ (rowExprs stmt).length ≤ 1)
+    (coded : ∀ e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point, EdgeListed R src f st0 e)
+    {nm : String → String} {acts : List (Act (R.setting src))}
+    (gives : partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+      (s0.stmt.tokens.length * 4 + 8) f.point.pos move nm = some acts)
+    (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
+      [{ src := f.point, k := 0, dst := { f.point with phase := second }, passed := [], acts }])
+    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
+    (places : ∀ n, n + 1 = s0.stmt.tokens.length * 4 + 8 → PlacesAt R src m prior s f strand fn
+      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) id n)
+    (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
+    (plain : ∀ c ∈ move.ended, st0.formal? c = none)
+    (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
+      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
+    (logged : ExitHistory.Logged m.store (rowTrace m s [])) :
+    Does strand.reach
+      (Went R src m prior s f st0 inputs strand.reach
+        (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
+      (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  rw [edges] at coded ⊢
+  have edge : OnEdge R src f st0 acts := by
+    obtain ⟨acts', begins, mem⟩ := coded _ (List.mem_singleton.2 rfl)
+    obtain ⟨after, eq⟩ := begins.1 acts [] (by simp) (partMoveActs_plain gives)
+    exact ⟨after, eq ▸ mem⟩
+  have stood := (Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
+    premises.validity).ahead placed logged
+  rw [holds] at stood ⊢
+  cases remains : (R.params src).remaining f.point f.readAct move.ended with
+  | none =>
+    unfold holdRow
+    rw [remains]
+    exact does_outside fun owner => absurd owner (by decide +kernel)
+  | some left =>
+    obtain ⟨ends, distinct, named⟩ := partMove_ended moves
+    have own : ∀ c ∈ move.ended, referentBinding c = none := fun c mem => by
+      obtain ⟨y, look⟩ := named c mem
+      exact (scopeAt_own (params_own premises.reads h.mem) f.point.pos (y, c) (StateProof.mem_of_lookup _ look)).1
+    exact hold_takes (pi := pi) (pt := f.point) (second := second)
+      (h.atReads premises expressions writes (base_reads h.stands)) scope fuels
+      recording premises.validity apart places remains (premises.reads.places.remains _ _ _ _ remains) gives ends
+      distinct (HeldRead.atom held) (partMove_covers moves one) own plain edge h.along stood
+      (List.mem_singleton.2 rfl) rfl rfl rfl rfl rfl
+
 /-- The first row of a statement that moves a part goes on by the point's
 edge. -/
 theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
@@ -344,7 +457,6 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (places : ∀ n, n + 1 = s0.stmt.tokens.length * 4 + 8 → PlacesAt R src m prior s f strand fn
       (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) id n)
     (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
-    (one : updateOperands s0.stmt = 0 ∨ (rowExprs s0.stmt).length ≤ 1)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
@@ -362,56 +474,173 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     unfold sourceRowOf sourceRowWith
     simp only [h.caller, h.fn_, info, stmt, scope, listed, moves]
     exact ite_eq_left first
-  have edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
-      match (R.params src).remaining f.point ([], 0) move.ended,
-        partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-          (s0.stmt.tokens.length * 4 + 8) f.point.pos move fun tag => s!"{f.point.pos}.0 {tag}" with
-      | some _, some acts =>
-        [{ src := f.point, k := 0, dst := { f.point with phase := afterPartMove }, passed := [], acts }]
-      | _, _ => [] := by
-    have zero : (f.point.phase == 0) = true := beq_iff_eq.2 first
-    unfold symEdgesOf
-    simp only [h.stands, ← h.named, listed, moves, zero, ↓reduceIte]
-    rfl
-  rw [edges] at some_ coded
-  cases remains0 : (R.params src).remaining f.point ([], 0) move.ended with
+  have zero : (f.point.phase == 0) = true := beq_iff_eq.2 first
+  cases remains : (R.params src).remaining f.point ([], 0) move.ended with
   | none =>
-    rw [remains0] at some_
-    exact absurd rfl some_
-  | some left0 =>
+    refine absurd ?_ some_
+    unfold symEdgesOf
+    simp only [h.stands, ← h.named, listed, moves, zero, remains, ↓reduceIte]
+  | some left =>
     cases gives : partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
         (s0.stmt.tokens.length * 4 + 8) f.point.pos move fun tag => s!"{f.point.pos}.0 {tag}" with
     | none =>
-      rw [remains0, gives] at some_
-      exact absurd rfl some_
+      unfold actReads at gives
+      refine absurd ?_ some_
+      unfold symEdgesOf
+      simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
     | some acts =>
-      rw [remains0, gives] at coded
-      dsimp only at coded
-      rw [remains0, gives] at edges
-      dsimp only at edges
-      rw [edges]
-      have edge : OnEdge R src f st0 acts := by
-        obtain ⟨acts', begins, mem⟩ := coded _ (List.mem_singleton.2 rfl)
-        obtain ⟨after, eq⟩ := begins.1 acts [] (by simp) (partMoveActs_plain gives)
-        exact ⟨after, eq ▸ mem⟩
-      have stood := (Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
-        premises.validity).ahead placed logged
-      rw [holds] at stood ⊢
-      cases remains : (R.params src).remaining f.point f.readAct move.ended with
-      | none =>
-        unfold holdRow
-        rw [remains]
-        exact does_outside fun owner => absurd owner (by decide +kernel)
-      | some left =>
-        obtain ⟨ends, distinct, scoped⟩ := partMove_ended moves
-        have own : ∀ c ∈ move.ended, referentBinding c = none := fun c mem => by
-          obtain ⟨y, look⟩ := scoped c mem
-          exact (scopeAt_own (params_own premises.reads h.mem) f.point.pos (y, c) (StateProof.mem_of_lookup _ look)).1
-        exact hold_takes (pi := pi) (pt := f.point) (second := afterPartMove)
-          (h.atReads premises expressions writes (base_reads h.stands)) scope fuels
-          recording premises.validity apart places remains (premises.reads.places.remains _ _ _ _ remains) gives ends
-          distinct (HeldRead.atom held) (partMove_covers moves one) own plain edge h.along stood
-          (List.mem_singleton.2 rfl) rfl rfl rfl rfl rfl
+      refine hold_point h premises expressions writes recording scope fuels holds moves
+        (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_ apart places held plain placed logged
+      unfold actReads at gives
+      unfold symEdgesOf
+      simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
+
+/-! ## An expression of a result list that moves a part -/
+
+/-- A stage of a result list is of a return, at phase 0 or a phase of its
+own. -/
+theorem stage_phase {prm : RowParams} {src : Source} {caller : String} {t : Tree} {ph i : Nat} {es : List Tree}
+    {second : Bool} (stage : listStage? prm src caller t ph = some (es, i, second)) :
+    t.prod = "return_stmt" ∧ (ph = 0 ∨ leavePhase 0 ≤ ph) := by
+  unfold listStage? at stage
+  split at stage
+  · next is =>
+    refine ⟨beq_iff_eq.1 is, ?_⟩
+    dsimp only at stage
+    split at stage
+    · split at stage
+      · next zero => exact .inl zero
+      · split at stage
+        · next le => exact .inr le
+        · cases stage
+    · cases stage
+  · cases stage
+
+/-- The scope of a return is one at each phase of its result list. -/
+theorem return_scope {pi : PosInfo} {pos : SPos} {ph : Nat} (info : posInfo fn pos = some pi)
+    (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt) (phase : ph = 0 ∨ leavePhase 0 ≤ ph) :
+    pointScopeBy posInfo fn pos ph = pi.here := by
+  have form : valueForm? pi.stmt = none := by simp [valueForm?, is]
+  have same : pi.stmt.stmt = pi.stmt := by
+    unfold Tree.stmt
+    split
+    · next eq =>
+      rw [eq] at is
+      cases is
+    · rfl
+  have arms : armsOf pi.stmt = [] := by
+    unfold armsOf
+    simp only [same, form, Option.getD_none]
+    exact List.filter_eq_nil_iff.2 fun k mem => by
+      rw [return_none grown is (by decide) (by decide) k mem]
+      decide
+  have binds : ∀ k q, boundIn pi.stmt k q = [] := by
+    intro k q
+    simp [boundIn, bindsIn, same, is, arms]
+  unfold pointScopeBy
+  rcases phase with rfl | le
+  · simp [info, leavePhase]
+  · simp [info, le, is, form, binds]
+
+/-- An edge between two phases of a result list goes where it says, and no
+binding leaves on it. -/
+theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat} {acts : List (Act σ)}
+    (caller : pt.caller = none) (stands : stmtAt fn.body pt.pos = some s0) (info : posInfo fn pt.pos = some pi)
+    (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt) (from_ : pt.phase = 0 ∨ leavePhase 0 ≤ pt.phase) (to : leavePhase 0 ≤ ph) :
+    mkEdge fn pt [] 0 (some ((pt.pos, ph), [])) acts none [] =
+      [{ src := pt, k := 0, dst := { pt with phase := ph }, passed := [], acts }] := by
+  have stays : leavesAtomic fn.body pt.pos pt.pos ph = false := by
+    unfold leavesAtomic
+    cases around : atomicAround fn.body pt.pos with
+    | none => rfl
+    | some a =>
+      obtain ⟨_, c, some_, shape⟩ := OwedJoins.atomicAround_shape stands around
+      have inside : inBlock (a ++ [0]) pt.pos = true := by
+        cases c with
+        | nil => exact absurd rfl some_
+        | cons x rest => simp [inBlock, shape]
+      simp [inside]
+  have through : throughCompletion fn.body pt.pos pt.phase ((pt.pos, ph), []) = ((pt.pos, ph), []) := by
+    simp [throughCompletion, stays]
+  have form : valueForm? pi.stmt = none := by simp [valueForm?, is]
+  have later : (ph == 0) = false := beq_eq_false_iff_ne.2 fun eq => by rw [eq] at to; exact absurd to (by decide)
+  have none_ : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos ph [] = [] := by
+    have own : (ph == 12) = false := beq_eq_false_iff_ne.2 fun eq => by rw [eq] at to; exact absurd to (by decide)
+    unfold leavingRootsBy
+    simp [info, form, is, later, own, return_scope info is grown from_,
+      return_scope info is grown (.inr to)]
+  unfold mkEdge
+  simp only [Option.map_some, through, Option.toList_some, List.map_cons, List.map_nil, none_, List.append_nil]
+  cases pt
+  obtain rfl := caller
+  rfl
+
+/-- The first of the two rows of an expression of a result list that moves a
+part goes on by the point's edge. -/
+theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
+    (writes : WritesTake R src env m prior) (recording : m.record = true)
+    (row : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
+    {es : List Tree} {i : Nat} {e : Tree}
+    (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
+    (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
+    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
+    (places : ∀ n, n + 1 = s0.stmt.tokens.length * 4 + 8 → PlacesAt R src m prior s f strand fn
+      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) id n)
+    (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
+    (plain : ∀ c ∈ move.ended, st0.formal? c = none)
+    (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
+      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
+    (logged : ExitHistory.Logged m.store (rowTrace m s [])) :
+    Does strand.reach
+      (Went R src m prior s f st0 inputs strand.reach
+        (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
+      (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
+  obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
+    (match_arms premises.reads h.mem h.stands)
+  obtain ⟨is, from_⟩ := stage_phase stage
+  have holds : Code.rowAt (R.code src) f.point f.act =
+      holdRow (fun q _ => q) (R.params src) (R.source src) f.point f.readAct pi move (20 + 2 * i + 1) := by
+    rw [row, ← h.own]
+    unfold sourceRowOf sourceRowWith
+    simp only [h.caller, h.fn_, info, stmt, stage]
+    unfold listRow
+    simp only [at_, scope, moves, Bool.false_eq_true, ↓reduceIte]
+  have one : updateOperands (.node "return_stmt" [e]) = 0 ∨ (rowExprs (.node "return_stmt" [e])).length ≤ 1 :=
+    .inr (List.length_filter_le _ _)
+  have stages : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
+      listEdges (R.params src) (R.stateParams src) (R.source src) fn f.point
+        (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) (s0.stmt.tokens.length * 4 + 8) es i
+        false := by
+    unfold symEdgesOf
+    simp only [h.stands, ← h.named, stage]
+    rfl
+  have names : (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point).names =
+      scopeAt fn f.point.pos := rfl
+  cases remains : (R.params src).remaining f.point ([], 0) move.ended with
+  | none =>
+    refine absurd ?_ some_
+    rw [stages]
+    unfold listEdges
+    simp only [at_, names, moves, remains, Bool.false_eq_true, ↓reduceIte]
+  | some left =>
+    cases gives : partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+        (s0.stmt.tokens.length * 4 + 8) f.point.pos move
+        fun tag => s!"{f.point.pos}.{f.point.phase} {tag}" with
+    | none =>
+      refine absurd ?_ some_
+      rw [stages]
+      unfold listEdges
+      simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
+    | some acts =>
+      refine hold_point h premises expressions writes recording scope fuels holds moves one coded gives ?_ apart places
+        held plain placed logged
+      rw [stages]
+      unfold listEdges
+      simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
+      exact stage_edge h.caller h.stands info (by rw [stmt]; exact is)
+        (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ (by unfold leavePhase; omega)
 
 end Points
 
