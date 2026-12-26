@@ -82,7 +82,7 @@ theorem member_owed (formed : SitesFormed c) (follow : SitesFollow c) {s : Sourc
     {f : SourceFn} (fn : c.base.source.fn? s.fn = some f) : ∀ j, j < s.count →
       (∃ t, stmtAt f.body (s.member j) = some t ∧ spawnBinding? t = none) ∧
         ∀ x, Owed f.body (s.member j) 0 x ↔ Owed f.body s.first 0 x := by
-  obtain ⟨_, f', fn', entries⟩ := formed s hs
+  obtain ⟨_, _, f', fn', entries⟩ := formed s hs
   rw [fn] at fn'
   cases fn'
   have at_ : ∀ j, j < s.count → ∃ t, stmtAt f.body (s.member j) = some t ∧ spawnBinding? t = none := by
@@ -117,7 +117,7 @@ theorem site_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Sourc
     (fnEq : s.fn = pt.fn) (first : s.first = pt.pos) (zero : pt.phase = 0) (plain : pt.caller = none) :
     RowFinishes (fun ctl => (sourceOwing c.base.source).Keeps pt act ctl ∧ ctl.Onto c.Good)
       (siteRow c.base.params c.base.source s act) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
+  obtain ⟨_, _, f, fn, entries⟩ := formed s hs
   obtain ⟨ms, launch, each⟩ := mapM_ok_each (entries act)
   have members := member_owed formed follow hs fn
   simp only [siteRow, fn, launch]
@@ -169,7 +169,7 @@ theorem member_onward (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.si
     (hp : pt.pos ∈ s.positions) {caller : ActId} (called : pt.caller = some caller) :
     RowFinishes (fun ctl => (sourceOwing c.base.source).Keeps pt act ctl ∧ ctl.Onto c.Good)
       (memberCallRow c.base.params c.base.source pt caller) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
+  obtain ⟨_, _, f, fn, entries⟩ := formed s hs
   obtain ⟨e, eq⟩ := entries caller pt.pos hp
   obtain ⟨_, pi, call, rest, ⟨g, args⟩, info, kids, kind, callee, moves⟩ := siteMember_call eq
   rw [fnEq] at fn
@@ -183,15 +183,18 @@ theorem member_onward (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.si
     cases plain
   refine ⟨⟨entry_clear (callOf_fn callee) entry, fun k => ⟨?_, fun h => absurd h (none_ k)⟩, ?_⟩,
     .inl (entry_steady entry), .inr ⟨?_, fun none_ => by cases none_⟩⟩
-  · rintro ⟨_, ten, _⟩
-    exact absurd rfl ten
+  · rintro ⟨plain, _⟩
+    have plain : some caller = none := plain
+    cases plain
   · rintro ⟨plain, _⟩
     rw [called] at plain
     cases plain
   · refine Option.isSome_iff_exists.mp ?_
     unfold SiteCode.siteAt
     rw [List.find?_isSome]
-    exact ⟨s, hs, by simp [fnEq, hp]⟩
+    refine ⟨s, hs, ?_⟩
+    rw [memberReturn_returns]
+    simp [memberReturn, fnEq, hp]
 
 /-! ## The rows of the code -/
 
@@ -215,11 +218,13 @@ theorem rowAt_onward (accepts : sourceRejections c.base.params c.base.source ty 
     have at_ := List.find?_some site
     cases called : pt.caller with
     | some caller =>
-      by_cases phase : pt.phase = memberReturnPhase
-      · simp only [SiteCode.rowAt, site, called, phase, beq_self_eq_true, ↓reduceIte]
-        exact .finish _ ⟨⟨fun k owes => owes.2.1 phase, fun whole => whole.2.1 phase⟩, trivial⟩
-      · have other : (pt.phase == memberReturnPhase) = false := by simpa using phase
-        simp only [SiteCode.rowAt, site, called, other, Bool.false_eq_true, ↓reduceIte]
+      by_cases returns : pt.returnsMember = true
+      · simp only [SiteCode.rowAt, site, called, returns, ↓reduceIte]
+        have inside : pt.caller ≠ none := fun plain => by
+          rw [called] at plain
+          cases plain
+        exact .finish _ ⟨⟨fun k owes => inside owes.1, fun whole => inside whole.1⟩, trivial⟩
+      · simp only [SiteCode.rowAt, site, called, returns, Bool.false_eq_true, ↓reduceIte]
         simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at at_
         exact member_onward formed hs at_.1 at_.2.2 called
     | none =>
