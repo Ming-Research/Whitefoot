@@ -35,7 +35,7 @@ theorem frameless_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
       ∀ t holding, t ≠ s → ∀ e ∈ new, EvApart (Readable t holding) e)
     (hrec : m'.record = m.record) (hroots : ∀ x ∈ m'.store.roots, x ∈ m.store.roots) :
     R.AllAgree m' := by
-  obtain ⟨reach, agree, _, step, _⟩ := hfrom
+  obtain ⟨reach, agree, _, step, _, _, _, goes⟩ := hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -65,7 +65,7 @@ theorem frameless_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
         ∀ e ∈ new1, EvApart (Readable t other.holding) e := by
       obtain ⟨new, htrace, hapart⟩ := hnew
       exact ⟨new, [], by simpa using htrace, hapart t other.holding hts, by simp⟩
-    exact ExitOthers.stackAgrees_of_unread hS reach hend hfrom.2.2.2.2.2.2.2 hother hother' rfl (hsame t other.holding hts)
+    exact ExitOthers.stackAgrees_of_unread hS reach hend goes hother hother' rfl (hsame t other.holding hts)
       hrangeOld hrange hadd old
 
 end

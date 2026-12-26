@@ -1333,7 +1333,7 @@ theorem waiting_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: cal
     (ho : m'.strand? t = some o) {f' : Frame P} {rest : List (Frame P)} (after : o.frames = f' :: rest)
     {g : Frame P} (mem : g ∈ callers) (mem' : g ∈ rest) (wf : rangesWellFormed m'.store = true)
     (keeps : Keeps R (R.val m g) m'.store o.frames g) : Keeps R (R.val m' g) m'.store o.frames g :=
-  keeps.land hfrom.1 wf (carried hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 ho hfr after rfl (.inr ⟨mem, mem'⟩))
+  keeps.land hfrom.1 wf (carried hfrom.1 hfrom.2.2.2.2.2.2.2 hfrom.2.2.1 ho hfr after rfl (.inr ⟨mem, mem'⟩))
 
 /-- An ordinary row whose control leaves the store and moves the running frame
 along an edge keeps the invariant. -/
