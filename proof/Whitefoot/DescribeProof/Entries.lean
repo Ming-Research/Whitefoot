@@ -251,17 +251,17 @@ valid at a return, and what the code has of the calls that are started. -/
 theorem entriesAndReturns (references : ReferencesSelect) (entries : EntriesDescribed) (writes : CallWritesApart)
     (store : ReturnsKeepStore) (returned : ReturnedReferencesValid) (guarantees : ReturnsGiveGuarantees)
     (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) : EntriesAndReturns := by
-  intro covered formed others rows reads R w permits src env h free m prior so
+  intro covered formed typed others rows reads R w permits src env h free m prior so
   have known := codeKnown covered formed started h
   exact entersAndReturns known so (reads covered formed R w permits src env h free m prior so)
     (fun p a inputs run => by
       obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
         h.accepts.headers (formed R src h.accepts h.reads) run
       exact ⟨st, state⟩)
-    (fun n later sub => (rows covered formed others R w permits src env h free n later (soFar_before so sub)).calls)
-    (entries covered formed others rows references reads R w permits src env h free m prior so)
-    (store writes covered formed others rows references reads R w permits src env h free m prior so)
-    (guarantees returned writes covered formed others rows references reads R w permits src env h free m prior so)
-    (inPlace writes covered formed others rows references reads R w permits src env h free m prior so)
+    (fun n later sub => (rows covered formed typed others R w permits src env h free n later (soFar_before so sub)).calls)
+    (entries covered formed typed others rows references reads R w permits src env h free m prior so)
+    (store writes covered formed typed others rows references reads R w permits src env h free m prior so)
+    (guarantees returned writes covered formed typed others rows references reads R w permits src env h free m prior so)
+    (inPlace writes covered formed typed others rows references reads R w permits src env h free m prior so)
 
 end Kernel
