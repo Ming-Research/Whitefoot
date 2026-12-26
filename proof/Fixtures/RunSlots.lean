@@ -99,16 +99,16 @@ def ofParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) {\n
 
 /-- Each run lies in slots, and some run is as `seen` asks. Where the path
 leads to the elements, words of the length in their place would not lie so.
-`given` says that the run also has the runs a parameter was given. -/
-def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (given : Bool := false) : IO Unit :=
-  expectRun what (fun rs => rs.all (fun r => r.inSlots && (r.size == 0 || (if r.placed then !r.words else given))) &&
+`called` says that the run also has the runs a parameter was given. -/
+def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : Bool := false) : IO Unit :=
+  expectRun what (fun rs => rs.all (fun r => r.inSlots && (r.size == 0 || (if r.placed then !r.words else called))) &&
     seen.all fun f => rs.any f) (runsAlong text)
 
 #eval expectSlots "resliced" resliced [fun r => r.ofReference && r.size == 2]
 #eval expectSlots "savedTwice" savedTwice
   [fun r => r.saved && r.size == 4, fun r => r.saved && r.size == 3, fun r => r.saved && r.size == 2]
 #eval expectSlots "emptied" emptied [fun r => r.saved && r.size == 0, fun r => r.ofReference && r.size == 0]
-#eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved, fun r => r.placed] (given := true)
+#eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved, fun r => r.placed] (called := true)
 
 end RunSlots
 
