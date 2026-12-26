@@ -84,7 +84,7 @@ def certificates : List String :=
     | _ => none
 
 /-- Which verdicts were given, for the log. -/
-def given : List String :=
+def verdictsGiven : List String :=
   allowed.map fun (what, steps, body, first) =>
     s!"{what}: {match verdictOf (fill steps body helpers (first := first)) with
       | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}"
@@ -189,7 +189,7 @@ def wrongReferring (p : Program) : List String :=
       | _ => some s!"{p.name}: a row of a place that is not its own, or out of steps"
 
 #eval show IO Unit from do
-  IO.println ("\n".intercalate (given ++ allowed.map fun (what, _, body, _) =>
+  IO.println ("\n".intercalate (verdictsGiven ++ allowed.map fun (what, _, body, _) =>
     s!"{what}, without a certificate: {reprStr (derived (plain body))}"))
   let problems := certificates ++
     ((refused.filter fun (_, src, p, form) => hasSite src p form).map fun x => s!"{x.1}: a site") ++
