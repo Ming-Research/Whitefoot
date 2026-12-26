@@ -203,7 +203,7 @@ read premise of `DerivesSound`.
   parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
   piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
-  from the open statements of #1992 to #1995
+  from the open statements of #1992, #2178, #2179, #2187, #2189 and #1995
   ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
@@ -1448,7 +1448,11 @@ call's row makes a `Ver.region`, which names the root's version before the
 call beside the one the entry before it made. `RangeSource.applyRegion`
 finds the entry's places in the version before the call and takes only the
 parts there from one input in version coordinates. The callee's return store
-supplies this input.
+supplies this input. A part above which the version so far and the input differ
+in shape is left as it is (`takeShared`), since another entry takes the value
+around it whole. At a call that runs a body `CallInfo.actualWrite` reads `last`
+as every filled slot and `next` as every free one (`RowRegion.reached`), and so
+does `attributedWrite` in the declared row that covers the call's writes.
 
 L6 owes the EFF-2 attribution of every write, including those made by
 nested calls. `attributedWrite` checks containment of the resolved
@@ -1495,7 +1499,8 @@ unchanged component, including an absent suffix. For the same
 formal use `get?_put_self`, `setAt_reads` and `projectRange_put_self`
 for the update and rebuild enclosing parts. At calls the frame on
 disjoint places needs `ancestorsKept` as well. A leaf write preserves
-the enclosing aggregate's tag, storage kind and part count. Without
+the enclosing aggregate's tag, storage kind and part count, unless another
+place the call writes covers that aggregate. Without
 this property even exact agreement on every sibling would allow a
 tag change. `OverlappingActuals` compares the same two field values
 with and without that change. Only the chosen conditional target
@@ -2404,9 +2409,12 @@ reports the code that keeps an object's state after its atomic statement.
 
 A part a call shows for the first time is then alike in the version and the
 store, unless a write through another root changed it. The comparison of the
-argument paths that EFF-5 asks has to exclude that. For the window part `last`
-this needs L6's `rowSlots` to give every filled slot, since WIN-2 has one entry
-of `last` cover successive removals.
+argument paths that EFF-5 asks has to exclude that. WIN-2 has one entry of
+`last` cover successive removals, so at a call that runs a body the state reads
+the part as every filled slot, and `next` as every free one
+(`RowRegion.reached`, `StateCall.lean`). L6's `rowSlots` gives the slots of
+`filled` and `free`, and for `last` and `next` the one slot, which a call of an
+operation table row and a function's own write take.
 
 `PlaceApart` after the call says more than before it only of a part that a
 formal shows for the first time. The positions a formal observes are those of
