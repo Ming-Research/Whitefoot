@@ -244,7 +244,8 @@ private def closing : List (String × List Owned) :=
 def caseNames : List String := [
   "own1-pos-explicit-affine-call", "pre1-pos-release-box", "wait3-pos-discarded-droppable-result",
   "share1-pos-shared-close-returns-a-droppable-state", "fn10-pos-key-set-release",
-  "wait2-run-exit-from-nested-call", "wait2-run-exit-beside-false-guard", "fn1-run-calls-in-a-result-list"]
+  "wait2-run-exit-from-nested-call", "wait2-run-exit-beside-false-guard", "fn1-run-calls-in-a-result-list",
+  "cancel-guard-run-firing-enables"]
 
 /-- What is wrong with a case's run, given its text and the status its
 manifest entry gives, 0 for one the manifest accepts. -/
@@ -264,6 +265,8 @@ def caseProblems (name text : String) (status : Int) : List String :=
     | "fn10-pos-key-set-release" =>
       checkEnd text [("key_set_new", [], [])] status [("walk", binderName "keys" [1])]
     | "fn1-run-calls-in-a-result-list" => checkEnd text [] status
+    | "cancel-guard-run-firing-enables" =>
+      checkEnd text [] status [("main", binderName "stop" [2])]
     | "wait2-run-exit-from-nested-call" =>
       let env := answering [(([], 2), statusV 4), (([], 4), statusV 6)]
       let left := closing ++ [endCall 4, ("std::process::exit_now", [statusV 4])]
