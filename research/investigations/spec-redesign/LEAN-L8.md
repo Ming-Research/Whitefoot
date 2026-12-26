@@ -4142,7 +4142,17 @@ that run as its parent. `Act.formRange` states the root and the path the
 storage lies at. Where the parent was bound by a delivery, where its
 reference is bound again or where it lies below a subscript, the code does
 not know them, and `Act.slice` takes them from the parent's reference value,
-one target for each of its paths. An arrival lists each run its edge forms with the
+one target for each of its paths. The parent of a slice may also be a
+reference to one place that has a range, such as an array: in
+`let slot = &part^[i];`, `&slot^[lo..hi]` is a run of the element `slot`
+refers to. Where the base lies further below what the reference names, as in
+`&slot^.cells[lo..hi]` and `&part^[i][lo..hi]`, or below a reference a loop
+binds again, a reference of its own to that base is formed first
+(`Act.refPart`, `runActs`), and it is the slice's parent. A separate captured
+form for a run inside a selected element would add a case to each definition
+and proof that reads a capture, and would leave the run below a rebound
+reference without a form. An arrival lists
+each run its edge forms with the
 state that forms it (`Arrive.formed`), and its elements are computed from the
 base and the endpoints there (`Wit.withRuns`), so that the comparison with
 what the machine stored sees a wrong range. The run's length is no value of
@@ -4201,17 +4211,9 @@ pointed as the block was entered ([1911](LEAN-L8/1911.md)).
 run programs over each of these and compare them with their states. They
 also give each comparison a wrong input that it must report: a state without
 the fact of a run's formation, a run formed with a wrong endpoint, an element
-reference without its run, a parameter's referent placed by the current
+reference without its run, a part of an element taken of another element or
+of no array, a parameter's referent placed by the current
 store, and a handle that is not released.
-
-**Open.**
-- A range step below an element, `&slot^[lo..hi]` where `slot` refers to an
-  element of a run, has no edge: a run's parent is a run, and the capture
-  has no form for a run of a part of a selected element.
-- A run of an array reached through a reference whose place the code does not
-  know, `&x^.cells[lo..hi]` where a loop binds `x` again, has no edge:
-  `runSource` needs the array's root and path, and only a slice of a run takes
-  them from a reference value.
 
 ### Calls, references and scope ends
 
@@ -4223,8 +4225,7 @@ its own unless an operation table row gives it. The exchange,
 each with the other's value [OP-11]. A loop's header lists both, and a third
 place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
-function, and a statement whose expression refers to a part of a run whose
-place is not known, as above, have no edge, though the rows carry both out. A
+function has no edge, though the rows carry it out. A
 result list that holds a call has none either, and the rows end outside the
 model there.
 
