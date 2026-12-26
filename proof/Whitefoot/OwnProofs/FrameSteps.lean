@@ -1432,7 +1432,7 @@ private theorem step_quiet (reach : R.ReachedWith K m) (step : stepStrand R.code
             have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
               (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
             rcases control_quiet (m := m.afterRow st.id store es) (controlMatches_realizable acts.2) vals step a
-              with quiet | ⟨live, new⟩
+              with quiet | begun
             · exact .inl ((row_quiet reach run res st.id same).trans quiet)
             · exact .inr (.inl ⟨begun.1, fun old => begun.2
                 ⟨by rw [Machine.afterRow_counts]; exact old.1, FrameStep.reservedGrow old.2 fun z =>
@@ -1471,7 +1471,7 @@ theorem unrecorded (reach : R.ReachedWith K m) : ∀ a, ¬ FrameStep.Allocated m
     simp only [hs] at step
     split at step
     · obtain rfl := Option.some.inj step
-      rcases step_quiet (n := z) hr hs a with quiet | begun | ⟨w, hw, g, hg, eq⟩
+      rcases step_quiet (n := z) hr hs a with quiet | begun | old
       · exact (quiet name).trans before
       · exact (absent begun.1).elim
       · exact (older old.1).elim

@@ -1472,6 +1472,8 @@ references select, since the machine did it in another activation.
   Nor does the call change the tag of a value above a place the reference holds
   (`tagAt`), for a write of a whole variant ends what refers into it. So steps lead
   still to the place, and to each place above it.
+  It asks nothing of the acts after the call. A write through a reference among them
+  takes the way the reference has there (`ActTaken`), which this gives.
 
 Between a strand's own rows the state's reads say it: `Untouched` compares the
 whole content of each root and of each formal's referent. -/
@@ -1479,7 +1481,31 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
     (prior : List (Machine SourcePt)) : Prop where
   enters : ∀ s act p sig a, SymCode.into (R.symbolic src) p = .entry sig → EntryArrival (R.setting src) sig a →
     R.BeginsAt src s act (m :: prior) p a → ArgumentsLed (R.setting src) sig a
-  returns : ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
+  returns : ∀ s act p q (a a1 a2 : ArrivalAt (R.setting src)) inputs args,
+    R.Traced src s act (m :: prior) p a inputs →
+    R.CallEnded src s act (m :: prior) p q a a1 args a2 →
+    ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+      R.stateAt src p = some st → ActsTaken (R.setting src) st before a a1 inputs args →
+    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+        ReturnArgs (R.setting src) (st.applyAll before) info v params) →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
+      a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
+      (R.setting src).refValid a2.history (.binding act root) = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
+      (∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+        t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
+        ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
+          targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
+      (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
+
+/-- What a call keeps of the ways, for a return whose acts after the call were taken. -/
+theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (keeps : KeepsWays R src env start m prior) :
+  ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
     R.Traced src s act (m :: prior) p a inputs →
     SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out →
     R.CallEnded src s act (m :: prior) p q a a1 args a2 →
@@ -1496,7 +1522,14 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
           targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
       (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
-      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d := by
+  intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_
+  cases back with
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result into' at' taken returned _ _ _ _ =>
+    rw [into] at into'
+    cases into'
+    cases Option.some.inj (at_.symm.trans at')
+    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
 
 /-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
 of the store, and so takes no statement of what a row's acts are: those rest on
