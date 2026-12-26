@@ -331,8 +331,9 @@ variable {og o : OverlapAt T} {vg v : Valuation} {S s : Store} {ga a : ActId} {t
 shows at the caller's node names it too, under the argument passed for the
 cover's parameter. -/
 theorem Linked.names (L : Linked og vg S ga tg callee args o v s a ch) {w : Place}
-    (called : ∀ en ∈ callee.row, ∀ l l', o.resolve ⟨.refParam en.root, en.steps⟩ = some l →
-      og.resolve (ch en.root) = some l' → ∃ l'', og.resolve { ch en.root with
+    (called : ∀ en ∈ callee.row, ∀ paths, callee.argument args en.root = some (.ref paths) →
+      ∀ l l', o.resolve ⟨.refParam en.root, en.steps⟩ = some l → og.resolve (ch en.root) = some l' →
+      ∃ l'', og.resolve { ch en.root with
         steps := (ch en.root).steps ++ en.steps.map (substStep callee args) } = some l'')
     (h : CoverNames callee o v s a w) :
     ∃ e ∈ callAccesses callee args, e.access.write = true ∧
@@ -348,7 +349,7 @@ theorem Linked.names (L : Linked og vg S ga tg callee args o v s a ch) {w : Plac
   obtain ⟨e, l, u', write, _, in_, start, ⟨paths, arg⟩, entry, hl, _, _, _, _, go⟩ := L.lands cy hu
   obtain ⟨en, he, name, res, path⟩ := entry rfl
   subst name
-  obtain ⟨l', hl'⟩ := called en he _ _ res hl
+  obtain ⟨l', hl'⟩ := called en he paths arg _ _ res hl
   rw [← path] at hl'
   obtain ⟨us, rfl, shapes, _, go⟩ := go l' hl'
   refine ⟨e, in_.resolve_right fun h => ?_, write, ⟨en.root, paths, arg, start⟩, ?_⟩

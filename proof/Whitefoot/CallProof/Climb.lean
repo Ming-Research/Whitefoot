@@ -423,8 +423,8 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once H.run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
       obtain ⟨_, ch, linked⟩ := H.linked begins' at₀ reached₀ node lt' le used run at' reached
       obtain ⟨e', he, write, ⟨y, paths, arg, start⟩, reaches⟩ := linked.names
-        (fun en hen l l' res res' => H.paths.called gn gf gb k site fd bd i (ch en.root) en l l' at₀.fn at₀.body reached₀
-          node at'.fn at'.body reached hen res res') names
+        (fun en hen paths arg l l' res res' => H.paths.called gn gf gb k site fd bd i paths (ch en.root) en l l' at₀.fn
+          at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res') names
       refine H.unnamed states P' before below (Nat.le_of_lt lt) begins'.running at₀ (call_bound node)
         (call_contributes node at'.fn he) write (fun o root => ?_) reaches
       exact H.paths.opened gn gf gb k site paths (ch y) o at₀.fn at₀.body reached₀ node (argument_mem arg)

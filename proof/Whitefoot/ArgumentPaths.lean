@@ -268,8 +268,9 @@ function's body its entry reaches.
 - `call`: the path a call compares for a cover of its callee resolves to the
   argument's location with steps of the shapes the cover has in the callee, the
   base type of a step from a range apart (`SameFrom`).
-- `called`: where an entry of the callee's row resolves in the callee and the
-  argument's path at the call, the path the call substitutes resolves too.
+- `called`: where an entry of the callee's row resolves in the callee, and a
+  path of the argument passed for the entry's parameter resolves at the call,
+  the path the call substitutes resolves too.
 - `passed`: the path of a reference argument takes no part of a window and no
   measure, since a reference is formed of neither [WIN-2, TYPE-10].
 - `opened`: a state that the path of a reference argument starts at is one an
@@ -297,9 +298,10 @@ structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K)
     c.root = .refParam x → (∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths) →
     (r.states site.callee i).resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states gn k).resolve q = some l →
     ∃ l' us, (r.states gn k).resolve (ch x) = some l' ∧ l = l'.extend us ∧ SameFrom l'.endsMany ts us
-  called : ∀ gn g gb k site f b i a e l l', prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
+  called : ∀ gn g gb k site f b i paths a e l l', prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
     (gb.node k).callSite? = some site → prog.fn? site.callee = some f → f.body = some b → i ∈ reachableVertices b →
-    e ∈ f.boundary.row → (r.states site.callee i).resolve ⟨.refParam e.root, e.steps⟩ = some l →
+    e ∈ f.boundary.row → f.boundary.argument site.args e.root = some (.ref paths) → a ∈ paths →
+    (r.states site.callee i).resolve ⟨.refParam e.root, e.steps⟩ = some l →
     (r.states gn k).resolve a = some l' →
     ∃ l'', (r.states gn k).resolve { a with steps := a.steps ++ e.steps.map (substStep f.boundary site.args) } = some l''
   passed : ∀ gn g gb k site paths a l, prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
