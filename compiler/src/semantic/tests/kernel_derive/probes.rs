@@ -1781,8 +1781,9 @@ fn routed_reads(k: usize) -> (String, usize) {
     probe.line(1, "let s0 = perhaps(n: 0_u64);");
     for i in 1..=k {
         let last = i - 1;
-        probe.line(1, &format!("let r{i} = perhaps(n: {i}_u64);"));
         probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("release::<Option<Ring<u64, 8>>>(value: move s{last});"));
+        probe.line(2, &format!("let r{i} = perhaps(n: {i}_u64);"));
         probe.line(2, &format!("give move r{i};"));
         probe.line(1, "} else {");
         probe.line(2, &format!("give move s{last};"));
