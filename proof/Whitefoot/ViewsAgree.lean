@@ -334,22 +334,22 @@ def nodesAgree : Bool :=
 
 /-- Whether an access chapter 7 reads at a location is one chapter 9's node
 contributes, a write a written one. A location under a reference parameter is
-one a contributed path of its root resolves to, or, for a read of a descriptor
-word a step makes on its way [OP-4], one below a contributed path. -/
+one a contributed path of its root reaches (`OverlapAt.reached`): what the path
+resolves to, or, for a read, a descriptor word that says which place a position
+of it selects [OP-4]. -/
 def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (write : Bool) (l : Loc T) : Bool :=
   !l.known.hasDeref &&
     match l.root with
     | .refParam _ => contributed.any fun a => (!write || a.write) && a.path.root == l.root &&
-        (o.resolve a.path == some l || (!write && l.known.steps.getLast?.any StepR.isMeasure &&
-          match o.resolve { a.path with steps := staticSteps a.path.steps } with
-          | some (.path w) => w.root == l.root && w.steps.isPrefixOf l.known.steps
-          | _ => false))
+        (o.reached write a.path).contains l
     | _ => true
 
 /-- Every access of an event, the reads of an atomic statement's guard
-included, is one its node contributes (`OverlapAt.sameAccess`), and so is an update's write of its target, which its
-first argument names; and each contributed path at a reference parameter
-resolves step by step. -/
+included, is one its node contributes (`OverlapAt.sameAccess`), and so is an
+update's write of its target, which its first argument names; and each
+contributed path at a reference parameter resolves step by step. A formation
+reads the words that say which place it names, so its node contributes a read
+of that place. -/
 def accessesAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
   match viewAt prog states vm fn c.node with
   | none => false
@@ -505,21 +505,5 @@ def CutEntriesApart {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
     RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → bodies[fn]? = some b →
     ∀ p q, pr fn j (.apart p q) = true → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act p q ∧
       ((∃ k, p.root = .constant k) → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act q p)
-
-/-- A location a node writes, or where `write` is false reads, selects, in the
-store the step forms it in, a place under what each of its prefixes selects in the store before the step: no
-earlier write of the same row moves a descriptor word one of its positions
-reads [OP-4, WIN-1]. #508 owes it with the read half of `RowCoverHyp`, whose
-places are those of the store before the step. -/
-def FormedBefore {C P : Type} [Code C P] (write : Bool) (c : C) (env : Env) (tc : TypeCells T)
-    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
-    (val : Machine P → Frame P → Valuation) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (x : Ctx T) (st0 : AState T)
-    (node : Node T) (store : Store) (evs : List RowEvent) (ctl : Control P),
-    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → nodeAt? tc bodies pr fn j = some (x, st0, node) →
-    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-    ∀ a ∈ RowEvent.accesses evs, a.writes = write → ∀ w ∈ nodeAccesses (keyWidths (val m f)) x st0 node.evs, a.kind = w.kind → ∀ l ∈ w.locs,
-      ∀ now, concretizesB tc (val m f) (formationStore m.store now f.act l.known.root) f.act l a.place = true →
-      ∀ k, ∃ q ∈ selPlaces tc (val m f) m.store f.act (l.known.take k), q.covers a.place = true
 
 end Kernel

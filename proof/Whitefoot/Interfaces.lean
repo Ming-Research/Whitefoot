@@ -187,6 +187,15 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
 
+/-- The locations a path reaches at the point: what it resolves to, and, for a
+read, the descriptor words that say which places those are
+(`Loc.positionReads`), which an access through the path reads first and no row
+names. A write reaches the path's own location alone. -/
+def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath) : List (Loc T) :=
+  match o.resolve a with
+  | some l => l :: if write then [] else l.positionReads o.tc
+  | none => []
+
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
 type; for the prelude's success-or-failure enum [PRE-1], its success and
@@ -342,7 +351,10 @@ the Control cells of the construct table give [GRAM-13] (a statement's
 normal successor is the entry of its next sibling statement, or its block's
 normal exit when none follows; a block's entry reaches its first statement,
 or its normal exit when it holds none; the body's normal exit has none); and
-each node's contribution by the Declared effect cells. The edges are
+each node's contribution by the Declared effect cells. A node that forms a
+reference through a position contributes a read of the place it names, whose
+descriptor words the formation reads [OP-4, REF-4], and one that forms `&s^.all`
+a read of `s.len`. The edges are
 structural: no constant evaluation, proof or backend reachability removes
 one, and a call with a normal result edge keeps it, so a call never proves
 divergence or stands for a return. The graph, its nodes and their identities
