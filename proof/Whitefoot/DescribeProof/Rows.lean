@@ -1,4 +1,5 @@
 import Whitefoot.ClauseReadStatements
+import Whitefoot.EntryReturnStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.ClauseReads.Entry
 
@@ -21,13 +22,26 @@ theorem rowTakesActs_of_parts (references : ReferencesSelect) (writes : WritesTa
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (joins : JoinsAndHeaders) (references : ReferencesSelect) (calls : CallsKeepReads)
-    (roots : InvariantRootsLive) (invariants : InvariantsReadThere) (returns : ReturnsReadThere) :
-    ClauseReadsAvailable := by
+    (roots : InvariantRootsLive) (invariants : InvariantsReadThere) (returns : ReturnsReadThere)
+    (passes : RowsPassArguments) (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
+    (supplied : SuppliedReturnsReadThere) : ClauseReadsAvailable := by
   intro covered formed R w permits src env h free m prior so
   exact {
     toEntryReads := ⟨fun _ _ _ _ _ here formed same meets _ =>
       ClauseReads.reads_at_entry h.reads h.laws so.execution (h.ownership.counted free) here formed same meets⟩
-    toReturnReads := returns covered formed typed others rows R w permits src env h free m prior so
+    -- A callee is a function of the source, or one its declaration alone speaks of.
+    returns := by
+      intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
+        state traced _
+      cases declared : R.declaration src info.callee with
+      | none =>
+        exact (returns covered formed typed others rows R w permits src env h free m prior so).returns s act made
+          earlier g strand store events c row q before after info st a1 a2 inputs args params result v into state
+          traced declared
+      | some _ =>
+        exact (supplied passes apart entered covered formed typed others rows references R w permits src env h free m
+          prior so).returns s act made earlier g strand store events c row q before after info st a1 a2 inputs args
+          params result v into state traced (Option.isSome_iff_exists.2 ⟨_, declared⟩)
     toInvariantReads :=
       invariants covered formed typed others rows joins references calls roots R w permits src env h free m prior so }
 

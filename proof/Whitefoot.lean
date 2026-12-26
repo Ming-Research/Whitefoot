@@ -1330,6 +1330,7 @@ import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.SafetyPremises
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths

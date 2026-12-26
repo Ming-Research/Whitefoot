@@ -244,7 +244,7 @@ theorem covered_of_execution {C P C' P' : Type} {σ : StateSetting} [BEq P] [Sym
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
   have hi' : (fromStart ms)[i]? = some m := hi
   have nd := strandIds_nodup (execution_reaches ex i m hi')
-  obtain ⟨st, hst, hc⟩ := cov ms ex _ (mem_readyArrivals hi' ((readyOf_iff nd).mpr hr))
+  obtain ⟨st, hst, hc⟩ := cov ms ex _ (mem_readyArrivals hi' ((readyOf_iff nd).mpr hr)) trivial
   exact ⟨_, st, hst, hc⟩
 
 end Proofs

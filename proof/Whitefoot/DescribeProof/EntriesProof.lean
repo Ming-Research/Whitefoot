@@ -108,7 +108,7 @@ theorem start_reading {m : Machine SourcePt} (ex : Execution (R.code src) env [m
 
 theorem start_described (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
     {m : Machine SourcePt} (ex : Execution (R.code src) env [m]) : EntryDescribed R src env m [] := by
-  intro s f ready arrives first
+  intro s f ready _ arrives first
   obtain ⟨machine, strand, frame⟩ := first_start ex ready
   obtain ⟨sig, signature, -, base⟩ := h.base.entry.1
   obtain ⟨g, found, entry⟩ := Option.bind_eq_some_iff.1 signature
@@ -160,11 +160,11 @@ open DescribeProof DescribeProof.EntryRows in
 what the row that entered the function passes it and that those arguments are
 apart. -/
 theorem entriesDescribed : EntriesDescribed := by
-  intro passes apart covered formed typed others rows references clauses R w permits src env h free m prior so
+  intro passes apart covered formed typed others rows references _ R w permits src env h free m prior so
   cases prior with
   | nil => exact start_described h free so.execution
   | cons made earlier =>
-    intro s f ready arrives first
+    intro s f ready _ arrives first
     have before := soFar_before so (List.suffix_refl _)
     have calls := (rows covered formed typed others R w permits src env h free made earlier before).calls
     obtain ⟨caller, g, st0, store, events, c, fn, args, st, acts, info, inputs, a1, values, point, bound, passed⟩ :=
@@ -176,8 +176,8 @@ theorem entriesDescribed : EntriesDescribed := by
     obtain ⟨given, requires, invariants⟩ := passed_meets h free so.execution
       (references covered formed R w permits src env h free made earlier before) bound passed gives ready arrives
       first entry
-    have compared := apart passes covered formed typed others rows references clauses R w permits src env h free m
-      (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first fn passed.mem point sig entry
+    have compared := apart passes covered formed typed others rows references R w permits src env h free m
+      (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first sig (.inl ⟨fn, passed.mem, point, entry⟩)
     have signature := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
     refine described_first h free so.execution arrives first passed.mem point entry
       ⟨given, compared, requires, invariants⟩ ?_

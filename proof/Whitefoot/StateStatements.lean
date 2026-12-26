@@ -391,10 +391,10 @@ def DescribedRunsCovered : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P),
+    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
-    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
+    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms
 
 /-- What a join says at an execution's arrivals: under the premises of
 `DescribedRunsCovered`, each ready strand of the execution is covered by
@@ -407,10 +407,10 @@ def JoinBoundsAtArrivals : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P),
+    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
-    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
+    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
       ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
         (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
           fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →

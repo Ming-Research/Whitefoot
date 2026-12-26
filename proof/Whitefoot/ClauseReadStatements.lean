@@ -19,8 +19,10 @@ proved and at which machines it may use the answers of chapter 7's derivation.
 - `InvariantsReadThere` (#2029): so what the invariants read is there, in the states
   their batches are derived in. It speaks of symbolic states alone, and
   `DescribeProof/ClauseReads/Invariants.lean` proves it.
-- `ReturnsReadThere` (#2030): what the clauses of a call's return read is there, along
-  the callee's run.
+- `ReturnsReadThere` (#2030): what the clauses of the return of a call of a
+  function of the source read is there, along the callee's run.
+  `SuppliedReturnsReadThere` (`EntryReturnStatements.lean`, #2176) says it of a
+  library and a host function.
 
 None of them takes `ClauseReadsAvailable`, or a statement that takes it.
 -/
@@ -110,11 +112,12 @@ def InvariantsReadThere : Prop :=
 
 /-! ## The reads of a return -/
 
-/-- What a return's clauses read is there: a callee ends none of the references
+/-- What the clauses of the return of a function of the source read is there: a
+callee ends none of the references
 it was passed that a postcondition reads, since EFF-5 holds what the other
 arguments write apart from it. -/
 def ReturnsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src _ m prior => ReturnReads R src m prior
+    EveryDescribed fun R src _ m prior => ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior
 
 end Kernel

@@ -249,7 +249,7 @@ theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises
     ∃ g st before info inputs a1 values, entry = entryOf g ∧
       Passed R src made earlier s f st0 store events c g args st before info inputs a1 values := by
   have caller := Others.ready_plain h free (newest_reached ex) row.ready
-  obtain ⟨inputs, traced, _⟩ := described.1 s f row.ready
+  obtain ⟨inputs, traced, _⟩ := described.1 s f row.ready (SiteCode.has_of_ran h.contexts.sites row.ran)
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
     inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
   have state : R.stateAt src (SPt.of f.point) = some st := state

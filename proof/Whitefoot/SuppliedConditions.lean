@@ -1,0 +1,176 @@
+import Whitefoot.SafetyPremises
+import Whitefoot.Prelude.Boundary
+
+/-!
+# What calls of library and host functions rest on (part L8)
+
+A library function has a definition the build supplies, and a host function
+none at all: the source has no body of either. A caller's state reads a call of
+one by its declaration alone (`SourceStateParams.declared`), and the trusted
+base says that the definition, or the host, does what the declaration
+`Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). Three facts stand
+between the two, and none is part of the trusted base:
+
+- `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
+  one, but for what a close of a shared object hands back, and a host call's
+  arguments are what its row gives the host.
+- `TableRowsFollowed` (#1872): a library function that is a row of the operation
+  table does what the row's cells say.
+- `ClosesHandBackState` (#1872): a close of the last handle gives the value the
+  object's state held while no strand held the object.
+
+They are stated for the definitions the code runs. `Reader.code` links none yet
+(`whyUnlinked`, #1872), so the last two speak of no step of a program today.
+-/
+
+namespace Kernel
+
+variable (R : Reader) (src : SourceProgram) (env : Env)
+
+/-! ## The two declarations -/
+
+/-- Whether a call in the source names a function of the name `fn` that closes a
+handle and hands back the object's state (`CallTarget.closes`). -/
+def Reader.Closes (fn : String) : Prop :=
+  ∃ caller offset t, (R.params src).target caller offset = some t ∧ t.name = fn ∧ t.closes = true
+
+/-- What a caller's state reads of the instance `t` is what the trusted base
+speaks of: one function of the reader's program with no source body, whose
+declarations have the same parameters, modes, ranges, types, context and written
+contract. The caller's contract has beside it only the type invariants of the
+state a close hands back (`Prelude.closedInvariants`), which no definition
+promises (`ClosedStatesHold`).
+
+- `entered`: a call of a library function enters it at the point the layout
+  gives it.
+- `rows`: the setting's row of the function writes through its reference
+  parameters.
+- `host`: the row calls the host by the instance's name, and writes what the
+  setting's row of it writes, in that order, each entry the whole referent of the
+  type the declaration gives. No postcondition of a host function reads through a
+  reference [PRE-2], since the machine binds no parameter of a host call. -/
+structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty)
+    (written : List (R.setting src).Ty) (d : DeclaredFn (R.setting src)) : Prop where
+  name : sig.fn = t.name
+  params : sig.params.map (·.1) = t.params.map (·.1) ∧ d.params = t.params.map (·.1)
+  modes : sig.params.map (·.2.2) = t.params.map (·.2 != .owned)
+  ranges : ∀ p ∈ t.params, (sig.ranges.lookup p.1).isSome = (p.2 == .rangeRef)
+  result : d.resultTy = ty ∧ d.ctx.results.map (·.2) = [ty]
+  types : d.ctx.params = sig.params.map fun (x, ty, _) => (x, ty)
+  context : ∀ x, x ∈ invariantPositions (R.setting src).toRelSetting sig.ctx ↔
+    x ∈ invariantPositions (R.setting src).toRelSetting d.ctx
+  contract : d.contract = { sig.contract with
+    ensures := sig.contract.ensures ++ if t.closes then Prelude.closedInvariants (R.setting src) ty else [] }
+  entered : ∀ e, t.kind = .supplied e →
+    (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name
+  rows : ∀ w ∈ (R.setting src).rowWrites t.name, w.1 ∈ t.referenceParams
+  host : ∀ fn writes ends, t.kind = .host fn writes ends →
+    fn = t.name ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
+      (∀ w ∈ (R.setting src).rowWrites t.name, w.2.whole = true) ∧
+      written.map some = ((R.setting src).rowWrites t.name).map (fun w =>
+        (sig.params.find? (·.1 == w.1)).bind fun p => (R.setting src).referent p.2.1) ∧
+      ∀ e ∈ sig.contract.ensures, ∀ u ∈ e.body.readUses, u.selection = none
+
+/-- Each instance that a call of the source names has both declarations, and
+they agree (`DeclarationAgrees`). #2169 proves it. -/
+def DeclarationsAgree : Prop :=
+  ∀ caller offset t, (R.params src).target caller offset = some t →
+    ∃ sig ty written d, R.declaration src t.name = some (sig, ty, written) ∧
+      (R.stateParams src).declared t.name = some d ∧ DeclarationAgrees R src t sig ty written d
+
+/-- What a parameter's value selects in the store: the places its reference
+names, or none of a value. -/
+def selectedBy {σ : RelSetting} (params : List (RootEntry σ)) (x : String) : List Place :=
+  ((params.find? (·.name == x)).bind (·.held.targets)).getD []
+
+/-- What the trusted base reads as the arguments of a host call
+(`Reader.hostArguments`) is what the row gives the host: an entry for each
+parameter of the declaration, of its type, the values being the row's and the
+places written those the written parameters select. #2169 proves it. -/
+def HostArgumentsAgree : Prop :=
+  ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (store : Store)
+    (evs : List RowEvent) (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place)
+    (next : SourcePt) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty) (written : List (R.setting src).Ty),
+    RunningFrom (R.code src) env (Machine.start (R.code src)) m s st f →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store evs (.host fn args waits dest writes next) →
+    R.declaration src fn = some (sig, ty, written) →
+    let params := R.hostArguments src f.point f.act store
+    params.map (fun e => (e.name, e.ty)) = sig.params.map (fun (x, ty, _) => (x, ty)) ∧
+      (params.filterMap fun e => match e.held with | .owned w => some w | _ => none) = args ∧
+      writes = ((R.setting src).rowWrites fn).flatMap fun w => selectedBy params w.1
+
+/-! ## What the definitions do beyond their postconditions -/
+
+/-- The parameters of a supplied definition as its entry has them, in the
+machine `m₀` in which frame `f₀` of strand `s₀` stands there. -/
+def Reader.enteredWith (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s₀ : StrandId)
+    (f₀ : Frame SourcePt) : List (RootEntry (R.setting src).toRelSetting) :=
+  (entryFrame (R.setting src) sig
+    (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀)).roots
+
+/-- A library function that is a row of the operation table does what the row's
+cells say [OP-17]: where a call entered with its conditions met returns, the
+windows its parameters name hold what the row gives at the operands they had,
+and the result is the row's (`rowExecuted`). Its postconditions speak of the
+windows' lengths alone, so this says more than the trusted base does. It holds
+of a function that is no row without a premise. #1872 proves it of the
+definitions it links. -/
+def TableRowsFollowed : Prop :=
+  ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
+    SuppliedRuns (R := R) src env m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+      rowExecuted (R.setting src) fn (R.enteredWith src sig m₀ s₀ f₀)
+        { name := sig.contract.result, root := .binding f.act sig.contract.result, held := .owned (packResults rs), ty }
+        m₀.store store = true
+
+/-- The state a close hands back in its result `v`, of the type `ty`: the
+payload of `Some`, where it holds that. -/
+def closedState? (σ : RelSetting) (ty : σ.Ty) (v : Owned) : Option Owned :=
+  match σ.variants ty, v.tag?, σ.payloadField ty "Some" "value" with
+  | some vs, some tag, some (i, _) => if indexIn "Some" vs == some tag then v.at? [i] else none
+  | _, _, _ => none
+
+/-- A close that hands back a state gives the value the object's state held:
+that of the object its handle names, in a machine between its entry and its
+return in which no strand holds the object. The invariants such a value
+satisfies are the object's (`Reader.ObjectStatesHold`), and nothing the
+definition promises. #1872 proves it of the definition it links. -/
+def ClosesHandBackState : Prop :=
+  ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
+    SuppliedRuns (R := R) src env m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    ∀ store evs rs w, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+      closedState? (R.setting src).toRelSetting ty (packResults rs) = some w →
+      ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, ∃ o n, e.held = .owned (.handle o) ∧
+        Reaches (R.code src) env m₀ n ∧ Reaches (R.code src) env n m ∧ (∀ y ∈ n.strands, o ∉ y.holding) ∧
+          n.store.get? { root := .state o, path := [] } = some (.owned w)
+
+/-! ## What the host gives -/
+
+/-- What the trusted base says a host call gives (`HostMeets.outcomes`): the
+frame `g` of the machine `made` ran a row that calls `fn` and left the store
+`store`, and the host answers with `v` and writes `values` at the places
+`writes`. -/
+def HostGives (made : Machine SourcePt) (g : Frame SourcePt) (store : Store) (fn : HostFn) (writes : List Place)
+    (v : Held) (values : List Held) : Prop :=
+  ∀ sig ty written, R.declaration src fn = some (sig, ty, written) →
+    (∀ x ∈ values.zip written, (∃ w, x.1 = .owned w) ∧ typedHeld (R.setting src) x.1 x.2 = true) ∧
+      ResultMeets (R.setting src) sig ty (R.hostArguments src g.point g.act store)
+        (.binding g.act sig.contract.result) store (hostWritten store (writes.zip values)) (R.history src made.trace) v
+
+variable {R src env}
+
+/-- The inputs of an execution are such answers, where the host meets its
+declarations. -/
+theorem hostGives_of_base {permits : HostPermits} (base : R.TrustedBase permits src env {}) {made : Machine SourcePt}
+    {s : StrandId} {st : Strand SourcePt} {g : Frame SourcePt} {store : Store} {evs : List RowEvent} {fn : HostFn}
+    {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (runs : RunningFrom (R.code src) env (Machine.start (R.code src)) made s st g)
+    (row : execRow st.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
+      .ok store evs (.host fn args waits dest writes next)) :
+    HostGives R src made g store fn (writes.map st.reached)
+      (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls)
+      (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) := fun sig ty written declared =>
+  base.host.outcomes made s st g store evs fn args waits dest writes next sig ty written runs row declared
+
+end Kernel

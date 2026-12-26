@@ -27,22 +27,25 @@ def suppliedPt (i : Nat) : SourcePt := { fn := suppliedFn, pos := [i] }
 def linkPoint (q : SourcePt) (_ : List Passed) : CallPoint SourcePt :=
   if q.fn = suppliedFn then .enter (q.pos.headD 0) else .source q
 
-/-- What the rows read of a function with no source body, from its
-boundary. Several results come back as one value, which has copy where each
-result has. -/
+/-- What the rows read of a function with no source body, from its boundary
+and its name, which for a supplied function is the instance's
+(`LinkedCode.ofInstances`). Several results come back as one value, which has
+copy where each result has. -/
 def boundaryTarget (tc : TypeCells Ty) (fn : Fn Ty RelClause) (kind : TargetKind)
-    (object : Option ObjectOp := none) : CallTarget :=
-  { params := fn.boundary.params.map fun p => (p.name, p.mode), waits := fn.boundary.waits,
-    copy := fn.boundary.results.all tc.copy, release := resultListWalk tc fn.boundary.results, kind, object }
+    (object : Option ObjectOp := none) (closes : Bool := false) : CallTarget :=
+  { name := fn.name, params := fn.boundary.params.map fun p => (p.name, p.mode), waits := fn.boundary.waits,
+    copy := fn.boundary.results.all tc.copy, release := resultListWalk tc fn.boundary.results, kind, object,
+    closes }
 
 /-- The target of a call of the selected instance of an index. The object it
-makes or shares follows from the declaration's name, which linking replaces
-by the instance's. -/
+makes or shares, and whether it closes one, follow from the declaration's name,
+which linking replaces by the instance's. -/
 def suppliedTarget (tc : TypeCells Ty) (app : Application) (i : Nat) (fn : Fn Ty RelClause) : CallTarget :=
-  boundaryTarget tc fn (.supplied (suppliedPt i)) <|
-    match fn.boundary.params with
+  boundaryTarget tc fn (.supplied (suppliedPt i))
+    (match fn.boundary.params with
     | [p] => objectOp app.name (releaseWalk tc p.type)
-    | _ => none
+    | _ => none)
+    (app.name == "shared_close")
 
 /-- The target of a call of a host function: the parameters it may write are
 those its row's write entries are rooted at, in the row's order, each named

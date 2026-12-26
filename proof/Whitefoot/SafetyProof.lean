@@ -109,22 +109,34 @@ theorem coveredInOrder (covered : StepStaysCovered) (accepts : R.Accepts src) (h
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m) :
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) :=
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+      (m :: prior) :=
   describedRunsCovered (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-    (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+    (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
     covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (m :: prior)
     (h.inOrder.describes free m prior ex none_)
 
 /-- No strand is stuck for a reason of an operation's, a subscript's or a
-run's: in an execution that overlaps no members by the states that cover it,
-in any other by the premise about the members' obligations. -/
+run's: in an execution that overlaps no members, by the states that cover it
+where it runs the source, and by the trusted base where it runs a definition the
+build supplies, which was entered as its declaration asks; in any other
+execution by the premise about the members' obligations. -/
 theorem operationsExcluded (covered : StepStaysCovered) (accepts : R.Accepts src)
+    (definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
+      (Machine.start (R.code src)))
     (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env) :
     StopsExcluded (R.code src) env .operations := by
   intro m s why reach stuck
   obtain ⟨prior, ex⟩ := execution_of_reaches reach
   rcases memberKinds m with kind | kind
-  · exact h.inOrder.stops free m prior ex kind (coveredInOrder covered accepts h free ex kind) s why stuck
+  · by_cases source : RunsSource (R := R) src m s
+    · exact h.inOrder.stops free m prior ex kind (coveredInOrder covered accepts h free ex kind) s why source stuck
+    · intro owner
+      have entered := h.supplied free m prior ex kind
+      obtain ⟨st, f, runs, outside⟩ := entered.runs s why source stuck owner
+      obtain ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, x⟩ := entered.entries s st f runs outside
+      exact (definitions m₀ m s₀ s st₀ st f₀ f fn sig ty written x.began x.entry x.first x.since x.runs x.act x.point
+        x.declared x.meets).1 why stuck
   · exact h.overlapped free m prior ex kind s why stuck
 
 /-- The trusted base's condition on the supplied definitions, stated over the
@@ -221,6 +233,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     (formedRows : FormedRowsEnd) (accepts : R.Accepts src)
     (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
+    (definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
+      (Machine.start (R.code src)))
     (h : ChapterPremises w src env) (free : RaceFreeRuns (R.code src) env) :
     ∀ m : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) m →
       ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why) := by
@@ -249,7 +263,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     | ownership => exact own m s why reach stuck owner
     | contexts => exact ctx m s why reach stuck owner
     | operations =>
-      exact operationsExcluded covered accepts h.states free m s why reach stuck owner
+      exact operationsExcluded covered accepts definitions h.states free m s why reach stuck owner
     | calls =>
       have noRelease : ReturnsLeaveNoReleaseWork (R.code src) env := fun m s reach =>
         ⟨fun e => own m s _ reach e ownership_owns.1, fun e => own m s _ reach e ownership_owns.2.1,
@@ -270,15 +284,15 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races eventReads typedRows formedRows R src permits env accepts base ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
   refine ⟨fun m reach => stuckExcluded owned progress covered eventReads typedRows formedRows accepts base.choice
-      base.supplied h free m reach,
+      base.supplied base.definitions h free m reach,
     ?_,
     fun m reach => free m reach⟩
-  intro ms ex none_ x hx
+  intro ms ex none_ x hx source
   have ex := (executionFrom_start ms).mp ex
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
-      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx
+    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
+      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx source
 
 end Kernel

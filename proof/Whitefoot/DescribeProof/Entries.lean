@@ -9,11 +9,13 @@ import Whitefoot.DescribeProof.StartedCalls
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
 take, `ReferencesSelect`, `RowsPassArguments`, `EntryArgumentsApart`,
+`SuppliedEntriesMeet`, `SuppliedReturnsReadThere`, `ClosedStatesHold`,
 `ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival of an
 activation reads the machine it arrives in (`first_reading`). An activation
 that arrives again after a point that makes a call left that point by a row
 (`left_from`, `left_row`), and the row's control says which part speaks of the
-call: a call of a body, a join of a started call, or a call made in place. The
+call: a call of a body, a join of a started call, a call of the host, or a call
+made in place. The
 state before the call describes the machine at which it was made, so the
 arguments are taken there (`CallsTake`), and a part gives the arrival after
 the call. The transfers from it end at an arrival with the places the caller
@@ -65,7 +67,9 @@ theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atE
   | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
   | joined dest next t under n later h rs child returns alone to_ _ =>
     exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
-  | inPlace c noCall noJoin eq _ => exact .inPlace c noCall noJoin eq (fun _ h => by cases h)
+  | host fn args waits dest writes next strand v values running gives wrote =>
+    exact .host fn args waits dest writes next strand v values running gives wrote
+  | inPlace c noCall noJoin noHost eq _ => exact .inPlace c noCall noJoin noHost eq (fun _ h => by cases h)
 
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/
@@ -99,7 +103,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     have given := kept.given v hv covers
     refine ⟨kept.call v hv covers ?_, given⟩
     exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1 a2
-      inputs args params result v at_.into at_.state traced at_.taken hv covers given goes.typed kept.same.2.2.2
+      inputs args params result v at_.into at_.state traced trivial at_.taken hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
   have leaves : R.CallLeaves src atEnd (SPt.of g.point) start a1 args a2 := by
     refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
@@ -147,16 +151,18 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
 /-- The four parts give what an activation's first arrival and a call's return
 are of the symbolic code. -/
 theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (known : CodeKnown R src) (so : DescribedSoFar (R := R) src env m prior) (reads : ReadsThere R src m prior)
+    (known : CodeKnown R src) (sites : SitesFormed (R.code src)) (so : DescribedSoFar (R := R) src env m prior)
+    (reads : ReadsThere R src m prior)
     (states : ∀ p a inputs, R.Run src p a inputs → ∃ st, R.stateAt src p = some st)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env n later)
     (entries : EntryDescribed R src env m prior) (store : ReturnKeepsStore R src env m prior)
-    (guarantees : ReturnGivesGuarantees R src env m prior) (inPlace : InPlaceCallDescribed R src env m prior) :
+    (guarantees : ReturnGivesGuarantees R src env m prior) (inPlace : InPlaceCallDescribed R src env m prior)
+    (host : HostCallDescribed R src env m prior) :
     EntersAndReturns R src env m prior := by
-  refine { enters := fun s f ready arrives first => ?_, returns := fun s f ready arrives p point call => ?_,
+  refine { enters := fun s f ready source arrives first => ?_, returns := fun s f ready arrives p point call => ?_,
            ends := inPlace.ends }
   · obtain ⟨start, sig, into, arrival, last, to_, ⟨t, ends, moment, way⟩, settles, follow, slots⟩ :=
-      entries s f ready arrives first
+      entries s f ready source arrives first
     exact ⟨start, sig, into, R.reading src m prior s f, fun _ => True, last, to_,
       .entry _ start sig _ into arrival (first_reading so.execution arrives first),
       .entry start sig _ first into, first_took so.execution arrives first,
@@ -193,7 +199,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
       have tookOf : (R.reading src made earlier s g).took = R.tookBefore src (m0 :: during) s f.readAct :=
         took_left own record same
       have described : R.Described src env (made :: earlier) := so.before _ sub
-      obtain ⟨inputs, traced, _, _, started⟩ := described.1 s g ready0
+      obtain ⟨inputs, traced, _, _, started⟩ := described.1 s g ready0 (SiteCode.has_of_ran sites row)
       have call' : PassesCall (R.symbolic src) (SPt.of g.point) := by rw [here]; exact call
       -- The arguments of a call that evaluates them are taken at the row.
       have argued : c.evaluatesArguments = true → ∀ start before info after,
@@ -233,15 +239,25 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
           rw [here] at closed
           exact ⟨start, before, info, after, at_.into,
             reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
-        · obtain ⟨evaluates, start, before, info, after, into, goes⟩ :=
-            inPlace.returns s f ready arrives made earlier g strand store_ events c callRow
-              (fun entry given_ dests resume e => body ⟨entry, given_, dests, resume, e⟩)
-              (fun dest next e => join ⟨dest, next, e⟩) call'
-          obtain ⟨closed, st, a1, args, at_, given⟩ :=
-            argued evaluates start before info after into
-          obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
-          exact ⟨start, before, info, after, into,
-            reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
+        · by_cases hosted : ∃ fn passed waits dest writes next, c = .host fn passed waits dest writes next
+          · obtain ⟨fn, passed, waits, dest, writes, next, rfl⟩ := hosted
+            obtain ⟨start, before, info, after, into, goes⟩ :=
+              host s f ready arrives made earlier g strand store_ events fn passed waits dest writes next callRow call'
+            obtain ⟨closed, st, a1, args, at_, given⟩ :=
+              argued rfl start before info after into
+            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
+            exact ⟨start, before, info, after, into,
+              reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
+          · obtain ⟨evaluates, start, before, info, after, into, goes⟩ :=
+              inPlace.returns s f ready arrives made earlier g strand store_ events c callRow
+                (fun entry given_ dests resume e => body ⟨entry, given_, dests, resume, e⟩)
+                (fun dest next e => join ⟨dest, next, e⟩)
+                (fun fn passed waits dest writes next e => hosted ⟨fn, passed, waits, dest, writes, next, e⟩) call'
+            obtain ⟨closed, st, a1, args, at_, given⟩ :=
+              argued evaluates start before info after into
+            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
+            exact ⟨start, before, info, after, into,
+              reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
 
 end DescribeProof
 
@@ -249,16 +265,17 @@ open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
 from what other roots read, the target each reference selects, what a row
 passes the function it enters and that those arguments are apart, the
-references valid at a return, and what the code has of the calls that are
-started. -/
+references valid at a return, what the definitions the build supplies are given
+and give back, and what the code has of the calls that are started. -/
 theorem entriesAndReturns (references : ReferencesSelect) (passed : RowsPassArguments)
-    (apart : EntryArgumentsApart) (entries : EntriesDescribed) (writes : CallWritesApart)
+    (apart : EntryArgumentsApart) (supplied : SuppliedEntriesMeet) (suppliedReads : SuppliedReturnsReadThere)
+    (closed : ClosedStatesHold) (entries : EntriesDescribed) (writes : CallWritesApart)
     (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
   intro covered formed typed others rows reads R w permits src env h free m prior so
   have known := codeKnown covered formed started h
-  exact entersAndReturns known so (reads covered formed R w permits src env h free m prior so)
+  exact entersAndReturns known h.contexts.sites so (reads covered formed R w permits src env h free m prior so)
     (fun p a inputs run => by
       obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
         h.accepts.headers (formed R src h.accepts h.reads) run
@@ -266,7 +283,11 @@ theorem entriesAndReturns (references : ReferencesSelect) (passed : RowsPassArgu
     (fun n later sub => (rows covered formed typed others R w permits src env h free n later (soFar_before so sub)).calls)
     (entries passed apart covered formed typed others rows references reads R w permits src env h free m prior so)
     (store writes covered formed typed others rows references reads R w permits src env h free m prior so)
-    (guarantees returned writes covered formed typed others rows references reads R w permits src env h free m prior so)
-    (inPlace writes covered formed typed others rows references reads R w permits src env h free m prior so)
+    (guarantees returned suppliedReads closed writes covered formed typed others rows references reads R w permits src
+      env h free m prior so)
+    (inPlace suppliedReads writes covered formed typed others rows references reads R w permits src env h free m prior
+      so).1
+    (inPlace suppliedReads writes covered formed typed others rows references reads R w permits src env h free m prior
+      so).2
 
 end Kernel

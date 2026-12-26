@@ -495,9 +495,9 @@ theorem ready_since_arrival : ReadySinceArrival := by
 /-- Where every ready strand of an execution is covered, so is every arrival
 `arrivalsOf` reads of it. -/
 theorem covered_arrivals : ArrivalsCovered := by
-  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf ms ex cov x hx
+  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf own ms ex cov x hx here
   obtain ⟨j, m, a, hm, ha, rfl⟩ := mem_arrivalsOf hx
   have nd := strandIds_nodup (execution_reaches ex j m hm)
-  exact cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha)))
+  exact cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha))) here
 
 end Kernel
