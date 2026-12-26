@@ -61,12 +61,13 @@ structure ObjectTaken (m1 : Machine SourcePt) (n : SourcePt) (acts : List (Act (
   places : ∀ r, a.place r = (R.reading src m prior s f).place r
   holds : Reader.holdsAt (st0.applyAll acts) m1.store a = true
   valid : Reader.validAt (st0.applyAll acts) f.readAct m1.trace [] a = true
-  reads : ∀ (gone : List String) v, CoversUnder (R.setting src) (st0.applyAll acts) a v →
+  same : ∀ gone : List String, SameOn (ReadUnder ((st0.applyAll acts).applyAll (gone.map Act.leave)) a) a.store
+    m1.store
+  follows : ∀ (gone : List String) v, CoversUnder (R.setting src) (st0.applyAll acts) a v →
     versionsFollow (R.setting src) (st0.applyAll acts) v a = true →
     (∀ x ∈ gone, (st0.applyAll acts).formal? x = none) →
-      Untouched (R.setting src) ((st0.applyAll acts).applyAll (gone.map Act.leave)) v a { a with store := m1.store } ∧
-        versionsFollow (R.setting src) ((st0.applyAll acts).applyAll (gone.map Act.leave)) v
-          { a with store := m1.store } = true
+      versionsFollow (R.setting src) ((st0.applyAll acts).applyAll (gone.map Act.leave)) v
+        { a with store := m1.store } = true
   strand : ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.owedPlaces = [] ∧
     st1.frames = { f with point := n } :: callers
 
@@ -87,12 +88,17 @@ theorem object_taken {Z : Root → Prop} {acts : List (Act (R.setting src))} {a 
   holds := made_holds kept placed unnamed
   valid := leaves_first (fun r _ => by rw [history]; exact (reads _ _).1)
     fun x mem => absurd (mem_ended.1 mem).1 List.not_mem_nil
-  reads := fun gone v cover follows formal => by
+  same := fun gone => sameOn_fewer kept fun x under => by
+    rcases under with ⟨k, rfl⟩ | ⟨r, mem, p, at_, rfl⟩
+    · exact constants k
+    · rw [leaves_roots, List.mem_filter] at mem
+      exact placed r mem.1 p at_
+  follows := fun gone v cover follows formal => by
     have covers := leaves_cover gone cover
     have both := made_reads covers kept constants fun r mem p at_ => by
       rw [leaves_roots, List.mem_filter] at mem
       exact placed r mem.1 p at_
-    exact ⟨both.1, both.2.trans (leaves_follow gone formal follows)⟩
+    exact both.2.trans (leaves_follow gone formal follows)
   strand
 
 variable {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
