@@ -66,7 +66,8 @@ theorem ContextPremises.faithful (h : ContextPremises w src env) :
     AfterRaceFree (R.code src) env fun m =>
       StepsFaithful (R.code src) env (R.judges src) (viewsAt (R.code src) (R.views src) m)
         (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m) m :=
-  .of_parts h.covered (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src)) h.cells) h.waits
+  .of_parts h.covered (launchWordsApart (r := w.launchReading src) h.own7 h.facts h.apart h.spared)
+    (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src)) h.cells) h.waits
     h.places h.counted (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed h.names h.places)
 
 /-- No execution has a race, by induction on its steps: the start's trace is
@@ -193,8 +194,8 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts reach
-      (noMemberWaits choice h free reach s) stuck owner with statement | guard | reduce
+  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts
+      reach (noMemberWaits choice h free reach s) stuck owner with statement | guard | reduce
   · exact statementsDefined accepts own h texts free m s why reach stuck statement
   · exact guardsDefined accepts own h texts free m s why reach stuck guard
   · exact h.reduces free m s why reach stuck reduce

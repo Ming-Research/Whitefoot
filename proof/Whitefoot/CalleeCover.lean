@@ -100,34 +100,31 @@ def SitePlace.positionReads (q : SitePlace) : List SitePlace :=
     | .path p => some { q with place := p }
     | _ => none
 
-/-- Whether an access told, `u`, covers an access of a place: it names no place,
-which may be any; or its place covers it, and a write needs one told as a write;
-or the access reads a number on the way to its place. -/
-def FootAccess.coversAt (u : FootAccess SitePlace) (stands : SitePlace → Option Place) (a : Access) (p : Place) :
-    Bool :=
-  let within := fun (q : SitePlace) => (stands q).any (·.covers p)
-  !u.own && match u.place with
-    | none => !a.writes || u.use.writes
-    | some q => ((!a.writes || u.use.writes) && within q) || (!a.writes && q.positionReads.any within)
+/-- How the places of a callee's statement are read at the statement begun: each
+by what `Begun.stands` gives, and the numbers read on its way in the same
+machine. -/
+def Begun.reading (b : Begun) (y : StrandId) (a : ActId) : PlaceReading SitePlace :=
+  { place := fun _ q z => b.stands y a q = some z,
+    words := fun _ q w => ∃ n ∈ q.positionReads, b.stands y a n = some w }
 
 /-! ## The premise -/
 
 /-- An access of the step strand `s` takes from `m`, made while activation `f`
 stands and executes the statement `now`, is of storage of the activation or of one
 it began, of a place its results go to, or covered by one told of the
-statement. -/
-def calleeAccessCovered (c : SiteCode) (m : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
-    (now : Option Begun) (a : Access) : Bool :=
-  let p := m.standsFor a.place
-  f.act.holds p.root || f.dests.any (fun d => (m.standsFor d).covers p) ||
-    now.any fun b => (c.calleeCtx? b.point.fn).any fun x =>
-      (c.tells x b.point).any fun u => u.coversAt (b.stands y f.act) a p
+statement (`FootAccess.Covers`). -/
+def CalleeAccessCovered (c : SiteCode) (m : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
+    (now : Option Begun) (a : Access) : Prop :=
+  f.act.holds (m.standsFor a.place).root = true ∨
+    (∃ d ∈ f.dests, (m.standsFor d).covers (m.standsFor a.place) = true) ∨
+      ∃ b x, now = some b ∧ c.calleeCtx? b.point.fn = some x ∧
+        ∃ u ∈ c.tells x b.point, u.Covers (b.reading y f.act) 0 (m.asCell a)
 
 /-- Each access that the step from `m` to `m'` makes for member `y` is so. -/
 def CalleeCovers (c : SiteCode) (m m' : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
     (now : Option Begun) : Prop :=
   ∀ (i : Nat) (e : Event) (a : Access), m.trace.size ≤ i → m'.trace[i]? = some e → e.kind = .access a →
-    m'.objectReleaseAt i = false → y <+: e.origin → calleeAccessCovered c m y f now a = true
+    m'.objectReleaseAt i = false → y <+: e.origin → CalleeAccessCovered c m y f now a
 
 /-- Where strand `s` runs next the row of a statement of activation `f` that
 accumulates what the reference parameter `r` leads to, or keeps a result over it,
@@ -142,7 +139,7 @@ def CalleeOperandCovers (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (
     m.strand? s = some st → st.frames = h :: fs → posInfo g q.pos = some pi →
     execRow st.reach (c.operandRow q h.act pi atom) m.store [] = .ok s' evs ctl →
     OperandTold (MemberCtx.body c.base.params c.base.source g r)
-      (fun p z => Begun.stands { point := q, machine := m, strand := s } y f.act p = some z) m
+      (Begun.reading { point := q, machine := m, strand := s } y f.act) 0 m
       (fun z => f.act.holds z = true) q.pos (RowEvent.accesses evs)
 
 /-- Frame `f` is of a function of the source that member `y` began, by its own
@@ -152,9 +149,9 @@ def Machine.CalledBy (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt
 
 /-- Each access of a step made under a function a member called, and each that
 evaluates an operand of a statement of it that accumulates, is one the reading
-tells of the statement that function is executing, or of storage of its own. `run` says it of members overlapped and in order, `alone` of a member that
-runs alone from its launch and of each member it lies in, as `StatementsCovered`
-does.
+tells of the statement that function is executing, or of storage of its own.
+`run` says it of members overlapped and in order, `alone` of a member that runs
+alone from its launch and of each member it lies in, as `StatementsCovered` does.
 
 Owner: #2158. -/
 structure CalleeStatementsCovered (c : SiteCode) (env : Env) : Prop where
@@ -174,6 +171,56 @@ structure CalleeStatementsCovered (c : SiteCode) (env : Env) : Prop where
 
 /-! ## A test of one step -/
 
+/-- Whether an access told, `u`, covers an access of place `p`, where a place of
+the reading stands for the place `stands` gives. -/
+def FootAccess.coversTest (u : FootAccess SitePlace) (stands : SitePlace → Option Place) (a : Access) (p : Place) :
+    Bool :=
+  !u.own && (!a.writes || u.use.writes) && match u.place with
+    | none => true
+    | some q => (stands q).any (·.covers p) ||
+        !a.writes && (u.use.cell?.isNone || (stands q).isSome) &&
+          q.positionReads.any fun n => (stands n).any (·.covers p)
+
+/-- Whether an access is as `CalleeAccessCovered` asks. -/
+def calleeAccessCovered (c : SiteCode) (m : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
+    (now : Option Begun) (a : Access) : Bool :=
+  let p := m.standsFor a.place
+  f.act.holds p.root || f.dests.any (fun d => (m.standsFor d).covers p) ||
+    now.any fun b => (c.calleeCtx? b.point.fn).any fun x =>
+      (c.tells x b.point).any fun u => u.coversTest (b.stands y f.act) a p
+
+theorem covers_of_coversTest {u : FootAccess SitePlace} {b : Begun} {y : StrandId} {act : ActId}
+    {m : Machine SourcePt} {a : Access} (h : u.coversTest (b.stands y act) a (m.standsFor a.place) = true) :
+    u.Covers (b.reading y act) 0 (m.asCell a) := by
+  simp only [FootAccess.coversTest, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨notOwn, wr⟩, place⟩ := h
+  refine ⟨notOwn, fun writes => ?_, ?_⟩
+  · have writes : a.writes = true := writes
+    simpa [writes] using wr
+  · cases named : u.place with
+    | none => exact .inl rfl
+    | some q =>
+      simp only [named, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at place
+      rcases place with at_ | ⟨⟨reads, cell⟩, word⟩
+      · obtain ⟨z, stands, covers⟩ := (Option.any_eq_true _ _).mp at_
+        exact .inr (.inl ⟨q, z, rfl, stands, covers⟩)
+      · obtain ⟨n, among, at_⟩ := List.any_eq_true.mp word
+        obtain ⟨w, stands, covers⟩ := (Option.any_eq_true _ _).mp at_
+        refine .inr (.inr ⟨reads, q, w, rfl, ⟨n, among, stands⟩, covers, ?_⟩)
+        exact cell.imp Option.isNone_iff_eq_none.mp Option.isSome_iff_exists.mp
+
+theorem calleeAccessCovered_of_test {c : SiteCode} {m : Machine SourcePt} {y : StrandId} {f : Frame SourcePt}
+    {now : Option Begun} {a : Access} (h : calleeAccessCovered c m y f now a = true) :
+    CalleeAccessCovered c m y f now a := by
+  simp only [calleeAccessCovered, Bool.or_eq_true] at h
+  rcases h with (own | dest) | told
+  · exact .inl own
+  · exact .inr (.inl (List.any_eq_true.mp dest))
+  · obtain ⟨b, begun, told⟩ := (Option.any_eq_true _ _).mp told
+    obtain ⟨x, ctx, told⟩ := (Option.any_eq_true _ _).mp told
+    obtain ⟨u, among, covers⟩ := List.any_eq_true.mp told
+    exact .inr (.inr ⟨b, x, begun, ctx, u, among, covers_of_coversTest covers⟩)
+
 /-- Whether each access of the step from `m` to `m'` for member `y` passes. -/
 def calleeCoversTest (c : SiteCode) (m m' : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
     (now : Option Begun) : Bool :=
@@ -182,7 +229,7 @@ def calleeCoversTest (c : SiteCode) (m m' : Machine SourcePt) (y : StrandId) (f 
 theorem calleeCovers_of_test {c : SiteCode} {m m' : Machine SourcePt} {y : StrandId} {f : Frame SourcePt}
     {now : Option Begun} (h : calleeCoversTest c m m' y f now = true) : CalleeCovers c m m' y f now :=
   fun _ _ a from_ there kind program inside =>
-    List.all_eq_true.mp h a (mem_stepAccesses from_ there kind program inside)
+    calleeAccessCovered_of_test (List.all_eq_true.mp h a (mem_stepAccesses from_ there kind program inside))
 
 /-- Whether the operands of the statement of activation `f` whose row strand `s`
 runs next are as `CalleeOperandCovers` asks. -/
@@ -213,6 +260,6 @@ theorem calleeOperandCovers_of_test {c : SiteCode} {m : Machine SourcePt} {y s :
   simp only [stmt, info] at one
   have one := List.all_eq_true.mp one atom among
   simp only [row] at one
-  exact operandTold_of_test one
+  exact operandTold_of_test (fun _ _ h => h) one
 
 end Kernel

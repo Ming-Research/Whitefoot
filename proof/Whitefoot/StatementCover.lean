@@ -8,8 +8,8 @@ A view lists the accesses of all of a member's statements (`MemberCtx.accesses`)
 and so does not say which statement makes an access the machine makes.
 `StatementsCovered` does: each access a member's step makes is of storage of the
 member's own, or is covered by one that the reading tells of the statement being
-executed (`SiteCode.tells`). An access of a member's copy of a cell counts as
-one of the cell (`Machine.standsFor`), so the statement is the same whether the
+executed (`SiteCode.tells`), as `FootAccess.Covers` compares the two. An access
+of a member's copy of a cell counts as one of the cell (`Machine.asCell`), so the statement is the same whether the
 site's permission is taken or not. What the reading tells of a cell is told of
 the steps that can touch one: the row of a statement, but no step after it, and
 the join of a site inside the member (`SiteCode.touches`). A write that a called
@@ -26,7 +26,7 @@ member already stands at the point the member goes on from, so the machine alone
 does not name it.
 
 `StatementsCovered` is no theorem: it is the part of `MemberAccessesCovered` and
-of `ObligationsSound` that #1920 has as its task for a member that is a call, and
+of `ObligationsSound` that #2158 has as its task for a member that is a call, and
 #2144 for the others. `statementCovers_of_test` proves one step's cover from an
 evaluated test.
 -/
@@ -174,11 +174,14 @@ def Machine.standsFor {P : Type} (m : Machine P) (p : Place) : Place :=
   | some (cell, copy) => ⟨cell.root, cell.path ++ p.path.drop copy.path.length⟩
   | none => p
 
+/-- An access as one of the place it is of (`Machine.standsFor`). -/
+def Machine.asCell {P : Type} (m : Machine P) (a : Access) : Access := { a with place := m.standsFor a.place }
+
 /-- Each access that the step of strand `s` from `m` to `m'` makes for member
 `y`, which executes the statement at `pt`, is of storage of `y`'s own, or of
 storage no member of the site owns, and then one told of the statement covers it
-as `AccessCovered` compares them. One told of a cell covers it only in a step
-that can touch a cell, or where it is a write that a called function makes. -/
+(`FootAccess.Covers`). One told of a cell covers it only in a step that can
+touch a cell, or where it is a write that a called function makes. -/
 def StatementCovers (c : SiteCode) (den : Denotes SitePlace) (m m' : Machine SourcePt) (y s : StrandId)
     (k : MemberKey) (pt : Option SourcePt) : Prop :=
   ∀ (i : Nat) (e : Event) (a : Access), m.trace.size ≤ i → m'.trace[i]? = some e → e.kind = .access a →
@@ -188,9 +191,7 @@ def StatementCovers (c : SiteCode) (den : Denotes SitePlace) (m m' : Machine Sou
         ¬ OwnRoot y' (m.standsFor a.place).root) ∧
       ∃ x q, c.ctxOf? m y = some x ∧ pt = some q ∧ ∃ u ∈ c.tells x q,
         (u.use.cell? = none ∨ u.use.byCall = true ∨ m.atStatement y s = true ∧ c.touches x.f q = true) ∧
-        u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
-        (u.place = none ∨ ∃ r z, u.place = some r ∧ den k.origin k.site k.index r z ∧
-          z.covers (m.standsFor a.place) = true)
+        u.Covers (den k.origin k.site) k.index (m.asCell a)
 
 /-- The row of an operand, which goes to the value it evaluates to, as a member
 runs it: each binding in the activation it belongs to (`MemberAt.row`). -/
@@ -213,11 +214,10 @@ def SiteCode.operandRow (c : SiteCode) (q : SourcePt) (act : ActId) (pi : PosInf
 /-- Whether the accesses `accs` are each of storage of `y`'s own, where a copy
 counts as its cell, or covered by an access told of the statement at a position
 and of no cell. -/
-def OperandTold (x : MemberCtx) (den : SitePlace → Place → Prop) (m : Machine SourcePt) (own : Root → Prop)
+def OperandTold (x : MemberCtx) (R : PlaceReading SitePlace) (i : Nat) (m : Machine SourcePt) (own : Root → Prop)
     (p : SPos) (accs : List Access) : Prop :=
   ∀ a ∈ accs, own (m.standsFor a.place).root ∨
-    ∃ u ∈ x.statementAccesses p, u.use.cell? = none ∧ u.own = false ∧
-      (u.place = none ∨ ∃ r z, u.place = some r ∧ den r z ∧ z.covers (m.standsFor a.place) = true)
+    ∃ u ∈ x.statementAccesses p, u.use.cell? = none ∧ u.Covers R i (m.asCell a)
 
 /-- Where strand `s` runs the row of a statement that accumulates a cell by an
 operation next, or keeps a result over its value, each access that evaluates the
@@ -229,7 +229,7 @@ def OperandCovers (c : SiteCode) (den : Denotes SitePlace) (m : Machine SourcePt
     m.ownRow? y s = some q → c.ctxOf? m y = some x → x.stmt? q.pos = some t → atom ∈ x.operandsAt q.pos t →
     m.strand? s = some st → st.frames = f :: fs → posInfo x.f q.pos = some pi →
     execRow st.reach (c.operandRow q f.act pi atom) m.store [] = .ok s' evs ctl →
-    OperandTold x (den k.origin k.site k.index) m (OwnRoot y) q.pos (RowEvent.accesses evs)
+    OperandTold x (den k.origin k.site) k.index m (OwnRoot y) q.pos (RowEvent.accesses evs)
 
 /-- Each access of a member's step, and each that evaluates an operand of an
 accumulating statement, is one the reading tells of the statement
@@ -238,9 +238,9 @@ whose environment decides which sites are taken, so of members overlapped and in
 order alike; `alone` of a member that runs alone from its launch, as
 `ObligationsSound` runs it, and of each member it lies in.
 
-Owners: #1920 for a member that is a call, #2144 for the others. -/
+Owners: #2158 for a member that is a call, #2144 for the others. -/
 structure StatementsCovered (c : SiteCode) (env : Env)
-    (den : Machine SourcePt → Frame SourcePt → Nat → SitePlace → Place → Prop) : Prop where
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : Executing) (s : StrandId),
     ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) m now → ¬ Race m.trace →
     (y, k) ∈ m.members → stepBy c env m s = some m' →
@@ -256,6 +256,11 @@ structure StatementsCovered (c : SiteCode) (env : Env)
         OperandCovers c (denotesAt c env den m) n z y j
 
 /-! ## A test of one step -/
+
+/-- What a test reads a view's places by: each stands for the place `stands`
+gives, and is found through no word. -/
+def testReading (stands : SitePlace → Option Place) : Denotes SitePlace := fun _ _ =>
+  { place := fun _ q x => stands q = some x, words := fun _ _ _ => False }
 
 /-- Whether an access is of the member's own storage or told of the statement at
 a point, where a place of the view stands for the place `stands` gives. -/
@@ -277,7 +282,7 @@ def accessCoveredTest (c : SiteCode) (stands : SitePlace → Option Place) (m : 
 def operandToldTest (x : MemberCtx) (stands : SitePlace → Option Place) (m : Machine SourcePt) (own : Root → Bool)
     (p : SPos) (accs : List Access) : Bool :=
   accs.all fun a => own (m.standsFor a.place).root || (x.statementAccesses p).any fun u =>
-    u.use.cell?.isNone && !u.own &&
+    u.use.cell?.isNone && !u.own && (!a.writes || u.use.writes) &&
       match u.place with
       | none => true
       | some r => (stands r).any (·.covers (m.standsFor a.place))
@@ -325,7 +330,7 @@ theorem mem_stepAccesses {m m' : Machine SourcePt} {y : StrandId} {i : Nat} {e :
 reads them. -/
 theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Place} {m m' : Machine SourcePt}
     {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} (h : statementCoversTest c stands m m' y s k pt = true) :
-    StatementCovers c (fun _ _ _ q x => stands q = some x) m m' y s k pt := by
+    StatementCovers c (testReading stands) m m' y s k pt := by
   intro i e a from_ there kind program inside
   have ok := List.all_eq_true.mp h a (mem_stepAccesses from_ there kind program inside)
   unfold accessCoveredTest at ok
@@ -351,6 +356,7 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
             · exact .inr (.inl call)
             · exact .inr (.inr here)
           · intro writes
+            have writes : a.writes = true := writes
             rcases fits.1.2 with no | yes
             · rw [writes] at no
               cases no
@@ -361,11 +367,12 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
             | some r =>
               simp only [named] at place
               obtain ⟨z, stands_, covers⟩ := (Option.any_eq_true _ _).mp place
-              exact .inr ⟨r, z, rfl, stands_, covers⟩
+              exact .inr (.inl ⟨r, z, rfl, stands_, covers⟩)
 
 theorem operandTold_of_test {x : MemberCtx} {stands : SitePlace → Option Place} {m : Machine SourcePt}
-    {own : Root → Bool} {p : SPos} {accs : List Access} (h : operandToldTest x stands m own p accs = true) :
-    OperandTold x (fun q z => stands q = some z) m (fun r => own r = true) p accs := by
+    {own : Root → Bool} {p : SPos} {accs : List Access} {R : PlaceReading SitePlace} {i : Nat}
+    (reads : ∀ q z, stands q = some z → R i q z) (h : operandToldTest x stands m own p accs = true) :
+    OperandTold x R i m (fun r => own r = true) p accs := by
   intro a mem
   have one := List.all_eq_true.mp h a mem
   simp only [Bool.or_eq_true] at one
@@ -373,24 +380,29 @@ theorem operandTold_of_test {x : MemberCtx} {stands : SitePlace → Option Place
   · exact .inl mine
   · obtain ⟨u, among, fits⟩ := List.any_eq_true.mp told
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at fits
-    refine .inr ⟨u, among, Option.isNone_iff_eq_none.mp fits.1.1, fits.1.2, ?_⟩
+    refine .inr ⟨u, among, Option.isNone_iff_eq_none.mp fits.1.1.1, fits.1.1.2, fun writes => ?_, ?_⟩
+    · rcases (Bool.or_eq_true _ _).mp fits.1.2 with no | yes
+      · have writes : a.writes = true := writes
+        rw [writes] at no
+        cases no
+      · exact yes
     have place := fits.2
     cases named : u.place with
     | none => exact .inl rfl
     | some r =>
       simp only [named] at place
       obtain ⟨z, stands_, covers⟩ := (Option.any_eq_true _ _).mp place
-      exact .inr ⟨r, z, rfl, stands_, covers⟩
+      exact .inr (.inl ⟨r, z, rfl, reads r z stands_, covers⟩)
 
 /-- An operand whose test passes is covered, where the places stand as the test
 reads them. -/
 theorem operandCovers_of_test {c : SiteCode} {stands : SitePlace → Option Place} {m : Machine SourcePt}
     {y s : StrandId} {k : MemberKey} (h : operandCoversTest c stands m y s = true) :
-    OperandCovers c (fun _ _ _ q x => stands q = some x) m y s k := by
+    OperandCovers c (testReading stands) m y s k := by
   intro q x t atom st f fs pi s' evs ctl own ctx stmt among strand frames info row
   simp only [operandCoversTest, own, ctx, strand, stmt, frames, info] at h
   have one := List.all_eq_true.mp h atom among
   simp only [row] at one
-  exact operandTold_of_test one
+  exact operandTold_of_test (fun _ _ h => h) one
 
 end Kernel

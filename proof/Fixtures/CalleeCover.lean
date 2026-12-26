@@ -11,11 +11,9 @@ statement it executes (`calleeCoversTest`, which proves `CalleeCovers`), and wha
 evaluates the operand of an accumulating statement touches no cell
 (`calleeOperandCoversTest`).
 
-The controls read the places at another moment. A function that computes the
+The control reads the places at another moment. A function that computes the
 subscript of the element it writes is not covered where places are read at the
-member's launch, when its activation has no storage. A call that passes an element
-and the binding its subscript reads to a function that changes the binding first is
-not covered where the call's places are read again after the change. -/
+member's launch, when its activation has no storage. -/
 
 namespace CalleeCover
 
@@ -48,10 +46,9 @@ def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
     ((y, a), m'.strands.filterMap fun st => (now st.id).map (st.id, ·))
 
 /-- When the places of a statement are read: before the step that ran its row, as
-the premise has it, before the present step, or at the launch of the member. -/
+the premise has it, or at the launch of the member. -/
 inductive When where
   | row
-  | present
   | launch
   deriving BEq
 
@@ -75,7 +72,6 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
     let now := (t.next y f.act m s).map fun b =>
       match when_ with
       | .row => b
-      | .present => { b with machine := m, strand := s }
       | .launch => { b with machine := (l.lookup y).getD b.machine }
     let accs := stepAccesses m m' y
     let bad := accs.filter fun a => !calleeAccessCovered c m y f now a
@@ -130,29 +126,38 @@ def onElement (name : String) (body : List String) : List String :=
 /-- Three iterations of `body` over an array of three. -/
 def elements (others body : List String) : Source := mainWith others (array "a" 3 :: times 3 body)
 
-/-- Writes the element whose number it computes, over the whole array, called by
-a statement beside another. -/
+/-- `wrap` calls `call` over an array of its own, and two calls of `wrap` stand
+beside each other. A call that takes an array is itself no member
+(`boundaryNodesOf`). -/
+def wrapped (callee : List String) (call : String) : Source :=
+  mainWith (callee ++ onElement "wrap" [array "h" 3, call, "  let e = h[2_u64];", "  set s^ = e;"])
+    ["  let x = 0_u64;", "  let y = 0_u64;", "  wrap(s: &x, v: 1_u64);", "  wrap(s: &y, v: 0_u64);"]
+
+/-- Writes the element whose number it computes. -/
 def computed : Source :=
-  mainWith ["fn mark(a: &Array<u64, 3>, v: u64) -> result: unit writes(a) {", "  let k = v;",
-      "  set k = k +wrap 1_u64;", "  if k < 3_u64 {", "    set a^[k] = v;", "  }", "  return unit;", "}"]
-    [array "a" 3, array "b" 3, "  mark(a: &a, v: 1_u64);", "  mark(a: &b, v: 0_u64);"]
+  wrapped ["fn mark(a: &Array<u64, 3>, v: u64) -> result: unit writes(a) {", "  let k = v;",
+    "  set k = k +wrap 1_u64;", "  if k < 3_u64 {", "    set a^[k] = v;", "  }", "  return unit;", "}"]
+    "  mark(a: &h, v: v);"
 
 /-- Passes an element and the binding its subscript reads to a function that
 changes the binding before it writes the element. -/
 def changed : Source :=
-  mainWith ["fn both(p: &u64, q: &u64) -> result: unit writes(p), writes(q) {", "  set q^ = 0_u64;",
-      "  set p^ = 7_u64;", "  return unit;", "}",
-      "fn outer(a: &Array<u64, 3>, j: u64) -> result: unit writes(a) contract {", "  requires j < 3_u64;", "} {",
-      "  let k = j;", "  both(p: &a^[k], q: &k);", "  return unit;", "}"]
-    [array "a" 3, array "b" 3, "  outer(a: &a, j: 2_u64);", "  outer(a: &b, j: 1_u64);"]
+  wrapped ["fn both(p: &u64, q: &u64) -> result: unit writes(p), writes(q) {", "  set q^ = 0_u64;",
+    "  set p^ = 7_u64;", "  return unit;", "}",
+    "fn outer(a: &Array<u64, 3>, j: u64) -> result: unit writes(a) contract {", "  requires j < 3_u64;", "} {",
+    "  let k = j;", "  both(p: &a^[k], q: &k);", "  return unit;", "}"]
+    "  outer(a: &h, j: 2_u64);"
+
+/-- A call of `f` with the iteration's own element. -/
+def ownElement (f : String) : List String := ["    let r = &a[i];", s!"    {f}(s: r, v: i);"]
 
 /-- Programs whose members call without accumulating. -/
 def shown : List (String × Source) := [
-  ("a call that writes an element", elements put ["    put(s: &a[i], v: i);"]),
+  ("a call that writes an element", elements put (ownElement "put")),
   ("a call through a second function",
-    elements (put ++ onElement "pass" ["  put(s: s, v: v);"]) ["    pass(s: &a[i], v: i);"]),
+    elements (put ++ onElement "pass" ["  put(s: s, v: v);"]) (ownElement "pass")),
   ("a callee with its own loop",
-    elements (onElement "count" ["  for (j in 0_u64..2_u64) {", "    set s^ = j;", "  }"]) ["    count(s: &a[i], v: i);"]),
+    elements (onElement "count" ["  for (j in 0_u64..2_u64) {", "    set s^ = j;", "  }"]) (ownElement "count")),
   ("two calls beside each other",
     mainWith put ["  let x = 0_u64;", "  let y = 0_u64;", "  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"]),
   ("a callee whose result goes to the caller's referent",
@@ -176,7 +181,7 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
-    missed "read at the launch" computed .launch ++ missed "read after the change" changed .present
+    missed "read at the launch" computed .launch
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
 
 /-- The programs whose members accumulate in a called function. -/

@@ -368,14 +368,7 @@ theorem let_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {a x b d : Tok} {e
   have right' : (Tree.node "ordinary_let_rhs" [e, .leaf d]).kids = [e, .leaf d] := rfl
   simp only [stmtRow, first, prod, value, beq_self_eq_true, ↓reduceIte, show ¬ leavePhase 0 ≤ 0 from by decide,
     show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
-  split
-  · rename_i form _
-    exact absurd form (tuple _)
-  · rename_i form _
-    exact absurd form (parts _)
-  · rename_i none_
-    cases none_
-  · simp only [kids, rhs, right', right, call, spawn, object, instance_, started]
+  simp only [kids, rhs, right', right, call, spawn, object, instance_, started]
 
 /-- One operation over what a whole binding holds and an operand, in either
 order. -/

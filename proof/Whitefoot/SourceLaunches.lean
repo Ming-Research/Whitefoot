@@ -385,7 +385,7 @@ from, where the reader's sites are formed, its views have their members and
 their accesses of a cell are of the place the launch lists. -/
 theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} (formed : SitesFormed c) (read : ViewsHaveTheirMembers c J views)
-    (den : Machine SourcePt → Frame SourcePt → Nat → Q → Place → Prop) (denoted : CellsStandForThemselves c env views den) :
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den) :
     LaunchesFitTheirViews c env J views den := by
   intro w m src reach free step m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed

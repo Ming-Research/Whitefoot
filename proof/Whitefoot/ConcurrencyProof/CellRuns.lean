@@ -116,13 +116,10 @@ theorem row_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : Stran
   cases found.symm.trans found'
   simp only [stepStrand, running, found, active, room, idle, run, Bool.false_eq_true, ↓reduceIte] at raw
   simp only [rowStep, frames] at raw
-  cases row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-  | ok s₁ evs ctl => exact ⟨s₁, evs, ctl, rfl⟩
-  | stuck why =>
-    have row' : execRow ({ st with steps := st.steps + 1 } : Strand P).reach (Code.rowAt c f.point f.act) m.store [] =
-        .stuck why := row
-    rw [row'] at raw
-    cases raw
+  split at raw
+  · cases raw
+  · rename_i ran
+    exact ⟨_, _, _, ran⟩
 
 section Step
 
@@ -346,13 +343,14 @@ theorem base_steps [Code C P] {c : C} {env : Env} {V : Root → Bool} {ks ls : L
         unfold waitingAtJoin
         simp only [h.strand]
       rw [waits] at raw
-      split at raw <;> try contradiction
-      rename_i none_
-      simp only [none_]
-      repeat' split
-      all_goals first
-        | exact .inl ⟨_, _, rfl⟩
-        | exact .inr ⟨_, rfl⟩
+      cases none_ : waitingAtJoin m ids with
+      | some i => simp [none_] at raw
+      | none =>
+        try dsimp only
+        repeat' split
+        all_goals first
+          | exact .inl ⟨_, _, rfl⟩
+          | exact .inr ⟨_, rfl⟩
     case host call dest ws next produced =>
       split at raw <;> try contradiction
       split
@@ -379,7 +377,7 @@ runs with every order open, and each other as that one does; and they are
 together at the end. `free` says of the base's own run that no step is stuck or
 waits at a guard, and `kind` what each step of it is. -/
 theorem follow_runs {a : Machine P} (laws : cells.Lawful) (inOrder : ∀ o k, open_.overlap o k = false)
-    (turns : ∀ x es, stepInTurn open_ x s es = true)
+    (turns : ∀ (x : Machine P) es, stepInTurn open_ x s es = true)
     (same : ∀ x : Machine P, x.exhausted env = false → stepStrand c env x s = stepStrand c open_ x s)
     (strands : ∀ x y : Machine P, y.strands = x.strands → inside x → inside y)
     (free : ∀ x, StepsAlone c open_ s (fun _ => True) a x → Inv x ∧

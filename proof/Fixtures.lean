@@ -310,6 +310,7 @@ import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.LaunchConditions
+import Fixtures.LaunchCover
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.UntypedInvariantReadings
@@ -321,6 +322,7 @@ import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
+import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
