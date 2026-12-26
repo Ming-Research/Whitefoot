@@ -312,7 +312,7 @@ below the target of a parameter, or below the place the variable was formed from
 (`formedFrom`), where no assignment rebinds either. The offsets of a reference
 declared outside the member, as in `let r = &a[k];` before a loop, are those its
 formation captured [REF-1]. Through a variable that a `match` or an atomic
-statement binds, and one some statement rebinds, it names none (#2138). `fuel`
+statement binds, and one some statement rebinds, it names none (#2149). `fuel`
 bounds the chain of references. -/
 def readPlace : Nat → SPos → Tree → Option ResolvedPlace
   | 0, _, _ => none
@@ -509,7 +509,7 @@ declares (`declares`). A call takes the row its callee's class selects and,
 when it calls a function of the source, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
 (`dependencyReads`). A call of a function with no source body gives a write with
-no place, though its declared row names what it writes (#2138). Any other node
+no place, though its declared row names what it writes (#2149). Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
 children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth. -/
 def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)

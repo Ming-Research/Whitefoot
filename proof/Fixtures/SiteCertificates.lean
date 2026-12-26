@@ -6,7 +6,7 @@ Each program holds one loop with a separation certificate. Its verdict
 (`CertifiedAt.verdict`) is compared with the one listed: that it holds, the rule
 a rejection cites, or none where this reading does not form what [PAR-3]
 judges. A holding certificate makes its loop a site unless another of [PAR-1]'s
-conditions refuses it. An entry marked #2138 is a limit of the model: the draft
+conditions refuses it. An entry marked #2148 is a limit of the model: the draft
 judges its certificate, and this reading gives no verdict. The loop with the
 invariant is a site nevertheless, since what separates its iterations is proved
 without it, and it can only add facts. The entries marked #2115 are the same
@@ -74,7 +74,7 @@ def expected : List (String × Source × List (String × Bool)) := [
       "  if e < 64_u64 {", "    let seen = a^[e];", "  }", "}"], [("PAR-3", false)]),
   ("an iteration that returns",
     fill [] (guarded "i" ++ ["if i == 9_u64 {", "  return unit;", "}"]), [("holds", false)]),
-  ("the binder's element after an invariant of the function, a limit of the model (#2138)",
+  ("the binder's element after an invariant of the function, a limit of the model (#2148)",
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", true)]),
   ("an element of one parameter from one of another",
     fill [] ["if i < 64_u64 {", "  let x = b^[i];", "  set a^[i] = x;", "}"] (second := true), [("holds", true)]),
@@ -90,17 +90,17 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("one element of runs that start apart",
     fill [] ["if i < 60_u64 {", "  let m = i + 1_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]
       (first := outer), [("PAR-3", false)]),
-  ("a run from an end that the cases of a branch give (#2138)",
+  ("a run from an end that the cases of a branch give (#2148)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
       "if i < 60_u64 {", "  set q^[i] = i;", "}"] (first := outer), [("none", false)]),
   ("one constant written to one element, which may accumulate (#2115)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("none", false)]),
   ("a sum of a binding declared outside, which may accumulate (#2115)",
     fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("none", false)]),
-  ("an offset that is the binder's by the cases of a branch (#2138)",
+  ("an offset that is the binder's by the cases of a branch (#2148)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = i;", "} else {", "  let m = i + 0_u64;",
       "  set k = m;", "}", "if k < 64_u64 {", "  set a^[k] = i;", "}"], [("none", false)]),
-  ("a step that names a range fact (#2138)",
+  ("a step that names a range fact (#2148)",
     fill (row ++ ["use small(p);"]) ("let o = words * i;" :: guarded "o")
       (clause := ["  requires forall small(k in 0_u64..count): k < count;"]), [("none", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("none", false)])]

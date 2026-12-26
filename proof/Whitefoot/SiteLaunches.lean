@@ -124,6 +124,52 @@ def launchOffset (st : Store) (act : ActId) : SiteOffset → Option Nat
       | some run => (heldElements st act run).idxOf? p
     if part == .stop then offset.map (· + es.length) else offset
 
+/-! ## What the outer references of a member hold -/
+
+/-- The values a launch gives offsets that no member reads, by their symbols
+(`launchOffset`). -/
+def launchValues (st : Store) (act : ActId) (os : List SiteOffset) : Option Valuation :=
+  (os.mapM (launchOffset st act)).map fun ns s =>
+    match s with
+    | .at i => ns[i]?.getD 0
+    | _ => 0
+
+/-- The places that the location a reference was formed for selects in a store. -/
+def formedTargets (st : Store) (act : ActId) (q : ResolvedPlace) : Option (List Place) :=
+  (launchValues st act q.offsets).bind fun v => (concretize siteCells v st act q.place).map Sel.places
+
+/-- The reference variables declared outside a site's members that a member
+names, each with the place the members' views have for what it refers to
+(`MemberCtx.placeAt`): the location it was formed for, where it is no parameter
+and no statement rebinds it. -/
+def SiteCode.outerReferences (c : SiteCode) (s : SourceSite) : List (String × ResolvedPlace) :=
+  match c.base.source.fn? s.fn, s.solo with
+  | some f, m :: _ =>
+    let ctx := MemberCtx.of c.base.params c.base.source f s.outer m
+    (usedRefs f s.positions).filterMap fun r =>
+      ((scopeAt f s.first).find? (·.2 == r)).bind fun (x, _) =>
+        let referent := Tree.node "place" [.node "pbase" [wordLeaf x], .node "psuffix" [wordLeaf "^"]]
+        (ctx.placeAt s.first referent).map fun q => (r, q)
+  | _, _ => []
+
+/-- Whether a reference variable holds, in a store, the places that the
+location `q` selects there. It asks nothing of a run with no element, which
+keeps neither of its ends and which no element is reached through, nor of a
+reference to a place that is gone. -/
+def holdsFormed (st : Store) (act : ActId) (r : String) (q : ResolvedPlace) : Bool :=
+  match (st.root? (.binding act r)).bind Held.targets with
+  | some ps => ps.isEmpty || !ps.all st.placeExists || formedTargets st act q == some ps
+  | none => false
+
+/-- At each launch, an outer reference that a member names holds the place its
+view has for it, so an access through the reference reaches the place the view
+names. It follows from what a reference selects in the states (#2096) once those
+describe the machine (#1881). The separation of a launch's places does not take
+it; that each access of a member is one its view lists does (#1920, #2144). -/
+def SiteReferencesFormed (c : SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.siteAt f.point = some s → ∀ x ∈ c.outerReferences s,
+    holdsFormed (launchStore m₀ f) f.act x.1 x.2 = true
+
 section Values
 variable (c : SiteCode) (env : Env)
 
@@ -226,17 +272,17 @@ theorem joinSides_second {same : List (Option Nat)} {v v' : Valuation}
   | header l h r p e =>
     show (if (2 * l + 1) % 2 = 0 then v (.header ((2 * l + 1) / 2) h r p e)
       else v' (.header ((2 * l + 1) / 2) h r p e)) = _
-    rw [if_neg (by omega), half]
+    rw [ite_eq_right (by omega), half]
   | «at» n =>
     simp only [siteSide, ↓reduceIte]
     split
     · rename_i i here
       have double : 2 * i / 2 = i := by omega
       show (if 2 * i % 2 = 0 then v (.at (2 * i / 2)) else v' (.at (2 * i / 2))) = _
-      rw [if_pos (by omega), double]
+      rw [ite_eq_left (by omega), double]
       exact one i n here
     · show (if (2 * n + 1) % 2 = 0 then v (.at ((2 * n + 1) / 2)) else v' (.at ((2 * n + 1) / 2))) = _
-      rw [if_neg (by omega), half]
+      rw [ite_eq_right (by omega), half]
 
 /-- How the views of a source's sites are read at their launches. -/
 def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
