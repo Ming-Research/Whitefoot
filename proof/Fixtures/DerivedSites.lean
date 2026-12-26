@@ -60,6 +60,15 @@ def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
     words ++ [s!"  set x = {callee}();", "  set y = 1_u64;", "  return y;", "}"])
 
+/-- `r` starts at `x`, and in a branch leads to the first element of `a`, by the
+branch's own `t`; the statements `before` and `after` stand beside that. -/
+def aliased (before after : List String) : Source :=
+  mainOf (["  let x = 0_u64;", array "a" 3, "  let r = &x;"] ++ before ++
+    ["  if x == 0_u64 {", "    let t = &a[0_u64];", "    set r = t;", "  }"] ++ after)
+
+/-- An assignment of all of `a`. -/
+def refill : String := "  set a = array_filled::<u64, 3>(value: 1_u64);"
+
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
@@ -93,14 +102,38 @@ def expected : List (String × Source × List Listed) := [
   ("two loops, each a site inside the run of both",
     mainOf ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"]),
     [lets, ([2], 2, .run), ([2], 1, .loop), ([3], 1, .loop)]),
-  ("a statement that binds a reference is no member (#2116)",
-    mainOf (words ++ ["  let r = &x;", "  set y = 1_u64;"]), [lets]),
-  ("nor is one that rebinds a reference (#2116)",
-    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let z = 1_u64;"]), [lets]),
-  ("nor one that rebinds it in a branch (#2116)",
-    mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    set r = &y;", "  }", "  let z = 1_u64;"]), [lets]),
-  ("an iteration that rebinds an outer reference is no member (#2116)",
-    mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    set r = &y;"]), [lets]),
+  ("a statement that declares a reference",
+    mainOf (words ++ ["  let r = &x;", "  set y = 1_u64;"]), [lets, ([2], 2, .run)]),
+  ("one that rebinds a reference",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let z = 1_u64;"]), [lets, ([3], 2, .run)]),
+  ("one that rebinds it in a branch",
+    mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    set r = &y;", "  }", "  let z = 1_u64;"]),
+    [lets, ([3], 2, .run)]),
+  ("a reference to an element beside a write of the element",
+    mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 1_u64;"], [([1], 2, .run)]),
+  ("a second name of a reference parameter beside a write of a local",
+    programOf ["fn f(q: &u64) -> result: u64 reads(q) {", "  let x = 0_u64;", "  set x = 1_u64;", "  let r = q;",
+      "  return r^;", "}"], [([1], 2, .run)]),
+  ("a second name of the branch's own reference beside a declaration", aliased [] ["  let z = 1_u64;"],
+    [lets, ([3], 2, .run)]),
+  ("that one beside a write of the whole array", aliased [] [refill], [lets]),
+  ("the same after the write", aliased [refill] [], [lets, ([2], 2, .run)]),
+  ("a reference to an element after a write of the whole array", mainOf [array "a" 3, refill, "  let r = &a[0_u64];"], []),
+  ("the same before the write", mainOf [array "a" 3, "  let r = &a[0_u64];", refill], []),
+  ("a reference to what a branch moves away and fills again",
+    mainOf ["  let x = 0_u64;", array "a" 3, "  if x == 0_u64 {", "    let b = move a;", "  " ++ refill, "  }",
+      "  let r = &a;"], [lets]),
+  ("a reference beside a move of its referent", mainOf [array "a" 3, "  let r = &a;", "  let b = move a;"], []),
+  ("a second name of an outer reference that is no parameter, beside a write (#2138)",
+    mainOf [array "a" 3, "  let q = &a[0_u64];", "  let r = q;", refill], []),
+  ("a declaration that may deliver a reference to its own binding",
+    mainOf (words ++ ["  let r = if x == 0_u64 {", "    let t = 1_u64;", "    give &t;", "  } else {", "    give &y;",
+      "  };", "  let z = 1_u64;"]), [lets]),
+  ("two that rebind one reference", mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  set r = &x;"]), [lets]),
+  ("one that declares a reference beside one that uses it", mainOf (words ++ ["  let r = &x;", "  let z = r^;"]), [lets]),
+  ("one that rebinds a reference beside one that uses it",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let z = r^;"]), [lets]),
+  ("iterations that rebind an outer reference", mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    set r = &y;"]), [lets]),
   ("one that leaves the reference as it is", mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
     [lets, ([3], 1, .loop)]),
   ("an element through an outer reference that is no parameter (#2138)", through "r^", []),
