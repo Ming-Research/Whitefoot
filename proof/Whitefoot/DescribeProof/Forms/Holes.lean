@@ -250,10 +250,10 @@ theorem Eats.append {t t1 t2 : Store} {xs ys : List RowEvent} (one : Eats t t1 x
         rw [one.shrinks _ before] at had
         cases had
 
-theorem read_apart : stuckOwner "a read of a place that does not exist, holds no value or does not admit it" ≠
+theorem read_reason : stuckOwner "a read of a place that does not exist, holds no value or does not admit it" ≠
     some .operations := by decide +kernel
 
-theorem consume_apart :
+theorem consume_reason :
     stuckOwner "a consumption of a place that does not exist, holds no value or does not admit it" ≠
       some .operations := by decide +kernel
 
@@ -294,10 +294,10 @@ theorem Paired.operands : OperandRelation (Paired r taken k mark) where
   read := by
     intro p f g rest s t acc pre holed clear
     cases hd : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined s r.holding with
-    | false => exact .inl ⟨_, by simp only [execRow, hd], fun owner => absurd owner read_apart⟩
+    | false => exact .inl ⟨_, by simp only [execRow, hd], fun owner => absurd owner read_reason⟩
     | true =>
       cases hg : s.get? (p.redirectBy r.redirect) with
-      | none => exact .inl ⟨_, by simp only [execRow, hd, hg], fun owner => absurd owner read_apart⟩
+      | none => exact .inl ⟨_, by simp only [execRow, hd, hg], fun owner => absurd owner read_reason⟩
       | some h =>
         have move : RowAdvance r (.read p f) s { kind := .read, place := p.redirectBy r.redirect }
             [.access { kind := .read, place := p.redirectBy r.redirect } none] (f h) s := .read rfl hd hg
@@ -310,13 +310,13 @@ theorem Paired.operands : OperandRelation (Paired r taken k mark) where
     intro p f g m rest s t acc pre holed clear
     cases hd : ({ kind := .consume, place := p.redirectBy r.redirect, updateTarget := m } : Access).defined s
         r.writeHolding with
-    | false => exact .inl ⟨_, by simp only [execRow, hd], fun owner => absurd owner consume_apart⟩
+    | false => exact .inl ⟨_, by simp only [execRow, hd], fun owner => absurd owner consume_reason⟩
     | true =>
       cases hg : s.get? (p.redirectBy r.redirect) with
-      | none => exact .inl ⟨_, by simp only [execRow, hd, hg], fun owner => absurd owner consume_apart⟩
+      | none => exact .inl ⟨_, by simp only [execRow, hd, hg], fun owner => absurd owner consume_reason⟩
       | some h =>
         cases hp : s.put (p.redirectBy r.redirect) none with
-        | none => exact .inl ⟨_, by simp only [execRow, hd, hg, hp], fun owner => absurd owner consume_apart⟩
+        | none => exact .inl ⟨_, by simp only [execRow, hd, hg, hp], fun owner => absurd owner consume_reason⟩
         | some s1 =>
           have move : RowAdvance r (.consume p f m) s
               { kind := .consume, place := p.redirectBy r.redirect, updateTarget := m }
