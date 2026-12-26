@@ -263,7 +263,8 @@ def gone (tag : Nat := 0) : Owned := .agg false tag (Parts.ofList [some (u 0), n
 def st (rows : List (String × RowRegion)) : State (layout rows) := caller rows old ty 0 1
 def info (rows : List (String × RowRegion)) : CallInfo (layout rows) := StateCounter.CallWriteGaps.info rows ty
 def a {rows : List (String × RowRegion)} : ArrivalAt (layout rows) := arrival old
-def a' {rows : List (String × RowRegion)} (post : Owned) : ArrivalAt (layout rows) := StateCounter.CallWriteGaps.after old post
+def a' {rows : List (String × RowRegion)} (post : Owned) : ArrivalAt (layout rows) :=
+  StateCounter.CallWriteGaps.after old post
 def written (rows : List (String × RowRegion)) : List (String × Place) :=
   callPlaces (layout rows) (st rows) (info rows) values (a (rows := rows)).store
 def meets (rows : List (String × RowRegion)) (post : Owned) : Bool :=

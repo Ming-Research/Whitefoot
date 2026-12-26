@@ -1067,8 +1067,8 @@ def RangeSource.selected (src : RangeSource) (base : Option Place) (parent : Opt
 
 /-- One input supplies the returned root in version coordinates. The row
 selects its places in the version `before`, and only the parts of `old` there
-take the input's (`takeShared`). An input that is no owned value, which has no parts, is the
-root's whole content. -/
+take the input's (`takeShared`). An input that is no owned value, which has no
+parts, is the root's whole content. -/
 def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRegion)
     (args : List (String × Option Int)) (base : Option Place) (parent capture : Option Held)
     (refTy : Option σ.Ty) (before old : Option Owned) (input : Option Held) : Option Held := do

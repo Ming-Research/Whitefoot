@@ -1447,7 +1447,11 @@ call's row makes a `Ver.region`, which names the root's version before the
 call beside the one the entry before it made. `RangeSource.applyRegion`
 finds the entry's places in the version before the call and takes only the
 parts there from one input in version coordinates. The callee's return store
-supplies this input.
+supplies this input. A part above which the version so far and the input differ
+in shape is left as it is (`takeShared`), since another entry takes the value
+around it whole. At a call that runs a body `CallInfo.actualWrite` reads `last`
+as every filled slot and `next` as every free one (`RowRegion.reached`), and so
+does `attributedWrite` in the declared row that covers the call's writes.
 
 L6 owes the EFF-2 attribution of every write, including those made by
 nested calls. `attributedWrite` checks containment of the resolved
@@ -1494,7 +1498,8 @@ unchanged component, including an absent suffix. For the same
 formal use `get?_put_self`, `setAt_reads` and `projectRange_put_self`
 for the update and rebuild enclosing parts. At calls the frame on
 disjoint places needs `ancestorsKept` as well. A leaf write preserves
-the enclosing aggregate's tag, storage kind and part count. Without
+the enclosing aggregate's tag, storage kind and part count, unless another
+place the call writes covers that aggregate. Without
 this property even exact agreement on every sibling would allow a
 tag change. `OverlappingActuals` compares the same two field values
 with and without that change. Only the chosen conditional target
