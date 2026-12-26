@@ -195,8 +195,8 @@ writes where `a` consumes or writes, and its place is unresolved, or stands
 for a place that covers `a`'s, or `a` only reads and is of a word that says
 where that place is [EXEC-5]. A row that names `r[i]` says nothing of the
 ring's `head`, which finding the element reads [EFF-2]; a write of `head`,
-and a read of `len`, are no such reads. A use of an accumulated cell stands
-for the cell, one place, so its words count only where it stands for one. -/
+and a read of `len`, are no such reads. A use of an accumulated cell
+counts its words only where it stands for a place of the cell. -/
 def FootAccess.Covers {Q : Type} (u : FootAccess Q) (R : PlaceReading Q) (k : Nat) (a : Access) : Prop :=
   u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
     (u.place = none ∨ (∃ q x, u.place = some q ∧ R k q x ∧ x.covers a.place = true) ∨
