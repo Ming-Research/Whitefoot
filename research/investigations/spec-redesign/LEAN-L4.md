@@ -10834,7 +10834,10 @@ whole run before the other.
   `Reached`, the agreed run and the count at every machine a realized run
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes and, since #1943, which functions wait
-  and the fit of the states' contents. `statementObjectsLive_of_realizes`
+  and the fit of the states' contents. Since #1952 it also takes that the rows
+  keep the types of the handles they hand on (`RowsKeepHandleTypes`) and that no
+  literal holds a handle (`literalsWithoutHandles`), which the count alone does
+  not ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11556,7 +11559,10 @@ the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles and, since #1943, which functions wait
-(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`). It
+(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`).
+Since #1952 ([its record](LEAN-L4/1952.md)) the provider also owes that its
+rows keep the types of the handles they hand on (`RowsKeepHandleTypes`), and the
+program that no literal holds a handle (`literalsWithoutHandles`). It
 only protects the objects of unfinished statements. The release and counting statements still need their own
 stronger inputs.
 
