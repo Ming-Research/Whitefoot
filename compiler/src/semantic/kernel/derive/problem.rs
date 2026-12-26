@@ -452,15 +452,17 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(atom)
     }
 
-    /// Names the reads the operands of the row `value` is an application of
-    /// come down to. A row's value is that row of its operands' values
+    /// Names the reads the operands of the row `value` is an application of,
+    /// or a part of one, come down to. A row's value is that row of its operands' values
     /// [STATE-3], so a clause about the row at a read is about this value
     /// whether or not a result fact names the read.
     fn name_operands(&mut self, copy: u8, value: ValueId) -> Result<(), StateFailure> {
-        if self.state.row(value).is_none() {
-            return Ok(());
-        }
-        let mut open = self.state.operands(value).to_vec();
+        // A truth value's atom is the number of its variant.
+        let row = match self.state.node(value) {
+            Node::Sub { value: whole, .. } => *whole,
+            _ => value,
+        };
+        let mut open = self.state.operands(row).to_vec();
         while let Some(operand) = open.pop() {
             let key = AtomKey::Value(operand);
             let keyed = (self.copy_of(copy, key), key);
