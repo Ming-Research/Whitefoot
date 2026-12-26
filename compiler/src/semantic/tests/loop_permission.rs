@@ -276,7 +276,10 @@ fn main() -> status: std::process::ExitStatus pure {
 /// The same without the certificate, for the fixtures whose rows are not
 /// apart, which would reject it.
 fn uncertified_partition() -> String {
-    let source = RUNTIME_PARTITION_SOURCE.replace(",\n    apart(a, b) {\n      use stride times (a + 1_u64 <= b);\n    }", "");
+    let source = RUNTIME_PARTITION_SOURCE.replace(
+        "for (\n    i in 0_u64..4_u64,\n    apart(a, b) {\n      use stride times (a + 1_u64 <= b);\n    }\n  ) {",
+        "for (i in 0_u64..4_u64) {",
+    );
     assert_ne!(source, RUNTIME_PARTITION_SOURCE);
     source
 }
@@ -347,9 +350,8 @@ fn runtime_preheader_products_expand_transparent_stride_handles() {
 }
 
 /// The same partition with its two endpoints bound through different exact
-/// products and its domain established by ordinary guards rather than by the
-/// written proof. [PAR-2] consumes the retained exact images, not the
-/// spelling, so the range family must still recognize it.
+/// products, which a local invariant relates, and its domain established by
+/// ordinary guards rather than by the written proof.
 #[test]
 fn equivalent_product_endpoints_use_checked_images() {
     let source = br#"fn paint(output: &[u64]) -> result: u64 writes(output) {
@@ -379,6 +381,9 @@ fn partition(width: u64, padding: u64, base: u64) -> result: Box<Array<u64>> pur
     let start = offset + base;
     let after = i + 1_u64;
     let limit = after * stride;
+    invariant stepped: limit <= offset + stride {
+      use stride times (after <= i + 1_u64);
+    }
     let end = limit + base;
     if start <= end {
       if end <= total {

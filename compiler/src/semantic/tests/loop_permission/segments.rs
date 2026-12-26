@@ -45,7 +45,10 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
         ("pair_with_segment", false),
     ] {
         let pairs = &table.named(name).expect("a permission table").pairs;
-        let calls = pairs.first().expect("the pair of the two calls");
+        let calls = pairs
+            .iter()
+            .find(|pair| pair.first.callee_name == "fill" && pair.second.callee_name == "fill")
+            .expect("the pair of the two calls");
         assert_eq!(calls.verdict.is_granted(), apart, "{name}: {:?}", calls.verdict);
     }
 }

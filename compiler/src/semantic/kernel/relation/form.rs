@@ -1773,18 +1773,22 @@ impl Former<'_> {
     }
 
     /// Keeps the text of each operation whose result a term of `relation` is,
-    /// as the clause or its `define` applies it.
+    /// or whose result's variant one is, as the clause or its `define`
+    /// applies it.
     fn note_applications(&mut self, relation: &Relation<Read>) -> Formation<()> {
         let mut terms = Vec::new();
         relation_terms(relation, &mut terms);
         for read in terms {
             if let Root::Apply(application) = &read.root
-                && read.steps.is_empty()
+                && matches!(read.steps.as_slice(), [] | [Step::Tag])
                 && let Some((_, node)) = self.applications.get(&application.address())
-                && !self.reads.iter().any(|(noted, _)| noted == read)
             {
+                let applied = Read { steps: Vec::new(), ..read.clone() };
+                if self.reads.iter().any(|(noted, _)| *noted == applied) {
+                    continue;
+                }
                 let text = self.env.tree().source_spelling(*node)?;
-                self.reads.push((read.clone(), text));
+                self.reads.push((applied, text));
             }
         }
         Ok(())

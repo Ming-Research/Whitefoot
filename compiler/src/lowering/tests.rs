@@ -2526,24 +2526,9 @@ fn rebound(k: &[u8]) -> result: unit reads(k) waits {
         assert!(!guarded.is_empty() && guarded.iter().all(|flags| *flags == (false, true)), "{guarded:?}");
         // A map whose entry reference the body rebinds keeps the whole-entry
         // write made through it before; the other map's write stays in its
-        // entry's payload.
-        let locks = function(program, "rebound")
-            .blocks()
-            .iter()
-            .enumerate()
-            .flat_map(|(block, body)| {
-                body.instructions().iter().zip(&body.sources).filter_map(move |(instruction, source)| match instruction {
-                    IrInstruction::Define { operation: operation @ IrOperation::TableLockEntry { .. }, .. } => {
-                        Some(format!("block {block} node {source:?} {operation:?}\n"))
-                    }
-                    IrInstruction::Define { result, operation: operation @ IrOperation::ProjectAddress { .. }, .. } => {
-                        Some(format!("block {block} node {source:?} {result:?} {operation:?}\n"))
-                    }
-                    _ => None,
-                })
-            })
-            .collect::<String>();
-        assert_eq!(flags("rebound"), [(false, true), (false, false)], "{locks}");
+        // entry's payload. The first map's entry is taken where a statement
+        // first reaches it, and the next that does takes it unless it is held.
+        assert_eq!(flags("rebound"), [(false, true), (false, true), (false, false)]);
     });
 }
 
@@ -3539,7 +3524,11 @@ fn indexed_helper_calls_share_root_blocks_remap_arguments_and_fill_mark_sentinel
                 assert_eq!(fields, [vec![1], vec![2], vec![3]]);
                 assert!(definitions.iter().any(|(_, operation)| {
                     matches!(operation, IrOperation::SliceFromBuffer { buffer } if *buffer == block)
-                }), "direct updates project from the same root passed to the helper");
+                }), "direct updates project from the same root passed to the helper: {name} {block:?} {parameter:?} {}", definitions
+                    .iter()
+                    .filter(|(_, operation)| !matches!(operation, IrOperation::Constant(_)))
+                    .map(|(result, operation)| format!("{result:?} {operation:?}\n"))
+                    .collect::<String>());
                 for (_, operation) in &definitions {
                     if let IrOperation::IndexedAddress { private, .. } = operation {
                         assert!(

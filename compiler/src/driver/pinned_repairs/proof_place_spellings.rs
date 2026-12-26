@@ -48,6 +48,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
   invariant ready: 1_u8 >= 0_u8 {
     use (pending >= 0_u8);
   }
+  let other = 1_u8;
   let seen = pending;
   return std::process::exit_status(code: seen);
 }
@@ -63,6 +64,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 fn main() -> status: std::process::ExitStatus pure waits {
   let pending = spawn worker();
+  let other = 1_u8;
   let seen = pending;
   invariant ready: seen >= 0_u8;
   return std::process::exit_status(code: seen);

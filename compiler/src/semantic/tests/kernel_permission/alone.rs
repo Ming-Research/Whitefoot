@@ -729,7 +729,6 @@ fn two_pages_are_apart_by_their_offsets() {
 #[test]
 fn the_loops_of_the_named_cases_are_granted() {
     let refused = [
-        "prf1-pos-binder-multiplicity-comparison-step",
         "share-pos-map-entries-through-a-set-reference-one-object",
         "share-pos-map-key-set-counts-one-object",
         "share-pos-map-key-set-entries-one-object",

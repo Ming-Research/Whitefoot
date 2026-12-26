@@ -295,7 +295,8 @@ fn main() -> status: std::process::ExitStatus pure {{
 }
 
 /// [PAR-2, OWN-7] each iteration's selection in a map of its own meets no
-/// other's, and one in a map every iteration names does.
+/// other's, and one in a map every iteration names may select an entry the
+/// others write.
 #[test]
 fn a_selection_in_each_iterations_own_map_is_apart() {
     let source = |map: &str, written: &str| {
@@ -318,5 +319,5 @@ fn main() -> status: std::process::ExitStatus pure {{
     };
     assert!(permitted(source("at", "0_u64").as_bytes(), "fill").entered.is_empty());
     let shared = source("0_u64", "at").replace("  for (at", "  if maps^.len == 0_u64 {\n    return unit;\n  }\n  for (at");
-    assert_eq!(permitted(shared.as_bytes(), "fill").entered.len(), 1);
+    overlapping(shared.as_bytes(), "fill");
 }

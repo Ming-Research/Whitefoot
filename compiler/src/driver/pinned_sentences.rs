@@ -1258,7 +1258,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "REL-6",
         sentences: &[
             "]: UndischargedRelation\n",
-            "\n  atom: flt(v, 1.0_f64) is True\n",
+            "\n  atom: flt(v, 1.0_f64)\n",
         ],
     },
     Probe {
