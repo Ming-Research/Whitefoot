@@ -202,7 +202,9 @@ def ownedResultTypes (rs : Option (List MT)) : List Ty :=
   (rs.getD []).filterMap MT.ownedTy?
 
 /-- The types of the owned values statement `i` evaluates: each expression
-it writes and each atom of one, and each result of each call it writes. -/
+it writes and each atom of one, and each result of each call it writes. An
+offset inside a place is a `u64` or a key [OP-4], which adds no type: a key
+set's is its binding's. -/
 def stmtValueTypes (cx : TCtx) (i : Nat) (stmt : StmtW) : List Ty :=
   (stmt.exprs.flatMap fun e =>
     ownedTypeOf (Id.run ((exprTy cx (some i) e).run {})).1 ++

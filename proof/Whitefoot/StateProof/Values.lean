@@ -1844,7 +1844,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       unfold State.formRange
       rw [hv]
 
-/-- A part of a run a reference value refers to. -/
+/-- A run taken of the run, or of the place, a reference value refers to. -/
 theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
     (hw : st.WellFormed = true) (hf : (Act.slice name len ref mode lo hi ty e).formedIn st = true)
@@ -1854,7 +1854,7 @@ theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ}
   obtain ⟨rfl, hn, hslice⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hf'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩ := hf'
   have hwT := perform_wf hT hl hw hf
   refine ⟨v, formRun_covered (ts := (st.targetsOf st.nodes.length ref).filterMap
       (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi))) hl hw hwT.2 hwT.1.1.1 h1 h2
