@@ -1,23 +1,23 @@
 struct Wheel {
   head: u64;
   slots: Array<u64, 4>;
-  invariant inside(ring): ring.head < 4_u64;
+  invariant inside(wheel): wheel.head < 4_u64;
 }
 
-fn filled(ring: &Ring) -> result: Bool reads(ring) {
-  let got = ring^.slots[ring^.head] > 0_u64;
+fn filled(wheel: &Wheel) -> result: Bool reads(wheel) {
+  let got = wheel^.slots[wheel^.head] > 0_u64;
   return got;
 }
 
-fn drain(ring: Shared<Ring>) -> result: unit pure waits {
-  atomic r = &ring when r^.slots[r^.head] > 0_u64 {
+fn drain(wheel: Shared<Wheel>) -> result: unit pure waits {
+  atomic r = &wheel when r^.slots[r^.head] > 0_u64 {
     set r^.slots[r^.head] = 0_u64;
   }
   return unit;
 }
 
-fn drain_whole(ring: Shared<Ring>) -> result: unit pure waits {
-  atomic r = &ring when filled(ring: r) {
+fn drain_whole(wheel: Shared<Wheel>) -> result: unit pure waits {
+  atomic r = &wheel when filled(wheel: r) {
     set r^.slots[r^.head] = 0_u64;
   }
   return unit;

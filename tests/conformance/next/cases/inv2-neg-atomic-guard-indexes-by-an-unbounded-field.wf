@@ -3,8 +3,8 @@ struct Wheel {
   slots: Array<u64, 4>;
 }
 
-fn drain(ring: Shared<Ring>) -> result: unit pure waits {
-  atomic r = &ring when r^.slots[r^.head] > 0_u64 {
+fn drain(wheel: Shared<Wheel>) -> result: unit pure waits {
+  atomic r = &wheel when r^.slots[r^.head] > 0_u64 {
     set r^.head = 0_u64;
   }
   return unit;
