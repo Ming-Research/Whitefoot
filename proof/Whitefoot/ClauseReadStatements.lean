@@ -26,17 +26,6 @@ namespace Kernel
 
 /-! ## The roots the invariants read -/
 
-/-- What a reference holds refers to values of the type `ty` in the store: the
-part of `ReadUse.available` that says nothing of a path below it. -/
-def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop :=
-  ∃ w, captureContents s h = some w ∧
-    match h with
-    | .ref _ _ => typedHeld σ (.owned w) ty = true
-    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ∃ el, σ.element ty = some el ∧
-        ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome ∧
-          ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
-    | _ => False
-
 /-- The root `x` of a state holds a value at an arrival [OWN-17], an owned one
 where its type is no reference's [TYPE-12]; and, where a clause reads `through`
 it, a valid reference [REF-2] to values of its type, no more of them than a
@@ -97,9 +86,11 @@ structure InvariantRoots (R : Reader) (src : SourceProgram) (m : Machine SourceP
 
 /-- Acceptance judged each read of an invariant at the node the body lists it
 at (`clauseRejections`, `InvariantReadsListed`), and the judgment's answers are
-true of the machine there (`OwnershipPremises.holds`). -/
+true of the machine there (`OwnershipPremises.holds`). That what a reference
+refers to is of the type the state gives it is `ReferencesSelect`'s: chapter 7
+has types of its own for the bindings of a body. -/
 def InvariantRootsLive : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
     EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/

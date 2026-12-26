@@ -477,6 +477,10 @@ def Stated.readUses : Stated → List ReadUse
   | .range c =>
     binderUses [] c.binders ++ (c.guards ++ c.concl).flatMap (Rel.readUses c.binders)
 
+/-- The names a clause's reads begin at, a variable its binders bound left out. -/
+def Stated.readNames (s : Stated) : List String :=
+  (s.readUses.filter fun u => u.scope.all (·.var != u.root)).map (·.root)
+
 /-- Only the first index can consume the range itself. All later
 steps, including a measure, are operations on the selected element. -/
 def Term.belowSlot : Term → Bool
@@ -957,11 +961,12 @@ def bindingsApart (st : State σ) (xs : List String) : Bool :=
     | .name x => (σ.constant x).isNone
     | _ => true
 
-/-- Whether each reference that a clause may read through has a known place.
-Its reads would otherwise speak of the join inputs that have one alone. -/
+/-- Whether each of these names in scope stands for a root with a typed version,
+and each reference among them has a known place. A clause's read through one
+without would speak of the join inputs that have one alone. -/
 def namedPlacesKnown (st : State σ) (xs : List String) : Bool :=
-  xs.all fun x => ((st.names.lookup x).bind st.rootVer).all fun ver =>
-    ((st.tyOf ver).bind σ.referent).isNone || st.placesKnown ver
+  xs.all fun x => (st.names.lookup x).all fun r => (st.rootVer r).any fun ver => (st.tyOf ver).any fun ty =>
+    (σ.referent ty).isNone || st.placesKnown ver
 
 /-- The reads a transfer that adds clauses over the names a point reads
 makes: the names `valuesFor` reads of those the clauses read, and each

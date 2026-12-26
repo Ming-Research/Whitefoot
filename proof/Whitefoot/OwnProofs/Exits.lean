@@ -240,7 +240,7 @@ theorem frameAgrees_push {tc : TypeCells Ty} {val : Valuation} {store : Store} {
         simp only [hroot, hts, Bool.and_eq_true] at hr ⊢
         obtain ⟨⟨i, _, hb, _⟩, hroots⟩ := hall held ts hroot hts
         refine ⟨⟨hr.1.1, ?_⟩, hr.2⟩
-        apply Creation.valid_push hb hr.1.2 ev
+        refine Creation.valid_push hb hr.1.2 ev ?_ ?_ (Creation.completes_none fun o kind => by simp [he] at kind)
         · simp [Creation.last_push, he]
         · intro v hv'
           have hinv' : invEvOf (fun _ => none) ev = some (InvEv.scopeEnd ends) := by
