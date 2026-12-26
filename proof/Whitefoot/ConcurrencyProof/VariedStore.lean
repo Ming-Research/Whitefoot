@@ -32,12 +32,53 @@ variable {C P : Type} {V : Root → Bool} {ks ls : List (Root × Held)} {s s' t 
 /-- `V` has no binding of an activation. -/
 def Away (V : Root → Bool) (act : ActId) : Prop := ∀ n, V (.binding act n) = false
 
-/-- Two stores hold the same but at the roots `V`, where they hold `ks` and
-`ls`. -/
+/-- The roots of a store, in the order it lists them. -/
+def order (s : Store) : List Root := s.roots.map (·.1)
+
+theorem order_setRoot (s : Store) (r : Root) (w : Option Held) :
+    order (s.setRoot r w) = (if w.isSome then [r] else []) ++ (order s).filter (· != r) := by
+  cases w <;> simp [order, Store.setRoot, List.filter_map, Function.comp_def]
+
+theorem order_put {p : Place} {w : Option Held} (h : order t = order s) (left : s.put p w = some s')
+    (right : t.put p w = some t') : order t' = order s' := by
+  have kind : ∀ {u u' : Store}, u.put p w = some u' →
+      ∃ v, u' = u.setRoot p.root v ∧ v.isSome = (!p.path.isEmpty || w.isSome) := by
+    intro u u' put
+    unfold Store.put at put
+    cases e : p.path with
+    | nil =>
+      rw [e] at put
+      cases put
+      exact ⟨w, rfl, by simp⟩
+    | cons i is =>
+      rw [e] at put
+      dsimp only at put
+      split at put
+      all_goals first
+        | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp put
+           exact ⟨_, rfl, rfl⟩)
+        | cases put
+  obtain ⟨v, rfl, some_⟩ := kind left
+  obtain ⟨v', rfl, some'⟩ := kind right
+  rw [order_setRoot, order_setRoot, h, some_, some']
+
+theorem order_drop (s : Store) (act : ActId) :
+    order (s.dropActivation act) = (order s).filter fun
+      | .binding a _ => a != act
+      | _ => true := by
+  unfold order Store.dropActivation
+  rw [List.filter_map]
+  refine congrArg (List.map _) (List.filter_congr fun x _ => ?_)
+  obtain ⟨r, v⟩ := x
+  cases r <;> rfl
+
+/-- Two stores list the same roots in one order and hold the same but at the
+roots `V`, where they hold `ks` and `ls`. -/
 structure Alike (V : Root → Bool) (ks ls : List (Root × Held)) (s t : Store) : Prop where
   same : s.without V = t.without V
   left : goneRoots V s = ks
   right : goneRoots V t = ls
+  ordered : order t = order s
 
 namespace Alike
 
@@ -61,6 +102,7 @@ theorem setRoot (h : Alike V ks ls s t) {r : Root} (free : V r = false) (w : Opt
   same := by rw [← setRoot_without s free, ← setRoot_without t free, h.same]
   left := (goneRoots_setRoot free w).trans h.left
   right := (goneRoots_setRoot free w).trans h.right
+  ordered := by rw [order_setRoot, order_setRoot, h.ordered]
 
 theorem put (h : Alike V ks ls s t) {p : Place} {w : Option Held} (free : V p.root = false)
     (ok : s.put p w = some s') : ∃ t', t.put p w = some t' ∧ Alike V ks ls s' t' := by
@@ -74,7 +116,8 @@ theorem put (h : Alike V ks ls s t) {p : Place} {w : Option Held} (free : V p.ro
     exact absurd ht (by simp)
   | some t' =>
     rw [there] at ht
-    exact ⟨t', rfl, by simpa using ht, (goneRoots_put free ok).trans h.left, (goneRoots_put free there).trans h.right⟩
+    exact ⟨t', rfl, by simpa using ht, (goneRoots_put free ok).trans h.left, (goneRoots_put free there).trans h.right,
+      order_put h.ordered ok there⟩
 
 private theorem gone_drop {act : ActId} (away : Away V act) (s : Store) :
     goneRoots V (s.dropActivation act) = goneRoots V s := by
@@ -96,6 +139,7 @@ theorem drop (h : Alike V ks ls s t) {act : ActId} (away : Away V act) :
   same := by rw [← drop_without, ← drop_without, h.same]
   left := (gone_drop away s).trans h.left
   right := (gone_drop away t).trans h.right
+  ordered := by rw [order_drop, order_drop, h.ordered]
 
 theorem drops {acts : List ActId} (h : Alike V ks ls s t) (away : ∀ act ∈ acts, Away V act) :
     Alike V ks ls (acts.foldl Store.dropActivation s) (acts.foldl Store.dropActivation t) := by
@@ -109,6 +153,7 @@ theorem begins (h : Alike V ks ls s t) (act : ActId) :
   same := congrArg (fun x : Store => x.beginActivation act) h.same
   left := h.left
   right := h.right
+  ordered := h.ordered
 
 theorem bind (h : Alike V ks ls s t) {act : ActId} (away : Away V act) (args : List (String × Held)) :
     Alike V ks ls (bindArgs s act args) (bindArgs t act args) := by
@@ -133,21 +178,18 @@ private theorem filterMap_skip {α : Type} (f : Root × Held → Option α) (non
     · rw [List.filter_cons_of_pos (by exact g), List.filterMap_cons, List.filterMap_cons, ih]
     · rw [List.filter_cons_of_neg (by exact g), List.filterMap_cons, none x (by simpa using g), ih]
 
-theorem activationRoots (h : Alike V ks ls s t) {act : ActId} (away : Away V act) :
-    t.activationRoots act = s.activationRoots act := by
-  have skip : ∀ u : Store, (u.without V).activationRoots act = u.activationRoots act := by
+theorem activationRoots (h : Alike V ks ls s t) (act : ActId) : t.activationRoots act = s.activationRoots act := by
+  have listed : ∀ u : Store, u.activationRoots act = (order u).filterMap fun r =>
+      match r with
+      | .binding a _ => if a == act then some r else none
+      | _ => none := by
     intro u
-    refine filterMap_skip _ (fun x g => ?_) u.roots
+    unfold Store.activationRoots order
+    rw [List.filterMap_map]
+    refine congrArg (fun f => u.roots.filterMap f) (funext fun x => ?_)
     obtain ⟨r, v⟩ := x
-    cases r with
-    | binding a n =>
-      by_cases e : a = act
-      · subst e
-        rw [away n] at g
-        cases g
-      · simp [e]
-    | _ => rfl
-  rw [← skip t, ← h.same, skip s]
+    cases r <;> rfl
+  rw [listed, listed, h.ordered]
 
 theorem activation (h : Alike V ks ls s t) {act : ActId} (away : Away V act) :
     t.activation act = s.activation act := by
@@ -186,6 +228,47 @@ theorem held (h : Alike V ks ls s t) {act : ActId} {copies : List Place}
         simp
     | _ => rfl
   rw [← skip t, ← h.same, skip s]
+
+/-- Whether an activation holds a value that has something to release, beside the
+copies `copies`, is the same where each of its bindings in `V` is such a copy or
+holds a value with nothing to release. -/
+theorem held_work (h : Alike V ks ls s t) {act : ActId} {copies : List Place}
+    (loose : ∀ x v, (Root.binding act x, v) ∈ ks ++ ls →
+      copies.any (fun p => p.root == .binding act x) = true ∨ v.releaseWork = false) :
+    (t.held act copies).any Held.releaseWork = (s.held act copies).any Held.releaseWork := by
+  have skip : ∀ u : Store, (∀ x v, (Root.binding act x, v) ∈ goneRoots V u →
+        copies.any (fun p => p.root == .binding act x) = true ∨ v.releaseWork = false) →
+      (u.held act copies).any Held.releaseWork = ((u.without V).held act copies).any Held.releaseWork := by
+    intro u free
+    refine Bool.eq_iff_iff.mpr ⟨fun work => ?_, fun work => ?_⟩
+    · obtain ⟨v, mem, w⟩ := List.any_eq_true.mp work
+      obtain ⟨⟨r, v'⟩, among, made⟩ := List.mem_filterMap.mp mem
+      refine List.any_eq_true.mpr ⟨v, List.mem_filterMap.mpr ⟨⟨r, v'⟩, List.mem_filter.mpr ⟨among, ?_⟩, made⟩, w⟩
+      show (!V r) = true
+      cases varied : V r with
+      | false => rfl
+      | true =>
+        exfalso
+        have gone : (r, v') ∈ goneRoots V u := List.mem_filter.mpr ⟨among, varied⟩
+        cases r with
+        | binding a x =>
+          dsimp only at made
+          split at made <;> try contradiction
+          rename_i here
+          cases made
+          obtain ⟨same, other⟩ := (Bool.and_eq_true _ _).mp here
+          obtain rfl := eq_of_beq same
+          rcases free x _ gone with copy | no
+          · rw [copy] at other
+            cases other
+          · rw [no] at w
+            cases w
+        | _ => exact Option.some_ne_none _ made.symm
+    · obtain ⟨v, mem, w⟩ := List.any_eq_true.mp work
+      obtain ⟨x, among, made⟩ := List.mem_filterMap.mp mem
+      exact List.any_eq_true.mpr ⟨v, List.mem_filterMap.mpr ⟨x, (List.mem_filter.mp among).1, made⟩, w⟩
+  rw [skip t fun x v m => loose x v (List.mem_append_right _ (h.right ▸ m)), ← h.same,
+    ← skip s fun x v m => loose x v (List.mem_append_left _ (h.left ▸ m))]
 
 /-- A row that accesses no place under `V` makes the same events and ends with
 the same control from both stores. -/

@@ -171,7 +171,7 @@ def judges (x : Case) : Judges (Pt × CodePath) where
   steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
   basis := fun _ _ => false
   identity := fun _ _ => false
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => false

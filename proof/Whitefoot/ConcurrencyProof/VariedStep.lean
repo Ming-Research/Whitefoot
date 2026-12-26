@@ -131,11 +131,11 @@ theorem walks (h : Vary V ks ls m n) (o : ObjId) : n.walk? o = m.walk? o := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem ends (h : Vary V ks ls m n) {act : ActId} (away : Away V act) : activationEnd n act = activationEnd m act := by
+theorem ends (h : Vary V ks ls m n) {act : ActId} : activationEnd n act = activationEnd m act := by
   obtain ⟨t, rfl, al⟩ := h.out
   unfold activationEnd
   dsimp only
-  rw [al.activationRoots away]
+  rw [al.activationRoots]
 
 theorem drop (h : Vary V ks ls m n) {act : ActId} (away : Away V act) :
     Vary V ks ls (m.dropActivation act) (n.dropActivation act) := by
@@ -483,6 +483,22 @@ end Vary
 def Copied (V : Root → Bool) (st : Strand P) (act : ActId) : Prop :=
   ∀ n, V (.binding act n) = true → (st.redirect.map (·.2)).any (fun p => p.root == .binding act n) = true
 
+/-- Each binding of an activation among the entries `xs` is a copy the strand
+accumulates into, or holds a value with nothing to release. -/
+def Loose (xs : List (Root × Held)) (st : Strand P) (act : ActId) : Prop :=
+  ∀ x v, (Root.binding act x, v) ∈ xs →
+    (st.redirect.map (·.2)).any (fun p => p.root == .binding act x) = true ∨ v.releaseWork = false
+
+theorem Copied.loose {st : Strand P} {act : ActId} (h : Copied V st act) {s t : Store} (al : Alike V ks ls s t) :
+    Loose (ks ++ ls) st act := by
+  intro x v mem
+  refine .inl (h x ?_)
+  rcases List.mem_append.mp mem with mem | mem
+  · rw [← al.left] at mem
+    exact (List.mem_filter.mp mem).2
+  · rw [← al.right] at mem
+    exact (List.mem_filter.mp mem).2
+
 /-- What the comparison asks of `V` at a machine whose strand runs a row in the
 origin `o`: every binding of `V` is of an activation begun before. -/
 structure Old (V : Root → Bool) (m : Machine P) (o : StrandId) : Prop where
@@ -521,7 +537,7 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
     (ok : applyControl env m st f fs ctl xs es = .next m' es') (rec : Open b m) (quiet : Quiet V b m')
     (binds : ∀ r, V r = true → ∃ act x, r = .binding act x) (old : Old V m f.origin)
     (live : ∀ act x, V (.binding act x) = true → act ∈ m'.store.acts)
-    (last : fs = [] → Copied V st f.act) (inOrder : ∀ o k, env.overlap o k = false) :
+    (last : fs = [] → Loose (ks ++ ls) st f.act) (inOrder : ∀ o k, env.overlap o k = false) :
     ∃ n', applyControl env n st f fs ctl xs es = .next n' es' ∧ Vary V ks ls m' n' := by
   have object : ∀ (k : ObjKind) (o : ObjId), V (k.root o) = false := by
     intro k o
@@ -556,7 +572,7 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
       · rw [ite_eq_left each] at ok
         cases ok
       rw [ite_eq_right each] at ok ⊢
-      rw [h.store.held (last rfl)]
+      rw [h.store.held_work (last rfl)]
       by_cases kept : (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork = true
       · rw [ite_eq_left kept] at ok
         cases ok
@@ -597,7 +613,7 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
             rw [eq]
             exact fun mem => (mem_drop.mp mem).2 rfl
           refine ⟨_, rfl, ?_⟩
-          rw [eq, Machine.lastReturn_replaced ne, h.ends gone]
+          rw [eq, Machine.lastReturn_replaced ne, h.ends]
           exact ((h.emit _ _).drop gone).setStrand _
     | cons g rest =>
       simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at ok ⊢
@@ -628,7 +644,7 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
       obtain ⟨n₁, e₁, h₁⟩ := ((h.emit st.id (activationEnd m f.act)).drop gone).writes writes
         (Quiet.writes (m' := m₁) quiet writes rec')
       rw [h.store.held fun x e => absurd e (by rw [gone x]; exact Bool.false_ne_true), ite_eq_right kept,
-        ite_eq_right received, h.ends gone]
+        ite_eq_right received, h.ends]
       simp only [e₁]
       exact ⟨_, rfl, h₁.setStrand _⟩
   case tail entry args rel =>
@@ -854,7 +870,7 @@ theorem owedAlike {st : Strand P} {p : Pending} {es : List Effect} (h : Vary V k
     have gone : Away V act := by
       refine away_of_ended live ?_
       exact fun mem => (mem_drop.mp mem).2 rfl
-    rw [h.store.activation gone, ite_eq_right kept, h.ends gone]
+    rw [h.store.activation gone, ite_eq_right kept, h.ends]
     exact ⟨_, rfl, ((h.emit _ _).drop gone).setStrand _⟩
 
 /-! ## A strand's step -/
@@ -871,10 +887,63 @@ structure Fits (V : Root → Bool) (m : Machine P) (s : StrandId) : Prop where
   copies : ∀ st f, m.strand? s = some st → st.frames = [f] → Copied V st f.act
   guards : ∀ st o hd seen next, m.strand? s = some st → st.mode = .atomic o hd seen next → hd.words = []
 
+/-- The machine a row leaves, before its control. -/
+abbrev rowEnd (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) : Machine P :=
+  (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)
+
+/-- The row of a step that touches none of `V` accesses none of it. `next` is the
+strand with the step counted. -/
+theorem rowFree [Code C P] {c : C} {env : Env} {m₁ : Machine P} {st next : Strand P} {f : Frame P}
+    {fs : List (Frame P)} {t : Store} {evs : List RowEvent} {ctl : Control P} {eff es : List Effect}
+    (found : m.strand? s = some st) (active : st.completed = false) (mode : st.mode = .run)
+    (owed : st.pending = []) (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl)
+    (counted : next = { st with steps := st.steps + 1 })
+    (raw : applyControl env (rowEnd m st.id t evs) next f fs ctl (RowEvent.accesses evs) eff = .next m₁ es)
+    (opened : Open b m) (quiet : Quiet V b m₁) :
+    Open b (rowEnd m st.id t evs) ∧ ∀ z ∈ RowEvent.accesses evs, V z.place.root = false := by
+  subst counted
+  have hid : st.id = s := StepWalk.found_id found
+  have step : Goes m ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+      (RowEvent.accesses evs)) := by
+    obtain ⟨os, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
+      (({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
+    rw [eq]
+    exact (((Goes.refl m).same (n := { m with store := t }) rfl rfl).emit _ _).same rfl rfl
+  have origin : m.originOf s = f.origin := by
+    simp only [Machine.originOf, found, Strand.origin, frames]
+  have control := (Goes.walk c env s _).controls (Goes.refl _) found frames raw hid owed rfl origin rfl
+    mode rfl (fun _ all => own_execRow_finishes _ all row) active rfl rfl
+    (fun y => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl) owed mode rfl
+  have quiet₁ := quiet.back control (opened.goes step)
+  have free : ∀ z ∈ RowEvent.accesses evs, V z.place.root = false := by
+    intro z hz
+    obtain ⟨v, hv⟩ : ∃ v, RowEvent.access z v ∈ evs := by
+      obtain ⟨e, he, hk⟩ := List.mem_filterMap.mp hz
+      cases e with
+      | access x v =>
+        simp only [Option.some.injEq] at hk
+        exact ⟨v, hk ▸ he⟩
+      | refBind _ _ _ => cases hk
+    have emitted : Quiet V b (({ m with store := t } : Machine P).emit st.id
+        (evs.map RowEvent.toEvKind)) := by
+      obtain ⟨os, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
+        (({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
+      rw [eq] at quiet₁
+      exact quiet₁
+    exact emitted.new ⟨opened.record, opened.old⟩ (List.mem_map.mpr ⟨_, hv, rfl⟩)
+  exact ⟨opened.goes step, free⟩
+
 /-- A step whose events touch none of `V` is taken alike from a machine that
-differs at `V` alone, with the same effects, and leaves the machines so. -/
-theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary V ks ls m n)
-    (raw : stepStrand c env m s = .next m₁ es) (inv : Inv m) (fits : Fits V m s) (quiet : Quiet V m.trace.size m₁)
+differs at `V` alone, with the same effects, and leaves the machines so. `loose`
+is of a strand's first activation, whose return asks that it holds nothing to
+release. -/
+theorem stepAlikeLoose [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary V ks ls m n)
+    (raw : stepStrand c env m s = .next m₁ es) (inv : Inv m) (binds : ∀ r, V r = true → ∃ act x, r = .binding act x)
+    (began : ∀ act x, V (.binding act x) = true → act ∈ m.store.acts)
+    (guards : ∀ st o hd seen next, m.strand? s = some st → st.mode = .atomic o hd seen next → hd.words = [])
+    (loose : ∀ st f, m.strand? s = some st → st.frames = [f] → Loose (ks ++ ls) st f.act)
+    (quiet : Quiet V m.trace.size m₁)
     (live : ∀ act x, V (.binding act x) = true → act ∈ m₁.store.acts)
     (inOrder : ∀ o k, env.overlap o k = false) :
     ∃ n₁, stepStrand c env n s = .next n₁ es ∧ Vary V ks ls m₁ n₁ := by
@@ -892,7 +961,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List E
   | cons p rest =>
     rw [stepStrand_pending running found active room owed] at raw
     rw [stepStrand_pending running' found' active room' owed]
-    exact owedAlike h raw opened quiet fits.binds live
+    exact owedAlike h raw opened quiet binds live
   | nil =>
     simp only [stepStrand, running, found, active, room, Bool.false_eq_true, ↓reduceIte] at raw
     simp only [stepStrand, running', found', active, room', Bool.false_eq_true, ↓reduceIte]
@@ -905,53 +974,27 @@ theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List E
       simp only [frames]
       split at raw <;> try contradiction
       rename_i t evs ctl row
-      have step : Goes m ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)) := by
-        obtain ⟨os, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
-          (({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
-        rw [eq]
-        exact (((Goes.refl m).same (n := { m with store := t }) rfl rfl).emit _ _).same rfl rfl
-      have origin : m.originOf s = f.origin := by
-        simp only [Machine.originOf, found, Strand.origin, frames]
-      have control := (Goes.walk c env s _).controls (Goes.refl _) found frames raw hid rfl rfl origin rfl
-        rfl rfl (fun _ all => own_execRow_finishes _ all row) rfl rfl rfl
-        (fun y => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl) owed mode rfl
-      have quiet₁ := quiet.back control (opened.goes step)
-      have free : ∀ z ∈ RowEvent.accesses evs, V z.place.root = false := by
-        intro z hz
-        obtain ⟨v, hv⟩ : ∃ v, RowEvent.access z v ∈ evs := by
-          obtain ⟨e, he, hk⟩ := List.mem_filterMap.mp hz
-          cases e with
-          | access x v =>
-            simp only [Option.some.injEq] at hk
-            exact ⟨v, hk ▸ he⟩
-          | refBind _ _ _ => cases hk
-        have emitted : Quiet V m.trace.size (({ m with store := t } : Machine P).emit st.id
-            (evs.map RowEvent.toEvKind)) := by
-          obtain ⟨os, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
-            (({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
-          rw [eq] at quiet₁
-          exact quiet₁
-        exact emitted.new ⟨opened.record, opened.old⟩ (List.mem_map.mpr ⟨_, hv, rfl⟩)
+      obtain ⟨opened', free⟩ := rowFree found active mode owed frames row
+        (by simp only [owed, mode, active]) raw opened quiet
       obtain ⟨u, row', al⟩ := h.store.row _ row free
       simp only [frames] at raw row'
       rw [row']
       have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
-      refine controlAlike base raw (opened.goes step) quiet fits.binds ?_ live ?_ inOrder
+      refine controlAlike base raw opened' quiet binds ?_ live ?_ inOrder
       · have counts : ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
             (RowEvent.accesses evs)).counts f.origin = m.counts f.origin := by
           rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl
         constructor
         · intro j le
           rw [counts] at le
-          refine away_of_ended fits.begun fun mem => ?_
+          refine away_of_ended began fun mem => ?_
           exact absurd (inv.acts _ mem).1 (Nat.not_lt.mpr le)
         · intro j le
           rw [counts] at le
-          refine away_of_ended fits.begun fun mem => ?_
+          refine away_of_ended began fun mem => ?_
           exact absurd ((inv.acts _ mem).2 f.origin j (List.prefix_refl _)) (Nat.not_lt.mpr le)
       · rintro rfl
-        exact fits.copies st f found frames
+        exact loose st f found frames
     case joining ids cells next =>
       have waits : waitingAtJoin n ids = waitingAtJoin m ids := by
         unfold waitingAtJoin
@@ -994,7 +1037,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List E
       obtain ⟨n₃, e₃, h₃⟩ := h₂.results joined rec₂ quiet₃
       have ends : (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd n₃) =
           (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃) := by
-        rw [List.flatMap_def, List.flatMap_def, List.map_congr_left fun act mem => h₃.ends (gone act mem)]
+        rw [List.flatMap_def, List.flatMap_def, List.map_congr_left fun _ _ => h₃.ends]
       simp only [e₂, e₃, ends]
       exact ⟨_, rfl, ((h₃.emit _ _).drops gone).setStrand _⟩
     case host k dest ws next produced =>
@@ -1008,7 +1051,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List E
       simp only [e₂]
       exact ⟨_, rfl, h₂.setStrand _⟩
     case atomic o hd seen next =>
-      have none_ := fits.guards st o hd seen next found mode
+      have none_ := guards st o hd seen next found mode
       simp only [atomicStep, none_, List.getElem?_nil] at raw ⊢
       rw [h.strands]
       split at raw <;> try contradiction
@@ -1024,6 +1067,16 @@ theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List E
         simp only [h.store.test _ test free]
         exact ⟨_, rfl, (h.emit _ _).setStrand _⟩
       · simp at raw
+
+/-- `stepAlikeLoose` where the bindings of `V` in a strand's first activation are
+copies it accumulates into. -/
+theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary V ks ls m n)
+    (raw : stepStrand c env m s = .next m₁ es) (inv : Inv m) (fits : Fits V m s) (quiet : Quiet V m.trace.size m₁)
+    (live : ∀ act x, V (.binding act x) = true → act ∈ m₁.store.acts)
+    (inOrder : ∀ o k, env.overlap o k = false) :
+    ∃ n₁, stepStrand c env n s = .next n₁ es ∧ Vary V ks ls m₁ n₁ :=
+  stepAlikeLoose h raw inv fits.binds fits.begun fits.guards
+    (fun st f found frames => (fits.copies st f found frames).loose h.store) quiet live inOrder
 
 end Varied
 end Kernel

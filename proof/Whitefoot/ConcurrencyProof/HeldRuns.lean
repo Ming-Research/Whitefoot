@@ -3,12 +3,10 @@ import Whitefoot.ConcurrencyProof.HeldValues
 /-! # Steps of runs that differ at cells and temporaries
 
 The machines `n` differ from the base `m` at the cells and the temporaries alone,
-where they hold what `Holding` says (`Kept`). Three kinds of step keep this. A step
-that touches none of these places is taken by every run alike (`Kept.quiet`). So
-is the row of an assignment, where each run's row makes the same accesses and
-leaves stores that agree but at the cells and the temporaries there are then
-(`Kept.assign`). And so is the release of a temporary (`Kept.release`), after
-which the runs agree at it again.
+where they hold what `Holding` says (`Kept`). The row of an assignment keeps this, where each run's row makes the same
+accesses and leaves stores that agree but at the cells and the temporaries there
+are then (`Kept.assign`). So does the release of a temporary (`Kept.release`),
+after which the runs agree at it again.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for part L12.
@@ -33,22 +31,6 @@ section Step
 variable [Code C P] {c : C} {env : Env} {cells : CellMap} {temps temps' : Temps} {start : ι → Root → Option Held}
   {s : StrandId} {m m' : Machine P} {n : ι → Machine P} {es : List Effect}
 
-/-- A step that touches no cell and no temporary. -/
-theorem Kept.quiet (h : Kept cells temps start m n) (raw : stepStrand c env m s = .next m' es) (inv : Inv m)
-    (fits : Fits (differs cells temps) m s) (still : Quiet (differs cells temps) m.trace.size m')
-    (live : ∀ act x, differs cells temps (.binding act x) = true → act ∈ m'.store.acts)
-    (inOrder : ∀ o k, env.overlap o k = false) :
-    ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Kept cells temps start m' n' := by
-  have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧
-      (∃ ks ls, Vary (differs cells temps) ks ls m' n₁) ∧
-      ∀ r, differs cells temps r = true → n₁.store.root? r = (n i).store.root? r := by
-    intro i
-    obtain ⟨ks, ls, al⟩ := h.alike i
-    obtain ⟨n₁, e₁, al₁⟩ := stepAlike al raw inv fits still live inOrder
-    exact ⟨n₁, e₁, ⟨_, _, al₁⟩, fun r at_ => kept_right al.store al₁.store at_⟩
-  exact ⟨fun i => (each i).choose, fun i => (each i).choose_spec.1, fun i => (each i).choose_spec.2.1,
-    h.holds.kept fun i r at_ => (each i).choose_spec.2.2 r at_⟩
-
 /-- The row of an assignment. `stores` are what it leaves in each run, and `temps'`
 the temporaries after it. -/
 theorem Kept.assign (h : Kept cells temps start m n) (base : ι) (raw : stepStrand c env m s = .next m' es) {st : Strand P}
@@ -58,6 +40,7 @@ theorem Kept.assign (h : Kept cells temps start m n) (base : ι) (raw : stepStra
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl)
     (rows : ∀ i, execRow st.reach (Code.rowAt c f.point f.act) (n i).store [] = .ok (stores i) evs ctl)
     (same : ∀ i, s₁.without (differs cells temps') = (stores i).without (differs cells temps'))
+    (ordered : ∀ i, order (stores i) = order s₁)
     (holds : Holding cells temps' start fun i r => (stores i).root? r) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Kept cells temps' start m' n' ∧
       ∃ q, m'.strand? s = some { st with
@@ -67,12 +50,12 @@ theorem Kept.assign (h : Kept cells temps start m n) (base : ι) (raw : stepStra
       ∀ r, differs cells temps' r = true → n₁.store.root? r = (stores i).root? r := by
     intro i
     obtain ⟨ks, ls, al⟩ := h.alike i
-    obtain ⟨_, n₁, e₁, al₁⟩ := transferAlike al raw found run idle frames goes row (rows i) (same i)
+    obtain ⟨_, n₁, e₁, al₁⟩ := transferAlike al raw found run idle frames goes row (rows i) (same i) (ordered i)
     exact ⟨n₁, e₁, ⟨_, _, al₁⟩, fun r at_ => al₁.at_ at_⟩
   refine ⟨fun i => (each i).choose, fun i => (each i).choose_spec.1, ⟨fun i => (each i).choose_spec.2.1,
     holds.kept fun i r at_ => (each i).choose_spec.2.2 r at_⟩, ?_⟩
   obtain ⟨ks, ls, al⟩ := h.alike base
-  exact (transferAlike al raw found run idle frames goes row (rows base) (same base)).1
+  exact (transferAlike al raw found run idle frames goes row (rows base) (same base) (ordered base)).1
 
 /-- The places at which the runs differ, one temporary set apart. -/
 theorem differs_put {r : Root} (free : cells r = none) {t : Temp} (temp : temps r = some t) :

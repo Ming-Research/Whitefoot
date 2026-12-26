@@ -26,7 +26,7 @@ the activation has no storage yet and an element the callee appends does not
 exist. So a call that changes what a subscript of its own arguments reads still
 stands for the places it passed.
 
-`CalleeStatementsCovered` is no theorem: #2158 has it as its task.
+`CalleeStatementsCovered` is no theorem: #2185 has it as its task.
 `calleeCovers_of_test` proves one step's cover from an evaluated test.
 -/
 
@@ -154,7 +154,7 @@ tells of the statement that function is executing, or of storage of its own.
 `run` says it of members overlapped and in order, `alone` of a member that runs
 alone from its launch and of each member it lies in, as `StatementsCovered` does.
 
-Owner: #2158. -/
+Owner: #2185. -/
 structure CalleeStatementsCovered (c : SiteCode) (env : Env) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
       (now : StrandId → Option Begun),

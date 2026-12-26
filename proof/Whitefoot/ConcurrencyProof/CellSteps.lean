@@ -68,7 +68,7 @@ theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W :
     {s₁ t₁ : Store} {evs : List RowEvent} {ctl : Control P} (goes : Transfers ctl)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl)
     (row' : execRow st.reach (Code.rowAt c f.point f.act) n.store [] = .ok t₁ evs ctl)
-    (same : s₁.without W = t₁.without W) :
+    (same : s₁.without W = t₁.without W) (ordered : order t₁ = order s₁) :
     (∃ q, m'.strand? s = some { st with
       steps := st.steps + 1, frames := { f with point := q } :: fs, pending := owes st ctl }) ∧
     ∃ n', stepStrand c env n s = .next n' es ∧ Vary W (goneRoots W s₁) (goneRoots W t₁) m' n' := by
@@ -89,7 +89,7 @@ theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W :
         (RowEvent.accesses evs)) := by
     refine Vary.claims (Vary.emit ?_ _ _) _
     obtain ⟨t, rfl, _⟩ := h.out
-    exact .of (t := t₁) rfl (alikeOf same)
+    exact .of (t := t₁) rfl (alikeOf same ordered)
   have here : stepStrand c env m s = rowStep c env m { st with steps := st.steps + 1 } := by
     simp only [stepStrand, running, found, active, room, idle, run, Bool.false_eq_true, ↓reduceIte]
   have next : stepStrand c env n s = rowStep c env n { st with steps := st.steps + 1 } := by
@@ -179,7 +179,8 @@ theorem emptiesAlike [Code C P] {c : C} {env : Env} {own : ActId} {y : String}
     exact found
   · refine (Vary.emit ?_ _ _).setStrand _
     obtain ⟨t, rfl, al⟩ := h.out
-    refine .of (t := t.setRoot (.binding own y) none) rfl ⟨?_, goneRoots_setRoot apart _, goneRoots_setRoot apart _⟩
+    refine .of (t := t.setRoot (.binding own y) none) rfl ⟨?_, goneRoots_setRoot apart _, goneRoots_setRoot apart _,
+      by simp only [order_setRoot, al.ordered]⟩
     have only : ∀ k : Store, (k.setRoot (.binding own y) none).without V = k.without (withOld V (.binding own y)) := by
       intro k
       refine congrArg (fun l => ({ k with roots := l } : Store)) ?_

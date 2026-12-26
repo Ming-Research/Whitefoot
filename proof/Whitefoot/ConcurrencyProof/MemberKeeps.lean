@@ -19,15 +19,6 @@ namespace Varied
 
 open Operand
 
-/-- Two continuations alike at every value take a value alike. -/
-theorem Gives.congr {ι Q : Type} {r : StrandReach} {V : Root → Bool} {s : Store} {t : ι → Store} {whole : Row Q}
-    {k k' : Held → Row Q} {b : Owned} {v : ι → Owned} {s' : Store} {evs : List RowEvent} {ctl : Control Q}
-    (h : Gives r V s t whole k b v s' evs ctl) (same : ∀ u, k (.owned u) = k' (.owned u)) :
-    Gives r V s t whole k' b v s' evs ctl := by
-  intro i
-  obtain ⟨s₁, t₁, before, alike, left, right, ok, run⟩ := h i
-  exact ⟨s₁, t₁, before, alike, left, right, by rw [← same]; exact ok, by rw [← same]; exact run⟩
-
 /-- An operation over two atoms starts nothing. -/
 theorem starts_of_binary {prm : RowParams} {src : Source} {caller : String} {e : Tree} {z : String × Tree × Tree}
     (h : binaryRow? prm src e = some z) :

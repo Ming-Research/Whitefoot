@@ -656,6 +656,8 @@ import Whitefoot.ConcurrencyProof.CellRuns
 import Whitefoot.ConcurrencyProof.HeldValues
 import Whitefoot.ConcurrencyProof.HeldRuns
 import Whitefoot.ConcurrencyProof.HeldRows
+import Whitefoot.ConcurrencyProof.HeldEnds
+import Whitefoot.ConcurrencyProof.HeldSteps
 import Whitefoot.ConcurrencyProof.CellLaws
 import Whitefoot.ConcurrencyProof.MemberAccumulates
 import Whitefoot.ConcurrencyProof.MemberKeeps

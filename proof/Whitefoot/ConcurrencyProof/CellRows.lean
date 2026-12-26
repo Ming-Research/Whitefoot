@@ -70,7 +70,8 @@ theorem without_wider (s : Store) (wider : ∀ r, V r = true → W r = true) : (
   | true => simp [wider _ v]
 
 /-- Two stores that are one apart from `V`. -/
-theorem alikeOf (h : s.without V = t.without V) : Alike V (goneRoots V s) (goneRoots V t) s t := ⟨h, rfl, rfl⟩
+theorem alikeOf (h : s.without V = t.without V) (ordered : order t = order s) :
+    Alike V (goneRoots V s) (goneRoots V t) s t := ⟨h, rfl, rfl, ordered⟩
 
 theorem sameWider (h : s.without V = t.without V) (wider : ∀ r, V r = true → W r = true) :
     s.without W = t.without W := by
@@ -379,7 +380,7 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
       (∀ q, V q = true → q ≠ .binding act x → s'.root? q = s.root? q) ∧
       ∀ u' v' : Owned, t.root? (.binding act x) = some (.owned u') → eval (pairOf left u' d) = .ok v' →
         ∃ t', execRow r (accRow left eval T E (displace hold T O C)) t acc = .ok t' evs C ∧
-          s'.without (withOld V (.binding own y)) = t'.without (withOld V (.binding own y)) ∧
+          s'.without (withOld V (.binding own y)) = t'.without (withOld V (.binding own y)) ∧ order t' = order s' ∧
           t'.root? (.binding act x) = some (.owned v') ∧ t'.root? (.binding own y) = some (.owned u') ∧
           ∀ q, V q = true → q ≠ .binding act x → t'.root? q = t.root? q := by
   have ne : (Root.binding own y) ≠ .binding act x := by
@@ -423,11 +424,12 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
     exact kept_left al al₁ hq
   · intro u' v' here' got'
     have now : t₁.root? (.binding act x) = some (.owned u') := (kept_right al al₁ cell).trans here'
-    refine ⟨_, (goes u' v' here' got').trans (ends al₁.acts now), ?_, Store.root?_setRoot_self _ _ _, ?_, ?_⟩
+    refine ⟨_, (goes u' v' here' got').trans (ends al₁.acts now), ?_, ?_, Store.root?_setRoot_self _ _ _, ?_, ?_⟩
     · have inCell : withOld V (.binding own y) (.binding act x) = true := by simp [withOld, cell]
       have inOld : withOld V (.binding own y) (.binding own y) = true := by simp [withOld]
       rw [setRoot_varied _ inCell, setRoot_varied _ inOld, setRoot_varied _ inCell, setRoot_varied _ inOld]
       exact sameWider al₁.same fun q hq => by simp [withOld, hq]
+    · simp only [order_setRoot, al₁.ordered, Option.isSome_some]
     · rw [Store.root?_setRoot_other _ _ ne, Store.root?_setRoot_self]
     · intro q hq other
       rw [others q hq other]
@@ -440,15 +442,15 @@ theorem markRow_alike {C : Control Q} {v : Owned} (al : Alike V ks ls s t)
     ctl = C ∧ s'.root? (.binding act x) = some (.owned v) ∧
       (∀ q, V q = true → q ≠ .binding act x → s'.root? q = s.root? q) ∧
       ∃ t', execRow r (.write T (.owned v) (.finish C)) t acc = .ok t' evs C ∧ s'.without V = t'.without V ∧
-        t'.root? (.binding act x) = some (.owned v) ∧
+        order t' = order s' ∧ t'.root? (.binding act x) = some (.owned v) ∧
         ∀ q, V q = true → q ≠ .binding act x → t'.root? q = t.root? q := by
   have begun := of_write at_ ok
   rw [run_write at_ begun] at ok
   simp only [execRow, RowResult.ok.injEq] at ok
   obtain ⟨rfl, rfl, rfl⟩ := ok
   refine ⟨rfl, Store.root?_setRoot_self _ _ _, fun q _ other => Store.root?_setRoot_other _ _ other, _,
-    run_write at_ (by rw [al.acts]; exact begun), ?_, Store.root?_setRoot_self _ _ _,
-    fun q _ other => Store.root?_setRoot_other _ _ other⟩
+    run_write at_ (by rw [al.acts]; exact begun), ?_, by simp only [order_setRoot, al.ordered],
+    Store.root?_setRoot_self _ _ _, fun q _ other => Store.root?_setRoot_other _ _ other⟩
   rw [setRoot_varied _ cell, setRoot_varied _ cell]
   exact al.same
 
