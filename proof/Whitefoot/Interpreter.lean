@@ -559,7 +559,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .scopeExit ends rel next =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes then
-      let m := if ends.isEmpty then m else m.emit s [.scopeEnd ends]
+      let gone := ends.map (Root.binding f.act)
+      let m := if gone.isEmpty then m else m.emit s [.scopeEnd gone]
       .next (m.setStrand { st with frames := here next,
                                    pending := st.pending ++ rel.map fun (p, w) => Pending.release p w }) eff
     else .stop (.stuck "a release of a place whose root does not admit its consumption")
@@ -654,10 +655,10 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
   m.strands.any fun x => !x.completed && env.exhaust x.id x.steps
 
 -- spec SHARE-3 60b70ff63f40e83f
--- spec SHARE-3 277f656123a3f1c4
+-- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
--- spec SHARE-3 59f67006ee97ef9e
+-- spec SHARE-3 5a52cd7654cdbef6
 /-- A step of a begun atomic statement on object `o` with header `h`, whose
 guard has read the one-word cells' values `seen` so far. Each word the guard
 reads is a read of its own, a shared effect, before the statement's point;
@@ -1005,7 +1006,7 @@ inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ src, stepAt c env m src = none
 
--- spec WAIT-2 284095c7c386c637
+-- spec WAIT-2 d5a6ad38ba6c5135
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
 gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
@@ -1140,7 +1141,7 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
     | .error _ => false
   | none => false
 
--- spec WAIT-2 284095c7c386c637
+-- spec WAIT-2 d5a6ad38ba6c5135
 /-- An unbounded execution `ms` is free of starvation under `drivers` drivers
 when, while at most that many contexts compute for ever (`BoundedComputing`)
 and every statement's block ends (`BlocksEnd`), each atomic statement that has

@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
+use super::compare::{Meet, Overlap, Tails, compare, in_bases, may_change, may_overlap};
 use super::graph::Def;
 use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
@@ -541,6 +541,9 @@ impl State<'_> {
                 let IrInstruction::Analysis(instruction) = &form.blocks[block].instructions[index] else {
                     return Err(StateFailure(format!("content {} is no analysis result", content.0)));
                 };
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(Looked::Value(self.fresh(content, path)?));
+                }
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
                         let path = self.element_path(path)?;
@@ -564,6 +567,22 @@ impl State<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `instruction` writes `root`, a state an atomic statement
+    /// holds, and may write another state that statement holds: two targets
+    /// of one statement may name one object, so a write through one target
+    /// may change what the other's root holds.
+    pub(super) fn reaches_states_held_together(&self, root: IrRootId, instruction: &IrAnalysisInstruction) -> bool {
+        if !matches!(instruction, IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. }) {
+            return false;
+        }
+        self.held_in.get(&root).is_some_and(|statement| {
+            instruction
+                .new_contents()
+                .iter()
+                .any(|write| write.root != root && self.held_in.get(&write.root) == Some(statement))
+        })
     }
 
     /// A write's new content at `path`.
@@ -1630,19 +1649,74 @@ impl State<'_> {
                     .iter()
                     .map(|form| self.places.path(root, form))
                     .collect::<Vec<_>>();
-                writes.iter().all(|written| {
-                    reads
-                        .iter()
-                        .any(|read| !may_overlap(&mut self.places, *read, *written))
-                })
+                for written in &writes {
+                    if reads.iter().any(|read| !may_overlap(&mut self.places, *read, *written)) {
+                        continue;
+                    }
+                    // Every form names the read's own storage, so one that no
+                    // write changes keeps it.
+                    let mut kept = false;
+                    for form in &forms {
+                        kept = kept || self.kept_by(root, form, *written)?;
+                    }
+                    if !kept {
+                        return Ok(false);
+                    }
+                }
+                true
             }
             None => false,
         })
     }
 
+    /// Whether no place of `written`, whose unknown steps stand for every
+    /// path from the known ones to a place of the type they end at, may
+    /// change what `path` below `root` finds [STATE-5].
+    fn kept_by(&mut self, root: IrRootId, path: &[Step], written: PlaceId) -> Result<bool, StateFailure> {
+        // Unknown steps of the read itself have no position a written step
+        // can be compared at.
+        if path.iter().any(|step| matches!(step, Step::Tail(_))) {
+            return Ok(false);
+        }
+        let Some(start) = self.root_named(root)? else {
+            return Ok(false);
+        };
+        let mut named = vec![start];
+        let mut last = start;
+        for step in path {
+            last = self.types.step(last, step, |value| self.values.named(value))?;
+            named.push(last);
+        }
+        // A number, a truth value and a variant's number have no part.
+        let below = !matches!(
+            last,
+            Named::Value(CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Float(_) | CheckedType::Unit)
+                | Named::Tag(_)
+        );
+        let mut stands = HashMap::new();
+        for step in self.places.steps_along(written) {
+            let Step::Tail(identity) = step else {
+                continue;
+            };
+            let Some(end) = self.values.named(identity) else {
+                return Ok(false);
+            };
+            let mut positions = Vec::new();
+            for (position, at) in named.iter().enumerate() {
+                // A run is formed over any storage of its elements.
+                let run = matches!(end, Named::Run(element) if self.types.run_element(*at)? == Some(element));
+                if *at == end || run {
+                    positions.push(position);
+                }
+            }
+            stands.insert(identity, positions);
+        }
+        Ok(!may_change(&mut self.places, root, path, written, &Tails { stands, below }))
+    }
+
     /// The places an instruction of `header`'s loop changes through an access
     /// that may reach `root`, their subscripts unspecified; `None` where one
-    /// is not known.
+    /// is not known or may write the root's object as another atomic target's.
     pub(super) fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         if let Some(writes) = self.loop_written.get(&(header, root)) {
             return Ok(writes.clone());
@@ -1682,11 +1756,21 @@ impl State<'_> {
                     }
                     _ => None,
                 };
+                // The write may be of this root's object through the other
+                // target, at a place no access of this root names.
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(None);
+                }
                 let slot = self.unspecified();
                 let changed = row.and_then(|row| row.changes(slot)).unwrap_or_else(|| vec![Vec::new()]);
                 let mut reached = false;
+                let mut resolved = false;
                 for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
-                    if access.kind != AccessKind::Write || !access.place.may_reach(root) {
+                    if access.kind != AccessKind::Write {
+                        continue;
+                    }
+                    if !access.place.may_reach(root) {
+                        resolved |= matches!(access.place, Accessed::Places { .. });
                         continue;
                     }
                     match access.place {
@@ -1703,7 +1787,7 @@ impl State<'_> {
                         Accessed::Unresolved { .. } => return Ok(None),
                     }
                 }
-                if !reached {
+                if !reached && !resolved {
                     return Ok(None);
                 }
             }
@@ -1790,11 +1874,29 @@ impl State<'_> {
             Raw::Tag => Step::Tag,
             Raw::Tail(identity) => {
                 named = self.values.named(identity);
-                Step::Tail(self.subscript(Offset::Value(identity), subscripts)?)
+                let steps = match (subscripts, named) {
+                    // Where nothing selects, only the type the steps end at.
+                    (Subscripts::Unspecified, Some(end)) => self.unspecified_at(end)?,
+                    _ => self.subscript(Offset::Value(identity), subscripts)?,
+                };
+                Step::Tail(steps)
             }
         };
         let below = self.types.step(at, &step, |_| named)?;
         Ok((step, below))
+    }
+
+    /// The unknown steps that end at what `end` names, where no subscript has
+    /// a value.
+    fn unspecified_at(&mut self, end: Named) -> Result<ValueId, StateFailure> {
+        let (ty, run) = match end {
+            Named::Value(ty) => (ty, false),
+            Named::Run(ty) => (ty, true),
+            Named::Tag(_) => return Ok(self.unspecified()),
+        };
+        let value = self.values.intern(Node::UnspecifiedEnd { ty, run });
+        self.values.note_named(value, end)?;
+        Ok(value)
     }
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
@@ -1962,7 +2064,8 @@ impl State<'_> {
             | Node::InIteration { .. }
             | Node::Binder(_)
             | Node::Target { .. }
-            | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
+            | Node::Unspecified
+            | Node::UnspecifiedEnd { .. } => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
         }

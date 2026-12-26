@@ -179,7 +179,7 @@ theorem ret_last {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → 
 
 /-- Each frame of a stack that keeps a tracked fact keeps it over frames of
 the stack. -/
-theorem stack_at {T : FrameSteps.Tracking R} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
+theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
     ∀ {fs : List (Frame P)}, FrameSteps.Stack T u t h i fs →
       ∀ g ∈ fs, ∃ rest, (∀ x ∈ rest, x ∈ fs) ∧ T.At u t h g rest
   | [], _ => fun g hg => by cases hg

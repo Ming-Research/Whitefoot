@@ -328,10 +328,10 @@ guidance:
 	@$(PY) .github/check-guidance.py
 
 # docs/safety-claims.md names, per safety claim, specification rules and
-# conformance cases. This reads the page, the specification and the manifest
-# and fails when a rule, case, verdict, quotation or make target the page names
-# no longer matches; it runs no compiler. The first command is the checker's
-# own tests.
+# conformance cases. This reads the page, the specification, the manifest and
+# its coverage annotations, and fails when a rule, case, verdict, quotation or
+# make target the page names no longer matches; it runs no compiler. The first
+# command is the checker's own tests.
 safety-claims:
 	@$(PY) .github/check-safety-claims.py --self-test
 	@$(PY) .github/check-safety-claims.py

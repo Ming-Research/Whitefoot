@@ -2,11 +2,11 @@
 //! problem, the same decision [DER-1] on the part of the problem connected
 //! to the goal, answering proved where it finds that part contradictory.
 //!
-//! Its ground is DER-1's own sentence: "A set stays contradictory when
-//! literals are added to it, and each split covers its item's cases, so the
-//! order of splits and probes does not change the outcome." The part's
-//! literals are literals the problem gives with no case, its one choice is
-//! the problem's choice of the goal's negation, and each read it pairs is a
+//! Its ground is DER-1's own: a set refuted at a level stays refuted there
+//! with literals, items and instances added. The part's
+//! literals are literals the problem gives with no case, its choices are
+//! the problem's choice of the goal's negation and the definitions of the
+//! combinations the part names, and each read it pairs is a
 //! read of the problem. A read the part's literals do not name is a plain
 //! atom there, which only takes read congruence away. So whatever part is
 //! taken, a part the decision refutes belongs to a problem the decision
@@ -22,9 +22,9 @@
 //!   problem first, and open is the search's own answer.
 //! - It is tried only on a problem within the ceilings [DER-2], so a problem
 //!   over one has that outcome with the shortcut on and off.
-//! - It splits, so it answers no question of the basis [DER-3], which splits
-//!   nothing. It answers no question of a value's interval [OP-18] or a join's
-//!   bound [STATE-4] either, which split nothing too, nor whether a state is
+//! - It tries cases, so it answers no question of the basis [DER-3], which
+//!   tries none. It answers no question of a value's interval [OP-18] or a
+//!   join's bound [STATE-4] either, which try none too, nor whether a state is
 //!   contradictory, which has no goal to connect from.
 
 use std::collections::BTreeMap;
@@ -43,8 +43,8 @@ pub(crate) enum Shortcuts {
 }
 
 /// The decision [DER-1] on the part of `problem` connected to the goal
-/// whose negation `negated` it holds: whether the part is contradictory in
-/// every branch, with the decision's work; `None` where the part would be
+/// whose negation `negated` it holds: whether the part is refuted by the
+/// trials of cases, with the decision's work; `None` where the part would be
 /// the whole problem, which the search decides anyway.
 pub(crate) fn decide(problem: &Problem, negated: &[Vec<Literal>]) -> Option<(bool, Work)> {
     let part = phases::time(Phase::Part, || part(problem, negated))?;
@@ -62,8 +62,9 @@ pub(crate) fn decide(problem: &Problem, negated: &[Vec<Literal>]) -> Option<(boo
 /// them, including through subscripts. Otherwise the ranges alone would
 /// bring in read pairs from instances whose rules the part omits.
 /// Keep every given literal that names a reached atom or names no atom,
-/// including the contradiction for a negation with no alternative. The one
-/// choice is the negation's where the negation has several alternatives,
+/// including the contradiction for a negation with no alternative. Its
+/// choices are the negation's where the negation has several alternatives
+/// and the definition of each combination whose truth value it reaches,
 /// and it has no rule. A read its literals do not name, directly or through
 /// a subscript of a read they name, is a plain atom in it, so the search
 /// pairs only the reads the part names.
@@ -90,6 +91,7 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         }
     }
     let mut reached = vec![false; count];
+    let mut defining = Vec::new();
     let mut pending = negated.iter().flatten().flat_map(Literal::atoms).collect::<Vec<_>>();
     while let Some(atom) = pending.pop() {
         let Some(seen) = reached.get_mut(atom as usize) else {
@@ -111,9 +113,16 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
                 pending.extend(problem.given[*position].literal.atoms());
             }
         }
+        if let Some((_, choices)) = problem.named.iter().find(|(named, _)| *named == atom) {
+            defining.extend(choices.iter().copied());
+            pending.extend(choices.iter().flat_map(|index| definition_atoms(problem, *index)));
+        }
     }
     let choice = negated.len() > 1;
-    if taken.iter().all(|taken| *taken) && problem.rules.is_empty() && problem.choices.len() == usize::from(choice) {
+    if taken.iter().all(|taken| *taken)
+        && problem.rules.is_empty()
+        && problem.choices.len() == usize::from(choice) + defining.len()
+    {
         return None;
     }
     let given = problem
@@ -123,7 +132,18 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         .filter(|(_, taken)| **taken)
         .map(|(given, _)| given.clone())
         .collect::<Vec<Given>>();
-    let named = named_atoms(problem, given.iter(), negated);
+    let mut named = named_atoms(problem, given.iter(), negated);
+    for atom in defining.iter().flat_map(|index| definition_atoms(problem, *index)) {
+        named[atom as usize] = true;
+    }
+    let choices = choice
+        .then(|| Choice {
+            alternatives: negated.to_vec(),
+            join: None,
+        })
+        .into_iter()
+        .chain(defining.iter().map(|index| problem.choices[*index].clone()))
+        .collect();
     Some(Problem {
         atoms: problem
             .atoms
@@ -132,16 +152,16 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
             .map(|(kind, named)| if *named { kind.clone() } else { AtomKind::Plain })
             .collect(),
         given,
-        choices: if choice {
-            vec![Choice {
-                alternatives: negated.to_vec(),
-                join: None,
-            }]
-        } else {
-            Vec::new()
-        },
+        choices,
         rules: Vec::new(),
+        conditions: Vec::new(),
+        named: Vec::new(),
     })
+}
+
+/// The atoms the cases of the definition `index` name.
+fn definition_atoms(problem: &Problem, index: usize) -> impl Iterator<Item = AtomId> + '_ {
+    problem.choices[index].alternatives.iter().flatten().flat_map(Literal::atoms)
 }
 
 /// The atoms the literals name, directly or through a read's subscripts.

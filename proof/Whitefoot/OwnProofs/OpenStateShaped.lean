@@ -14,7 +14,7 @@ declares, every part filled but the places the frames called from inside the
 statement write on their return (`OpenFit`). It holds of every machine of an
 agreed run (`openFit`), by induction on the run:
 
-* a guard takes effect on a state of that type (`SharedStates`);
+* a guard takes effect on a state of that type (`ContentsFit.guardFit`);
 * the row of the frame the statement is open in leaves such a state, but at the
   place its call returns to (`openStateFit`);
 * the row of a frame called from inside the statement keeps the shape of a
@@ -334,7 +334,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -354,10 +354,8 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
       obtain ⟨o', objects, saved, _⟩ := holding_split [] holds ⟨fn, j, b, rf.point, rf.body, atomic, label⟩
       rw [objects] at ho
       obtain rfl := List.mem_singleton.mp ho
-      have ofit : openStateFit (ctxAt R.tc (R.pr fn) b j) m.store store f.act node ctl = true := by
-        have h := d.stepChecks.2
-        simp only [stepLeaves, Bool.and_eq_true] at h
-        exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
+      have ofit : openStateFit (ctxAt R.tc (R.pr fn) b j) m.store store f.act node ctl = true :=
+        d.open_state reach
       have binder : b.openBinder j = some x := by
         show ((b.opensOnEntry[j]?).bind id).join = some x
         rw [label]
@@ -1067,8 +1065,7 @@ theorem atomic_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R 
     rw [hb] at body
     obtain rfl := Option.some.inj body
     obtain rfl : x = x' := Option.some.inj (Option.some.inj (label.symm.trans label'))
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
-    have fit := (states m reach.2.2.1 hend st mem).1
+    have fit := reach.known.contents.guardFit hend st mem
     have statement : statementAt R.prog R.nodeOf g = some (b, x, hh') := by
       simp [statementAt, hn1, hb, hnode, last]
     unfold guardStateFit at fit

@@ -228,7 +228,11 @@ theorem compare_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d
     (held : heldWellFormed now d.f.act = true)
     (opened : StatesOpened d.context.body d.m.store now d.f.act) : CompareAt d.context v d.m.store now d.f.act :=
   rowComparisonSound Ty d.context v d.m.store now d.f.act (RowEditAccess.lawful d) (entry_held d) held roots
-    (answers_under d vals) (comparisons_under d v now opened)
+    (answers_under d vals)
+    (fun p q answer => by
+      rw [ground_vals (val := d.R.val d.m d.f)]
+      exact d.grounded p q answer)
+    (comparisons_under d v now opened)
 
 /-! ## The location of an access names no key set's identity -/
 
@@ -236,8 +240,8 @@ theorem node_named (d : RowRun C P Ty) : ∀ e ∈ d.node.evs, SelectorIdentitie
   have formed := d.reached.1
   unfold RealizesProgram at formed
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := formed
-  exact (SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)).events d.node
-    (List.mem_of_getElem? d.atNode)
+  exact fun e he => (SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)).events d.whole
+    (List.mem_of_getElem? d.atWhole) e (d.mem_whole he)
 
 /-- The state before an event of the row keeps the identities of key sets
 apart from those of targets. -/

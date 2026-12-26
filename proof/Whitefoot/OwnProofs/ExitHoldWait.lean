@@ -67,7 +67,7 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the
 statement is open, the object is held, and the statement's binding references it. -/
-theorem atomic_inv (_reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
+theorem atomic_inv {K : Machine P → Prop} (_reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} {m₂ : Machine P} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
@@ -244,7 +244,7 @@ theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
 
 /-- The result of a joined strand goes to an own-mode binding of the joining frame, which
 no atomic statement binds. -/
-theorem result_ne (reach : R.Reached m) {st : Strand P} (hmem : st ∈ m.strands) {g : Frame P}
+theorem result_ne {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} (hmem : st ∈ m.strands) {g : Frame P}
     (hg : g ∈ st.frames) {i : StrandId} {y : Strand P}
     (hchild : ChildOf R.tc R.prog R.nodeOf m.strands g i) (hy : strandAt m.strands i = some y)
     {name : String} (hres : y.resultTo = some (Place.binding g.act name)) {a : ActId} {x : String}
@@ -271,7 +271,7 @@ theorem result_ne (reach : R.Reached m) {st : Strand P} (hmem : st ∈ m.strands
   cases e4
 
 /-- The step of a strand at a join keeps the invariant. -/
-theorem joining_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
+theorem joining_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {e : List Effect} {ids : List StrandId} {next : P} {g : Frame P} {rest : List (Frame P)}
     {m₂ : Machine P} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])

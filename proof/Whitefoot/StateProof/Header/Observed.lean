@@ -1118,6 +1118,7 @@ theorem term_noGroup (pos : Term → ObservationStep) (hpos : ∀ t sel, pos t �
     simp [Term.observation] at hs
     exact term_noGroup pos hpos t sel hs
   | .lit .., sel, hs => by simp [Term.observation] at hs
+  | .flt .., sel, hs => by simp [Term.observation] at hs
   | .name _, sel, hs => by simp [Term.observation] at hs
   | .entry _, sel, hs => by simp [Term.observation] at hs
   | .row .., sel, hs => by simp [Term.observation] at hs

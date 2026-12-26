@@ -22,7 +22,7 @@ open Kernel
 
 /-- Its lines. -/
 def lines : List String := [
-  "fn page_count(p: &Paged<u64>, k: u64) -> result: u64 reads(p.pages[k]), reads(p.len) {",
+  "fn page_count(p: &Paged<u64>, k: u64) -> result: u64 reads(p.len), reads(p.pages[k]) {",
   "  let page = &p^.pages[k];",
   "  let n = p^.pages.len;",
   "  return n;",
@@ -135,7 +135,7 @@ def settingWith (field : MT → String → Option (Nat × MT)) : StateSetting :=
     measureFacts := fun _ _ _ _ => []
     rowPaths := fun fn x =>
       if fn == "page_count" && x == "p" then
-        [{ path := [], selection := .page "k" }, { path := [], selection := .measure "len" }]
+        [{ path := [], selection := .measure "len" }, { path := [], selection := .page "k" }]
       else []
     rowWrites := fun _ => []
     rowSlots := fun _ w sel idx => pageSlots w sel idx
@@ -314,7 +314,7 @@ theorem places_read : PlacesRead src prm reading := by
   refine PlacesRead.of_places (rootTy := fun _ => rootTy) pageTypes
     (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
-    (fun _ act _ => releases_whole (l := []) (walk := Owned.handles) (fun _ => rfl) act) (fun _ _ _ => rfl)
+    (fun _ act _ => releases_whole (l := []) (fun _ => rfl) act) (fun _ _ _ => rfl)
   intro f hf x hx p hp b held steps base
   have h := List.all_eq_true.mp (List.all_eq_true.mp silent f hf) x hx
   unfold silentPlace at h
@@ -357,7 +357,7 @@ theorem page_slots (idx : String → Option Int) (k : Nat) (hk : idx "k" = some 
 /-- What the kernel decides of the declaration. -/
 theorem declaration : (src.decls.all fun d => (readFn d).name == "page_count" &&
     decide (writtenEffects d "writes" = []) &&
-    decide (writtenEffects d "reads" = [("p", [".", "pages", "[", "k", "]"]), ("p", [".", "len"])]) &&
+    decide (writtenEffects d "reads" = [("p", [".", "len"]), ("p", [".", "pages", "[", "k", "]"])]) &&
     (writtenRanges d).isEmpty) = true := by decide +kernel
 
 theorem functions : (src.fns.all fun f => f.name == "page_count" && (calledFns prm src f).isEmpty) = true := by
@@ -405,7 +405,7 @@ theorem rows_read : RowsRead src prm reading where
     have h' : r ∈ setting.rowPaths f.name x := h.resolve_left fun e => absurd e List.not_mem_nil
     rw [hn] at h'
     have h'' : r ∈ if ("page_count" == "page_count" && x == "p") = true then
-        [({ path := [], selection := .page "k" } : RowRegion), { path := [], selection := .measure "len" }] else [] := h'
+        [({ path := [], selection := .measure "len" } : RowRegion), { path := [], selection := .page "k" }] else [] := h'
     by_cases hx : x = "p"
     · subst hx
       rw [ite_eq_left (by decide)] at h''
@@ -413,11 +413,11 @@ theorem rows_read : RowsRead src prm reading where
       rcases List.mem_cons.mp h'' with rfl | h''
       · refine ⟨by decide +kernel, trivial, fun base hb => ?_⟩
         cases hb
-        exact ⟨⟨cells, rfl, by decide +kernel, rfl, page_slots⟩, fun _ _ => trivial⟩
+        exact ⟨rfl, trivial⟩
       · cases List.mem_singleton.mp h''
         refine ⟨by decide +kernel, trivial, fun base hb => ?_⟩
         cases hb
-        exact ⟨rfl, trivial⟩
+        exact ⟨⟨cells, rfl, by decide +kernel, rfl, page_slots⟩, fun _ _ => trivial⟩
     · have apart : (x == "p") = false := beq_eq_false_iff_ne.mpr hx
       rw [apart, Bool.and_false, ite_eq_right (by decide)] at h''
       exact absurd h'' List.not_mem_nil
@@ -445,6 +445,12 @@ theorem rows_read : RowsRead src prm reading where
     rw [invariantPositions_none (σ := setting) (fun _ => rfl), invariantPositions_none (σ := setting) (fun _ => rfl)]
   called := fun _ _ _ _ => by
     rw [invariantPositions_none (σ := setting) (fun _ => rfl), invariantPositions_none (σ := setting) (fun _ => rfl)]
+  atParameters := by
+    intro d _ _ sig _
+    refine ⟨fun x _ c k h => ?_, fun g _ x _ c k h => ?_⟩
+    all_goals
+      rw [invariantPositions_none (σ := setting) (fun _ => rfl)] at h
+      exact absurd h List.not_mem_nil
   supplied := by
     intro info d hd hn
     have hd' : (if (info.callee == "page_count") = true then
