@@ -315,7 +315,7 @@ theorem StrandShape.append {xs : List (Strand P)} {c x : Strand P}
 
 omit [DecidableEq Ty] in
 theorem ShapeL.append {xs : List (Strand P)} {c : Strand P} (hsh : ShapeL tc prog nodeOf xs)
-    (fresh : ∀ y ∈ xs, y.id ≠ c.id) (hseq : R.prog.sequential = false)
+    (fresh : ∀ y ∈ xs, y.id ≠ c.id) (hseq : prog.sequential = false)
     (hc : StrandShape tc prog nodeOf (xs ++ [c]) c) : ShapeL tc prog nodeOf (xs ++ [c]) := by
   obtain ⟨hnd, _, hall⟩ := hsh
   refine ⟨?_, fun h => Bool.noConfusion (hseq.symm.trans h), ?_⟩
@@ -1459,8 +1459,8 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
               have r := inv.ids y hy
               rw [he, hSid] at r
               exact Nat.lt_irrefl _ (r f.origin (m.counts f.origin).started (List.prefix_refl _))
-            have hnseq : prog.sequential = false := by
-              cases hq : prog.sequential with
+            have hnseq : R.prog.sequential = false := by
+              cases hq : R.prog.sequential with
               | false => rfl
               | true =>
                 have := OwnProgram.sequential_node hq hb hnd _ (Ev.mem_of_getLast? hl)
