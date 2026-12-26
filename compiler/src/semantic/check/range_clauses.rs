@@ -432,6 +432,26 @@ impl Checker<'_, '_> {
             .tree
             .children_with(node, Production::ProofUse)?
         {
+            // [PRF-1] The draft's certificate also takes a comparison and a
+            // multiplied one; the new checker reads them from the written
+            // steps.
+            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
+                let premise = self
+                    .types
+                    .declarations
+                    .tree
+                    .first_child_with(step, Production::UsePremise)?
+                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                if self
+                    .types
+                    .declarations
+                    .tree
+                    .first_child_with(premise, Production::AtomList)?
+                    .is_none()
+                {
+                    continue;
+                }
+            }
             if self
                 .types
                 .declarations

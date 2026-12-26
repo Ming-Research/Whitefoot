@@ -387,7 +387,7 @@ pub(super) fn pairs(
         ceiling: None,
     };
     for (position, one) in first.iter().enumerate() {
-        let others = if matches!(members, Members::Iterations(_)) { &second[position..] } else { second };
+        let others = if matches!(members, Members::Iterations(counted) if !counted.ordered) { &second[position..] } else { second };
         for other in others {
             if !one.access.kind.writes() && !other.access.kind.writes() {
                 continue;
