@@ -185,19 +185,19 @@ theorem carried_met (laws : StateLaws σ) {derives : State σ → Obligation →
         exact ⟨w, rfl⟩
       · rw [hidden _ named] at he
         cases he⟩
-  have here : Holds σ.toRelSetting
-      { entry := a.entry, now := a.store, history := a.history,
-        roots := [{ name := binder, root, held := .owned w, ty }] } s := by
-    refine holds_named (F2 := viewFrame σ st (st.bindOperand "the value" "the value's version" x).1 v a (fun _ => root) bs)
+  let alone : RelFrame σ.toRelSetting :=
+    { entry := a.entry, now := a.store, history := a.history, roots := [{ name := binder, root, held := .owned w, ty }] }
+  have here : Holds σ.toRelSetting alone s := by
+    refine holds_named (F1 := alone) (F2 := viewFrame σ st (st.bindOperand "the value" "the value's version" x).1 v a (fun _ => root) bs)
       (m := [(binder, .name n)]) ⟨rfl, rfl, rfl⟩ (fun y hy => ?_) s over held
     by_cases e : y = binder
     · rw [e]
-      exact ⟨nrt_congr imgB (nrt_root rfl rfl (by simp [RelFrame.lookup]) found), n, imgB⟩
+      exact ⟨nrt_congr imgB (nrt_root rfl rfl (by simp [alone, RelFrame.lookup]) found), n, imgB⟩
     · have e' : (binder == y) = false := by simpa using Ne.symm e
       refine ⟨nrt_congr (imgO y e) (nrt_same ⟨rfl, rfl, rfl⟩ rfl ?_), y, imgO y e⟩
       rw [hidden y (hy.resolve_left e)]
-      simp [RelFrame.lookup, e']
-  refine (ValueFrames.holds_values ⟨rfl, rfl, kept, fun _ _ _ _ => rfl⟩ (fun en mem => ?_) s).mp here
+      simp [alone, RelFrame.lookup, e']
+  refine (ValueFrames.holds_values (f := alone) ⟨rfl, rfl, kept, fun _ _ _ _ => rfl⟩ (fun en mem => ?_) s).mp here
   rw [List.mem_singleton.1 mem]
   exact ⟨w, rfl⟩
 
