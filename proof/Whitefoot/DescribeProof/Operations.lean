@@ -162,7 +162,7 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
   have judged := accepts.states
   unfold stateRejections at judged
   simp only [List.append_eq_nil_iff] at judged
-  obtain ⟨⟨⟨⟨⟨⟨rows, subscripts⟩, ranges⟩, _⟩, _⟩, _⟩, _⟩ := judged
+  obtain ⟨⟨⟨⟨⟨⟨⟨rows, subscripts⟩, ranges⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
   rcases undefined v hv hc with ⟨rfl, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩
   · rw [List.append_nil] at transfer
     rcases site with ⟨name, r, args, ty, ws, rfl, len, holds, undefined, domain⟩ |
