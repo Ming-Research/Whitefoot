@@ -276,8 +276,9 @@ theorem guard_checked (h : DescribePremises w permits src env) (free : RaceFreeR
     rfl
   obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good (h.ownership.headers free) h.ownership.named live found
     idle mode words alone frames
-  have test : header.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test :=
-    congrArg Atomic.test same
+  have test : header.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test := by
+    have tests := congrArg Atomic.test same
+    exact tests
   refine ⟨same, check, fun q k acc ok => ?_, by rw [← test]; exact all⟩
   obtain ⟨cell, defined, valid⟩ := each q k acc ok
   refine ⟨cell, defined, fun y held at_ get => ?_⟩
