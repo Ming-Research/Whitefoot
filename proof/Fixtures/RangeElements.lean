@@ -55,7 +55,7 @@ def meets (alter : List (String × Option Whitefoot.Ty)) : Option (Bool × Bool)
 
 def element := "v[1_u64..3_u64][0_u64]"
 def run := "&v[1_u64..3_u64]"
-def runOf (t : Whitefoot.Ty) : Option Whitefoot.Ty := (runTy t).bind refTy
+def runOf (t : Whitefoot.Ty) : Option Whitefoot.Ty := refTy (runTy t)
 
 #guard meets [] == some (true, true)
 -- The element, and the bindings that take it, read at the truth type.
@@ -110,14 +110,14 @@ meets the function's equations. -/
 def typedWith (alter : List (String × Option MT)) : Bool :=
   let sp : SourceStateParams runs := {
     entry := fun _ => some { fn := "parts", params := [("p", shelfRef, true), ("k", word, false), ("j", word, false)],
-      contract := { params := ["p", "k", "j"], result := "result", requires := [], ensures := [] }, ctx := {} }
-    declared := fun _ => none
-    litTy := fun _ => none
-    exprTy := fun _ _ e => (alter.lookup (read e)).getD (exprTys.lookup (read e))
-    refOf := fun _ => none
-    stateOf := fun _ => none
-    headerInvariants := fun _ _ => []
-    localInvariant := fun _ _ => none
+      contract := { params := ["p", "k", "j"], result := "result", requires := [], ensures := [] }, ctx := {} },
+    declared := fun _ => none,
+    litTy := fun _ => none,
+    exprTy := fun _ _ e => (alter.lookup (read e)).getD (exprTys.lookup (read e)),
+    refOf := fun _ => none,
+    stateOf := fun _ => none,
+    headerInvariants := fun _ _ => [],
+    localInvariant := fun _ _ => none,
     rowReading := fun _ _ _ => none }
   src.fns.all fun f => givesB (typeEquations prm sp src f bound shelfPageTy)
 
