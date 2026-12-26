@@ -310,7 +310,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     have entered := leads.2 _ (begun _ (Nat.le_refl _)) (fresh _)
     cases h
     refine .inr (Beside.set (Beside.keep ?_ (Machine.emit_strands _ _ _)) id (at_run run (above leads.1)))
-    exact beside.append (n := ({ m with store := _, strands := _ } : Machine P)) rfl (at_run rfl (one entered))
+    exact beside.append rfl (at_run rfl (one entered))
   case join next =>
     cases h
     exact .inr (beside.set id (at_wait rfl rfl leads callers))

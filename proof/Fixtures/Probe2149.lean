@@ -583,8 +583,27 @@ def cutBy (r q k set : String) : Source :=
   let k := "  set k = 2_u64;"
   let set := "  set r = &a[3_u64..6_u64];"
   let n := "  let z = 1_u64;"
-  for (what, src) in [("now", cutBy r q k set), ("no k", cutBy r q n set), ("no set", cutBy r q k n), ("neither", cutBy r q n n),
-      ("q by 1", cutBy r "  let q = &r^[1_u64..3_u64];" k set), ("r by 1", cutBy "  let r = &a[1_u64..5_u64];" q k set)] do
-    IO.println s!"{what}: {reprStr (derived src)}"
-    showSite "part" src "main" [] (.statement [6] [6])
-    showSite "element" src "main" [] (.statement [7] [7])
+  let prm := DerivedSites.params
+  for (what, src) in [("no k", cutBy r q n set), ("neither", cutBy r q n n), ("whole", cutBy r q n "  set r = &a[0_u64..6_u64];"),
+      ("back", cutBy r q set n),
+      ("literal", cutBy "  let r = &a[1_u64..5_u64];" "  let q = &r^[1_u64..3_u64];" n set)] do
+    IO.println s!"=== {what}: {reprStr (derived src)}"
+    let some f := src.fn? "main" | continue
+    let ms := [SoloMember.statement [6] [6], .statement [6] [7]]
+    let views := ms.filterMap (memberOf prm src f [])
+    IO.println s!"members {views.length}"
+    let some (a, _) := views[0]? | continue
+    let some (b, _) := views[1]? | continue
+    for x in a.accesses do for y in b.accesses do
+      let (some p, some q) := (x.place, y.place) | continue
+      IO.println s!"pair {reprStr p.place.root} {reprStr q.place.root}: {siteSeparate prm src none p q} {(pairStates prm src none p q).get.map (·.isSome)}"
+      match sitePairOf src p q with
+      | none => IO.println "no pair"
+      | some s =>
+        let vals := p.offsets.map (·.value? p.fn (s.states prm src false))
+        match s.launch prm src with
+        | none => IO.println "no launch"
+        | some (st, _) =>
+          IO.println s!"values {vals} there {vals.map (·.map st.has)}"
+          for n in st.nodes do IO.println s!"    {n.name} : {showKind n.kind}"
+          for f in st.facts do IO.println s!"    fact {f.id} {f.stated.names}"
