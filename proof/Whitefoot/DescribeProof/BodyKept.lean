@@ -84,7 +84,7 @@ theorem kept_holds (kept : BodyKept R src prior s made earlier g store events c 
     · cases valid : (R.setting src).refValid a2.history p.root with
       | false => rfl
       | true =>
-        simp only [valid, Bool.not_true, Bool.false_or]
+        rw [Bool.not_true, Bool.false_or]
         refine List.all_eq_true.2 fun q hq => ?_
         have eq : (a2.store.emptied (c.vacated store)).get? q = atEnd.store.get? q :=
           same.get? q.path (leads v there valid q hq)

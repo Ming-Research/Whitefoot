@@ -8,8 +8,7 @@ import Whitefoot.DescribeProof.BodyKept
 `BodyKept.kept` compares the caller's store after a call with the store when
 the callee's last row has run: at every root the caller's strand can read, with
 the destinations the row left empty emptied. The programs here are run, and at
-each call of `main`, or of a function that builds a result list, the check
-builds the caller's store as `ReturnsKeepStore` gives it: the store of the
+each call of `main` the check builds the caller's store as `ReturnsKeepStore` gives it: the store of the
 caller's row with the places of the call's row (`callPlaces`) taken from the
 callee's end.
 
@@ -202,7 +201,11 @@ def moved : String := program tokenDecl ["  let k = 1_u64;", "  let t = Token(nu
   { pos := [2], empty := [⟨other (binderName "t" [1]), []⟩], slots := [], clauses := [], settled := false, reads := true,
     through := true, kept := true }]
 
-/-! ### `set x.f = g(move x.f, r)`, where `r` refers to `x` -/
+/-! ### `set x.f = g(move x.f, r)`, where `r` refers to `x`
+
+`swap` reads `r^.count` alone, so the consumption of `x.f` is apart from what
+it reads [EFF-5]. The part of `r^` that the update took is empty while `swap`
+runs. -/
 
 def movedField : String := program holderDecl ["  let k = 7_u64;",
   "  let made = Token(number: 1_u64, mark: 2_u64);", "  let p = Holder(count: 8_u64, token: move made);",
@@ -224,25 +227,15 @@ def copied : String := program ("fn next(old: u64) -> made: u64 pure {\n  return
 
 /-! ### A caller with a value in a hidden slot -/
 
-def sameDecl := "fn same(v: u64) -> made: u64 pure {\n  return v;\n}\n\n"
-def listed2 : String := program (sameDecl ++ "fn both(first: u64) -> (a: u64, b: u64) pure {\n" ++
-  "  let s = first;\n  return same(v: s), same(v: first);\n}\n\n") ["  let (x, y) = both(first: 6_u64);", "  let n = x;"]
-def listed3 : String := program (sameDecl ++ "fn both(first: u64) -> (a: u64, b: u64) pure {\n" ++
-  "  return first, same(v: first);\n}\n\n") ["  let (x, y) = both(first: 6_u64);", "  let n = x;"]
-#eval (problems "listed2" listed2, seen listed2)
-#eval (problems "listed3" listed3, seen listed3)
-#eval (problems "listed2r" listed2 none (releasing ["s"]))
-/-- The second result is made while the first waits in a slot of `both`. -/
-def listed : String := program (tokenDecl ++ "fn both(first: u64) -> (a: Token, b: Token) pure {\n" ++
-  "  let s = Token(number: first, mark: 1_u64);\n  let t = Token(number: first, mark: 2_u64);\n" ++
-  "  return bump(old: move s), bump(old: move t);\n}\n\n")
-  ["  let (x, y) = both(first: 6_u64);", "  let n = x.mark;", "  let m = y.mark;"]
+/-- The bounds of the loop wait in slots of `main` while its body calls. -/
+def looped : String := program tokenDecl ["  let t = Token(number: 1_u64, mark: 2_u64);",
+  "  for (i in 0_u64..2_u64) {", "    set t = bump(old: move t);", "  }", "  let n = t.mark;"]
 
-def inBoth (s : Seen) : Bool := !s.slots.isEmpty
+def upper : String := hiddenName "upper" [1]
 
-#eval StartedArguments.expect "the run of `listed`" (problems "listed" listed) []
-#eval StartedArguments.expect "`listed`" (((seen listed).filter inBoth).map fun s => (s.pos, s.slots, s.settled, s.kept)) [
-  ([2], ["#list0"], true, true)]
+#eval StartedArguments.expect "the run of `looped`" (problems "looped" looped) []
+#eval StartedArguments.expect "`looped`" ((seen looped).map fun s => (s.pos, s.slots.contains upper, s.settled, s.kept)) [
+  ([1, 0, 0], true, false, true), ([1, 0, 0], true, false, true)]
 
 /-! ### What the comparison refuses -/
 
@@ -257,7 +250,7 @@ def altered (x : String) (act : ActId) (s : Store) : Store :=
   ((seen moved (after := altered (binderName "k" [0]))).map (·.kept)) [false]
 -- A value in a hidden slot.
 #eval StartedArguments.expect "another value in a hidden slot"
-  (((seen listed (after := altered "#list0")).filter inBoth).map (·.kept)) [false]
+  ((seen looped (after := altered upper)).map (·.kept)) [false, false]
 -- A target the row did not empty.
 #eval StartedArguments.expect "another value at a target that was copied"
   ((seen copied (after := altered (binderName "x" [0]))).map (·.kept)) [false, false]
