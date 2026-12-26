@@ -370,15 +370,7 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
           obtain ⟨e0, he0, same0⟩ := List.mem_map.1 mem0
           simp only [Prod.mk.injEq] at same0
           have nodup : (params.map (·.name)).Nodup := (List.nodup_cons.1 h.args.2.1).2
-          have one : e0 = e := by
-            obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 he0
-            obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 he
-            obtain ⟨hi', ei⟩ := List.getElem?_eq_some_iff.1 hi
-            obtain ⟨hj', ej⟩ := List.getElem?_eq_some_iff.1 hj
-            have : i = j := (List.getElem_inj (xs := params.map (·.name)) (h₀ := by simpa using hi')
-              (h₁ := by simpa using hj') nodup).1 (by simp [ei, ej, same0.1])
-            subst this
-            exact ei.symm.trans ej
+          have one : e0 = e := eq_of_name (·.name) nodup he0 he same0.1
           rw [← same0.2, one, plain] at refers
           cases refers
         · obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers'

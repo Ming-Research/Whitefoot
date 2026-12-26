@@ -183,7 +183,7 @@ theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val 
     (named : namesFormed prog = true) (enters : Entering c entry args)
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store events c) = true) :
     (args.map (·.1)).Nodup := by
-  suffices bound : ∃ f, args.map (·.1) = ((prog[f]?).map Body.boundNames).getD [] by
+  suffices bound : ∃ f : Nat, args.map (·.1) = ((prog[f]?).map Body.boundNames).getD [] by
     obtain ⟨f, eq⟩ := bound
     rw [eq]
     cases body : prog[f]? with

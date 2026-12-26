@@ -165,7 +165,9 @@ theorem arrival_clauses (laws : StateLaws σ) (read : Read σ) {derives : State 
       obtain ⟨b, look⟩ := Option.isSome_iff_exists.1 hx
       have look : (entryFrame σ sig a).lookup x = some b := look
       obtain ⟨⟨y, ty, r⟩, hq, named, -⟩ := entryFrame_name (List.mem_of_find?_eq_some look)
-      have own : (b.name == x) = true := List.find?_some (p := fun r => r.name == x) look
+      have own : (b.name == x) = true := by
+        unfold RelFrame.lookup at look
+        exact List.find?_some (p := fun r : RootEntry σ.toRelSetting => r.name == x) look
       obtain ⟨e, he, same, -⟩ := entered.passed args hq
       exact List.mem_map.2 ⟨e, he, same.trans (named.symm.trans (beq_iff_eq.1 own))⟩
     looks
