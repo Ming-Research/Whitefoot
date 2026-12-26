@@ -285,8 +285,9 @@ read is not one of the program, and a row that says so does not cover it. -/
 #eval expectEq "a ring's capacity read by a call, its length named" (rowVerdicts capacityPassed) ([], false, ["EFF-2"])
 
 /-- `f(t: &RingPair, i: u64) reads(t)`: `cur` starts at `t^.0`, and the loop reads
-`cur^[i]` and then moves `cur` to `t^.1`. -/
-def cursor : Both where
+`cur^` at `read` and then moves `cur` to `t^.1`. Chapter 9's view says the loop
+reads `cur^` at `seen`. -/
+def cursorAt (read : StepR T) (seen : RStep) : Both where
   low := { prog := [{
       locals := [("w", "RingPair", .own)],
       nodes := [
@@ -301,7 +302,7 @@ def cursor : Both where
           nd [.init "more" (.leaf (lit (bool true)))] [1],
           nd [.formRef "cur" (via "t" [.field 0])] [2],
           nd [.branch (B "more")] [3, 6],
-          nd [.read (via "cur" [.index "Ring<u64>" (.at 100)])] [4],
+          nd [.read (via "cur" [read])] [4],
           nd [.formRef "cur" (via "t" [.field 1])] [5],
           nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
           nd [.scopeExit [["more", "cur", "i"]]] [7],
@@ -310,13 +311,61 @@ def cursor : Both where
   prog := [
     fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],
     fn 1 (bnd [refP "t" "RingPair", valP "i" "u64"] [ent .reads "t" []]) [
-      step 1, step 2, (.other, [3, 6], []), step 4 [rd (par "t" [.below 2 "cur", .index "i"])], step 5, step 2,
+      step 1, step 2, (.other, [3, 6], []), step 4 [rd (par "t" [.below 2 "cur", seen])], step 5, step 2,
       step 7, done]]
   nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7]]
+
+def cursor : Both := cursorAt (.index "Ring<u64>" (.at 100)) (.index "i")
 
 #eval expectEq "an element read through a reference a loop moves" (verdicts cursor 3)
   ([], [], true, [], some (3, 3, 3))
 #eval expectNone "an element read through a reference a loop moves" cursor.failures
+
+/- `cur^.cap` is the capacity of either ring, which `cur^.len` does not name. The
+row `reads(t)` covers both words. -/
+def cursorCapacity (seen : String) : Both := cursorAt (.measure Layout.cap) (.measure seen)
+
+#eval expectNone "a ring's capacity read through a reference a loop moves" (cursorCapacity "cap").failures
+#eval expectEq "a ring's capacity read through a reference a loop moves: the run"
+  (verdicts (cursorCapacity "cap") 3) ([], [], true, [], some (1, 1, 1))
+#eval expectEq "a ring's capacity read through a reference a loop moves, its length named"
+  (rowVerdicts (cursorCapacity "len")) (["accesses"], true, [])
+
+/-- `f(t: &Runs) reads(t)`: `cur` starts at the run in `t^.0`, and the loop forms
+`&cur^.all` and then moves `cur` to the run in `t^.1`. The lowering has no
+segment step, so the program is judged and not run. -/
+def cursorAll (formed : List PathAccess) : Both where
+  tc := OwnTesting.SegmentCall.table false
+  low := { prog := [{
+      locals := [("w", "Runs", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (strct [boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]),
+          boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0])])))] [1],
+        nd [.call 1 [.ref (B "w")] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("t", "Runs", .ref)], row := [rowReads "t"],
+        locals := [("more", "bool", .own), ("cur", "Segments<u64>", .ref), ("a", "Range<u64>", .ref)],
+        nodes := [
+          nd [.init "more" (.leaf (lit (bool true)))] [1],
+          nd [.formRef "cur" (via "t" [.field 0, .field 0])] [2],
+          nd [.branch (B "more")] [3, 6],
+          nd [.formRef "a" (via "cur" [.segAll "Segments<u64>"])] [4],
+          nd [.scopeExit [["a"]], .formRef "cur" (via "t" [.field 1, .field 0])] [5],
+          nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+          nd [.scopeExit [["more", "cur"]]] [7],
+          nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"]], [2], []), step 3, done],
+    fn 1 (bnd [refP "t" "Runs"] [ent .reads "t" []]) [
+      step 1, step 2, (.other, [3, 6], []), step 4 formed, step 5, step 2, step 7, done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7]]
+
+/- The run's element total is what `cur^.len` reaches. -/
+#eval expectEq "all of a run formed through a reference a loop moves"
+  (cursorAll [rd (par "t" [.below 2 "cur", .measure "len"])]).refusedBy []
+#eval expectEq "all of a run formed through a reference a loop moves, its read left out"
+  (cursorAll []).refusedBy ["accesses"]
 
 end Formations
 
