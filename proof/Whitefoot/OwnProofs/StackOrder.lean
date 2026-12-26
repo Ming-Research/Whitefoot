@@ -2458,7 +2458,7 @@ theorem unnamedArgs {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith 
   · obtain ⟨selected, keys⟩ := pushed.1 z mem
     have bounded := (selected_iff ht).mp selected
     have lim : Limits (f.act.1, f.act.2 + 1) z.1 ts z.2.support :=
-      bounded.passed keys rfl (Nat.lt_succ_self f.act.2) z.1
+      Targets.passed (b := f.act) bounded keys rfl (Nat.lt_succ_self f.act.2) z.1
     exact lim.unnamed
   · rw [show z.2.targets = none from pushed z mem] at ht
     cases ht
