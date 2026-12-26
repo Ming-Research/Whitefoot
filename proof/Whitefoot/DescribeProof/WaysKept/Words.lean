@@ -93,7 +93,7 @@ theorem boundary_word (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
         simp [Place.below, Place.binding] at path
       | _ => simp at isBegin
     | false =>
-      refine notLen (word_length d x read ?_ word place)
+      refine notLen (word_length (T := T) d x read ?_ word place)
       rw [roots begins, same]
       exact storage
   refine .inr ⟨fun noBegin => (RowShares.access_types d noBegin x).trans (roots noBegin), ?_,
