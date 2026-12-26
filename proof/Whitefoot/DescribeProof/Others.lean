@@ -693,6 +693,22 @@ theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w
   plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
     h.rows.texts (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
 
+/-- Nor does a frame of such an execution stand at a point of a member. -/
+theorem never_member {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {st : Strand SourcePt}
+    (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) (at_ : MemberAt) :
+    f.point.caller ≠ some (.member at_) := by
+  have point := barePoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
+    (List.mem_of_find?_eq_some found) f frame
+  intro member
+  rcases point with plain | ⟨_, _, role, _⟩
+  · rw [plain] at member
+    cases member
+  · rw [role] at member
+    cases member
+
 /-- `read_own` of the frame a strand executes a row of next. -/
 theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}

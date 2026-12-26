@@ -25,9 +25,10 @@ open Kernel
 
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
-line of the contract, and `second` adds a parameter `b` that the row reads. -/
-def fill (steps body : List String) (before after first clause : List String := []) (second : Bool := false) :
-    Source :=
+line of the contract, `second` adds a parameter `b` that the row reads, and
+`range` is the end of the loop's range. -/
+def fill (steps body : List String) (before after first clause : List String := []) (second : Bool := false)
+    (range : String := "count") : Source :=
   readSource (.node "program" (judgedItems (linesBytes (before ++ [
     "fn fill(a: &Array<u64, 64>, " ++ (if second then "b: &Array<u64, 64>, " else "") ++
       "words: u64, count: u64) -> result: unit " ++ (if second then "reads(b), " else "") ++ "writes(a) contract {",
@@ -36,7 +37,7 @@ def fill (steps body : List String) (before after first clause : List String := 
     "  requires count <= 4294967296_u64;"] ++ clause ++ [
     "} {"] ++ first ++ [
     "  for (",
-    "    i in 0_u64..count,",
+    s!"    i in 0_u64..{range},",
     "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
     "    }",
     "  ) {"] ++ body.map ("    " ++ ·) ++ [
@@ -138,6 +139,20 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("left out", false)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),
     [("holds", true)]),
+  ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
+    fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
+  ("one element for each two iterations, by a quotient, a limit of the model (#2148)",
+    fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
+  ("one element, where a quotient of the binder is not used",
+    fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
+  ("a binding written by the only iteration (#2148)", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+    (clause := ["  requires count <= 1_u64;"]), [("left out", false)]),
+  ("the same by each of two iterations", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+    (clause := ["  requires count <= 2_u64;"]), [("PAR-3: write s, write s", false)]),
+  ("an element of the only iteration", fill [] (guarded "i") (clause := ["  requires count <= 1_u64;"]),
+    [("holds", true)]),
+  ("one element of the only iteration, by a remainder that ends the range [OP-17]",
+    fill [] ["set a^[0_u64] = i;"] (first := ["  let n = words % 2_u64;"]) (range := "n"), [("holds", true)]),
   ("an offset that is the binder's by the cases of a branch (#2148)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = i;", "} else {", "  let m = i + 0_u64;",
       "  set k = m;", "}", "if k < 64_u64 {", "  set a^[k] = i;", "}"], [("left out", false)]),

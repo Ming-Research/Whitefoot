@@ -264,7 +264,8 @@ theorem guard_checked (h : DescribePremises w permits src env) (free : RaceFreeR
     rw [frames] at stack
     cases stack
     rw [own]
-    exact same
+    exact same.trans ((R.code src).headerAt_source
+      (never_member h free reach found (by rw [frames]; exact List.mem_cons_self)) _)
   obtain ⟨good, run⟩ := owned_reached h free reach
   have words : header.words[seen.length]? = none := by
     rw [same, atomicHeaderBy_words]
