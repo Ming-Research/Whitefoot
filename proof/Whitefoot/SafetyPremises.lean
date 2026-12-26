@@ -19,8 +19,9 @@ from them for one program.
 
 Each field also names the item that owes it.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
-conjunct, with the statement that gives each where there is one. #762 owes
-every view the reader gives.
+conjunct, with the statement that gives each where there is one, and
+`S5-PREMISES/1205.md` beside it the rows #1205 changed. #762 owes every view
+the reader gives.
 
 These are conditions of the proof and none of acceptance: a program that
 meets no premise here is accepted all the same, and its safety is then not
@@ -97,19 +98,31 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   `RealizesRest`. The construct table's rows owe its steps for every program
   (part L2, #1225). They meet the whole `RealizesProgram` for the first
   concurrent case (`firstCase_realizes`, `FirstCaseRealizes.lean`). That the
-  objects atomic statements hold live is no
-  field: `reached_of_realizes` proves it with the count of handles, from the
-  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks` and
-  `starts`. In `CutEntriesApart`, #814 owes that the compared paths' places do
+  objects atomic statements hold live, and that a statement begins where its
+  strand holds nothing and names no state, are no fields:
+  `reached_of_realizes` proves them with the count of handles, from the
+  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks`,
+  `starts`, `waits` and `contents`. In `CutEntriesApart`, #814 owes that the compared paths' places do
   not overlap, and #1891 that both select and neither covers the other's range
   base. The relation admits no overlapped run, self-tail transfer, host call,
   host input or end of the execution (#1888), and no closing of a shared
   handle and no creation of a frozen object or a one-word cell (#1899), so it
   is false of a program that reaches one. `RealizesProgram` follows from the
-  two fields and acceptance (`viewsRealize`).
+  two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
+  `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
+  identities of loop heads, read from the state (`identityVal`), where chapter
+  7's descriptions and the state's summaries have the same targets (#1880),
+  the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
+  and the holder holds one place. It is still owed for the symbols a formation
+  captures (`Sym.at`), which need that the lowering gives each formation its
+  own (#1225); for the paths a summary holds no separate offsets of, a run's
+  two ends, a cover's anchor and those below a captured range, a captured
+  element or a whole parameter (#1880); and as a function of the machine and
+  the frame, where those statements speak of a run (#1880). #762 reads both
+  views from one source.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
-  #762 reads and #1880 connects).
+  #762 reads; #1880 owes its premises).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
@@ -134,6 +147,15 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
   `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
+- `waits`: the source says which of its functions wait, and its bodies begin
+  statements and call such functions only where WAIT-1 and SHARE-2 let them
+  (`WaitsFormed`). The source reading owes it (#762), from the declarations
+  and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
+- `contents`: the states of the shared objects fit the types they were
+  created with where statements read them and hand them back
+  (`ContentsFit`): the type of the object a begin names (`beginType`, #1952),
+  and the state a guard reads and a row leaves (`guardFit` and `openFit`,
+  #1953). Whichever of the two merges last removes this field.
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
@@ -156,6 +178,8 @@ structure OwnershipPremises : Prop where
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
   starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
   edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)
+  waits : ∃ waits, WaitsFormed waits (R.bodies src)
+  contents : RaceFreeRuns (R.code src) env → StateContentsFit (w.realized src env)
 
 /-! ## Chapter 9 -/
 
@@ -234,15 +258,29 @@ structure DescribedKind (K : Machine SourcePt → Prop) : Prop where
 acceptance (part L8), and what chapter 8 concludes from covered states.
 
 - `laws`: the operation table, the theory step and the type properties meet
-  the laws the states read (parts L3 and L5, #1880; the theory's laws are
-  part L9's, #1205).
-- `sound`: the one derivation is sound (part L9, #1205).
+  the laws the states read (parts L3 and L5, #1880). `theoryFieldsSound`
+  gives the theory's laws of a setting whose theory step and least bound are
+  `ObligationProblem.contra` and `ObligationProblem.sup`.
+- `sound`: the one derivation is sound. `stateDerivationSound` gives it from
+  `laws` where the reading's derivation is `ObligationProblem.derives` (#1881).
+  Soundness takes two things of an arrival. The stores hold the named
+  constants as the setting folds them: `storesFold_of_run` gives it along a
+  run. Each reference an obligation reads through points where the state
+  records (`FrameSources`): #1880 owes it at the frames of a run, and
+  `noMember` says who owes it elsewhere.
 - `ordered`: the symbolic code read from the source lists its points in an
   order (part L8, #1881 from the statements of its five pieces, #1910 to
   #1912, #2020, #2021 and #2011). That each of its steps is formed is a condition
   of acceptance (`unformedSteps`).
 - `noMember`: the executions that reach no parallel group (#1881, from the
-  same statements).
+  same statements). What a sound derivation asks of an arrival is among them:
+  that each reference the clauses of a loop's header or of an invariant
+  statement read through points where the state records (`ReadSources`,
+  `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
+  (`ExitSources`, #1994); that each write leaves a value (`WriteGives`, #2033
+  and #2025 for a row's writes, #1994 and #1995 about a call); and that each
+  value whose measure a relation of the state reads has its type
+  (`MeasuresTyped`, #1967).
 - `inOrder`: those that reach one and take no permission, whose members run
   in activations of their own at points whose states are the caller's
   (#1915).
@@ -266,9 +304,11 @@ structure StatePremises : Prop where
   its trace (parts L4 and L6), the sites and the places its frames name,
   none of them a member's copy of a cell (parts L2 and L4, #1882), and the
   count of handles on the store
-  (`HandlesCountedIn`), which part L4 gives (#1798, `countHandles`) where
-  the frames agree (#814) and the rows keep handles (#1225); #827 proves the
-  liveness of held objects from that count.
+  (`HandlesCountedIn`), which part L4 gives (`reached_of_realizes`) where
+  the frames agree (#814), the rows keep handles (#1225), the source says
+  which functions wait (`WaitsFormed`, #762) and the states' contents fit
+  (`StateContentsFit`, #1952 and #1953); #827 proves the liveness of held
+  objects from that count.
 - `stops`: a strand stuck for a reason of chapter 12's is an overlapped
   member whose next step waits (`MemberWaits`), which `MembersNeverWait`
   excludes. So this says that contexts are joined, that statements are begun

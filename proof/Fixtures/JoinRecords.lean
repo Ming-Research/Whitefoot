@@ -28,7 +28,7 @@ open Kernel DescribeCounterexamples
 def TookFromAnyRun (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start a0 from0 last to_,
     R.Traced src s f.act (m :: prior) start a0 from0 →
-    R.Way src start a0 from0 (SPt.of f.point) last to_ →
+    SymChain (R.symbolic src) (R.derives src) (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
 

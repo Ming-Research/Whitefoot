@@ -46,8 +46,8 @@ or `u8` states. The candidate readings give the watched state a declared
 state type. The declarations and signature obligations are supplied for the
 comparison. They are not current source verdicts. The local row checks are
 evidence for the comparison, not a derivation of the complete source view.
-The first-case state fixture's `firstCaseDerives` stand-in checks integer
-constant comparisons. It supplies the counted header's endpoint facts.
+The first-case state's `firstCaseDerives` derives these integer constant
+comparisons. It supplies the counted header's endpoint facts.
 `skippedRestoreRefused` checks that an exit with the original duty and no
 signature exports fails. The candidate still needs a source derivation
 excluding the zero-iteration edge for these bounds.

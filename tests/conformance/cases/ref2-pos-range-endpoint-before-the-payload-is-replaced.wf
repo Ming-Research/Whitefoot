@@ -1,0 +1,20 @@
+fn probe(cell: &Option<Array<u64, 2>>) -> result: unit writes(cell) {
+  doc "The range endpoint reads an element through the match binder before the write of the whole enum ends it.";
+  match &cell^ {
+    None() => {
+    }
+    Some(value: inner) => {
+      loop (
+        invariant forall kept(k in 0_u64..inner^[0_u64]): 0_u64 <= k
+      ) {
+        break;
+      }
+      set cell^ = None<Array<u64, 2>>();
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

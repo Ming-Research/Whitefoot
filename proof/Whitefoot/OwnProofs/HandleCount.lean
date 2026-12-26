@@ -26,7 +26,7 @@ theorem HandlesCountedIn.terminate {C P : Type} [Code C P] {c : C} {env : Env}
   exact hc o ob (by simpa only [Machine.obj?, hobjs] using ho) hl
 
 /-- A pointwise proof at reached machines supplies the count throughout
-the execution, each machine passed being reached (`Realized.Reached.earlier`). -/
+the execution, each machine passed being reached (`Realized.ReachedWith.earlier`). -/
 theorem counted_of_reached {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (h : ∀ m, R.Reached m → HandlesCountedIn m) {m : Machine P} (hr : R.Reached m) :
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=

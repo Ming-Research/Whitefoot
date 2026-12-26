@@ -53,6 +53,7 @@ paths = [
   ":(glob)compiler/tests/**",
   ":(glob)tests/conformance/cases/**",
   "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
   ":(glob)tests/conformance/next/**",
   "tests/conformance/test_runner.py",
   ":(glob)tests/codegen/**",
@@ -68,6 +69,7 @@ paths = [
 # ledger (AGENTS.md, "Specification and test integrity").
 expected = [
   "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
   ":(glob)tests/conformance/next/ledger/**",
 ]
 
@@ -124,6 +126,19 @@ workflows = [
   "design-readiness.yml",
 ]
 ahead = ["proof.yml"]
+# While a work waits, the engine runs each `precheck` workflow on it before its
+# turn, on a throw-away commit that never merges and on main's ref. A precheck's
+# pass is not the merge check: the work's turn still runs every workflow above.
+# Each `precheck` name must also be in `workflows`. An early run (`ahead`) is
+# written into the first work of the next lot that has no precheck running, and
+# is not written while every work of that lot has one.
+precheck = ["proof.yml"]
+# At most this many works are checked before their turn at once. A run that
+# replaces one whose base has moved is not counted: the replaced run is
+# cancelled as its round stops, and GitHub ends it after the engine's cancel
+# request, so for a while more than this many may run. A check before its turn
+# keeps no Lean build or module timings (proof.yml).
+precheck_most = 8
 # The fast workflow runs this check beside the workflows above, on the same
 # commit; where it fails, the engine cancels those still running and runs it
 # again on the commit and on main's head to judge the work by it. Only
@@ -136,9 +151,11 @@ runners = ["github"]
 # As for the fast workflow: libtest cannot stop one test, and the results carry
 # each test's seconds.
 test_stop_input = ""
-# How long one of the workflows may take, its wait for a runner included. Its
-# longest job, the Lean model's in proof.yml, may take 90 minutes.
-too_long = "100m"
+# How long one of the workflows may take, its wait for a runner included. The
+# longest, proof.yml, runs four jobs one after another, of at most 10, 60,
+# 90 and 5 minutes: the choice, the parts of a divided Lean build, the job that
+# judges it and the results.
+too_long = "170m"
 # After a lot's check passes, the engine publishes a check run named
 # `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
 # and sanitizers reuse the results when `.github/lot-check.py` verifies the

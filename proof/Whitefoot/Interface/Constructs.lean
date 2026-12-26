@@ -14,7 +14,7 @@ second fits them here and only here.
 
 Part L2's rows (`Rows.lean`) take the releases as `RowParams.release`, whose
 type is the releases `edgeReleasesFor` gives, and `releaseParam` builds that
-parameter from this part's analysis. The roots that leave scope, the first
+parameter from this part's analysis. The names that leave scope, the first
 of what `edgeReleasesFor` gives, are every binding of the scopes, which the
 rows name themselves from the source. The rows read through a reference
 variable by `derefStep`, a plain reference's one place or a range
@@ -32,12 +32,12 @@ namespace Kernel
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- The control parameters of an edge that leaves `scopes`, for activation
-`act`: the roots that leave scope, every binding of the scopes in their
+`act`: the names that leave scope, every binding of the scopes in their
 order, and the releases `edgeReleases` derives, each the place of a binding
 live on the edge with the walk of its declared type [STOR-3]. -/
 def edgeReleasesFor (tc : TypeCells Ty) (b : Body Ty) (st : AState Ty) (scopes : List (List String))
-    (act : ActId) : List Root × List (Place × (Owned → List ObjId)) :=
-  (scopes.flatten.map (Root.binding act),
+    (act : ActId) : List String × List (Place × (Owned → List ObjId)) :=
+  (scopes.flatten,
     (edgeReleases b st scopes).map fun (x, t) => (Place.binding act x, releaseWalk tc t))
 
 /-- Part L2's release parameter from this part's analysis: on an edge from

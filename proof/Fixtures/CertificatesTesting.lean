@@ -221,6 +221,20 @@ def sepRuleOf (J : Judges String) (steps : List ProofUse) : Option String :=
   [.scaled "n" .lt (v "p") (v "k")] == none
 #guard sepRuleOf (needing (rel .lt (v "p") (v "k"))) [.scaled "n" .lt (v "p") (v "k")] == some "PAR-3"
 
+-- PAR-3: the first name stands for the lower iteration, so a pair of two
+-- accesses is judged with each of them in it: `row` proved apart from a later
+-- iteration's `rest` says nothing of `rest` and a later iteration's `row`.
+def twoAccesses : CertifiedLoop String :=
+  { iteration := { accesses := [{ use := .write, place := some "row" }, { use := .read, place := some "rest" }] },
+    steps := [jn], location := "apart(i, j)" }
+
+def orderedRule (separated : List (String × String)) : Option String :=
+  ((sepJudges termState separated).certificate twoAccesses).map (·.rule)
+
+#guard orderedRule [("row", "row"), ("row", "rest"), ("rest", "row")] == none
+#guard orderedRule [("row", "row"), ("row", "rest")] == some "PAR-3"
+#guard orderedRule [("row", "row"), ("rest", "row")] == some "PAR-3"
+
 -- `certified` judges an obligation with a certificate itself: a derivation
 -- that derives every such obligation changes none of its verdicts.
 @[reducible] def lenientD : Derivation cs where

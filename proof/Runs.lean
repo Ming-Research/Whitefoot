@@ -2,6 +2,8 @@ import Lean.Data.Json
 import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.SourceStates
+import Fixtures.SourcedReads
+import Whitefoot.ObligationProblem.Derives
 import SpecText
 import Overlay
 import Fixtures.Types
@@ -16,6 +18,8 @@ import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
 import Whitefoot.DescribeStatements
+import RunChecks.Chapter9
+import RunChecks.Ownership
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -82,8 +86,8 @@ relation's reads alike (`readRoots`). It follows every strand of a step
 (`steppedStrand`), takes an edge's source from the activation's last arrived
 point, and decides each arrival `stepArrivals` gives, so it can run the
 machines of an execution it is given (`watchMachines`). The totals it gives
-over the fragment's cases are recorded (`fragmentMonitorTotals`), and the
-arrivals it decides must be those the machine reports in the same run.
+over each of the fragment's cases are recorded (`monitor-totals.txt`), and
+the arrivals it decides must be those the machine reports in the same run.
 `firstCaseProblems` decides the premises `StepStaysCovered` takes at every
 point of the first concurrent case's symbolic code and
 runs the monitor over both schedules of that case:
@@ -128,23 +132,10 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   which must be the rule its case's rule maps to, or one of that rule's
   destinations while the case owes a ledger entry, and a run's script must
   reach the case's exit.
-- The record of each case transcribed for part L4
-  (`Fixtures/OwnershipCases.lean`) is checked against its case in the same
-  overlay. A record must cite the rules its manifest case cites, have the
-  overlaid kind, a `run` case counting as `accept`, and, for a rejection, the
-  rule its case's rule maps to, or one of that rule's destinations while the
-  case owes a ledger entry. A case the ledger removes, or one the overlay does
-  not give, fails.
 
-A last pass judges every case of the fragment by chapter 9's judgments
-(part L6), through `Fixtures/CallFragment.lean`, against its verdict as the
-draft reads it, the overlay `check-spec-next.py --overlay` writes. A `run`
-or `accept` case must pass chapter 9; a `reject` case whose rule becomes a
-rule of chapter 9 must be rejected by one of the rules it may become; and any
-other `reject` case must not be rejected by chapter 9, since another part's
-rule rejects it. A case the ledger removes is not judged. Every body view the
-reading gives a judged case must be numbered (`BodyView.numbered`), so the
-search of FN-11 closes within its count of vertices on each.
+The record of each case transcribed for part L4 is then checked
+(`RunChecks/Ownership.lean`), and a last pass judges every case of the
+fragment by chapter 9's judgments (`RunChecks/Chapter9.lean`).
 -/
 
 namespace Kernel.Modules.Runs
@@ -331,62 +322,6 @@ def sectionC (overlay : Except String (List Overlay.Case)) : IO SectionC := do
 
 end Kernel.Modules.Runs
 
-namespace Kernel.CallRuns
-
-/-- The rules of chapter 9, part L6's. -/
-def l6Rules : List String :=
-  ["FN-1", "FN-11", "FN-7", "FN-10", "WAIT-1", "EFF-1", "EFF-2", "EFF-3", "EFF-5", "ERR-1", "ERR-2",
-    "ERR-3", "HOST-2", "HOST-3"]
-
-/-- Judge every case of the fragment by chapter 9 against its verdict in the
-overlay; the problems found, and a line of counts. -/
-def l6Pass (listed : List String) (overlay : Except String (List Overlay.Case)) :
-    IO (Array String × String) := do
-  let cases ← match overlay with
-    | .ok cs => pure cs
-    | .error why => return (#[why], "runs (chapter 9): no overlay")
-  let mut problems : Array String := #[]
-  let mut judged := 0
-  let mut passed := 0
-  let mut rejectedByL6 := 0
-  let mut leftToOthers := 0
-  let mut unread := 0
-  for o in cases do
-    let id := o.id
-    unless listed.contains id do continue
-    let kind := o.kind
-    let src ← IO.FS.readFile s!"../{o.source}"
-    match Whitefoot.parseProgram src with
-    | .error _ => unread := unread + 1
-    | .ok p =>
-      judged := judged + 1
-      unless CallFragment.viewsNumbered p do
-        problems := problems.push s!"{id}: a body view the fragment's reading gives is not numbered"
-      let v := CallFragment.verdict p
-      if kind == "run" || kind == "accept" then
-        match v with
-        | none => passed := passed + 1
-        | some (f, r) => problems := problems.push s!"{id} ({kind}): chapter 9 rejects {f} by {r}"
-      else if kind == "reject" then
-        let dests := o.rejections.flatMap fun rs => rs
-        if dests.any l6Rules.contains then
-          match v with
-          | some (_, r) =>
-            if dests.contains r then rejectedByL6 := rejectedByL6 + 1
-            else problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects it by {r}"
-          | none => problems := problems.push s!"{id} (reject {dests}): chapter 9 does not reject it"
-        else
-          match v with
-          | none => leftToOthers := leftToOthers + 1
-          | some (f, r) =>
-            problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects {f} by {r}, but no rule of it is among {dests}"
-      else problems := problems.push s!"{id}: the overlay gives the kind {kind}"
-  return (problems, s!"runs (chapter 9): {judged} fragment cases judged by L6: {passed} run or accept cases " ++
-    s!"pass, {rejectedByL6} reject cases rejected by their chapter 9 rule, {leftToOthers} reject cases of " ++
-    s!"other rules not rejected; {unread} cases the older parser does not read")
-
-end Kernel.CallRuns
-
 open Kernel
 
 /-- The steps a case may take, as the older model's comparison allows. -/
@@ -514,13 +449,14 @@ structure StateTarget (σ : StateSetting) where
   roots : List String
 
 /-- A group of reads made on one edge under the same witness: each state the
-relations are read in, with the names they read and the reads they owe. Its
+relations are read in, with the names they read, the reads they owe and the
+read at each occurrence. Its
 cache key is separate from the destination's: different inputs to a header
 can give the same header state. -/
 structure ReadBatch (σ : StateSetting) where
   index : Nat
   roots : List String
-  checks : List (State σ × List String × List Term)
+  checks : List (State σ × List String × List Term × List ReadUse)
 
 /-- The reads of a list of read sites, each in the state at the end of the
 edge that reaches it, numbered `i` for the witness's cache. -/
@@ -530,8 +466,9 @@ def prepareReads {σ : StateSetting} (states : Std.HashMap SPt (State σ)) (i : 
     let (p, acts) := site.input
     let some st := states[p]? | throw s!"{p.fn} at {p.pos}: no state before an invariant"
     let st := st.applyAll acts
-    return (st, (site.clauses.flatMap Stated.names).eraseDups, st.readsFor site.clauses)
-  return { index := i, roots := (checks.flatMap fun (st, _, _) => st.roots.map (·.1)).eraseDups, checks }
+    return (st, (site.clauses.flatMap Stated.names).eraseDups, st.readsFor site.clauses,
+      site.clauses.flatMap Stated.readUses)
+  return { index := i, roots := (checks.flatMap fun (st, _) => st.roots.map (·.1)).eraseDups, checks }
 
 /-- An edge's arrival as the monitor reads it, with its read batches: those
 before the header's own values change, and those after. -/
@@ -693,6 +630,9 @@ structure Cover where
   facts : List (FactSource × Nat) := []
   /-- How many forms the joins carry were decided (`checkCarried`). -/
   carried : Nat := 0
+  /-- How many reads through a reference were compared with what the state
+  records of it (`checkReads`). -/
+  sources : Nat := 0
   failures : Array String := #[]
   /-- How many times another source's step was decided to leave an
   activation's state untouched (`checkUntouched`), how many of those while
@@ -805,7 +745,11 @@ def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId
 /-- Check both the store reads of `valuesFor` and the frame reads owed by
 the relations read on the way to a point, each in the state it is read in,
 under the witness of that input: the names it reads are no constant's, hold
-values at the arrival, and their reads reach what the point frame holds. -/
+values at the arrival, and their reads reach what the point frame holds; each
+read is available there, each reference read through holds what the state
+records of it (`FrameSources`), and the two stores hold the named constants as
+the setting folds them (`ConstantsInStore`). The reads whose reference was
+compared with the state's record are counted. -/
 def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : SourcePt) (w : Witness)
     (store entry : Store) (batch : Except String (ReadBatch σ)) : Cover × Witness :=
   match batch with
@@ -817,13 +761,23 @@ def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst
       if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots held b.roots k) then (cv, w)
       else
         let (a, v) := w.atPoint c act dst store entry
-        let cv := b.checks.foldl (fun cv (st, xs, ts) =>
+        let cv := if SourcedReads.constantsFold σ.toRelSetting entry store then cv
+          else cv.fail s!"{dst.fn} at {dst.pos}: the stores do not hold the named constants as folded"
+        let cv := b.checks.foldl (fun cv (st, xs, ts, us) =>
           let cv := if st.bindingsApart xs then cv
             else cv.fail s!"{dst.fn} at {dst.pos}: binding shadows a constant among {xs}"
           let cv := if heldAt σ st a xs then cv
             else cv.fail s!"{dst.fn} at {dst.pos}: heldAt failed on the way to the point for {xs}"
-          if frameReads σ (pointFrame σ st v a) ts then cv
-          else cv.fail s!"{dst.fn} at {dst.pos}: frameReads failed on the way to the point for {xs}") cv
+          let f := pointFrame σ st v a
+          let cv := if frameReads σ f ts then cv
+            else cv.fail s!"{dst.fn} at {dst.pos}: frameReads failed on the way to the point for {xs}"
+          let cv := if SourcedReads.formalsPlaced st v then cv
+            else cv.fail s!"{dst.fn} at {dst.pos}: a formal's referent has no place on the way to the point"
+          let cv := { cv with sources := cv.sources + (us.filter fun u => (SourcedReads.recorded st u).isSome).length }
+          let bad := SourcedReads.unsourced σ st v f us
+          if bad.isEmpty then cv
+          else cv.fail (s!"{dst.fn} at {dst.pos}: a read has no source on the way to the point: " ++
+            ", ".intercalate (bad.map (·.root)))) cv
         let key := b.roots.map held
         (cv, { w with seen := w.seen.insert b.index (key, w.gen) })
 
@@ -1699,39 +1653,66 @@ def callAtLoopEndProblems : List String :=
       matchProbeMain (["  let c = 1_u64;\n" ++ before ++ "  loop (", "    invariant small: c <= 9_u64", "  ) {",
         "    if c == 9_u64 {", "      break;", "    }"] ++ last ++ ["  }"])
 
+/-- A loop whose body binds the reference `r` again, to `to`. Its invariant
+reads what `r` refers to, which is 7 where that is `t`. -/
+def rebindingProbe (to : String) : String :=
+  matchProbeMain ["  let t = 7_u64;", "  let z = 3_u64;", "  let r = &t;", "  let k = 0_u64;", "  loop {",
+    "    invariant low: r^ >= 5_u64;", "    if k == 1_u64 {", "      break;", "    }", s!"    set r = &{to};",
+    "    set k = 1_u64;", "  }"]
+
+/-- The case of `rebindingProbe`, in the first case's setting under the one
+derivation. The loop's header is made to record that `r` refers to `t` alone,
+whatever the body binds it to, and both the header and the invariant statement
+after it state that what `r` refers to is at least 5. -/
+def rebindingCase (to : String) : Except String (Case firstCaseStateSetting) := do
+  let .derived tree _ := judgeRecord .source ((rebindingProbe to).toUTF8.toList.map (·.toNat))
+    | throw "part L2's syntactic stages reject its source"
+  let src := readSource tree
+  let low : Rel := .cmp .ge (.deref (.name "r")) (.lit 64 false 5)
+  let sp := { stateParamsOf firstCaseParams src with
+    headerInvariants := fun f _ => if f.name == "main" then [.rel "low" low] else []
+    localInvariant := fun f _ =>
+      if f.name == "main" then some { name := "low", rel := low, certificate := none } else none }
+  let sym := srcCode firstCaseParams sp src
+  let derives := ObligationProblem.derives (σ := firstCaseStateSetting)
+  let t := binderName "t" [0]
+  let r := binderName "r" [2]
+  let some (H, p, acts, h) := sym.table.findSome? fun (q, i) =>
+      match i with
+      | .header p acts h => some (q, p, acts, h)
+      | _ => none
+    | throw "its code has no loop header"
+  if !h.summaries.any (·.1 == r) then throw "its loop header has no summary of r"
+  let h := { h with summaries := h.summaries.map fun (x, ls) => (x, ls.filter (·.root == t)) }
+  let sym := { sym with table := sym.table.map fun (q, i) => if q == H then (q, .header p acts h) else (q, i) }
+  return Case.ofSym { source := src, params := firstCaseParams } sym derives referentBinding () [] [] 0
+
+/-- A read through a reference a loop binds again has the source its header
+records [STATE-5]: with the body binding `r` to `t` every premise and arrival
+holds, reads were compared with that record, and the run ends. With the body
+binding it to `z`, the valuation gives the header's version of `r` a reference
+to `z`, and the invariant's read after the header has no source. -/
+def rebindingProblems : List String :=
+  let run := fun (to : String) => (rebindingCase to).map fun c => (c.premises (), watchRun c)
+  (match run "t" with
+   | .error e => [s!"the rebinding probe: {e}"]
+   | .ok ((premises, _), outcome, w) =>
+     premises.map (s!"the rebinding probe: a premise does not hold: " ++ ·) ++
+       w.cover.failures.toList.map ("the rebinding probe: " ++ ·) ++
+       (if w.cover.sources ≥ 2 then [] else [s!"the rebinding probe: {w.cover.sources} reads were compared with their record"]) ++
+       (match outcome with
+        | .ended .. => []
+        | _ => ["the rebinding probe: the run does not end"])) ++
+  (match run "z" with
+   | .error e => [s!"the rebinding probe to another place: {e}"]
+   | .ok (_, _, w) =>
+     if w.cover.failures.toList.any fun f => (f.splitOn "a read has no source").length > 1 then []
+     else [s!"the rebinding probe to another place: no read without a source is reported: {w.cover.failures}"])
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
    (.headerInvariant, "loop header invariants"), (.localInvariant, "invariant statements")]
-
-/-- The problems of the records of the cases transcribed for part L4 against
-their cases in the overlay, and how many agree. A case the ledger removes has
-no line in the overlay, so it is reported as not in it. -/
-def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List Overlay.Case) :
-    Array String × Nat := Id.run do
-  let mut problems : Array String := #[]
-  let mut agree := 0
-  for c in OwnFixture.cases do
-    let some id := c.id | continue
-    if let some m := manifest.lookup id then
-      let cited := (m.getObjValAs? (List String) "rules").toOption.getD []
-      if cited != c.oldRules then
-        problems := problems.push s!"{id}: the record cites {c.oldRules}, the manifest case {cited}"
-        continue
-    match overlay.find? (·.id == id) with
-    | none => problems := problems.push s!"{id}: the overlay has no such case: the manifest lacks it or the ledger removes it"
-    | some o =>
-      let rejectionRules := o.rejections.flatMap fun rs => rs
-      let kind := if o.kind == "run" then "accept" else o.kind
-      let ruleAgrees :=
-        if o.owed then (c.modelRule.map rejectionRules.contains).getD false
-        else rejectionRules == c.modelRule.toList
-      if kind != c.kind then
-        problems := problems.push s!"{id}: the record's kind is {c.kind}, the draft's verdict {o.kind}"
-      else if kind == "reject" && !ruleAgrees then
-        problems := problems.push s!"{id}: the record's rule is {c.modelRule}, the draft's verdict {rejectionRules}"
-      else agree := agree + 1
-  return (problems, agree)
 
 /-! ## The first concurrent case under the state monitor -/
 
@@ -1905,29 +1886,52 @@ def firstCaseProblems : List String × Nat × List String := Id.run do
     ps := ps ++ ["a relation's read of `p^` is placed without a referent function"]
   return (ps, points, notes)
 
-/-- What the state monitor decided over the fragment's run and accept cases
-(`fragment-cases.txt`), as the monitor gives it: the cases it ran, the
-arrivals it decided, those that repeated the roots' contents and witness of
-the arrival last decided at their point, the roots' contents compared for each
-of `Fixture.kinds`, the facts evaluated for each of `FactSource.all`, and the
-forms the joins carry decided. It
-records the monitor's own output, so it changes only where the fragment's
-cases, the model's rules or the step limit `budget` do; the problem the check
-reports then gives the new totals. -/
-def fragmentMonitorTotals : List Nat :=
-  [91, 10000541, 9999993, 260, 635, 62, 0, 5, 232, 170, 5841, 0, 44, 440, 0, 0, 147, 0, 0, 0, 170, 114, 0, 0]
+/-- What the state monitor decided over one case, as `monitor-totals.txt`
+records it: the arrivals it decided, those that repeated the roots' contents
+and witness of the arrival last decided at their point, the roots' contents
+compared for each of `Fixture.kinds`, the facts evaluated for each of
+`FactSource.all`, and the forms the joins carry decided. Each number is named
+and a zero is left out. -/
+def monitorRecord (cv : Cover) : String :=
+  let numbers := [("arrivals", cv.arrivals), ("repeated", cv.again)] ++
+    Fixture.kinds.map (fun k => (s!"contents by {k}", (cv.contents.lookup k).getD 0)) ++
+    FactSource.all.map (fun k => (s!"facts from {k.text}", (cv.facts.lookup k).getD 0)) ++
+    [("forms the joins carry", cv.carried)]
+  "; ".intercalate (numbers.filterMap fun (name, n) => if n == 0 then none else some s!"{name} {n}")
+
+/-- The differences between `monitor-totals.txt`, one line `<case>: <record>`
+for each accept and run case of the fragment, sorted by case and separated by
+blank lines, and what the monitor gives. It records the monitor's own output,
+so a case's line changes only where the case, the model's rules or the step
+limit `budget` do; a reported line is the one to record. -/
+def recordProblems (recorded : String) (computed : List (String × String)) : List String :=
+  let lines := (recorded.splitOn "\n").filter (!·.isEmpty)
+  let given := computed.map fun (id, record) => s!"{id}: {record}"
+  (given.filter (!lines.contains ·)).map ("monitor-totals.txt lacks the line the state monitor gives: " ++ ·) ++
+    (lines.filter (!given.contains ·)).map ("monitor-totals.txt has a line the state monitor does not give: " ++ ·) ++
+    (if lines.length == lines.eraseDups.length then [] else ["monitor-totals.txt repeats a line"])
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
-  let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
-  problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
-    matchCornerProbeProblems.toArray ++ repeatedEdgeProblems.toArray ++ declaredTypeProbeProblems.toArray ++
-    payloadValueProblems.toArray ++ referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray ++
-    callAtLoopEndProblems.toArray
+  -- One entry a line, in name order: a new entry goes at its name's place.
+  let mut problems : Array String := List.toArray <| []
+    ++ armScopeEndProbeProblems
+    ++ callAtLoopEndProblems
+    ++ declaredTypeProbeProblems
+    ++ headerWritesProbeProblems breakFree
+    ++ joinProbeProblems
+    ++ matchCornerProbeProblems
+    ++ matchProbeProblems
+    ++ monitorProbeProblems
+    ++ payloadValueProblems
+    ++ rebindingProblems
+    ++ referenceMatchProblems
+    ++ referentRootProbeProblems
+    ++ repeatedEdgeProblems
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
@@ -1938,6 +1942,7 @@ def main : IO UInt32 := do
   let mut written : Array (String × Fixture.Written) := #[]
   let mut evaluated : Array String := #[]
   let mut instances : Array (PlaceKind × Nat) := #[]
+  let mut records : List (String × String) := []
   let mut expects : Array (String × Lean.Json) := #[]
   -- What the state monitor decided over every case: the cases it ran,
   -- arrivals, those that repeated an arrival decided before, contents by the
@@ -1948,6 +1953,7 @@ def main : IO UInt32 := do
   let mut contents : List (String × Nat) := []
   let mut facts : List (FactSource × Nat) := []
   let mut carried := 0
+  let mut sources := 0
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
@@ -1981,6 +1987,7 @@ def main : IO UInt32 := do
           | .error why => problems := problems.push s!"{id} ({kind}): {o.key} is not formed: {why}"
       let started ← IO.monoMsNow
       let (o, w) := watchRun c
+      records := records ++ [(id, monitorRecord w.cover)]
       let o := Ending.of o
       times := times.push (s!"{id} ({o.kept})", (← IO.monoMsNow) - started)
       if w.cover.arrivals > 0 then monitored := monitored + 1
@@ -1992,6 +1999,7 @@ def main : IO UInt32 := do
       contents := addCounts contents w.cover.contents
       facts := addCounts facts w.cover.facts
       carried := carried + w.cover.carried
+      sources := sources + w.cover.sources
       for f in w.cover.failures do
         problems := problems.push s!"{id} ({kind}): STATE-1 does not hold at an arrival: {f}"
       for f in w.cover.drifted do
@@ -2071,21 +2079,16 @@ def main : IO UInt32 := do
     ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
   IO.println ("states: facts evaluated, by STATE-2's row: " ++
     ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}") ++
-    s!"; forms the joins carry decided: {carried}")
+    s!"; forms the joins carry decided: {carried}; reads compared with what the state records of their " ++
+      s!"reference: {sources}")
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
-  let totals : List Nat :=
-    [monitored, arrivals, again] ++ Fixture.kinds.map (fun k => (contents.lookup k).getD 0) ++
-      FactSource.all.map (fun k => (facts.lookup k).getD 0) ++ [carried]
-  if totals != fragmentMonitorTotals then
-    problems := problems.push
-      (s!"the state monitor's totals over the fragment's cases are {totals}, not the recorded " ++
-        s!"{fragmentMonitorTotals}: cases, arrivals, repeats, then the contents by {Fixture.kinds}, " ++
-        s!"then the facts by {FactSource.all.map (·.text)}, then the forms the joins carry")
+  problems := problems ++
+    (recordProblems (← IO.FS.readFile "monitor-totals.txt") records).toArray
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
   -- are the statement's literal bytes, the tree the syntactic stages derive
   -- from them its literal tree, and its code ends with status 0.

@@ -23,7 +23,7 @@ def Onto (q : SPos) (n k : Nat) (pos : SPos) (phase : Nat) : Prop :=
   inBlock (q ++ [k]) pos = true ∨ (pos = q ∧ phase = leavePhase k) ∨ (k = n ∧ Past q pos phase)
 
 /-- The point `(pos, phase)` is a later phase of the statement at `q`. -/
-def Later (q : SPos) (pos : SPos) (phase : Nat) : Prop :=
+def LaterPhase (q : SPos) (pos : SPos) (phase : Nat) : Prop :=
   pos = q ∧ phase ≠ 0 ∧ phase ≠ 5
 
 theorem inside_block {q pos : SPos} {k : Nat} (h : inBlock (q ++ [k]) pos = true) :
@@ -62,7 +62,7 @@ theorem onto_same {q pos : SPos} {n k k' phase : Nat} (h : Onto q n k pos phase)
       omega
     · exact h.trans h'.symm
 
-theorem past_later {q pos : SPos} {phase : Nat} (h : Past q pos phase) (h' : Later q pos phase) : False := by
+theorem past_later {q pos : SPos} {phase : Nat} (h : Past q pos phase) (h' : LaterPhase q pos phase) : False := by
   rcases h.2 h'.1 with e | e
   · exact h'.2.1 e
   · exact h'.2.2 e

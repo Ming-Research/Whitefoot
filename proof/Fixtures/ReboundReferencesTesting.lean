@@ -98,20 +98,18 @@ private def others : List (String × List (String × SPos × Int) × String) := 
 
 /-! ## Loop invariants through a rebound reference [STATE-5, REL-6] -/
 
-/-- Whether every step is formed and the loop's invariant is derived at each
-input of its header, where `x` enters the loop at `a` and leaves an iteration
-at `b`. That `x^` may be read at all is owed beside it, which the stand-in
-derivation decides for no reference, rebound or not, so it is left out. -/
+/-- Whether every step is formed and all the loop's invariant owes, that `x^`
+may be read among it, is derived at each input of its header, where `x` enters
+the loop at `a` and leaves an iteration at `b`. -/
 private def invariantHolds (a b : Nat) (body : List String) : Option Bool :=
   (treeOf (program "" (lines ([s!"let a = {a}_u64;", s!"let b = {b}_u64;", "let x = &a;", "for (", "  i in 0_u64..2_u64,",
       "  invariant low: x^ <= 4_u64", ") {"] ++ lines body ++ ["}", "let e = a;"])))).map fun tree =>
     let c := symOf tree
     (unformedSteps c srcDerives (Kernel.statesOf c srcDerives)).isEmpty && c.table.all fun (q, i) => match i with
       | .header e acts h =>
-        let own := h.batch.filter fun | .holds .. => true | _ => false
         let derived := fun (point : SPt × List (Act _)) (input : State _ → State _) =>
-          (stateAt c srcDerives point.1).any fun st => own.all (srcDerives (input (st.applyAll point.2)))
-        !own.isEmpty && derived (e, acts) (baseBatchState · h) &&
+          (stateAt c srcDerives point.1).any fun st => h.batch.all (srcDerives (input (st.applyAll point.2)))
+        !h.batch.isEmpty && derived (e, acts) (baseBatchState · h) &&
           !(SymCode.nextInputs c q).isEmpty && (SymCode.nextInputs c q).all (derived · (nextBatchState · h))
       | _ => true
 

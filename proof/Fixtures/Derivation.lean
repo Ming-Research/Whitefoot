@@ -59,6 +59,9 @@ def twoX : Problem :=
 #guard outcome twoX == some .proved
 #guard basis TheoryChoice.first twoX
 
+-- The kernel evaluates the derivation, so a proof can decide an outcome.
+theorem twoX_proved : deriveCanon twoX = .proved := by decide +kernel
+
 -- `x == 3z, x == -2y, x == 3` (x = 0, y = 1, z = 2) has no integer
 -- solution, solved in either order.
 def chainEqs : List Lit :=
@@ -324,10 +327,10 @@ def test9 : TruthDef := { tag := 1, stated := ofCmp .lt (v 0) 9 }
 
 -- A combination among the facts and in what is asked is one truth value, whose
 -- variant the basis reads [DER-3]: `band(bor(x <= 10, y <= 11), z <= 12)` and
--- `bxor(x <= 10, y <= 11)` are each decided by themselves. The members of a
--- combination say nothing of it to the basis, which opens no definition: from
--- `x <= 10` and `z <= 12` the derivation proves the first and the basis does
--- not decide it, nor does `bxor` of `x <= 10` and `y <= 12` decide the second.
+-- `bxor(x <= 10, y <= 11)` are each decided by themselves. The basis also
+-- decides the first from `x <= 10` and `z <= 12`, by its members, and not from
+-- `x <= 10` alone. `bxor` of `x <= 10` and `y <= 12` does not decide the
+-- second.
 def eitherAnd : Lit := .band (.bor (ofCmp .le (v 0) 10) (ofCmp .le (v 1) 11)) (ofCmp .le (v 2) 12)
 
 def oddOf (bound : Affine) : Lit := .bxor (ofCmp .le (v 0) 10) (ofCmp .le (v 1) bound)
@@ -338,7 +341,8 @@ def asked (facts : List Lit) (goal : Lit) : Problem :=
 #guard redundant TheoryChoice.first (asked [eitherAnd] eitherAnd)
 #guard redundant TheoryChoice.first (asked [oddOf 11] (oddOf 11))
 #guard outcome (asked [ofCmp .le (v 0) 10, ofCmp .le (v 2) 12] eitherAnd) == some .proved
-#guard !redundant TheoryChoice.first (asked [ofCmp .le (v 0) 10, ofCmp .le (v 2) 12] eitherAnd)
+#guard redundant TheoryChoice.first (asked [ofCmp .le (v 0) 10, ofCmp .le (v 2) 12] eitherAnd)
+#guard !redundant TheoryChoice.first (asked [ofCmp .le (v 0) 10] eitherAnd)
 #guard !redundant TheoryChoice.first (asked [oddOf 12] (oddOf 11))
 
 -- `let low = x < 9_u64; let high = x >= least;` and the obligation
@@ -387,6 +391,55 @@ def op5 : Problem :=
     goal := .rel (isTrue 0), next := 1 }
 
 #guard redundant TheoryChoice.first op5
+
+-- Combinations of two flags, atoms 0 and 1, and a third, atom 2. The basis
+-- decides one by its members [DER-3]: `band(p, q)` where both hold, and that
+-- `bor(p, q)` is false where neither does, but neither where one member is
+-- not known.
+def flag (a : Atom) (on : Bool) : Lit := variantLit a 1 on
+
+def flags (facts : List (List Lit × Lit)) (goal : Lit) : Problem :=
+  { facts := facts, ranges := [(0, 0, 1), (1, 0, 1), (2, 0, 1)], goal := .rel goal, next := 3 }
+
+def bothOn : Lit := .band (flag 0 true) (flag 1 true)
+def eitherOn : Lit := .bor (flag 0 true) (flag 1 true)
+
+#guard redundant TheoryChoice.first (flags [([], flag 0 true), ([], flag 1 true)] bothOn)
+#guard redundant TheoryChoice.first (flags [([], flag 0 false), ([], flag 1 false)] eitherOn.neg)
+#guard redundant TheoryChoice.first (flags [([], flag 1 true)] eitherOn)
+#guard !redundant TheoryChoice.first (flags [([], flag 0 true)] bothOn)
+#guard !redundant TheoryChoice.first (flags [([], flag 0 false)] eitherOn.neg)
+
+-- Its members decide a combination however deep they nest: more rows here than
+-- the derivation nests trials, each a conjunction in a disjunction with one
+-- known member, `flag 0 true`, and one that is not, `flag 1 true`.
+def rowsDeep : Nat → Lit
+  | 0 => flag 0 true
+  | n + 1 => .bor (flag 1 true) (.band (flag 0 true) (rowsDeep n))
+
+#guard redundant TheoryChoice.first (flags [([], flag 0 true)] (rowsDeep 4))
+#guard outcome (flags [([], flag 0 true)] (rowsDeep 4)) == some .proved
+#guard !redundant TheoryChoice.first (flags [([], flag 2 true)] (rowsDeep 4))
+#guard redundant TheoryChoice.first (flags [([], flag 0 false), ([], flag 1 false)] (rowsDeep 4).neg)
+
+-- A fact that states the combination decides it where neither member is
+-- known, and one that states it under a condition, here the third flag, does
+-- not.
+#guard redundant TheoryChoice.first (flags [([], eitherOn)] eitherOn)
+#guard redundant TheoryChoice.first (flags [([], bothOn.neg)] bothOn.neg)
+#guard !redundant TheoryChoice.first (flags [([flag 2 true], eitherOn)] eitherOn)
+
+-- An exclusive disjunction is no conjunction and no disjunction: its members
+-- do not decide it, and a fact that states it does.
+def oneOn : Lit := .bxor (flag 0 true) (flag 1 true)
+#guard !redundant TheoryChoice.first (flags [([], flag 0 true), ([], flag 1 false)] oneOn)
+#guard redundant TheoryChoice.first (flags [([], oneOn)] oneOn)
+
+-- The derivation proves what a fact states of a combination nested in an
+-- exclusive disjunction, whose negation negates that combination twice.
+def nestedOne : Lit := .bxor (.band (.bnot (flag 0 true)) (flag 1 true)) (flag 2 true)
+#guard outcome (flags [([], nestedOne)] nestedOne) == some .proved
+#guard redundant TheoryChoice.first (flags [([], nestedOne)] nestedOne)
 
 -- `fn8-pos-offset-range-lengths-are-equal` (ledger target: run, exit 0): the
 -- requirement `first^.len == second^.len` at the call. Atoms: 0 `low`, 1

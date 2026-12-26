@@ -32,6 +32,7 @@ use super::super::super::relation::{
     Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
     Relation, Root, Shared, Step as ReadStep,
 };
+use super::super::super::state::conditions::ConditionId;
 use super::super::super::state::facts::{ClauseRoots, Instance};
 use super::super::super::state::fixed_measure;
 use super::super::super::state::values::{Node, Step, ValueId};
@@ -44,7 +45,7 @@ use super::super::instances::{
 use super::super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::search::Problem;
 use super::super::theory::AtomKind;
-use super::{AtomKey, Base, Former, Guards};
+use super::{AtomKey, Base, Former, Taken};
 use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
@@ -133,7 +134,7 @@ impl Former<'_, '_> {
         let mut clauses = Vec::new();
         for fact in std::mem::take(&mut self.range_facts) {
             self.set_copy(fact.copy);
-            let Some(mut clause) = self.guarded_clause(&fact.guards, &fact.clause, fact.at, &fact.roots)? else {
+            let Some(mut clause) = self.guarded_clause(fact.under, &fact.clause, fact.at, &fact.roots)? else {
                 return Ok(None);
             };
             if let Some(route) = fact.route {
@@ -145,9 +146,9 @@ impl Former<'_, '_> {
             clauses.push(clause);
         }
         let mut instances = Vec::new();
-        for (copy, guards, instance) in std::mem::take(&mut self.instances) {
+        for (copy, under, instance) in std::mem::take(&mut self.instances) {
             self.set_copy(copy);
-            let Some(clause) = self.guarded_clause(&guards, &instance.clause, instance.at, &instance.roots)? else {
+            let Some(clause) = self.guarded_clause(under, &instance.clause, instance.at, &instance.roots)? else {
                 return Ok(None);
             };
             instances.push((clause, self.values(&instance.values)?));
@@ -170,10 +171,10 @@ impl Former<'_, '_> {
         values.iter().map(|value| self.lin(AtomKey::Value(*value))).collect()
     }
 
-    /// `clause` under the conditions of the joins in `guards`.
+    /// `clause` under `under`.
     fn guarded_clause(
         &mut self,
-        guards: &Guards,
+        under: Option<ConditionId>,
         clause: &RangeClause<Read>,
         at: Point,
         roots: &ClauseRoots,
@@ -181,7 +182,7 @@ impl Former<'_, '_> {
         let Some(mut formed) = self.clause(clause, at, roots)? else {
             return Ok(None);
         };
-        formed.condition = self.join_premises(guards)?;
+        formed.under = under.map(|under| self.joins_condition(under, Taken::All)).transpose()?;
         Ok(Some(formed))
     }
 
