@@ -421,12 +421,12 @@ def OperandsApart {P : Type} (r : StrandReach) (start : Row P) (initial : Store)
     c.kind ≠ .write → ∀ x v, RowEvent.access x v ∈ acc → x.kind = .consume → x.place.overlaps c.place = false
 
 /-- The trace after the records `acc` of a row of strand `s`. -/
-abbrev rowTrace {P : Type} (m : Machine P) (s : StrandId) (acc : List RowEvent) : History :=
+abbrev tracedBy {P : Type} (m : Machine P) (s : StrandId) (acc : List RowEvent) : History :=
   (m.emit s (acc.map RowEvent.toEvKind)).trace
 
 theorem rowTrace_push {P : Type} {m : Machine P} (recording : m.record = true) (s : StrandId) (acc : List RowEvent)
-    (e : RowEvent) : rowTrace m s (acc ++ [e]) = (rowTrace m s acc).push ⟨s, e.toEvKind, m.originOf s, false⟩ := by
-  unfold rowTrace Machine.emit
+    (e : RowEvent) : tracedBy m s (acc ++ [e]) = (tracedBy m s acc).push ⟨s, e.toEvKind, m.originOf s, false⟩ := by
+  unfold tracedBy Machine.emit
   rw [ite_eq_left recording, ite_eq_left recording]
   apply Array.ext'
   simp
@@ -494,10 +494,10 @@ structure Lagging (acc : List RowEvent) (done : List (Act (R.setting src))) (a :
   placed : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
     held.targets.isNone = false → q.root = .binding f.readAct r.1
   valid : ValidWith m s f.readAct acc (st0.applyAll done) a
-  logged : ExitHistory.Logged s0 (rowTrace m s acc)
+  logged : ExitHistory.Logged s0 (tracedBy m s acc)
   exact : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
     held.targets.isNone = false → (R.setting src).refValid a.history q.root = true →
-      Kernel.refValid (rowTrace m s acc) q.root = true ∨ ∃ x ∈ taken, held.endedBy (.consume x) = true
+      Kernel.refValid (tracedBy m s acc) q.root = true ∨ ∃ x ∈ taken, held.endedBy (.consume x) = true
 
 /-- A root that holds a reference has no place taken under it, so the row's
 store has the reference too. -/
@@ -516,7 +516,7 @@ theorem Lagging.reference (h : Lagging R src m s f st0 acc done a taken s0) {q :
 /-- The trace's last record of a reference the arrival holds. -/
 theorem Lagging.last (h : Lagging R src m s f st0 acc done a taken s0) {q : Place} {held : Held}
     (got : a.store.get? q = some held) (refers : held.targets.isNone = false) :
-    ∃ i, lastBind (rowTrace m s acc) q.root = some (i, held.targets.getD [], held.support) := by
+    ∃ i, lastBind (tracedBy m s acc) q.root = some (i, held.targets.getD [], held.support) := by
   cases targets : held.targets with
   | none => simp [targets] at refers
   | some ts =>
@@ -537,7 +537,7 @@ structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowE
 theorem Stood.ahead {row : Row SourcePt} (stood : Stood R src m s f st0 strand row acc done a)
     (placed : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
       held.targets.isNone = false → q.root = .binding f.readAct r.1)
-    (logged : ExitHistory.Logged a.store (rowTrace m s acc)) :
+    (logged : ExitHistory.Logged a.store (tracedBy m s acc)) :
     Ahead R src m s f st0 strand row acc done a [] a.store where
   path := stood.path
   holed := .refl _
@@ -603,15 +603,15 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
   case valid =>
     refine List.all_eq_true.2 fun r mem => ?_
     have old := List.all_eq_true.1 h.valid r mem
-    show (!Kernel.refValid (rowTrace m s (acc ++ [_])) (.binding f.readAct r.1) ||
+    show (!Kernel.refValid (tracedBy m s (acc ++ [_])) (.binding f.readAct r.1) ||
       (R.setting src).refValid a.history (.binding f.readAct r.1)) = true
-    cases now : Kernel.refValid (rowTrace m s (acc ++
+    cases now : Kernel.refValid (tracedBy m s (acc ++
         [.access { kind := .consume, place := p.redirectBy strand.reach.redirect } none])) (.binding f.readAct r.1) with
     | false => rfl
     | true =>
       rw [rowTrace_push recording] at now
       have before := valid_before (OtherSteps.last_unbinding (quiet _)) now
-      have old : (!Kernel.refValid (rowTrace m s acc) (.binding f.readAct r.1) ||
+      have old : (!Kernel.refValid (tracedBy m s acc) (.binding f.readAct r.1) ||
         (R.setting src).refValid a.history (.binding f.readAct r.1)) = true := old
       rw [before] at old
       exact old
@@ -626,7 +626,7 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
       | false =>
         refine .inl ?_
         rw [rowTrace_push recording]
-        show Kernel.refValid ((rowTrace m s acc).push
+        show Kernel.refValid ((tracedBy m s acc).push
           ⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, m.originOf s, false⟩) q.root = true
         rw [valid_after_change (fun _ => h.last got refers) (ev := .consume (p.redirectBy strand.reach.redirect))
           (by simp [invEvOf]) (quiet _) rfl, old, ends]

@@ -24,8 +24,8 @@ section Trace
 variable {P : Type} {m : Machine P} {s : StrandId}
 
 theorem rowTrace_append (recording : m.record = true) (acc es : List RowEvent) :
-    rowTrace m s (acc ++ es) = Creation.appendEvents (rowTrace m s acc) s (m.originOf s) (es.map RowEvent.toEvKind) := by
-  unfold rowTrace Machine.emit
+    tracedBy m s (acc ++ es) = Creation.appendEvents (tracedBy m s acc) s (m.originOf s) (es.map RowEvent.toEvKind) := by
+  unfold tracedBy Machine.emit
   rw [ite_eq_left recording, ite_eq_left recording]
   apply Array.ext'
   simp [Creation.appendEvents]
@@ -378,8 +378,8 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
       intro q ne
       rw [store]
       exact Store.get?_setRoot_other _ _ ne
-    have trace : rowTrace m s (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
-          (Place.binding f.readAct root) h) = Creation.appendEvents (rowTrace m s acc) s (m.originOf s)
+    have trace : tracedBy m s (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
+          (Place.binding f.readAct root) h) = Creation.appendEvents (tracedBy m s acc) s (m.originOf s)
         ((RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root) h).map
           RowEvent.toEvKind) := rowTrace_append recording _ _
     have valid := left _ _ (Or.inl ⟨_, _, _, _, ahead.path, move, by simp, rfl⟩)
@@ -421,7 +421,7 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
           intro r mem q at' held' got refers now
           rw [placed] at at'
           rw [State.applyAll_append] at mem
-          have here : r.1 = root → Kernel.refValid (rowTrace m s (acc ++
+          have here : r.1 = root → Kernel.refValid (tracedBy m s (acc ++
               RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root) h))
                 q.root = true := by
             intro new

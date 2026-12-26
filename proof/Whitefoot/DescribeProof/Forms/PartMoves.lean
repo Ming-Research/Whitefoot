@@ -376,7 +376,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
-    (logged : ExitHistory.Logged m.store (rowTrace m s [])) :
+    (logged : ExitHistory.Logged m.store (tracedBy m s [])) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
@@ -419,7 +419,7 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
-    (logged : ExitHistory.Logged m.store (rowTrace m s [])) :
+    (logged : ExitHistory.Logged m.store (tracedBy m s [])) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
@@ -554,7 +554,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
-    (logged : ExitHistory.Logged m.store (rowTrace m s [])) :
+    (logged : ExitHistory.Logged m.store (tracedBy m s [])) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))

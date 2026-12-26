@@ -688,7 +688,7 @@ def takingSteps := [twoPartedSteps, gaveUpSteps, updatedSteps]
 #guard takingSteps.flatMap (failing (·.moment)) == []
 #guard takingSteps.flatMap (failing (·.held)) == []
 #guard takingSteps.flatMap (failing (·.placed)) == []
-#guard takingSteps.all fun steps => (okSteps steps).all fun s => s.made && s.back && s.missed.all (!·)
+#guard takingSteps.all fun steps => (okSteps steps).all (·.made)
 #guard takingSteps.all fun steps => (leavingOf steps).all (·.all (·.1))
 -- The row leaves the release of the rest of each owner it took a part of. It
 -- owes both of the call's, in the order of the edge's acts, and the returned

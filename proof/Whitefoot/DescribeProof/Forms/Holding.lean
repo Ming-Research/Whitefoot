@@ -185,7 +185,7 @@ theorem prefix_runs {r : StrandReach} {start row : Row P} {initial s : Store} {a
 /-- What a strand owes of the owners a row ended. -/
 theorem owed_ended {r : StrandReach} (plain : r.redirect = []) {act : ActId} {ended : List String}
     {left : List (Place × (Owned → List ObjId))} (same : left.map (·.1) = ended.map (Place.binding act)) :
-    owedConsumes r [] left = ended.map (endOf act) := by
+    owedConsumes r [] left = ended.map (consumeOf act) := by
   unfold owedConsumes
   rw [List.filter_eq_self.2 fun x _ => by simp]
   have over : (left.map fun x => RowEvent.access { kind := .consume, place := x.1.redirectBy r.redirect } none) =
@@ -196,7 +196,7 @@ theorem owed_ended {r : StrandReach} (plain : r.redirect = []) {act : ActId} {en
   rfl
 
 theorem emptied_ended {act : ActId} : ∀ (ended : List String) (s : Store),
-    s.emptied ((RowEvent.accesses (ended.map (endOf act))).map (·.place)) =
+    s.emptied ((RowEvent.accesses (ended.map (consumeOf act))).map (·.place)) =
       ended.foldl (fun t c => t.setRoot (.binding act c) none) s
   | [], _ => rfl
   | c :: rest, s => emptied_ended rest (s.setRoot (.binding act c) none)
@@ -411,7 +411,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
       obtain ⟨e, inside, x, part, look⟩ := covered c mem
       exact moved1 e inside x part c look)
     (fun q mem => (from1 q mem).elim (fun no => nomatch no) id)
-    (fun before c after eq => ⟨s1, acc, [], left, _, before.map (endOf f.readAct), after.map (endOf f.readAct), ran, by
+    (fun before c after eq => ⟨s1, acc, [], left, _, before.map (consumeOf f.readAct), after.map (consumeOf f.readAct), ran, by
       rw [owed, eq, List.map_append, List.map_cons], rfl⟩)
     ⟨acc, _, ran⟩
     fun x held at_ refers => ahead1.holed.complete.kept ⟨.binding f.readAct x, []⟩ held at_ (by
@@ -419,7 +419,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
       | owned v => simp [Held.targets] at refers
       | _ => rfl)
   have owes : leftOwed strand.reach (st0.applyAll e.acts) f.readAct
-      (.scopeExit [] left ({ pt with phase := second } : SourcePt)) = move.ended.map (endOf f.readAct) := owed
+      (.scopeExit [] left ({ pt with phase := second } : SourcePt)) = move.ended.map (consumeOf f.readAct) := owed
   refine ⟨e, mem, call, exit, opens, _, [], [], [], [], b', out', {
     acts := by rw [acts_]; simp
     early := fun _ mem => (within.leaves (by simpa using mem)).elim

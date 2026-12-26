@@ -26,7 +26,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {taken : List Place} {acc : List RowEvent} {s0 final : Store}
 
 /-- The consumption by which a binding ends. -/
-abbrev endOf (act : ActId) (c : String) : RowEvent := .access { kind := .consume, place := Place.binding act c } none
+abbrev consumeOf (act : ActId) (c : String) : RowEvent := .access { kind := .consume, place := Place.binding act c } none
 
 /-- Each reference the store `s` holds in a binding of the activation the store
 `t` holds there. -/
@@ -46,7 +46,7 @@ theorem Lagging.release (row : AtReads R src env m prior s f st0 strand fn stmt 
       .ok final events ctl)
     (keeps : KeepsBound f.readAct final a.store) :
     ∃ b out, ActsTaken (R.setting src) (st0.applyAll done) [.write c [] .consumed ver] a b held out ∧
-      Lagging R src m s f st0 (acc ++ [endOf f.readAct c]) (done ++ [.write c [] .consumed ver]) b
+      Lagging R src m s f st0 (acc ++ [consumeOf f.readAct c]) (done ++ [.write c [] .consumed ver]) b
         (taken.filter fun q => !decide (q.root = .binding f.readAct c))
         (s0.setRoot (.binding f.readAct c) none) ∧
       b.place = a.place ∧ b.store = a.store.setRoot (.binding f.readAct c) none ∧ KeepsBound f.readAct final b.store := by
@@ -129,7 +129,7 @@ theorem Lagging.release (row : AtReads R src env m prior s f st0 strand fn stmt 
     obtain ⟨before, spared⟩ := kept now
     rcases lag.exact r' mem' q (by rw [eq]; exact at') held got' refers before with old | ⟨x, inside, ended⟩
     · obtain ⟨i, last⟩ := lag.last got' refers
-      refine .inl (valid_over recording [endOf f.readAct c] acc old last fun e mem => ?_).1
+      refine .inl (valid_over recording [consumeOf f.readAct c] acc old last fun e mem => ?_).1
       refine ⟨_, _, List.mem_singleton.1 mem, .inr ⟨rfl, spared _ ?_ ?_⟩⟩
       · show (a.store.root? (.binding f.readAct c)).isSome = true
         rw [whole]
@@ -158,7 +158,7 @@ theorem Lagging.settle {hist : Array Event → (R.setting src).History} (reads :
     (placed : b.place = a.place) (store : b.store = a.store.setRoot (.binding f.readAct c) none)
     (more : ActsTaken (R.setting src) (st0.applyAll done) [.write c [] .consumed ver] a b held out) :
     ∃ out', ActsTaken (R.setting src) (st0.applyAll done) [.write c [] .consumed ver] a
-      { b with history := hist (rowTrace m s acc') } held out' := by
+      { b with history := hist (tracedBy m s acc') } held out' := by
   cases more with
   | cons _ _ _ _ _ _ _ _ here rest =>
     cases rest
@@ -193,12 +193,12 @@ theorem Lagging.settle {hist : Array Event → (R.setting src).History} (reads :
       obtain ⟨r', mem', eq⟩ := roots r mem
       have at' : b.place r'.1 = some q := by rw [placed, eq]; exact at'
       have root := lag.placed r' mem' q at' held got' refers
-      show (R.setting src).refValid (hist (rowTrace m s acc')) q.root = (R.setting src).refValid b.history q.root
+      show (R.setting src).refValid (hist (tracedBy m s acc')) q.root = (R.setting src).refValid b.history q.root
       rw [(reads _ _).1, Bool.eq_iff_iff]
       constructor
       · intro valid
         have kept := List.all_eq_true.1 lag.valid r' mem'
-        have kept : (!Kernel.refValid (rowTrace m s acc') (.binding f.readAct r'.1) ||
+        have kept : (!Kernel.refValid (tracedBy m s acc') (.binding f.readAct r'.1) ||
           (R.setting src).refValid b.history (.binding f.readAct r'.1)) = true := kept
         rw [← root, valid] at kept
         exact kept
@@ -221,13 +221,13 @@ theorem Lagging.releases (row : AtReads R src env m prior s f st0 strand fn stmt
     (under : ∀ c ∈ ended, ∃ q ∈ taken, q.root = .binding f.readAct c)
     (only : ∀ q ∈ taken, ∃ c ∈ ended, q.root = .binding f.readAct c)
     (releases : ∀ before c after, ended = before ++ c :: after →
-      RowReleases strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (acc ++ before.map (endOf f.readAct))
+      RowReleases strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (acc ++ before.map (consumeOf f.readAct))
         (Place.binding f.readAct c))
     (ends : ∃ events ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok final events ctl)
     (keeps : KeepsBound f.readAct final a.store) :
     ∃ b out, Along R src m prior s f st0 inputs (done ++ ended.map fun c => .write c [] .consumed (ver c)) b out ∧
-      ValidAs m s f.readAct (acc ++ ended.map (endOf f.readAct))
+      ValidAs m s f.readAct (acc ++ ended.map (consumeOf f.readAct))
         (st0.applyAll (done ++ ended.map fun c => .write c [] .consumed (ver c))) b ∧
       Holed [] (ended.foldl (fun t c => t.setRoot (.binding f.readAct c) none) s0) b.store ∧ b.place = a.place := by
   induction ended generalizing held done a taken acc s0 with
@@ -235,7 +235,7 @@ theorem Lagging.releases (row : AtReads R src env m prior s f st0 strand fn stmt
   | cons c rest ih =>
     have split_ : done ++ (c :: rest).map (fun c => Act.write c [] .consumed (ver c)) =
         done ++ [.write c [] .consumed (ver c)] ++ rest.map fun c => .write c [] .consumed (ver c) := by simp
-    have records : acc ++ (c :: rest).map (endOf f.readAct) = acc ++ [endOf f.readAct c] ++ rest.map (endOf f.readAct) := by
+    have records : acc ++ (c :: rest).map (consumeOf f.readAct) = acc ++ [consumeOf f.readAct c] ++ rest.map (consumeOf f.readAct) := by
       simp
     have first : OnEdge R src f st0 (done ++ [.write c [] .consumed (ver c)]) := by
       rw [split_] at edge

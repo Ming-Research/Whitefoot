@@ -368,20 +368,20 @@ theorem valid_after_read {t : History} {c : Access} (read : c.kind = .read) (o :
 /-- A reference that no consumption among the records ends is valid after them
 where it was before. -/
 theorem valid_over (recording : m.record = true) {held : Held} {r : Root} {i : Nat} :
-    ∀ (events acc : List RowEvent), Kernel.refValid (rowTrace m s acc) r = true →
-      lastBind (rowTrace m s acc) r = some (i, held.targets.getD [], held.support) →
+    ∀ (events acc : List RowEvent), Kernel.refValid (tracedBy m s acc) r = true →
+      lastBind (tracedBy m s acc) r = some (i, held.targets.getD [], held.support) →
       (∀ e ∈ events, ∃ c v, e = .access c v ∧
         (c.kind = .read ∨ c.kind = .consume ∧ held.endedBy (.consume c.place) = false)) →
-      Kernel.refValid (rowTrace m s (acc ++ events)) r = true ∧
-        lastBind (rowTrace m s (acc ++ events)) r = some (i, held.targets.getD [], held.support)
+      Kernel.refValid (tracedBy m s (acc ++ events)) r = true ∧
+        lastBind (tracedBy m s (acc ++ events)) r = some (i, held.targets.getD [], held.support)
   | [], acc, valid, last, _ => by
     rw [List.append_nil]
     exact ⟨valid, last⟩
   | e :: events, acc, valid, last, each => by
     obtain ⟨c, v, rfl, kind⟩ := each e List.mem_cons_self
     have quiet : OtherSteps.Unbinding (⟨s, .access c, m.originOf s, false⟩ : Event) := fun _ _ _ no => nomatch no
-    have pushed : rowTrace m s (acc ++ [.access c v]) =
-        (rowTrace m s acc).push ⟨s, .access c, m.originOf s, false⟩ := rowTrace_push recording s acc _
+    have pushed : tracedBy m s (acc ++ [.access c v]) =
+        (tracedBy m s acc).push ⟨s, .access c, m.originOf s, false⟩ := rowTrace_push recording s acc _
     have more := valid_over recording events (acc ++ [.access c v]) (held := held) (r := r) (i := i) (by
       rw [pushed]
       rcases kind with read | ⟨consume, spared⟩
