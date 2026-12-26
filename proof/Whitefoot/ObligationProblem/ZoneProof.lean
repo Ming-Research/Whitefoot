@@ -511,7 +511,6 @@ theorem head_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Op
     Hit σ o w ty ((t.headZone σ ty rt more).steps.map (·.sem (ZBound.val L g))) none false (qp ++ s) := by
   refine (runSteps_hit laws hidx ?_ ?_ t.path ty (qp ++ s) (after_append s _ _ _ _ _ h)).1 o w
   · intro o w
-    dsimp only
     split
     · next hp =>
       have hp := beq_iff_eq.1 hp
@@ -533,7 +532,6 @@ theorem head_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Op
       · exact .here o w el _
   · intro h0
     obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h0
-    dsimp only
     split
     · next hp => exact (fieldsBelow_hit (val := ZBound.val L g) laws (hs (beq_iff_eq.1 hp))).2 h2
     · split
