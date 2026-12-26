@@ -1892,10 +1892,9 @@ referent, so that both read the referents through the same parameters. A
 header's arrival over a back edge reads all three. -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
-  nexts.all fun s =>
-    entering.knownRooted &&
-      entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
-        s.roots.contains x) &&
+  entering.knownRooted && nexts.all fun s =>
+    entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
+      s.roots.contains x) &&
       State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
 
 /-- Whether the transfer into a point is formed in the states it is computed
