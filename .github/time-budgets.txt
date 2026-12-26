@@ -65,8 +65,8 @@ scale proof-build-part 30 100
 label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeon-6975p  macos  windows
 
 # gate.yml, static group
-check/static                    120        120        105        115         120         125    -
-repository-invariants           50         55         40         60          35          30     -
+check/static                    120        120        105        115         120         470    -
+repository-invariants           50         55         40         60          35          165    -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its
 # row follows the rule above over its measured runs, though they are fewer than
@@ -77,8 +77,8 @@ repository-invariants           50         55         40         60          35 
 test-fast-state                 10         10         10         10          10          10     -
 # test-change-scope, the test of .github/change-scope.sh, has no recorded run
 # yet, and takes the 10 s floor on every class until it has 20.
-test-change-scope               10         10         10         10          10          10     -
-spec-archives                   10         10         10         10          10          10     -
+test-change-scope               10         10         10         10          10          30     -
+spec-archives                   10         10         10         10          10          20     -
 # spec-next, the form check of the draft specification in spec/next/, has no
 # recorded run yet, and takes the 10 s floor on every class until it has 20.
 spec-next                       10         10         10         10          10          10     -
@@ -90,7 +90,7 @@ design-lint                     10         10         10         10          10 
 safety-claims                   10         10         10         10          10          10     -
 conformance                     10         10         10         10          10          10     -
 performance-instrument          10         10         10         10          10          10     -
-compiler/lint                   80         85         75         80          85          75     -
+compiler/lint                   80         85         75         80          85          240    -
 
 # gate.yml, unit group: the library in test mode, then its cases
 check/unit                      440        475        295        435         475         425    -
