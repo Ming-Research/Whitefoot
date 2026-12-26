@@ -87,7 +87,7 @@ theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Pl
       · rintro ⟨-, h, _⟩
         cases h
     | true =>
-      obtain ⟨⟨root, steps⟩, offsets, fn, path, depth, here, mayHold⟩ := q
+      obtain ⟨⟨root, steps⟩, offsets, fn, path, depth, here, mayHold, withheld⟩ := q
       constructor
       · intro h
         cases root <;> cases steps <;> cases h

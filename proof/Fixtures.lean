@@ -76,6 +76,7 @@ import Fixtures.SiteStates
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
 import Fixtures.SiteCertificates
+import Fixtures.SiteComparisons
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.FormedReferences

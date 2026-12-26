@@ -6,8 +6,7 @@ The references are the sentences of `spec/next/kernel-spec.md`, and for the
 executions the source run in order, which [PAR-1] says an overlapped one may
 not differ from.
 
-`allowed` are certificates that [PAR-3] holds: a rejection of one is a verdict
-the draft does not give, and no verdict is only a limit of the reading. Most of
+`allowed` are certificates that [PAR-3] holds, and each has that verdict. Most of
 them rest on the branch an access lies in, which [PAR-1] counts. `overlapping`
 are certificates whose iterations may touch one element: none may hold, and
 without its certificate no such loop may be a site. `runs` are run overlapped
@@ -76,7 +75,8 @@ def certificates : List String :=
     match verdictOf (fill steps body helpers (first := first)) with
     | none => some s!"{what}: no certificate read"
     | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
-    | _ => none) ++
+    | some .unread => some s!"{what}: no verdict"
+    | some .holds => none) ++
   overlapping.filterMap fun (what, body) =>
     match verdictOf (fill [] body helpers) with
     | none => some s!"{what}: no certificate read"

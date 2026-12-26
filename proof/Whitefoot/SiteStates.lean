@@ -348,9 +348,25 @@ def refusedHeaders (m : SoloMember) (src : Source) (f : SourceFn) (c : SrcCode (
       if m.holds f.name p && h.invariants.length < (writtenInvariants src f p.pos).length then some p else none
     | _ => none
 
+/-- What of a member's own points this reading does not follow, each by what it
+is and where, on the code `c` the member is entered in, with its states: a header
+with no description, a point with no state or no way on, or a call or a step that
+is not formed. Nothing is known of what a state after one leaves out. -/
+def gaps (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) (c : SrcCode (siteStateSetting src))
+    (states : List (SPt × State (siteStateSetting src))) : List String :=
+  let mine := m.holds f.name
+  let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
+  (if c.unsettled.isEmpty then [] else ["a header with no description"]) ++
+    (if states.any fun x => mine x.1 then [] else [s!"no state at {m.region}"]) ++
+    ((incompleteFlow prm src c states).map SPt.of |>.filter mine).map (at_ "no way on") ++
+    ((missingCalls prm (siteStateParams src) src c).filter fun x => mine x.1).map
+      (fun x => at_ s!"the call of {x.2}" x.1) ++
+    ((unformedCalls c states).filter fun x => mine x.1).map (fun x => at_ s!"the arguments of {x.2}" x.1) ++
+    ((unformedSteps c (siteDerives src) states).filter mine).map (at_ "a step that is not formed")
+
 /-- What keeps a member's obligations from being proved, each by what it is
 and where, on the code `c` the member is entered in (`code`): a point with no
-state or no way on, a call or a step that is not formed, an obligation of an
+state or no way on, a call or a step that is not formed (`gaps`), an obligation of an
 operation, a subscript, a run of elements or a call that the one derivation
 does not derive, or an invariant in the header of a loop inside it. A local
 invariant is no obligation of the member: it is one of the source in order, and
@@ -366,12 +382,7 @@ def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
   let judged := rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives
   (m.refusedHeaders src f c).map (at_ "an invariant of a header") ++
-    (if c.unsettled.isEmpty then [] else ["a header with no description"]) ++
-    (if states.any fun x => mine x.1 then [] else [s!"no state at {m.region}"]) ++
-    ((incompleteFlow prm src c states).map SPt.of |>.filter mine).map (at_ "no way on") ++
-    ((missingCalls prm sp src c).filter fun x => mine x.1).map (fun x => at_ s!"the call of {x.2}" x.1) ++
-    ((unformedCalls c states).filter fun x => mine x.1).map (fun x => at_ s!"the arguments of {x.2}" x.1) ++
-    ((unformedSteps c derives states).filter mine).map (at_ "a step that is not formed") ++
+    m.gaps prm src f c states ++
     ((judged.map (·.point)).filter mine).map (at_ "an obligation") ++
     ((c.owedCalls.filter fun x => mine x.1).filter fun (p, before, info) =>
       (callRejection derives (states.lookup p) before info).isSome).map fun x =>
@@ -415,18 +426,18 @@ def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteSt
           if holds then none else some (p, k)
     | _ => []
 
-/-- The code of a member with only those invariants of the loops inside it that
-the member derives by itself: all of them to begin with, and each round without
-those the round before did not derive, until all that are left are derived with
-those left [PAR-1]. That is the most there are, since leaving a fact out derives
-nothing more. A round that goes on leaves one out, so `fuel` above their number
-is enough. -/
+/-- The invariants of the loops inside a member that the member does not derive
+by itself: none of them to begin with, and each round with those that the round
+before did not derive without the ones before it, until all that are left are
+derived with those left [PAR-1]. Those left are the most there are, since leaving
+a fact out derives nothing more. A round that goes on leaves one out, so `fuel`
+above their number is enough. -/
 def undrawn (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :
-    Nat → List (SPt × Nat) → SrcCode (siteStateSetting src)
-  | 0, dropped => c.without dropped
+    Nat → List (SPt × Nat) → List (SPt × Nat)
+  | 0, dropped => dropped
   | fuel + 1, dropped =>
     let next := underived src fn m c dropped
-    if next.length == dropped.length then c.without dropped else undrawn src fn m c fuel next
+    if next.length == dropped.length then dropped else undrawn src fn m c fuel next
 
 /-- How many header invariants the loops inside a member have. -/
 def innerInvariants {σ : StateSetting} (fn : String) (m : SoloMember) (c : SrcCode σ) : Nat :=
@@ -442,12 +453,104 @@ def enterAlone (src : Source) (fn : String) (c : SrcCode (siteStateSetting src))
   let c := m.code fn c
   match innerInvariants fn m c with
   | 0 => c
-  | n => undrawn src fn m c (n + 1) []
+  | n => c.without (undrawn src fn m c (n + 1) [])
 
 /-- The code a member is judged on: the function's own, entered through each
 enclosing member in turn, the outermost first, and then through the member. -/
 def soloCode (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember) :
     SrcCode (siteStateSetting src) :=
   ms.foldl (enterAlone src f.name) (siteSym prm src f)
+
+/-! ## A member with an obligation it does not prove
+
+[PAR-3] judges a certificate whether or not the iteration proves its other
+obligations by itself. What an operation's domain or a call's requirement gives
+is then no fact of it where the iteration does not derive that domain or
+requirement [PAR-1]. -/
+
+/-- What of a member's code gives no fact: the rows, by their results' names,
+whose domain is not derived; the calls, by their points, whose requirements are
+not; and the header invariants left out for want of those facts, as in
+`SrcCode.without`. -/
+structure Withheld where
+  rows : List String := []
+  calls : List SPt := []
+  headers : List (SPt × Nat) := []
+  deriving DecidableEq, Repr
+
+/-- An act whose result, where it is one of those withheld, is a value of its own
+of which only its type is known. -/
+def Act.withholding {σ : StateSetting} (rows : List String) (a : Act σ) : Act σ :=
+  match a with
+  | .row name _ _ ty => if rows.contains name then .own name ty else a
+  | _ => a
+
+/-- The code with what gives no fact withheld: such a row's result is a value of
+its own, such a call ensures nothing, and such an invariant is none. -/
+def SrcCode.withholding {σ : StateSetting} (c : SrcCode σ) (w : Withheld) : SrcCode σ :=
+  if w = {} then c
+  else
+    let acts := List.map (Act.withholding w.rows)
+    let from_ : List (SPt × List (Act σ)) → List (SPt × List (Act σ)) := List.map fun (q, as) => (q, acts as)
+    let c := c.without w.headers
+    { c with
+      table := c.table.map fun (p, i) => (p, match i with
+        | .entry sig => .entry sig
+        | .step q as => .step q (acts as)
+        | .join j fork inputs => .join j fork (from_ inputs)
+        | .header q as h => .header q (acts as) h
+        | .continuation q as info after =>
+          .continuation q (acts as)
+            (if w.calls.contains q then { info with contract := { info.contract with ensures := [] } } else info)
+            (acts after)
+        | .invariant q as inv site => .invariant q (acts as) inv site)
+      nexts := c.nexts.map fun (p, inputs) => (p, from_ inputs) }
+
+/-- The rows of a member whose domain, and the calls of it whose requirements, the
+one derivation does not derive on the code `c`, but for those withheld already. -/
+def SoloMember.refuses (m : SoloMember) (src : Source) (fn : String) (c : SrcCode (siteStateSetting src))
+    (w : Withheld) : Withheld :=
+  let c := c.withholding w
+  let derives := siteDerives src
+  let states := statesOf c derives
+  { rows := (((c.transfers derives).filter fun x => m.holds fn x.1).flatMap fun (_, st, acts) =>
+      (st.toList.flatMap fun st => st.walkActs acts).filterMap fun
+        | (here, .row name r args _) =>
+          if (judgeRowAct (siteStateParams src) derives here r args).isEmpty then none else some name
+        | _ => none).eraseDups
+    calls := ((c.owedCalls.filter fun x => m.holds fn x.1 && !w.calls.contains x.1).filter fun (p, before, info) =>
+      (callRejection derives (states.lookup p) before info).isSome).map (·.1) }
+
+/-- What a member withholds: `w`, and each round what the round before refuses
+without it, with the invariants inside the member that are then not derived, until
+nothing more is refused. A round that goes on withholds a row or a call, so `fuel`
+above their number is enough. -/
+def SoloMember.withheldFrom (m : SoloMember) (src : Source) (fn : String) (c : SrcCode (siteStateSetting src)) :
+    Nat → Withheld → Withheld
+  | 0, w => w
+  | fuel + 1, w =>
+    let more := m.refuses src fn c w
+    if more.rows.isEmpty && more.calls.isEmpty then w
+    else
+      let w := { w with rows := w.rows ++ more.rows, calls := w.calls ++ more.calls }
+      let c' := c.withholding { w with headers := [] }
+      m.withheldFrom src fn c fuel
+        { w with headers := undrawn src fn m c' (innerInvariants fn m c' + 1) w.headers }
+
+/-- What a member withholds on the code it is entered in. -/
+def SoloMember.withheld (m : SoloMember) (src : Source) (fn : String) (c : SrcCode (siteStateSetting src)) :
+    Withheld :=
+  let acts := c.table.flatMap fun (_, i) =>
+    match i with
+    | .entry _ => []
+    | .step _ as | .header _ as _ | .invariant _ as _ _ => as
+    | .join _ _ inputs => inputs.flatMap (·.2)
+    | .continuation _ before _ after => before ++ after
+  let acts := acts ++ (c.nexts.flatMap fun x => x.2.flatMap (·.2)) ++ c.starts.flatMap (·.2.1)
+  m.withheldFrom src fn c (acts.length + c.owedCalls.length + 1) {}
+
+/-- The code a member is judged on where some of its obligations are not proved. -/
+def withheldCode (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember) (w : Withheld) :
+    SrcCode (siteStateSetting src) := (soloCode prm src f ms).withholding w
 
 end Kernel

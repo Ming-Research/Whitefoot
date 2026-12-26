@@ -79,7 +79,9 @@ steps is its offset number `i`. It says too where the access is made, since two
 members' places are compared in what each has established there [PAR-1]: the
 function, the position `here` of the statement, and the members the statement
 lies in, the outermost first, of which the first `depth` are those the site lies
-in, the next is the site's own and the rest are of sites granted inside it. `mayHold` says that a value of the place may
+in, the next is the site's own and the rest are of sites granted inside it.
+`withheld` is what the site's own member does not know, where it is judged though
+some obligation of it is not proved [PAR-3]. `mayHold` says that a value of the place may
 hold a shared handle. -/
 structure SitePlace where
   place : RPlace String
@@ -89,6 +91,7 @@ structure SitePlace where
   depth : Nat := 0
   here : SPos := []
   mayHold : Bool := false
+  withheld : Withheld := {}
   deriving DecidableEq, Repr
 
 /-- What a place names, whoever accesses it: its root and steps, its offsets and
@@ -111,7 +114,8 @@ def arrayCell : String := "array"
 the outermost first, the type of each binding of the function and the bindings
 that the member's own block, or a block inside it, declares. `within` are the
 members of the sites granted inside it, each by the whole path that leads to it,
-which its accesses there are read through [PAR-1]. -/
+which its accesses there are read through [PAR-1], and `withheld` is what it does
+not know of itself (`SitePlace.withheld`). -/
 structure MemberCtx where
   prm : RowParams
   src : Source
@@ -121,6 +125,7 @@ structure MemberCtx where
   tys : List (String × MT)
   inner : List String
   within : List (List SoloMember) := []
+  withheld : Withheld := {}
 
 /-- What the statement at a position declares for the statements after it. -/
 def declaredBy (f : SourceFn) (p : SPos) : List String :=
@@ -147,8 +152,8 @@ def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
       | none => []
 
 def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (within : List (List SoloMember) := []) : MemberCtx :=
-  { prm, src, f, outer, member := m, tys := secondCaseBindings src f, inner := declaredInside m f, within }
+    (within : List (List SoloMember) := []) (withheld : Withheld := {}) : MemberCtx :=
+  { prm, src, f, outer, member := m, tys := secondCaseBindings src f, inner := declaredInside m f, within, withheld }
 
 /-- The members the statement at a position lies in, the outermost first: the
 longest of the paths granted inside the member that lead to it, and the member's
@@ -368,7 +373,7 @@ def placeAt (p : SPos) (t : Tree) : Option ResolvedPlace := c.readPlace ((fnPosi
 position. -/
 def name (p : SPos) (q : ResolvedPlace) : SitePlace :=
   { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.pathAt p, depth := c.outer.length,
-    here := p, mayHold := !q.ty.any handleFree }
+    here := p, mayHold := !q.ty.any handleFree, withheld := c.withheld }
 
 /-- An access of a resolved place by the statement at a position, the member's own where its root is a
 binding declared inside the member. -/
