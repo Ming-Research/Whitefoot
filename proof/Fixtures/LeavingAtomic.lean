@@ -125,7 +125,7 @@ def covers (c : Coded) (sym : SrcCode σ1) (ms : List (Machine SourcePt)) : List
   | [] => ["no machine"]
   | m :: rest =>
     let F : FactsSpec σ1 :=
-      { src := c.src, sym, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding }
+      { src := c.src, sym, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding }
     let last := rest.foldl (init := factsStart F m) fun k next =>
       let arrivals := stepArrivals k.prev next
       let results := arrivals.filterMap (DeclaredPlaces.returnedWitness c.code c.sym k)
