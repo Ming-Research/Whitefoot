@@ -1,6 +1,7 @@
 fn next(old: Box<u64>) -> result: Box<u64> pure {
   let count = old.inner;
-  return box_new::<u64>(value: count +wrap 1_u64);
+  let more = count +wrap 1_u64;
+  return box_new::<u64>(value: more);
 }
 
 fn turn(c: Bool) -> result: u64 pure {
