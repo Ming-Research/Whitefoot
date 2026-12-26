@@ -207,6 +207,17 @@ def programs : List Program := [
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
       ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"],
     watch := [("a", [0], u64V 7)] },
+  { name := "a loop through an outer reference that is no parameter", source := through "r^[i]",
+    watch := [("a", [0], cells [0, 1, 2])] },
+  { name := "the element a reference was formed for, the offset's binding assigned since",
+    source := elementAt ["  set k = 2_u64;", "  set r^ = 1_u64;", "  set a[2_u64] = 2_u64;"],
+    watch := [("a", [0], cells [0, 1, 2]), ("k", [1], u64V 2)] },
+  { name := "a loop over a part of a run", source := six (partOfRun ++ times 2 ["    set q^[i] = 7_u64;"]),
+    watch := [("a", [0], cells [0, 0, 0, 7, 7, 0])] },
+  { name := "two elements of one run formed twice",
+    source := six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  let q = &a[k..4_u64];", "  set r^[0_u64] = 1_u64;",
+      "  set q^[1_u64] = 2_u64;"],
+    watch := [("a", [0], cells [0, 1, 2, 0, 0, 0])] },
   moved 1]
 
 /-- Whether a program stops before its end, in order and with its site taken,
@@ -236,7 +247,13 @@ def controls : List (Program × SourceSite) := [
      watch := [("a", [0], cells [1, 0])] }, { fn := "main", first := [1], form := .loop }),
   ({ name := "iterations that compute one offset",
      source := mainOf (array "a" 2 :: times 2 ["    let k = i - i;", "    set a[k] = i;"]),
-     watch := [("a", [0], cells [1, 0])] }, { fn := "main", first := [1], form := .loop })]
+     watch := [("a", [0], cells [1, 0])] }, { fn := "main", first := [1], form := .loop }),
+  ({ name := "iterations that write one element through an outer reference", source := through "r^[0_u64]",
+     watch := [("a", [0], cells [2, 0, 0])] }, { fn := "main", first := [2], form := .loop }),
+  ({ name := "two writes of one element through two runs",
+     source := six ["  let r = &a[0_u64..2_u64];", "  let q = &a[1_u64..4_u64];", "  set r^[1_u64] = 1_u64;",
+       "  set q^[0_u64] = 2_u64;"],
+     watch := [("a", [0], cells [0, 2, 0, 0, 0, 0])] }, { fn := "main", first := [3], count := 2 })]
 
 #eval show IO Unit from do
   let problems := programs.flatMap wrong ++

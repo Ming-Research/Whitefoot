@@ -21,7 +21,9 @@ is apart.
 
 Two members may name one offset and give it two values, so the judgment
 compares their places with each side's symbols renamed (`side`), under one
-valuation made of the two (`joined`).
+valuation made of the two (`joined`). A reader may give a symbol of each of two
+places one name, where the values the two capture are one [OWN-7]: the
+valuation has to agree with each side on the symbols of its own place only.
 
 `launchesSeparate` (`LaunchPlacesProof.lean`) proves the second from three
 conditions on a reader and the executions of its code, for a run of statements,
@@ -60,8 +62,8 @@ variable {P Q T : Type}
 - `value`: the values the captured symbols may have where member `k`, run
   alone from the launch, accesses a place of its view. An access inside a loop
   of the member is made at several.
-- `side` and `joined`: the renaming of the first member's symbols (`false`)
-  and of the second's, and the one valuation that gives each its own.
+- `side` and `joined`: for two places, the renaming of the first one's symbols
+  (`false`) and of the second's, and the one valuation that gives each its own.
 - `targets`: the targets of loop-header summaries.
 - `store` and `place`: the launching machine's store with its roots named as
   the launching frame names them, and the machine place a place of that store
@@ -75,8 +77,8 @@ structure LaunchReading (P Q T : Type) where
   answers : P → Option (List Stated) → Q → Q → Query T → Bool
   loc : P → Q → Option (Loc T)
   value : Machine P → Frame P → Nat → Q → Valuation → Prop
-  side : Bool → Sym → Sym
-  joined : Valuation → Valuation → Valuation
+  side : Q → Q → Bool → Sym → Sym
+  joined : Q → Q → Valuation → Valuation → Valuation
   targets : Machine P → Frame P → Nat × String → Option Sel
   store : Machine P → Frame P → Store
   place : P → ActId → Place → Place
@@ -93,12 +95,29 @@ def LaunchReading.ofLaunch (views : P → SiteView Q) (states : P → OverlapAt 
   answers pt _ _ _ := (states pt).pr
   loc := loc
   value m₀ f _ _ v := v = val m₀ f
-  side _ := id
-  joined v _ := v
+  side _ _ _ := id
+  joined _ _ v _ := v
   targets := targets
   store m _ := m.store
   place _ _ x := x
   keeps _ _ _ _ h := h
+
+/-- What reads the views of a code whose members are calls: the view of each
+point; the state of OWN-7's judgment there; the location each place of the view
+names there, if it resolves to one; and, at each machine and frame, the values
+of the captured symbols and the targets of loop-header summaries. A call's
+operands are evaluated in the launching activation, so a member has no values of
+its own. -/
+structure CallReading (P Q T : Type) where
+  views : P → SiteView Q
+  states : P → OverlapAt T
+  loc : P → Q → Option (Loc T)
+  val : Machine P → Frame P → Valuation
+  targets : Machine P → Frame P → Nat × String → Option Sel
+
+/-- A reading of calls as one of any members. -/
+def CallReading.launch (r : CallReading P Q T) : LaunchReading P Q T :=
+  .ofLaunch r.views r.states r.loc r.val r.targets
 
 /-- Member `k` of a view accesses place `q`. -/
 def SiteView.Lists (v : SiteView Q) (k : Nat) (q : Q) : Prop :=
@@ -197,7 +216,25 @@ structure LaunchReading.Pair (r : LaunchReading P Q T) (J : Judges Q) (pt : P) (
 separates the locations they name there, each side's symbols its own. -/
 def SeparatesAt (J : Judges Q) (r : LaunchReading P Q T) (pt : P) : Prop :=
   ∀ k k' p q ask l l', r.Pair J pt k k' p q ask l l' →
-    judgeLoc (r.cells pt) (r.answers pt ask p q) (l.mapSyms (r.side false)) (l'.mapSyms (r.side true)) = .disjoint
+    judgeLoc (r.cells pt) (r.answers pt ask p q) (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true)) = .disjoint
+
+/-- Two members of the view at `pt` access places that name `l` and `l'`
+there, and the judges separate the two places. -/
+def CallReading.Separated (r : CallReading P Q T) (J : Judges Q) (pt : P) (l l' : Loc T) : Prop :=
+  ∃ k k' p q, k ≠ k' ∧ (r.views pt).Lists k p ∧ (r.views pt).Lists k' q ∧ J.separate p q = .proved ∧
+    r.loc pt p = some l ∧ r.loc pt q = some l'
+
+/-- `SeparatesAt` of a reading of calls: the state at the launch judges the two
+locations as they are named there. -/
+def CallReading.SeparatesAt (r : CallReading P Q T) (J : Judges Q) (pt : P) : Prop :=
+  ∀ l l', r.Separated J pt l l' → judgeLoc (r.states pt).tc (r.states pt).pr l l' = .disjoint
+
+theorem CallReading.separatesAt_of {r : CallReading P Q T} {J : Judges Q} {pt : P}
+    (h : Kernel.SeparatesAt J r.launch pt) : r.SeparatesAt J pt := by
+  rintro l l' ⟨k, k', p, q, different, first, second, separate, named, named'⟩
+  have judged : judgeLoc (r.states pt).tc (r.states pt).pr (l.mapSyms id) (l'.mapSyms id) = .disjoint :=
+    h k k' p q none l l' ⟨different, first, second, separate, named, named'⟩
+  rwa [Loc.mapSyms_id, Loc.mapSyms_id] at judged
 
 /-- `SeparatesAt` at each point a source's code launches a site from. -/
 def SeparatesAsOwn7 (c : SiteCode) (J : Judges Q) (r : LaunchReading SourcePt Q T) : Prop :=
@@ -212,7 +249,8 @@ def LaunchReading.Compared (r : LaunchReading P Q T) (J : Judges Q) (m₀ : Mach
 /-- What is taken at a launching machine `m₀` of the answers there.
 
 - `cells`: the types' cells are lawful.
-- `joins`: the joined valuation gives each side's symbols the side's values.
+- `joins`: the joined valuation gives the symbols of each of two compared
+  locations the values its side has.
 - `answers`: each question answered yes of the places of two members is true
   of the values both have where they make the accesses, but for whether two
   places are apart, which `apart` states.
@@ -223,15 +261,16 @@ def LaunchReading.Compared (r : LaunchReading P Q T) (J : Judges Q) (m₀ : Mach
 structure LaunchFactsHoldAt (J : Judges Q) (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop where
   cells : LawfulCells (r.cells f.point)
   joins : ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' →
-    r.joined v v' ∘ r.side false = v ∧ r.joined v v' ∘ r.side true = v'
+    (∀ s ∈ l.syms, r.joined p q v v' (r.side p q false s) = v s) ∧
+      ∀ s ∈ l'.syms, r.joined p q v v' (r.side p q true s) = v' s
   answers : ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' →
-    ∀ x : Query T, x.isApart = false → r.answers f.point ask p q x = true → r.Holds m₀ f (r.joined v v') x
+    ∀ x : Query T, x.isApart = false → r.answers f.point ask p q x = true → r.Holds m₀ f (r.joined p q v v') x
   apart : ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' →
-    let a := l.mapSyms (r.side false)
-    let b := l'.mapSyms (r.side true)
+    let a := l.mapSyms (r.side p q false)
+    let b := l'.mapSyms (r.side p q true)
     ApartAnswered (r.cells f.point) (r.answers f.point ask p q) a b →
     r.Stands m₀ f v l.duringCall → r.Stands m₀ f v' l'.duringCall →
-    r.Holds m₀ f (r.joined v v') (.apart (comparedPaths a b).1 (comparedPaths a b).2)
+    r.Holds m₀ f (r.joined p q v v') (.apart (comparedPaths a b).1 (comparedPaths a b).2)
   references : heldWellFormed (r.store m₀ f) f.act = true
 
 /-- Two locations of a site that stand at its launch, and are separated by the
@@ -242,12 +281,12 @@ from `b[i]` as well takes that `i` is below the length of the window `a`
 names. -/
 def WidenedApartHoldsAt (J : Judges Q) (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop :=
   ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' →
-    let a := l.mapSyms (r.side false)
-    let b := l'.mapSyms (r.side true)
+    let a := l.mapSyms (r.side p q false)
+    let b := l'.mapSyms (r.side p q true)
     ApartAnswered (r.cells f.point) (r.answers f.point ask p q) a b →
     comparedPaths a.duringCall b.duringCall ≠ comparedPaths a b →
     r.Stands m₀ f v l.duringCall → r.Stands m₀ f v' l'.duringCall →
-    r.Holds m₀ f (r.joined v v') (.apart (comparedPaths a.duringCall b.duringCall).1 (comparedPaths a.duringCall b.duringCall).2)
+    r.Holds m₀ f (r.joined p q v v') (.apart (comparedPaths a.duringCall b.duringCall).1 (comparedPaths a.duringCall b.duringCall).2)
 
 section
 variable {C : Type} [Code C P] (c : C) (env : Env)

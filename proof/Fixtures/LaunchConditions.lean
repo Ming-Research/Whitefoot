@@ -89,14 +89,8 @@ theorem separatesAt_own7 {views : P → SiteView Q} {states : P → OverlapAt Na
     | some rels =>
       obtain ⟨_, _, _, _, _, says⟩ := asked
       exact says
-  have same : ∀ x : Q, (Loc.path x).mapSyms id = .path x := by
-    rintro ⟨root, steps⟩
-    have each : (StepR.mapSyms id : StepR Nat → StepR Nat) = id := by
-      funext s
-      cases s <;> rfl
-    simp only [Loc.mapSyms, RPlace.mapSyms, each, List.map_id]
   show judgeLoc (states pt).tc (states pt).pr ((Loc.path p).mapSyms id) ((Loc.path q).mapSyms id) = .disjoint
-  rw [same, same]
+  rw [Loc.mapSyms_id, Loc.mapSyms_id]
   unfold byOwn7 at says
   split at says
   · rename_i apart
@@ -222,7 +216,7 @@ theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := b
   obtain ⟨⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩, _⟩ := ok
   refine ⟨SuffixCounter.lawfulA, ?_, ?_, ?_, held⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩
-    exact ⟨rfl, rfl⟩
+    exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩ q _ says
     have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
     subst e

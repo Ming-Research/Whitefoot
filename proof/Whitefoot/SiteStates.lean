@@ -85,10 +85,46 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
 
-/-- What chapter 11 reads of a source: the second case's types, and the
-effect rows the source's functions declare. -/
+/-- What the relation language reads of a source's types: the second case's,
+and the run of elements a reference to one refers to [REF-4]. -/
+def siteRelSetting : RelSetting :=
+  { secondCaseRelSetting with
+    referent := fun t =>
+      match t with
+      | .ref (.one t) => some (MT.owned t)
+      | .ref (.run _ e) => some (MT.owned (.run false e))
+      | _ => none }
+
+/-- The cells by which a run of the elements of an array or of another run is
+formed [REF-4]: the elements in the order of their offsets, one slot each. -/
+def siteRunCells : TypeCells MT where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem t := (elementOf? t).map MT.owned
+  window _ := false
+  subscript _ := directSubscript
+  rangeKind t := (elementOf? t).map fun _ => .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive t := (elementOf? t).isNone
+  scalar
+    | .owned (.int bits signed), v => v.isInt bits signed
+    | _, _ => false
+  releaseAction _ := false
+  word := .owned (.int 64 false)
+
+/-- What chapter 11 reads of a source: the second case's types, the runs of
+their elements, and the effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
   { secondCaseStateSetting with
+    toRelSetting := siteRelSetting
+    theoryContra := ObligationProblem.contra siteRelSetting
+    theorySup := ObligationProblem.sup siteRelSetting
+    rangeCells := some siteRunCells
     rowPaths := declaredRegions src false
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
       (declaredRegions src true fn x).map (x, ·) }
@@ -146,14 +182,14 @@ read [REL-1, STATE-5]. -/
 def headerReads (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
   match stmtAt f.body q with
   | some s => (s.stmt.kids.filter (·.prod == "header_invariant")).map fun n =>
-      (RelRead.headerInvariant n).map (·.measures secondCaseRelSetting (scopedTy src f (headerScope f q s)))
+      (RelRead.headerInvariant n).map (·.measures siteRelSetting (scopedTy src f (headerScope f q s)))
   | none => []
 
 /-- The local invariant the statement at a position is [REL-1]. -/
 def localRead (src : Source) (f : SourceFn) (q : SPos) : Option LocalInvariant :=
   (stmtAt f.body q).bind fun s =>
     if s.stmt.prod == "invariant_stmt" then
-      (RelRead.localInvariant s.stmt).map (·.measures secondCaseRelSetting (scopedTy src f (scopeAt f q)))
+      (RelRead.localInvariant s.stmt).map (·.measures siteRelSetting (scopedTy src f (scopeAt f q)))
     else none
 
 /-- What the symbolic code reads of a source's types and declarations, its
