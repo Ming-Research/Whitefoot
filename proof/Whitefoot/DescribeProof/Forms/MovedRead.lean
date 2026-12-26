@@ -15,7 +15,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open StateProof
+open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateProof.Bounds
 
 variable {σ : StateSetting}
 
@@ -29,7 +29,7 @@ theorem version_holds (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
     readContent σ (evalAll σ v st) st.tyOf ver (path.canonical st.canon) = some (.owned u) ∧ σ.typed u el = true ∧
       holderValid a root = true := by
   obtain ⟨_, places, _, roots, _⟩ := covers
-  obtain ⟨p, here, agrees⟩ := roots (root, ver) (mem_of_lookup _ at_)
+  obtain ⟨p, here, agrees⟩ := roots (root, ver) (StateProof.mem_of_lookup _ at_)
   dsimp only at here agrees
   unfold RootAgreement at agrees
   rw [plain] at agrees
@@ -147,7 +147,7 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
           intro y mem
           rw [subscripts_canonical] at mem
           obtain ⟨z, mem, rfl⟩ := List.mem_map.1 mem
-          exact has_of_isVal (List.all_eq_true.1 subscripts z mem)
+          exact StateProof.has_of_isVal (List.all_eq_true.1 subscripts z mem)
         have content' : readContent σ (evalAll σ v (st.readPlace name root path)) (st.readPlace name root path).tyOf ver
             (path.canonical st.canon) = some (.owned u) := by
           rw [readContent_sub v well next named.spec.sub (has_of_node? node) subs]
