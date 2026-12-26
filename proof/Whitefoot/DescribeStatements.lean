@@ -2,6 +2,7 @@ import Whitefoot.SafetyPremises
 import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
+import Whitefoot.SourceRootTypes
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -21,7 +22,7 @@ parts of `FormsTakeActs` and for `SlotsHold`.
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#1998, #2009, #2010, #2025 and #2026),
+   divides the first into parts (#2009, #2010, #2025, #2026 and #2033),
    `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
    #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -51,6 +52,10 @@ before it, as the acts of the row's edge make them. The way of one step
 stood before the step (`StartsFrom`): a join's input is the one the activation
 came by last, which a run from an earlier round of a loop does not give
 (`Fixtures/JoinRecords.lean`).
+
+The types of the values a row's walks give are the source's by the types of
+the state's roots (`SourceRootsTyped`, `SourceRootTypes.lean`). `RowTakesActs`
+takes that statement, and so does each piece that takes `RowTakesActs`.
 
 Where a piece needs what another concludes, it takes that piece's statement,
 and none states the condition again.
@@ -1081,7 +1086,7 @@ structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
 reads and give an atomic statement's state a place of its own. The state at
 each point covers the arrivals there, so what acceptance derived in it holds. -/
 def RowTakesActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed RowsTake
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
 
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
@@ -1116,7 +1121,7 @@ on it reads. It takes from
 `RowTakesActs` that the value a row makes an object with, and the state an
 atomic statement leaves, are what the row's acts give. -/
 def ObjectStatesKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src env start m prior => R.ObjectStatesHold src env start (m :: prior)
 
 /-- Acceptance excludes every site that is undefined: it derived each
@@ -1262,7 +1267,8 @@ derives them, covers the call, and the postconditions at a return because the
 callee's covers its end: so a run is covered (`StepStaysCovered`) by code that
 is formed (`AcceptedCodeFormed`). -/
 def EntriesAndReturns : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable → EveryDescribed EntersAndReturns
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable →
+    EveryDescribed EntersAndReturns
 
 /-! ## Piece 4: joins and headers (#2020) -/
 
@@ -1316,7 +1322,7 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 /-- Joins and headers, where the code is formed, other sources keep what a
 state reads and the rows of a loop's body take the acts of their edges. -/
 def JoinsAndHeaders : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ _ m prior => JoinsTake R src m prior
 
 /-! ## Calls started before a loop (#2063) -/
@@ -1378,7 +1384,7 @@ parallel group: the symbolic code's points are ordered, it describes them, and n
 of theirs is stuck for a reason of an operation's. Proved in
 `DescribeProof/Compose.lean`. -/
 def PiecesDescribe : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic → StartedCallsPrecede →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed),

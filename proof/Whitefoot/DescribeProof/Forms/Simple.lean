@@ -112,7 +112,7 @@ theorem continue_takes (row : AtRow R src env entryStart m prior s f st0 strand 
 
 theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
-    (inside : WalkedIn pi.stmt (.node "expr" [c]))
+    (inside : (f.point.pos, .node "expr" [c]) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
@@ -193,7 +193,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (noOutcome : propagated? pi.stmt = none) {k : Tree} {x : Tok} {rest : List Tree}
     (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
     (right : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = some rhs)
-    (expr : rhs.kids.find? (·.prod == "expr") = some e) (inside : WalkedIn pi.stmt e)
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (inside : (f.point.pos, e) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)
