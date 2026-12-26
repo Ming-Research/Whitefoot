@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.StateProof.Alike
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Measures
 
@@ -164,7 +165,7 @@ theorem entry_follows {sig : EntrySig σ} (formed : sig.formed = true) {st : Sta
         rw [snapshot]
         cases captureContents a.store h with
         | none => rfl
-        | some w => exact StateProof.ownedAlike_refl w
+        | some w => exact StateProof.AlikeProof.ownedAlike_refl w
 
 theorem untouched_same (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Untouched σ st v a a :=
   ⟨List.all_eq_true.2 fun _ _ => held_same _, fun _ _ _ _ => rfl⟩
