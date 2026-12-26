@@ -26,25 +26,13 @@ theorem zero_name (pos : SPos) (tag : String) : s!"{pos}.{0} {tag}" = s!"{pos}.0
   rw [digit, ← joined]
   simp only [String.append_assoc]
 
-/-- No named constant's root is a hidden binding. -/
-theorem constant_hidden (c x : String) (pos : SPos) : State.constRootName c ≠ hiddenName x pos := by
-  intro same
-  have same := congrArg String.toList same
-  unfold State.constRootName hiddenName binderName at same
-  have one : "const ".toList = 'c' :: "onst ".toList := by decide +kernel
-  have two : "#".toList = ['#'] := by decide +kernel
-  rw [String.toList_append, one, String.toList_append, String.toList_append, String.toList_append, two] at same
-  simp only [List.cons_append, List.nil_append] at same
-  exact absurd (List.cons.inj same).1 (by decide)
-
 /-- Acts that place no root give none the name of a hidden binding. -/
 theorem hidden_off {σ : StateSetting} {st : State σ} {acts : List (Act σ)}
     (rootless : DescribeProof.Formed.Rootless acts) {x : String} {pos : SPos} (off : ¬ HasRoot st (hiddenName x pos)) :
     ¬ HasRoot (st.applyAll acts) (hiddenName x pos) := by
   rintro ⟨r, mem, same⟩
-  rcases rootless_roots rootless st r mem with ⟨r', mem', eq⟩ | ⟨c, eq⟩
-  · exact off ⟨r', mem', eq.trans same⟩
-  · exact constant_hidden c x pos (eq.symm.trans same)
+  obtain ⟨r', mem', eq⟩ := rootless_roots rootless st r mem
+  exact off ⟨r', mem', eq.trans same⟩
 
 /-- What a return keeps its values in, and what it takes one from, are hidden
 bindings. -/

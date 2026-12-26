@@ -46,24 +46,12 @@ theorem listSlots_at {prm : RowParams} {fn : SourceFn} {n i : Nat} (lt : i < n) 
   rw [List.getElem?_map, List.getElem?_range lt]
   rfl
 
-/-- No named constant's root is a slot of a list. -/
-theorem constant_listed (c : String) (i : Nat) : State.constRootName c ≠ s!"#list{i}" := by
-  intro same
-  have same : "const " ++ c = "#list" ++ toString i := same
-  have same := congrArg String.toList same
-  have one : "const ".toList = 'c' :: "onst ".toList := by decide +kernel
-  have two : "#list".toList = '#' :: "list".toList := by decide +kernel
-  rw [String.toList_append, one, String.toList_append, two] at same
-  simp only [List.cons_append] at same
-  exact absurd (List.cons.inj same).1 (by decide)
-
 /-- Acts that place no root give none the name of a slot of a list. -/
 theorem listed_off {σ : StateSetting} {st : State σ} {acts : List (Act σ)} (rootless : Rootless acts) {i : Nat}
     (off : ¬ HasRoot st s!"#list{i}") : ¬ HasRoot (st.applyAll acts) s!"#list{i}" := by
   rintro ⟨r, mem, same⟩
-  rcases rootless_roots rootless st r mem with ⟨r', mem', eq⟩ | ⟨c, eq⟩
-  · exact off ⟨r', mem', eq.trans same⟩
-  · exact constant_listed c i (eq.symm.trans same)
+  obtain ⟨r', mem', eq⟩ := rootless_roots rootless st r mem
+  exact off ⟨r', mem', eq.trans same⟩
 
 /-! ## The row and the edges -/
 

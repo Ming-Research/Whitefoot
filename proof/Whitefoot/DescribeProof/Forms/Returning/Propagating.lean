@@ -534,7 +534,6 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
             [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"])).roots,
           r.1 ≠ z := by
         intro z mem r there same
-        obtain ⟨u, isU⟩ := kept_hidden (List.mem_append_right (slotNames fn pos) mem)
         have step : ∀ (xs : List (Act (R.setting src))) (act : Act (R.setting src)),
             st0.applyAll (xs ++ [act]) = (st0.applyAll xs).perform act := fun xs act => by
           rw [State.applyAll_append]
@@ -543,17 +542,13 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         rcases declare_roots _ _ _ _ _ r there with new | there
         · exact (fresh z mem).1 (same.symm.trans new)
         rw [State.applyAll_append] at there
-        have notConst : ∀ c, r.1 ≠ State.constRootName c := fun c is =>
-          constant_hidden c u pos (is.symm.trans (same.trans isU))
-        rcases rootless_roots (rootless_one rfl) _ r there with ⟨r1, there, is1⟩ | ⟨c, is⟩
-        · rw [step] at there
-          rcases declare_roots _ _ _ _ _ r1 there with new | there
-          · exact (fresh z mem).2 (same.symm.trans (is1.symm.trans new))
-          rw [State.applyAll_append] at there
-          rcases rootless_roots (rootless_one rfl) _ r1 there with ⟨r2, there, is2⟩ | ⟨c, is⟩
-          · exact h.absent rootless z (List.mem_append_right _ mem) ⟨r2, there, is2.trans (is1.trans same)⟩
-          · exact notConst c (is1.symm.trans is)
-        · exact notConst c is
+        obtain ⟨r1, there, is1⟩ := rootless_roots (rootless_one rfl) _ r there
+        rw [step] at there
+        rcases declare_roots _ _ _ _ _ r1 there with new | there
+        · exact (fresh z mem).2 (same.symm.trans (is1.symm.trans new))
+        rw [State.applyAll_append] at there
+        obtain ⟨r2, there, is2⟩ := rootless_roots (rootless_one rfl) _ r1 there
+        exact h.absent rootless z (List.mem_append_right _ mem) ⟨r2, there, is2.trans (is1.trans same)⟩
       refine Does.weaken ?_ fun _ _ _ went => .inl went
       refine does_edge (pt := ⟨name, pos, phase, none⟩) (k := 0) (owns := []) (hidden := hidden) (established := [])
         (extra := [outcomeName pos]) (first := []) (aside := outcomeName pos :: aside) row.named rfl row.released
