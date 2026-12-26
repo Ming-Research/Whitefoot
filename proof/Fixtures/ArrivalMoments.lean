@@ -204,14 +204,18 @@ speaks of, which are on no point: that after the edge's acts up to the roots
 that leave scope at its end, and that after each root. Of each it says whether
 the arrival counts the same references valid as the moment's trace does with
 the ends so far, and as it does without the ends. `made` says whether the store
-there, before any of these roots leaves, is the moment's. `early` says whether
-a root leaves on the edge before its last act of another kind. -/
+there, before any of these roots leaves, is the moment's. `completing` has as
+much of those after the edge's last act of another kind and before the
+completion of an atomic statement, the leaving of a root placed at an object's
+state, which `EdgeTaken` has among the acts before. `early` says whether a root
+leaves on the edge before its last act of another kind. -/
 structure Step where
   text : String
   seen : List Seen
   releases : Option Releases
   leaving : List (Bool × Bool)
   made : Bool
+  completing : List (Bool × Bool)
   early : Bool
   earlier : Option Earlier
 
@@ -341,17 +345,26 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
           let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
           let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
-        let left : List (Bool × Bool) × Bool × Bool ← match (src.fn? f.point.fn).bind fun fn =>
+        let left : List (Bool × Bool) × Bool × List (Bool × Bool) × Bool ← match (src.fn? f.point.fn).bind fun fn =>
             (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
               e.dst == f'.point && e.call.isNone && e.exit.isNone with
-          | none => .ok ([], true, false)
+          | none => .ok ([], true, [], false)
           | some e => do
             let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
             let isLeave := fun (act : Act σ) => match act with
               | .leave _ => true
               | _ => false
-            -- As `EdgeTaken` splits the edge: every root that leaves at its end.
             let made := e.acts.length - (e.acts.reverse.takeWhile isLeave).length
+            let some (b, _) := takeActsWith recorded (value k' f') st (e.acts.take made) (read k f) (value k f)
+              | .error "an act of the edge is not taken"
+            -- As `EdgeTaken` splits the edge: every binding that leaves at its
+            -- end, after the last completion of an atomic statement.
+            let last := (e.acts.drop made).reverse.findIdx? fun (act : Act σ) => match act with
+              | .leave root => match b.place root with
+                | some { root := .state _, path := [] } => true
+                | _ => false
+              | _ => false
+            let completions := last.elim 0 (e.acts.length - made - ·)
             let arrivals ← (List.range (e.acts.length + 1 - made)).mapM fun i =>
               let acts := e.acts.take (made + i)
               match takeActsWith recorded (value k' f') st acts (read k f) (value k f) with
@@ -359,9 +372,11 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
                 let valid := fun (ends : List Root) => Reader.validAt (st.applyAll acts) f.act trace ends b
                 Except.ok ((valid ends, valid []), Reader.holdsAt (st.applyAll acts) stood b)
               | none => .error "an act of the edge is not taken"
-            .ok (arrivals.map (·.1), (arrivals.head?.map (·.2)).getD false, (e.acts.take made).any isLeave)
-        return ({ text := head, seen, releases, leaving := left.1, made := left.2.1, early := left.2.2,
-                  earlier } : Step) : Except String Step).mapError
+            let ends := arrivals.drop completions
+            .ok (ends.map (·.1), (ends.head?.map (·.2)).getD false, (arrivals.take completions).map (·.1),
+              (e.acts.take made).any isLeave)
+        return ({ text := head, seen, releases, leaving := left.1, made := left.2.1, completing := left.2.2.1,
+                  early := left.2.2.2, earlier } : Step) : Except String Step).mapError
           fun e => s!"{head}: {e}"
 
 /-- The arrivals of a run for which a comparison fails, and the steps that
