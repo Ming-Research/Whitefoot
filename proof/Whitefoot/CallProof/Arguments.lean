@@ -59,8 +59,9 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
   rw [fn_name hf] at passes
   obtain ⟨callee', resolved', judged⟩ := accepted_call passes call
   obtain rfl := Option.some.inj (resolved'.symm.trans resolved)
-  obtain ⟨facts, clears⟩ := rowFacts (entry := m.store) (cells fn i) (held s st fr run)
-    (fun q yes => answers s st fr fn i q run at_ yes) (rows s st fr fn i f run at_ hf)
+  obtain ⟨facts, clears⟩ := rowFacts (entry := m.store) (ans := ((r.states fn i).withRow f.boundary).pr) (cells fn i)
+    (held s st fr run) (fun q no yes => answers s st fr fn i q run at_ (own_answer no yes))
+    (fun _ _ yes => ⟨yes, fun _ _ _ _ => ⟨trivial, trivial⟩⟩) (rows s st fr fn i f run at_ hf)
   have noSummary : callee'.NamesNoSummary := by
     unfold boundaryOf at resolved
     obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp resolved
