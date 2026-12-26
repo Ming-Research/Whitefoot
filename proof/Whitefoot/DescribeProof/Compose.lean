@@ -228,7 +228,7 @@ structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (m : Machine S
 theorem launches_or_arrives {ms : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {a : StepArrival SourcePt} (mem : a ∈ arrivalsAt (fromStart ms) (ms.length - 1))
     (here : a.strand = s ∧ a.frame = f) : Reader.Launches ms s f ∨ Reader.Arrives ms s f := by
-  by_cases launch : a.how = .enter ∧ f.point.caller.isSome = true
+  by_cases launch : a.how = .enter ∧ f.point.callAct?.isSome = true
   · exact .inl ⟨a, mem, here.1, here.2, launch⟩
   · exact .inr ⟨a, mem, here.1, here.2, launch⟩
 

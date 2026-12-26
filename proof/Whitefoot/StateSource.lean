@@ -125,10 +125,12 @@ def truthOfRow : String → Option TruthRow
   | _ => none
 
 /-- A row's result facts: the exact `+` and `-` give that the result is the
-sum or the difference of the operands [OP-17]. -/
+sum or the difference of the operands, and the exact `*` with a constant
+operand that it is that multiple of the other [OP-17]. -/
 def exactRowFacts : String → List Term → Term → List Rel
   | "+", [a, b], r => [.cmp .eq r (.add a b)]
   | "-", [a, b], r => [.cmp .eq r (.sub a b)]
+  | "*", [.lit b s c, x], r | "*", [x, .lit b s c], r => [.cmp .eq r (.mul (.lit b s c) x)]
   | _, _, _ => []
 
 /-- The row whose two operands may stand in either order for its results to be
@@ -627,7 +629,7 @@ private def referenceSource (f : SourceFn) (positions : List SPos) (r : String) 
 
 /-- An assignment to a reference variable can change its target.
 A write through it changes only the contents [REF-1, STATE-3]. -/
-private def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
+def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
   positions.any fun pos =>
     match stmtAt f.body pos with
     | some s =>

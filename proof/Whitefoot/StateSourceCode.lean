@@ -48,7 +48,7 @@ def SPt.of (pt : SourcePt) : SPt :=
 /-- A point that is no member's is its own. -/
 theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
     SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
-  simp [SPt.of, SourcePt.returnsMember, h]
+  simp [SPt.of, SourcePt.returnsMember, SourcePt.callAct?, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }

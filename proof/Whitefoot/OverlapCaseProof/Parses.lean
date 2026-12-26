@@ -61,15 +61,15 @@ theorem operandReadParses :
   rw [← operandReadBytes_lines]
   exact ⟨_, literal_derives recognitionExact grammarUnambiguous operandReadFacts⟩
 
-/-- The sites the judgment of [PAR-1] derives for the case are exactly the
-run of its two calls. -/
+/-- The sites the judgment of [PAR-1] derives for the case are exactly the run
+of its two `let` statements and that of its two calls. -/
 theorem overlapCaseSites_derived : OverlapCaseSites := overlapCase_sites
 
-/-- The judgment derives no site for the control whose two calls write one
+/-- The judgment derives no site of the calls of the control whose two calls write one
 binding. -/
 theorem overlapCaseSameBindingRefused : OverlapCaseSameBindingRefused := sameBinding_sites
 
-/-- The judgment derives no site for the control whose later call's value
+/-- The judgment derives no site of the calls of the control whose later call's value
 argument reads the binding the earlier call writes. -/
 theorem overlapCaseOperandReadRefused : OverlapCaseOperandReadRefused := operandRead_sites
 
@@ -77,10 +77,10 @@ theorem overlapCaseOperandReadRefused : OverlapCaseOperandReadRefused := operand
 theorem overlapCasePermitted : OverlapCasePermitted := by
   unfold OverlapCasePermitted
   have h := overlapCase_run_permitted
-  unfold runPermitted at h
+  unfold sitePermitted at h
   revert h
   cases hm : SourceSite.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } with
   | none => intro h; exact absurd h Bool.false_ne_true
-  | some ms => intro h; exact ⟨ms, rfl, h⟩
+  | some ms => intro h; exact ⟨ms, rfl, ((Bool.and_eq_true _ _).mp h).2⟩
 
 end Kernel

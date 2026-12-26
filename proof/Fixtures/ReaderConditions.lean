@@ -177,12 +177,12 @@ theorem case_site {s : SourceSite} {pt : SourcePt} (h : overlapCaseCode.siteAt p
   List.mem_singleton.mp (show s ∈ overlapCaseSites from List.mem_of_find?_eq_some h)
 
 theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judges (pointViews overlapCaseCode) := by
-  intro pt s here _
+  intro pt s here
   obtain rfl := case_site here
   have view : pointViews overlapCaseCode pt = .run
       (((SourceSite.members overlapCaseCode.base.params overlapCaseCode.base.source
         { fn := "main", first := [2], count := 2 }).getD []).map (·.1)) := by
-    simp only [pointViews, here]
+    simp only [pointViews, here, SourceSite.view, Option.getD_some]
   refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_⟩
   rw [view]
   exact run_acc_none _ (by decide +kernel) i
@@ -203,8 +203,8 @@ theorem short_views : ¬ ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.j
   let pt : SourcePt := { fn := "main", pos := [2], phase := 0 }
   have there : (overlapCaseCode.siteAt pt).isSome = true := by decide +kernel
   obtain ⟨s, here⟩ := Option.isSome_iff_exists.mp there
-  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt s here rfl
   obtain rfl := case_site here
+  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt _ here
   have one : runCount (shortViews pt) = 1 := by decide +kernel
   rw [view] at one
   have one : ms.length = 1 := one
