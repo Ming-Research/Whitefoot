@@ -1,0 +1,147 @@
+import Fixtures.PageStepsTesting
+import Fixtures.TypedWalks
+
+/-!
+# The type of a place that goes on after a range step (#2127)
+
+In `let a = v[1_u64..3_u64][0_u64];` the range step forms a run and the
+subscript selects one of its elements, whose type is the run's element type
+[OP-4, REF-4]. A reading that gives the element another type is refused, and
+so is one that gives the run no type or one of other elements. The programs
+here go on after a range step in each form the code gives acts to. A place
+with a second range step after the first has none, and nothing is asked of
+its type.
+-/
+
+namespace RangeElements
+
+open Kernel Fixture TypedWalks.Roots
+
+def read (e : Tree) : String := String.join (e.tokens.map (·.text))
+
+/-- Whether each typed place that goes on from a run has the borrow of that
+run among the typed expressions, where `TypesRead.runs` speaks of it. -/
+def runsListed (src : Source) : Bool :=
+  src.fns.all fun f => (typedExprs f).all fun x =>
+    match x.2 with
+    | .node "expr" [.node "atom" [p]] =>
+      (runWithin? p).all fun formed => (typedExprs f).any fun y => y.1 == x.1 && y.2.same (borrowOf formed)
+    | _ => true
+
+/-! ## Elements of an array's run -/
+
+def text : String := DeclaredPlaces.program "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n" [
+  "  let v = array_filled::<u64, 3>(value: 1_u64);", "  let a = v[1_u64..3_u64][0_u64];", "  let b = a;",
+  "  set v[1_u64..3_u64][0_u64] = b;", "  let r = &v[1_u64..3_u64][0_u64];", "  let n = v[1_u64..3_u64].len;",
+  "  let w = Row(used: 2_u64, cells: v);", "  let q = &w;", "  let c = q^.cells[0_u64..2_u64][1_u64];"]
+
+/-- Whether the equations of `text` hold, and whether each borrowed run is of
+its base's elements, where the reading gives the expressions `alter` names
+other types. -/
+def meets (alter : List (String × Option Whitefoot.Ty)) : Option (Bool × Bool) := do
+  let tree ← DeclaredPlaces.treeOf text
+  let sp := DeclaredPlaces.declaredParams tree none
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let sp := { sp with exprTy := fun f pos e => (alter.lookup (read e)).getD (sp.exprTy f pos e) }
+  let src := readSource tree
+  guard (runsListed src)
+  let f ← src.fn? "main"
+  let prm := DeclaredPlaces.params
+  return ((typeEquations prm sp src f (given prm sp src f) fun _ => none).all fun (x, y) => x.isSome && same x y,
+    (typedExprs f).all fun x => match borrowedRun x.2, sp.exprTy f x.1 x.2 with
+      | some run, some ty => same ((σ.referent ty).bind σ.element) ((sp.exprTy f x.1 (placeExpr run.base)).bind σ.element) &&
+          ((σ.referent ty).bind σ.element).isSome
+      | _, _ => true)
+
+def element := "v[1_u64..3_u64][0_u64]"
+def run := "&v[1_u64..3_u64]"
+def runOf (t : Whitefoot.Ty) : Option Whitefoot.Ty := (runTy t).bind refTy
+
+#guard meets [] == some (true, true)
+-- The element, and the bindings that take it, read at the truth type.
+#guard meets [(element, some .bool), ("a", some .bool), ("b", some .bool)] == some (false, true)
+#guard meets [(element, none)] == some (false, true)
+#guard meets [("q^.cells[0_u64..2_u64][1_u64]", some .bool)] == some (false, true)
+-- The run read at no type, and the run and the element at a type of other elements.
+#guard meets [(run, none)] == some (false, true)
+#guard (runOf .bool).all fun t => meets [(run, some t), (element, some .bool), ("a", some .bool), ("b", some .bool),
+  ("&" ++ element, refTy .bool)] == some (true, false)
+
+/-! ## Fields and pages below an element, and a second range step -/
+
+open PageSelectors PageStepsTesting
+
+/-- A reference to a run of items. -/
+def leafRef : MT := .ref (.run false itemTy)
+
+abbrev runs : StateSetting :=
+  { shelves with toRelSetting := { shelfRel with
+      referent := fun (t : MT) => if t = leafRef then some leaf else shelfRel.referent t } }
+
+instance : DecidableEq runs.Ty := inferInstanceAs (DecidableEq MT)
+
+def src : Source := readSource (.node "program" (judgedItems (linesBytes [
+  "fn parts(p: &Paged<Item>, k: u64, j: u64) -> result: u64 reads(p) {",
+  "  let a = p^[k..j][k].mark;",
+  "  let b = p^.pages[k][k..j][k].mark;",
+  "  let c = &p^[k..j][k].deep.pages[k];",
+  "  let d = &p^[k..j][k].deep[k..j];",
+  "  let e = p^[k..j][k].deep[k..j][k];",
+  "  return a;",
+  "}"])))
+
+#guard src.fns.map (·.name) == ["parts"]
+#guard runsListed src
+
+def bound (b : String) : Option MT :=
+  if b == "p" then some shelfRef
+  else if ["k", "j", binderName "a" [0], binderName "b" [1], binderName "e" [4]].contains b then some word
+  else if [binderName "c" [2], binderName "d" [3]].contains b then some pageRef
+  else none
+
+def exprTys : List (String × MT) :=
+  [("k", word), ("j", word), ("a", word), ("p^", shelf), ("&p^[k..j]", leafRef), ("p^[k..j][k].mark", word),
+    ("p^.pages[k]", leaf), ("&p^.pages[k][k..j]", leafRef), ("p^.pages[k][k..j][k].mark", word),
+    ("p^[k..j][k].deep.pages[k]", page), ("&p^[k..j][k].deep.pages[k]", pageRef),
+    ("p^[k..j][k].deep", paged), ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
+
+/-- Whether the reading, with the types `alter` gives in place of its own,
+meets the function's equations. -/
+def typedWith (alter : List (String × Option MT)) : Bool :=
+  let sp : SourceStateParams runs := {
+    entry := fun _ => some { fn := "parts", params := [("p", shelfRef, true), ("k", word, false), ("j", word, false)],
+      contract := { params := ["p", "k", "j"], result := "result", requires := [], ensures := [] }, ctx := {} }
+    declared := fun _ => none
+    litTy := fun _ => none
+    exprTy := fun _ _ e => (alter.lookup (read e)).getD (exprTys.lookup (read e))
+    refOf := fun _ => none
+    stateOf := fun _ => none
+    headerInvariants := fun _ _ => []
+    localInvariant := fun _ _ => none
+    rowReading := fun _ _ _ => none }
+  src.fns.all fun f => givesB (typeEquations prm sp src f bound shelfPageTy)
+
+#guard typedWith []
+#guard !typedWith [("p^[k..j][k].mark", some paged)]
+#guard !typedWith [("p^.pages[k][k..j][k].mark", some paged)]
+#guard !typedWith [("p^[k..j][k].deep.pages[k]", some leaf)]
+-- The place the second run is taken of is an element's part too.
+#guard !typedWith [("p^[k..j][k].deep", some word)]
+#guard !typedWith [("&p^[k..j]", none)]
+
+/-- Whether the code goes on through the steps of the place `e` reads after
+its first range step. -/
+def goesOn (e : String) : Option Bool := do
+  let f ← src.fn? "parts"
+  let x ← (typedExprs f).find? fun x => read x.2 == e
+  let .node "expr" [.node "atom" [p]] := x.2 | none
+  let rest := (p.kids.dropWhile fun s => !hasNode s.kids "range_tail").drop 1
+  let rd : ActReads sourceStateSetting := { names := scopeAt f x.1, litTy, exprTy := fun _ => some .unit }
+  return (stepsActs rd "x" 60 0 rest).isSome
+
+#guard goesOn "p^[k..j][k].mark" == some true
+#guard goesOn "p^[k..j][k].deep" == some true
+-- A second range step has no acts, so acceptance refuses the point.
+#guard goesOn "p^[k..j][k].deep[k..j][k]" == some false
+
+end RangeElements
