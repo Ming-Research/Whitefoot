@@ -2457,13 +2457,42 @@ impl<'unit> DeclarationInventory<'unit> {
                 _ => {}
             }
         }
+        // A relation can write neither the alias nor a borrow, which the
+        // active rule names wherever the run is used.
+        let mechanical_fix = if self.rule_set() == crate::RuleSet::Draft && self.in_a_relation(place)? {
+            let pbase = self
+                .tree
+                .first_child_with(place, Production::Pbase)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            let run = format!("{}^", self.tree.source_spelling(pbase)?);
+            super::super::repairs::writer_references::run_in_relation(&run)
+        } else {
+            super::super::repairs::RUN_READ_WHOLE.to_owned()
+        };
         self.issue_node(
             SemanticRule::Type7,
             place,
-            SemanticIssueKind::RangeReferentUse {
-                mechanical_fix: super::super::repairs::RUN_READ_WHOLE.to_owned(),
-            },
+            SemanticIssueKind::RangeReferentUse { mechanical_fix },
         )
+    }
+
+    /// Whether `node` is written in a contract, an invariant or a
+    /// certificate, whose expressions are a relation's [REL-1].
+    fn in_a_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
+        let mut at = self.tree.parent(node)?;
+        while let Some(above) = at {
+            if matches!(
+                self.tree.production(above)?,
+                Production::ContractBlock
+                    | Production::HeaderInvariant
+                    | Production::InvariantStmt
+                    | Production::ApartClause
+            ) {
+                return Ok(true);
+            }
+            at = self.tree.parent(above)?;
+        }
+        Ok(false)
     }
 
     /// The measure a written `psuffix` run ends with [OP-15, MSR-1], if any.

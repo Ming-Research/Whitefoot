@@ -772,4 +772,47 @@ fn main() -> status: std::process::ExitStatus pure {
         sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of a page, such as `p^.pages[k][i]`, or the number of pages `p^.pages.len`\n"],
         repaired: &[read_whole!("p^.pages[0_u64][0_u64]"), read_whole!("p^.pages.len")],
     },
+    RepairPair {
+        name: "draft-invariant-run.wf",
+        rejected: br#"fn probe(xs: &[u64], m: u64) -> result: unit pure contract {
+  requires 1_u64 <= xs^.len;
+  requires m == 0_u64;
+} {
+  invariant below: m <= xs^;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
+        repaired: &[
+            br#"fn probe(xs: &[u64], m: u64) -> result: unit pure contract {
+  requires 1_u64 <= xs^.len;
+  requires m == 0_u64;
+} {
+  invariant below: m <= xs^[0_u64];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn probe(xs: &[u64], m: u64) -> result: unit pure contract {
+  requires 1_u64 <= xs^.len;
+  requires m == 0_u64;
+} {
+  invariant below: m <= xs^.len;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];
