@@ -506,8 +506,8 @@ private theorem return_last {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : P → 
     exact ⟨pre, _, _, he⟩
 
 private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hr : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
     {h : List Owned} (hres : R.result m st f = .ok store evs (.ret h))
@@ -530,7 +530,11 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
       have ht := check_at (R := R) _ hg' hb hj ha (pre := pre) (e := .ret src ref) (post := []) he
       simp only [afterEvents, he, List.foldl_append, List.foldl_cons, List.foldl_nil] at hl
       have hp := List.all_eq_true.mp ht x hl
-      simp only [hd] at hp
+      simp only [hd, Bool.or_eq_true] at hp
+      rcases hp with hp | copy
+      case inr =>
+        have quiet := copies _ _ _ _ _ _ _ _ _ _ run hn hb hres x t v hd hv
+        simp [copyOwnsNothing, copy, hw] at quiet
       have law : LawfulCells R.tc := by
         obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
         exact hlaw
@@ -2987,7 +2991,8 @@ including at an entry return or when the input order does not let the control
 commit. -/
 theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (graph : programReleasesOwners R.tc R.pr R.prog = true) {m : Machine P} (hr : R.Reached m)
+    (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    {m : Machine P} (hr : R.Reached m)
     {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (result : R.result m st f = .ok store evs ctl) :
@@ -3008,7 +3013,7 @@ theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
   · intro h he
     subst ctl
     have ht : ¬HasTail node := facts.route
-    refine return_quiet row frames graph hr run hn facts.body facts.atNode facts.state facts.formed
+    refine return_quiet row frames graph copies hr run hn facts.body facts.atNode facts.state facts.formed
       result facts.control ?_
     intro i _
     exact Classical.byContradiction fun hi => ht (facts.bindings.arg i hi).2
@@ -3016,7 +3021,7 @@ theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
 /-- The scope and return part of release exactly once. -/
 theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.ScopeAndReturn :=
-  fun _ row _ frames _ _ graph _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>
-    rowReleases row frames graph (Realized.reached_of_premises premises) run hn result
+  fun _ row _ frames _ _ graph copies _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>
+    rowReleases row frames graph copies (Realized.reached_of_premises premises) run hn result
 
 end Kernel
