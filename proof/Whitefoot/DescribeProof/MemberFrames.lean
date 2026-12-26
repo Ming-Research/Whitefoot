@@ -7,7 +7,7 @@ import Whitefoot.MemberView
 A member of an overlap site runs above what follows it: a run's member above
 the entry of the next, an iteration of a counted loop above the next iteration,
 and the last of either above the frame that reached the site, at the point the
-site goes on at (`Follows`). So the end of a member leads to the next member's
+site goes on at (`AfterMember`). So the end of a member leads to the next member's
 statement, or on from the site, in the activation whose statement the site is,
 which waits below on the same stack (`memberFrames_reached`).
 
@@ -42,11 +42,11 @@ whose statement its site is.
   loop enters its body.
 - `finish`: the member is a loop's last iteration, and `f` is the frame that
   reached the loop, at the point after its iterations. -/
-inductive Follows (c : SiteCode) (fn : String) (p : SPos) (base : ActId) (f : Frame SourcePt) : Prop
+inductive AfterMember (c : SiteCode) (fn : String) (p : SPos) (base : ActId) (f : Frame SourcePt) : Prop
   | next (s : SourceSite) (before after : List SPos) (q : SPos) :
       s ∈ c.sites → s.form = .run → s.fn = fn → s.positions = before ++ p :: q :: after →
       f.point.memberOf = some (fn, q, base) → f.point.fn = fn ∧ f.point.pos = q ∧ f.point.phase = 0 →
-      Follows c fn p base f
+      AfterMember c fn p base f
   | leave (s : SourceSite) (g : SourceFn) (target : Arrival) :
       s ∈ c.sites → s.form = .run → s.fn = fn → s.positions.getLast? = some p → c.base.source.fn? fn = some g →
       followingWith g.body p = some target → f.readAct = base →
@@ -54,16 +54,16 @@ inductive Follows (c : SiteCode) (fn : String) (p : SPos) (base : ActId) (f : Fr
         phase := if (stmtContinuation posInfo g p target).1 == (p, 1) &&
               !(posInfo g p).any fun pi => callStatement c.base.params c.base.source pi.stmt
             then runLeavePhase else (stmtContinuation posInfo g p target).1.2 } →
-      Follows c fn p base f
+      AfterMember c fn p base f
   | iterate (s : SourceSite) (g : SourceFn) (first : Arrival) :
       s ∈ c.sites → s.form ≠ .run → s.fn = fn → p = s.first ++ [0] → c.base.source.fn? fn = some g →
       enterWith g.body s.first 0 = some first → f.point.memberOf = some (fn, p, base) →
       f.point = backTo f.point.inside { fn, pos := first.1.1, phase := first.1.2 } →
-      Follows c fn p base f
+      AfterMember c fn p base f
   | finish (s : SourceSite) :
       s ∈ c.sites → s.form ≠ .run → s.fn = fn → p = s.first ++ [0] → f.readAct = base →
       f.point = backTo f.point.inside { fn, pos := s.first, phase := loopLaunchPhase } →
-      Follows c fn p base f
+      AfterMember c fn p base f
 
 namespace DescribeProof
 
@@ -133,7 +133,7 @@ theorem readAct_of_some {f : Frame SourcePt} {fn : String} {p : SPos} {base : Ac
 
 /-- Below the frame of a member stands what follows the member. -/
 def Linked (c : SiteCode) (g : Frame SourcePt) (below : List (Frame SourcePt)) : Prop :=
-  ∀ fn p base, g.point.memberOf = some (fn, p, base) → ∃ f rest, below = f :: rest ∧ Follows c fn p base f
+  ∀ fn p base, g.point.memberOf = some (fn, p, base) → ∃ f rest, below = f :: rest ∧ AfterMember c fn p base f
 
 theorem linked_free {q : SourcePt} (none_ : q.memberOf = none) : BeginsAny (Linked c) q := by
   intro g below point fn p base some_
@@ -216,7 +216,7 @@ private theorem member_begins {prm : RowParams} {src : Source} {s : SourceSite} 
 /-- The members of a run stand above the frame that reached it. -/
 private theorem run_stack {s : SourceSite} (hs : s ∈ c.sites) (form : s.form = .run) {base : ActId}
     {x : Frame SourcePt} {callers : List (Frame SourcePt)}
-    (leaves : ∀ p, s.positions.getLast? = some p → Follows c s.fn p base x) (stack : Stacked (Linked c) (x :: callers))
+    (leaves : ∀ p, s.positions.getLast? = some p → AfterMember c s.fn p base x) (stack : Stacked (Linked c) (x :: callers))
     {F : SPos → Except String (SourcePt × List (String × Held))}
     (each : ∀ p e, F p = .ok e → e.1.memberOf = some (s.fn, p, base) ∧ e.1.fn = s.fn ∧ e.1.pos = p ∧ e.1.phase = 0)
     (o : StrandId) :
@@ -254,9 +254,9 @@ private theorem run_stack {s : SourceSite} (hs : s ∈ c.sites) (form : s.form =
 
 /-- The iterations of a counted loop stand above the frame that reached it. -/
 private theorem loop_stack {fn : String} {p : SPos} {base : ActId} {x : Frame SourcePt}
-    {callers : List (Frame SourcePt)} (ends : Follows c fn p base x) (stack : Stacked (Linked c) (x :: callers))
+    {callers : List (Frame SourcePt)} (ends : AfterMember c fn p base x) (stack : Stacked (Linked c) (x :: callers))
     {entry : SourcePt} (of : entry.memberOf = some (fn, p, base))
-    (iterates : ∀ f : Frame SourcePt, f.point = entry → Follows c fn p base f) (o : StrandId) :
+    (iterates : ∀ f : Frame SourcePt, f.point = entry → AfterMember c fn p base f) (o : StrandId) :
     ∀ (es : List (SourcePt × List (String × Held))) (d : Nat), (∀ e ∈ es, e.1 = entry) →
       Stacked (Linked c) (ReplayEffects.orderedFrames o d es ++ x :: callers)
   | [], _, _ => stack
@@ -482,7 +482,7 @@ structure MemberFrames (c : SiteCode) (m : Machine SourcePt) : Prop where
   waits : ∀ st ∈ m.strands, ∀ above g below, st.frames = above ++ g :: below → ∀ fn p base,
     g.point.memberOf = some (fn, p, base) → ∃ h ∈ below, h.act = base
   follows : ∀ st ∈ m.strands, ∀ above g below, st.frames = above ++ g :: below → ∀ fn p base,
-    g.point.memberOf = some (fn, p, base) → ∃ f rest, below = f :: rest ∧ Follows c fn p base f
+    g.point.memberOf = some (fn, p, base) → ∃ f rest, below = f :: rest ∧ AfterMember c fn p base f
 
 private theorem linked_callers {c : SiteCode} : ∀ {fs : List (Frame SourcePt)},
     Stacked (Linked c) fs → callersStand fs = true
