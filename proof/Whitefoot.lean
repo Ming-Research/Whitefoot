@@ -1408,6 +1408,7 @@ import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
+import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
