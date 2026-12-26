@@ -1,0 +1,480 @@
+import Fixtures.CallForms
+
+/-!
+# Combinations of the call forms
+
+`CallForms.lean` runs each form of a library call, a host call, a self-tail
+transfer and a call in a result list by itself. The programs here combine
+them with the forms around them: a transfer in a started context, after a
+bound start and out of a nested block; a result list after a start and with
+two parts moved; library calls in an atomic block, on edges that leave one and
+in a loop; and results that hold a handle, discarded. Each expected value is worked out from the
+draft's rules named beside it. The compiler gives the same status for each
+program that names no `std::probe` or `std::fs` function.
+-/
+
+namespace CallFormsTesting
+
+open Kernel Kernel.Prelude FirstCaseCorners Fixture CallForms
+
+private def u8 : Ty := .int 8 false
+private def sharedU8 : Ty := Ty.prelude "Shared" [u8]
+private def codeV (n : Int) : Owned := .int 8 false n
+private def news (n : Nat) : List Pick := List.replicate n ("shared_new", [u8], [])
+
+/-- What is wrong with a run whose one host call is `exit_status` of the
+status it ends with, and whose machine at the end `also` holds of. -/
+private def ends (text : String) (picks : List Pick) (status : Int) (handles : List (String × String) := [])
+    (also : Machine (CallPoint SourcePt) → Bool := fun _ => true) : List String :=
+  checkEnd text picks status handles ++
+    let env := answering [(([], 0), statusV status)]
+    match (link text picks handles env).map fun l => Kernel.run l.code env 4000 with
+    | some (.ended _ m) => problem (also m) "the machine at the end"
+    | _ => []
+
+/-- Whether `n` objects were made and each has reached its end of life. -/
+private def allEnded (n : Nat) (m : Machine (CallPoint SourcePt)) : Bool :=
+  m.objects.length == n && m.objects.all fun o => !o.2.live
+
+/-! ## Self-tail transfers -/
+
+/-- A transfer in a started context [FN-10, WAIT-3]: the context's last
+return is of an activation a transfer began, and its result still reaches the
+binding, or is released where the start is a whole statement. -/
+private def startedTransfer : String := "fn go(n: u64, a: u8, b: u8) -> r: u8 pure waits {
+  if n == 0_u64 {
+    let t = a *wrap 10_u8;
+    return t +wrap b;
+  }
+  let next = n - 1_u64;
+  return musttail go(n: next, a: b, b: a);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  spawn go(n: 2_u64, a: 5_u8, b: 6_u8);
+  let r = spawn go(n: 3_u64, a: 1_u8, b: 2_u8);
+  return std::process::exit_status(code: r);
+}
+"
+
+#eval expectNone "a transfer in a started context" (ends startedTransfer [] 21)
+
+/-- A transfer after two bound starts, one named by its argument and one by
+nothing: both are joined before the statement that leaves the block
+[WAIT-3]. 1 and three times 3 give 10. -/
+private def boundStart : String := "fn add(x: u8, y: u8) -> r: u8 pure waits {
+  return x +wrap y;
+}
+
+fn total(n: u64, sum: u8) -> r: u8 pure waits {
+  if n == 0_u64 {
+    return sum;
+  }
+  let next = n - 1_u64;
+  let idle = spawn add(x: 1_u8, y: 1_u8);
+  let more = spawn add(x: sum, y: 3_u8);
+  return musttail total(n: next, sum: more);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let r = total(n: 3_u64, sum: 1_u8);
+  return std::process::exit_status(code: r);
+}
+"
+
+#eval expectNone "a transfer after bound starts" (ends boundStart [] 10)
+
+/-- A transfer out of a nested block, after a whole-statement start, with a
+handle live in each of the two scopes. -/
+private def nestedTransfer : String := "fn tick(x: u8) -> r: unit pure waits {
+  return unit;
+}
+
+fn hold(n: u64) -> r: u8 pure waits {
+  if n == 0_u64 {
+    return 3_u8;
+  }
+  spawn tick(x: 1_u8);
+  let outer = shared_new::<u8>(value: 1_u8);
+  let next = n - 1_u64;
+  if n == 1_u64 {
+    let inner = shared_new::<u8>(value: 2_u8);
+    return musttail hold(n: next);
+  }
+  return musttail hold(n: next);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let r = hold(n: 2_u64);
+  return std::process::exit_status(code: r);
+}
+"
+
+/-- The joins and the ends of handles of a run, in order. -/
+private def joinsAndEnds (m : Machine (CallPoint SourcePt)) : List (String × Nat) :=
+  m.trace.toList.filterMap fun e =>
+    match e.kind with
+    | .join s => some ("join", s.getLast?.getD 0)
+    | .handleEnd o => some ("end", o.2)
+    | _ => none
+
+-- FN-10: each transfer joins what its activation started, then releases what
+-- is in scope, the innermost scope first [STOR-3].
+#eval expectNone "a transfer out of a nested block" (ends nestedTransfer (news 2) 3
+  [("hold", binderName "outer" [2]), ("hold", binderName "inner" [4, 0, 0])]
+  fun m => allEnded 3 m && joinsAndEnds m == [("join", 0), ("end", 0), ("join", 1), ("end", 2), ("end", 1)])
+
+/-! ## Result lists that hold a call -/
+
+/-- A list returned by a function that started a call as a whole statement:
+the join comes after the list's values are held [WAIT-3, GRAM-13]. -/
+private def listAfterStart : String := "fn tick(x: u8) -> r: unit pure waits {
+  return unit;
+}
+
+fn low(x: u8) -> r: u8 pure {
+  return x;
+}
+
+fn pair(b: u8) -> (first: u8, second: u8) pure waits {
+  spawn tick(x: 1_u8);
+  return low(x: 2_u8), b;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let (a, c) = pair(b: 5_u8);
+  let t = a *wrap 10_u8;
+  let s = t +wrap c;
+  return std::process::exit_status(code: s);
+}
+"
+
+#eval expectNone "a result list after a start" (ends listAfterStart [] 25)
+
+/-- Two expressions that each move a part, one into a call and one as a
+result, after a call that reads the second owner [WIN-3, GRAM-13]. -/
+private def twoParts : String := "nocopy struct Ticket {
+  value: u8;
+}
+
+struct Halves {
+  kept: Ticket;
+  seen: u8;
+}
+
+fn look(r: &u8) -> v: u8 reads(r) {
+  return r^;
+}
+
+fn eat(t: Ticket) -> v: u8 pure {
+  let Ticket(value: w) = move t;
+  return w;
+}
+
+fn parts() -> (a: u8, b: u8, c: Ticket) pure {
+  let p = Ticket(value: 1_u8);
+  let q = Ticket(value: 2_u8);
+  let x = Halves(kept: move p, seen: 4_u8);
+  let y = Halves(kept: move q, seen: 6_u8);
+  return look(r: &y.seen), eat(t: move x.kept), move y.kept;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let (d, e, f) = parts();
+  let g = eat(t: move f);
+  let n = d *wrap 6_u8;
+  set n = n +wrap e;
+  set n = n *wrap 6_u8;
+  set n = n +wrap g;
+  return std::process::exit_status(code: n);
+}
+"
+
+-- (6 * 6 + 1) * 6 + 2.
+#eval expectNone "a result list that moves two parts" (ends twoParts [] 224)
+
+/-! ## Library and host calls in blocks -/
+
+/-- Library calls in an atomic block, the last of its statements a discarded
+one, so that the statement completes after the release of its result
+[SHARE-2, SHARE-3]. -/
+private def inAtomic : String := "fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u8>(value: 5_u8);
+  atomic value = &cell {
+    let b = box_new::<u8>(value: value^);
+    set value^ = b.inner +wrap 3_u8;
+    box_new::<u8>(value: 9_u8);
+  }
+  let n = match shared_close::<u8>(shared: move cell) {
+    Some(value: v) => {
+      give v;
+    }
+    None() => {
+      give 0_u8;
+    }
+  }
+  return std::process::exit_status(code: n);
+}
+"
+
+#eval expectNone "library calls in an atomic block" (ends inAtomic
+  [("shared_new", [u8], []), ("box_new", [u8], []), ("box_new", [u8], []), ("shared_close", [u8], [])] 8
+  (also := allEnded 1))
+
+/-- Statements that leave an atomic block with a call's result: a delivery of
+a library call, and a return whose result list holds calls, one of them after
+a value the block then changes. Each completes the statement on the way
+[SHARE-2, SHARE-3, GIVE-1], so the atomic statement after it can begin. -/
+private def leavingWithCalls : String := "fn low(x: u8) -> r: u8 pure {
+  return x;
+}
+
+fn both(cell: Shared<u8>) -> (boxed: Box<u8>, before: u8, after: u8) pure waits {
+  atomic value = &cell {
+    let seen = value^;
+    set value^ = 7_u8;
+    return box_new::<u8>(value: seen), low(x: seen), value^;
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u8>(value: 5_u8);
+  let other = shared_share::<u8>(shared: &cell);
+  let (boxed, before, after) = both(cell: move other);
+  let c = before == 5_u8;
+  let first = if c {
+    atomic value = &cell {
+      give box_new::<u8>(value: value^);
+    }
+  } else {
+    give box_new::<u8>(value: 0_u8);
+  }
+  let n = 0_u8;
+  atomic value = &cell {
+    set n = value^;
+  }
+  set n = n *wrap 2_u8;
+  set n = n +wrap first.inner;
+  set n = n *wrap 3_u8;
+  set n = n +wrap boxed.inner;
+  set n = n +wrap before;
+  set n = n +wrap after;
+  return std::process::exit_status(code: n);
+}
+"
+
+-- (7 * 2 + 7) * 3 + 5 + 5 + 7.
+#eval expectNone "calls whose results leave an atomic block" (ends leavingWithCalls
+  [("box_new", [u8], []), ("shared_new", [u8], []), ("shared_share", [u8], []),
+    ("box_new", [u8], []), ("box_new", [u8], [])] 80 [("both", "cell"), ("main", binderName "cell" [0])] (also := allEnded 1))
+
+/-- A loop whose body discards a box and then a handle, so that one hidden
+slot is written and released again in each iteration [STOR-3]. -/
+private def inLoop : String := "fn main() -> status: std::process::ExitStatus pure {
+  let sum = 0_u8;
+  for (i in 0_u64..3_u64) {
+    box_new::<u8>(value: 1_u8);
+    let b = box_new::<u8>(value: sum);
+    set sum = b.inner +wrap 2_u8;
+    shared_new::<u8>(value: 1_u8);
+  }
+  return std::process::exit_status(code: sum);
+}
+"
+
+#eval expectNone "discarded results in a loop" (ends inLoop
+  [("box_new", [u8], []), ("box_new", [u8], []), ("shared_new", [u8], [])] 6 (also := allEnded 3))
+
+/-! ## Discarded results that hold a handle -/
+
+/-- The last close of an object whose state is a handle of another: its
+discarded result ends that handle and so the other object [EXEC-2, STOR-3];
+where the call is started, the started context releases it [WAIT-3]. -/
+private def nestedClose (marker : String) : String := "fn main() -> status: std::process::ExitStatus pure waits {
+  let a = shared_new::<u8>(value: 7_u8);
+  let b = shared_new::<Shared<u8>>(value: move a);
+  " ++ marker ++ "shared_close::<Shared<u8>>(shared: move b);
+  return std::process::exit_status(code: 4_u8);
+}
+"
+
+private def nestedPicks : List Pick :=
+  [("shared_new", [u8], []), ("shared_new", [sharedU8], []), ("shared_close", [sharedU8], [])]
+
+#eval expectNone "a discarded close of a handle's object" (ends (nestedClose "") nestedPicks 4 (also := allEnded 2))
+#eval expectNone "a started, discarded close" (ends (nestedClose "spawn ") nestedPicks 4 (also := allEnded 2))
+
+/-- A discarded library call whose argument moves a part out of a struct: the
+owner ends before the call [WIN-3] and the handle in it. -/
+private def partArgument : String := "struct Holder {
+  cell: Shared<u8>;
+  seen: u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let c = shared_new::<u8>(value: 7_u8);
+  let h = Holder(cell: move c, seen: 4_u8);
+  let s = h.seen;
+  release::<Shared<u8>>(value: move h.cell);
+  return std::process::exit_status(code: s);
+}
+"
+
+#eval expectNone "a discarded call that takes a part" (ends partArgument
+  [("shared_new", [u8], []), ("release", [sharedU8], [])] 4 (also := allEnded 1))
+
+/-! ## Host calls whose outcome the statement tests
+
+The programs below name functions no compiler links, or a boundary the
+fixture gives them. -/
+
+private def okV (n : Int) : Owned := .agg false okTag (Parts.ofList [some (codeV n)])
+private def errV (n : Int) : Owned := .agg false errTag (Parts.ofList [some (codeV n)])
+
+/-- Forwarding of a waiting host call's outcome [ERR-3]: success goes on with
+the payload, failure returns the outcome unchanged. -/
+private def forwarded : String := "fn shut(f: &u8, d: u8) -> r: Result<u8, u8> writes(f) waits {
+  let u = propagate std::fs::close_directory(factory: f, directory: d);
+  let more = u +wrap 1_u8;
+  return Ok(value: more);
+}
+
+fn code_of(r: Result<u8, u8>) -> v: u8 pure {
+  match r {
+    Ok(value: a) => {
+      return a;
+    }
+    Err(error: b) => {
+      return b *wrap 10_u8;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let f = 0_u8;
+  let first = shut(f: &f, d: 1_u8);
+  let second = shut(f: &f, d: 2_u8);
+  let a = code_of(r: first);
+  let b = code_of(r: second);
+  let s = a +wrap b;
+  return std::process::exit_status(code: s);
+}
+"
+
+#eval
+  let env := answering [(([], 0), okV 4), (([], 1), errV 6), (([], 2), statusV 65)]
+  expectNone "a forwarded host outcome" (check ((link forwarded [] [] env).map (·.code)) env 65
+    [("std::fs::close_directory", [codeV 1]), ("std::fs::close_directory", [codeV 2]),
+     ("std::process::exit_status", [codeV 65])])
+
+/-- A host call as a condition, as an update of the state an atomic statement
+opens, and as an update of a field that is moved [OP-12]. -/
+private def tested : String := "nocopy struct Ticket {
+  value: u8;
+}
+
+struct Halves {
+  kept: Ticket;
+  seen: u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let n = 0_u8;
+  if std::probe::step(value: 1_u8, by: 2_u8) {
+    set n = 10_u8;
+  } else {
+    set n = 20_u8;
+  }
+  let cell = shared_new::<u8>(value: 5_u8);
+  atomic value = &cell {
+    set value^ = std::probe::step(value: value^, by: 3_u8);
+    set n = n +wrap value^;
+  }
+  let t = Ticket(value: 1_u8);
+  let pair = Halves(kept: move t, seen: 2_u8);
+  set pair.kept = std::probe::renew(ticket: move pair.kept, by: 4_u8);
+  set n = n +wrap pair.kept.value;
+  set n = n +wrap pair.seen;
+  return std::process::exit_status(code: n);
+}
+"
+
+private def ticketV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (codeV n)])
+
+-- 20 for the false condition, 8 from the state, 30 from the moved field's
+-- update and 2 from the field beside it.
+#eval
+  let env := answering [(([], 0), .agg false 0 .nil), (([], 1), codeV 8), (([], 2), ticketV 30), (([], 3), statusV 60)]
+  expectNone "host calls tested and as updates" (check ((link tested (news 1) [("main", binderName "cell" [2])] env).map (·.code))
+    env 60 [("std::probe::step", [codeV 1, codeV 2]), ("std::probe::step", [codeV 5, codeV 3]),
+      ("std::probe::renew", [ticketV 1, codeV 4]), ("std::process::exit_status", [codeV 60])])
+
+/-! ## Passing of range references [TYPE-8, HOST-3] -/
+
+private def kindsText : String := "fn kinds(n: u64, one: &u8, some: &[u8], run: &Run<u8>, box: &Box<Slots<u8>>) -> r: unit pure {
+  return unit;
+}
+"
+
+#guard ((sourceOf kindsText).bind (·.fn? "kinds")).map (·.modes) ==
+  some [("n", .owned), ("one", .ref), ("some", .rangeRef), ("run", .rangeRef), ("box", .ref)]
+
+private def bytes : Place := Place.binding ([], 0) "bytes"
+private def factory : Place := Place.binding ([], 0) "factory"
+
+/-- The control a host call with a written range and a written reference ends
+in: `destination` is written before `factory` by its row. -/
+private def readRow (hs : List Held) : Option (Bool × List Owned × List Place) :=
+  let t : CallTarget :=
+    { params := [("factory", .ref), ("source", .ref), ("destination", .rangeRef), ("start", .owned)], waits := true, copy := false,
+      kind := .host "std::fs::read" ["destination", "factory"] false }
+  match enterTarget (fun q _ => q) t hs bytes (some (sp "main" [1])) with
+  | .finish (.host _ args waits _ writes _) => some (waits, args, writes)
+  | _ => none
+
+private def elems : List Place := [bytes.below [1], bytes.below [2]]
+
+-- The call writes every element of the range and no place of the reference it
+-- only reads, in the order of its row's write entries.
+#guard readRow [.ref factory, .ref (bytes.below [9]), .range bytes.run elems, .owned (codeV 3)] ==
+  some (true, [codeV 3], elems ++ [factory])
+-- The two reference kinds are distinct.
+#guard readRow [.ref factory, .ref (bytes.below [9]), .ref bytes, .owned (codeV 3)] == none
+#guard readRow [.ref factory, .range bytes.run elems, .range bytes.run elems, .owned (codeV 3)] == none
+#guard readRow [.ref factory, .ref (bytes.below [9]), .range bytes.run elems] == none
+
+/-! ## The other readers of a callee -/
+
+private def rules (text : String) (picks : List Pick := []) : Option (List String) :=
+  (link text picks).map fun l => (sourceRejections l.prm l.src viewTyping).map (·.rule)
+
+private def exitWith (line : String) : String := "fn main() -> status: std::process::ExitStatus pure waits {
+  let e = 0_u8;
+  let s = std::process::exit_status(code: 1_u8);
+  " ++ line ++ "
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+-- A waiting host function takes a reference, which no start passes [WAIT-3].
+#guard rules (exitWith "std::process::exit_now(exit: &e, status: move s);") == some []
+#guard rules (exitWith "spawn std::process::exit_now(exit: &e, status: move s);") == some ["WAIT-3"]
+#guard rules (exitWith "let r = spawn std::process::exit_now(exit: &e, status: move s);") == some ["WAIT-3"]
+
+/-- The calls of functions with no source body the acceptance says no edge
+stands for. -/
+private def missing (text : String) (picks : List Pick) : Option (List String) :=
+  (link text picks).map fun l =>
+    let none_ : SrcCode secondCaseStateSetting := { table := [], nexts := [], order := [], arrivals := [] }
+    (missingCalls l.prm (secondCaseStateParams l.src) l.src none_).map (·.2)
+
+-- In an atomic block, in a loop, as a scrutinee, discarded and started, each
+-- such call is reported, so none is accepted unchecked.
+#guard missing inAtomic [("shared_new", [u8], []), ("box_new", [u8], []), ("box_new", [u8], []),
+  ("shared_close", [u8], [])] == some ["shared_new", "box_new", "box_new", "shared_close", "std::process::exit_status"]
+#guard missing inLoop [("box_new", [u8], []), ("box_new", [u8], []), ("shared_new", [u8], [])] ==
+  some ["box_new", "box_new", "shared_new", "std::process::exit_status"]
+#guard missing (nestedClose "spawn ") nestedPicks ==
+  some ["shared_new", "shared_new", "shared_close", "std::process::exit_status"]
+
+end CallFormsTesting
