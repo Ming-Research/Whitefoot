@@ -203,6 +203,17 @@ theorem node_end {f : Fn String Unit} {b : BodyView String} {pt : SourcePt} {act
 abbrev Plain (f : Fn String Unit) (b : BodyView String) (pt : SourcePt) (i : Nat) : Prop :=
   ∀ act, NodeRealized firstCaseCode prog real f b pt act i
 
+/-- The guard's comparison fails for no reason chapter 9's judgments exclude. -/
+theorem compare_error {targs : List String} {vs : List Owned} {why : String}
+    (h : firstCaseParams.operation "!=" targs vs = .error why) : ¬ L6Stuck why := by
+  have h : tableOperation "!=" targs vs = .error why := h
+  unfold tableOperation at h
+  repeat' split at h
+  all_goals first
+    | contradiction
+    | (cases h; unfold L6Stuck; decide)
+    | (cases h; unfold L6Stuck; decide +kernel)
+
 theorem main_0 : Plain fnMain bodyMain (atMain [0] 0) 0 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem main_1 : Plain fnMain bodyMain (atMain [1] 0) 1 := fun _ =>
@@ -239,8 +250,18 @@ theorem main_1_0_2_8 : Plain fnMain bodyMain (atMain [1, 0, 2] 8) 11 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem main_1_0_2_0_0 : Plain fnMain bodyMain (atMain [1, 0, 2, 0, 0] 0) 12 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
+/-- The row that begins the statement, whose guard compares the state with
+zero. -/
 theorem wait_0 : Plain fnWait bodyWait (atWait [0] 0) 0 := fun _ =>
-  node_other (by decide) (by decide) rfl (by first_row)
+  node_other (by decide) (by decide) rfl (by
+    rw [row_eq]
+    unfold sourceRowOf sourceRowWith
+    (repeat' row_step) <;> first
+      | (refine fun _ => Probe.RowsRealized.rowTest_ends ?_
+         (repeat' row_step) <;> first
+          | exact compare_error ‹_›
+          | row_close)
+      | row_close)
 theorem wait_0_0_0 : Plain fnWait bodyWait (atWait [0, 0, 0] 0) 1 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem wait_0_7 : Plain fnWait bodyWait (atWait [0] 7) 2 := fun _ =>
@@ -278,7 +299,7 @@ theorem start_row (act : ActId) :
 
 theorem main_1_0_1 : Plain fnMain bodyMain (atMain [1, 0, 1] 0) 6 := fun act =>
   node_source (g := fnWait) (by decide) (by decide) rfl rfl rfl <|
-    Probe.RowsRealized.rowEnds_mono (fun _ ⟨_, _, eq⟩ => ⟨_, _, rfl, Or.inr ⟨rfl, _, _, _, eq, rfl⟩⟩) (fun _ h => h)
+    Probe.RowsRealized.rowEnds_mono (fun _ ⟨_, _, eq⟩ => ⟨_, _, rfl, Or.inr ⟨rfl, _, _, _, eq, fun _ => rfl, rfl⟩⟩) (fun _ h => h)
       (start_row act)
 
 theorem nodesRealized : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn String Unit) (b : BodyView String),
@@ -359,13 +380,23 @@ theorem places_at (places : CodePath → List Place) (act : ActId) :
   · exact rowEnds_all (quiet (quietAt x hx hs f b hf hb)) _
 
 /-- The code the construct table generates for the first case realizes the
-program's calls, under every environment. -/
+program's calls, under every environment. No path of the program has a step,
+so none has a position. -/
 theorem firstCase_realizesCalls (env : Env) : RealizesCalls firstCaseCode env prog real := by
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro pt act fn i f b hs hf hb
     exact eachSite_mem _ pt fn i layout nodesRealized (siteIn_mem layout pt (fn, i) hs) act f b hf hb
   · apply destinationsRealized_of
     intro pt act fn i f b hs hf hb places
     exact places_at places act (pt, fn, i) (siteIn_mem layout pt (fn, i) hs) f b hf hb
+  · intro m s st fr fn i f b site store evs ctl args _ _ _ _ _ _ _ k move place offsets v bits signed z _ _ a q l t
+      last res _
+    exfalso
+    have res : (if a.steps.isEmpty then some (Loc.path ⟨a.root, []⟩) else none) = some l := res
+    cases e : a.steps with
+    | nil =>
+      rw [e] at last
+      cases last
+    | cons x xs => simp [e] at res
 
 end Probe.FirstCaseCalls

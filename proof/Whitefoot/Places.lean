@@ -230,6 +230,41 @@ def known : Loc Ty → RPlace Ty
 
 end Loc
 
+/-- The descriptor words that say which places a step selects from a storage,
+beside its captured values: `head` and `cap` where the type's subscript reads
+them, and for a window part; `cap`, the element total, for the selector `all`;
+and the boundaries of a run for one of its segments [REF-4]. The length a
+measure step names, as a location's last step, is with a run's element total,
+which only a write of the whole storage changes. A step's own read of `len`,
+a part's or a page's, is not one of these: the draft attributes that read to
+the path that names it. -/
+def StepR.positionWords (tc : TypeCells Ty) (last : Bool) : StepR Ty → List Nat
+  | .index t _ | .range t _ _ | .page t _ => if (tc.subscript t).reads then [Layout.head, Layout.cap] else []
+  | .part _ _ => [Layout.head, Layout.cap]
+  | .segAll _ => [Layout.cap]
+  | .segment _ _ => [Layout.bounds]
+  | .measure w => if last && w == Layout.len then [Layout.cap] else []
+  | _ => []
+
+/-- The words the steps read, each as the steps before the one that reads it
+followed by the word. -/
+def positionSteps (tc : TypeCells Ty) (s : List (StepR Ty)) : List (List (StepR Ty)) :=
+  (List.range s.length).flatMap fun k =>
+    match s[k]? with
+    | some x => (x.positionWords tc (k + 1 == s.length)).map fun w => s.take k ++ [.measure w]
+    | none => []
+
+/-- The descriptor words that say which places a location selects
+(`StepR.positionWords`), as locations: of a path, those of its steps; of a
+cover, those of its anchor and those its suffix reads below the target. An
+access at a location reads them first [EXEC-5], and a row that names the
+location by a position says nothing of them [EFF-2]. -/
+def Loc.positionReads (tc : TypeCells Ty) : Loc Ty → List (Loc Ty)
+  | .path p => (positionSteps tc p.steps).map fun s => .path { p with steps := s }
+  | .cover a t suf measured =>
+    ((positionSteps tc a.steps).map fun s => .path { a with steps := s }) ++
+      (positionSteps tc suf).map fun s => .cover a t s measured
+
 /-- Whether a step names a measure: a storage's descriptor word. -/
 def StepR.isMeasure : StepR Ty → Bool
   | .measure _ => true
@@ -769,6 +804,21 @@ def Sel.base? : Sel → Option RunBase
   | .one _ => none
   | .elems b _ => some b
 
+/-- The place from which the selection's next step takes a part or a slot. -/
+def Sel.storage : Sel → Place
+  | .one q => q
+  | .elems q _ => q
+
+/-- No place of the first selection covers the base of the second. -/
+def Sel.missesBase (x y : Sel) : Prop :=
+  ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
+
+/-- Two selections share no storage: no place of one overlaps a place of the
+other or covers the base its range starts from, which a range without
+elements still names. -/
+def Sel.beside (x y : Sel) : Prop :=
+  (∀ w ∈ x.places, ∀ z ∈ y.places, w.overlaps z = false) ∧ x.missesBase y ∧ y.missesBase x
+
 /-- Whether a step selects a page from a paged window. -/
 def StepR.isPage : StepR Ty → Bool
   | .page .. => true
@@ -1045,6 +1095,30 @@ def Sel.holds (x : Sel) (q : Place) : Bool :=
     match x with
     | .one _ => false
     | .elems b _ => b.keyed && (b.below [Layout.lengths]).covers q && q != b.below [Layout.lengths]
+
+/-- Two selections are apart in everything a step reaches from them: no place
+one reaches overlaps a place the other reaches or covers the base its range
+starts from. The lengths of a map lie apart too where a selection holds
+entries of it, so this says more than `Sel.beside`. -/
+def Sel.Apart (x y : Sel) : Prop :=
+  (∀ w ∈ x.reach, ∀ z ∈ y.reach, w.overlaps z = false) ∧
+    (∀ w ∈ x.reach, ∀ b ∈ y.base?, w.covers b = false) ∧
+    ∀ w ∈ y.reach, ∀ b ∈ x.base?, w.covers b = false
+
+theorem Sel.Apart.swap {x y : Sel} (h : x.Apart y) : y.Apart x := by
+  refine ⟨fun b hb a ha => ?_, h.2.2, h.2.1⟩
+  obtain ⟨ab, ba⟩ := Bool.or_eq_false_iff.mp (h.1 a ha b hb)
+  exact Bool.or_eq_false_iff.mpr ⟨ba, ab⟩
+
+theorem Sel.Apart.beside {x y : Sel} (h : x.Apart y) : x.beside y :=
+  ⟨fun w hw z hz => h.1 w (Sel.places_reach hw) z (Sel.places_reach hz),
+    fun w hw => h.2.1 w (Sel.places_reach hw), fun w hw => h.2.2 w (Sel.places_reach hw)⟩
+
+/-- The storage a step from the second selection starts at, its one place or
+the base of its range, lies under nothing the first selects: under none of its
+places, nor under the number of the entries of a map it selects. The elements
+of a range are not asked of: they are places its own path selects. -/
+def Sel.clears (x y : Sel) : Prop := x.holds y.storage = false
 
 /-- Whether a machine place is one that a location selects: one of a path's
 places, or a place under what a cover's anchor selects (`Sel.holds`). -/
