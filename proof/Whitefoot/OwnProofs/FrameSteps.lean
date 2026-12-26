@@ -1333,7 +1333,7 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     · cases hc
     cases hc
     by_cases eq : a = (f.origin, (m.counts f.origin).acts)
-    · right
+    · refine .inr ⟨?_, .inr eq⟩
       rw [installed, counts_store, Machine.emit_store]
       rw [PlaceFrame.bind_acts, ← eq]
       exact List.mem_cons_self
