@@ -243,6 +243,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
+import Whitefoot.LaunchPlaces
 import Whitefoot.SourceSitesFormed
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
@@ -1250,6 +1251,8 @@ import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.ViewsProof.DuringCall
+import Whitefoot.LaunchPlacesProof
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
