@@ -1185,7 +1185,7 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
       exact row
   by_cases form : s.form = .run
   · simp only [form] at sound
-    obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2 pt.inside act pt.refs)
+    obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2.1 pt.inside act pt.refs)
     simp only [siteRow, fn, form, launch]
     split
     rotate_left
@@ -1209,6 +1209,56 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
         show (c.inRun s.fn p || _) = true
         rw [run, Bool.true_or]
   · exact loop form
+
+/-- The row of a formed site, at a point that holds what its members are given,
+launches it. -/
+theorem siteRow_launched (formed : SitesFormed c) {s : SourceSite} {pt : SourcePt} (site : c.siteAt pt = some s)
+    {range : Option (Int × Int)} {refs : List (String × Held)} {inside : Option MemberAt}
+    (role : pt.caller = some (.launch range refs inside)) (act : ActId) :
+    ∃ ms cells next, siteRow c.base.params c.base.source s pt act = .finish (.overlap ms cells next) := by
+  have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
+  have at_ := List.find?_some site
+  obtain ⟨f, fn, sound⟩ := formed s hs
+  have loop : s.form ≠ .run → (∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
+      (enterWith f.body s.first 0).isSome = true) →
+      ∃ ms cells next, siteRow c.base.params c.base.source s pt act = .finish (.overlap ms cells next) := by
+    rintro form ⟨pi, info, _, body⟩
+    obtain ⟨⟨first, passed⟩, into⟩ := Option.isSome_iff_exists.mp body
+    cases range with
+    | none =>
+      cases kind : s.form with
+      | run => exact absurd kind form
+      | loop | certified => simp [kind, role] at at_
+    | some r =>
+      obtain ⟨lower, upper⟩ := r
+      cases kind : s.form with
+      | run => exact absurd kind form
+      | loop | certified =>
+        simp only [siteRow, fn, kind, info, into, role]
+        exact ⟨_, _, _, rfl⟩
+  cases kind : s.form with
+  | run =>
+    simp only [kind] at sound
+    obtain ⟨_, entries, last⟩ := sound
+    obtain ⟨ms, launch, _⟩ := mapM_ok_each (entries pt.inside act pt.refs)
+    have ready : s.ready f pt = true := by
+      unfold SourceSite.ready
+      rw [role]
+    cases final : s.positions.getLast? with
+    | none =>
+      rw [final] at last
+      cases last
+    | some p =>
+      cases next : followingWith f.body p with
+      | none =>
+        rw [final, Option.bind_some, next] at last
+        cases last
+      | some r =>
+        simp only [siteRow, fn, kind, ready, launch, final, next, Option.bind_some, Option.map_some, ↓reduceIte]
+        exact ⟨_, _, _, rfl⟩
+  | loop | certified =>
+    simp only [kind] at sound
+    exact loop (by rw [kind]; exact nofun) sound
 
 private theorem memberCallRow_ends {pt : SourcePt} (held : c.callHeld pt.fn pt.pos = true) (caller : ActId) :
     RowEnds (Control.Settled c.Placed) RowFine (memberCallRow c.base.params c.base.source pt caller) := by
