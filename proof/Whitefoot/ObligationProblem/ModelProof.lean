@@ -2421,6 +2421,21 @@ theorem selectCases_names {name chosen other : String} {c : Cond} {choice : Opti
   | false =>
     exact absurd h (by simp [Env.selectCases, hn, hc])
 
+/-- The places a header's version may change have no ranges. -/
+theorem headerKept_ranges {n : SNode σ} {k : String × List Der.ChangedShape} (h : E.headerKept n = some k) :
+    ∀ c ∈ k.2, c.ranges = [] := by
+  obtain ⟨name, kind, ty⟩ := n
+  unfold Env.headerKept at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+      intro c hc
+      obtain ⟨_, _, hc⟩ := List.mem_flatMap.1 hc
+      exact changedShapes_ranges c hc
+    · cases h
+  · cases h
+
 /-- What the problem says of a loop header's version holds. -/
 theorem Base.header_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) {name entering : String} {pats : List ChangedPlace} {projected : Bool}
@@ -2429,6 +2444,7 @@ theorem Base.header_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSet
     {self o : Nat} (hself : E.ver (.node name) = .ok self) (hold : E.ver (.node k.1) = .ok o) (js : List Der.Join) :
     Der.VerDef.holds J self js (.kept o k.2) := by
   intro q hq
+  rw [any_touches (headerKept_ranges hk)] at hq
   rw [ver_mem hJ hself, ver_mem hJ hold]
   show E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) k.1 q
   cases hv : contentValue (evalAll σ v E.st) name with
