@@ -189,6 +189,7 @@ theorem taken_goes (making : Making R src f fn s0 pi rd fuel written ak op tag x
   · exact nomatch making.quiet _ mem
   · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows taken.along (making.onEdge h H)
       (fun act mem crossed => ?_) fun pre root post eq => nomatch making.quiet (.leave root) (by
+        have eq : acts ++ [.own name ty] ++ after = pre ++ .leave root :: post := eq
         rw [eq]
         exact List.mem_append_right _ List.mem_cons_self)
     rw [within act mem] at crossed
