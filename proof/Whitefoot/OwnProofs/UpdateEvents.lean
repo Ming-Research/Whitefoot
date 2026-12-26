@@ -190,7 +190,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
         rw [List.length_append, List.length_singleton]
         omega)] at index
       rcases List.mem_append.mp (List.mem_of_getElem? index) with hs | hs
-      · exact struck s hs nonread
+      · exact (struck s hs nonread).2
       · exact absurd (reads s hs) nonread) (fun path a size _ matched held =>
       ((bare_usable (I.recut path) shape size quiet readyp (no_part ok) namedp).itself ((I.recut path).under memp)
         matched held (by simp)).2.1)
@@ -297,7 +297,7 @@ theorem read_left (I : Inside d pre post (.update p f args ws)) (take : ¬ targe
         · rw [List.mem_singleton.mp hs] at nonread
           exact absurd (by simp [take]) nonread
       · rcases List.mem_append.mp hs with hs | hs
-        · exact struck s hs nonread
+        · exact (struck s hs nonread).2
         · exact absurd (reads s hs) nonread) d.path le (Nat.le_refl _)
   exact ⟨b, O, fun z hz => (O.dead z hz).2, .of_roots plain (d.acts.trans (d.cut I.path₁).acts.symm) roots, J.ready, J.keys, J.named,
     parts, fun z hz => ⟨(J.captured z hz).1, (J.captured z hz).2, by simp⟩⟩

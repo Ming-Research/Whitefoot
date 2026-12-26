@@ -399,7 +399,7 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
   have roots := roots_since (gone := l.flatMap (takes d.context)) (N := d.made) I.path₁ (fun i s low high at_ nonread => by
     have hs := I.since eq count low high at_
     rw [before] at hs
-    exact struck.append (Struck.reads reads) s hs nonread) d.path le (Nat.le_refl _)
+    exact (struck.append (Struck.reads reads) s hs nonread).2) d.path le (Nat.le_refl _)
   exact ⟨b, J.operands, fun y hy => (J.operands.dead y hy).2,
     .of_roots (fun y hy => J.operands.plain hy) (d.acts.trans (d.cut I.path₁).acts.symm) roots, J.ready, J.keys, J.named, parts,
     fun y cap => ⟨(J.captured y cap).1, (J.captured y cap).2, by simp⟩⟩

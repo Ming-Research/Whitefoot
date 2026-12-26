@@ -373,9 +373,25 @@ theorem EventJudged.captured_after (J : EventJudged c a e) {xs : List (Arg Ty)} 
   exact J.captured made hp later (List.mem_append_right _ sits) consumes strikes.hit
 
 /-- What a list of accesses that take operands does to the bindings: each that
-is no read strikes one taken. -/
+is no read consumes from one taken. -/
 def Struck (gone : List String) (left : List (SAccess Ty)) : Prop :=
-  ∀ s ∈ left, s.kind ≠ .read → ∃ y ∈ gone, Strikes s y
+  ∀ s ∈ left, s.kind ≠ .read → s.kind = .consume ∧ ∃ y ∈ gone, Strikes s y
+
+omit [DecidableEq Ty] in
+/-- An operand is read or consumed. -/
+theorem argument_takes {kw : ReadWidths} {x : Arg Ty} {s : SAccess Ty} (mem : s ∈ RowTail.argAccesses kw c a x)
+    (nonread : s.kind ≠ .read) : s.kind = .consume := by
+  cases x with
+  | ref p => exact absurd (resolveAccesses_read mem) nonread
+  | own l =>
+    cases l with
+    | lit v => cases mem
+    | use p m =>
+      rcases List.mem_append.mp mem with h | h
+      · exact absurd (resolveAccesses_read h) nonread
+      · cases m with
+        | bare => exact absurd (valueRead_read h) nonread
+        | move => rw [List.mem_singleton.mp h]
 
 /-- An operand judged after others, which an event evaluates after the accesses
 `lead`. -/
@@ -405,7 +421,7 @@ theorem EventJudged.operand (J : EventJudged c a e) {xs : List (Arg Ty)} {lead :
       ⟨x, List.mem_cons_self, argument_reads hp hsb⟩)) taken cap
   · obtain ⟨y, hy, hs⟩ := List.mem_flatMap.mp hs
     obtain ⟨z, taken, strikes⟩ := operand_strikes hs nonread (owns y hy)
-    exact ⟨z, List.mem_flatMap.mpr ⟨y, hy, taken⟩, strikes⟩
+    exact ⟨argument_takes hs nonread, z, List.mem_flatMap.mpr ⟨y, hy, taken⟩, strikes⟩
 
 /-- A place judged after all of an event's operands. -/
 theorem EventJudged.after (J : EventJudged c a e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
@@ -426,7 +442,7 @@ theorem EventJudged.after (J : EventJudged c a e) {xs : List (Arg Ty)} {rest : R
   · exact J.captured_after (lead := []) (by rw [List.nil_append]; exact made oneRead 0) mem later taken cap
   · obtain ⟨y, hy, hs⟩ := List.mem_flatMap.mp hs
     obtain ⟨z, taken, strikes⟩ := operand_strikes hs nonread (owns y hy)
-    exact ⟨z, List.mem_flatMap.mpr ⟨y, hy, taken⟩, strikes⟩
+    exact ⟨argument_takes hs nonread, z, List.mem_flatMap.mpr ⟨y, hy, taken⟩, strikes⟩
 
 /-! ## An event that writes whole bindings only -/
 

@@ -110,7 +110,7 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
       a.place.overlaps acc.place = false := by
     intro b K U own
     obtain ⟨y, hy, root⟩ := struck_root (gone := l.flatMap (takes d.context))
-      (fun s high index nonread => struck s (own s high index nonread) nonread) made nonread
+      (fun s high index nonread => (struck s (own s high index nonread) nonread).2) made nonread
     exact ov_overlaps_of_root fun same =>
       U.off_left (fun y hy => (U.operands.dead y hy).1) at_ mem T y hy (same ▸ root)
   have where_ := fun s (high : i < d.made) index nonread =>

@@ -41,10 +41,11 @@ structure Operands (c : Ctx Ty) (a b : AState Ty) (gone : List String) : Prop wh
   nodup : b.live.Nodup
   res : ∀ p, resolve b p = resolve a p
   dead : ∀ y ∈ gone, c.body.isOwn y = true ∧ y ∉ b.live
+  alive : ∀ y ∈ gone, y ∈ a.live
 
 omit [DecidableEq Ty] in
 theorem Operands.start (inv : RowOwners.RInv c a) (nodup : a.live.Nodup) : Operands c a a [] :=
-  ⟨.refl a, inv, nodup, fun _ => rfl, fun _ h => by cases h⟩
+  ⟨.refl a, inv, nodup, fun _ => rfl, fun _ h => by cases h, fun _ h => by cases h⟩
 
 /-- An operand's place is rooted at no state, and a consumed one at a binding
 that owns it. -/
@@ -77,11 +78,16 @@ theorem Operands.next (h : Operands c a b gone) {x : Arg Ty} (rooted : Rooted x)
         have clean : (useLeaf c b (.use p .move)).2 = [] := clean
         obtain ⟨y, hy, narrow, inv, nodup, off, res⟩ :=
           RowShape.move_after h.inv h.nodup (rooted p .move rfl) clean
-        refine ⟨⟨h.restricts.trans narrow, inv, nodup, fun q => (res q).trans (h.res q), fun z hz => ?_⟩, ?_⟩
+        refine ⟨⟨h.restricts.trans narrow, inv, nodup, fun q => (res q).trans (h.res q), fun z hz => ?_,
+          fun z hz => ?_⟩, ?_⟩
         · rcases List.mem_append.mp hz with hz | hz
           · exact ⟨(h.dead z hz).1, fun live => (h.dead z hz).2 (narrow.live z live)⟩
           · obtain rfl : z = y := by simpa [takes, hy, eq_comm] using hz
             exact ⟨(RowTail.ownRoot_some hy).2.1, off⟩
+        · rcases List.mem_append.mp hz with hz | hz
+          · exact h.alive z hz
+          · obtain rfl : z = y := by simpa [takes, hy, eq_comm] using hz
+            exact h.restricts.live _ (((leaf_used (c := c) (b, []) (.use p .move)).2 clean).2.1.2 _ hy)
         · intro q e
           cases e
           exact ⟨y, hy⟩

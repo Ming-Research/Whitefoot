@@ -329,7 +329,7 @@ theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Read
       have hs := I.since eq count low high at_
       rw [before] at hs
       rcases List.mem_append.mp hs with hs | hs
-      · obtain ⟨y, hy, strikes⟩ := struck s hs nonread
+      · obtain ⟨_, y, hy, strikes⟩ := struck s hs nonread
         exact ⟨y, List.mem_append_left _ hy, strikes⟩
       · obtain ⟨y, hy, strikes⟩ := writes s hs nonread
         exact ⟨y, List.mem_append_right _ hy, strikes⟩) d.path le (Nat.le_refl _)

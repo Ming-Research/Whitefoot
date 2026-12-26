@@ -252,7 +252,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     refine (update_index I eq before reads low (by rw [← count]; exact high) at_ nonread).imp id fun hs => ?_
     obtain ⟨u, _, inside⟩ := List.mem_flatMap.mp hs
     obtain ⟨takes_, plain⟩ := operand_takes inside nonread
-    exact ⟨takes_, plain, struck s hs nonread⟩
+    exact ⟨takes_, plain, (struck s hs nonread).2⟩
   by_cases take : targetConsumed d.context p = true
   · have later : laterArgumentRejections d.context (d.after pre) (.update p f args ws) = [] :=
       laterArguments_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
