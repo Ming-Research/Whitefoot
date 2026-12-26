@@ -12,7 +12,7 @@ Forming `&s[i]` reads the segment's length `s[i].len` and forming `&s.all` reads
 - rejected: an agent proposed counting the read for overlap only and leaving it out of effect rows; the overseer rejected it for the owner, because a caller would not see the read of a callee, and a wrong permission would remain across a call.
 
 ### decision ring-element-formation-reads-the-element
-Forming a reference through a subscript written on a `Ring`, as `&r^[i]` or `&r^[i].a`, reads the place it names, in effect rows and in the overlap judgment.
+In the draft `spec/next/`, forming a reference through a subscript written on a `Ring`, as `&r^[i]` or `&r^[i].a`, reads the place it names, in effect rows and in the overlap judgment.
 - rejected: an agent proposed counting it as a read of `r.head`; the owner rejected it, because a function that forms and then writes the element would declare `reads(r.head)`, which a direct write does not, and rows would show how the ring is stored.
 - rejected: an agent proposed leaving the rule and calling the read of `head` internal to an implementation; the owner rejected it, because the checker would still permit the overlap, each implementation would have to order the two itself, and `pure` would no longer mean reading nothing.
 
