@@ -84,7 +84,7 @@ def readOnlyBegin (node : Nat) : Pt × (Row Pt → Row Pt) :=
 
 /-- `main`: makes a source, another and a watch, starts the context that
 fires with the second, and waits for the state through a view of the watch. -/
-def waits (fires : Bool := true) (fire := cancelFire) (closeWatch := close "CancelWatch") : Lowered :=
+def waits (fires : Bool := true) (closeWatch := close "CancelWatch") : Lowered :=
   { prog := [
       { result := some "Status",
         locals := [("source", "CancelSource", .own), ("other", "CancelSource", .own), ("watch", "CancelWatch", .own),
@@ -103,7 +103,7 @@ def waits (fires : Bool := true) (fire := cancelFire) (closeWatch := close "Canc
           nd [.call 7 [.own (mv (B "watch"))] [] none false] [11],
           nd [.scopeExit [["view"]]] [12],
           nd [retStatus 0] []] },
-      cancelSource, cancelShare, cancelWatch, cancelState, fire, close "CancelSource", closeWatch, firing fires]
+      cancelSource, cancelShare, cancelWatch, cancelState, cancelFire, close "CancelSource", closeWatch, firing fires]
     guards := [((0, "s"), fun hs => hs.all fun h => (OwnFixture.ownedOf h).isTrue)]
     patch := [readOnlyBegin 6] }
 
@@ -127,6 +127,22 @@ def never (fired : Bool) : Lowered :=
     guards := [((0, "s"), fun hs => hs.all fun h => (OwnFixture.ownedOf h).isTrue == fired)]
     patch := [readOnlyBegin 3] }
 
+/-- `main`: makes a source and a watch, fires through a reference to the one
+of `param`'s type, and closes both. -/
+def firesThrough (param : T) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("source", "CancelSource", .own), ("watch", "CancelWatch", .own)],
+        nodes := [
+          nd [.call 1 [] [] (some "source") false] [1],
+          nd [.call 3 [.ref (B "source")] [] (some "watch") false] [2],
+          nd [.call 5 [.ref (B (if param == "CancelSource" then "source" else "watch"))] [] none false] [3],
+          nd [.call 6 [.own (mv (B "source"))] [] none false] [4],
+          nd [.call 7 [.own (mv (B "watch"))] [] none false] [5],
+          nd [retStatus 0] []] },
+      cancelSource, cancelShare, cancelWatch, cancelState, cancelFire param, close "CancelSource",
+      close "CancelWatch"] }
+
 /-- The premises the program misses. -/
 def missed (L : Lowered) : List String :=
   [("accepted", accepted cells L.pr L.prog), ("programFormed", programFormed cells L.pr L.prog),
@@ -146,11 +162,13 @@ def run (L : Lowered) : String :=
 -- A context that only closes its source leaves the guard false: the run does not end.
 #eval expectEq "a close fires nothing" (missed (waits false), run (waits false))
   ([], s!"[], {(none : Option Nat)}, true")
--- A close that ends no handle leaves an owner in scope.
-#eval expectEq "a close that ends no handle"
-  (missed (waits (closeWatch := close "CancelWatch" false))).isEmpty false
--- A firing through a watch writes a state its handle may only read.
-#eval expectEq "a firing through a watch" (missed (waits (fire := cancelFire "CancelWatch"))).isEmpty false
+-- A close that ends no handle leaves its parameter, an owner, to its return.
+#eval expectEq "a close that ends no handle" (missed (waits (closeWatch := close "CancelWatch" false))) ["releases"]
+-- A firing through a watch writes a state its handle may only read; the same
+-- program that fires through its source misses nothing.
+#eval expectEq "a firing through a watch" (missed (firesThrough "CancelWatch")) ["readOnlyStatesKept"]
+#eval expectEq "a firing through a source" (missed (firesThrough "CancelSource"), run (firesThrough "CancelSource"))
+  ([], s!"[], {some 0}, true")
 
 -- The state of a `cancel_never` watch is unfired, and a wait for its firing never ends.
 #eval expectEq "a watch that never fires" (missed (never false), run (never false)) ([], s!"[], {some 0}, true")

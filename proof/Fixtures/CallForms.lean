@@ -206,6 +206,23 @@ def handlesAtHost (t : List Event) : Bool :=
     | .hostProduce _ v ws => held v || ws.any held
     | _ => false
 
+/-- The events of a call with one argument, one outcome and one value the host
+writes: of one that does not wait, and of one that waits. -/
+private def callAtOnce (arg out write : Owned) : List Event :=
+  [Event.mk [] (.hostNow "f" [arg] 0 (.owned out) [.owned write] []) [] false]
+private def callThatWaits (arg out write : Owned) : List Event :=
+  [Event.mk [] (.hostCall "f" [arg] 0) [] false, Event.mk [] (.hostProduce 0 (.owned out) [.owned write]) [] true,
+   Event.mk [] (.hostResume 0) [] false]
+
+-- A watch, a struct that holds a handle, is found as the argument, the outcome
+-- and the write of each, and a struct with no handle is not.
+#guard
+  let plain : Owned := .agg false 0 (Parts.ofList [some .unit])
+  let watch : Owned := .agg false 0 (Parts.ofList [some (.handle ([], 0))])
+  [callAtOnce, callThatWaits].all fun call =>
+    !handlesAtHost (call plain plain plain) && handlesAtHost (call watch plain plain) &&
+      handlesAtHost (call plain watch plain) && handlesAtHost (call plain plain watch)
+
 private def describe (o : Outcome (CallPoint SourcePt)) : String :=
   match o with
   | .ended h m => s!"ended with {reprStr (statusOf h)}, host calls {(hostCalls m.trace.toList).map (·.1)}, {
