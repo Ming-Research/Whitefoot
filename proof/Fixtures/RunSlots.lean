@@ -28,8 +28,9 @@ structure HeldRun where
   ofReference : Bool
   /-- Whether its path starts at the elements a range parameter captured. -/
   ofParameter : Bool
-  /-- Whether the target's path leads to storage that has elements. Of the
-  elements a parameter captured it does not: no step names each of them. -/
+  /-- Whether the target's path leads to storage that has slots beside its
+  measures. The run a parameter was given is of a type that has none: each
+  place below it counts as a slot. -/
   placed : Bool
   inSlots : Bool
   /-- Whether the path would lead to the words of the length in place of the
@@ -60,7 +61,7 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
             | .interval _ _ _ (some _) => true
             | _ => false
           ofParameter := t.projection.isSome && t.path.isEmpty
-          placed := es.any fun q => (past q).any fun (el, _) => (σ.element el).isSome
+          placed := es.any fun q => (past q).any fun (el, _) => (σ.element el).isSome && !(σ.slotsPath el).isEmpty
           inSlots := slotted es, words := slotted (es.map wordBeside) && es.all fun q => (past (wordBeside q)).isSome }
     found.getD []
 
@@ -99,7 +100,7 @@ def ofParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) {\n
   (lines ([four, "work(part: &v[0_u64..4_u64]);"] ++ reads))
 
 /-- Each run lies in slots, and some run is as `seen` asks. Where the path
-leads to storage with elements, words of the length in their place would not lie so.
+leads to such storage, words of the length in their place would not lie so.
 `called` says that the run also has the runs a parameter was given. -/
 def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : Bool := false) : IO Unit :=
   expectRun what (fun rs => rs.all (fun r => r.inSlots && (r.size == 0 || (if r.placed then !r.words else called))) &&
