@@ -23,7 +23,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#2096, #2010, #2025, #2026 and #2033),
+   divides the first into parts (#2096, #2010, #2025, #2026, #2153 and #2154),
    `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
    #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -39,10 +39,12 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    clause `others` of the first, but for the hidden slots, where each root of
    the state is placed within what the strand can read. What members run in
    order add to the first, whose activations a strand's frames read, is
-   `SiteFramesStand` (#2024).
+   `SiteFramesStand` (#2024), proved in `DescribeProof/SiteFrames.lean`.
 6. `SiteStepsTaken` (#2024): an overlap site begins its members where the
    activation that reached it stands, and a member's return leads on from the
-   point after its statement's call.
+   point after its statement's call. `DescribeProof/SiteReturns.lean` proves it
+   from `HeaderPartsFollow` (#2128), which says of the symbolic code alone what a
+   loop's header lists of the writes to a referent the loop writes in part.
 
 A member run in order is a statement of the activation that reached its site
 [PAR-1]: every piece reads it there (`PointReading`). The entry of a member runs
@@ -110,7 +112,7 @@ inductive SymStep (c : C) (derives : State σ → Obligation → Bool) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
       ActsTaken σ st acts a a' prior out →
       SymStep c derives p a prior q { a' with took := fun x => if x == j then some i else a'.took x }
-        (fun w => ∃ v, out v ∧ w = v.atJoin (st.applyAll acts) a' j i)
+        (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → ActsTaken σ st acts a a' prior out →
@@ -212,6 +214,29 @@ def Held.placeBelow : Held → Path → Option Place
   | .range _ es _, i :: q => es[i]?.map fun p => { p with path := p.path ++ q }
   | _, _ => none
 
+/-- The captures of the reference parameters whose referents a state's roots
+are. -/
+def capturesOf {σ : StateSetting} (st : State σ) (memo : List (String × Option Held)) :
+    List (String × FormalReads × Held) :=
+  st.roots.filterMap fun x => (st.formal? x.1).bind fun d => (contentIn memo d.capture).map fun h => (x.1, d, h)
+
+/-- What `versionsFollow` asks of one root. -/
+def rootFollows (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (memo : List (String × Option Held))
+    (captures : List (String × FormalReads × Held)) (r ver : String) : Bool :=
+  match st.formal? r with
+  | none => (rootProblems σ st a memo r ver).isEmpty
+  | some d =>
+    match contentIn memo d.capture with
+    | none => false
+    | some h =>
+      let elsewhere := captures.flatMap fun (r', d', h') =>
+        if r' == r || d'.writes.isEmpty then [] else heldPlaces h'
+      let free := fun (q : Path) => (h.placeBelow q).any fun p => elsewhere.any (·.covers p)
+      match contentValue memo ver, captureContents a.store h with
+      | some x, some y => ownedAlike free [] x y
+      | none, none => true
+      | _, _ => free []
+
 /-- Whether the version of each reference parameter's referent and what the
 store holds there have one shape and differ only at or below a place another
 reference parameter refers to that the function's row writes through. A
@@ -220,22 +245,8 @@ another root changes the store alone (`PlaceApart`), and the version's other
 parts are what the store holds. Any other root holds its version's content. -/
 def versionsFollow (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Bool :=
   let memo := evalAll σ v st
-  let captures := st.roots.filterMap fun (r, _) =>
-    (st.formal? r).bind fun d => (contentIn memo d.capture).map fun h => (r, d, h)
-  st.roots.all fun (r, ver) =>
-    match st.formal? r with
-    | none => (rootProblems σ st a memo r ver).isEmpty
-    | some d =>
-      match contentIn memo d.capture with
-      | none => false
-      | some h =>
-        let elsewhere := captures.flatMap fun (r', d', h') =>
-          if r' == r || d'.writes.isEmpty then [] else heldPlaces h'
-        let free := fun (q : Path) => (h.placeBelow q).any fun p => elsewhere.any (·.covers p)
-        match contentValue memo ver, captureContents a.store h with
-        | some x, some y => ownedAlike free [] x y
-        | none, none => true
-        | _, _ => free []
+  let captures := capturesOf st memo
+  st.roots.all fun (r, ver) => rootFollows σ st a memo captures r ver
 
 /-- `versionsFollow` under every valuation a run admits. -/
 def VersionsFollowStore {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
@@ -1012,7 +1023,8 @@ variable {R : Reader}
 a start, over the node of chapter 9's view the point stands at.
 `comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
 machine from the answers of the states there and of the function's row
-(`RowApartHoldsAt`); #1967 takes it of the machines so far, in the induction
+(`RowApartHoldsAt`, which `RowApartSound` gives where no parallel group's
+permission was taken); #1967 takes it of the machines so far, in the induction
 that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Machine SourcePt) : Prop :=
@@ -1046,7 +1058,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   ownership : OwnershipPremises w src env
   calls : CallPremises w src env
   contexts : ContextPremises w src env
-  rows : RowPremises (R := R) src env
+  rows : RowPremises w src env
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
@@ -1321,11 +1333,12 @@ inductive TakenSparing (h : Held) :
 /-- The reference value `ref` is live after some acts of an edge, which lead from
 the arrival `a0` in the state `st` to `a`, under a valuation they admit.
 
-- `held`: a valid binding holds it (`referenceValid`).
+- `held`: a valid binding holds it (`heldReferenceValid`).
 - `made`: one of the acts gave it its name (`Act.givesReference`), and no act
   since ends it. An act that takes a run of a reference takes it of one that is
-  live there. That is asked here because `sliceAt` and `rangeAt` read an unheld
-  reference's validity of the history alone, which no act constrains for it.
+  live there. That is asked here because `sliceAt` counts an unheld reference
+  whatever has happened since it was formed (`referenceValid`), and `rangeAt`
+  reads its validity of the history alone, which no act constrains for it.
 
 A reference that an act of the edge made and a later one ended is not live: a
 block whose last statement puts a reference to its own binding into an outer one
@@ -1333,7 +1346,7 @@ makes it and ends it on one edge. -/
 inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation → Prop) :
     List (Act σ) → ArrivalAt σ → (SValuation → Prop) → SValuation → String → Prop
   | held (acts : List (Act σ)) (a : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation) (ref : String) :
-      referenceValid (st.applyAll acts) a v ref = true → LiveReference st a0 inputs acts a out v ref
+      heldReferenceValid (st.applyAll acts) a v ref = true → LiveReference st a0 inputs acts a out v ref
   | made (before since : List (Act σ)) (act : Act σ) (b c a : ArrivalAt σ) (there after out : SValuation → Prop)
       (v : SValuation) (ref : String) (h : Held) :
       ActsTaken σ st before a0 b inputs there → ActsTaken σ (st.applyAll before) [act] b c there after →
@@ -1355,9 +1368,7 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
   ∃ w, captureContents s h = some w ∧
     match h with
     | .ref _ _ => typedHeld σ (.owned w) ty = true
-    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ∃ el, σ.element ty = some el ∧
-        ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome ∧
-          ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
+    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
 /-- Along a run of an activation, each live reference whose target the state
@@ -1610,6 +1621,37 @@ def JoinsAndHeaders : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ m prior => JoinsTake R src m prior
 
+/-! ## What a loop leaves of a referent it writes in part (#2128) -/
+
+/-- What a loop's header lists of the writes to a reference parameter's
+referent is every place at which its next-header input's version of the
+referent can differ from the version on entering the loop.
+
+Where the loop writes a part of the referent of `r` and never all of it, the
+header's version is the entering one with what the store holds at the listed
+places (`headerOverlay`). At an arrival over a back edge whose input's versions
+follow the store, the header's version of such a referent follows it too. At
+the other places the entering version holds what the input's does, since the
+transfers of the loop's body write only at listed places
+(`HeaderInfo.writes`), and that is a fact of the code `srcCode` builds alone.
+
+`T` is the header's state, `v` a valuation of the input and `w` one of the
+header, as `FromHeader` relates them. -/
+def HeaderPartsFollow : Prop :=
+  AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
+    StateLaws (R.setting src) →
+    ∀ q e p eacts acts h est st T, SymCode.into (R.symbolic src) q = .header e eacts h →
+      (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q →
+      R.stateAt src e = some est → R.stateAt src p = some st → R.stateAt src q = some T →
+    ∀ r d ver, (est.applyAll eacts).formal? r = some d → r ∈ h.overlayRoots →
+      (∀ c ∈ h.writes, c.1 = r → c.2.whole = false) → (r, ver) ∈ T.roots →
+    ∀ (a : ArrivalAt (R.setting src)) v w, CoversUnder (R.setting src) (st.applyAll acts) a v →
+      versionsFollow (R.setting src) (st.applyAll acts) v a = true →
+      KeepsInputs (est.applyAll eacts) v w → w.own (h.name ++ " " ++ r) = rootContent (est.applyAll eacts) a r →
+      CoversUnder (R.setting src) T a w →
+      let memo := evalAll (R.setting src) w T
+      rootFollows (R.setting src) T a memo (capturesOf T memo) r ver = true
+
 /-! ## Piece 6: the steps of an overlap site (#2024) -/
 
 /-- What the steps that only an overlap site makes are of the activation that
@@ -1642,9 +1684,11 @@ structure SiteStepsTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machin
   returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     p.returnsMember = true → R.ReachedFrom src m prior s f (SPt.of p)
 
-/-- An overlap site's own steps, where the code is formed. -/
+/-- An overlap site's own steps, where the code is formed. A loop's back edge
+can leave the return of a site's last member, so the versions over it take
+`HeaderPartsFollow`. -/
 def SiteStepsTaken : Prop :=
-  AcceptedCodeFormed → EveryDescribed SiteStepsTake
+  AcceptedCodeFormed → HeaderPartsFollow → EveryDescribed SiteStepsTake
 
 /-! ## Calls started before a loop (#2063) -/
 
@@ -1707,7 +1751,7 @@ of theirs is stuck for a reason of an operation's. Proved in
 def PiecesDescribe : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic →
-    StartedCallsPrecede → SiteStepsTaken →
+    StartedCallsPrecede → HeaderPartsFollow → SiteStepsTaken →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
     DescribePremises w permits src env →
       SymCode.Ordered (R.symbolic src) ∧ DescribedInOrder (R := R) src env

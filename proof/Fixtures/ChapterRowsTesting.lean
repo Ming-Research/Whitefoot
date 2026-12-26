@@ -1,0 +1,94 @@
+import Fixtures.ChapterSetting
+import Fixtures.WindowLaws
+
+/-!
+# The row law at the types a program has (OP-17, PRE-1, #2074)
+
+`ChapterInput.Lawful.rowKeeps` is a premise of the chapters' setting, which the
+parts that fill the operation table's rows owe. `WindowLaws.lean` evaluates the
+law on a fixture's windows. Here it is evaluated on `chapterSetting`, whose slots
+and words come from TYPE-12's table, filled with the table's own rows and the
+effect rows PRE-1 declares, at a value of each window type a record admits.
+A setting in which the law failed would leave the theorems nothing to say of a
+program.
+-/
+
+namespace ChapterRowsTesting
+
+open Kernel ChapterSettingCases
+open StateCounter.CallValues (records paramsOf)
+open StateCounter.CallPremisesTesting (recordRow)
+
+/-- `own`'s program with the table's rows. `typedOnly` says that a row answers
+only at operands of its types. -/
+def filled (typedOnly : Bool) (writes : String → List (String × RowRegion) := recordRow) : ChapterInput :=
+  { input with
+    rowOp := fun f => (records.lookup f).map fun _ => f
+    rowWrites := writes
+    rowRefs := fun f => (paramsOf f).zipIdx.filterMap fun ((x, isRef), i) => if isRef then some (x, i) else none
+    rowStored := fun op os => do
+      guard (!typedOnly || os.all fun o => σ.typed o.2 o.1)
+      let (row, _) ← records.lookup op
+      let r ← row.eval Layouts.machine (← os.mapM fun o => MT.ownedTy? o.1) (os.map (·.2))
+      some (r.windows, r.result) }
+def table : StateSetting := (filled true).chapterSetting
+
+/-- A window of the elements `es` with `cap` slots, from the slot `head` on. -/
+def win (t : Ty) (es : List Int) (cap : Nat) (head : Nat := 0) : MT × Owned :=
+  (.owned t, storage es.length cap head (View.slots { elems := es.map byte, cap, head }))
+def number (z : Int) : MT × Owned := (.owned Ty.u64, .int 64 false z)
+def value (z : Int) : MT × Owned := (.owned Ty.u8, byte z)
+
+/-- The calls of the records that write parts of a window of the type `t`, whose
+elements start at `head`. -/
+def calls (t : Ty) (head : Nat) (indexed : Bool := true) : List (String × List (MT × Owned)) :=
+  let w := fun es => win t es 4 head
+  [("place_back", [w [7, 8], value 9]), ("place_back", [w [], value 9]), ("place_back", [w [5, 6, 7], value 9]),
+   ("take_back", [w [7, 8, 9]]), ("take_back", [w [7]]), ("take_back", [w [5, 6, 7, 8]]), ("clear", [w [7, 8]])] ++
+  if indexed then
+    [("insert_at", [w [7, 8], number 1, value 9]), ("remove_at", [w [7, 8, 9], number 0]), ("append", [w [7, 8], w [5]]),
+     ("append", [w [], w [5, 6, 7, 8]]), ("split_off", [w [7, 8, 9], number 1, w [5]])]
+  else []
+
+/-- An element of 1024 bytes. -/
+def big (z : Int) : Owned := storage 128 128 0 (List.replicate 128 (some (.int 64 false z)))
+def bigT : Ty := Ty.prelude "Array" [Ty.u64] [.lit 128]
+def paged (es : List Int) : MT × Owned := (.owned pagedT, storage es.length 8 0 (View.slots { elems := es.map big, cap := 8, head := 0 }))
+
+def holds (σ : StateSetting) (op : String) (os : List (σ.Ty × Owned)) : Bool := WindowLaws.keeps σ op os
+
+def shapes : List (Ty × Nat) :=
+  [(Ty.prelude "Slots" [Ty.u8], 0), (Ty.prelude "Slots" [Ty.u8] [.lit 4], 0), (Ty.prelude "Ring" [Ty.u8], 3),
+   (Ty.prelude "Ring" [Ty.u8] [.lit 4], 2)]
+#guard shapes.all fun (t, h) => (calls t h).all fun (_, os) => os.all fun o => σ.typed o.2 o.1
+#guard shapes.all fun (t, h) => (calls t h).all fun (op, os) => holds table op os
+#guard [("place_back", [paged [1, 2, 3], (.owned bigT, big 9)]), ("take_back", [paged [1, 2, 3, 4, 5]]), ("clear", [paged [1]])].all
+  fun (op, os) => os.all (fun o => σ.typed o.2 o.1) && holds table op os
+-- A plain window appended to a ring, and the converse.
+#guard [("append", [win ringT [7, 8] 4 3, win slotsT [5] 2]), ("append", [win slotsT [7, 8] 4, win ringT [5, 6] 3 2])].all
+  fun (op, os) => holds table op os
+
+-- What it says of the elements and the words of a real window.
+def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
+#guard spared "place_back" "w" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
+#guard spared "take_back" "w" (win ringT [7, 8, 9] 4 3) == ([0, 1], ["cap", "head"])
+#guard spared "split_off" "dst" (win slotsT [5, 6] 4) == ([0, 1], ["cap"])
+
+-- An effect row that leaves out what the row writes breaks it: the length, and the slot appended to.
+def unwritten (r : RowRegion) : StateSetting :=
+  (filled true fun f => (recordRow f).filter fun e => e.2 != r).chapterSetting
+#guard !holds (unwritten { path := [], selection := .measure "len" }) "place_back" [win slotsT [7, 8] 4, value 9]
+#guard !holds (unwritten { path := [], selection := .all }) "remove_at" [win slotsT [7, 8, 9] 4, number 0]
+
+/-- A ring whose start is stored as a `u8`, which is no value of the type. The
+table's own function reads it all the same, and no offset of it selects a slot. -/
+def narrow : MT × Owned :=
+  (.owned ringT, .agg false 0 (Parts.ofList [some (.int 64 false 2), some (.int 64 false 4), some (byte 0),
+    some (.agg false 0 (Parts.ofList (full [7, 8] ++ [none, none])))]))
+#guard !σ.typed narrow.2 narrow.1
+#guard (table.rowStored "place_back" [narrow, value 9]).isNone
+-- So the law needs rows that answer at typed operands alone.
+#guard ((filled false).chapterSetting.rowStored "place_back" [narrow, value 9]).isSome &&
+  !holds (filled false).chapterSetting "place_back" [narrow, value 9]
+
+end ChapterRowsTesting

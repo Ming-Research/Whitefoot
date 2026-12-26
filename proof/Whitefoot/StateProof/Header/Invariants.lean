@@ -871,23 +871,18 @@ theorem owedFrom_holds {k : PlaceKind} {s : Stated} :
 
 /-- A header no batch rejects derives each obligation of its invariants in
 each batch's state. -/
-theorem batch_derived {derives : State σ → Obligation → Bool} {h : HeaderInfo} {formed : Option Failure}
-    {entering : State σ} {nexts : List (State σ)} (hr : headerRejection derives h formed entering nexts = none) :
+theorem batch_derived {derives : State σ → Obligation → Bool} {h : HeaderInfo}
+    {entering : State σ} {nexts : List (State σ)} (hr : headerRejection derives h entering nexts = none) :
     ∀ s ∈ baseBatchState entering h :: nexts.map (fun s => nextBatchState s h), ∀ o ∈ h.batch,
       derives s o = true := by
   unfold headerRejection at hr
-  cases formed with
-  | some f => cases hr
-  | none =>
-    dsimp only at hr
-    intro s hs o ho
-    have h1 : (rejectAt (stateDerivation σ derives) s h.name h.batch).map Sum.inr =
-        (none : Option (Failure ⊕ Rejection6)) := List.findSome?_eq_none_iff.1 hr s hs
-    have h2 := Option.map_eq_none_iff.1 h1
-    unfold rejectAt at h2
-    have h3 : firstUnderived (stateDerivation σ derives) s h.batch = none := Option.map_eq_none_iff.1 h2
-    have h4 : ¬ (!derives s o) = true := List.find?_eq_none.1 h3 o ho
-    simpa using h4
+  dsimp only at hr
+  intro s hs o ho
+  have h1 : rejectAt (stateDerivation σ derives) s h.name h.batch = none := List.findSome?_eq_none_iff.1 hr s hs
+  unfold rejectAt at h1
+  have h2 : firstUnderived (stateDerivation σ derives) s h.batch = none := Option.map_eq_none_iff.1 h1
+  have h3 : ¬ (!derives s o) = true := List.find?_eq_none.1 h2 o ho
+  simpa using h3
 
 /-- What an arrival's input gives the invariants: the state `st` its batch is
 derived in covers the arrival, derives each obligation, each clause's
@@ -909,9 +904,9 @@ theorem base_covers {entering : State σ} (hw : entering.WellFormed = true) (h :
   exact formal?_of_name hx
 
 theorem inputBatch {derives : State σ → Obligation → Bool} {entering : State σ} {h : HeaderInfo}
-    {formed : Option Failure} {nexts : List (State σ)} {input : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {nexts : List (State σ)} {input : State σ} {a : ArrivalAt σ} {v : SValuation}
     (ha : ArrivesAtHeader σ entering h nexts input a v)
-    (hr : headerRejection derives h formed entering nexts = none) :
+    (hr : headerRejection derives h entering nexts = none) :
     ∃ st, Batch derives entering h nexts a st v := by
   obtain ⟨hl, hw, hnexts, hf, harr⟩ := ha
   have hder := batch_derived hr
@@ -1125,10 +1120,10 @@ theorem meets (hl : StateLaws σ) {entering : State σ} (hw : entering.WellForme
 under the header's state, and each invariant holds in the header's point
 frame. -/
 theorem invariants_hold {derives : State σ → Obligation → Bool} (hd : DerivesSound σ derives)
-    {entering : State σ} {h : HeaderInfo} {formed : Option Failure} {nexts : List (State σ)} {input : State σ}
+    {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     {a : ArrivalAt σ} {v w : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v)
     (hapart : (headerValues σ derives entering h).bindingsApart (clauseNames h) = true)
-    (hr : headerRejection derives h formed entering nexts = none)
+    (hr : headerRejection derives h entering nexts = none)
     (hc : CoversUnder σ (headerValues σ derives entering h) a w) :
     HeldAt σ (headerValues σ derives entering h) a (clauseNames h) ∧
       ∀ s ∈ h.stated, s.scoped = true →
@@ -1192,7 +1187,7 @@ open StateProof StateProof.Growing StateProof.Extend StateProof.HeaderInvariants
 /-- STATE-5's invariants: the header's state with the invariants covers each
 arrival its values cover. -/
 theorem headerInvariantsCovered : HeaderInvariantsCovered := by
-  intro σ derives entering h formed nexts input a v w out hd ha hapart hr hav hfrom hc
+  intro σ derives entering h nexts input a v w out hd ha hapart hr hav hfrom hc
   obtain ⟨hl, hw, _, hf, _⟩ := id ha
   have w0 := wellFormed_iff.1 hw
   have hm := headerSummaries_made hl w0 (headerOk_of hf)
