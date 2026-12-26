@@ -435,8 +435,8 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
       ((range_written w.atoms isRun).trans range) (reach.written w.atoms isAbove) (by rw [prod']; exact forms')
       (StepsAs.written w.atoms isRest as) offset ?_ refers hu
     · intro a ha
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 ha
-      exact (range_written w.atoms (isAbove a ha)).trans (no a ha)
+      obtain ⟨a', ha', rfl⟩ := List.mem_map.1 ha
+      exact (range_written w.atoms (isAbove a' ha')).trans (no a' ha')
     · rw [w.exprs, written_borrow, formed] at borrow
       rw [prod']
       exact borrow
@@ -641,7 +641,7 @@ theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
   have prod : e.prod = "expr" := (written_prod w.atoms e).symm.trans (typed_prod _ mem)
   have node : ∀ {ks : List Tree}, e.kids = ks → e = .node "expr" ks := fun hk => by
     cases e with
-    | leaf _ => cases prod
+    | leaf _ => exact absurd prod (by simp [Tree.prod])
     | node _ _ =>
       cases hk
       cases prod

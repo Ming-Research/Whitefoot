@@ -119,7 +119,7 @@ theorem written_words {s : Tree} (words : ∀ k ∈ s.kids, ∃ t, k = .leaf t) 
       rw [written_kept whole hc, same]
 
 theorem written_base (x : Tok) : m.written (.node "pbase" [.leaf x]) = .node "pbase" [.leaf x] :=
-  written_words fun k hk => ⟨x, List.mem_singleton.1 hk⟩
+  written_words fun _ hk => ⟨x, List.mem_singleton.1 hk⟩
 
 theorem suffix_kids {s : Tree} (is : s.prod = "psuffix") : (m.written s).kids = s.kids.map m.written := by
   cases s with
@@ -267,7 +267,7 @@ theorem StepAs.written {s : Tree} {st : SStep} (is : s.prod = "psuffix") (h : St
 theorem StepsAs.written : ∀ {ss : List Tree} {path : SPath}, (∀ s ∈ ss, s.prod = "psuffix") → StepsAs ss path →
     StepsAs (ss.map m.written) path
   | [], [], _, _ => trivial
-  | s :: ss, _ :: _, is, ⟨h, hs⟩ =>
+  | s :: _, _ :: _, is, ⟨h, hs⟩ =>
     ⟨h.written atoms (is s List.mem_cons_self), StepsAs.written (fun x hx => is x (List.mem_cons_of_mem _ hx)) hs⟩
   | [], _ :: _, _, h => False.elim h
   | _ :: _, [], _, h => False.elim h
