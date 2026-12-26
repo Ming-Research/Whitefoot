@@ -138,24 +138,6 @@ theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty
   generalize judgeLoc d.R.tc d.context.proves l (r.extend (a :: extra)) = v at no ⊢
   cases v <;> first | rfl | exact absurd no (by decide)
 
-/-- An access that consumes a place itself has the type written at its
-address. -/
-theorem consume_address {p : RPlace Ty} (kind : acc.kind = .consume) {k : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
-    {key : Option KeyRead}
-    (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
-      acc ⟨k, locs, mark, some p, key⟩ = true) : ∃ t, d.b.placeTy d.R.tc p = some t ∧
-    RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
-  simp only [accessHeld] at held
-  split at held
-  · have typed := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2
-    unfold RowEdit.editTyped at typed
-    rw [ite_eq_right (by simp [kind])] at typed
-    split at typed
-    · simp [kind] at typed
-    · obtain ⟨u, tu, at_⟩ := any_witness typed
-      exact ⟨u, tu, beq_iff_eq.mp at_⟩
-  · cases held
-
 /-- The event consumed the place `T` in a store that held at every root what the
 boundary left there. Since then only bindings of `left` changed. -/
 structure Emptied (I : Inside d pre post e) (left : List String) (T : Place) where
@@ -465,7 +447,7 @@ theorem emptied_at (I : Inside d pre post e) {A B : List (SAccess Ty)} {locs : L
   obtain rfl := Option.some.inj index
   have kind : a.kind = .consume := kind
   have same : ∀ R, s₂.root? R = I.s₁.root? R := reads_roots (I.recut path₂) eq size reads
-  obtain ⟨U, _, typed⟩ := consume_address (d := d.cut path₂) kind held
+  obtain ⟨_, U, _, _, _, _, typed⟩ := consumed_address kind held
   have after := AttemptsRealized.count_step acc₂ move
   rw [size] at after
   refine ⟨_, s₂, acc₂, path₂, a, made, same, matched, held, ⟨{

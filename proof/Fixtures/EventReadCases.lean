@@ -4,8 +4,8 @@ import Whitefoot.WalkTests
 /-!
 # Showing `EventReadsTyped` at one read of a run
 
-`EventReadsTyped` is open (#1925), so it needs evidence that its conditions
-are met where a program runs. `RowRead` and `GuardRead` say of one read of a
+`EventReadsTyped` is proved (`eventReadsTyped`). Its conditions are met where a
+program runs. `RowRead` and `GuardRead` say of one read of a
 row, and of one read of a guard, that every condition the statement takes
 holds there and that its conclusion does too. `row_read` and `guard_read`
 prove them, without the statement, at a machine a realized run reaches, from

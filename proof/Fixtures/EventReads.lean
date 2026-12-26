@@ -7,7 +7,7 @@ import Whitefoot.FirstCaseRealizes
 /-!
 # `EventReadsTyped` at reads of two programs
 
-`EventReadsTyped` is open (#1925). Here its conditions and its conclusion hold
+The conditions of `EventReadsTyped` and its conclusion hold
 together (`RowRead`, `GuardRead`) at reads that runs reach:
 
 - the read of the `u64` upper endpoint by the header of the first concurrent

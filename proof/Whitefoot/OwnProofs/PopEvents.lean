@@ -65,7 +65,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
   have ground := ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
     (W := acc.place) (by simp) (.inr ⟨l, placed, _, under l hl, stores⟩)
-  obtain ⟨T, _, address⟩ := consume_address kind held
+  obtain ⟨_, T, _, _, _, _, address⟩ := consumed_address kind held
   have rooted : ∃ u, d.R.rootTy d.st.frames d.store acc.place.root = some u := by
     obtain ⟨u, top, _⟩ := Option.bind_eq_some_iff.mp address
     exact ⟨u, top⟩
