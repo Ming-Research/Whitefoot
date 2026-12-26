@@ -73,7 +73,7 @@ theorem exit_alone {c : Ctx Ty} {a : AState Ty} {evs : List (Ev Ty)} (formed : n
   rw [split, List.dropLast_concat]
   exact he
 
-variable {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Valuation}
+variable {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Valuation}
   {a : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
 
 /-- The bindings a scope exit of a row names are those its node ends. -/

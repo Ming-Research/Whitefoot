@@ -510,7 +510,7 @@ private theorem Tracked.hosts_step (fixed : Fixed w r₀ v ts) (t : Tracked w S 
   · exact (ne (ExitOthers.strand_id there)).elim
   · cases (show (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) = .host k d ws p u from mode)
     have run := made.running
-    have res : R.result m x f = .ok store evs (.host name args true dest writes next) := made.row
+    have res : R.result m x f = .ok store evs (.host name args true d ws p) := made.row
     exact fun q hq => t.made_host fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 run.2.2.1 run.2.2.2.1 run.2.2.2.2.1
       made.frames res hq
 
@@ -520,7 +520,7 @@ private theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ 
     (live : m.ended = none) (history : R.AgreedRun m) (next : w.At m') {new : List Event}
     (grows : m'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m m' e) (rel : FrameStep.Rel s m m')
     (moves : ∀ r, w.Old r → Standing r m.store →
-      Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store)
+      Standing r m'.store ∧ Edits (WritesUnder.Under w.chosen) r m.store m'.store)
     (within : CallScope.Within S (w.body.structuralRow R.tc) w.call.act m'.store)
     (saved : ∀ y, m'.strand? w.call.strand = some y → ∀ up, y.frames = up ++ w.below → ∀ k ∈ up, ∀ d ∈ k.dests,
       d.root ≠ r₀ ∧ ∀ z, Names v z → Protected d z)

@@ -740,7 +740,7 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r env e ms (n + 1)) (old : 
       cover := ⟨w₀, cv, cover, root⟩
       referent := refers x u hu
       inside := inside
-      old := fun d i at_ from_ => lends_not_begun G'.run (inside_root inside (start_lends hu) d i at_) from_
+      old := fun d i at_ from_ => lends_not_begun (inside_root inside (start_lends hu) d i at_) from_
       const := by
         intro k' root'
         rcases holds with ⟨_, _, other⟩ | ⟨_, other, _⟩ <;>

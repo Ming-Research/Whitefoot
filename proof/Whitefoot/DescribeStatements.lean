@@ -1151,7 +1151,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   ownership : OwnershipPremises w src env start received
   calls : CallPremises w src env start received
   contexts : ContextPremises w src env start received
-  rows : RowPremises (R := R) src env start received
+  rows : RowPremises w src env start received
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →

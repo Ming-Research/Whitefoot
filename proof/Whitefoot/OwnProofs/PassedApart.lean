@@ -101,6 +101,40 @@ theorem below_passed {v : Held} {path : RowPath} {c : Place} {ts : List Place}
 
 variable [Code C P]
 
+/-- Each reference argument of a call a row makes has a target in the state the
+call is checked in. -/
+theorem argument_located (d : RowDone C P Ty) {entry resume : P} {bindings : List (String × Held)}
+    {dests : List Place} (ctl : d.ctl = .call entry bindings dests resume) {e : Ev Ty} {fa : Nat}
+    {ws : List (RPlace Ty)} {cb : Body Ty} (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some cb) {i : Nat} {a : RPlace Ty} (actual : (callActuals e)[i]? = some (.ref a)) :
+    ∃ r, r ∈ resolve (stateBeforeLast d.context d.input d.node.evs) a := by
+  obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨x, t, param⟩ : ∃ x t, cb.params[i + callOffset e]? = some (x, t, .ref) := by
+    have typed := call.typed
+    simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at typed
+    have here := List.all_eq_true.mp typed.2 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp actual).1)
+    rw [actual] at here
+    cases p : cb.params[i + callOffset e]? with
+    | none =>
+      rw [p] at here
+      cases here
+    | some z =>
+      obtain ⟨x, t, mode⟩ := z
+      cases mode with
+      | own =>
+        rw [p] at here
+        cases here
+      | ref => exact ⟨x, t, rfl⟩
+  obtain ⟨v, _, k, a', eq, actual', typed, arg, _⟩ := call.atParam bound param
+  obtain rfl : i = k := by omega
+  obtain rfl : a = a' := Arg.ref.inj (Option.some.inj (actual.symm.trans actual'))
+  obtain ⟨G, u, prior, _, cut, good, shared, _⟩ := d.sharedBeforeLast last
+  obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
+  obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
+  obtain ⟨z, hz, _⟩ := arg.walk.concrete
+  obtain ⟨r, hr, _⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
+  exact ⟨r, hr⟩
+
 /-- No place the call writes at (`CallScope.CallWritten`) lies strictly above a
 place a passed reference selects, or at or above its range's base or a key set
 it depends on, where the callee's contract reads through the reference

@@ -133,7 +133,8 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
       obtain ⟨_, _, _, o_eq⟩ := ViewsProof.viewAt_some view
       rw [o_eq]
       exact h.paths.appended _ _)
-    (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) hclause hrd found
+    (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
+    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) hclause hrd found
 
 /-- **A reference parameter that a return's clause reads through holds what the
 call passed, and is valid where the callee ended.** What it selects is of the

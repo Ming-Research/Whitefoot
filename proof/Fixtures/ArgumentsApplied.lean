@@ -416,7 +416,7 @@ theorem resolved : PathsResolveByStep prog real := by
     h.opened, h.selfTail⟩
 
 theorem lawful : LawfulCells cells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c
@@ -739,7 +739,7 @@ theorem first_step {l : Loc FTy} {step : StepR FTy} {ts ss : List (StepR FTy)} {
 theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
     (h : real.ArgumentStorage (code twice) {} prog entryCall (ms twice) q act w) : w = v ([], 0) "a" := by
   rcases h with h | ⟨_, paths, _, arg, _⟩
-  swap
+  rotate_left
   · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
   obtain ⟨j, s, st, g, gn, k, gf, gb, site, paths, a, _, begins, at₀, node, arg, mem, l, l', step, ts, res, _, _,
     through, _, sel⟩ := h
