@@ -19,11 +19,6 @@ open DescribeProof DescribeProof.Formed
 
 /-! ## The names of slots -/
 
-theorem constant_unhashed (c : String) : FirstReads.Unhashed (State.constRootName c) := by
-  intro first
-  rw [State.constRootName, String.toList_append, show "const ".toList = 'c' :: "onst ".toList by decide +kernel] at first
-  exact absurd (Option.some.inj first) (by decide)
-
 theorem displaced_unhashed : FirstReads.Unhashed displacedName := fun first => absurd first (by decide +kernel)
 
 /-- Acts that place no root give none a slot's name. -/
@@ -31,11 +26,9 @@ theorem unslotted_after {σ : StateSetting} {st : State σ} {acts : List (Act σ
     (rootless : Rootless acts) (unnamed : ∀ r ∈ st.roots, r.1 ≠ hiddenName x pos) :
     ∀ r ∈ (st.applyAll acts).roots, r.1 ≠ hiddenName x pos := by
   intro r mem
-  rcases rootless_roots rootless st r mem with ⟨r', mem', same⟩ | ⟨c, same⟩
-  · rw [← same]
-    exact unnamed r' mem'
-  · rw [same]
-    exact fun eq => FirstReads.hidden_hashed x pos (eq ▸ constant_unhashed c)
+  obtain ⟨r', mem', same⟩ := rootless_roots rootless st r mem
+  rw [← same]
+  exact unnamed r' mem'
 
 section SetAfter
 

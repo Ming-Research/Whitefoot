@@ -14,6 +14,7 @@ mod changed_places;
 mod computed_values;
 mod condition_corners;
 mod conditions;
+mod constant_product_corners;
 mod constants;
 mod contract_check_corners;
 mod contract_subscript_corners;
@@ -21,6 +22,7 @@ mod contradictory_contracts;
 mod corners;
 mod effect_order;
 mod expansion;
+mod function_parameters;
 mod given_and_ranged;
 mod grammars;
 mod join_part_places;
@@ -43,7 +45,11 @@ mod node_forms;
 mod node_limit;
 mod permissions;
 mod postcondition_subscripts;
+mod products;
 mod range_clauses;
+mod range_disequalities;
+mod range_relation_corners;
+mod range_relations;
 mod refusals;
 mod relation_shape_corners;
 mod relation_subscripts;
@@ -55,35 +61,55 @@ mod row_length_corners;
 mod row_lengths;
 mod self_containment;
 mod sources;
+mod supplied_function_corners;
 mod truth_values;
 mod type_invariants;
+mod value_equality;
+mod value_equality_corners;
 mod variants;
 mod window_measures;
 
 use super::{check_under, compile_under};
+use crate::semantic::draft_decisions::{Decision, keeping};
 use crate::{
     CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict, and a write of the range `out`.
-const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-  for (spot in 0_u64..2_u64) {
+/// The type of a parameter `loose`, which has [`judge`] leave its function to
+/// the active verdict.
+const LOOSE: &str = "struct Loose {
+  cells: Array<u64, 2>;
+}
+
+";
+
+/// An obligation of a function with a parameter of the type [`LOOSE`]
+/// declares, which the active checker discharges: a write of the range `out`.
+const KEPT: &str = "  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }
   }
 ";
 
+/// The verdict on `source`. A function with a parameter named `loose` keeps
+/// the active verdict, as one the new checker does not decide does.
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
-    check_under(
-        &[SourceInput::new("draft.wf", source.as_bytes())],
-        CompilerLimits::default(),
-        rule_set,
-    )
+    keeping("loose", || {
+        check_under(
+            &[SourceInput::new("draft.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            rule_set,
+        )
+    })
+}
+
+/// Whether `function` keeps the active verdict in every decision of `made`,
+/// and there is one.
+fn stays_active(made: &[(String, Decision)], function: &str) -> bool {
+    let mut own = made.iter().filter(|(name, _)| name == function).peekable();
+    own.peek().is_some() && own.all(|(_, decision)| matches!(decision, Decision::Kept { .. }))
 }
 
 /// The bytes `failure` cites of the one source it was checked from.

@@ -1,5 +1,4 @@
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.PlainTrees
+import Whitefoot.DescribeProof.Forms.Landing
 
 /-!
 # The rows of the plain group go on by their edges (part L8, #2025)
@@ -71,8 +70,8 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
     (stands : stmtAt fn.body f.point.pos = some s0) (types : TypesRead (R.source src) (R.params src) (R.stateParams src))
     (mem : fn ∈ (R.source src).fns) (typed : rd.exprTy = (R.stateParams src).exprTy fn f.point.pos)
     (group : openingGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt = .plain)
-    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand)
-    (unnamed : SlotsApart st0) (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0)
+    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0)
+    (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0)
     (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   obtain ⟨name, pos, phase, caller⟩ := pt
@@ -200,22 +199,7 @@ theorem onward_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd f
   · obtain rfl : phase = 8 := eight
     by_cases kind : pi.stmt.prod = "atomic_stmt"
     · exact atomic_after_takes row kind begun
-    · have other : (testKind? pi.stmt).getD pi.stmt.prod ≠ "atomic_stmt" := by
-        unfold testKind?
-        split
-        all_goals first
-          | exact kind
-          | exact (by decide : "if_stmt" ≠ "atomic_stmt")
-          | exact (by decide : "match_stmt" ≠ "atomic_stmt")
-      refine absurd ?_ row.some_
-      simp only [stmtEdges, early8, ↓reduceIte]
-      generalize (testKind? pi.stmt).getD pi.stmt.prod = tested at other
-      split
-      all_goals first
-        | rfl
-        | exact absurd rfl other
-        | (exfalso; omega)
-        | contradiction
+    · exact absurd (other_eight kind) row.some_
   · obtain rfl : phase = 1 := one
     exact loop_empty_takes row kind begun
   · exact absurd none_ later
@@ -228,8 +212,8 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (source : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (group : pointGroup (R.params src) (R.stateParams src) (R.source src) f.point = .plain)
-    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand)
-    (unnamed : SlotsApart st0) (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0) :
+    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0)
+    (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
@@ -247,7 +231,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       · rw [first] at one
         cases one
       · exact opening
-    obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads (match_arms premises.reads h.mem h.stands)
+    obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads
     have takes := opening_takes row first (read.whole first).1 (grown_at premises.reads h.mem h.stands) here h.stands
       premises.reads.types h.mem rfl opening spare unnamed fits begun
     rw [source, read.row, read.edges, ← h.own]

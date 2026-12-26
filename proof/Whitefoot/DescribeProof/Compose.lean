@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Since
+import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.StartedCalls
 
 /-!
@@ -87,15 +87,6 @@ theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (rea
     obtain ⟨start, a0, from0, begins, since⟩ := begun
     exact ih rfl (.along _ p q a b before here traced step run)
       ⟨start, a0, from0, begins, SymChain.snoc since step ⟨between, valid⟩⟩ settles
-
-theorem stepWay_mono {ok ok' : SPt → ArrivalAt (R.setting src) → Prop} (weaker : ∀ p a, ok p a → ok' p a) {p q : SPt}
-    {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop} (way : R.StepWay src ok p a before q b after) :
-    R.StepWay src ok' p a before q b after := by
-  induction way with
-  | here p a inputs tagged valid => exact .here p a inputs tagged (weaker p a valid)
-  | last p q a b before after step valid => exact .last p q a b before after step (weaker q b valid)
-  | more p q r a b d before here after step valid between _ ih =>
-    exact .more p q r a b d before here after step (weaker q b valid) between ih
 
 /-- The last arrival of a step's way is one it passes. -/
 theorem stepWay_last {ok : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
@@ -195,7 +186,7 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   have took := joins.took s f ready arrives start from_ a0 from0 last to_ traced before
     (stepWay_mono (fun _ _ _ => trivial) way) settles
   refine ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives moment way rfl traced begun settles)
-    ready rfl settles (since t ends moment last (stepWay_last way)) took, follow, slots, ?_⟩
+    (.inl ready) rfl settles (since t ends moment last (stepWay_last way)) took, follow, slots, ?_⟩
   intro n later g args acts info row reach
   obtain ⟨first, near, came⟩ := way_begins ex from_ row reach
   have reached : Reader.startReach (SPt.of g.point) (SPt.of f.point) = true := by
@@ -285,7 +276,7 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
     obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f ready0
     obtain ⟨settles, valid, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
     subst eq
-    exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) ready rfl settles
+    exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) (.inl ready) rfl settles
       valid took, keeps follow, held slots, started_same same started⟩
   · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := pieces.sites.launches s f ready launch
     have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
@@ -295,7 +286,7 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
     rw [point] at settles
     have followed := follows follow
     rw [point] at followed
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles valid took, followed, held slots,
+    refine ⟨inputs, .settles m prior f _ inputs ?_ (.inl ready) rfl settles valid took, followed, held slots,
       starts started⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced

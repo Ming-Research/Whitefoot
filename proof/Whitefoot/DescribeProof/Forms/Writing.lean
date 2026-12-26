@@ -222,25 +222,14 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
 
 /-! ## An assignment of an expression's value -/
 
-theorem constant_named (c : String) : State.constRootName c ≠ displacedName := by
-  intro same
-  have same := congrArg String.toList same
-  unfold State.constRootName displacedName at same
-  have one : "const ".toList = 'c' :: "onst ".toList := by decide +kernel
-  have two : "$old0".toList = '$' :: "old0".toList := by decide +kernel
-  rw [String.toList_append, one, two, List.cons_append] at same
-  exact absurd (List.cons.inj same).1 (by decide)
-
 /-- Acts that place no root give none the temporary's name. -/
 theorem unnamed_after {σ : StateSetting} {st : State σ} {acts : List (Act σ)}
     (rootless : DescribeProof.Formed.Rootless acts) (unnamed : ∀ r ∈ st.roots, r.1 ≠ displacedName) :
     ∀ r ∈ (st.applyAll acts).roots, r.1 ≠ displacedName := by
   intro r mem
-  rcases rootless_roots rootless st r mem with ⟨r', mem', same⟩ | ⟨c, same⟩
-  · rw [← same]
-    exact unnamed r' mem'
-  · rw [same]
-    exact constant_named c
+  obtain ⟨r', mem', same⟩ := rootless_roots rootless st r mem
+  rw [← same]
+  exact unnamed r' mem'
 
 theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "set_stmt") {p e : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)

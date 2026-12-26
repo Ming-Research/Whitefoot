@@ -74,7 +74,7 @@ theorem continued_fresh {f : SourceFn} {pos : SPos} {s0 : Tree} (at_ : stmtAt f.
     · exact .inr (.inl h)
     · exact .inr (.inr (.inl h))
     · exact .inr (.inr (.inr (.inl ⟨h, prod k⟩)))
-    · exact .inr (.inr (.inr (.inr (.inr ⟨h, prod k⟩))))
+    · exact .inr (.inr (.inr (.inr (.inr ⟨.inr h, prod k⟩))))
   · rename_i some_
     rw [ite_eq_right some_]
     have info : posInfo f pos = some pi := info
@@ -142,7 +142,7 @@ structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame S
 
 /-- The row of a site's launch, like any row that evaluates nothing, begins at
 no hidden binding. -/
-private theorem launch_begins {prm : RowParams} {source : Source} {s : SourceSite} {act : ActId} {N : Root → Prop} :
+theorem launch_begins {prm : RowParams} {source : Source} {s : SourceSite} {act : ActId} {N : Root → Prop} :
     Begins N (siteRow prm source s act) := by
   unfold siteRow
   repeat' first

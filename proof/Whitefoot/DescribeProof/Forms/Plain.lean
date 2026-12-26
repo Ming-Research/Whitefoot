@@ -123,9 +123,9 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
           refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
             { actReads prm sp src fn pt with
               names := m.names pt.pos ++ scopeAt fn pt.pos
-              exprTy := fun e => sp.exprTy fn pt.pos (m.written (s0.stmt.tokens.length * 4 + 8) e) },
+              exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
             s0.stmt.tokens.length * 4 + 8,
-            m.written (s0.stmt.tokens.length * 4 + 8), {
+            m.written, {
             row := fun act => ?_
             edges := ?_
             scope := by rw [scope]
@@ -166,7 +166,6 @@ theorem Here.atPoint (h : Here R src m prior s f strand fn s0 st0 inputs) {w : W
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtPoint R src m s f st0 strand fn f.point pi rd fuel := by
   obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
-    (match_arms premises.reads h.mem h.stands)
   rw [read.edges] at some_ listed
   exact {
     ready := h.ready
