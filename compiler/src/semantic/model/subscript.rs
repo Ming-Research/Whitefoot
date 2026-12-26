@@ -1,13 +1,18 @@
 //! One written subscript of a storage place [OP-4] and the path step it is.
 use super::super::places::{CapturedValue, PlaceStep};
-use super::{CheckedExpression, CheckedTargetDomainObligation, CheckedType};
+use super::{
+    CheckedExpression, CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot, CheckedRangeSource,
+    CheckedSegmentSource, CheckedTargetDomainObligation, CheckedType, WindowShape,
+};
 use crate::NodePath;
 
 /// One subscript occurring inside a storage place [MSR-1, OP-4].
 ///
 /// The offset is a logical one and its obligation is against the base's `len`
 /// [WIN-1]; the storage it selects is slot `(r.head + i) mod r.cap`, which the
-/// lowering computes and no rule of the overlap relation mentions.
+/// lowering computes and no rule of the overlap relation mentions. Forming a
+/// reference through a ring's subscript reads the element it names for that
+/// `head` [REF-1] ([`CheckedExpression::formation_reads_place`]).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedPlaceSubscript {
     /// The base this subscript indexes. Its measure-table row is what the
@@ -38,6 +43,74 @@ impl CheckedPlaceSubscript {
             PlaceStep::Entries(self.captured)
         } else {
             PlaceStep::Index(self.captured)
+        }
+    }
+}
+
+/// Whether a written subscript of `path` has a base whose `head` decides the
+/// slot the subscript selects [WIN-1, TYPE-12].
+fn selects_by_head(path: &[CheckedPlaceStep]) -> bool {
+    path.iter().any(|step| match step {
+        CheckedPlaceStep::Subscript(subscript) => matches!(
+            subscript.base_type,
+            CheckedType::Window {
+                shape: WindowShape::Ring,
+                ..
+            }
+        ),
+        CheckedPlaceStep::Field(_)
+        | CheckedPlaceStep::Payload { .. }
+        | CheckedPlaceStep::Measure(_)
+        | CheckedPlaceStep::BoxReferent(_) => false,
+    })
+}
+
+impl CheckedRangeRoot {
+    /// A bound range reference found its run where it was formed; a directly
+    /// selected run is found here.
+    fn selects_by_head(&self) -> bool {
+        match self.formation.as_deref() {
+            Some(CheckedExpression::BorrowSegment { root, .. }) => root.selects_by_head(),
+            _ => false,
+        }
+    }
+}
+
+impl CheckedRangeElementPlace {
+    fn selects_by_head(&self) -> bool {
+        self.root.selects_by_head() || selects_by_head(&self.path)
+    }
+}
+
+impl CheckedSegmentSource {
+    fn selects_by_head(&self) -> bool {
+        match self {
+            Self::Storage(root) => selects_by_head(&root.path),
+            Self::Element(place) => place.selects_by_head(),
+        }
+    }
+}
+
+impl CheckedExpression {
+    /// Whether this expression forms a reference and the formation reads the
+    /// place the reference names, because a subscript written in that place
+    /// has a base with a `head` [REF-1]. The effect row [EFF-2] and the new
+    /// checker's accesses [PAR-1] both ask this.
+    pub(crate) fn formation_reads_place(&self) -> bool {
+        match self {
+            Self::BorrowAddressed { root, .. } => selects_by_head(&root.path),
+            Self::BorrowRangeIndex { place, .. } => place.selects_by_head(),
+            Self::BorrowSegment {
+                root,
+                forms_reference,
+                ..
+            } => *forms_reference && root.selects_by_head(),
+            Self::RangeOf { source, .. } => match source {
+                CheckedRangeSource::Storage(root) => selects_by_head(&root.path),
+                CheckedRangeSource::Range(root) => root.selects_by_head(),
+                CheckedRangeSource::Element(place) => place.selects_by_head(),
+            },
+            _ => false,
         }
     }
 }
