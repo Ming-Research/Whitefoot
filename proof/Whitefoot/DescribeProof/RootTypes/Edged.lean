@@ -263,7 +263,6 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | exact hStart _ _
       | exact hUpdate _ _ _ _ _ _ _ _ (by assumption)
       | exact hEdge _ _ _ _ binder_good
-      | exact hEdge _ _ _ _ (good_leave _)
       | exact hEdge _ _ _ _ (good_leaves _ _)
       | (refine hQuiet _ _ _ _ ?_)
       | (refine hBranches _ _ ?_)
