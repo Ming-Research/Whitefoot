@@ -452,6 +452,13 @@ theorem fit_of {src : StepSource} (reach : Reaches c env.unordered (Machine.star
     Fit ⟨drainedLabelOf m n src, m.originOf src.concerns⟩ :=
   ⟨fun _ he _ hf q => (StepOrders.orderedOrigins reach step no he hf q).2, ReorderEvents.listed reach step no⟩
 
+/-- No event of the start is an ordered effect. -/
+theorem start_filter (c : C) (f : Effect) :
+    (Machine.start c : Machine P).trace.toList.filter (ordered f) = [] :=
+  List.eq_nil_of_length_eq_zero (by
+    rw [← List.countP_eq_length_filter]
+    exact StepOrders.start_unordered c f)
+
 theorem startDrained : Drained c env (Machine.start c : Machine P).drain :=
   ⟨(drain_distinct (distinct_of_reaches (c := c) (env := env.unordered) (.refl _))).1, _, .refl _, .refl _⟩
 
@@ -480,7 +487,7 @@ theorem projected (hT : CleanupTransfers) (hp : CleanupPremises c env)
       Machine.AlikeButCleanup m.drain d ∧ (∀ x ∈ w, Fit x) ∧
       ∀ f, Relevant m f →
         m.trace.toList.filter (ordered f) = w.flatMap fun x => x.label.events.filter (ordered f)) ?_ ?_ reach
-  · exact fun _ => ⟨[], _, .nil _, .refl _, fun _ h => (by cases h), fun _ _ => rfl⟩
+  · exact fun _ => ⟨[], _, .nil _, .refl _, fun _ h => (by cases h), fun f _ => start_filter c f⟩
   · intro m n src reach ih step going
     have trace := trace_step reach step
     obtain ⟨no, before⟩ := notTermination reach step going

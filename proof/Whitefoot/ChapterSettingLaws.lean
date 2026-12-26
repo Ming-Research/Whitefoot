@@ -1,11 +1,11 @@
-import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
+import Whitefoot.ChapterSettingProof.Windows
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
 
-`ChapterSettingProof/Parts.lean`, `Layout.lean` and `Values.lean` prove most laws of
-`ChapterInput.chapterSetting`. Each other one is a statement here, open until
+`ChapterSettingProof/Parts.lean`, `Layout.lean`, `Values.lean` and `Windows.lean` prove most
+laws of `ChapterInput.chapterSetting`. Each other one is a statement here, open until
 its proof: #2085 proves those of the operation table's rows and #2084 those of
 types, measures and parts. `ChapterInput.stateLaws` gives `StateLaws` of the
 setting from them, so a law added to `StateLaws` is proved or stated here in
@@ -174,6 +174,12 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
   slot_inside := slotInside I L
+  run_slots := ChapterInput.run_slots
+  slots_aligned := ChapterInput.slots_aligned
+  support_beside_len := ChapterInput.support_beside_len
+  slot_within_both := ChapterInput.slot_within_both
+  window_parts := ChapterInput.window_parts
+  row_keeps := L.rowKeeps
   measure_present := measurePresent I L
   equal_values := equalValues I L
   same_ty := ChapterInput.same_ty

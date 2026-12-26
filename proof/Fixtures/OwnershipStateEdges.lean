@@ -53,7 +53,7 @@ private def suppliedStates (l : Lowered) (j : Nat) (dest : Option (List Nat)) (v
     ctl.pendingDest == (dest.map (q.below ·)).toList &&
     (vacated.all fun p => !s.holds (q.below p)))
   return vs.map fun v =>
-    rowPassesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
+    rowPassesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog { node := some } 0 m.store f.act
       (rowStoreBefore l m st f) st.frames (.ok (s.setRoot q.root (some (.owned v))) es ctl)
 
 /-! ## A consuming update two fields below the state

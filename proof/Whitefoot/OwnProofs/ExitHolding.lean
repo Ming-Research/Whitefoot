@@ -33,9 +33,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 start's one frame runs. -/
 theorem start_body {K : Machine P → Prop} (h : R.ReachedWith K m) : ∃ b, R.prog[0]? = some b := by
   have hrun : RunningFrame R.code R.env (Machine.start R.code : Machine P) []
-      { id := [], frames := [{ point := Code.entry R.code, act := ([], 0), origin := [] }] }
-      { point := Code.entry R.code, act := ([], 0), origin := [] } :=
-    ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
+      { id := [], frames := [{ point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }] }
+      { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] } :=
+    ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start, Machine.startAt], rfl, rfl,
       [], rfl⟩
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 hrun
   have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
@@ -58,23 +58,23 @@ theorem hold_start {K : Machine P → Prop} (h : R.ReachedWith K m) : HoldInv R 
   have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
-    exact sh_single (c := { point := Code.entry R.code, act := ([], 0), origin := [] }) hentry hb
+    exact sh_single (c := { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }) hentry hb
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact wr_run rfl
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact wl_run rfl
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact pn_nil rfl
   · intro y hy f hf d hd
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     simp only [List.mem_singleton] at hf
     subst hf
@@ -207,7 +207,7 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
 theorem hold_inv {K : Machine P → Prop} (h : R.ReachedWith K m) : HoldInv R m := by
   refine (h.invariant (fun m => HoldInv R m ∧ ∀ y ∈ m.strands, HostAvoids R y) ⟨hold_start h, ?_⟩ ?_).1
   · intro y hy k dest writes next produced hm
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases hm
   intro m₁ m₂ src hr _ ⟨inv, avoids⟩ step

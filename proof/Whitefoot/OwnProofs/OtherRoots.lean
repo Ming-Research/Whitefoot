@@ -321,7 +321,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
   induction run with
   | start _ _ =>
     intro x hx ⟨_, _, _, _, _, mode⟩
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     cases mode
   | @step m m' src run step agree share fits old =>

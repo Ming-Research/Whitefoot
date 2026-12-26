@@ -65,6 +65,21 @@ theorem binding_plain {act : ActId} {x : String} (h : PlainName x) :
   rw [show x.startsWith copyPrefix = false from h]
   rfl
 
+/-- No binding of the entry's caller has the name of a member's copy. -/
+def EntryStart.CallerPlain (s : EntryStart) : Prop := ∀ x ∈ s.caller.map (·.1), PlainName x
+
+/-- So a root a reference argument may reach is no copy's. -/
+theorem EntryStart.CallerPlain.admits {s : EntryStart} (h : s.CallerPlain) {p : Place}
+    (reaches : s.admits p.root) : p.outsideCopies = true := by
+  obtain ⟨root, path⟩ := p
+  cases root with
+  | binding a x =>
+    have plain : x.startsWith copyPrefix = false := h x (EntryStart.admits_binding reaches rfl).2
+    show (!x.startsWith copyPrefix) = true
+    rw [plain]
+    rfl
+  | _ => rfl
+
 /-- A held value that selects no copy. -/
 def Held.Plain (h : Held) : Prop := ∀ p ∈ h.places, p.outsideCopies = true
 

@@ -36,13 +36,15 @@ structure Made where
   upto : Nat
   guard : Option (ObjId × List Place)
 
-/-- A step of an execution, with the activations begun up to its end, what
-each step up to it made, and for each event the set of the events that happen
+/-- A step of an execution, with the length of the trace the execution starts
+with, the activations begun up to the step's end, what each step up to it
+made, and for each event the set of the events that happen
 before it, as the bits of a number. -/
 structure Step (P : Type) where
   before : Machine P
   after : Machine P
   source : StepSource
+  started : Nat
   births : List Birth
   made : List Made
   earlier : Array Nat
@@ -273,12 +275,17 @@ execution has not ended. -/
 def everyLive (p : ObjId → Bool) (s : Step P) : Bool :=
   s.after.ended.isSome || s.after.objects.all fun (o, _) => !s.after.liveAt o || p o
 
-/-- The first half of `HoldersKeepOrder`: each object's creation is settled
-for its holders. -/
-def creationsSettled (s : Step P) : Bool :=
+/-- Whether each object's creation at index `low` or after is settled for its
+holders. -/
+def creationsSettledFrom (low : Nat) (s : Step P) : Bool :=
   everyLive (fun o =>
-    (s.after.trace.toList.zipIdx.filter fun (e, _) => e.kind == .create o).all fun (_, i) =>
+    (s.after.trace.toList.zipIdx.filter fun (e, i) => low ≤ i && e.kind == .create o).all fun (_, i) =>
       (holders s.after o).all (settledFor s i)) s
+
+/-- The first half of `HoldersKeepOrder`: the creation of each object a step
+made is settled for its holders. -/
+def creationsSettled (s : Step P) : Bool :=
+  creationsSettledFrom s.started s
 
 /-- The second half: each leading use of a step that used the object is seen
 at a holder or comes before the end of a handle. -/
@@ -325,6 +332,7 @@ def guardRead (m : Machine P) : StepSource → Option (ObjId × List Place)
 holds. -/
 def stepOf (m m' : Machine P) (a : StepSource) (last : Option (Step P)) : Step P :=
   { before := m, after := m', source := a
+    started := (last.map (·.started)).getD m.trace.size
     births := (m'.store.acts.filter fun act => !m.store.acts.contains act).map
       (fun act => ⟨act, a.concerns, m'.trace.size⟩) ++ (last.map (·.births)).getD []
     made := ⟨a.concerns, m.trace.size, m'.trace.size, guardRead m a⟩ :: (last.map (·.made)).getD []
@@ -358,6 +366,7 @@ def without (gone : EvKind → Bool) (s : Step P) : Step P :=
   let at' := fun (n : Nat) => ((s.after.trace.toList.take n).filter fun e => !gone e.kind).length
   { s with
     before := kept s.before, after := kept s.after
+    started := at' s.started
     births := s.births.map fun b => { b with size := at' b.size }
     made := s.made.map fun d => { d with first := at' d.first, upto := at' d.upto }
     earlier := earlierSets (kept s.after).trace #[] }
@@ -461,6 +470,22 @@ def nestedFrozen : Script := ⟨[
   [ fun a => readNested a "t" (1, 1),
     fun _ => .finish (.ret []) ]
 ]⟩
+
+/-- The objects of `nestedFrozen`, created before the entry's call: the entry
+receives the handle of the outer one. The two then read and end as there. -/
+def broughtNested : Script := ⟨[
+  [ fun a => .read (v a "t") (handleOf fun o => .finish (.share o (v a "t1") (0, 1))),
+    fun a => .consume (v a "t1") fun h => .finish (.start (1, 0) [("t", h)] none (0, 2)),
+    fun a => readNested a "t" (0, 3),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun a => readNested a "t" (1, 1),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+def broughtStart : EntryStart :=
+  { args := [("t", .owned (.handle ([], 1)))]
+    objects := [⟨.frozen, 1, u8 7, Owned.handles⟩, ⟨.frozen, 1, .handle ([], 0), Owned.handles⟩] }
 
 /-- A handle goes to a context as an argument and comes back as its result,
 each of the two reading the frozen value on the way. -/

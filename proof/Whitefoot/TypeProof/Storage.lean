@@ -171,6 +171,14 @@ def rowNoValue (inv : Inventory) (t : Ty) : Bool :=
   | .run .. => true
   | _ => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
 
+/-- What a handle of another object than a shared one names: a frozen
+object's value, or the state of a decision cell's word [TYPE-12]. -/
+def contentType (inv : Inventory) (t : Ty) : Option (ObjKind × Ty) :=
+  match (rowOf inv t).release, (rowOf inv t).parts, (rowOf inv t).shared, t with
+  | .handle, .valueReached, _, .named _ (s :: _) _ _ => some (.frozen, s)
+  | .handle, _, .oneWordCell, _ => some (.word, Ty.prelude "DecisionState" [])
+  | _, _, _, _ => none
+
 /-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
 def readOnlyHandle : Ty → Bool
   | .named (.prelude "SharedRead") .. => true
@@ -200,6 +208,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     window := fun t => rowWindow (rowOf inv t)
     handle := rowHandle inv
     state := stateType inv
+    content := contentType inv
     readOnly := readOnlyHandle
     run := fun t => match t with
       | .run .. => true

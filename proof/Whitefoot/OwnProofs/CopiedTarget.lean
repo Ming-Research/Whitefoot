@@ -68,7 +68,7 @@ variable [DecidableEq Ty] {q : Place}
 
 /-- The control of a step whose node ends with an update calls, or calls the
 host. -/
-theorem update_call {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem update_call {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) (pending : ctl.pendingDest = [q])
     {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
@@ -92,7 +92,7 @@ theorem update_call {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
 
 /-- An update of either control saves the place its target selects in the
 store the row leaves, and passes what that place held. -/
-theorem update_passed {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem update_passed {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store} {act : ActId}
     {ctl : Control P} (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
     (hm : callArgsMatch c prog val store act st0 evs rows ctl = true) (pending : ctl.pendingDest = [q])

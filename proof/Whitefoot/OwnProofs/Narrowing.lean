@@ -283,7 +283,7 @@ theorem prepared_under (d : RowWhole C P Ty) {e : RowEntry} (he : e ∈ d.b.row)
 
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
-private theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
     (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
   have record := reserved_record d (Creation.entry_machine x) bind
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
@@ -530,12 +530,14 @@ theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (
 
 open Strands
 
+/-- An activation of a strand, at its depth in the stack. It is no activation a
+strand is started with, unless it is the root context's. -/
 structure Call where
   strand : StrandId
   depth : Nat
   act : ActId
   fn : Nat
-  positive : 0 < act.2
+  positive : 0 < act.2 ∨ act.1 = []
 
 variable {w : Call} {nodes : P → Option (Nat × Nat)} {xs : List (Strand P)}
   {fs gs : List (Frame P)} {x y : Strand P}
@@ -758,22 +760,26 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       exact .put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl)
     · cases hc
   case start entry args dest n walk =>
-    obtain ⟨z, hz, _, start, _⟩ := start_strands hc
-    have fresh (o : StrandId) : (o, 0) ≠ w.act := by
+    obtain ⟨z, hz, child, start, _⟩ := start_strands hc
+    have fresh (o : StrandId) (k : Nat) : (o ++ [k], 0) ≠ w.act := by
       intro eq
-      have pos := w.positive
-      rw [← eq] at pos
-      exact Nat.lt_irrefl _ pos
+      rcases w.positive with pos | root
+      · rw [← eq] at pos
+        exact Nat.lt_irrefl _ pos
+      · rw [← eq] at root
+        simp at root
     constructor
     · simp only [applyControl] at hc
       cases hc
       simp only [Machine.setStrand, Machine.emit_store, Machine.setCounts]
-      exact old.bind (fresh _).symm args
+      exact old.bind (fresh _ _).symm args
     · have away : Away w z.frames := by
         intro a ha
         rw [start] at ha
         cases List.mem_singleton.mp ha
-        exact fresh _
+        show (z.id, 0) ≠ w.act
+        rw [child]
+        exact fresh _ _
       rw [hz] at deep ⊢
       refine (loc.append away).set (sid := sid) (FrameStep.find?_append_some hs) id ?_ deep
       rw [fr]

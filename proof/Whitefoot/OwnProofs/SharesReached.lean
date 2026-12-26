@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.RowStepsAgree
+import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls

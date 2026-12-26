@@ -44,7 +44,8 @@ private theorem ascii_cons (b : Nat) (bs : Bytes) :
   rw [ascii_append]
   simp
 
-private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
+/-- A word token starts with a byte of its case. -/
+theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
     (h : formAt pos (b :: rest) = .token sh n) :
     (sh = .upper → isUpperByte b = true ∧ ∃ k, n = k + 1) ∧
       (sh = .lower → isLowerByte b = true ∧ ∃ k, n = k + 1) := by

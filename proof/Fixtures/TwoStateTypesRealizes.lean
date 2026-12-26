@@ -22,10 +22,10 @@ theorem bothTypes_walk :
 /-- The program that creates objects of two types realizes its program under
 every environment. -/
 theorem bothTypes_realizes (env : Env) :
-    RealizesProgram bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
+    RealizesProgram bothTypes env cells bothTypes.pr bothTypes.prog { node := fun p => some p }
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType bothTypes rfl) cells_lawful
-    (by decide +kernel) (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
+  refine realizes_of_walk (by decide +kernel) rfl (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
+    (lowering_creationsWalkTheirType bothTypes rfl) cells_lawful (by decide +kernel) (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
     (realizedTest_parts bothTypes) ?_ env
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -35,7 +35,7 @@ theorem bothTypes_realizes (env : Env) :
 runs. -/
 theorem bothTypes_premises (env : Env) (m : Machine Pt)
     (hr : Reaches bothTypes env (Machine.start bothTypes) m) :
-    RunPremises bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
+    RunPremises bothTypes env cells bothTypes.pr bothTypes.prog { node := fun p => some p }
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk bothTypes_realizes (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
     (realizedTest_parts bothTypes) (realizedTest_live bothTypes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
@@ -79,10 +79,10 @@ theorem branchTypes_walk :
 /-- The program whose branches create one object at different types realizes
 its program under every environment. -/
 theorem branchTypes_realizes (env : Env) :
-    RealizesProgram branchTypes env cells branchTypes.pr branchTypes.prog (fun p => some p)
+    RealizesProgram branchTypes env cells branchTypes.pr branchTypes.prog { node := fun p => some p }
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType branchTypes rfl) cells_lawful
-    (by decide +kernel) (insOf_eq branchTypes (by decide +kernel)) branchTypes_walk
+  refine realizes_of_walk (by decide +kernel) rfl (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
+    (lowering_creationsWalkTheirType branchTypes rfl) cells_lawful (by decide +kernel) (insOf_eq branchTypes (by decide +kernel)) branchTypes_walk
     (realizedTest_parts branchTypes) ?_ env
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -92,7 +92,7 @@ theorem branchTypes_realizes (env : Env) :
 runs. -/
 theorem branchTypes_premises (env : Env) (m : Machine Pt)
     (hr : Reaches branchTypes env (Machine.start branchTypes) m) :
-    RunPremises branchTypes env cells branchTypes.pr branchTypes.prog (fun p => some p)
+    RunPremises branchTypes env cells branchTypes.pr branchTypes.prog { node := fun p => some p }
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk branchTypes_realizes (insOf_eq branchTypes (by decide +kernel)) branchTypes_walk
     (realizedTest_parts branchTypes) (realizedTest_live branchTypes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)

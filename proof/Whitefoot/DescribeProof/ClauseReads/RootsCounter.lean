@@ -84,7 +84,7 @@ theorem chain_behind {σ : StateSetting} {c : SrcCode σ} (keys : (c.table.map (
           exact .inr ⟨start, i, _, rfl, behind⟩
       · exact .inr h
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- An invariant statement of a header's part is after the header, and the code
 comes there without an act. -/
@@ -148,7 +148,7 @@ theorem listed_order (accepts : R.Accepts src) (reads : R.Reads src) {x : SPt ×
 /-- What formation gives of a loop's header: the states its inputs give, `nexts`
 those of further iterations, are formed for it, know the places of each name its
 relations read, and read the same roots by those names. -/
-theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env) {q e : SPt}
+theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est) :
     ∃ nexts : List (State (R.setting src)),
@@ -191,7 +191,7 @@ theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremi
     exact beq_iff_eq.1 at'
 
 /-- A header's state is what its rule gives of the state that enters the loop. -/
-theorem header_made {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env) {q e : SPt}
+theorem header_made {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateS : R.stateAt src q = some S) :
     ∃ est, R.stateAt src e = some est ∧
@@ -208,7 +208,7 @@ theorem header_made {w : Witness R} {permits : HostPermits} (h : DescribePremise
     exact ⟨est, at', (Option.some.inj made).symm⟩
 
 /-- So is an invariant statement's, of the state its input gives. -/
-theorem invariant_made {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env) {q p : SPt}
+theorem invariant_made {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {q p : SPt}
     {acts : List (Act (R.setting src))} {inv : LocalInvariant} {site : String} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .invariant p acts inv site) (stateS : R.stateAt src q = some S) :
     ∃ st, R.stateAt src p = some st ∧
@@ -227,7 +227,7 @@ theorem invariant_made {w : Witness R} {permits : HostPermits} (h : DescribePrem
 /-! ## The counter along a run -/
 
 /-- After a header each state reads the counter's name at the counter's root. -/
-theorem behind_names {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env) {H e : SPt}
+theorem behind_names {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {H e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {b : Counted}
     (into : SymCode.into (R.symbolic src) H = .header e eacts i) (hb : i.counted = some b) {p : SPt}
     (behind : Behind (R.symbolic src) H p) : ∀ S, R.stateAt src p = some S →
@@ -249,7 +249,7 @@ theorem behind_names {w : Witness R} {permits : HostPermits} (h : DescribePremis
 /-- At each arrival of a run at a header or after it the counter's root holds a
 value: the lower endpoint's on entering the loop, the next one on a further
 iteration, and the other sources leave it as it was. -/
-theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) {H e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo} {b : Counted}
     (into : SymCode.into (R.symbolic src) H = .header e eacts i) (hb : i.counted = some b) {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (run : R.Run src p a inputs) :

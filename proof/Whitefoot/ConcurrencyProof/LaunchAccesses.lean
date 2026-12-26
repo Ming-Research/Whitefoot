@@ -128,8 +128,9 @@ theorem reservedEvents {u : Machine P} (reach : Reaches c env (Machine.start c) 
       Lineage.Reserved u e.origin := by
   refine reaches_invariant (fun u : Machine P => ∀ (i : Nat) (e : Event) (a : Access),
     u.trace[i]? = some e → e.kind = .access a → Lineage.Reserved u e.origin) ?_ ?_ reach
-  · intro i e a found
-    simp [Machine.start] at found
+  · intro i e a found _
+    rw [(Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans found))).2.1]
+    exact FrameStep.reservedNil _
   · intro m n src before ih step i e a found kind
     have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
     have rel := FrameStep.stepAt_rel inv step
@@ -645,9 +646,9 @@ private theorem shared (reach : Reaches c env (Machine.start c) m) : Shared c en
   refine reaches_invariant (Shared c env) ⟨?_, ?_⟩ (fun _ _ _ before h step => h.step before step)
     reach
   · intro y k mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
   · intro y k y' k' mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
 
 /-- Two taken members whose keys name one origin and one site number are
 direct children of one launch. -/
