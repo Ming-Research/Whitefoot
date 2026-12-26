@@ -207,14 +207,17 @@ reach every block that uses them.
 
 ## 3. The corrected premises
 
-Block A made these corrections. `StepsFaithful` gathers the six facts an
-execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
-`RowsStayLocalIn`, `HandlesCountedIn` at every machine it passed,
-`FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table of premises lists each premise with the part that gives
-it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
-with a soundness lemma in `PremiseFormsProof.lean`, that
-`proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
-at every machine an execution passes through, under both choices.
+Block A made these corrections. `StepsFaithful` gathers the seven facts an
+execution gives of its own steps (`CoveredIn`, `PositionReadsApart`,
+`SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn` at every machine it
+passed, `FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table
+of premises lists each premise with the part that gives it. Each but
+`PositionReadsApart` has a decidable form, now in
+`proof/Whitefoot/PremiseForms.lean` with a soundness lemma in
+`PremiseFormsProof.lean`, that `proof/Fixtures/ConcurrencyPremises.lean` checks
+true of the accurate scripts at every machine an execution passes through,
+under both choices. `PositionReadsApart` holds of every view there
+(`SitesOf.positionsApart`): the forms' places have no position words.
 
 **The cover is a fact of one execution.** A premise over every execution of
 one choice cannot be discharged by an induction on the length of an

@@ -8,6 +8,8 @@ Each form of `PremiseForms.lean` that is true at a machine gives its
 proposition there, for any code and any views:
 
 - `coveredIn_of_coveredInB`: `CoveredIn`, through `accessCovered_of_accessCoveredB`;
+- `SitesOf.positionsApart`: `PositionReadsApart`, of any views, with no form:
+  the forms' places have no position words;
 - `siteChecks_site` and `siteChecks_waits`: the two clauses of
   `SitesFaithfulIn` at one machine; a view accumulates no cell its uses do
   not name (`SiteView.acc_none`);

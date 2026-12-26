@@ -8,16 +8,19 @@ import Fixtures.ReadCover
 A site's judgment reads each member's places once, in the store of the launch
 (`launchDenotes`). For each program below, `verdict` evaluates every access the
 member makes to its launcher's bindings, from the launch to the member's end,
-against the places the member lists there. It gives the paths of the accesses
-no listed place covers; those `FootAccess.Covers` does not cover, which also
-takes a read of a word that finds a listed place; and whether what the member
-lists to write spares those words (`WritesSpareWordsAt`). `covered_iff` and
-`spares_sound` tie the three to the statements.
+against the places the member lists there. It gives the accesses it found, so
+that a run of which it finds none does not pass; the paths of those no listed
+place covers; those `FootAccess.Covers` does not cover, which also takes a read
+of a word that finds a listed place; and whether what the member lists to write
+spares those words (`WritesSpareWordsAt`). `covered_iff` and `spares_sound` tie
+the last three to the statements.
 
-The first is not empty for a function that reads `w[i]` of a ring, whose
-`head` and `cap` say which slot that is, though the program is accepted. The
-second is empty for each program here. The controls at the end stay
-uncovered.
+The accesses expected are read off each program: a storage holds its `len` at
+0, its `cap` at 1, its `head` at 2, its slots under 3 and a run's boundaries
+under 4 (`Layout`). The uncovered under the listed places alone are not none
+for a function that reads `w[i]` of a ring, whose `head` and `cap` say which
+slot that is, though the program is accepted. With the words, each program here
+leaves none. The controls at the end stay uncovered.
 -/
 
 namespace LaunchCover
@@ -240,14 +243,29 @@ def toCaller (es : List Event) : List Access :=
       | _ => none
     | _ => none
 
-/-- The paths of the accesses no listed place covers; those no word of one
-covers either; and whether the listed writes spare the words. -/
+/-- An access by its kind, its binding and its path. -/
+def spelled (a : Access) : String :=
+  let kind := match a.kind with
+    | .read => "read"
+    | .write => "write"
+    | .consume => "consume"
+  let root := match a.place.root with
+    | .binding _ x => x
+    | _ => "no binding"
+  s!"{kind} {root}{a.place.path}"
+
+/-- What `verdict` finds of a member. -/
+abbrev Found := List String × List Path × List Path × Bool
+
+/-- The accesses, each once; the paths of those no listed place covers; of
+those no word of one covers either; and whether the listed writes spare the
+words. -/
 def verdict {P : Type} (tc : TypeCells T) (val : Valuation) (us : List Use')
-    (run : Machine P × Frame P × List Access) : List Path × List Path × Bool :=
+    (run : Machine P × Frame P × List Access) : Found :=
   let (m, f, accs) := run
   let left := fun (words : Bool) =>
     ((accs.filter fun a => !covered tc val m f us words a).map (·.place.path)).eraseDups
-  (left false, left true, spares tc val m f us)
+  ((accs.map spelled).eraseDups, left false, left true, spares tc val m f us)
 
 /-- The machine at the launch, `p`, its frame, and the accesses from there
 until the first activation goes on at `q`. -/
@@ -264,12 +282,12 @@ def ranFrom (tc : TypeCells T) (L : Lowered) (p q : Pt) : Option (Machine Pt × 
 that runs from `p` until `q`. -/
 def shown (L : Lowered) (us : List Use') (tc : TypeCells T := cells) (val : Valuation := Sym.own)
     (p : Pt := (0, 1)) (q : Pt := (0, 2)) :
-    List String × List Finding × Option (List Path × List Path × Bool) :=
+    List String × List Finding × Option Found :=
   ((checkOwnership tc L.pr L.prog).map fun r => s!"{r.rule}", (checkRun L (cells := tc)).findings.take 3,
     (ranFrom tc L p q).map (verdict tc val us))
 
 /-- The same of a program of `ArgumentRuns`, whose premises say what it fails. -/
-def shownCase (x : ArgumentRuns.Case) (us : List Use') : List String × Option (List Path × List Path × Bool) :=
+def shownCase (x : ArgumentRuns.Case) (us : List Use') : List String × Option Found :=
   (x.failures, do
     let ms := ArgumentRuns.machines (← x.runs.head?)
     let first := fun (pt : Pt) => ms.findSome? fun m =>
@@ -285,7 +303,8 @@ def ring : T := "Ring<u64>"
 /- `f(r: &Ring<u64>, i: u64) reads(r[i])`: the read of `head` and of `cap`
 that finds the element is under no place the call lists. -/
 #eval expectEq "an element of a ring" (shown ReadCover.ringElement.low [reads (at_ "w" [.index ring 0])])
-  ([], [], some ([[Layout.head], [Layout.cap]], [], true))
+  ([], [], some (["read w[2]", "read w[1]", "read w[3, 1]"],
+    [[Layout.head], [Layout.cap]], [], true))
 
 /-- `r[0] = same(r[0])`: the call's result is written back to the element. -/
 def writtenBack : Lowered :=
@@ -296,7 +315,8 @@ def writtenBack : Lowered :=
   { x with prog := x.prog ++ [same] }
 
 #eval expectEq "an element of a ring written back by a call" (shown writtenBack [writes (at_ "w" [.index ring 0])])
-  ([], [], some ([[Layout.head], [Layout.cap]], [], true))
+  ([], [], some (["read w[2]", "read w[1]", "read w[3, 1]", "write w[3, 1]"],
+    [[Layout.head], [Layout.cap]], [], true))
 
 #print axioms covered_iff
 #print axioms spares_sound
@@ -310,9 +330,11 @@ def appended (t : T) : List Use' :=
   [reads (at_ "a" [.index t 3]), writes (at_ "a" [.measure Layout.len]), writes (at_ "a" [.part t .next])]
 
 #eval expectEq "two appends" (shownCase ArgumentRuns.appendTwice (appended "Slots<u64>"))
-  ([], some ([[Layout.cap], [Layout.head]], [], true))
+  ([], some (["read a[0]", "read a[1]", "read a[2]", "write a[3, 4]", "write a[0]", "write a[3, 5]"],
+    [[Layout.cap], [Layout.head]], [], true))
 #eval expectEq "an append on a ring" (shownCase ArgumentRuns.appendOnRing (appended ring))
-  ([], some ([[Layout.cap], [Layout.head]], [], true))
+  ([], some (["read a[0]", "read a[1]", "read a[2]", "write a[3, 2]", "write a[0]"],
+    [[Layout.cap], [Layout.head]], [], true))
 
 open ArgumentRuns ViewsFixture in
 /-- `f(&a)` on a ring, whose body runs `code` and exhibits `shows`, a list for
@@ -342,7 +364,8 @@ def appendThenTake : Case :=
 #eval expectEq "an append, then a take of the last"
   (shownCase appendThenTake [writes (at_ "a" [.measure Layout.len]), writes (at_ "a" [.part ring .next]),
     writes (at_ "a" [.part ring .last])])
-  ([], some ([[Layout.cap], [Layout.head]], [], true))
+  ([], some (["read a[0]", "read a[1]", "read a[2]", "write a[3, 2]", "write a[0]", "consume a[3, 2]"],
+    [[Layout.cap], [Layout.head]], [], true))
 
 open ArgumentRuns ViewsFixture Probe.Calls in
 /-- Takes the first element, which moves `head`, then reads the new first. The
@@ -355,7 +378,8 @@ def takeFrontThenRead : Case :=
       into "w" fun w => numbers w fun _ h _ => .read (slot w h) fun _ => goTo (1, 2)]
 
 #eval expectEq "a take of the first, then a read" (shownCase takeFrontThenRead [writes (B "a")])
-  ([], some ([], [], true))
+  ([], some (["read a[0]", "read a[2]", "read a[1]", "consume a[3, 6]", "write a[2]", "write a[0]", "read a[3, 7]"],
+    [], [], true))
 
 open ArgumentRuns ViewsFixture in
 /-- Reads the numbers a take of the last reads, on an empty ring, where
@@ -365,11 +389,14 @@ def takeOfEmpty : Case :=
 
 #eval expectEq "a part of an empty ring, which holds no slot"
   (shownCase takeOfEmpty [writes (at_ "a" [.measure Layout.len]), writes (at_ "a" [.part ring .last])])
-  ([], some ([[Layout.head], [Layout.cap]], [], true))
+  ([], some (["read a[0]", "read a[2]", "read a[1]"],
+    [[Layout.head], [Layout.cap]], [], true))
 
 /-! ## An empty range -/
 
-/-- Forms `r[1..1]` of `Slots`, whose slots no word places. -/
+/-- Forms `r[1..1]` of `Slots`, whose slots no word places. Forming it reads
+nothing of the launcher's storage, so there is no access to cover, and the
+expected accesses are none. -/
 def emptyRange : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own)],
@@ -383,7 +410,8 @@ def emptyRange : Lowered :=
     facts := [(1, .le 1 1), (1, .leLen 1 ⟨.refParam "r", []⟩)] }
 
 #eval expectEq "an empty range" (shown emptyRange [reads (at_ "w" [.range "Slots<u64>" 1 1])])
-  ([], [], some ([], [], true))
+  ([], [], some ([],
+    [], [], true))
 
 /-! ## A value replaced under the place that is read -/
 
@@ -405,7 +433,8 @@ def variantReplaced : Lowered :=
     nodeFacts := [((1, 2), .variant (via "r") 1), ((1, 2), .variant ⟨.refParam "r", []⟩ 1)] }
 
 #eval expectEq "an enum's variant replaced, then read" (shown variantReplaced [writes (B "e")])
-  ([], [], some ([], [], true))
+  ([], [], some (["read e[]", "write e[]", "read e[0]"],
+    [], [], true))
 
 /-- Inserts the entry of a key the caller passes, then reads it. -/
 def entryInserted : Lowered :=
@@ -428,12 +457,15 @@ def entryInserted : Lowered :=
       (1, .apart ⟨.refParam "m", [.key 5]⟩ ⟨.refParam "k", []⟩),
       (1, .apart ⟨.refParam "k", []⟩ ⟨.refParam "m", [.key 5]⟩)] }
 
-/-- The number of the key the call passes. -/
-def keyed : Valuation := fun s => if s == .at 5 then Sparse.index [97, 255] else s.own
+/-- The number of the key the call passes, which is its entry's slot. -/
+def slot : Nat := Sparse.index [97, 255]
+
+def keyed : Valuation := fun s => if s == .at 5 then slot else s.own
 
 #eval expectEq "a map's entry inserted, then read"
   (shown entryInserted [writes (at_ "table" [.key 5]), reads (at_ "bytes" [.range "Array<u8>" 1 3])] (val := keyed))
-  ([], [], some ([], [], true))
+  ([], [], some (["read bytes[3, 1]", "read bytes[3, 2]", s!"read table[3, {slot}]", s!"write table[3, {slot}]"],
+    [], [], true))
 
 /-! ## A segment -/
 
@@ -461,7 +493,8 @@ def segmentFormed : Lowered :=
 #eval expectEq "a segment, found by the run's boundaries"
   (shown segmentFormed [reads (B "i"), reads (at_ "run" [.field 0, .segment "Segments<u64>" 5]), writes (B "s")]
     (tc := segments) (val := fun s => if s == .at 5 then 1 else s.own) (p := (0, 2)) (q := (0, 3)))
-  ([], [], some ([[0, Layout.bounds]], [], true))
+  ([], [], some (["read i[]", "read run[0, 4]", "write s[]"],
+    [[0, Layout.bounds]], [], true))
 
 /-! ## Two members that accumulate one element of a ring -/
 
@@ -522,7 +555,8 @@ def accumulated (env : Env) : Option (Machine Pt × Frame Pt × List Access) := 
 #guard Probe.Concurrency.raceFree accumulating Probe.Concurrency.takeAll
 #eval expectEq "two members that accumulate an element of a ring"
   ((accumulated Probe.Concurrency.takeAll).map (verdict cells Sym.own accumulator.accesses))
-  (some ([[Layout.head], [Layout.cap]], [], true))
+  (some (["read w[2]", "read w[1]"],
+    [[Layout.head], [Layout.cap]], [], true))
 
 /-! ## What stays uncovered -/
 
