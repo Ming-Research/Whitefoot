@@ -2,6 +2,7 @@ import Whitefoot.CallProof.RowPaths
 import Whitefoot.CallProof.RowSources
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.RowComposes
+import Whitefoot.CallProof.Kept
 
 /-!
 # Each access at a place passed lies under the rows above it [EFF-2, EFF-5]
@@ -68,12 +69,6 @@ theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.ext
     have h : s ++ us = s ++ vs := (Loc.cover.inj h).2.2.1
     exact List.append_cancel_left h
 
-theorem from_length : ∀ {many : Bool} {ts us : List (StepR T)}, SameFrom many ts us → ts.length = us.length
-  | _, [], [], _ => rfl
-  | _, _ :: _, _ :: _, h => congrArg (· + 1) (from_length h.2)
-  | _, [], _ :: _, h => h.elim
-  | _, _ :: _, [], h => h.elim
-
 theorem held_plain [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel} {l : Loc T}
     (held : l.heldAt tc val m act targets = true) : .deref ∉ l.allSteps := by
   cases l with
@@ -104,7 +99,7 @@ end
 section
 variable {P : Type} {ms : Nat → Machine P} {e t n : Nat} {d : Place}
 
-theorem Touched.under {z : Place} (h : Touched ms e t n z) (cov : z.covers d = true) : Touched ms e t n d := by
+theorem _root_.Kernel.Touched.under {z : Place} (h : Touched ms e t n z) (cov : z.covers d = true) : Touched ms e t n d := by
   obtain ⟨t', n', s, x, a, after, pre, made, writes, over⟩ := h
   exact ⟨t', n', s, x, a, after, pre, made, writes, ov_covers_trans over cov⟩
 
@@ -239,11 +234,11 @@ theorem Reading.settled (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
   · refine R.crossing (j + 1) q t₁ n₁ S s₁ st fr fn i f b ⟨.refParam e.root, e.steps⟩ (.path ⟨.refParam e.root, ts⟩)
       (.path ⟨.refParam e.root, ts.take k⟩) step (ts.drop (k + 1)) w (by omega) upto (by omega) begins.begun at_S run at_
       (.inl ⟨e, he, rfl⟩) E.whole (.inl ?_) sel
-    show Loc.path ⟨_, ts.take k ++ [step] ++ ts.drop (k + 1)⟩ = _
+    show Loc.path ⟨.refParam e.root, ts.take k ++ [step] ++ ts.drop (k + 1)⟩ = _
     rw [steps_split here]
   · cases cov : z.covers a.place with
     | false => rfl
-    | true => exact absurd (hz.under cov) touched
+    | true => exact absurd (Touched.under hz cov) touched
 
 /-! ## From an activation to the one that began it -/
 
