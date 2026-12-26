@@ -168,7 +168,9 @@ theorem selected_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.Well
         rw [hd] at hc
         have hdc : d.capture = c := by
           cases hmo : d.mode with
-          | none => simp [hmo, guard] at hc
+          | none =>
+            rw [hmo] at hc
+            exact absurd hc (by simp [guard, failure])
           | some _ => simpa [hmo, guard] using hc
         rw [← hdc]
         exact has_of_isVal hvl

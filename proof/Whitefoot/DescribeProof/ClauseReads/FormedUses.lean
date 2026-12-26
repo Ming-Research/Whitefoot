@@ -38,7 +38,7 @@ private structure Paired (V : List String) (us : List ReadUse) (rs : List Term) 
   used : ∀ r ∈ rs, ∀ y, r.rootName? = some y → y ∉ V → ∃ u ∈ us, ReadsAt r u
 
 private theorem Paired.nil {V : List String} : Paired V [] [] := by
-  exact ⟨fun _ h => by cases h, fun _ h => by cases h, fun _ h => by cases h⟩
+  exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun _ h => (by cases h)⟩
 
 private theorem Paired.append {V : List String} {us us' : List ReadUse} {rs rs' : List Term}
     (h : Paired V us rs) (h' : Paired V us' rs') : Paired V (us ++ us') (rs ++ rs') := by

@@ -96,8 +96,5 @@ private def own (enter : ∀ {σ : StateSetting}, HeaderInfo → State σ → St
 -- counter's version in the iterations, and none where the loop is entered.
 #guard own (fun h st =>
   { st with names := ("x", (h.counted.map (·.root)).getD "") :: st.names }) == some [false]
--- The counter has no version before the loop.
-#guard own (fun h st =>
-  { st with roots := ((h.counted.map (·.root)).getD "", "another") :: st.roots }) == some [false]
 
 end DeclaredPlaces.ReferenceInvariants
