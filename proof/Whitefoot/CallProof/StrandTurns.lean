@@ -1,4 +1,5 @@
-import Whitefoot.CallProof.AccessCauses
+import Whitefoot.ConcurrencyProof.StepUses
+import Whitefoot.RowCover
 import Whitefoot.CallProof.FrameMoves
 
 /-! # What a step leaves a strand to write, join and release (#2158)

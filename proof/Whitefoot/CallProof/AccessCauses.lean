@@ -256,17 +256,21 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     exact (each h done).set _
   | host fn args waits dest targets next =>
     simp only [applyControl] at step
-    repeat' split at step
-    all_goals first
-      | contradiction
-      | (cases step
-         exact Adds.set (Adds.emit (Adds.counts h _ _) silent) _)
-      | (cases step
-         exact Adds.set (Adds.write (Adds.writes
-           (Adds.emit (Adds.counts h _ _) silent)
-           ‹_› still (by
-             exact zip_writes fun q mem adm => .named q (.inl (List.mem_cons_of_mem _ mem)) adm))
-           ‹_› still (by exact named_write (.inl List.mem_cons_self))) _)
+    split at step
+    · split at step
+      · cases step
+      · cases step
+        exact Adds.set (Adds.emit (Adds.counts h _ _) silent) _
+    · split at step
+      · cases step
+      · rename_i first
+        split at step
+        · rename_i last
+          cases step
+          have began := (Adds.writes (Adds.emit (Adds.counts h _ _) silent) first still
+            (zip_writes fun q mem adm => .named q (.inl (List.mem_cons_of_mem _ mem)) adm))
+          exact Adds.set (Adds.write began last still (named_write (.inl List.mem_cons_self))) _
+        · cases step
   | input dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction
@@ -628,9 +632,9 @@ theorem row_cause {es : List Effect} (recs : m.record = true) (owes : x.pending 
     | closed q mem adm => exact .closed q mem adm
     | returned q mem vs ret adm => exact .returned q mem vs ret adm
     | discarded vs ret => exact .discarded vs ret
-    | created kind walk v dest next is =>
+    | created kind walk v dest next made =>
       rw [counts]
-      exact .created kind walk v dest next is
+      exact .created kind walk v dest next made
 
 theorem strand_cause {es : List Effect} (recs : m.record = true) (look : m.strand? s = some x)
     (raw : stepStrand c env m s = .next n es) {s' : StrandId} (here : (stepAccesses m n)[k]? = some (s', a)) :

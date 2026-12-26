@@ -403,6 +403,7 @@ theorem StepsAlike.back {start : Option Sel} {ss : List (StepR T)} (h : StepsAli
     cases sel
   | some x => exact walk_sees nt ss x x y h.plain h.part (sees_refl x) sel h.alike hy
 
+omit [DecidableEq T] in
 /-- The word a position reads is found through the steps before it. -/
 theorem StepsAlike.word {start : Option Sel} {ss s : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
     (mem : s ∈ positionSteps tc ss) : StepsAlike tc val E S Tch start s := by
