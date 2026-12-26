@@ -1170,7 +1170,8 @@ theorem MemberSite.targets_none {b : MemberSite P} (none_ : b.cells = []) {c : C
   ⟨fun _ _ h => absurd h (uses_none none_), fun _ h => absurd h (uses_none none_)⟩
 
 /-- Change only the initial copies. Include the actual launch verbatim:
-rewriting an unchanged binding can reorder the store's roots. -/
+rewriting an unchanged binding can reorder the store's roots. A family's copy
+keeps the place of each element's value, which the member may write. -/
 def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y : StrandId)
     (s : Store) : Prop :=
   (s = b.start.store ∨ ∃ init : Nat → Option Held,
@@ -1178,7 +1179,8 @@ def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y :
       store.setRoot (copyPlace (y, 0) i).root (init i)) b.start.store) ∧
   ∀ x : CellPart, x.In b.cells →
     let w := s.get? (x.copy (y, 0))
-    x.family.Starts (T x.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T x.cell v)
+    x.family.Starts (T x.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T x.cell v) ∧
+      (x.sub = [] ∨ s.placeExists (x.copy (y, 0)) = true)
 
 /-- A child leaves the starter's target alone. For an access under its
 own copy, putting the suffix back on the original cell and then reaching

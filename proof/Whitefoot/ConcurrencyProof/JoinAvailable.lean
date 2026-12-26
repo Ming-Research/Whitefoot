@@ -847,6 +847,14 @@ private theorem returned (facts : MemberFacts c env J V den T m)
       · exact .inl ⟨eq, eq⟩
       · exact .inr ⟨eq, eq⟩
 
+/-- Each child of a ready join has returned in its run alone from the launch. -/
+theorem returns (facts : MemberFacts c env J V den T m) (ready : JoinReady c env m y k st b ids n)
+    (z : StrandId) (hz : z ∈ ids) : ∃ (u : Machine P) (t : Strand P),
+      StepsAlone c env.solo z (fun _ => True) b.start u ∧ u.strand? z = some t ∧ t.completed = true := by
+  obtain ⟨_, child, u, h⟩ := returned facts ready z hz
+  obtain ⟨t, seen, control, _⟩ := h.position.control
+  exact ⟨u, t, h.position.alone, seen, control.2.1.symm.trans h.done⟩
+
 private theorem typedCopy {f : Family} {U : Owned → Prop} {value : Option Held}
     (law : f.Lawful U) (mark : ∀ v, f = .mark v → value ≠ none → U v)
     (leaves : f.Leaves U f.initialCopy f.initialCopy value value) :
@@ -863,7 +871,8 @@ private theorem typedCopy {f : Family} {U : Owned → Prop} {value : Option Held
     · exact .inr ⟨_, eq, mark v rfl (by rw [eq]; simp)⟩
     · exact .inl eq
 
-private theorem lawful (facts : MemberFacts c env J V den T m)
+/-- What `CellsLawfulIn` gives of each part of a launched site's cells. -/
+theorem partLawful (facts : MemberFacts c env J V den T m)
     (launch : b.Occurs c env m) (cl : CellPart) (hc : cl.In b.cells) :
     cl.family.Lawful (T cl.cell) ∧
     (cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) ∨
@@ -881,7 +890,7 @@ operation's, so it holds a value. -/
 theorem targetHolds (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
     {cl : CellPart} (hc : b.Uses c env cl) :
     cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) := by
-  rcases (lawful facts launch cl hc.1).2.1 with holds | ⟨_, empty⟩
+  rcases (partLawful facts launch cl hc.1).2.1 with holds | ⟨_, empty⟩
   · exact holds
   · cases family : cl.family with
     | mark v => exact trivial
@@ -1983,7 +1992,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     have bound : PlaceAgrees b.start.store b.store (b.starter.reached cl.cell) :=
       installed.bound _ (childFree facts wait hc)
     have agree := PlaceFrame.chain same bound
-    have law := (lawful facts wait.launch cl hc.1).1
+    have law := (partLawful facts wait.launch cl hc.1).1
     have contents := targetHolds facts wait.launch hc
     simp only [Strand.reached, Strand.writes, yreach]
     refine ⟨law, ?_, agree, childFree facts wait hc, ?_⟩
@@ -1996,7 +2005,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
   · intro cl hc
     obtain ⟨_, paused⟩ := wait.paused
     have current : m.strand? b.starter.id = some st := paused.id.symm ▸ wait.current
-    have typed := (lawful facts wait.launch cl hc.1).2.2 m st ids ⟨facts.reached, .refl _⟩
+    have typed := (partLawful facts wait.launch cl hc.1).2.2 m st ids ⟨facts.reached, .refl _⟩
       current yframes yreach wait.waiting
     cases family : cl.family with
     | op => exact typed
@@ -2028,7 +2037,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     have eq := partAt z hz h x
     refine ⟨eq, ?_⟩
     rw [eq]
-    apply typedCopy (lawful facts wait.launch x hx).1 _ (h.leaves x hx)
+    apply typedCopy (partLawful facts wait.launch x hx).1 _ (h.leaves x hx)
     intro v family value
     have used : b.Uses c env x := by
       refine ⟨hx, ?_⟩

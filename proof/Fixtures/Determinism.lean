@@ -342,11 +342,17 @@ def pendingSame : Pending → Pending → Bool
   | .drop a, .drop a' => a == a'
   | _, _ => false
 
+/-- Whether two redirects are the same: which elements a cell takes is a
+function the code fixes, so the elements are compared by their steps. -/
+def redirectSame : CellPlaces × Place → CellPlaces × Place → Bool
+  | (c, p), (c', p') =>
+    c.toPlace == c'.toPlace && c.elements.map (·.steps) == c'.elements.map (·.steps) && p == p'
+
 def strandSame (s t : Strand P) : Bool :=
   s.id == t.id && listSame frameSame s.frames t.frames && modeSame s.mode t.mode &&
     listSame pendingSame s.pending t.pending && s.holding == t.holding &&
     s.readOnly == t.readOnly && s.completed == t.completed && s.member == t.member &&
-    s.starter == t.starter && s.redirect == t.redirect && s.within == t.within &&
+    s.starter == t.starter && listSame redirectSame s.redirect t.redirect && s.within == t.within &&
     s.withinReadOnly == t.withinReadOnly && s.resultTo == t.resultTo &&
     optHeldSame s.result t.result && s.steps == t.steps
 

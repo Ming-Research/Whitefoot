@@ -375,11 +375,6 @@ is the root's own path. -/
 def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
   if q.isEmpty then some post else w.setAt q (post.at? q)
 
-/-- The keys of a map's stored entries. -/
-def Sparse.keys : Sparse → List Nat
-  | .nil _ => []
-  | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
-
 /-- The numbers of an aggregate's parts, or the keys of a map's stored entries. -/
 def Owned.partNumbers : Owned → List Nat
   | .agg _ _ ps => List.range ps.length

@@ -1534,7 +1534,7 @@ theorem Progress.reduce (h : Progress b m) {c : CellPart}
 
 theorem Progress.reductions (h : Progress b m) {i : Nat} {cells : List Cell}
     (ok : reduceCells m id reach acts i cells = .ok n) : Progress b n :=
-  reduceCells_keeps (R := Progress b) ok (fun _ _ => Progress.emit h) (fun _ _ _ _ g first => g.reduce first)
+  reduceCells_keeps (R := Progress b) ok (fun ks _ => h.emit id ks) (fun _ _ _ _ g first => g.reduce first)
 
 theorem Progress.results (h : Progress b m) {ids : List StrandId}
     (ok : joinResults m id reach ids = .ok n) : Progress b n := by

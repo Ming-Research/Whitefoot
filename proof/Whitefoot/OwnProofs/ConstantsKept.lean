@@ -637,7 +637,7 @@ theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {act
 theorem reduceCells_keeps {y : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell}
     {m n : Machine P} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n) : Keeps m n :=
   Kernel.reduceCells_keeps (R := Keeps m) ok
-    (fun ks reads => Keeps.emit _ _ _ (spares_accesses reads))
+    (fun _ reads => Keeps.emit _ _ _ (spares_accesses reads))
     (fun _ _ _ _ g first => g.trans (reduceCell_keeps first))
 
 theorem joinResults_keeps {y : StrandId} {r : StrandReach} :

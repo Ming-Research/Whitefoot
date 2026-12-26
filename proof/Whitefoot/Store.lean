@@ -176,6 +176,16 @@ theorem Part.above {c : CellPlaces} {q : Place} {sub : Path} (h : c.Part q sub) 
   · obtain ⟨n, _, rfl, rfl⟩ := h
     rfl
 
+/-- `above` leads back from the place in a copy that `below` finds. -/
+theorem above_below {c : CellPlaces} {p : Place} {l : Path} (h : c.below p = some l) : c.above l = p := by
+  obtain ⟨q, sub, part, cover, rfl⟩ := (c.below_iff p l).mp h
+  rw [part.above]
+  simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at cover
+  obtain ⟨root, tail, path⟩ := cover
+  obtain ⟨r, l⟩ := p
+  dsimp only at root path ⊢
+  rw [← root, ← path, List.drop_left]
+
 /-- The path into a copy tells the part. -/
 theorem Part.same {c : CellPlaces} {q q' : Place} {sub sub' : Path} (h : c.Part q sub) (h' : c.Part q' sub')
     {l l' : Path} (pre : sub ++ l <+: sub' ++ l') : q = q' ∧ sub = sub' := by

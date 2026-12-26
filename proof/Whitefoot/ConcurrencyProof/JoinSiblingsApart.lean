@@ -85,7 +85,7 @@ theorem provedAt {b : MemberSite P} {z : StrandId} {k : MemberKey}
 
 /-- What the launch row and the site's view give of a direct child's key:
 the pair judgment permits the site's members, its cells are those the row
-lists, and a view access of a cell denotes the cell itself. -/
+lists, and a view access of a cell denotes places the cell stands for. -/
 theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
     (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
     (launch : b.Occurs c env m) (left : b.Starts z k) :
@@ -94,7 +94,7 @@ theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
     (∀ i, ((V k.origin k.site).acc J i).isSome = decide (i < b.cells.length)) ∧
     ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl → ∀ (j : Nat) (u : FootAccess Q),
       u ∈ ((V k.origin k.site).member j).accesses → u.use.cell? = some i →
-      ∃ q, u.place = some q ∧ ∀ x, den k.origin k.site j q x → x = cl.cell := by
+      ∃ q, u.place = some q ∧ ∀ x, den k.origin k.site j q x → ∃ sub, cl.places.Part x sub := by
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := launch
   have valid := sites.1 b.before b.starter b.frame fs b.store evs b.entries
     b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
@@ -148,7 +148,7 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
     (writing : a.writes = true ∨ d.writes = true)
     (noPair : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells,
-      ¬ (cl.cell.covers a.place = true ∧ cl.cell.covers d.place = true)) :
+      ¬ (cl.places.covers a.place = true ∧ cl.places.covers d.place = true)) :
     d.place.overlaps a.place = false := by
   by_cases root : d.place.root = a.place.root
   case neg => exact ov_overlaps_of_root root
@@ -174,18 +174,20 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
     subst same
     have hd : i < b.cells.length := of_decide_eq_true ((accSome i).symm.trans parts.2)
     have look := List.getElem?_eq_getElem hd
-    have coverA : (b.cells[i]).cell.covers a.place = true := by
+    have coverA : (b.cells[i]).places.covers a.place = true := by
       obtain ⟨q, hq, chosen⟩ := cellsDen i _ look k.index u1 hu1 hi
       rcases uc with unknown | ⟨q', x, hq', hx, cover⟩
       · simp [hq] at unknown
       · cases Option.some.inj (hq'.symm.trans hq)
-        rwa [chosen x hx] at cover
-    have coverD : (b.cells[i]).cell.covers d.place = true := by
+        obtain ⟨sub, part⟩ := chosen x hx
+        exact (CellPlaces.covers_iff _ _).mpr ⟨x, sub, part, cover⟩
+    have coverD : (b.cells[i]).places.covers d.place = true := by
       obtain ⟨q, hq, chosen⟩ := cellsDen i _ look l.index v1 hv1 hj
       rcases vc with unknown | ⟨q', x, hq', hx, cover⟩
       · simp [hq] at unknown
       · cases Option.some.inj (hq'.symm.trans hq)
-        rwa [chosen x hx] at cover
+        obtain ⟨sub, part⟩ := chosen x hx
+        exact (CellPlaces.covers_iff _ _).mpr ⟨x, sub, part, cover⟩
     exact noPair notLeft _ (List.getElem_mem hd) ⟨coverA, coverD⟩
   have ordinary : accumulatingPair ((V k.origin k.site).acc J) u1.use v1.use = false := by
     simpa using both
@@ -207,7 +209,7 @@ theorem pairApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : 
     (memberR : (w, l) ∈ n.members) (memberL : (z, k) ∈ n'.members)
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
     (writing : d.writes = true)
-    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true) :
+    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true) :
     d.place.overlaps a.place = false :=
   viewsApart facts.separation facts.faithful.sites facts.permitted launch left right ne memberR
     memberL covA covD (.inr writing) fun own cl mem both => noCell own cl mem both.1

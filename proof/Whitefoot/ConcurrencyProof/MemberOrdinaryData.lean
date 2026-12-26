@@ -822,7 +822,7 @@ theorem reductions (h : Built m u st v) {acts : List ActId} {i : Nat} {cls : Lis
     cases run
     exact h
   · have here := same none_
-    refine reduceCells_keeps run (fun ks reads => h.emit ks fun k mem => ?_) (fun a b x at_ g first => ?_)
+    refine reduceCells_keeps (R := Built m u st) run (fun ks reads => h.emit ks fun k mem => ?_) (fun a b x at_ g first => ?_)
     · obtain ⟨act, ha, j, rfl⟩ := reads k mem
       refine ⟨fun act' name eq => ?_, by simp [Access.writes]⟩
       change Root.binding act (copyName j) = .binding act' name at eq

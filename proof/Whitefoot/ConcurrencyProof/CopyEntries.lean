@@ -17,31 +17,21 @@ namespace CopyEntries
 
 /-! ## Keys -/
 
-private theorem mem_cells (n : Nat) : ∀ (s : Sparse) (start : Nat),
-    n ∈ (s.cells start).map (·.1) ↔ start ≤ n ∧ s.find? (n - start) ≠ none
-  | .nil _, start => by simp [Sparse.cells, Sparse.find?]
-  | .cell gap ps rest, start => by
-    simp only [Sparse.cells, List.map_cons, List.mem_cons, mem_cells n rest, Sparse.find?]
-    by_cases below : n - start < gap
-    · simp only [below, ↓reduceIte, ne_eq, not_true_eq_false, and_false, iff_false]
-      omega
-    · by_cases here : n - start = gap
-      · simp only [below, here, Nat.lt_irrefl, ↓reduceIte, ne_eq, reduceCtorEq, not_false_eq_true, and_true]
-        omega
-      · simp only [below, here, ↓reduceIte]
-        have e : n - (start + gap + 1) = n - start - (gap + 1) := by omega
-        rw [e]
-        constructor
-        · rintro (eq | ⟨le, h⟩)
-          · omega
-          · exact ⟨by omega, h⟩
-        · rintro ⟨le, h⟩
-          exact .inr ⟨by omega, h⟩
-
 /-- The keys of a component are the indices it stores an entry for. -/
-theorem mem_keys {s : Sparse} {n : Nat} : n ∈ s.keys ↔ s.find? n ≠ none := by
-  have h := mem_cells n s 0
-  simpa only [Nat.zero_le, true_and, Nat.sub_zero] using h
+theorem mem_keys : ∀ {s : Sparse} {n : Nat}, n ∈ s.keys ↔ s.find? n ≠ none
+  | .nil _, n => by simp [Sparse.keys, Sparse.find?]
+  | .cell gap ps rest, n => by
+    simp only [Sparse.keys, List.mem_cons, List.mem_map, mem_keys (s := rest), Sparse.find?]
+    by_cases below : n < gap
+    · simp only [below, ↓reduceIte, ne_eq, not_true_eq_false, iff_false]
+      rintro (rfl | ⟨k, _, eq⟩) <;> omega
+    · by_cases here : n = gap
+      · simp [here]
+      · simp only [below, here, ↓reduceIte, false_or]
+        constructor
+        · rintro ⟨k, h, eq⟩
+          rwa [show n - (gap + 1) = k by omega]
+        · exact fun h => ⟨n - (gap + 1), h, by omega⟩
 
 /-- An index with no entry reads as the default. -/
 theorem get_unstored {s : Sparse} {n : Nat} (h : s.find? n = none) :

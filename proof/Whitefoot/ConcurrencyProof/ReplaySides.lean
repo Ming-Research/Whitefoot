@@ -925,15 +925,16 @@ theorem paired (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
       (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ z <+: a.1) →
         u₀.store.get? p = u.store.get? p) ∧
       (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →
-        ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach z i a.place = true) ∧
+        ∀ x : CellPart, x.In b.cells → x.copyAccess b.starter.reach z a.place = true) ∧
       (∀ x, u.strand? z = some x → x.completed = true →
-        ∀ i cl, b.cells[i]? = some cl →
-          let p := copyPlace (z, 0) i
-          cl.family.Leaves (T cl.cell) (s.get? p) (b.start.store.get? p) (u.store.get? p)
+        ∀ x : CellPart, x.In b.cells →
+          let p := x.copy (z, 0)
+          x.family.Leaves (T x.cell) (s.get? p) (b.start.store.get? p) (u.store.get? p)
             (u₀.store.get? p)) := by
   obtain ⟨_, actual, rel⟩ := (facts.sites b occ).2 z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
   obtain ⟨_, u₀, path, strand, trace, origins, objects, kept⟩ := rel s b.start.store legal actual u run
-  exact ⟨u₀, path, strand, trace, origins, objects.1, kept⟩
+  obtain ⟨acts, values, clear, leaves⟩ := kept
+  exact ⟨u₀, path, strand, trace, origins, objects.1, acts, values, fun e he a ha => (clear e he a ha).1, leaves⟩
 
 /-- (g) The events of the child's run from varied copies after its launch
 keep what those of the actual run keep. -/

@@ -335,8 +335,10 @@ def cells : Sparse → Nat → List (Nat × Parts)
   | .cell gap ps rest, start =>
     (start + gap, ps) :: rest.cells (start + gap + 1)
 
-/-- The indices that store an entry, in order. -/
-def keys (s : Sparse) : List Nat := (s.cells 0).map (·.1)
+/-- The keys of the stored entries, in order. -/
+def keys : Sparse → List Nat
+  | .nil _ => []
+  | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
 
 end Sparse
 
