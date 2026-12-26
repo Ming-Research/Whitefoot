@@ -321,7 +321,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
           exact outcome
         · cases h
   | input => cases inputs
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

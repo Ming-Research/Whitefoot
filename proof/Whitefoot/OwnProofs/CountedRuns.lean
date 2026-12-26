@@ -8,8 +8,9 @@ import Whitefoot.OwnProofs.WaitingAbove
 /-!
 # The facts of the machines a run passes, proved in one induction
 
-At every machine a realized run reaches whose rows keep the handles, both
-invariants hold, each live object has the handles the machine holds, and the
+At every machine a realized run reaches whose rows keep the handles and whose
+host takes and gives none, both invariants hold, each live object has the
+handles the machine holds, and the
 facts of `MachineFacts` hold (`reached_of_realizes`): each object a strand's
 atomic statement holds or has begun on lives, a statement begins where its
 strand holds nothing and names no state (`beginsUnheld_of_waits`,
@@ -25,8 +26,7 @@ other at the machines before it: the count reads that such an object lives
 the handles counted and an object with a handle ends its life in no single
 step (`HeldLive.All.step`). `Realized.Reached` of a machine speaks of every
 machine that reaches it, by whatever path, so the induction is not on one path
-but on the steps the strands have taken (`Machine.taken`), which rise at each
-step of a realized run.
+but on what the strands have taken (`Machine.taken`), which rises at each step.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
@@ -39,34 +39,27 @@ open Strands
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
-private theorem rise (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    {u v : Machine P} {src : StepSource} (reach : Reaches R.code R.env (Machine.start R.code) u)
-    (step : stepAt R.code R.env u src = some v) : u.taken < v.taken :=
-  StrandSteps.taken_lt reach step fun s eq => by
-    subst eq
-    exact StrandsShape.no_production (reached_strands real reach) step
-
-private theorem grows (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    {u v : Machine P} (path : Reaches R.code R.env u v)
+omit [DecidableEq Ty] in
+private theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
     (reach : Reaches R.code R.env (Machine.start R.code) u) : u.taken ≤ v.taken := by
   induction path with
   | refl => exact Nat.le_refl _
   | step a b d src first _ ih =>
-    exact Nat.le_trans (Nat.le_of_lt (rise real reach first)) (ih (reach.tail first))
+    exact Nat.le_trans (Nat.le_of_lt (StrandSteps.taken_lt reach first)) (ih (reach.tail first))
 
 /-- What `Realized.Reached` of a machine gives there: both invariants and the
 count. -/
-private theorem agreed (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
-    (starts : StartsWalkTheirType R) {m : Machine P} (reach : R.Reached m) :
+private theorem agreed (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R) {m : Machine P} (reach : R.Reached m) :
     R.AgreedRun m ∧ HandlesCountedIn m := by
   have run := allAgree_of_agreeing returnAgrees R m reach
-  exact ⟨run, (CountSteps.counted keeps exits starts reach run).elim StrandCount.Count.counted fun h => h.2.2.1⟩
+  exact ⟨run, (CountSteps.counted keeps bare exits starts reach run).elim StrandCount.Count.counted fun h => h.2.1⟩
 
 /-- At a machine each before which is reached, a begin names an object some
 creation made, at each type a creation on a path to the machine made it with. -/
 private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
-    (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R) {m : Machine P}
-    (bare : R.ReachedWith (fun _ => True) m)
+    (keeps : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
+    (starts : StartsWalkTheirType R) {m : Machine P} (bare : R.ReachedWith (fun _ => True) m)
     (passed : ∀ u src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some m →
       R.Reached u) (live : m.ended = none) (st : Strand P) (mem : st ∈ m.strands) (f : Frame P) (after : Store)
     (o : ObjId) (cap : beginCapture R.code m st = some (f, after, o)) :
@@ -74,8 +67,8 @@ private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHa
       beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true := by
   have typed : ∀ {H : List (ObjId × Ty)}, HandleTypes.Trail R m H →
       ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
-    have count := CountSteps.trailed rows plain keeps exits starts (allAgree_of_agreeing returnAgrees R) bare trail passed
-      live
+    have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
+      trail passed live
     HandleTypes.begin_typed rows bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live cap
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
@@ -90,7 +83,8 @@ private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHa
 private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
-    (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (keeps : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     ∀ (n : Nat) (m : Machine P), Reaches R.code R.env (Machine.start R.code) m → m.taken < n →
@@ -104,16 +98,16 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
     have outside := outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare
     have passed : ∀ (u : Machine P) (src : StepSource), Reaches R.code R.env (Machine.start R.code) u →
         stepAt R.code R.env u src = some m → u.taken < n ∧ R.Reached u := fun u src before last =>
-      have less : u.taken < n := Nat.lt_of_lt_of_le (rise real before last) (Nat.le_of_lt_succ below)
+      have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before last) (Nat.le_of_lt_succ below)
       ⟨less, real, holds, before, constants, fun w start path =>
-        ih w start (Nat.lt_of_le_of_lt (grows real path start) less)⟩
+        ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
     refine ⟨?_, outside, contents m reach,
-      begins rows plain keeps exits starts bare fun u src before last => (passed u src before last).2⟩
+      begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last
       exact HeldLive.All.step (ih u before less).statementsLive (OtherStep.Inv.path before (OtherStep.Inv.start R.code))
-        (agreed keeps exits starts here).2 last
+        (agreed keeps quiet exits starts here).2 last
 
 end CountedRuns
 
@@ -122,24 +116,26 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- Every machine a realized run reaches is reached in the sense of part L4's
 statements, holds both invariants, as each machine before it, and counts its
-handles, where the rows keep the handles and the exits and starts carry their
-types' walks, the program says which functions wait, the states of the objects
-fit their types where a statement reads them, the rows keep the types of the
-handles and no literal of the program holds one. Its other facts about
-the machines passed are proved, not assumed: that the objects atomic
-statements hold live, with the count, and that a statement begins where its
-strand holds nothing, on an object of its type. -/
+handles, where the rows keep the handles, the host takes and gives none, the
+exits and starts carry their types' walks, the program says which functions
+wait, the states of the objects fit their types where a statement reads them,
+the rows keep the types of the handles and no literal of the program holds one.
+Its other facts about the machines passed are proved, not assumed: that the
+objects atomic statements hold live, with the count, and that a statement
+begins where its strand holds nothing, on an object of its type. -/
 theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
-    (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
     R.Reached m ∧ BeginsUnheld R m ∧ R.AgreedRun m ∧ HandlesCountedIn m := by
   have here : R.Reached m := ⟨real, holds, reach, constants, fun w start _ =>
-    CountedRuns.facts real holds constants keeps exits starts waiting contents rows plain _ w start (Nat.lt_succ_self _)⟩
-  exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps exits starts here⟩
+    CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
+      (Nat.lt_succ_self _)⟩
+  exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps bare exits starts here⟩
 
 /-- The objects atomic statements hold or have begun on live at every machine
 of such a run. -/
@@ -147,23 +143,27 @@ theorem statementObjectsLive_of_realizes
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
-    (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     StatementObjectsLive (P := P) R.code R.env :=
-  fun m reach => (reached_of_realizes real holds constants keeps exits starts waiting contents rows plain m reach).1.statementsLive
+  fun m reach =>
+    (reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach).1.statementsLive
 
 /-- The premises of the statements about runs, at a machine of such a run
 whose trace has no race. -/
 theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
-    (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) (clean : ¬ Race m.trace) :
     R.premises m := by
-  obtain ⟨here, _, run, _⟩ := reached_of_realizes real holds constants keeps exits starts waiting contents rows plain m reach
+  obtain ⟨here, _, run, _⟩ :=
+    reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach
   exact ⟨real, holds, reach, run.agree.1, clean, constants, here.2.2.2.2⟩
 
 end

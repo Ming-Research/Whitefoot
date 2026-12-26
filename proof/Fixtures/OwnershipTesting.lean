@@ -1651,16 +1651,6 @@ def consumingSelections (L : Lowered) : Option (Bool × Bool × Bool) := do
   ([consumingField, consumingFieldWithRead].map consumingSelections)
   [some (false, true, false), some (false, true, false)]
 
-example : updateWriteSelection (ctxAt cells (consumingField.pr 1) consumingCaller 0)
-    (entryState consumingCaller) (via "p") fieldWriter [.ref (via "q")]
-    (Place.binding ([], 0) "x") ((Place.binding ([], 0) "y").below [0]) := by
-  refine ⟨0, via "q" [.field 0], .path (rp "p"), by decide, by decide, ?_⟩
-  split
-  · exact ⟨via "q", .path (rp "q"), Place.binding ([], 0) "y",
-      rfl, by decide, by decide, by decide⟩
-  · rename_i h
-    exact (h (by decide)).elim
-
 /-! ## Realizing a joined update, and a rebinding
 
 Observe the actual step separately from its verdict. All symbols in these
@@ -1944,28 +1934,31 @@ object that storage leads to. -/
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
-    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
+    (hm : R.premises m) (hr : RowsKeepHandles R)
+    (hh : HostValuesHoldNoHandle R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
     (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) :
     HandlesEndedOrKept (Code.entryStart (P := P) R.code) m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg hc).2.1
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
-    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
+    (hm : R.premises m) (hr : RowsKeepHandles R)
+    (hh : HostValuesHoldNoHandle R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
     (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R)
     (lent : (Code.entryStart (P := P) R.code).caller = [])
     (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg hc).2.1.allEnded
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1.allEnded
     (EntryStart.callerHandles_nil lent _) acyclic
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true)
     (start : Code.entryStart (P := P) R.code = {}) (m : Machine P)
-    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
+    (hm : R.premises m) (hr : RowsKeepHandles R)
+    (hh : HostValuesHoldNoHandle R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
     (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) : AllHandlesEnded m :=
-  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq (by rw [start]; simp) (by rw [start]) m hm hr he hs hg hc
+  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq (by rw [start]; simp) (by rw [start]) m hm hr hh he hs hg hc
 
 /-- info: 'Kernel.releasedExactlyOnce_of_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

@@ -1073,6 +1073,9 @@ theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
     · rename_i hc
       rw [hc]
       exact mem_of_guard hz
+    · rename_i hc
+      rw [hc]
+      exact mem_of_guard hz
     · cases hz
 
 /-- The end of a completed row is shaped. -/

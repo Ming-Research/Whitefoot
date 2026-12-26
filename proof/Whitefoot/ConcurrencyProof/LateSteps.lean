@@ -794,7 +794,7 @@ theorem lateStep (all : ChoiceFaithful (P := P) c E J T) (known : Known c E m w)
       ⟨s', fs, ctl, eq, ⟨st, f, store, evs, look', pending, mode, frames, row⟩, how⟩
     · cases bad
     · cases eq
-      rcases how with ⟨root, _⟩ | ⟨fn, args, status, rfl⟩
+      rcases how with ⟨root, _⟩ | ⟨fn, args, status, dest, rfl⟩
       · exact notRoot root
       · obtain rfl : st = x := Option.some.inj (look'.symm.trans look)
         exact neverWaits all reach s

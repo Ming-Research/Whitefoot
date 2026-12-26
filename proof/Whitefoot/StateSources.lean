@@ -574,7 +574,7 @@ namespace State
 
 variable {σ : StateSetting}
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- Whether each name a clause reads is a value of the state, or a named
 const that names no node: the names a fact may read, besides a range
 clause's own bound variables. -/
@@ -1782,7 +1782,7 @@ def nodeKinds (st : State σ) : Bool :=
           ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
       | _ => true
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- A state is well formed when its nodes' names are distinct, each node
 reads only older nodes, roots name versions, row operands, a construction's
 fields and the operand of a `.value` version name values, a truth row's operands of the

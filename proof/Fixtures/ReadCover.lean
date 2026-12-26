@@ -131,7 +131,7 @@ in (`Realization.reachedAt`). A loop's summary names the target its reference
 variable holds, which no node of these programs changes between the loop's head
 and the step. -/
 def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false) : Option (Nat × Nat × Nat) := do
-  let m := (checkFrom x.tc x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
+  let m := (checkFrom x.tc {} x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
   let (st, f) ← rootFrame m
   guard (f.point == (1, j))
   let .ok _ evs _ := execRow st.reach (x.low.rowAt f.point f.act) m.store [] | none

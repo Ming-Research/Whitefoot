@@ -107,8 +107,11 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 y hy
     have none_ := shape.done completed
     have mode : y.mode = .run := by
-      rcases shape.mode with mode | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, _, _, _, _, eq, _⟩
+      rcases shape.mode with mode | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, _, _, _, _, eq, _⟩ |
+        ⟨_, _, _, _, _, _, eq, _⟩
       · exact mode
+      · rw [none_] at eq
+        cases eq
       · rw [none_] at eq
         cases eq
       · rw [none_] at eq
@@ -178,9 +181,9 @@ end HandlesAtEnd
 whose reached machines agree with the analysis. -/
 theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.TerminalHandles := by
-  intro wf row _ frames keeps exits starts graph copies _ m premises trace _ done status noHost
+  intro wf row _ frames keeps bare exits starts graph copies _ m premises trace _ done status noHost
   have reach := Realized.reached_of_premises premises
-  rcases CountSteps.counted keeps exits starts reach (hRun m reach) with count | ⟨_, _, _, e, mem, v, host⟩
+  rcases CountSteps.counted keeps bare exits starts reach (hRun m reach) with count | ⟨_, _, host⟩
   · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies reach count done status
     have balance := trace.2.1
     refine ⟨fun o => ?_, fun o v mem _ => ?_⟩
@@ -191,7 +194,7 @@ theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realize
       have := held o (by rw [root]; rfl)
       have := balance o
       omega
-  · exact (noHost e mem v host).elim
+  · exact (noHost host).elim
 
 /-- `ReleasedExactlyOnce` for every realized program: the trace proof joined to
 the scope and return, count and terminal parts. The agreement of the machines
@@ -201,7 +204,7 @@ theorem releasedExactlyOnce_of_obligations
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P) :
-    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
     programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept (Code.entryStart (P := P) R.code) m ∧
@@ -209,14 +212,14 @@ theorem releasedExactlyOnce_of_obligations
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧
     R.OwnersReleasedAtRows m := by
-  intro hm rows exits starts graph copies
+  intro hm rows bare exits starts graph copies
   have hp := Realized.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
   have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
   have owners := scopeAndReturn R hWF hRow hEdge frames rows exits graph copies
-  have counted := countHandles R hRun hWF hRow hEdge frames rows exits starts m hp
+  have counted := countHandles R hRun hWF hRow hEdge frames rows bare exits starts m hp
   exact ⟨trace.ended_le,
-    terminalHandles R hRun hWF hRow hEdge frames rows exits starts graph copies owners m hm trace counted,
+    terminalHandles R hRun hWF hRow hEdge frames rows bare exits starts graph copies owners m hm trace counted,
     trace.free, owners m hm⟩
 
 /-! ## Executions that end every handle -/
@@ -259,7 +262,7 @@ the end, a handle is left only of an object the caller's storage leads to. -/
 theorem HandlesEndedOrKept.fromCaller {P : Type} {start : EntryStart} {m : Machine P}
     (h : HandlesEndedOrKept start m) (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o)
     (done : m.ended.isSome = true) (status : ∀ v, m.ended = some (.owned v) → v.handles = [])
-    (noHost : ∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) (o : ObjId) :
+    (noHost : ¬ EndsByHost m.trace) (o : ObjId) :
     handlesEnded m.trace o = handlesGiven m.trace o ∨ KeptByCaller start m.store o := by
   obtain ⟨left, held⟩ := h done status noHost
   by_cases kept : KeptByCaller start m.store o
@@ -332,14 +335,15 @@ theorem fromCaller_of_sequential
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true)
     (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
-    (m : Machine P) (hm : R.premises m) (rows : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
+    (m : Machine P) (hm : R.premises m) (rows : RowsKeepHandles R)
+    (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true)
     (copies : ReturnedCopiesOwnNothing R) (done : m.ended.isSome = true) (status : ∀ v, m.ended = some (.owned v) → v.handles = [])
-    (noHost : ∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) (o : ObjId) :
+    (noHost : ¬ EndsByHost m.trace) (o : ObjId) :
     handlesEnded m.trace o = handlesGiven m.trace o ∨
       KeptByCaller (Code.entryStart (P := P) R.code) m.store o :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm rows exits starts graph copies).2.1.fromCaller
-    (Terminal.statesOlder hseq rows given (Realized.reached_of_premises hm)).acyclic done status noHost o
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm rows bare exits starts graph copies).2.1.fromCaller
+    (Terminal.statesOlder hseq hRun rows bare given (Realized.reached_of_premises hm)).acyclic done status noHost o
 
 /-- Where moreover the entry's caller lent no storage, every handle of a
 sequential program has ended when its entry returns with a handle-free
@@ -350,11 +354,11 @@ theorem allHandlesEnded_of_sequential
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true)
     (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (lent : (Code.entryStart (P := P) R.code).caller = []) (m : Machine P)
-    (hm : R.premises m) (rows : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
+    (hm : R.premises m) (rows : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true)
     (copies : ReturnedCopiesOwnNothing R) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm rows exits starts graph copies).2.1.allEnded
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm rows bare exits starts graph copies).2.1.allEnded
     (EntryStart.callerHandles_nil lent _)
-    (Terminal.statesOlder hseq rows given (Realized.reached_of_premises hm)).acyclic
+    (Terminal.statesOlder hseq hRun rows bare given (Realized.reached_of_premises hm)).acyclic
 
 end Kernel

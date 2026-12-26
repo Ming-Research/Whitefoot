@@ -289,9 +289,13 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
   have same : SameMachine (dropped d).store m'.store g.act := fun x special =>
     k.write.root_kept (dead x (here.machine_dead special))
   refine ⟨⟨_, _, _, _, here.waits.point, here.waits.body, here.waits.state, ?_⟩, ?_⟩
-  · exact k.frame here share dead
+  · change frameAgrees d.R.tc (d.R.val d.m g) m'.store m'.trace (d.R.rootTy (g :: fs) m'.store) b₂ g.act [] [] a₂ =
+      true
+    rw [k.wrote_types fun _ hx => hx]
+    exact k.write.frame (k.facts here share) (k.site here dead
       (fun _ row _ root _ hz => After.source_entries here src parts.1 parts.2 row root hz)
-      (fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ mem => by cases mem) agreeY
+      fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ hp => hp) (fun _ hp => by cases hp)
+      (fun _ hp => by cases hp) agreeY
   · exact k.below fs [] g (by rw [stack]; exact List.suffix_cons _ _) (After.source_apart here src) same
       (fun _ mem => by cases mem) older
 
@@ -398,12 +402,12 @@ agree under the valuations they had: the caller goes on at a node it kept its
 symbols for, and the older frames go on waiting. -/
 private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs)
     (found : m'.strand? s = some X) (frames : X.frames = g :: fs) (pending : X.pending = [])
-    (none : ∀ t x, m.strand? t = none → m'.strand? t = some x → False)
+    (mode : X.mode = .run) (none : ∀ t x, m.strand? t = none → m'.strand? t = some x → False)
     (head : (R.valuedAt m).FrameAgreesAt m' (g :: fs) g [] [])
     (older : (R.valuedAt m).SuspendedAgree m' (g :: fs) [] g fs) : R.AllAgree m' := by
   refine RowControl.allAgree_of_others otherStrandsAgree h found (fun _ => ?_)
     fun _ t x old new => (none t x old new).elim
-  rw [pending, frames]
+  rw [Strand.awaited_run mode, pending, frames]
   change R.FrameAgreesAt m' (g :: fs) g [] [] ∧ R.SuspendedAgree m' (g :: fs) [] g fs
   constructor
   · obtain ⟨fn, j, b, a, hn, hb, hu, agree⟩ := head
@@ -412,7 +416,7 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
       frames rfl hn hb hu agree⟩
   · refine (Realized.suspendedAgree_valuedAt (R := R) (x := m') (y := m') rfl rfl [] g fs fun x hx => ?_).mp older
     have mem : x ∈ g :: fs := List.mem_cons_of_mem _ hx
-    exact (capturesKept_of_realizes h.1.1 m m' s s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
+    exact (capturesKept_step h.1.1 m m' s s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
       (by rw [hs]; exact List.mem_cons_of_mem _ mem) found rfl).2.2 f (g :: fs) g fs hs mem frames hx
 
 /-- The last return of a strand leaves it no frame. -/
@@ -470,7 +474,7 @@ theorem returnAgrees : ReturnAgrees := by
     · obtain ⟨head, _, older⟩ := popped (d := d) hs rfl before clean.1
       have saved' : d.f.dests = [] := saved
       rw [saved'] at head older
-      refine resumed h hs found rfl hp none ?_ ?_
+      refine resumed h hs found rfl hp hm none ?_ ?_
       · obtain ⟨fn, j, b, a, hn, hb, hu, agree⟩ := head
         refine ⟨fn, j, b, a, hn, hb, hu, ?_⟩
         rw [stored, trace]
@@ -493,6 +497,6 @@ theorem returnAgrees : ReturnAgrees := by
           rcases kind with ⟨as, ws, name, last, _, rfl⟩ | ⟨p, as, ws, last, _⟩
           · exact .inr (.inl ⟨name, rfl, fun _ => reach.result_live bodyg atNodeg edge last state'⟩)
           · exact site_source called runs pointSite bodyg atNodeg edge act res kept last state' entries)
-      exact resumed h hs found rfl hp none head older
+      exact resumed h hs found rfl hp hm none head older
 
 end Kernel

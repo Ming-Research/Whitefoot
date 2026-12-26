@@ -61,7 +61,7 @@ theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P
   have hend := (stepStrand_next_shape hnext).1
   have hrun : RunningFrame R.code R.env m s st f := ⟨hreach, hend, hst, hp, hm, rest, hs⟩
   have hstack := hagree.2 hend s st hst
-  rw [hs] at hstack
+  rw [Strand.awaited_run hm, hs] at hstack
   obtain ⟨_, _, _, _, _, _, _, hf⟩ := hstack.1
   simp only [frameAgrees, Bool.and_eq_true] at hf
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
@@ -186,13 +186,13 @@ private theorem paired_refs (ps : List (String × Ty × BindMode)) (front back :
 /-- The second part of the argument list contains the very same
 references as the first, in reference-parameter order. -/
 theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
-    (hn : args.map Prod.fst = b.boundNames) (hm : entryArgsMatch b args = true)
+    (hn : args.map Prod.fst = b.boundNames) (hm : entriesPaired b args = true)
     (hp : (x, t, BindMode.ref) ∈ b.params) :
     ∃ v : Held, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets.isSome = true := by
   unfold Body.boundNames at hn
   have hs := split_names args _ _ hn
   rw [List.length_map] at hs
-  simp only [entryArgsMatch, Bool.and_eq_true] at hm
+  simp only [entriesPaired, Bool.and_eq_true] at hm
   obtain ⟨he, hv⟩ := matching_refs _ _ (beq_iff_eq.mp hm.1) hm.2
   obtain ⟨v, hf, hb, hr⟩ := paired_refs _ _ _ hs.1 hs.2 he hv hp
   refine ⟨v, ?_, ?_, hr⟩
@@ -271,7 +271,7 @@ private theorem entry_reference [DecidableEq Ty] (tc : TypeCells Ty) (val : Valu
     (m : Machine P) (s : StrandId) (act : ActId) (store : Store)
     {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
     (hr : m.record = true) (hd : b.boundNames.Nodup) (hn : args.map Prod.fst = b.boundNames)
-    (hm : entryArgsMatch b args = true) (hp : (x, t, BindMode.ref) ∈ b.params) :
+    (hm : entriesPaired b args = true) (hp : (x, t, BindMode.ref) ∈ b.params) :
     let st := bindArgs store act args
     ∃ (v : Held) (ts : List Place), (x, v) ∈ args ∧ v.targets = some ts ∧
       st.root? (.binding act x) = some v ∧ st.root? (.binding act (entryName x)) = some v ∧
@@ -353,7 +353,7 @@ structure EntryBindings (b : Body Ty) (store : Store) (act : ActId)
   fresh : ∀ x v, (.binding act x, v) ∉ store.roots
   distinct : b.boundNames.Nodup
   names : args.map Prod.fst = b.boundNames
-  copies : entryArgsMatch b args = true
+  copies : entriesPaired b args = true
   noArgs : ∀ x ∈ b.boundNames, x.startsWith "$arg" = false
 
 namespace EntryBindings
@@ -2317,13 +2317,15 @@ theorem copiedPosition (read : store.get? d = some (.owned old))
 
 end
 
-private def ArgumentMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+/-- What a call asks of the value it passes for an argument of a parameter of
+type `t`. -/
+def ArgumentMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (sa : AState Ty) (t : Ty) (v : Held) : Arg Ty → Prop
   | .own _ => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
   | .ref p => SelectedArgument c val store act sa p v ∧
       (v.base.isNone || (c.tc.rangeElem? t).isSome) = true
 
-private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} {a : Arg Ty} {v : Held}
+theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} {a : Arg Ty} {v : Held}
     (hm : argsMatch c val store act sa ts written vs = true)
     (ht : ts[i]? = some t) (ha : written[i]? = some a) (hv : vs[i]? = some v) :
     ArgumentMatch c val store act sa t v a := by
@@ -2377,7 +2379,7 @@ private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} 
 
 /-- The accumulator of `callStep`. A move in an earlier argument can
 change the state in which a later reference is formed. -/
-private abbrev checkActual (c : Ctx Ty) :
+abbrev checkActual (c : Ctx Ty) :
     AState Ty × List OwnRejection → Arg Ty → AState Ty × List OwnRejection :=
   fun (s, rs) a =>
     match a with
@@ -2683,13 +2685,13 @@ private theorem actual_formed {acc : AState Ty × List OwnRejection}
       rw [List.take_succ_cons, List.foldl_cons]
       exact ih (acc := checkActual c acc a) (i := i) h hi
 
-private theorem call_actuals {ws : List (RPlace Ty)} {dest : Option String}
+theorem call_actuals {ws : List (RPlace Ty)} {dest : Option String}
     (h : (callStep c sa written ws dest).2 = []) :
     (written.foldl (checkActual c) (sa, [])).2 = [] := by
   unfold callStep at h
   cases dest <;> exact (List.append_eq_nil_iff.mp h).1
 
-private theorem update_actuals {target : RPlace Ty} {f : Nat} {ws : List (RPlace Ty)}
+theorem update_actuals {target : RPlace Ty} {f : Nat} {ws : List (RPlace Ty)}
     (h : (evStep c sa (.update target f written ws)).2 = []) :
     (written.foldl (checkActual c) (sa, [])).2 = [] := by
   apply call_actuals (ws := ws) (dest := none)
@@ -2932,27 +2934,23 @@ private theorem EntryBindings.at_param (h : EntryBindings b store fresh args)
     subst eq
     rwa [List.getElem?_take_of_lt hlt] at he
 
-theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args written off)
-    (hb : EntryBindings b store fresh args)
-    {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
-    ∃ v, (x, v) ∈ args ∧
-      (match mode with
-       | .own => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
-       | .ref => ∃ i p, k = i + off ∧ written[i]? = some (.ref p) ∧
-           TypedArgument c t p ∧ SelectedArgument c val store act sa p v ∧
-           (v.base.isNone || (c.tc.rangeElem? t).isSome) = true) := by
-  obtain ⟨v, hx, hv⟩ := hb.position hk
-  refine ⟨v, hx, ?_⟩
+/-- What the call checks of the value at a parameter's index: an owned value fits
+the parameter's type, and a reference is the one its argument forms. -/
+theorem CheckedCall.atIndex (h : CheckedCall c val st store act sa b args written off)
+    {k : Nat} {x : String} {t : Ty} {mode : BindMode} {v : Held} (hk : b.params[k]? = some (x, t, mode))
+    (hv : ((args.take b.params.length).map Prod.snd)[k]? = some v)
+    (ref : mode = .ref → v.targets.isSome = true) :
+    match (generalizing := false) mode with
+    | .own => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
+    | .ref => ∃ i p, k = i + off ∧ written[i]? = some (.ref p) ∧
+        TypedArgument c t p ∧ SelectedArgument c val store act sa p v ∧
+        (v.base.isNone || (c.tc.rangeElem? t).isSome) = true := by
   have ht : (b.params.map (·.2.1))[k]? = some t := by simp only [List.getElem?_map, hk, Option.map_some]
   by_cases hlt : k < off
   · obtain ⟨w, rfl, hf⟩ := h.leading k hlt t v ht hv
     cases mode with
     | own => exact ⟨_, rfl, hf⟩
-    | ref =>
-      obtain ⟨v', hm, _, hr⟩ := entry_pair hb.names hb.copies (List.mem_of_getElem? hk)
-      have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hx))
-      subst v'
-      cases hr
+    | ref => cases ref rfl
   · have hy := h.typed
     simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at hy
     have hklt := (List.getElem?_eq_some_iff.mp hk).1
@@ -2982,6 +2980,22 @@ theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args writte
         cases hu : c.body.placeTy c.tc p with
         | none => simp [hu] at ht
         | some u => exact ⟨u, rfl, by simpa only [hu] using ht⟩
+
+theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args)
+    {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
+    ∃ v, (x, v) ∈ args ∧
+      (match (generalizing := false) mode with
+       | .own => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
+       | .ref => ∃ i p, k = i + off ∧ written[i]? = some (.ref p) ∧
+           TypedArgument c t p ∧ SelectedArgument c val store act sa p v ∧
+           (v.base.isNone || (c.tc.rangeElem? t).isSome) = true) := by
+  obtain ⟨v, hx, hv⟩ := hb.position hk
+  refine ⟨v, hx, h.atIndex hk hv ?_⟩
+  rintro rfl
+  obtain ⟨v', hm, _, hr⟩ := entry_pair hb.names hb.copies (List.mem_of_getElem? hk)
+  have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hx))
+  exact he ▸ hr
 
 /-- The store at a call need only supply the origins used by its actuals.
 A reference starts with the value of the holder at the call, including
@@ -3197,7 +3211,7 @@ theorem CallRowSelection.holds {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Hel
     locHolds c.tc val store act l (v.targets.getD []) v.base = true :=
   (argLocHolds_parts h.checks).2
 
-private theorem RowActual.pick {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
+theorem RowActual.pick {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
     (h : RowActual c val st store act sa b written off e i p v) :
     ∃ l, CallRowSelection c val st store act sa b written off e i p v l ∧
       l.extend (e.path.steps.map RowStep.toStepR) ∈ resolve sa (e.path.subst p) := by
@@ -3862,7 +3876,7 @@ theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (Ev Ty)}
     (ht : evTyped c.tc prog fn c.body e = true)
     (hn : (evStep c (stateBeforeLast c a evs) e).2 = [])
     (hm : callArgsMatch c prog val store act a evs rows (.call entry args dests resume) = true) :
-    entryArgsMatch b args = true ∧
+    entriesPaired b args = true ∧
       e.calledRow prog = some (substRow b (callActuals e) (callOffset e), ws) ∧
       CheckedCall c val st store act (stateBeforeLast c a evs) b args (callActuals e) (callOffset e) := by
   cases e with
@@ -3877,7 +3891,7 @@ theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (Ev Ty)}
       simp only [evTyped, hb, Bool.and_eq_true] at ht
       simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
         List.length_map, Bool.and_eq_true] at hm
-      exact ⟨hm.2, by simp [Ev.calledRow, hb, callActuals, callOffset],
+      exact ⟨(Bool.and_eq_true_iff.mp hm.2).2, by simp [Ev.calledRow, hb, callActuals, callOffset],
         ht.1.1, call_actuals (ws := writes) (dest := d) hn,
         fun _ hk => False.elim (Nat.not_lt_zero _ hk), hm.1⟩
   | update p f as writes =>
@@ -3897,7 +3911,7 @@ theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (Ev Ty)}
       (act := act) (sa := stateBeforeLast c a evs) (written := as)
       (updateMatches c val store act a (stateBeforeLast c a evs) evs rows p dests)
       (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1.1
-    exact ⟨hm.2, by simp [Ev.calledRow, hb, callActuals, callOffset], hty,
+    exact ⟨(Bool.and_eq_true_iff.mp hm.2).2, by simp [Ev.calledRow, hb, callActuals, callOffset], hty,
       update_actuals hn, hu.1, hu.2.1⟩
   | _ => cases hc
 
@@ -4033,7 +4047,7 @@ theorem Realized.StepFrom.beforeRow {rest : List (Frame P)}
     (hs : st.frames = f :: rest) :
     R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f rest := by
   have ha := h.2.1.2 (h.running hp hm hs).2.1 s st h.2.2.1
-  rw [hp, hs] at ha
+  rw [Strand.awaited_run hm, hp, hs] at ha
   rw [hs]
   exact ha
 
