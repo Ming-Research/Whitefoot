@@ -195,12 +195,15 @@ fn routed_whole(most: &str) -> String {
     )
 }
 
-/// A range conclusion that reads the window through the payload of a place
-/// three joins chose.
+/// A range requirement whose conclusion reads the window through the payload
+/// of a place three joins chose.
 fn ranged(most: &str) -> String {
-    payload("0_u64 <= 0_u64").replace(
-        "  match w^ {",
-        &format!("  invariant forall held(k in 0_u64..1_u64) when w^ is One: w^.One.window.head <= {most};\n  match w^ {{"),
+    let body = payload("0_u64 <= 0_u64");
+    let start = body.find("  match w^ {").expect("the match");
+    let source = format!("{}  within(h: w);\n  return unit;\n}}\n", &body[..start]);
+    source.replace(
+        "fn probe(",
+        &format!("fn within(h: &Held) -> result: unit pure contract {{\n  requires forall held(k in 0_u64..1_u64) when h^ is One: h^.One.window.head <= {most};\n}} {{\n  return unit;\n}}\n\nfn probe("),
     )
 }
 
