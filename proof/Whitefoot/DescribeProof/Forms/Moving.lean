@@ -233,7 +233,9 @@ theorem does_ahead_atom (row : AtReads R src env m prior s f st0 strand fn stmt 
     have goes := rest h b out s1 (acc ++ events) along'
       (ahead.walk row recording along edge (atom_eats gives) more left.1 to holed eats)
       (row.kept along edge (atom_eats gives) more)
-      (by simpa only [State.applyAll_append] using says)
+      (by
+        simp only [State.applyAll_append] at says ⊢
+        exact fun v holds covers => (says v holds covers).1)
     unfold Does
     rw [run]
     exact goes

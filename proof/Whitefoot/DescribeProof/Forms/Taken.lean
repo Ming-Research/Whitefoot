@@ -239,8 +239,8 @@ theorem walked {α : Type} {leaves : List RowEvent → ArrivalAt (R.setting src)
       exact fun v holds covers => (undefined v holds covers act p mem place).later done
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
-they give its value has it. -/
-theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+they give its value stands for it, a value of the expression's type. -/
+theorem does_expr_typed (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
@@ -253,8 +253,7 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
-          some h) →
+        StandsFor rd (st0.applyAll (done ++ acts)) e x v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k)
       a.store acc := by
@@ -313,6 +312,29 @@ theorem does_place_near (expressions : ExpressionsTake R src env m prior) (ready
   exact rest h b out (acc ++ events) along' taken
     ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
     (by rw [State.applyAll_append] at says ⊢; exact says)
+
+/-- An expression of the statement, evaluated: its acts are taken, and the name
+they give its value has it. -/
+theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+    (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
+    (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e =
+      some (acts, x))
+    (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
+    {k : Held → Row SourcePt}
+    (stood : Stood R src m s f st0 strand (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc done a)
+    (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
+      ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
+      Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
+      (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
+        contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
+          some h) →
+      Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
+    Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k)
+      a.store acc :=
+  does_expr_typed expressions ready at_ fn_ reads inside gives along edge stood fun h b out acc along taken stood says =>
+    rest h b out acc along taken stood fun v holds covers => (says v holds covers).1
 
 /-- A place of the statement, found: its acts are taken, and it is the storage
 they name where the store has one there and the acts `later`, which follow on
