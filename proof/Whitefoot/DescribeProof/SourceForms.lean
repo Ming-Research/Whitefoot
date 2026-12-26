@@ -10,7 +10,7 @@ value of one, has an arm (`match_arms`) [GRAM-4].
 
 namespace Kernel.DescribeProof.SourceForms
 
-open RootTypes (Each Derived each_down node_of)
+open RootTypes (Each each_down node_of)
 
 /-- One or more of a production in a sequence leave a node of it. -/
 theorem shapes_some {m : String} : ∀ {es : List Ebnf} {ks : List Tree}, Shapes (.seq es) ks →
@@ -43,7 +43,7 @@ theorem hasArms_eq {r : Ebnf} (h : hasArms r = true) : ∃ es, r = .seq es ∧ .
     · cases is
   · cases h
 
-theorem derived_arms {p : String} {ks : List Tree} (h : Derived (.node p ks))
+theorem derived_arms {p : String} {ks : List Tree} (h : RootTypes.Derived (.node p ks))
     (match_ : p = "match_stmt" ∨ p = "value_match") : ks.filter (·.prod == "arm") ≠ [] := by
   obtain ⟨q, hq, hk⟩ := h
   have some_ : ["match_stmt", "value_match"].all (fun n => (production? n).all fun q => hasArms q.rhs) = true := by
@@ -60,7 +60,8 @@ theorem derived_arms {p : String} {ks : List Tree} (h : Derived (.node p ks))
 
 /-- A derived statement that is a `match`, or binds the value of one, has an
 arm. -/
-theorem match_arms {x : Tree} (derived : Each Derived x) (match_ : (testKind? x).getD x.prod = "match_stmt") :
+theorem match_arms {x : Tree} (derived : Each RootTypes.Derived x)
+    (match_ : (testKind? x).getD x.prod = "match_stmt") :
     armsOf x ≠ [] := by
   have form : ((valueForm? x).getD x).prod = "match_stmt" ∨ ((valueForm? x).getD x).prod = "value_match" := by
     unfold testKind? at match_
@@ -76,10 +77,10 @@ theorem match_arms {x : Tree} (derived : Each Derived x) (match_ : (testKind? x)
         rfl
       rw [none_]
       exact .inl named
-  have inner : Each Derived ((valueForm? x).getD x) := by
+  have inner : Each RootTypes.Derived ((valueForm? x).getD x) := by
     cases e : valueForm? x with
     | none => exact derived
-    | some v => exact StatementNodes.down_value (each_down Derived) derived e
+    | some v => exact StatementNodes.down_value (each_down RootTypes.Derived) derived e
   have same : x.stmt = x := by
     unfold Tree.stmt
     split

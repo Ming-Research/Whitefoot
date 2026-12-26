@@ -16,7 +16,7 @@ call, and among its starts for a start.
 namespace Kernel.DescribeProof.EntryCalls
 
 open CallEdges SourceStarts
-open RootTypes (Each Derived letParts let_parts among among_prods few_kids one_among node_of found_prod stmt_derived)
+open RootTypes (Each letParts let_parts among among_prods few_kids one_among node_of found_prod stmt_derived)
 
 /-! ## The expression a row evaluates -/
 
@@ -307,8 +307,8 @@ theorem Placed.own {e : Tree} {ck : List Tree} (h : Placed prm src f p s0 e) (ki
 
 /-- The row of a `let` the grammar derives has at most one child its expression
 is read from. -/
-theorem rowed_side {s : Tree} (derived : Each Derived s0.stmt) (rowed : Rowed f p s0 s) (kind : s.prod = "let_stmt") :
-    (among letParts s.kids).length ≤ 1 := by
+theorem rowed_side {s : Tree} (derived : Each RootTypes.Derived s0.stmt) (rowed : Rowed f p s0 s)
+    (kind : s.prod = "let_stmt") : (among letParts s.kids).length ≤ 1 := by
   have carries : SourceStarts.Carries (scopeAt f p.pos) s0.stmt s := by
     rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩
     · exact .inl rfl
