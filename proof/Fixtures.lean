@@ -68,6 +68,8 @@ import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
 import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
+import Fixtures.RangeFactsTesting
+import Fixtures.GrownFactsTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
 import Fixtures.SourcedReads
@@ -298,6 +300,7 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.SettingLaws
 import Fixtures.ValidityDigest
 import Fixtures.ChapterSetting
+import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
