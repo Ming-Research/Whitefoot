@@ -217,12 +217,13 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
         split at h
         · cases h
         · rename_i store evs ctl row
-          obtain ⟨M, strands, stored, h⟩ : ∃ M : Machine SourcePt, M.strands = a.strands ∧ M.store = store ∧
+          replace h : ∃ M : Machine SourcePt, M.strands = a.strands ∧ M.store = store ∧
               applyControl env M { x with steps := x.steps + 1, completed := false } f callers ctl
                 (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
                   .next n e :=
             ⟨_, by rw [Machine.noteClaims_strands, Machine.emit_strands],
               by rw [Machine.noteClaims_store, Machine.emit_store], h⟩
+          obtain ⟨M, strands, stored, h⟩ := h
           cases caller : f.point.caller with
           | some act =>
             left
@@ -285,7 +286,7 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
       · split at h
         · split at h
           · cases h
-            exact low_goto id rfl _
+            refine low_goto ?_ ?_ _ <;> first | exact id | rfl
           · cases h
         · cases h
     · rename_i eq
@@ -301,7 +302,7 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
         | (cases h
            exact low_set id (.inl same))
         | (cases h
-           exact low_goto id rfl _)
+           refine low_goto ?_ ?_ _ <;> first | exact id | rfl)
 
 /-- An arrival at a member's entry above more frames than the strand had is the
 launch of its site. -/
