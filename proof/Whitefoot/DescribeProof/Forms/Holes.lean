@@ -105,7 +105,7 @@ theorem alike (h : Holed [] s t) : Alike s t :=
 theorem references (h : Holed taken s t) {σ : StateSetting} (st : State σ) (act : ActId) :
     KeepsReferences st act s t := by
   intro r _ held at_ refers
-  refine h.complete ⟨.binding act r.1, []⟩ held at_ ?_
+  refine h.complete.kept ⟨.binding act r.1, []⟩ held at_ ?_
   cases held with
   | owned v => simp [Held.targets] at refers
   | _ => rfl
@@ -117,7 +117,16 @@ theorem rootExists (h : Holed taken s t) (r : Root) : s.rootExists r = t.rootExi
 theorem take (h : Holed taken s t) {q : Place} (put : s.put q none = some s') : Holed (q :: taken) s' t where
   same p apart := (StateProof.get?_put_apart put (apart q List.mem_cons_self)).trans
     (h.same p fun x mem => apart x (List.mem_cons_of_mem _ mem))
-  complete p x got whole := h.complete p x (KeepsComplete.of_consume put p x got whole) whole
+  complete := by
+    have was := KeepsComplete.of_consume put
+    refine ⟨fun p x got whole => h.complete.kept p x (was.kept p x got whole) whole, fun p x y got there leaf => ?_⟩
+    cases before : s.get? p with
+    | none =>
+      rw [put_shrinks put before] at got
+      cases got
+    | some z =>
+      obtain rfl := h.complete.leaves p z y before there leaf
+      exact was.leaves p x z got before leaf
   acts := (FrameStep.put_acts put).trans h.acts
 
 /-- The row and the acts take one place. -/
@@ -136,23 +145,7 @@ theorem takeBoth (h : Holed taken s t) {q : Place} (apart : ∀ x ∈ taken, x.o
         rw [set] at set'
         cases set'
         rw [there, there']
-  complete p x got whole := by
-    cases over : q.overlaps p with
-    | false =>
-      rw [StateProof.get?_put_apart one over] at got
-      rw [StateProof.get?_put_apart two over]
-      exact h.complete p x got whole
-    | true =>
-      exfalso
-      rcases overlap_cases over with ⟨rest, rfl⟩ | ⟨i, rest, rfl⟩
-      · rw [get?_below (StateProof.get?_put_self one) rest] at got
-        cases got
-      · obtain ⟨v, v', _, there, set⟩ := get?_put_above one
-        rw [there] at got
-        cases got
-        have hole := consumed_incomplete rest i v v' set
-        simp only [Held.complete, hole] at whole
-        cases whole
+  complete := h.complete.consume one two
   acts := (FrameStep.put_acts one).trans (h.acts.trans (FrameStep.put_acts two).symm)
 
 /-- Both set a root, which ends the holes under it. -/
@@ -166,12 +159,22 @@ theorem close (h : Holed taken s t) (r : Root) (x : Option Held) :
       by_cases under : q.root = r
       · exact overlaps_root (r := p.root) (path := p.path) fun e => at_ (e.symm.trans under)
       · exact away q (List.mem_filter.2 ⟨mem, by simp [under]⟩)
-  complete p y got whole := by
-    by_cases at_ : p.root = r
-    · rw [← got]
-      exact ReplayEdits.get?_of_root (by rw [at_, Store.root?_setRoot_self, Store.root?_setRoot_self])
-    · rw [Store.get?_setRoot_other _ _ at_] at got ⊢
-      exact h.complete p y got whole
+  complete := by
+    have same : ∀ p : Place, p.root = r → (s.setRoot r x).get? p = (t.setRoot r x).get? p := fun p at_ =>
+      ReplayEdits.get?_of_root (by rw [at_, Store.root?_setRoot_self, Store.root?_setRoot_self])
+    constructor
+    · intro p y got whole
+      by_cases at_ : p.root = r
+      · rw [← same p at_]
+        exact got
+      · rw [Store.get?_setRoot_other _ _ at_] at got ⊢
+        exact h.complete.kept p y got whole
+    · intro p y z got there leaf
+      by_cases at_ : p.root = r
+      · rw [same p at_, there] at got
+        exact (Option.some.inj got).symm
+      · rw [Store.get?_setRoot_other _ _ at_] at got there
+        exact h.complete.leaves p y z got there leaf
   acts := by rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts]; exact h.acts
 
 end Holed

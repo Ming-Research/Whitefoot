@@ -243,10 +243,25 @@ def Held.complete : Held → Bool
   | .owned v => v.complete
   | _ => true
 
-/-- Each complete value the store `s` holds at a place, `t` holds there. The
+/-- Whether what a place holds has no parts: a scalar, a handle or a
+reference. A consumption below a place leaves none there. -/
+def Held.isLeaf : Held → Bool
+  | .owned (.agg ..) | .owned (.keyed _) => false
+  | _ => true
+
+/-- What the store `t` of an arrival has of the store `s` a row reads. The
 other direction is not said: `s` may lack what a row has consumed and an act
-has not (`DescribeProof/Complete.lean`). -/
-def KeepsComplete (s t : Store) : Prop := ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+has not (`DescribeProof/Complete.lean`).
+
+- `kept`: each complete value `s` holds at a place, `t` holds there.
+- `leaves`: where both hold something at a place and `t` holds a value of no
+  parts or a reference, they hold the same. A walk from the arrival goes on by
+  the index or the reference it finds in `t`, and the row by what it finds in
+  `s`: without this, `s` could hold a value with a part missing where `t` holds
+  an index, and the two would go on to different places. -/
+structure KeepsComplete (s t : Store) : Prop where
+  kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+  leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
 
 /-! ## Evaluation (#2033) -/
 
