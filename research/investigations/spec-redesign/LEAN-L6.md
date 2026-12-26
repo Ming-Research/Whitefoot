@@ -191,8 +191,8 @@ a function return without its results. Eight statements take
 programs whose members complete: one member that ends where it starts, and
 two members that write bindings first. No member there makes a call. It also proves what they refuse: a member's end the
 layout does not mark, one placed at a node, a return of nothing at a
-function's own node, a member that returns a value, and a function whose row
-goes on at a member's end. The
+function's own node, a member that starts at its body's normal exit, a member that
+returns a value, and a function whose row goes on at a member's end. The
 construct table's rows meet these premises once #1225 proves it; the reading
 that names the points is #762's.
 
@@ -401,9 +401,9 @@ start and makes no shared access gives no step taken there one.
   the forwarding construct's failure continuation or at the return sink, and
   a self-tail transfer only at a tail node. A
   match row and every other row end in none of these (`ownedByNoKind`). With
-  `ControlCellsStructural` and `SuppliedCodeConfined`, every frame an
-  execution reaches is at a point the layout places, at a member's end or a
-  point of a supplied definition, so a program's call nodes bound every host call a
+  `ControlCellsStructural`, `MembersRealized` and `SuppliedCodeConfined`,
+  every frame an execution reaches is at a node its body's entry reaches, at a
+  member's end or at a point of a supplied definition (`Laid.chained`), so a program's call nodes bound every host call a
   call can make.
 - A strand at a waiting host call whose outcome is not produced is in the
   legal wait `Stop.waits .host`; a host call that does not wait completes in
@@ -545,8 +545,8 @@ against the host's production of an outcome:
   success's payload to the success continuation and the failure, unchanged,
   to the failure continuation.
 - **Returning the failure (ERR-3, FN-1).** `ForwardedFailureReturned` in
-  `CallStatements.lean` is open for #2066. At the step executing the row,
-  `Passes` fixes the operand in that step's store. The strand may have
+  `CallStatements.lean` is proved in `CallProof/Forwarding.lean`. At the
+  step executing the row, `Passes` fixes the operand in that step's store. The strand may have
   reached the same point earlier with work still queued. `ReturnsWith`
   allows immediate return or a write followed by a scope exit. In the
   latter case the strand takes the queued releases and the steps they
