@@ -35,16 +35,28 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   group : stmtGroup prm sp src pi.stmt pt.phase = .plain
   whole : pt.phase = 0 → pi.stmt = s0.stmt ∧ written = id
 
+/-- What the acts of a point read, as `symEdgesOf` gives it. -/
+def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt) :
+    ActReads σ :=
+  { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
+    litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src }
+
 theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (group : pointGroup prm sp src pt = .plain) :
     ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
   have info : ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
       pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
-    refine ⟨_, ?_, ?_⟩
-    rotate_left
-    · unfold posInfo
-      rw [stands]
-      exact ⟨rfl, rfl, rfl, rfl⟩
+    cases known : posInfo fn pt.pos with
+    | none =>
+      unfold posInfo at known
+      rw [stands] at known
+      cases known
+    | some pi =>
+      unfold posInfo at known
+      rw [stands] at known
+      have known := Option.some.inj known
+      subst known
+      exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := info
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
@@ -60,7 +72,7 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
     cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
     | none =>
       simp only [moved] at group
-      refine ⟨pi, _, _, id, {
+      refine ⟨pi, actReads prm sp src fn pt, s0.stmt.tokens.length * 4 + 8, id, {
         row := fun act => ?_
         edges := ?_
         scope := scope
@@ -90,7 +102,11 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
         · rw [ite_eq_right second] at group
           have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
           have after : (pt.phase == afterPartMove) = false := beq_eq_false_iff_ne.2 second
-          refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }, _, _,
+          refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
+            { actReads prm sp src fn pt with
+              names := m.names pt.pos ++ scopeAt fn pt.pos
+              exprTy := fun e => sp.exprTy fn pt.pos (m.written (s0.stmt.tokens.length * 4 + 8) e) },
+            s0.stmt.tokens.length * 4 + 8,
             m.written (s0.stmt.tokens.length * 4 + 8), {
             row := fun act => ?_
             edges := ?_
@@ -151,16 +167,13 @@ theorem plain_opening {s : Tree} (group : openingGroup prm sp src s = .plain) :
       split at group
       · cases group
       · next calls =>
-        have made := Bool.not_eq_true _ ▸ made
-        have calls := Bool.not_eq_true _ ▸ calls
-        have returns := Bool.not_eq_true _ ▸ returns
         refine ⟨fun e mem => ?_, ?_, ?_⟩
-        · have one := List.any_eq_false.1 (by simpa using made) e mem
-          have two := List.any_eq_false.1 (by simpa using calls) e mem
+        · have one := List.any_eq_false.1 (Bool.eq_false_iff.2 made) e mem
+          have two := List.any_eq_false.1 (Bool.eq_false_iff.2 calls) e mem
           simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none]
             at one two
           exact ⟨two.1, two.2, one.2, one.1⟩
-        · have := (Bool.or_eq_false_iff.1 (by simpa using returns)).2
+        · have := (Bool.or_eq_false_iff.1 (Bool.eq_false_iff.2 returns)).2
           simpa using this
         · split at group
           all_goals first
