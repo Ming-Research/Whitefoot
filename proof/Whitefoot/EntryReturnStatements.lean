@@ -21,8 +21,9 @@ proved.
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
   the callee returns (`ReturnedReferencesValid`, #2030).
-- `InPlaceCallsDescribed` (#1995): all of it for a call that a row makes in
-  place, which enters no body.
+- `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
+  place, which enters no body. What the call itself leaves its caller is proved
+  (`DescribeProof/InPlaceReturns.lean`, #1995).
 
 The last three owe that a call's writes are apart from what every other root
 reads (`PlaceApart`), and that each element a root looks up is found as it was
@@ -414,7 +415,7 @@ structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ 
 
 def ReturnsGiveGuarantees : Prop := ReturnedReferencesValid → OfCalls ReturnGivesGuarantees
 
-/-! ## Calls made in place (#1995) -/
+/-! ## Calls made in place (#2192) -/
 
 /-- What a call is that a row makes in place, of an operation's table row for
 one, and enters no body for.

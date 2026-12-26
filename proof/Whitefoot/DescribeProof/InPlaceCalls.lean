@@ -560,8 +560,10 @@ arguments are evaluated at, with the history of the machine in which the call's
 own evaluation left the strand (`StoreKept`), and what the callee's declaration
 promises holds there. -/
 theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
-    {entryStart : EntryStart} {received : entryStart.Formed} (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env ms)
+    {entryStart : EntryStart} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env ms)
     (within : prior <:+ ms) {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)

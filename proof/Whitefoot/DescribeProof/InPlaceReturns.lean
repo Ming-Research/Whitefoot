@@ -64,9 +64,11 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
 body and joined no started call: it is at no join's phase, evaluated the call's
 arguments, and started no call. -/
 theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
-    {entryStart : EntryStart} {received : entryStart.Formed} (h : DescribePremises w permits src env entryStart received)
+    {entryStart : EntryStart} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {act : ActId}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)
@@ -106,9 +108,11 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
 continuation of the call and wherever its arguments are evaluated
 (`InPlaceCalls.kept`). -/
 theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
-    {entryStart : EntryStart} {received : entryStart.Formed} (h : DescribePremises w permits src env entryStart received)
+    {entryStart : EntryStart} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {act : ActId}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)
