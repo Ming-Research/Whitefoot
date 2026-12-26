@@ -511,19 +511,22 @@ fn looked(goal: &str) -> String {
 }
 
 /// [PAR-1] an obligation that only the loop's header invariant derives rests
-/// on the iterations before, whatever kind it is. No proof of the last body
-/// uses the invariant.
+/// on the iterations before, whatever kind it is. A local invariant is none,
+/// and its relation is no fact where only the header invariant derives it, so
+/// the subscript after it is what rests. No proof of the last body uses the
+/// invariant.
 #[test]
 fn a_loop_whose_obligation_rests_on_its_header_invariant_is_not_granted() {
     for (goal, reason) in [
         ("      let v = data^[at];\n", "the bound of a subscript"),
         ("      let v = at + 1_u64;\n", "the domain of an operation"),
         ("      let v = need(at: at, most: data^.len);\n", "a requirement of a call"),
-        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "a local invariant"),
+        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "the bound of a subscript `[at]`"),
     ] {
         assert_rests(&looked(goal), "looked", reason);
     }
     assert_granted(&looked("      let v = at;\n"), "looked", &[true]);
+    assert_granted(&looked("      invariant mid: at < data^.len;\n      let v = at;\n"), "looked", &[true]);
 }
 
 /// [PAR-1, INV-2] the invariant of a type is owed where a value is built, and

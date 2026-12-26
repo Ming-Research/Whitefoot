@@ -506,8 +506,9 @@ Lean references carry their targets and selecting key sets through aliases, proj
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
 ### decision update-target-is-marked-on-the-access
-The machine marks an in-place update's take and records the old value, realization matches its place and value to the destination and first argument, and reference validity treats the take as a write.
+An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
+- replaced: judging the update's later arguments as after a write was on main; the architect changed it for the owner, because the analysis then held a reference to the taken target valid where the specification and both checkers refuse it.
 
 ### decision l4-calls-protect-the-update-destination
 L4's shared call checks compare a copied target with each substituted write and match the first read, value and destination, with separation required from entry through the wait.
@@ -816,6 +817,10 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 - rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
 - rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
 - rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.
+
+### decision derivation-soundness-takes-where-references-point
+The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
+- rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
 
 ### decision lean-ownership-and-call-views-agree-by-a-condition
 The Lean model keeps chapter 7's and chapter 9's descriptions of a program apart, and `ViewsAgree` says item by item that they describe the same program.

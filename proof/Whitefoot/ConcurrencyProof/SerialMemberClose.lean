@@ -85,6 +85,32 @@ theorem like_shared {Z : Root → Prop} {K : StrandId → Prop} {G : StrandId �
   · show u.ends + _ = v.ends + _
     rw [h.taken.2.2]
 
+/-- The running member's starter has its turn below where the member has it, and
+its step is committed with the same effects. -/
+theorem member_turn (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
+    (early : ¬ AfterIncomplete n (n.originOf x.id))
+    (step : stepBy c (env.below (L + 1)) n x.id = some (commit n₁ e))
+    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
+    (below : stepStrand c (env.below L) m o.site.starter.id = .next m₁ e) :
+    ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
+      stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some (commit m₁ e) := by
+  obtain ⟨st, k, h⟩ := runner faithful run
+  obtain ⟨_, _, control, _⟩ := h.position.control
+  obtain ⟨_, _, _, _, _, mode, _⟩ := control
+  have kept := serialTurnKept C P Q c env J T L m n (.strand x.id) faithful run.pair (fun z eq => by cases eq)
+    ⟨x, h.look, h.live, fun ids cells next joins _ => by rw [mode] at joins; cases joins⟩ early
+  rw [under_running faithful run] at kept ⊢
+  obtain ⟨_, kept, _, turn⟩ := kept
+  have mine : stepInTurn (env.below (L + 1)) n x.id e = true := by
+    simp only [stepBy, raw] at step
+    split at step
+    · assumption
+    · cases step
+  have low : stepBy c (env.below L) m o.site.starter.id = some (commit m₁ e) := by
+    simp only [stepBy, below]
+    exact ite_eq_left ((turn e).trans mine)
+  exact ⟨kept, low⟩
+
 /-- A step of the running member that leaves it not completed is its starter's
 step below, given that step and what `MemberLevelRebuilt` asks of the machines
 after the two. The stores are compared at whatever machine the run
@@ -112,21 +138,7 @@ theorem member_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some m' ∧
         LevelRelated c env T L m' (commit n₁ e) := by
-  obtain ⟨st, k, h⟩ := runner faithful run
-  obtain ⟨_, _, control, _⟩ := h.position.control
-  obtain ⟨_, _, _, _, _, mode, _⟩ := control
-  have kept := serialTurnKept C P Q c env J T L m n (.strand x.id) faithful run.pair (fun z eq => by cases eq)
-    ⟨x, h.look, h.live, fun ids cells next joins _ => by rw [mode] at joins; cases joins⟩ early
-  rw [under_running faithful run] at kept ⊢
-  obtain ⟨_, kept, _, turn⟩ := kept
-  have mine : stepInTurn (env.below (L + 1)) n x.id e = true := by
-    simp only [stepBy, raw] at step
-    split at step
-    · assumption
-    · cases step
-  have low : stepBy c (env.below L) m o.site.starter.id = some (commit m₁ e) := by
-    simp only [stepBy, below]
-    exact ite_eq_left ((turn e).trans mine)
+  obtain ⟨kept, low⟩ := member_turn faithful run early step raw below
   obtain ⟨_, a₁, v₁, a, v, _, goes, _, _⟩ :=
     memberRunsExtend C P Q c env J T L m n _ os o x later y faithful run step
   obtain ⟨log, logs, beside⟩ := beside v₁ (goes.matched.imp (fun h => ⟨h.1, h.2.2⟩) fun h => ⟨h.1, h.2.2⟩)

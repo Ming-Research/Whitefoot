@@ -195,7 +195,7 @@ give:
 - the meaning of a `call` term or a `defined` row, an operation table row,
   which is part L5's.
 
-Parts L2, L5 and L8 are not on main. What joins them:
+What joins them:
 
 - **L7's derivation interface.** L7 states the derivation it needs in
   `proof/Whitefoot/Contract.lean`:
@@ -205,46 +205,9 @@ Parts L2, L5 and L8 are not on main. What joins them:
     describes.
 
   Its statements `FormalBindingRefines` and `OwedInstancesHold`
-  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. L9 fills
-  the structure once L8 gives a map, here called `toProblem`, from a state
-  and an `Obligation` to a `Problem`:
-  - `derives st o` is `derive s (toProblem st o) == .proved`;
-  - `models` is L8's STATE-1 meaning of a state.
-
-  `DerOutcomesHold` gives `DerivationSound` together with a statement that
-  this map keeps the meaning: every frame `models` admits gives an `Interp`
-  that is a `Model` of the problem, under which the problem's goal holding
-  gives `ObligationHolds`.
-- **The normalization from L7's relations.** It writes L7's `Rel` and `Term`
-  as L9's `Lit` and `Affine`:
-  - a `Rel.cmp` on integers by DER-1 line 2's rewriting (`ofCmp`);
-  - a value equality, a `Rel.cmp` whose sides are not integers, as its parts'
-    comparisons (`valueEq`);
-  - `Rel.isV` as a tag comparison (`variantLit`);
-  - `Rel.truth1` and `Rel.truth2` as the truth rows;
-  - the result of a comparison, a domain query or a truth row [OP-17] that a
-    problem reaches by its tag as a `TruthDef`, with the relation it states
-    [STATE-2] normalized as above, which step 2 opens by two cases;
-  - `Rel.bare`, a domain query, as a domain atom (`Lit.dom`);
-  - `Rel.defined` by the domain of the row it names;
-  - `Rel.unchanged` as `Lit.same`;
-  - a `Stated.range` clause as a `Schema`, or as the goal `Goal.clause`;
-  - each read `Term` as a `Read`, and each integer `Term` as an `Affine`.
-
-  The normalization needs a statement that it keeps the meaning.
-- **L8's theory step.** Item 496's plan takes DER-1's theory step as a
-  setting `theoryContra` over a list of relations. In its `StateLaws`, it
-  assumes that a contradictory set has no frame. L9's `theory` takes
-  `List Lit` and the reads. Through the normalization above,
-  `DerTheorySound` gives L8's premise. L8's fixture `SourceStates` runs a
-  stand-in interval theory until then; it is where the fragment's cases
-  first run through this theory end to end.
-- **The problem of an obligation.** No item's plan maps L8's state to an L9
-  `Problem` for obligations that need instances, definitions or joins: its
-  facts with their conditions as selector equalities, its versions as
-  `VerDef`s, its joins with their bypass cases and the values their inputs'
-  facts name, and its range facts as `Schema`s. That map, and the
-  normalization above, are reported for items of their own.
+  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. Part L8's
+  `stateDerivation` fills the structure with the derivation that
+  [LEAN-L9/1205.md](LEAN-L9/1205.md) describes.
 - **L5 and L11.** A result fact's family and `when G:` clause (OP-17) and an
   invariant carried to a part (INV-2) are `Schema`s: a family names its value
   in `family` and has the one bound variable `j >= 0`.
@@ -252,7 +215,7 @@ Parts L2, L5 and L8 are not on main. What joins them:
 ## Which problems stand in for which cases
 
 No conformance case runs through L9 alone: forming a problem from a program
-needs parts L2, L7 and L8. Until L2 and L8 exist,
+needs parts L2, L7 and L8.
 `proof/Fixtures/Derivation.lean` writes the deciding obligation of these
 cases by hand and checks its outcome with `#guard`, under three strategies:
 

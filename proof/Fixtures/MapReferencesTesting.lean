@@ -201,4 +201,86 @@ private def transfer (set : RPlace Ty) (one : Bool) : Bool :=
 #guard transfer (via "ks") false
 #guard transfer (via "ks") true
 
+/-! ## The arguments after an in-place update's take [OP-12, REF-2]
+
+`set target = f(move target, argument)` after `let k = &source`: the first
+argument takes the target before the later one is evaluated. -/
+
+private def nestTy := Ty.named (.program bundleModule "Nest") [] [] []
+private def nestCells := L3.actualCells (Inventory.of [
+  ("Group", { fields := [{ name := "keys", ty := keySetTy }, { name := "count", ty := Ty.u64 }] }),
+  ("Nest", { fields := [{ name := "group", ty := groupTy }, { name := "beside", ty := keySetTy }] })])
+  (fun _ => none)
+private def inNest (path : List Nat) : RPlace Ty := ⟨.binding "nest", path.map .field⟩
+
+/-- The rules that reject the update, with `after` run at the node behind it. -/
+private def updateRules (source target : RPlace Ty) (argument : Arg Ty) (after : List (Ev Ty) := []) :
+    List String :=
+  let caller : Body Ty :=
+    { params := [("m", mapOf Ty.u8, .own), ("nest", nestTy, .own), ("other", nestTy, .own)]
+      locals := [("k", keySetTy, .ref)]
+      syms := [(5, "k")]
+      nodes := [{ evs := [.formRef "k" source], succ := [1] },
+        { evs := [.update target 1 [argument] []], succ := [2] }, { evs := after, succ := [3] },
+        { evs := [.ret none none], succ := [] }] }
+  (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
+
+private def byKey : Arg Ty := .own (.use ⟨.binding "m", [.key 5]⟩ .bare)
+private def entryByKey : Arg Ty := .ref ⟨.binding "m", [.key 5]⟩
+private def itself : Arg Ty := .ref (via "k")
+
+-- ref2-neg-update-takes-the-key-of-a-later-entry-with-its-binding, and with
+-- its field; the entry itself or a reference to it.
+#guard updateRules (inNest [0, 0]) (inNest []) byKey == ["REF-2"]
+#guard updateRules (inNest [0, 0]) (inNest [0]) byKey == ["REF-2"]
+#guard updateRules (inNest [0, 0]) (inNest [0]) entryByKey == ["REF-2"]
+-- ref2-neg-update-passes-a-reference-into-its-target, and to its target
+#guard updateRules (inNest [0, 0]) (inNest [0]) itself == ["REF-2"]
+#guard updateRules (inNest [0]) (inNest [0]) itself == ["REF-2"]
+-- ref2-pos-update-with-a-later-key-elsewhere: another binding, a sibling field
+#guard updateRules ⟨.binding "other", [.field 0]⟩ (inNest []) byKey == []
+#guard updateRules (inNest [1]) (inNest [0]) byKey == []
+#guard updateRules (inNest [1]) (inNest [0]) itself == []
+-- A target whose type has copy is read and stays in place.
+#guard updateRules (inNest [0, 1]) (inNest [0, 1]) itself == []
+-- ref2-pos-reference-to-an-update-target-after-the-update; one into the
+-- target ends with the update.
+#guard updateRules (inNest [0]) (inNest [0]) (.own (.lit (.int 8 false 0))) [.read (via "k")] == []
+#guard updateRules (inNest [0, 0]) (inNest [0]) (.own (.lit (.int 8 false 0))) [.read (via "k")] == ["REF-2"]
+
+/-- The rules that reject `set target = f(move target, k)` behind the join of
+two arms, which form `k` to `left` and to `right`. -/
+private def joinedRules (left right target : RPlace Ty) : List String :=
+  let caller : Body Ty :=
+    { params := [("nest", nestTy, .own), ("other", nestTy, .own)]
+      locals := [("k", groupTy, .ref)]
+      nodes := [{ evs := [], succ := [1, 2] }, { evs := [.formRef "k" left], succ := [3] },
+        { evs := [.formRef "k" right], succ := [3] }, { evs := [.update target 1 [itself] []], succ := [4] },
+        { evs := [.ret none none], succ := [] }] }
+  (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
+
+/-- The rules that reject the same update in a loop, whose rounds each form
+`k` to `next` behind it. -/
+private def loopedRules (first next target : RPlace Ty) : List String :=
+  let caller : Body Ty :=
+    { params := [("nest", nestTy, .own), ("other", nestTy, .own)]
+      locals := [("k", groupTy, .ref)]
+      nodes := [{ evs := [.formRef "k" first], succ := [1] }, { evs := [], succ := [2, 3] },
+        { evs := [.update target 1 [itself] [], .formRef "k" next], succ := [], back := some 1 },
+        { evs := [.ret none none], succ := [] }] }
+  (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
+
+private def otherGroup : RPlace Ty := ⟨.binding "other", [.field 0]⟩
+private def otherBeside : RPlace Ty := ⟨.binding "other", [.field 1]⟩
+
+-- ref2-neg-update-passes-a-joined-reference-to-its-target, the target in
+-- either arm; ref2-pos-update-beside-joined-references-elsewhere
+#guard joinedRules otherGroup (inNest [0]) (inNest [0]) == ["REF-2"]
+#guard joinedRules (inNest [0]) otherGroup (inNest [0]) == ["REF-2"]
+#guard joinedRules otherGroup (inNest [1]) (inNest [0]) == []
+-- ref2-neg-update-passes-a-reference-a-loop-rebinds-to-its-target,
+-- ref2-pos-update-passes-a-reference-a-loop-rebinds-elsewhere
+#guard loopedRules otherGroup (inNest [0]) (inNest [0]) == ["REF-2"]
+#guard loopedRules otherGroup otherBeside (inNest [0]) == []
+
 end MapReferencesTesting

@@ -1,5 +1,7 @@
 import Whitefoot.ReadyArrivals
 import Whitefoot.Realizes
+import Whitefoot.HeaderIdentities
+import Whitefoot.ObligationProblem.Translate
 import Whitefoot.StateProof.Basics
 
 /-!
@@ -24,9 +26,19 @@ so a sound derivation's yes holds there.
 The translation reads a captured symbol through its binding only at
 the occurrence forming it in the node's first event. Earlier captures
 need their formation values, which `Body.syms` alone cannot recover.
-Later events need the intervening acts. These cases, header identities,
-symbols without a binding, variants and field steps have no translation.
-Part L6 answers `apart` through `rowApart`.
+Later events need the intervening acts. These cases, symbols without a
+binding, variants and field steps have no translation. Part L6 answers
+`apart` through `rowApart`.
+
+A loop head's identity has no source name. A question that names one becomes
+a clause over the state's own values instead (`Query.toValues`): the identity
+is the value the head's summary holds for it (`identityIn`), and the length
+of a range the head describes is the extent of what the summary holds
+(`rangeLength`). The one derivation answers it in the same state
+(`ObligationProblem.derivesValues`). `HeadersAgree` asks that the answer
+means the question at each arrival, which `HeadAnswersAgree` gives from the
+integers of the identities and the length of the range. An identity
+inside a key set has no translation.
 -/
 
 namespace Kernel
@@ -215,19 +227,68 @@ def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Opti
   | .variant .. => none
   | .apart .. => none
 
+/-- The value of a state a captured symbol is: a loop head's identity as its
+summary holds it, and a symbol formed at the node as the value its binding
+holds. -/
+def symValue (heads : Nat → Option String) (b : Body T) (j : Nat) (st : State σ) (i : Sym) : Option String :=
+  match i with
+  | .at _ =>
+    match symTerm b j st i with
+    | some (.name n) =>
+      match ((st.names.lookup n).bind st.rootVer).bind st.node? with
+      | some ⟨_, .ver (.value x), _⟩ => if st.isVal x then some x else none
+      | _ => none
+    | _ => none
+  | .header .. => identityIn heads st i
+
+/-- The clause that two values of a state compare. -/
+def cmpValues (op : Cmp) : Option String → Option String → Option Stated
+  | some x, some y => some (.rel (.cmp op (.name x) (.name y)))
+  | _, _ => none
+
+-- spec OWN-7 18ea38e63dd9d22d
+-- spec OP-4 1c0cac0e07344a56
+/-- The clause over a state's values a question is, where it names identities
+a loop head gives: a comparison of two captured offsets, or of one with the
+length of a range the head describes. `heads` names the function's loop heads
+in the state by their nodes. -/
+def Query.toValues (heads : Nat → Option String) (b : Body T) (j : Nat) (st : State σ) :
+    Query T → Option Stated
+  | .ne x y => cmpValues .ne (symValue heads b j st x) (symValue heads b j st y)
+  | .lt x y => cmpValues .lt (symValue heads b j st x) (symValue heads b j st y)
+  | .le x y => cmpValues .le (symValue heads b j st x) (symValue heads b j st y)
+  | .ltLen i p => cmpValues .lt (symValue heads b j st i) (rangeLength heads st p)
+  | .leLen i p => cmpValues .le (symValue heads b j st i) (rangeLength heads st p)
+  | _ => none
+
+/-- The symbols and the base whose values `Query.toValues` compares. -/
+def Query.compared : Query T → List Sym × Option (RPlace T)
+  | .ne x y | .lt x y | .le x y => ([x, y], none)
+  | .ltLen i p | .leLen i p => ([i], some p)
+  | _ => ([], none)
+
+/-- No loop head has a name in the states: for a program without loops, or
+whose reference variables no loop may rebind. -/
+def noHeads : Nat → Nat → Option String := fun _ _ => none
+
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OP-4 072ad8df9353bf66
 /-- The answers part L8 gives chapter 7's questions: at node `j` of function
 `fn`, whose state `stAt` gives, a question is answered yes exactly where its
-obligation is derived there by the one derivation [DER-1]; a question with
-no obligation, at a node with no state or of no function, is answered no. -/
-def prOfStates (derives : State σ → Obligation → Bool) (prog : OwnProgram T)
-    (stAt : Nat → Nat → Option (State σ)) (fn j : Nat) (q : Query T) : Bool :=
+obligation is derived there by the one derivation [DER-1], or, where it has
+none, its clause over the state's values. A question with neither, at a node
+with no state or of no function, is answered no. `heads` names each
+function's loop heads in its states by their nodes. -/
+def prOfStates (derives : State σ → Obligation → Bool) (heads : Nat → Nat → Option String)
+    (prog : OwnProgram T) (stAt : Nat → Nat → Option (State σ)) (fn j : Nat) (q : Query T) : Bool :=
   match stAt fn j, prog[fn]? with
   | some st, some b =>
     match q.toObligation b j st with
     | some o => derives st o
-    | none => false
+    | none =>
+      match q.toValues (heads fn) b j st with
+      | some s => ObligationProblem.derivesValues st [] [] s
+      | none => false
   | _, _ => false
 
 /-- How to read STATE-1 arrivals for a code. Hidden source bindings can
@@ -293,7 +354,9 @@ def AtRunningArrivals {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
 named frames of the run [DER-1]. Specializing
 `DerivationSound σ.toRelSetting (stateDerivation σ derives)` to each such
 state, obligation and frame implies this premise. A particular walk can
-instead establish the obligation there directly. -/
+instead establish the obligation there directly. `DerivesSound` implies it
+where the obligation's reads hold values and point where the state records,
+which the arrivals of a walk give. -/
 def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=
@@ -317,20 +380,128 @@ def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalRead
       ObligationHolds σ.toRelSetting (a.frameOf st) o →
         ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.act = true
 
+/-- Soundness for the clauses over a state's values that support an
+affirmative answer: a clause derived there holds of the values under each
+valuation by which the state covers the arrival. `ValueDerivationSound` gives
+it (`localValuesSound`). -/
+def LocalValuesSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (heads : Nat → Nat → Option String) (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) : Prop :=
+  AtRunningArrivals r c env nodeOf stAt fun _ _ fn j st a =>
+    ∀ (b : Body T) (q : Query T) (s : Stated),
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = none →
+      q.toValues (heads fn) b j st = some s → ObligationProblem.derivesValues st [] [] s = true →
+      ∀ v, CoversUnder σ st a v →
+        Holds σ.toRelSetting (Kernel.frameOf σ st (evalAll σ v st) a.entry a.store a.history) s
+
+/-- The run's valuation reads a loop head's identities in the state: under
+some valuation by which the state covers the arrival, a clause over the
+state's values that holds makes its question hold in the machine's store.
+`HeadAnswersAgree` gives it where the run's valuation gives each symbol the
+integer of its value (`identityVal`) and the range has its extent's length. -/
+def HeadersAgree {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (heads : Nat → Nat → Option String) (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool)
+    (tc : TypeCells T) (val : Machine P → Frame P → Valuation) : Prop :=
+  AtRunningArrivals r c env nodeOf stAt fun m f fn j st a =>
+    ∀ (b : Body T) (q : Query T) (s : Stated),
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = none →
+      q.toValues (heads fn) b j st = some s →
+      ∃ u, CoversUnder σ st a u ∧
+        (Holds σ.toRelSetting (Kernel.frameOf σ st (evalAll σ u st) a.entry a.store a.history) s →
+          ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.act = true)
+
+/-- A clause over a state's values that holds makes the question it stands
+for hold in a store, where the question's symbols have the integers of their
+values there and its base the length its extent is. -/
+def HeadAnswersAgree : Prop :=
+  ∀ (σ : StateSetting) (T : Type) [DecidableEq T] (tc : TypeCells T) (heads : Nat → Option String) (b : Body T)
+    (j : Nat) (st : State σ) (v : SValuation) (entry now : Store) (hist : σ.History) (val : Valuation)
+    (act : ActId) (q : Query T) (s : Stated),
+    st.WellFormed = true → q.toValues heads b j st = some s →
+    (∀ i ∈ q.compared.1, ∀ x, symValue heads b j st i = some x →
+      ∃ z, contentIndex (evalAll σ v st) x = some z ∧ 0 ≤ z ∧ val i = z.toNat) →
+    (∀ p, q.compared.2 = some p → ∀ x, rangeLength heads st p = some x →
+      ∃ z, contentIndex (evalAll σ v st) x = some z ∧ 0 ≤ z ∧ lenOf tc val now act p = some z.toNat) →
+    Holds σ.toRelSetting (Kernel.frameOf σ st (evalAll σ v st) entry now hist) s →
+      q.holds tc val now act = true
+
 /-- Every affirmative answer of `pr` must come from the translated state
 derivation. Coverage gives the named model by `ArrivalAt.models_of_covers`,
 local soundness gives the obligation and agreement gives the machine
-answer [STATE-1, OWN-7]. This also applies to `prOfStates` itself. -/
+answer [STATE-1, OWN-7]; an answer about a loop head's identities comes from
+the clause over the state's values (`LocalValuesSound`, `HeadersAgree`). This also applies to `prOfStates` itself. -/
 def ProvesHoldsOfCover : Prop :=
   ∀ (C P T : Type) [Code C P] [BEq P] [DecidableEq T] (σ : StateSetting) (r : ArrivalReading σ P)
     (c : C) (env : Env) (tc : TypeCells T) (prog : OwnProgram T) (derives : State σ → Obligation → Bool)
-    (stAt : Nat → Nat → Option (State σ)) (nodeOf : P → Option (Nat × Nat))
+    (heads : Nat → Nat → Option String) (stAt : Nat → Nat → Option (State σ)) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) (pr : Nat → Nat → Query T → Bool),
-    (∀ fn j q, pr fn j q = true → prOfStates derives prog stAt fn j q = true) →
+    (∀ fn j q, pr fn j q = true → prOfStates derives heads prog stAt fn j q = true) →
     RunningCovered r c env nodeOf stAt →
     LocalDerivationSound r c env nodeOf stAt prog pr derives →
     QueryAgrees r c env nodeOf stAt prog pr tc val →
+    LocalValuesSound r c env nodeOf stAt heads prog pr →
+    HeadersAgree r c env nodeOf stAt heads prog pr tc val →
     ProvesHolds c env tc pr nodeOf val
+
+/-! ## No loop heads -/
+
+theorem symValue_noHeads {b : Body T} {j : Nat} {st : State σ} {i : Sym} (h : symTerm b j st i = none) :
+    symValue (fun _ => none) b j st i = none := by
+  cases i with
+  | «at» n => simp only [symValue, h]
+  | header l g root path e => simp [symValue, identityIn]
+
+theorem rangeLength_noHeads {st : State σ} (p : RPlace T) : rangeLength (fun _ => none) st p = none := by
+  unfold rangeLength
+  split
+  · split <;> rfl
+  · rfl
+
+/-- Where no loop head has a name, a question without an obligation has no
+clause over the state's values either. -/
+theorem toValues_noHeads {b : Body T} {j : Nat} {st : State σ} {q : Query T}
+    (h : q.toObligation b j st = none) : q.toValues (fun _ => none) b j st = none := by
+  have two : ∀ (op : Cmp) (x y : Sym), cmpObligation op (symTerm b j st x) (symTerm b j st y) = none →
+      cmpValues op (symValue (fun _ => none) b j st x) (symValue (fun _ => none) b j st y) = none := by
+    intro op x y h
+    cases hx : symTerm b j st x with
+    | none => rw [symValue_noHeads hx]; rfl
+    | some _ =>
+      cases hy : symTerm b j st y with
+      | none =>
+        rw [symValue_noHeads hy]
+        cases symValue (fun _ => none) b j st x <;> rfl
+      | some _ =>
+        rw [hx, hy] at h
+        cases h
+  have one : ∀ (op : Cmp) (x : Option String) (p : RPlace T),
+      cmpValues op x (rangeLength (fun _ => none) st p) = none := by
+    intro op x p
+    rw [rangeLength_noHeads]
+    cases x <;> rfl
+  cases q with
+  | ne x y => exact two _ x y h
+  | lt x y => exact two _ x y h
+  | le x y => exact two _ x y h
+  | ltLen i p => exact one _ _ p
+  | leLen i p => exact one _ _ p
+  | _ => rfl
+
+theorem localValuesSound_noHeads {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P) (c : C) (env : Env)
+    (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) (prog : OwnProgram T)
+    (pr : Nat → Nat → Query T → Bool) : LocalValuesSound r c env nodeOf stAt noHeads prog pr := by
+  intro m s strand f _ prior _ fn j st a _ b q s' _ _ ho hv
+  rw [show noHeads fn = fun _ => none from rfl, toValues_noHeads ho] at hv
+  cases hv
+
+theorem headersAgree_noHeads {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P) (c : C)
+    (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) (prog : OwnProgram T)
+    (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T) (val : Machine P → Frame P → Valuation) :
+    HeadersAgree r c env nodeOf stAt noHeads prog pr tc val := by
+  intro m s strand f _ prior _ fn j st a _ b q s' _ _ ho hv
+  rw [show noHeads fn = fun _ => none from rfl, toValues_noHeads ho] at hv
+  cases hv
 
 /-- Whether an obligation holds in a frame, decided as `decideStated` decides
 what it states. -/

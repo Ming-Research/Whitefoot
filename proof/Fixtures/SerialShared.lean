@@ -178,8 +178,8 @@ def standsB (n : Machine P) (o : LevelSite P) (x : Strand P) (later : List (Stra
 /-- What a statement was asked of: a step above or below of a source outside an
 open site, two sites open at once, or a running member's next step, a row, a
 program release or a drop, or the cleanup of an object; and the site put back
-after a member's whole step, a row that calls, one that returns to a caller or
-another, a release, a drop or a cleanup the runs do not owe, and after which the
+after a member's whole step, a row that calls, one that returns to a caller, one
+that reaches a site or another, a release, a drop or a cleanup the runs do not owe, and after which the
 runs have done a cleanup that the member still owes (`ahead`). -/
 inductive Asked where
   | outsideStep
@@ -191,6 +191,7 @@ inductive Asked where
   | afterRow
   | afterCall
   | afterReturn
+  | afterLaunch
   | afterRelease
   | afterDrop
   | afterCleanup
@@ -276,6 +277,7 @@ def afterKind (c : C) (n : Machine P) (x : Strand P) : Asked :=
   | [] => match rowOf c x n.store with
     | some (_, _, .call _ _ _ _) => .afterCall
     | some (_, _, .ret _) => .afterReturn
+    | some (_, _, .overlap _ _ _) => .afterLaunch
     | _ => .afterRow
   | q :: _ => if !q.programPlace n then .afterCleanup else match q with
     | .drop _ => .afterDrop
@@ -407,9 +409,9 @@ def sharedHolds (c : C) (env : Env) (L : Nat) (kinds : List Asked) : Bool :=
 -- treat alike.
 #guard sharedHolds siteBesideContext takeAll 1 [.outsideStep, .row]
 #guard sharedHolds siteBesideContext takeAll 0 [.outsideStep, .outsideBelow, .row]
--- A member's launch, a cell without its value, a mark, an operation, and the
+-- A member's launch, after which the site is put back, a cell without its value, a mark, an operation, and the
 -- state of a held object.
-#guard sharedHolds launchWhileTaken takeAll 0 [.row]
+#guard sharedHolds launchWhileTaken takeAll 0 [.row, .afterLaunch]
 #guard sharedHolds launchWhileTaken takeAll 1 [.row]
 #guard sharedHolds takenCell takeAll 0 [.row]
 #guard sharedHolds carriedRead takeAll 0 [.row]
@@ -509,6 +511,8 @@ def carriedOver : Script := ⟨[
 -- writes.
 #guard refusedAt (otherBelow .row (at' ([], 0) "A" 1) (u8 5)) carriedOver 0 .row
 #guard refusedAt (otherBelow .afterRow (at' ([], 0) "A" 1) (u8 5)) carriedOver 0 .afterRow
+-- What the member took from the cell, after it launches with the cell empty.
+#guard refusedAt (otherBelow .afterLaunch (v ([0], 0) "t") (u8 9)) launchWhileTaken 0 .afterLaunch
 -- After the step the site is put back with the run from the values in order.
 #guard failsWith { after := fun o => { o with varied := o.actual } } takenCell 0 (rebuiltFails [.afterRow])
 
