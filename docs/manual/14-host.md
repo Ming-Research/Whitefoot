@@ -104,7 +104,7 @@ fn stamp(clock: &std::time::Clock) -> result: std::time::Instant writes(clock) {
 
 ## 守卫不能读会自己变的宿主值
 
-钟、内存表、句柄工厂的值是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。守卫只能读共享对象本身；通过辅助函数去读这几样，被拒。
+钟、内存表、句柄工厂的值是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。守卫只能读 `atomic` 点名的状态本身；通过辅助函数去读这几样，被拒。
 
 能过：守卫读共享状态本身。
 
@@ -135,13 +135,28 @@ fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: u
 }
 ```
 
-要等一个期限，就让另一个上下文到点触发取消源，守卫读取消状态的 `fired`。一个 `atomic` 只能点名一个共享对象，所以这时守卫只点名取消状态。
+## 守卫可以同时等数据和取消，但普通的共享对象只能点名一个
+
+要等一个期限，就让另一个上下文到点触发取消源，守卫读取消状态的 `fired`。一个 `atomic` 最多点名一个普通的共享对象，旁边可以再点名几个取消状态，它们只能读，点了名的都要用到。
+
+能过：等到有活，或者被取消。
 
 ```whitefoot
-fn wait_stop(watch: std::time::CancelWatch) -> result: unit pure waits {
+fn wait_work(ready: Shared<Bool>, watch: std::time::CancelWatch) -> result: unit pure waits {
   let stop = std::time::cancel_state(watch: &watch);
-  atomic s = &stop when s^.fired {
-    let seen = s^.fired;
+  atomic work = &ready, state = &stop when bor(work^, state^.fired) {
+    set work^ = False();
+  }
+  return unit;
+}
+```
+
+被拒：第二个也是普通的共享对象。
+
+```whitefoot reject SHARE-2
+fn wait_work(ready: Shared<Bool>, stop: Shared<Bool>) -> result: unit pure waits {
+  atomic work = &ready, state = &stop when bor(work^, state^) {
+    set work^ = False();
   }
   return unit;
 }
