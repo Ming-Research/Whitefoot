@@ -214,7 +214,7 @@ theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : 
 private theorem query_of_selections {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p q : RPlace Ty}
     (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y →
-      RowComparison.ApartAt x y) :
+      x.Apart y) :
     (Query.apart p q).holds tc val s act = true := by
   cases hp : concretize tc val s act p with
   | none => simp [Query.holds, hp]
@@ -246,7 +246,7 @@ theorem parameterStateApart : ParameterStateApart := by
     | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
     | _ => rfl
   have apart : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
-      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → ApartAt x y := by
+      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → x.Apart y := by
     intro x y hx hy
     obtain ⟨u, hu, ux⟩ := under_root np hx
     obtain ⟨v, hv, vy⟩ := under_root nq hy

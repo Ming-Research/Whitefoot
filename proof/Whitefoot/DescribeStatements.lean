@@ -896,18 +896,13 @@ end Reader
 
 variable {R : Reader}
 
-/-- The bindings a control passes to the activation it begins: a call's and a
-start's. -/
-def Control.passed {P : Type} : Control P → Option (List (String × Held))
-  | .call _ args _ _ | .start _ args _ _ _ => some args
-  | _ => none
-
 /-- EFF-5's judgment of a call holds in the store of the machine that makes it
 (`ArgumentsApart`): at each running frame of `m` whose row ends with a call or
-a start, over the node of chapter 9's view the point stands at. #508 gives it
-from `ArgumentsDoNotInterfere`, with the values its positions have; #1967
-takes it of the machines so far, since that proof takes the answers of the
-states before the step. The start of an execution is no step: what its
+a start, over the node of chapter 9's view the point stands at.
+`comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
+machine from the answers of the states there and of the function's row
+(`RowApartHoldsAt`); #1967 takes it of the machines so far, in the induction
+that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Machine SourcePt) : Prop :=
   ∀ (s : StrandId) (st : Strand SourcePt) (fr : Frame SourcePt) (fn : String) (i : Nat) (site : CallSite)

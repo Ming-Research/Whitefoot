@@ -2111,12 +2111,6 @@ def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : Act
         (Query.apart r s).holds c.tc val entry act = true) ∨
       (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
 
-def Sel.missesBase (x y : Sel) : Prop :=
-  ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
-
-def Sel.beside (x y : Sel) : Prop :=
-  (∀ w ∈ x.places, ∀ z ∈ y.places, w.overlaps z = false) ∧ x.missesBase y ∧ y.missesBase x
-
 /-- One comparison handles two paths, either mixed order and two
 covers. Only the arithmetic questions use the entry valuation alone.
 For a positive apart answer the enclosing pair protects both bases.
@@ -2125,7 +2119,7 @@ case where y has an empty list of places. -/
 def CompareAt (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) : Prop :=
   (∀ p q x y, c.proves (.apart p q) = true →
     AtComparedCut c.tc val entry now act p x → AtComparedCut c.tc val entry now act q y →
-    x.beside y) ∧
+    x.Apart y) ∧
   (∀ G l r x y, Loc.selectsUnder c.tc val now act G l x → Loc.selectsUnder c.tc val now act G r y →
     (mayProperPrefixAt c l r = false →
       (∀ w ∈ x.places, ∀ z ∈ y.places, machineRel.properPrefix w z = false) ∧ x.missesBase y) ∧
