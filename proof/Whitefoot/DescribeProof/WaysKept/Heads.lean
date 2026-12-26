@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.RowPrefix
+import Whitefoot.LedPlaces
 
 /-! # What a step keeps above a place it does not write
 
@@ -725,8 +726,10 @@ theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {bas
   exact spared_after valid last (Nat.lt_of_lt_of_le old (Nat.le_add_right _ _)) at_ is mem
 
 /-- The tag of the value at a place is part of its head. -/
-theorem head_tag {x y : Option Held} (h : SameHead x y) :
-    (match y with | some (.owned w) => w.tag? | _ => none) = (match x with | some (.owned w) => w.tag? | _ => none) := by
+theorem head_tag {s t : Store} {q : Place} (h : SameHead (s.get? q) (t.get? q)) : tagAt t q = tagAt s q := by
+  unfold tagAt ownedAt
+  generalize s.get? q = x at h ⊢
+  generalize t.get? q = y at h ⊢
   cases h <;> rfl
 
 end StepHeads

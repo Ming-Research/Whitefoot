@@ -39,7 +39,7 @@ noncomputable def ownType (I : ChapterInput) : MT → Option Ty
   | .owned t => if Placeable I t then some t else none
   | _ => none
 
-theorem ownType_owned {t : Ty} (ok : Placeable I t) : I.ownType (.owned t) = some t := if_pos ok
+theorem ownType_owned {t : Ty} (ok : Placeable I t) : I.ownType (.owned t) = some t := ite_eq_left ok
 
 theorem ownType_spec {m : MT} {t : Ty} (h : I.ownType m = some t) : m = .owned t ∧ Placeable I t := by
   cases m with
@@ -59,7 +59,7 @@ theorem field_of {s v : Ty} {d : Decl} {n : String} {i : Nat} {m : MT}
     (mode : partMode v = some m) : I.field (.owned s) n = some (i, m) := by
   unfold field
   dsimp only
-  rw [if_neg (by simpa using no), decl]
+  rw [ite_eq_right (by simpa using no), decl]
   simp [idx, at_, mode]
 
 /-- Only a `Box` holds a content, and it declares it as its one field. -/
