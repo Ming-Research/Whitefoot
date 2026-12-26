@@ -667,7 +667,7 @@ private theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {caller
         | (cases h; done)
         | (cases h; exact write_fine (by assumption))
         | (cases h; exact writes_fine (by assumption))
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · rename_i member
