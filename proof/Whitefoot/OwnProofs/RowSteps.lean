@@ -553,8 +553,8 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
           exact Bool.and_eq_true_iff.mpr ⟨hb.1, sparse_mono (mono e) sl _ 0 hb.2⟩
         | false =>
           simp only [he, hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body ⊢
-          refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_⟩
-          have slots := body.2
+          refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_, body.2.2⟩
+          have slots := body.2.1
           split at slots
           · exact slots_point 0 _ (fun i w _ hc => by
               simp only [Bool.or_eq_true] at hc ⊢

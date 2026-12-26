@@ -31,7 +31,7 @@ structure Asked where
 
 def namesOf (r : Refusals) : List String :=
   [("row", r.row), ("subscript", r.subscript), ("range", r.range), ("exit", r.exit), ("invariant", r.invariant),
-    ("type invariant", r.typeInvariant), ("entry", r.entry)].filterMap fun (n, k) => if k == 0 then none else some n
+    ("type invariant", r.typeInvariant), ("entry", r.entry), ("formation", r.formation)].filterMap fun (n, k) => if k == 0 then none else some n
 
 /-- The fixture's reading, with what it leaves out: the reference parameters
 each row writes [EFF-1], the place context an entry reads [STATE-6], and the
@@ -284,5 +284,33 @@ def partLength (body : List String) (n : Int) : List String :=
 #eval FirstCaseCorners.expectNone "a run's length" <|
   partLength ["let part = &v^[1_u64..3_u64];", "return 0_u64;"] 2 ++
   partLength ["let whole = &v^[0_u64..4_u64];", "let part = &whole^[1_u64..2_u64];", "return 0_u64;"] 1
+
+/-! ## An invariant beside a named constant [REL-2, REL-3, TYPE-6]
+
+The fragment's setting folds no named constant, so these relations are judged in
+a state with no binding, under a setting with the constant `limit` of value 3. -/
+
+def limited : StateSetting :=
+  { sourceStateSettingOf {} with
+    constant := fun x => if x == "limit" then some (.int .u64, some 3) else none }
+
+/-- How many faults the formation finds in an invariant at each place. -/
+def beside (s : Stated) : List Nat :=
+  [PlaceKind.headerInvariant, .localInvariant].map fun k =>
+    (unformedAt (σ := limited) [({ fn := "f", pos := [0] }, k, some {}, [s])]).length
+
+/-- `forall (x in 0..hi): x <= 3`. -/
+def upTo (x : String) (hi : Term) : Stated :=
+  .range { name := "low", binders := [⟨x, .lit 64 false 0, hi⟩], guards := []
+           concl := [.cmp .le (.name x) (.lit 64 false 3)] }
+
+-- The constant is a value of a relation at every place [REL-2], and a name
+-- nothing declares is none.
+#guard beside (.rel (.cmp .le (.name "limit") (.lit 64 false 3))) == [0, 0]
+#guard beside (.rel (.cmp .le (.name "other") (.lit 64 false 3))) == [1, 1]
+#guard beside (upTo "k" (.name "limit")) == [0, 0]
+-- A bound variable may not have its name [TYPE-6].
+#guard beside (upTo "k" (.lit 64 false 2)) == [0, 0]
+#guard beside (upTo "limit" (.lit 64 false 2)) == [1, 1]
 
 end StateJudgmentsTesting
