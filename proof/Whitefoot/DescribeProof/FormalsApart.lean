@@ -533,7 +533,8 @@ structure RunsKnown (R : Reader) (src : SourceProgram) : Prop where
     CoversUnder (R.setting src) st a v
 
 theorem runsKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) {w : Witness R} {permits : HostPermits}
-    {env : Env} (h : DescribePremises w permits src env) : RunsKnown R src where
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) : RunsKnown R src where
   laws := h.laws
   reads := h.reads
   formed := formed R src h.accepts h.reads

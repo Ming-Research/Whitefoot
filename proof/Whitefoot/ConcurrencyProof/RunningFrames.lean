@@ -185,7 +185,8 @@ theorem framed {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => ∀ s st, m.strand? s = some st → Framed st) ?_ ?_ reach
   · intro s st hs
-    have eq : st = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+    have eq : st = { id := [], frames :=
+        [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } :=
       List.mem_singleton.mp (List.mem_of_find?_eq_some hs)
     subst eq
     exact .inr (.inl (List.cons_ne_nil _ _))

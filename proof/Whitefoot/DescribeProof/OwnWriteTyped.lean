@@ -455,7 +455,8 @@ end Stores
 
 /-! ## The row's write -/
 
-variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {i j : Nat}
   {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat} {o : OverlapAt R.BodyTy}
   {rt : Root → Option R.BodyTy} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
@@ -473,7 +474,7 @@ theorem held_typed {σ : StateSetting} {S : State σ} {a : ArrivalAt σ} {v : SV
 
 /-- Once what the written root observes is typed, so is what the state after the write
 observes. -/
-theorem write_typed (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem write_typed (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     (placed : RootsPlaced R src m prior s f a) {v : SValuation} (hv : held v)
@@ -506,8 +507,8 @@ theorem write_typed (K : RowFacts R w permits src env m prior s f i j body fn b 
 
 /-- What a state observes after a write at a binding, through a reference, or by a
 declaration, is typed. -/
-theorem change_typed (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
-    (led : WritesLed R src env m prior) (ready : Ready m s f)
+theorem change_typed (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (led : WritesLed R src env start m prior) (ready : Ready m s f)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     (placed : RootsPlaced R src m prior s f a) (known : act.WritesTyped st) {v : SValuation} (hv : held v)
@@ -672,16 +673,16 @@ theorem change_typed (K : RowFacts R w permits src env m prior s f i j body fn b
 /-- The writes of a row are taken, and the versions of the parameters' referents follow
 the store after each (part L8, #2010). -/
 theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
-  intro covered formed ways select _ frames reach led R w permits src env h free m prior so
+  intro covered formed ways select _ frames reach led R w permits src env start received h free m prior so
   have ex := so.execution
-  have led := led covered formed ways select R w permits src env h free m prior so
+  have led := led covered formed ways select R w permits src env start received h free m prior so
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes => writes_follow covered formed h free ex ready changes⟩
   have outside := EntryRecords.reading_outside h free ex ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free ex so.inOrder ready
-  obtain ⟨rt, reaches⟩ := reach frames R w permits src env h free m prior so s f ready i j node.node body fn b n o
+  obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
     node.code node.view
-  have K : RowFacts R w permits src env m prior s f i j body fn b n o rt := ⟨h, runsKnown covered formed h, node, reaches⟩
+  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt := ⟨h, runsKnown covered formed h, node, reaches⟩
   refine change_taken K free (newest_reached ex) ready found outside row known written makes put
     fun v hv cover a1 stored entry place => ?_
   obtain ⟨at_, stands⟩ := written v hv cover
