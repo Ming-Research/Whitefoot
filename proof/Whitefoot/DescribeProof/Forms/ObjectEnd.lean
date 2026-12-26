@@ -42,13 +42,19 @@ theorem ready_running (reach : Reaches (R.code src) env (Machine.start (R.code s
   obtain rfl := Option.some.inj (found.symm.trans at_)
   exact ⟨⟨reach, running, found, owes, mode, callers, frames⟩, callers, frames⟩
 
+/-- A strand with nothing pending owes the release of no place. -/
+theorem owes_none {P : Type} {st : Strand P} (h : st.pending = []) : st.owedPlaces = [] := by
+  unfold Strand.owedPlaces
+  rw [h]
+  rfl
+
 variable (R src m prior s f st0 inputs) in
 /-- The acts `acts` of an edge that binds a handle are taken to the arrival `a`,
 which has every root where the reading before the row has it. It has the validity
 of the machine `m1` after the step and, at each ordinary root, what that machine
 holds. What the state reads, once the bindings `gone` have left scope, is the same
 in both stores, and its versions follow the machine's. The strand runs on at the
-point `n` and owes no release. -/
+point `n` and owes the release of no place. -/
 structure ObjectTaken (m1 : Machine SourcePt) (n : SourcePt) (acts : List (Act (R.setting src)))
     (a : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   along : Along R src m prior s f st0 inputs acts a out
@@ -61,7 +67,7 @@ structure ObjectTaken (m1 : Machine SourcePt) (n : SourcePt) (acts : List (Act (
       Untouched (R.setting src) ((st0.applyAll acts).applyAll (gone.map Act.leave)) v a { a with store := m1.store } ∧
         versionsFollow (R.setting src) ((st0.applyAll acts).applyAll (gone.map Act.leave)) v
           { a with store := m1.store } = true
-  strand : ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.pending = [] ∧
+  strand : ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.owedPlaces = [] ∧
     st1.frames = { f with point := n } :: callers
 
 /-- An arrival that has the machine's history and, wherever its roots are placed
@@ -73,7 +79,7 @@ theorem object_taken {Z : Root → Prop} {acts : List (Act (R.setting src))} {a 
     (kept : SameOn Z a.store m1.store) (constants : ∀ x, Z (.constant x))
     (placed : ∀ r ∈ (st0.applyAll acts).roots, ∀ p, a.place r.1 = some p → Z p.root)
     (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts → ExitFacts.rootsOf ts v.support Z)
-    (strand : ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.pending = [] ∧
+    (strand : ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.owedPlaces = [] ∧
       st1.frames = { f with point := n } :: callers) :
     ObjectTaken R src m prior s f st0 inputs m1 n acts a out where
   along
@@ -137,7 +143,7 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
   · rw [stored]
     exact unnamed_put put unnamed
   · exact run.2.2.2.2.1
-  · exact run.2.2.2.1
+  · exact owes_none run.2.2.2.1
 
 /-- The end of a share's row. -/
 theorem shared_taken {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
@@ -165,7 +171,7 @@ theorem shared_taken {w : Witness R} {permits : HostPermits} (h : DescribePremis
     (by rw [stored]; exact .refl _) (fun _ => trivial) (fun _ _ _ _ => trivial)
     (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩) ⟨_, callers, found, ?_, ?_, rfl⟩⟩
   · exact run.2.2.2.2.1
-  · exact run.2.2.2.1
+  · exact owes_none run.2.2.2.1
 
 end FormsProof
 

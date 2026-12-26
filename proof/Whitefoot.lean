@@ -1345,6 +1345,7 @@ import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
+import Whitefoot.DescribeProof.Forms.Completed
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept

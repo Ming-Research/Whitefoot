@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.DescribeProof.Forms.ObjectEnd Whitefoot.DescribeProof.Forms.Plain
+        Whitefoot.DescribeProof.Forms.Completed Whitefoot.DescribeProof.Forms.Plain
         Whitefoot.DescribeProof.Forms.Writing Whitefoot.DescribeProof.Forms.Entering
         Whitefoot.DescribeProof.Forms.Scopes Whitefoot.DescribeProof.Forms.Following
         Whitefoot.DescribeProof.Forms.Shared Fixtures.ObjectEdges
