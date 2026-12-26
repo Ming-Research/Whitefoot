@@ -351,24 +351,34 @@ def Executing [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) 
   q = t ∨ q < t ∧ ((∃ B, BeginsAt c env (ms q) s st fr (ms (q + 1)) B ∧ BegunFrom c env ms p B x) ∨
     x = A ∧ ∀ st' fr', ¬ RunningFrame c env (ms t) s' st' fr')
 
+/-- Activation `B` runs nodes of the statements of `A`: it is `A`, or a member of
+an overlapped run that such an activation launched [WAIT-2]. -/
+inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (p : Nat)
+    (A : ActId) : ActId → Prop
+  | self : RunsFor c env prog r ms p A A
+  | member {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K}
+      {gb : BodyView T} {B : ActId} : RunsFor c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
+      j < p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none → RunsFor c env prog r ms p A B
+
 /-- For each access that `RowCoveredFromStart` speaks of and that is at no
-destination of `A`'s results, the node of the statement `A` executes contributes
-a path that covers it, read in the machine before the step that ran the node, up
-to an unknown descendant of a loop-header summary [EFF-2]. The path that covers
-a guard's read is read in the machine before the step at which its statement
-takes effect, since other statements may have changed the state until then. -/
+destination of `A`'s results, the node of the statement that `A`, or a member of
+a run of it, executes contributes a path that covers it, read in the machine
+before the step that ran the node, up to an unknown descendant of a loop-header
+summary [EFF-2]. The path that covers a guard's read is read in the machine
+before the step at which its statement takes effect, since other statements may
+have changed the state until then. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → ¬ SuppliedRun r ms p A → t < p →
     MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place → ¬ UnnamedAccess (ms t) s a →
     (a.writes = true ∧ ResultOf (ms (j + 1)) A a.place) ∨
-      ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ fr.act = A ∧ AtNode prog r fr.point fn i f b ∧
-        Executing c env ms p A q s₁ st fr t s x ∧
+      ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧ AtNode prog r fr.point fn i f b ∧
+        Executing c env ms p fr.act q s₁ st fr t s x ∧
         ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (a.writes = true → y.write = true) ∧
-          ∃ e, (e = q ∨ e = t ∧ x = A ∧ ∃ st' o h seen next, (ms t).strand? s = some st' ∧
+          ∃ e, (e = q ∨ e = t ∧ x = fr.act ∧ ∃ st' o h seen next, (ms t).strand? s = some st' ∧
               st'.mode = .atomic o h seen next) ∧
-          (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store A (r.targets (ms q) fr) a.writes
+          (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store fr.act (r.targets (ms q) fr) a.writes
             (y.path.upTo (anchorSteps y.path.steps).length) a.place
 
 end Kernel

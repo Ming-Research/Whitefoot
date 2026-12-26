@@ -157,23 +157,28 @@ def Case.covered (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
   y.access.writes && resultOf b y.access.place ||
     x.rowCovers h y.turn b.act b.after.store y.access.writes y.access.place
 
+/-- `RunsFor`: the activation `A`, and the members of the runs it launched. -/
+def Case.runsFor (x : Case) (h : Run) (A : ActId) : List ActId :=
+  h.begun.foldl (fun xs b => if xs.contains b.frame.act &&
+    (x.nodeAt b.frame.point).any (fun (_, k, _, gb) => (gb.node k).callSite?.isNone) then b.act :: xs else xs) [A]
+
 /-- `NodesCoverAccesses` of one access. -/
 def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
   let d := y.access.place
   let write := y.access.writes
   let runs := (h.machines[y.turn]?).any fun m => (running m).any (·.1.id == y.strand)
   y.access.writes && resultOf b d || (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) =>
-    fr.act == b.act && decide (q ≤ y.turn) &&
-      (q == y.turn || (y.actor == b.act && !runs) ||
-        h.begun.any fun b' => b'.index == q + 1 && b'.frame.act == b.act && (h.under b'.act).contains y.actor) &&
+    (x.runsFor h b.act).contains fr.act && decide (q ≤ y.turn) &&
+      (q == y.turn || (y.actor == fr.act && !runs) ||
+        h.begun.any fun b' => b'.index == q + 1 && b'.frame.act == fr.act && (h.under b'.act).contains y.actor) &&
       (nodeContributes x.prog body i).any fun a => (match a.path.root with
           | .refParam _ => true
           | _ => false) && (!write || a.write) &&
-        (m :: (h.machines[y.turn]?).toList.filter fun m' => y.actor == b.act && (m'.strand? y.strand).any fun st =>
+        (m :: (h.machines[y.turn]?).toList.filter fun m' => y.actor == fr.act && (m'.strand? y.strand).any fun st =>
             match st.mode with
             | .atomic .. => true
             | _ => false).any fun n =>
-          coversDuring (x.states fn i) n.store b.act write (a.path.upTo (anchorSteps a.path.steps).length) d
+          coversDuring (x.states fn i) n.store fr.act write (a.path.upTo (anchorSteps a.path.steps).length) d
 
 /-- The class of `OtherPlace` an access is in, by name. -/
 def Case.otherClass (x : Case) (h : Run) (A : ActId) (y : Made) : Option String :=
@@ -333,12 +338,15 @@ def Case.counts (x : Case) : Nat × Nat :=
 
 /-! ## Programs that keep to their rows -/
 
-/-- `main` calls `f(&a)` on `a : ty`, which holds `held`. -/
-def oneArg (ty : T) (held : Owned) (row : EffRow) (nodes : List ViewsFixture.View) (callee : List (ActId → Row Pt)) :
-    Case where
-  prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
-    { name := fnName 1, boundary := bnd [refP "w" ty] row, body := bodyOf nodes }]
-  code := [[initial held, fun act => call 1 [("w", .ref (v act "a"))] (0, 2), exit], callee]
+/-- `main` calls `f(&a)` on `a : ty`, which holds `held`; or `f(&a, i)`, for a
+position `i` that a row names, with its value. -/
+def oneArg (ty : T) (held : Owned) (row : EffRow) (nodes : List ViewsFixture.View) (callee : List (ActId → Row Pt))
+    (position : Option (String × Nat) := none) : Case where
+  prog := [main [node [1], (callTo 1 (.ref [own "a"] :: position.toList.map fun i => litArg i.1), [2], [])],
+    { name := fnName 1, boundary := bnd (refP "w" ty :: position.toList.map fun i => valP i.1 "u64") row,
+      body := bodyOf nodes }]
+  code := [[initial held, fun act => call 1 (("w", .ref (v act "a")) ::
+      position.toList.map fun i => (i.1, .owned (u i.2))) (0, 2), exit], callee]
   roots := [[(.binding "a", ty)], [(.refParam "w", ty)]]
 
 def writesAll : Entry := ent .writes "w" []
@@ -353,19 +361,19 @@ def takesThenReads : Case :=
   oneArg "Slots<u64>" (window 4 8) (readsAt "zero" :: takeRow)
     [node [1] (takes (par "w")), node [2] [rd (elem "zero")], finished]
     [into "w" fun w => takeFrom w (goTo (1, 1)), readSlot 0 (1, 2), leave]
+    (some ("zero", 0))
 
 /-- `f(w)` appends, then reads the element it appended, whose position is the
 length `f` began with, by the row's `w[j]`. The read's slot is the entry's in
 the store `f` began in too, though no element is there. -/
-def appendsThenReads (a : Shown) : Case :=
+def appendsThenReads (a : Shown) (slot : Nat) : Case :=
   oneArg a.ty a.held (readsAt "j" :: appendRow)
     [node [1] (appends (par "w")), node [2] [rd (elem "j")], finished]
-    [into "w" fun w => appendTo w (goTo (1, 1)), into "w" fun w => .read (w.below [Layout.head]) fun h =>
-      .read (w.below [Layout.cap]) fun c => .read (slot w ((natOf h + 4) % natOf c)) fun _ => goTo (1, 2), leave]
+    [into "w" fun w => appendTo w (goTo (1, 1)), readSlot slot (1, 2), leave] (some ("j", 4))
 
 /-- `f(w)` appends in a loop until `w` holds seven elements. -/
 def appendsInLoop : Case :=
-  oneArg "Slots<u64>" (window 4 8) (ent .reads "w" [.measure "len"] :: appendRow)
+  oneArg "Slots<u64>" (window 4 8) appendRow
     [node [1] (appends (par "w")), node [0, 2] [rd (lenPath (par "w"))], finished]
     [into "w" fun w => appendTo w (goTo (1, 1)),
       into "w" fun w => .read (lenOfWindow w) fun h => goTo (1, if natOf h < 7 then 0 else 2), leave]
@@ -378,7 +386,7 @@ def takesThenAppends : Case :=
 
 /-- `f(w)` stores another variant in `w`, then reads its payload. -/
 def replacesVariant : Case :=
-  oneArg "E" (.agg false 0 (.full (u 1) (.full (u 2) .nil))) [writesAll, ent .reads "w" [.payload "1" "0"]]
+  oneArg "E" (.agg false 0 (.full (u 1) (.full (u 2) .nil))) [writesAll]
     [node [1] [wr (par "w")], node [2] [rd (par "w" [.payload "1" "0"])], finished]
     [into "w" fun w => .write w (.owned (.agg false 1 (.full (u 3) (.full (u 4) .nil)))) (goTo (1, 1)),
       into "w" fun w => .read (w.below [0]) fun _ => goTo (1, 2), leave]
@@ -430,12 +438,18 @@ def readsConstant : Case :=
       [into "w" fun w => .read w fun _ => .read ⟨.constant "k", []⟩ fun _ => goTo (1, 1), leave] with
     const := some "k" }
 
+/-- `f(x, w)` calls a supplied definition with `place_back`'s row that reads and
+writes what the row names. -/
+def suppliedWithin : Case :=
+  viaSupplied slots4 [into "window" fun w => appendTo w (.finish (.ret [.unit]))]
+
 /-- The programs that meet every premise, those of `ArgumentRuns` whose paths
-stay among them. -/
+stay among them. The build's own `place_back` is apart: it reads the whole
+window (`suppliedAppend`). -/
 def covering : List (String × Case) :=
-  kept ++ [("a removal, then a read", takesThenReads),
-    ("an append, then a read of the element", appendsThenReads slots4),
-    ("the same on a ring", appendsThenReads ring4), ("an append in a loop", appendsInLoop),
+  kept.filter (·.1 != "a supplied append") ++ [("a supplied append within its row", suppliedWithin)] ++ [("a removal, then a read", takesThenReads),
+    ("an append, then a read of the element", appendsThenReads slots4 4),
+    ("the same on a ring", appendsThenReads ring4 2), ("an append in a loop", appendsInLoop),
     ("a removal, then an append", takesThenAppends), ("a payload of a new variant", replacesVariant),
     ("a result returned into the parameter", resultInto), ("a host that writes through the parameter", hostWritesInto),
     ("a guard that reads the parameter", guarded), ("a constant", readsConstant)]
@@ -451,6 +465,11 @@ value throughout, so the premise holds of these. -/
   ((covering.filter fun x => x.2.counts.1 + x.2.counts.2 == 0).map (·.1)) []
 #eval expectEq "programs with no write at a passed place"
   ((covering.filter fun x => x.2.counts.2 == 0).map (·.1)) ["a guard that reads the parameter", "a constant"]
+
+/- The build's `place_back` fetches the whole window before it writes the slot and
+the length, and its row names those two alone [PRE-1]. #2094 narrows the reads. -/
+#eval expectEq "the build's own place_back" suppliedAppend.unmet
+  [["RowCoveredFromStart", "NodesCoverAccesses", "SuppliedKeepsRow"]]
 
 /-! ### The places no caller passed -/
 
@@ -507,6 +526,7 @@ appends and then reads the first element. -/
 def appendsAndReads (row : EffRow) (shown : List PathAccess) : Case :=
   oneArg "Slots<u64>" (window 4 8) row [node [1] (appends (par "w")), node [2] shown, finished]
     [into "w" fun w => appendTo w (goTo (1, 1)), readSlot 0 (1, 2), leave]
+    (some ("zero", 0))
 
 /-- A row that leaves out a read of the body, and a body that leaves it out too. -/
 def omitsRead : Case := appendsAndReads appendRow [rd (elem "zero")]
@@ -515,7 +535,7 @@ def hidesRead : Case := appendsAndReads appendRow []
 /-- `f(w)` writes the first element, its row `row` and its node showing `shown`. -/
 def writesFirst (row : EffRow) (shown : PathAccess) : Case :=
   oneArg "Slots<u64>" (window 4 8) row [node [1] [shown], finished]
-    [into "w" fun w => .write (slot w 0) (.owned (u 9)) (goTo (1, 1)), leave]
+    [into "w" fun w => .write (slot w 0) (.owned (u 9)) (goTo (1, 1)), leave] (some ("zero", 0))
 
 /-- A row that states a write as a read, and a body that does so too. -/
 def omitsWrite : Case := writesFirst [readsAt "zero"] (wr (elem "zero"))
@@ -529,19 +549,20 @@ def hidesGuard : Case := guardReads [] []
 def movesHead : Case :=
   oneArg "Ring<u64>" (window 4 8 6) (readsAt "i" :: appendRow)
     [node [1] (appends (par "w")), node [2] [rd (elem "i")], finished]
-    [into "w" fun w => .write (w.below [Layout.head]) (.owned (u 7)) (goTo (1, 1)), readSlot 2 (1, 2), leave]
+    [into "w" fun w => .write (w.below [Layout.head]) (.owned (u 5)) (goTo (1, 1)), readSlot 0 (1, 2), leave]
+    (some ("i", 3))
 
 /-- `f(w)` sets the length to `k`, then writes slot `n`, its `last` or `next`. -/
-def setsLength (k n : Nat) (part : WinPart) : Case :=
-  oneArg "Slots<u64>" (window 4 8) [writesLen, ent .writes "w" [.part part]]
+def setsLength (k n : Nat) (part : WinPart) (row : EffRow) : Case :=
+  oneArg "Slots<u64>" (window 4 8) row
     [node [1] [wr (lenPath (par "w"))], node [2] [wr (partPath (par "w") part)], finished]
     [into "w" fun w => .write (lenOfWindow w) (.owned (u k)) (goTo (1, 1)),
       into "w" fun w => .write (slot w n) (.owned (u 9)) (goTo (1, 2)), leave]
 
 /-- The length raised over slots with no element, and lowered with the slot
 left as it is. -/
-def raisesLength : Case := setsLength 8 7 .last
-def lowersLength : Case := setsLength 2 2 .next
+def raisesLength : Case := setsLength 8 7 .last takeRow
+def lowersLength : Case := setsLength 2 2 .next appendRow
 
 /-- A write of a constant stops the execution. -/
 def writesConstant : Case :=

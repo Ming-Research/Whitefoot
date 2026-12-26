@@ -50,7 +50,7 @@ theorem slots_get {sub : Subscript} {q z : Place} {h c lo hi i : Nat} :
     · rintro ⟨_, rfl⟩
       rfl
   · rw [List.getElem?_eq_none (by simp; omega)]
-    exact ⟨fun e => by cases e, fun e => (lt e.1).elim⟩
+    exact ⟨(nomatch ·), fun e => (lt e.1).elim⟩
 
 /-- A step from one storage that selects alike, no part of a window, selects in
 the earlier store what it does in the later one over `d`. -/
@@ -119,7 +119,7 @@ theorem one_sees {q : Place} {a : StepR T} {y : Sel} (h : selStep tc val S (.one
     dsimp only at hs
     subst hs
     refine ⟨.elems q.run (slotPlaces (tc.subscript t) q hd c
-      (offsets (val k * tc.pageSize t) (min ((val k + 1) * tc.pageSize t) n'))), ?_, rfl, fun k => by cases k, ?_⟩
+      (offsets (val k * tc.pageSize t) (min ((val k + 1) * tc.pageSize t) n'))), ?_, rfl, (nomatch ·), ?_⟩
     · simp only [selStep, hE]
       rfl
     · intro i z hz cov
@@ -206,12 +206,12 @@ theorem elems_sees {b : RunBase} {es : List Place} {x' : Sel} {a : StepR T} {y :
         cases h
         refine ⟨.elems b ((es'.drop (val lo)).take (val hi - val lo)), ?_, rfl, fun k => (keyed k).elim, ?_⟩
         · simp only [selStep]
-          rw [if_neg keyed]
+          rw [ite_eq_right keyed]
         · intro i z hz cov
           rw [List.getElem?_take] at hz ⊢
           split at hz
           · rename_i lt
-            rw [if_pos lt, List.getElem?_drop]
+            rw [ite_eq_left lt, List.getElem?_drop]
             rw [List.getElem?_drop] at hz
             exact each _ _ hz cov
           · cases hz
@@ -374,8 +374,9 @@ where
 
 theorem alike_measure {q : Place} {a : StepR T} {m : Nat} (h : StorageAlike tc E S Tch q a) :
     StorageAlike tc E S Tch q (.measure m) :=
-  ⟨fun _ e => by cases e, h.parts, fun _ _ _ e => by cases e⟩
+  ⟨fun _ e => (by cases e), h.parts, fun _ _ _ e => (by cases e)⟩
 
+omit [DecidableEq T] in
 /-- The steps before a step of a list and those after it. -/
 theorem steps_split {ss : List (StepR T)} {k : Nat} {a : StepR T} (h : ss[k]? = some a) :
     ss.take k ++ [a] ++ ss.drop (k + 1) = ss := by
