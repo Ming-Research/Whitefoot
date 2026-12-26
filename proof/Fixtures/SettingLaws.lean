@@ -20,7 +20,7 @@ is valid in the trace, for its binding is recorded (`bindEvents`).
 
 namespace SettingLaws
 
-open Kernel RelProbe
+open Kernel RelProbe StateProbe
 
 theorem firstCase_not_lawful : ¬ StateLaws firstCaseStateSetting := by
   intro laws
