@@ -137,17 +137,24 @@ theorem grown_arms {p : String} {ks : List Tree} (h : Shapes (.ref p) [.node p k
   obtain ⟨cs, there⟩ := shapes_some hk mem
   exact List.ne_nil_of_mem (List.mem_filter.2 ⟨there, rfl⟩)
 
-/-- A `match` that stands in a function of a source read truly has an arm. -/
-theorem match_arms {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+/-- A statement of a function of a source read truly is one the grammar
+derives. -/
+theorem grown_at {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
-    {pos : SPos} {s : Tree} (stands : stmtAt f.body pos = some s)
-    (match_ : (testKind? s.stmt).getD s.stmt.prod = "match_stmt") : armsOf s.stmt ≠ [] := by
+    {pos : SPos} {s : Tree} (stands : stmtAt f.body pos = some s) : Grown s.stmt := by
   obtain ⟨dks, rfl, shapes, _⟩ := fn_derived reads hf
   have whole : Grown (.node "fn_decl" dks) := by
     rintro p ks eq
     cases eq
     exact shapes
-  have grown : Grown s.stmt := (Grown.stmtAt (fun x mem => whole.firstBraced (List.mem_filter.1 mem).1) stands).stmt
+  exact (Grown.stmtAt (fun x mem => whole.firstBraced (List.mem_filter.1 mem).1) stands).stmt
+
+/-- A `match` that stands in a function of a source read truly has an arm. -/
+theorem match_arms {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
+    {pos : SPos} {s : Tree} (stands : stmtAt f.body pos = some s)
+    (match_ : (testKind? s.stmt).getD s.stmt.prod = "match_stmt") : armsOf s.stmt ≠ [] := by
+  have grown := grown_at reads hf stands
   generalize s.stmt = x at match_ grown ⊢
   have form : ((valueForm? x).getD x).prod = "match_stmt" ∨ ((valueForm? x).getD x).prod = "value_match" := by
     unfold testKind? at match_

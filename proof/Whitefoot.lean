@@ -1392,6 +1392,10 @@ import Whitefoot.DescribeProof.Forms.ObjectEnd
 import Whitefoot.DescribeProof.Forms.Shared
 import Whitefoot.DescribeProof.Forms.Entering
 import Whitefoot.DescribeProof.Forms.EdgeEnd
+import Whitefoot.DescribeProof.Forms.Closing
+import Whitefoot.DescribeProof.Forms.RootNames
+import Whitefoot.DescribeProof.Forms.PlainTrees
+import Whitefoot.DescribeProof.Forms.PlainRows
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries

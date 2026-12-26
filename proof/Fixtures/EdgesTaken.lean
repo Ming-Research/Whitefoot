@@ -39,7 +39,7 @@ def readyAt (F : FactsSpec σ) (s : StrandId) (k : FactsCarry) :
 /-- What one step comes to: the point it leaves and the one it goes on at; the
 hidden slots of that point that hold something, and how many releases the
 strand owes; whether the state after the acts covers what they leave; and the
-clauses of `EdgeTaken`: the roots' places, what the state reads, the versions
+clauses of `EdgeTaken`: the roots' places, the roots the state is read under, the versions
 and the hidden slots. -/
 structure Step where
   from_ : SPos × Nat
@@ -52,6 +52,17 @@ structure Step where
   versions : Bool
   slots : Bool
   deriving BEq, Repr
+
+/-- Whether a store holds what the arrival's does at each root the state is read
+under (`ReadUnder`), and has the same activations there. -/
+def sameUnder (st : State σ) (b : ArrivalAt σ) (t : Store) : Bool :=
+  let named := ((b.store.roots ++ t.roots).map (·.1)).filter fun
+    | .constant _ => true
+    | _ => false
+  ((st.roots.filterMap fun r => (b.place r.1).map (·.root)) ++ named).all fun x =>
+    sameHeld (b.store.root? x) (t.root? x) && match x with
+      | .binding act _ => b.store.acts.contains act == t.acts.contains act
+      | _ => true
 
 variable [DecidableEq σ.Ty]
 
@@ -85,7 +96,7 @@ def step {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceS
     places := ((StatementInstances.namesOf after ++ StatementInstances.namesOf st0).all fun r =>
         e.opens.any (·.1 == r) || b.place r == a.place r) &&
       e.opens.all fun r => st1.holding.any fun o => b.place r.1 == some { root := .state o, path := [] }
-    state := untouchedB σ after w b b1 && constantsKept σ.toRelSetting b.store b1.store
+    state := sameUnder after b b1.store
     versions := versionsFollow σ after w b1
     slots := slotsAgree σ after w b1 g.act slots }
 

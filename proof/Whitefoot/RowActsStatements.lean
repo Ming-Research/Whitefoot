@@ -243,10 +243,25 @@ def Held.complete : Held → Bool
   | .owned v => v.complete
   | _ => true
 
-/-- Each complete value the store `s` holds at a place, `t` holds there. The
+/-- Whether what a place holds has no parts: a scalar, a handle or a
+reference. A consumption below a place leaves none there. -/
+def Held.isLeaf : Held → Bool
+  | .owned (.agg ..) | .owned (.keyed _) => false
+  | _ => true
+
+/-- What the store `t` of an arrival has of the store `s` a row reads. The
 other direction is not said: `s` may lack what a row has consumed and an act
-has not (`DescribeProof/Complete.lean`). -/
-def KeepsComplete (s t : Store) : Prop := ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+has not (`DescribeProof/Complete.lean`).
+
+- `kept`: each complete value `s` holds at a place, `t` holds there.
+- `leaves`: where both hold something at a place and `t` holds a value of no
+  parts or a reference, they hold the same. A walk from the arrival goes on by
+  the index or the reference it finds in `t`, and the row by what it finds in
+  `s`: without this, `s` could hold a value with a part missing where `t` holds
+  an index, and the two would go on to different places. -/
+structure KeepsComplete (s t : Store) : Prop where
+  kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+  leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
 
 /-! ## Evaluation (#2033) -/
 
@@ -266,6 +281,8 @@ site.
   what a condition, a scrutinee, an argument and an operation are formed by.
 - `places`: a place, found where the store has one there and the edge still
   uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
+  It is walked with the fuel of the reading or less, as the place inside an
+  atom is: the row of a statement that moves a part takes such a place.
 - `guards`: the guard of an atomic statement, tested under the object it
   takes, in the store the acts before it leave. They begin at the machine that
   tests it, whose row has bound the statement's reference already: the act
@@ -299,12 +316,13 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ p, p.prod = "place" → Walked fn q w p → ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
+    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p →
+    ∀ name acts at_, placeActs rd name n p = some (acts, at_) →
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) s0 acc ∧ KeepsComplete s0 a.store) →
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
     ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
-        (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
+        (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
@@ -448,6 +466,11 @@ def Strand.goesOn {P : Type} (st : Strand P) : Option (Frame P) :=
   | .host _ _ _ next _ => st.frames.head?.map fun f => { f with point := next }
   | .atomic _ _ _ _ => none
 
+/-- A root of the store that the state `st` is read under at the arrival `a`: a
+named constant, or the one a root of the state is placed below. -/
+def ReadUnder {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (x : Root) : Prop :=
+  (∃ k, x = .constant k) ∨ ∃ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ p.root = x
+
 /-- By the acts `gone`, roots leave scope one by one from the state `st`, and
 the arrival goes from `a` to `b`, only its history changing: each leaving keeps
 the validity `historyLeft` says it does, and each arrival passed, `a` and `b`
@@ -510,14 +533,18 @@ would count as ended there and at no arrival before.
 `a` has each root where that reading has it, but for the state of an atomic
 statement the edge enters, which is the state of the object the strand holds.
 The store of `a` and that of `m1`, once the releases the strand owes are done,
-hold the same wherever the state after all the acts reads, and the versions
-follow the second. Elsewhere they differ: the row fills or empties a hidden
-slot, or makes an object or a context, and no act does. What the hidden slots of
-the next point hold in `m1` is therefore said apart. The run at the row has the
-arguments of the calls the activation started before (`StartedHold`), and a row
-that starts one gives those of its own (`StartGives`). `inputs` are the
-valuations the run at the row admits, and `out` those that `made` leaves, which
-the bindings that leave change nothing of. -/
+hold the same at each root the state after all the acts is read under
+(`ReadUnder`), and the versions follow the second. That is of whole roots, and
+not of the places one valuation selects (`Untouched`): the run at the row can
+admit a valuation that covers the later arrival and is not known to cover `a`,
+as before the function's first act, and it is then covered by the same reads.
+Elsewhere they differ: the row fills or empties a hidden slot, or makes an
+object or a context, and no act does. What the hidden slots of the next point
+hold in `m1` is therefore said apart. The run at the row has the arguments of
+the calls the activation started before (`StartedHold`), and a row that starts
+one gives those of its own (`StartGives`). `inputs` are the valuations the run
+at the row admits, and `out` those that `made` leaves, which the bindings that
+leave change nothing of. -/
 def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) (t : MomentView)
     (ends : List Root) (inputs : SValuation → Prop) : Prop :=
@@ -538,10 +565,10 @@ def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       Root.binding g.readAct r.1 ∈ ends → (next.rootVer r.1).isSome = true) ∧
     (∀ r, e.opens.any (·.1 == r) = false → a.place r = (R.reading src m prior s f).place r) ∧
     (∀ r ∈ e.opens, ∃ o ∈ st1.holding, a.place r.1 = some { root := .state o, path := [] }) ∧
+    StrandLocal.SameOn (ReadUnder (st0.applyAll e.acts) a) a.store (m1.store.emptied st1.owedPlaces) ∧
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
       let a1 := { a with store := m1.store.emptied st1.owedPlaces }
-      Untouched (R.setting src) (st0.applyAll e.acts) v a a1 ∧
-        versionsFollow (R.setting src) (st0.applyAll e.acts) v a1 = true ∧
+      versionsFollow (R.setting src) (st0.applyAll e.acts) v a1 = true ∧
         slotsAgree (R.setting src) (st0.applyAll e.acts) v a1 g.readAct
           (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
             g.readAct) = true

@@ -10,8 +10,8 @@ and the roots that leave scope end it. The machine after the row holds more and
 less than that arrival: the row fills hidden bindings and keeps what only acts
 name nowhere (`RowLeaves.beside`), and its strand still owes the release of what
 the ended bindings held. The state after the whole edge has none of these roots.
-So the two stores agree at every place it reads, and its versions follow the
-machine's (`end_reads`). The state before the roots leave has at each ordinary
+So the two stores agree at every root it is read under (`end_same`), and its
+versions follow the machine's (`end_follows`). The state before the roots leave has at each ordinary
 root what the moment's store holds (`end_holds`), and the validity of its trace
 (`end_valid`).
 -/
@@ -23,6 +23,10 @@ namespace FormsProof
 open StateProof StrandLocal DescribeProof OtherSteps
 
 /-! ## Emptied places -/
+
+/-- Stores that agree on roots agree on fewer. -/
+theorem sameOn_fewer {Z Z' : Root → Prop} {s t : Store} (h : SameOn Z s t) (fewer : ∀ r, Z' r → Z r) : SameOn Z' s t :=
+  ⟨fun r hr => h.root r (fewer r hr), fun a n hn => h.act a n (fewer _ hn)⟩
 
 section Emptied
 
@@ -196,19 +200,26 @@ theorem end_placed {gone names : List String} (sub : ∀ x ∈ extra, x ∈ gone
 
 variable {gone names : List String} {store : Store}
 
-/-- What the state reads after the edge is the same in the arrival's store and in
-the machine's with its releases done, and its versions follow the second. -/
-theorem end_reads (cover : CoversUnder σ st a v) (follows : versionsFollow σ st v a = true)
+/-- The arrival's store and the machine's with its releases done hold the same at
+each root the state after the edge is read under. -/
+theorem end_same (kept : Beside act (aside ++ names) a.store store) (sub : ∀ x ∈ extra, x ∈ gone)
+    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
+    (ended : ∀ x ∈ names, ∀ y ∈ (st.applyAll (gone.map Act.leave)).roots, y.1 ≠ x) (places : OwnPlaces act st a) :
+    SameOn (ReadUnder (st.applyAll (gone.map Act.leave)) a) a.store store := by
+  refine sameOn_fewer kept fun x under n mem => ?_
+  rcases under with ⟨k, rfl⟩ | ⟨r, there, p, at_, rfl⟩
+  · exact fun e => nomatch e
+  · exact end_placed sub apart ended places r there p at_ n mem
+
+/-- The versions follow the machine's store after the edge. -/
+theorem end_follows (cover : CoversUnder σ st a v) (follows : versionsFollow σ st v a = true)
     (kept : Beside act (aside ++ names) a.store store) (sub : ∀ x ∈ extra, x ∈ gone)
     (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
     (ended : ∀ x ∈ names, ∀ y ∈ (st.applyAll (gone.map Act.leave)).roots, y.1 ≠ x) (places : OwnPlaces act st a)
     (formal : ∀ x ∈ gone, st.formal? x = none) :
-    Untouched σ (st.applyAll (gone.map Act.leave)) v a { a with store } ∧
-      versionsFollow σ (st.applyAll (gone.map Act.leave)) v { a with store } = true := by
+    versionsFollow σ (st.applyAll (gone.map Act.leave)) v { a with store } = true := by
   have covers := leaves_cover gone cover
   have placed := end_placed sub apart ended places
-  refine ⟨Others.untouched_of_kept (a' := { a with store }) kept
-    (fun x _ _ _ => (kept.root (.constant x) fun _ _ e => nomatch e).symm) covers placed, ?_⟩
   rw [Others.versionsFollow_same (Z := fun r => ∀ x ∈ aside ++ names, r ≠ .binding act x) (a := a)
     (a' := { a with store }) rfl rfl kept covers placed]
   exact leaves_follow _ formal follows
@@ -218,10 +229,6 @@ end End
 /-! ## The step that ends the row -/
 
 section Step
-
-/-- Stores that agree on roots agree on fewer. -/
-theorem sameOn_fewer {Z Z' : Root → Prop} {s t : Store} (h : SameOn Z s t) (fewer : ∀ r, Z' r → Z r) : SameOn Z' s t :=
-  ⟨fun r hr => h.root r (fewer r hr), fun a n hn => h.act a n (fewer _ hn)⟩
 
 /-- The records of a row are the last events of the machine after it. -/
 theorem afterRow_events {P : Type} (m : Machine P) (s : StrandId) (t : Store) (events : List RowEvent) :
