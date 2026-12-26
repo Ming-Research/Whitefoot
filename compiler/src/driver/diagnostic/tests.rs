@@ -745,7 +745,7 @@ fn normalized_postcondition_relations_keep_legal_literal_suffixes() {
 }
 
 #[test]
-fn unproved_goal_spells_a_match_payload_place_by_variant_and_field_name() {
+fn unproved_goal_spells_a_match_payload_by_the_name_that_binds_it() {
     let source = br#"enum Shape {
   Circle(radius: u64);
 }
@@ -774,7 +774,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let rendered = failure.to_string();
     assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
     assert!(
-        rendered.contains("\n  instantiated_goal: shapes^[0_u64].Circle.radius < limit\n"),
+        rendered.contains("\n  atom: chosen^ < limit\n"),
         "{rendered}"
     );
     assert!(rendered.contains("\n  disposition: Unproved\n"), "{rendered}");

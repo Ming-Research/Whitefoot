@@ -59,7 +59,7 @@ fn a_routed_clause_substitutes_the_selected_constructor_field() {
 #[test]
 fn a_forwarded_route_describes_the_returned_value_s_selected_field() {
     let source = format!("enum Choice {{\n  Number(value: u64);\n  Empty();\n}}\n\nfn small(value: Choice) -> result: Choice pure contract {{\n  ensures when result is Number(value: payload): payload < 10_u64;\n}} {{\n  return value;\n}}\n{MAIN}");
-    assert_atom(&source, "‹a value a parameter held at entry› <= 9_u64");
+    assert_atom(&source, "‹a part of what value held at entry› <= 9_u64");
 }
 
 #[test]

@@ -1080,7 +1080,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(
         changed
             .as_ref()
-            .is_err_and(|failure| failure.contains("[RANGE-3]")),
+            .is_err_and(|failure| failure.contains("[REL-6]")),
         "{changed:?}"
     );
     let (reverted, (reused, recorded)) = analyzed(&original);

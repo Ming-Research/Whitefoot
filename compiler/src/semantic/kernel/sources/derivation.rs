@@ -21,9 +21,8 @@ use super::super::state::facts::Fact;
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, within_range};
+use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_operand, within_range};
 use super::{Claim, Goal};
-use crate::semantic::model::{CheckedType, IntegerType};
 
 /// One goal judged: its outcome and what remains of it [DIAG-1], as the one
 /// derivation's judgment holds them.
@@ -338,17 +337,10 @@ fn constant_atom(
             total = total.plus(&coefficient.times(&part));
             rests.union(&by);
         }
-        let Some(CheckedType::Integer(ty)) = atom.row.types.first() else {
+        let Some(value) = integer_operand(atom, values.len(), &total) else {
             return Ok(None);
         };
-        // An amount is of `u32`, and any other operand of the row's type.
-        let shift = matches!(atom.row.family, "ishl.defined" | "ishr.defined") && values.len() == 1;
-        let ty = if shift { IntegerType::U32 } else { *ty };
-        let (least, greatest) = super::super::state::integer_range(ty);
-        let Some(total) = total.small().filter(|total| (least..=greatest).contains(total)) else {
-            return Ok(None);
-        };
-        values.push(integer_checked(ty, total));
+        values.push(value);
     }
     Ok(constant_domain_value(atom, &values).map(|holds| (holds, rests)))
 }

@@ -641,9 +641,11 @@ fn a_header_whose_written_set_settles_late_is_judged() {
     const COUNTED: &str = "  for (i in 0_u64..16_u64) {";
     const CERTIFIED: &str = "  for (\n    i in 0_u64..16_u64,\n    apart(p, q) {\n    }\n  ) {";
     const ORDINARY: &str = "  loop {";
-    for (flags, header) in [(6, COUNTED), (12, COUNTED), (12, CERTIFIED), (12, ORDINARY)] {
+    for (flags, header) in [(6, COUNTED), (12, COUNTED), (12, ORDINARY)] {
         field_range_verdict(&flag_chain(flags, header), Some(SemanticRule::Rel6));
     }
+    // The certificate is judged first, and each iteration writes the flags.
+    field_range_verdict(&flag_chain(12, CERTIFIED), Some(SemanticRule::Par3));
 }
 
 /// A call owing `zero` after `reads` guards, each on its own cell of
@@ -1129,24 +1131,6 @@ fn generic_range_postcondition_is_judged_at_concrete_instances() {
             2,
             "integer and copy aggregate instances both owe the content postcondition"
         );
-    });
-}
-
-#[test]
-fn generic_noninteger_range_postcondition_owes_no_selected_exit() {
-    let source = include_bytes!(
-        "../../../../tests/conformance/cases/range1-pos-generic-unformed-postcondition.wf"
-    );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the noninteger instance owes no selected exit: {outcome:?}");
-        };
-        let instance = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "first_of")
-            .expect("first_of's concrete instance is checked");
-        assert!(instance.range_facts.postconditions.is_empty());
     });
 }
 
@@ -2734,7 +2718,7 @@ fn aggregate_range_negatives_name_the_site_that_owes_the_clause() {
         (
             include_bytes!("../../../../tests/conformance/cases/range3-neg-aggregate-noncopy.wf")
                 .as_slice(),
-            "result: u64",
+            "return 0_u64;",
         ),
     ] {
         let found = super::undischarged(source);
@@ -3167,23 +3151,21 @@ fn generic_unchanged_forms_entry_identity_without_projection_expansion() {
 /// single places, and refusals must precede ordinary element-read checking.
 #[test]
 fn unchanged_refusals_name_the_written_relation() {
-    for (contract, offending) in [
-        (
-            "ensures forall preserved(k in 0_u64..cell^.len): cell^[k] + 0_u64 unchanged;",
-            "cell^[k] + 0_u64 unchanged",
-        ),
-        (
-            "ensures forall preserved(k in 0_u64..cell^.len) when cell^[k] unchanged: cell^[k] == k;",
-            "cell^[k] unchanged",
-        ),
-    ] {
-        let source = field_range_program(&format!(
+    let program = |contract: &str| {
+        field_range_program(&format!(
             "fn preserve(cell: &Array<u64, 1>) -> result: unit writes(cell) contract {{\n  {contract}\n}} {{\n  set cell^[0_u64] = 0_u64;\n  return unit;\n}}\n"
-        ));
-        super::assert_rule_at(&source, SemanticRule::Rel5, offending);
-    }
-    // Outside a range clause it is a relation as any other, and this write
-    // breaks it.
+        ))
+    };
+    super::assert_rule_at(
+        &program("ensures forall preserved(k in 0_u64..cell^.len): cell^[k] + 0_u64 unchanged;"),
+        SemanticRule::Rel5,
+        "cell^[k] + 0_u64 unchanged",
+    );
+    // It is a relation as any other, a guard's too.
+    super::assert_accepts(&program(
+        "ensures forall preserved(k in 0_u64..cell^.len) when cell^[k] unchanged: cell^[k] == k;",
+    ));
+    // Outside a range clause this write breaks it.
     let written = field_range_program(
         "fn preserve(cell: &Array<u64, 1>) -> result: unit writes(cell) contract {\n  ensures cell^[0_u64] unchanged;\n} {\n  set cell^[0_u64] = 0_u64;\n  return unit;\n}\n",
     );

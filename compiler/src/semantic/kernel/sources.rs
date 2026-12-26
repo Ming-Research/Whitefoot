@@ -46,7 +46,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrRegionId, IrRegionKind,
     IrTerminator, IrValueId,
 };
-use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, Taken};
+use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, Taken};
 use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
@@ -359,8 +359,8 @@ pub(crate) struct Names {
     /// Whether the judgments a rule makes of the written body are made at
     /// another instance of the function and not at this one [FN-2].
     pub(crate) judged_at_template: bool,
-    /// The name each const generic of the unit is declared with.
-    pub(crate) const_generics: ConstGenericNames,
+    /// The name each type and const generic of the unit is declared with.
+    pub(crate) generics: GenericNames,
 }
 
 impl Names {
@@ -413,7 +413,7 @@ impl Names {
                 .collect(),
             supplied,
             judged_at_template: (inputs.names.judged_at_template)(function.id),
-            const_generics: inputs.names.const_generics.clone(),
+            generics: inputs.names.generics.clone(),
         }
     }
 }

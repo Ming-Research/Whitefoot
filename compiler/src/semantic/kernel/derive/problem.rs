@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::super::number::Num;
 use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom};
+use super::super::sources::operations::{constant_domain_value, integer_operand};
 use super::super::state::conditions::ConditionId;
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
@@ -33,7 +34,7 @@ mod clauses;
 mod combine;
 
 pub(super) use combine::ways_of;
-use combine::{alike, is, odd_cases};
+use combine::{alike, constant, is, odd_cases};
 
 /// What one atom of a formed problem stands for.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -589,10 +590,20 @@ impl<'s, 'f> Former<'s, 'f> {
         self.sum(&linear.terms, &linear.constant)
     }
 
+    /// A domain atom, in a fact as in a goal, is its predicate's value where
+    /// every operand is a constant [OP-17].
     fn domain(&mut self, atom: &DomainAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
         let mut operands = Vec::with_capacity(atom.operands.len());
         for operand in &atom.operands {
             operands.push(self.lin_of(operand)?);
+        }
+        let values = operands
+            .iter()
+            .enumerate()
+            .map(|(position, operand)| operand.is_constant().then(|| integer_operand(atom, position, &operand.constant))?)
+            .collect::<Option<Vec<_>>>();
+        if let Some(holds) = values.and_then(|values| constant_domain_value(atom, &values)) {
+            return Ok(constant(holds == (atom.positive == positive)));
         }
         let next = u32::try_from(self.domain_rows.len()).unwrap_or(u32::MAX);
         let row = *self.domain_rows.entry(atom.row.clone()).or_insert(next);

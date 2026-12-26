@@ -128,7 +128,7 @@ impl TypeContext<'_> {
         };
         let function = |id: FunctionId| Some(if id == SUPPLIED { actual.name.clone() } else { formal.name.clone() });
         let module = |id: crate::ModuleId| names.module(id);
-        let const_generics = self.const_generic_names();
+        let generics = self.generic_names();
         let inputs = AnalysisInputs {
             callees: &callees,
             contracts: &contracts,
@@ -148,7 +148,7 @@ impl TypeContext<'_> {
                 module: &module,
                 supplied: &|id: FunctionId| supplied && id == SUPPLIED,
                 judged_at_template: &|_: FunctionId| false,
-                const_generics: &const_generics,
+                generics: &generics,
             },
         };
         let sources = judge_supplied(&declared, SUPPLIED, self.declarations.tree.path(node)?, &inputs)?;

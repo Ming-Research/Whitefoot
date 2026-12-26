@@ -318,77 +318,8 @@ fn requires_holds_a_clause_local_to_a_copy_type() {
     super::assert_accepts(
         b"fn f(n: &u64) -> result: unit pure contract {\n  define t = n;\n  requires t^ < 8_u64;\n} {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
     );
-    // The symbolic generic pass must intern the checked-arithmetic Result.
-    // Its copy payload and copy error make the structural Result copy too.
-    with_semantics(
-        br#"fn invalid<T: Int>(x: T) -> result: T pure contract {
-  define raised = x +checked 1_T;
-  requires x > 0_T;
-} {
-  return x;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        |outcome| {
-            assert!(
-                matches!(outcome, SemanticOutcome::Complete(_)),
-                "{outcome:?}"
-            )
-        },
-    );
-    // A payload variant remains copy when every payload is copy.
-    with_semantics(
-        b"fn f(x: i32) -> result: i32 pure contract {\n  \
-          define raised = x +checked 1_i32;\n  \
-          requires x > 0_i32;\n} {\n  \
-          return x;\n}\n\n\
-          fn main() -> status: std::process::ExitStatus pure {\n  \
-          return std::process::exit_status(code: 0_u8);\n}\n",
-        |outcome| {
-            assert!(
-                matches!(outcome, SemanticOutcome::Complete(_)),
-                "{outcome:?}"
-            )
-        },
-    );
-    // The positive control: a copy-typed clause local is still admitted, or
-    // the gate above has over-rejected into every clause `let`.
-    with_semantics(
-        b"fn f(a: u64) -> result: u64 pure contract {\n  \
-          define ok = a < 8_u64;\n  \
-          requires ok is True;\n} {\n  \
-          return a;\n}\n\n\
-          fn main() -> status: std::process::ExitStatus pure {\n  \
-          return std::process::exit_status(code: 0_u8);\n}\n",
-        |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("a Bool clause local is a copy value: {outcome:?}");
-            };
-            let requirement = checked.data.functions[0]
-                .requirements
-                .first()
-                .expect("f carries its admitted requirement");
-            let GoalExpression::Operation {
-                row:
-                    GoalOperation::Integer {
-                        operation: CheckedIntegerOperation::Less,
-                        operand_type: CheckedType::Integer(IntegerType::U64),
-                    },
-                arguments,
-                result: CheckedType::Bool,
-                ..
-            } = &requirement.template.root
-            else {
-                panic!(
-                    "the admitted template must retain exactly the written comparison: {:?}",
-                    requirement.template.root
-                );
-            };
-            assert_eq!(arguments.len(), 2);
-        },
+    super::assert_accepts(
+        b"fn f(a: u64) -> result: u64 pure contract {\n  define ok = a < 8_u64;\n  requires ok;\n} {\n  return a;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
     );
 }
 

@@ -600,7 +600,8 @@ fn an_unproved_blockless_local_invariant_target_is_an_inv1_rejection() {
 "#;
     let found = undischarged(source);
     assert_eq!(found.place, crate::RelationPlace::LocalInvariant);
-    assert_eq!(found.instance, "1_u64 <= 0_u64");
+    assert_eq!(found.clause, "invariant impossible: 1_u64 <= 0_u64;");
+    assert_eq!(found.instance, "‹a relation that never holds›");
 }
 
 #[test]

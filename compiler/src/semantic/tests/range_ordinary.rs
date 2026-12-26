@@ -277,11 +277,12 @@ fn invalid_ordinary_certificate_stays_rejected() {
 
 #[test]
 fn a_product_of_range_bounded_factors_is_proved_from_the_clause_alone() {
-    // The clause fixes each element, so the product's factors are constants;
-    // without it nothing bounds them. The arm the constructed variant never
-    // takes owes nothing either way.
+    // The clause fixes each element, so the product by a constant is proved
+    // where it holds; without it nothing bounds the element. A product of two
+    // values reads their intervals, which no range clause's instance narrows
+    // [OP-18], so an invariant states the element's bound for it. The arm the
+    // constructed variant never takes owes nothing either way.
     for (body, expected_residual) in [
-        ("  let x = xs^[0_u64];\n  let y = x * x;", Some("x *defined x")),
         (
             "  let route = Route::Live();\n  match route {\n    Live() => {\n    }\n    Dead() => {\n      let x = xs^[0_u64];\n      let y = x * x;\n    }\n  }",
             None,
@@ -311,6 +312,13 @@ fn a_product_of_range_bounded_factors_is_proved_from_the_clause_alone() {
             (outcome, _) => panic!("{outcome:?}"),
         });
     }
+    let square = |stated: &str| {
+        format!(
+            "fn probe(xs: &[u64]) -> result: unit reads(xs) contract {{\n  requires 0_u64 < xs^.len;\n  requires forall two(k in 0_u64..xs^.len): xs^[k] == 2_u64;\n}} {{\n  let x = xs^[0_u64];\n{stated}  let y = x * x;\n  return unit;\n}}"
+        )
+    };
+    check(&square(""), Some(SemanticRule::Op17));
+    check(&square("  invariant small: x <= 2_u64;\n"), None);
 }
 
 #[test]
@@ -1067,19 +1075,21 @@ fn probe(xs: &Array<u64, 1>) -> result: unit reads(xs) contract {{
 
 #[test]
 fn written_premise_measure_subscripts_receive_their_own_range_verdict() {
-    for (index, expected) in [(0, SemanticRule::Prf1), (4, SemanticRule::Rel6)] {
+    for (index, expected) in [(0, None), (4, Some(SemanticRule::Rel6))] {
         // The two measures cancel in the last step, but their subscripts
-        // still owe their own bounds, before the certificate is judged
-        // redundant.
+        // still owe their own bounds. The element `c` is bounded by a range
+        // clause, which the steps' instance gives and the basis does not, so
+        // the certificate is not redundant.
         check(
             &format!(
-                "fn probe(indices: &Array<u64, 1>, rows: &Array<Slots<u8, 8>, 4>, a: u64, a_limit: u64, b: u64, b_limit: u64, c: u64, c_limit: u64) -> result: unit reads(indices) contract {{
+                "fn probe(indices: &Array<u64, 1>, rows: &Array<Slots<u8, 8>, 4>, a: u64, a_limit: u64, b: u64, b_limit: u64, cells: &Array<u64, 1>, c_limit: u64) -> result: unit reads(indices), reads(cells) contract {{
   requires a <= a_limit;
   requires b <= b_limit;
-  requires c <= c_limit;
+  requires forall small(k in 0_u64..cells^.len): cells^[k] <= c_limit;
   requires forall at(k in 0_u64..indices^.len): indices^[k] == {index}_u64;
 }} {{
   let index = indices^[0_u64];
+  let c = cells^[0_u64];
   invariant total: a + b + c <= a_limit + b_limit + c_limit {{
     use (a <= a_limit);
     use (b <= b_limit);
@@ -1088,7 +1098,7 @@ fn written_premise_measure_subscripts_receive_their_own_range_verdict() {
   return unit;
 }}"
             ),
-            Some(expected),
+            expected,
         );
     }
 }

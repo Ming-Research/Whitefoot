@@ -100,12 +100,12 @@ pub(crate) struct SourceNames<'a> {
     /// Whether the judgments a rule makes of the written body are made at
     /// another instance of a function's declaration and not at it [FN-2].
     pub(crate) judged_at_template: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
-    /// The name each const generic of the unit is declared with.
-    pub(crate) const_generics: &'a ConstGenericNames,
+    /// The name each type and const generic of the unit is declared with.
+    pub(crate) generics: &'a GenericNames,
 }
 
-/// Const generics' names, by declaration.
-pub(crate) type ConstGenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
+/// Type and const generics' names, by declaration.
+pub(crate) type GenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
 
 /// What the new checker gave of one function under the draft's rules: its
 /// fact sources judged by the one derivation, or what stopped them, and the
@@ -277,7 +277,7 @@ impl<'a> ProgramAnalysis<'a> {
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
                     judged_at_template: &|_: super::model::FunctionId| false,
-                    const_generics: &ConstGenericNames::default(),
+                    generics: &GenericNames::default(),
                 },
             },
         )

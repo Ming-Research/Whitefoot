@@ -746,7 +746,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let found = undischarged(source);
     assert_eq!(found.place, crate::RelationPlace::Postcondition);
-    assert_eq!((found.site.as_str(), found.atom.as_str()), ("result: i32", "value == 1_i32"));
+    assert_eq!((found.site.as_str(), found.atom.as_str()), ("result: i32", "value == ‹what value held at entry›"));
 }
 
 /// [FN-9] an entry image becomes permanently unavailable on the first

@@ -5,12 +5,12 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
+use super::generics::{GenericParameter, RenamingClass, summary_entailment, symbolic_renaming_class};
 use super::taken_names::TakenNames;
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::semantic::SemanticCompilerFailure;
 use crate::semantic::analysis_form::{
-    AnalysisInputs, ConstGenericNames, SourceNames, Taken, check_form,
+    AnalysisInputs, GenericNames, SourceNames, Taken, check_form,
 };
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
@@ -83,7 +83,7 @@ impl Checker<'_, '_> {
                 .collect::<Vec<_>>(),
         };
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
-        let const_generics = self.types.const_generic_names();
+        let generics = self.types.generic_names();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
@@ -199,7 +199,7 @@ impl Checker<'_, '_> {
                         module: &module,
                         supplied: &supplied,
                         judged_at_template: &judged_at_template,
-                        const_generics: &const_generics,
+                        generics: &generics,
                     },
                 };
                 crate::in_parallel(&fresh, |index| {
@@ -480,7 +480,7 @@ impl Checker<'_, '_> {
                             module: &module,
                             supplied: &supplied,
                             judged_at_template: &judged_at_template,
-                            const_generics: &const_generics,
+                            generics: &generics,
                         },
                     };
                     crate::in_parallel(&fresh, |index| {
@@ -701,11 +701,16 @@ const fn records_states() -> bool {
 }
 
 impl super::TypeContext<'_> {
-    /// The name each const generic of the unit is declared with.
-    pub(super) fn const_generic_names(&self) -> ConstGenericNames {
-        ConstGenericNames::new(
-            self.const_generic_types()
-                .filter_map(|(id, _)| Some((id, self.declarations.declaration_spelling(id).ok()?)))
+    /// The name each type and const generic of the unit is declared with.
+    pub(super) fn generic_names(&self) -> GenericNames {
+        GenericNames::new(
+            self.generic_parameters()
+                .filter_map(|parameter| match parameter {
+                    GenericParameter::Type { declaration, .. } | GenericParameter::Const { declaration, .. } => {
+                        Some((*declaration, self.declarations.declaration_spelling(*declaration).ok()?))
+                    }
+                    GenericParameter::Function { .. } => None,
+                })
                 .collect(),
         )
     }

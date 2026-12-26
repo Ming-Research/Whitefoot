@@ -975,8 +975,6 @@ pub enum ResolutionRule {
     Type5,
     /// Namespace collision, constructor, or label lookup.
     Type6,
-    /// A `set` target name that resolves to nothing.
-    Set1,
     /// Constant-expression lookup.
     Const1,
     /// Constant-value lookup.
@@ -1038,7 +1036,6 @@ impl ResolutionRule {
             Self::Gram12 => "GRAM-12",
             Self::Type5 => "TYPE-5",
             Self::Type6 => "TYPE-6",
-            Self::Set1 => "SET-1",
             Self::Const1 => "CONST-1",
             Self::Const2 => "CONST-2",
             Self::Eff1 => "EFF-1",
@@ -1312,7 +1309,7 @@ pub enum ResolutionIssueKind {
         /// Visible exact-spelling classes in the candidate universe.
         available: Vec<DeclarationClass>,
     },
-    /// [SET-1] a bare `set` target whose name resolves to nothing, which
+    /// [TYPE-5] a bare `set` target whose name resolves to nothing, which
     /// declares nothing.
     UndeclaredSetTarget {
         /// The target name.

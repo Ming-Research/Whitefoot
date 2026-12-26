@@ -2457,9 +2457,17 @@ fn main() -> status: std::process::ExitStatus pure waits {
   atomic t = &store {
     bump_through(slot: &t^[k]);
   }
-  atomic t = &store when present(slot: &t^[k]) {
+  return std::process::exit_status(code: 0_u8);
+}
+
+fn guarded(store: &Shared<ConcurrentHashMap<Counter>>, k: &[u8]) -> result: unit reads(store), reads(k) waits {
+  atomic t = &store^ when present(slot: &t^[k]) {
     let ref_value = &t^[k];
   }
+  return unit;
+}
+
+fn rebound(k: &[u8]) -> result: unit reads(k) waits {
   let counters = map_new::<Counter>(capacity: 1_u64);
   let wrappers = map_new::<Option<Counter>>(capacity: 1_u64);
   let stores = Stores(counters: move counters, wrappers: move wrappers);
@@ -2474,31 +2482,30 @@ fn main() -> status: std::process::ExitStatus pure waits {
         set slot^ = None<Counter>();
       }
       None() => {
-        return std::process::exit_status(code: 0_u8);
+        return unit;
       }
     }
   }
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 "#;
     with_ir(source, |program| {
-        let flags = function(program, "main")
-            .blocks()
-            .iter()
-            .flat_map(|block| block.instructions())
-            .filter_map(|instruction| match instruction {
-                IrInstruction::Define {
-                    operation: IrOperation::TableLockEntry { read, inserts, .. },
-                    ..
-                } => Some((*read, *inserts)),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        // A map whose entry reference the body rebinds keeps the whole-entry
-        // write made through it before; the other map's write stays in its
-        // entry's payload.
+        let flags = |name: &str| {
+            function(program, name)
+                .blocks()
+                .iter()
+                .flat_map(|block| block.instructions())
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Define {
+                        operation: IrOperation::TableLockEntry { read, inserts, .. },
+                        ..
+                    } => Some((*read, *inserts)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
         assert_eq!(
-            flags,
+            flags("main"),
             [
                 (false, false),
                 (false, true),
@@ -2510,11 +2517,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
                 (false, false),
                 (false, false),
                 (false, false),
-                (false, true),
-                (false, true),
-                (false, false),
             ]
         );
+        // A wait on a key the map does not hold takes the entry's place in it.
+        let guarded = flags("guarded");
+        assert!(!guarded.is_empty() && guarded.iter().all(|flags| *flags == (false, true)), "{guarded:?}");
+        // A map whose entry reference the body rebinds keeps the whole-entry
+        // write made through it before; the other map's write stays in its
+        // entry's payload.
+        assert_eq!(flags("rebound"), [(false, true), (false, false)]);
     });
 }
 

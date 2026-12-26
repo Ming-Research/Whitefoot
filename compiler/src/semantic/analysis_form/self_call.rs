@@ -19,7 +19,7 @@ use super::super::model::{
     DerivedConst, FunctionId,
 };
 use super::super::places::{PlaceSets, Places, ResolvedPlace};
-use super::{AnalysisInputs, ConstGenericNames, SourceNames, Taken, build, validated};
+use super::{AnalysisInputs, GenericNames, SourceNames, Taken, build, validated};
 use crate::ir::IrFunction;
 use crate::{DeclarationId, NodePath};
 
@@ -116,7 +116,7 @@ fn unnamed<T>(inputs: &ContractInputs<'_>, judge: impl FnOnce(&AnalysisInputs<'_
             module: &|_: crate::ModuleId| -> Option<String> { None },
             supplied: inputs.supplied,
             judged_at_template: &|_: FunctionId| false,
-            const_generics: &ConstGenericNames::default(),
+            generics: &GenericNames::default(),
         },
     })
 }

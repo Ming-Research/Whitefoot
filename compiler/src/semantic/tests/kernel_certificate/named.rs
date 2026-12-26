@@ -720,7 +720,7 @@ fn a_comparison_step_inactive_at_an_instance_states_nothing() {
 fn written_value(argument: &str) -> String {
     format!(
         "fn probe<T: copy, const n: u64>(value: T, ranks: &Array<T, 1>, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{
-  requires forall small(q in 0_u64..1_u64): ranks^[q] < 1_u64;
+  requires forall small(q in 0_u64..1_u64): 0_u64 <= ranks^[q], ranks^[q] < 1_u64;
   requires forall within(q in 0_u64..1_u64): n <= words^[q], words^[q] <= count;
 }} {{
   invariant enough: n <= count {{

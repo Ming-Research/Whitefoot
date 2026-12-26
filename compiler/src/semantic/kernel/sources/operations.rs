@@ -1033,6 +1033,20 @@ pub(crate) fn constant_domain_value(atom: &DomainAtom<ValueId>, values: &[Checke
     }
 }
 
+/// The integer `total` as the operand of `atom` at `position`, where the type
+/// the row reads that operand at holds it: an amount is of `u32`, and any
+/// other operand is of the row's type.
+pub(crate) fn integer_operand(atom: &DomainAtom<ValueId>, position: usize, total: &Num) -> Option<CheckedValue> {
+    let Some(CheckedType::Integer(ty)) = atom.row.types.first() else {
+        return None;
+    };
+    let amount = position == 1 && matches!(atom.row.family, "ishl.defined" | "ishr.defined");
+    let ty = if amount { IntegerType::U32 } else { *ty };
+    let (least, greatest) = integer_range(ty);
+    let total = total.small().filter(|total| (least..=greatest).contains(total))?;
+    Some(integer_checked(ty, total))
+}
+
 /// `value` as a constant of `ty`.
 pub(crate) fn integer_checked(ty: IntegerType, value: i128) -> CheckedValue {
     CheckedValue::Integer { ty, bits: bits_of(ty, value) }

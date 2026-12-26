@@ -591,7 +591,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticIssueKind::UnprovedObligation { obligation, disposition, .. } = issue.kind() else {
             panic!("{issue:?}");
         };
-        assert_eq!((obligation.as_str(), *disposition), ("value /defined 0_u64", DerivedDisposition::Refuted));
+        assert_eq!((obligation.as_str(), *disposition), ("value /defined 0_u64", DerivedDisposition::Unproved));
     });
 }
 

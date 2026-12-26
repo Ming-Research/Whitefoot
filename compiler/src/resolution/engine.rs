@@ -316,12 +316,6 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     }
     let roles = classify_roles(syntax, &scopes)?;
     let prelude = prelude::PreludeInventory::build(syntax, &roles)?;
-    // [SET-1] "A `set` whose target name resolves to nothing declares nothing
-    // and is a hard error citing SET-1 at that `place`." The v0.59 promotion
-    // loop that turned such a target into a `let` declaration is gone with
-    // [LIV-2], and with it resolution's only re-entrant path; the shape
-    // predicate survives only to re-attribute the ordinary unresolved-name
-    // rejection to the rule and location SET-1 states.
     let bare_set_targets = bare_set_target_roles(topology, &roles)?;
     let classified = syntax.classified_bundle();
     let bundle = classified.source_bundle();
@@ -576,15 +570,10 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &uses,
         )?;
         if let Some(issue) = unresolved {
-            // The draft leaves the lookup of a `set` target's base to
-            // [TYPE-5], at the use.
+            let issue = set_target_repair(&roles, &bare_set_targets, issue);
             let issue = match modules.rules {
-                crate::RuleSet::Active => {
-                    set_target_attribution(topology, &scopes, &roles, &bare_set_targets, issue)?
-                }
-                crate::RuleSet::Draft => {
-                    function_binding_attribution(topology, &scopes, &roles, issue)?
-                }
+                crate::RuleSet::Active => issue,
+                crate::RuleSet::Draft => function_binding_attribution(topology, &scopes, &roles, issue)?,
             };
             return Err(BuildStop::Issue(Box::new(issue)));
         }
@@ -868,16 +857,13 @@ fn selector_spelling(
     })
 }
 
-/// [SET-1, GRAM-4, GRAM-5] every `pbase` role that is a bare `set` target: the
-/// base of a target `place` of a `set_stmt`, written with no `psuffix`.
-///
-/// Each such role index maps to its `place` node, which is the location
-/// [SET-1] states for the rejection when the target name resolves to nothing.
+/// Every `pbase` role that is a bare `set` target, by its index: the base of a
+/// target `place` of a `set_stmt`, written with no `psuffix`.
 fn bare_set_target_roles(
     topology: &FinalizedTopology,
     roles: &[ClassifiedRole],
-) -> Result<HashMap<usize, NodeId>, ResolutionCompilerFailure> {
-    let mut candidates = HashMap::new();
+) -> Result<HashSet<usize>, ResolutionCompilerFailure> {
+    let mut candidates = HashSet::new();
     for (index, role) in roles.iter().enumerate() {
         if !matches!(
             role.kind,
@@ -920,60 +906,29 @@ fn bare_set_target_roles(
             .node(statement)
             .is_some_and(|record| record.production == Production::SetStmt)
         {
-            candidates.insert(index, place);
+            candidates.insert(index);
         }
     }
     Ok(candidates)
 }
 
-/// [SET-1] re-attributes an unresolved bare `set` target.
-///
-/// [DIAG-1]'s role table sends an unresolved `pbase` IDENT to [TYPE-5] at that
-/// IDENT. [SET-1] states its own rule and its own location for the one case it
-/// owns — a `set` target name that resolves to nothing — and a rule's own
-/// stated location wins, so the issue is rebuilt at the complete `place`.
-/// Every other unresolved use passes through unchanged.
-fn set_target_attribution(
-    topology: &FinalizedTopology,
-    scopes: &ScopeBuild,
-    roles: &[ClassifiedRole],
-    bare_set_targets: &HashMap<usize, NodeId>,
-    issue: ResolutionIssue,
-) -> Result<ResolutionIssue, ResolutionCompilerFailure> {
-    let spelling = match &issue.kind {
-        ResolutionIssueKind::UnresolvedUse { spelling, .. } => spelling.clone(),
-        _ => return Ok(issue),
-    };
-    let Some(place) = bare_set_targets.iter().find_map(|(index, place)| {
-        roles
-            .get(*index)
-            .is_some_and(|role| role.origin == issue.origin)
-            .then_some(*place)
-    }) else {
-        return Ok(issue);
-    };
-    let record = topology
-        .node(place)
-        .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
-    let FinalizedExtent::Source { source, start, end } = record.extent else {
-        return Err(ResolutionCompilerFailure::InvalidCanonicalTree);
-    };
-    Ok(ResolutionIssue {
-        rule: super::ResolutionRule::Set1,
-        origin: SourceOrigin {
-            node: scopes.path(place)?.clone(),
-            coordinate: crate::SyntaxCoordinate::new(source, start, end),
-            extent: crate::SyntaxCoordinate::new(source, start, end),
-            role_ordinal: 0,
-            subtoken_ordinal: 0,
-        },
-        kind: ResolutionIssueKind::UndeclaredSetTarget {
+/// Gives a bare `set` target whose name resolves to nothing its own repair: an
+/// assignment declares nothing [TYPE-5], so the writer declares the binding.
+fn set_target_repair(roles: &[ClassifiedRole], bare_set_targets: &HashSet<usize>, mut issue: ResolutionIssue) -> ResolutionIssue {
+    if let ResolutionIssueKind::UnresolvedUse { spelling, .. } = &issue.kind
+        && roles
+            .iter()
+            .enumerate()
+            .any(|(index, role)| role.origin == issue.origin && bare_set_targets.contains(&index))
+    {
+        issue.kind = ResolutionIssueKind::UndeclaredSetTarget {
             mechanical_fix: format!(
                 "no binding `{spelling}` is in scope, so this `set` declares nothing: write it as `let {spelling} = ...;`, keeping its right-hand side, to declare the binding here, or name a binding that is in scope"
             ),
-            spelling,
-        },
-    })
+            spelling: spelling.clone(),
+        };
+    }
+    issue
 }
 
 /// The draft's [FN-3] condition 1 is reported at the use itself: the complete

@@ -53,7 +53,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) use point::{Below, Evaluated, ReadBase, SumOf};
+pub(crate) use point::{Below, Evaluated, Member, Members, ReadBase, SumOf};
 #[cfg(test)]
 pub(crate) use reading::Trial;
 pub(crate) use rows::{GivenResult, StorageRow};

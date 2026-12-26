@@ -2071,7 +2071,7 @@ impl<'unit> TypeContext<'unit> {
             .collect()
     }
 
-    fn generic_parameters(&self) -> impl Iterator<Item = &GenericParameter> {
+    pub(super) fn generic_parameters(&self) -> impl Iterator<Item = &GenericParameter> {
         self.function_templates
             .iter()
             .flat_map(|template| template.generic_parameters.iter())

@@ -92,10 +92,10 @@ fn no_obligation_rests_on_the_binder_being_its_first_value() {
             SemanticRule::Par3,
         ),
         (
-            "a certificate from an operand's interval",
+            "an index from an operand's interval",
             once(
                 &["1_u64 <= data^.len", "1_u64 <= out^.len"],
-                APART,
+                PLAIN,
                 "    let v = data^[0_u64];\n    let square = k *wrap k;\n    let r = k -wrap square;\n    set out^[r] = v;\n",
             ),
             SemanticRule::Op4,

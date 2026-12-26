@@ -20,21 +20,24 @@ use crate::semantic::model::{
     CheckedType, FloatType, IntegerType, MeasureCell, MeasuredKind,
 };
 
-/// The rows of the specification's one table whose header line starts with
-/// `header`, each as its cells.
+/// The rows of the specification's tables whose header line starts with
+/// `header`, in its order, each as its cells: the type table's rows of the
+/// host's types are the appendix's.
 fn table_rows(header: &str) -> Vec<Vec<&'static str>> {
     let marker = format!("\n{header}");
-    let (_, after) = crate::ACTIVE_KERNEL_SPEC_TEXT
-        .split_once(marker.as_str())
-        .unwrap_or_else(|| panic!("the specification has a table {header}"));
-    assert!(!after.contains(marker.as_str()), "one table {header}");
-    after
-        .lines()
-        .skip(1)
-        .take_while(|line| line.starts_with('|'))
-        .filter(|line| !line.starts_with("| ---"))
-        .map(|line| line.trim_matches('|').split('|').map(str::trim).collect())
-        .collect()
+    let tables = crate::ACTIVE_KERNEL_SPEC_TEXT.split(marker.as_str()).skip(1);
+    let rows = tables
+        .flat_map(|after| {
+            after
+                .lines()
+                .skip(1)
+                .take_while(|line| line.starts_with('|'))
+                .filter(|line| !line.starts_with("| ---"))
+                .map(|line| line.trim_matches('|').split('|').map(str::trim).collect())
+        })
+        .collect::<Vec<_>>();
+    assert!(!rows.is_empty(), "the specification has a table {header}");
+    rows
 }
 
 /// One extracted row of the operation table.

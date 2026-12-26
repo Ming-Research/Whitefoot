@@ -27,7 +27,7 @@ use super::contracts::{Binder, Contract, read_reads};
 use crate::NodePath;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrStep, IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrRootId, IrStep, IrValueId,
 };
 use crate::semantic::RelationPlace;
 use crate::semantic::check::floats::float_value_spelling;
@@ -42,7 +42,7 @@ use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relatio
 use crate::semantic::kernel::state::type_parts::PARTS;
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{
-    Evaluated, Point, State, StateFailure, integer_range, truth_tag,
+    Evaluated, Member, Members, Point, State, StateFailure, integer_range, truth_tag,
 };
 use crate::semantic::model::{
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, CheckedValue,
@@ -1062,7 +1062,7 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
         return Ok(side_literal(integer_type_of(state, [value]), &Num::from(constant)));
     }
     if let Node::ConstGeneric(declaration) = state.node(value)
-        && let Some(name) = walk.context.names.const_generics.get(declaration)
+        && let Some(name) = walk.context.names.generics.get(declaration)
     {
         return Ok(name.clone());
     }
@@ -1070,6 +1070,14 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
         return Ok(text);
     }
     Ok(described(&description(walk, state, value)))
+}
+
+/// The parameter whose storage `root` is, with its ordinal.
+fn parameter_of<'w>(walk: &'w Walk<'_>, state: &State<'_>, root: IrRootId) -> Option<(u32, &'w CheckedParameter)> {
+    let key = &state.form().analysis.roots.get(root.index())?.key;
+    (0_u32..).zip(&walk.context.function.parameters).find(|(_, parameter)| {
+        *key == crate::ir::IrRootKey::Storage(crate::semantic::CheckedPlaceRoot::Binding(parameter.binding))
+    })
 }
 
 /// The path that names `value` at `point`, where a parameter's storage holds
@@ -1084,36 +1092,60 @@ fn stored_text(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: Valu
             None => return Ok(None),
         },
         Node::Sub { value, path } => {
-            let Some((members, _)) = state.members_of_value(value, &path)? else {
+            let Some(members) = state.members_of_value(value, &path)? else {
                 return Ok(None);
             };
             let whole = spell(walk, state, point, value)?;
-            return Ok(range_text::is_path(&whole).then(|| whole + &members));
+            let members = members_text(walk, state, point, &members)?;
+            return Ok(members.filter(|_| range_text::is_path(&whole)).map(|members| whole + &members));
         }
         _ => return Ok(None),
     };
-    let key = state.form().analysis.roots.get(root.index()).map(|root| root.key.clone());
-    let parameters = &walk.context.function.parameters;
-    let parameter = (0_u32..).zip(parameters).find(|(_, parameter)| {
-        key == Some(crate::ir::IrRootKey::Storage(crate::semantic::CheckedPlaceRoot::Binding(parameter.binding)))
-    });
-    let (Some((ordinal, parameter)), Some((members, mut steps))) = (parameter, state.members_of_root(root, &path)?) else {
+    let parameter = parameter_of(walk, state, root);
+    let (Some((ordinal, parameter)), Some(mut members)) = (parameter, state.members_of_root(root, &path)?) else {
+        return Ok(None);
+    };
+    let Some(below) = members_text(walk, state, point, &members)? else {
         return Ok(None);
     };
     let mut text = parameter.name.clone();
     if parameter.mode != CheckedMode::Own {
         text.push('^');
-        steps.insert(0, ReadStep::Referent);
+        members.steps.insert(0, ReadStep::Referent);
     }
-    text.push_str(&members);
+    text.push_str(&below);
     let read = Read {
         root: Root::Parameter(ordinal),
-        steps,
+        steps: members.steps,
         version: Version::AtPoint,
         domain: DomainSide::HoldsWhereDefined,
     };
-    let held = (Binder::Body { at: point, results: None }).resolve(state, &read)?;
+    let held = state.read_binding(point, &read, &members.subscripts)?;
     Ok((held == Some(value)).then_some(text))
+}
+
+/// `members` as a path writes them at `point`; `None` where a subscript has
+/// no text there.
+fn members_text(walk: &Walk<'_>, state: &mut State<'_>, point: Point, members: &Members) -> Result<Option<String>, StateFailure> {
+    let mut text = String::new();
+    for member in &members.written {
+        match member {
+            Member::Named(name) => {
+                text.push('.');
+                text.push_str(name);
+            }
+            Member::Element(index) => {
+                let index = spell(walk, state, point, *index)?;
+                if index.contains(DESCRIBED_OPEN) {
+                    return Ok(None);
+                }
+                text.push('[');
+                text.push_str(&index);
+                text.push(']');
+            }
+        }
+    }
+    Ok(Some(text))
 }
 
 /// Keeps the text of each of `reads`, a relation's as written, for the value
@@ -1394,7 +1426,11 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::ConstGeneric(_) => "a const generic of the function".to_owned(),
         Node::DerivedConst(_) => "a const expression over the function's const generics".to_owned(),
         Node::NamedConst(_) => "a named constant".to_owned(),
-        Node::Entry { .. } => "a value a parameter held at entry".to_owned(),
+        Node::Entry { root, path } => match parameter_of(walk, state, *root) {
+            Some((_, parameter)) if path.is_empty() => format!("what {} held at entry", parameter.name),
+            Some((_, parameter)) => format!("a part of what {} held at entry", parameter.name),
+            None => "a value a parameter held at entry".to_owned(),
+        },
         Node::Opaque(_) => match call_result_callee(state, value).and_then(|callee| walk.context.names.functions.get(&callee)) {
             Some(callee) => format!("the result of a call to {callee}"),
             None => "a value the program computes".to_owned(),
@@ -1780,14 +1816,17 @@ pub(super) fn grouped(text: String) -> String {
 }
 
 /// The source spelling of a conversion's source or destination type
-/// [TYPE-12], or words for a type parameter, whose name the walk does not
-/// keep.
-fn type_spelling(ty: &CheckedType) -> String {
+/// [TYPE-12], a type parameter's its name.
+fn type_spelling(walk: &Walk<'_>, ty: &CheckedType) -> String {
+    let parameter = || described("a numeric type parameter");
     match ty {
         CheckedType::Integer(ty) => ty.name().to_owned(),
         CheckedType::Float(FloatType::F32) => "f32".to_owned(),
         CheckedType::Float(FloatType::F64) => "f64".to_owned(),
-        _ => described("a numeric type parameter"),
+        CheckedType::GenericInt(declaration) | CheckedType::GenericFloat(declaration) => {
+            walk.context.names.generics.get(declaration).cloned().unwrap_or_else(parameter)
+        }
+        _ => parameter(),
     }
 }
 
@@ -1864,8 +1903,8 @@ fn spell_domain(
         // A conversion row names its source and destination [OP-17].
         (_, [source, destination]) if family.starts_with("cvt") => format!(
             "{family}::<{}, {}>({})",
-            type_spelling(source),
-            type_spelling(destination),
+            type_spelling(walk, source),
+            type_spelling(walk, destination),
             operands.join(", ")
         ),
         _ => format!("{family}({})", operands.join(", ")),

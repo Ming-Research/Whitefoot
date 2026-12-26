@@ -18,7 +18,7 @@ use super::schedule::CheckerNames;
 use super::{CheckStop, CheckedFunctionInventory, FunctionSignature, TypeContext};
 use crate::syntax::NodeId;
 use crate::semantic::analysis_form::self_call::{ContractInputs, ContractRun, judge_contract, judge_entry};
-use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, SourceNames};
+use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, SourceNames};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::goal::CheckedRequirement;
 use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract};
@@ -274,7 +274,7 @@ impl TypeContext<'_> {
         let taken = |_: FunctionId| names.taken_by(member);
         let function = |_: FunctionId| Some(member.name.clone());
         let module = |id: crate::ModuleId| names.module(id);
-        let const_generics: ConstGenericNames = self.const_generic_names();
+        let generics: GenericNames = self.generic_names();
         let inputs = AnalysisInputs {
             callees,
             contracts,
@@ -294,7 +294,7 @@ impl TypeContext<'_> {
                 module: &module,
                 supplied: &|_: FunctionId| false,
                 judged_at_template: &|_: FunctionId| false,
-                const_generics: &const_generics,
+                generics: &generics,
             },
         };
         let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs)?;
