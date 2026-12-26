@@ -334,6 +334,9 @@ import Whitefoot.ConcurrencyProof.SerialMemberRuns
 import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
 import Whitefoot.ConcurrencyProof.SerialAbove
 import Whitefoot.ConcurrencyProof.SerialMemberClose
+import Whitefoot.ConcurrencyProof.SerialRowShared
+import Whitefoot.ConcurrencyProof.SerialRowStore
+import Whitefoot.ConcurrencyProof.SerialRowMember
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
@@ -920,6 +923,7 @@ import Whitefoot.ObligationProblem.RelProof
 import Whitefoot.ObligationProblem.MeasureProof
 import Whitefoot.ObligationProblem.Interp
 import Whitefoot.ObligationProblem.KeptProof
+import Whitefoot.ObligationProblem.HeaderProof
 import Whitefoot.ObligationProblem.ModelProof
 import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.ObligationProblem.FactProof
@@ -1268,11 +1272,13 @@ import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Formed.Arrivals
+import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
