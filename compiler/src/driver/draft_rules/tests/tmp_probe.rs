@@ -28,10 +28,20 @@ fn tmp_probe() {
         "gram10-neg-enum-multi-field-clause",
         "gram9-neg-range-binder-call",
         "prf1-neg-a-multiplied-comparison-of-bools",
+        "form3-neg-a-truth-row-as-a-name",
+        "rel5-neg-a-requirement-calls-held",
+        "gram9-neg-a-call-below-a-truth-row",
+        "gram9-neg-a-truth-row-as-an-argument",
+        "gram9-neg-a-truth-row-below-a-truth-row",
+        "fn8-neg-requires-control",
+        "fn8-neg-requires-set",
+        "inv1-neg-operation-is-not-a-proof-name",
     ]
     .iter()
     .map(|name| {
-        let text = std::fs::read_to_string(format!("{directory}{name}.wf")).expect("a case");
+        let text = std::fs::read_to_string(format!("{directory}{name}.wf"))
+            .or_else(|_| std::fs::read_to_string(format!("{directory}../../cases/{name}.wf")))
+            .expect("a case");
         ((*name).to_owned(), text)
     })
     .collect();
