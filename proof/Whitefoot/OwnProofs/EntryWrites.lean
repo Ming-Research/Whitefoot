@@ -179,7 +179,7 @@ theorem state_open (S : CutRow.Standing d pre) {o : ObjId} {ts : List (Loc Ty)} 
     (src : StateLanding.Src S.row.toRowRun ts ds o) {y : String} {ks : List Place} (binder : y ∈ d.b.atomicBinders)
     (start : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks)) :
     (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.m.store d.f.act := by
-  rcases src with named | ⟨x, label, held, _⟩
+  rcases src with named | ⟨x, ⟨_, label, _⟩, ⟨held, _⟩, _⟩
   · exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
       ⟨_, [⟨.state o, []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ (.inl named)).elim
   · have held : o ∈ d.st.holding := held

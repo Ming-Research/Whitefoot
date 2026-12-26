@@ -82,7 +82,7 @@ def cancelFire : Body T :=
     row := [rowReads "source"]
     nodes := [
       nd [.atomicBegin state (via "source" [.field 0]) {}] [1],
-      nd [.assign (via state [.field 0]) (.leaf (lit (bool true))), scopes []] [2],
+      nd [.assign (via state [.field 0]) (.leaf (lit (bool true)))] [2],
       nd [.atomicEnd state] [3],
       nd [scopes [state]] [4],
       nd [.ret [.leaf (lit .unit)] none] []] }
@@ -90,10 +90,12 @@ def cancelFire : Body T :=
 def exitStatus : Body T :=
   { params := [("code", "u8", .own)], results := ["Status"], host := some ⟨"std::process::exit_status", false⟩ }
 
-/-- An instance of `shared_new` at the type `t`. -/
+/-- An instance of `shared_new` at the type `t`, whose use of its value is a
+copy where `t` copies. -/
 def makes (t handle : T) : Body T :=
+  let value := if tc.copy t then copy (B "value") else move "value"
   { params := [("value", t, .own)], locals := [(Prelude.resultName, handle, .own)], results := [handle]
-    nodes := [nd [.share Prelude.resultName (move "value") t] [1], nd [.ret [move Prelude.resultName] none] []] }
+    nodes := [nd [.share Prelude.resultName value t] [1], nd [.ret [move Prelude.resultName] none] []] }
 
 /-- An instance of a function that gives a further handle of the object of the
 one it reads. -/
@@ -144,7 +146,7 @@ def readyMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
       nd [.init fired (.leaf (lit (bool true)))] [8],
       nd [.atomicBegin work (B ready)
         (head { beside := [(state, B stop)], guard := [via work, via state [.field 0]] })] [9],
-      nd [.assign (B fired) (copy (via state [.field 0])), scopes []] [10],
+      nd [.assign (B fired) (copy (via state [.field 0]))] [10],
       nd [.atomicEnd work] [11],
       nd [scopes [state, work]] [12],
       nd [.branch (B fired)] [13, 17],
@@ -160,7 +162,7 @@ def supply : Body T :=
     nodes := [
       nd [.init yes (.leaf (lit (bool true)))] [1],
       nd [.atomicBegin work (B "ready") {}] [2],
-      nd [.assign (via work) (copy (B yes)), scopes []] [3],
+      nd [.assign (via work) (copy (B yes))] [3],
       nd [.atomicEnd work] [4],
       nd [scopes [work]] [5],
       nd [.init kept (.leaf (lit .unit)), scopes [yes, "ready"]] [6],
@@ -206,8 +208,13 @@ def readyPoints : List (String × List (SPos × Nat × Nat)) := [
 
 def answers (n : Int) : Env := answering [(([], 0), .agg false 0 (.full (byte n) .nil))]
 
+/-- The bindings `main` and `supply` still own where their scopes end: those
+that hold a handle, and the booleans, whose release does nothing. -/
+def readyOwned : List (String × String) :=
+  supplied ++ [("supply", binderName "yes" [0]), ("main", binderName "no" [3]), ("main", binderName "fired" [7])]
+
 def ready : Option Program :=
-  (link (readiness) bools supplied (answers 0) (typed := besideCancellations)).map fun l =>
+  (link (readiness) bools readyOwned (answers 0) (typed := besideCancellations)).map fun l =>
     { code := l.code, points := readyPoints, instances := 6, env := answers 0 }
 
 /-- `namedTwice`'s `main`. -/
@@ -236,8 +243,8 @@ def twiceMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
       nd [.init code (.leaf (lit (byte 0)))] [7],
       nd [.atomicBegin work (B ready)
         (head { beside := [(first, B stop), (second, B stop)], guard := [via first [.field 0]] })] [8],
-      nd [.assign (B agreed) (copy (via second [.field 0])), scopes []] [9],
-      nd [.assign (B code) (copy (via work)), scopes []] [10],
+      nd [.assign (B agreed) (copy (via second [.field 0]))] [9],
+      nd [.assign (B code) (copy (via work))] [10],
       nd [.atomicEnd work] [11],
       nd [scopes [second, first, work]] [12],
       nd [.branch (B agreed)] [13, 17],
@@ -262,8 +269,12 @@ def twicePoints : List (String × List (SPos × Nat × Nat)) := [
   ("fire", [([0], 0, 0), ([1], 0, 1), ([1], 4, 2)])] ++ cancellationPoints ++
   [("std::time::cancel_fire", [([0], 0, 0), ([0, 0, 0], 0, 1), ([0], 7, 2), ([0], 8, 3), ([1], 0, 4)])]
 
+/-- As `readyOwned`, of `namedTwice`. -/
+def twiceOwned : List (String × String) :=
+  CancellationBesideTesting.fired 3 ++ [("main", binderName "agreed" [5]), ("main", binderName "code" [6])]
+
 def twice : Option Program :=
-  (link namedTwice [("shared_new", [.int 8 false], [])] (CancellationBesideTesting.fired 3) (answers 3)
+  (link namedTwice [("shared_new", [.int 8 false], [])] twiceOwned (answers 3)
     (typed := besideCancellations)).map fun l =>
     { code := l.code, points := twicePoints, instances := 7, env := answers 3 }
 
@@ -322,8 +333,10 @@ def sizes (x : Option Program) : Option (List Nat) := do
   let holds := S.map fun m => ((m.strand? []).map (·.holding.length)).getD 0
   return S.length :: (List.range 4).map holds.count
 
--- The one cancellation is held once under its two names.
-#eval show IO Unit from throw (IO.userError s!"sizes {sizes ready} {sizes twice}")
+-- Inside its statement `main` holds two objects in both programs: the one
+-- cancellation is held once under its two names.
+#guard sizes ready == some [612, 512, 0, 100, 0]
+#guard sizes twice == some [630, 475, 0, 155, 0]
 
 /-! ## Controls -/
 
