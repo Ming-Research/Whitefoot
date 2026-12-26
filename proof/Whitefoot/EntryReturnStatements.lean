@@ -12,7 +12,7 @@ proved.
 
 - `EntriesDescribed` (#1992): the first arrival of an activation meets what
   its function's entry asks (`EntryArrival`).
-- `ReturnsKeepStore` (#1993): what a call that ran a body did to the store
+- `ReturnsKeepStore` (#2179): what a call that ran a body did to the store
   (`StoreKept`).
 - `ReturnsGiveGuarantees` (#2180): what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
@@ -23,7 +23,7 @@ proved.
 
 The last three owe that a call's writes are apart from what every other root
 reads (`PlaceApart`), and that each element a root looks up is found as it was
-(`lookupsKept`). `CallWritesApart` (#1993) says both once, for a call of each
+(`lookupsKept`). `CallWritesApart` (#2178) says both once, for a call of each
 kind, and they take it.
 
 The parts meet at the row that made the call (`CallRow`), the arrival its
@@ -153,12 +153,13 @@ def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine S
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → ClauseReadsAvailable → EveryDescribed S
 
-/-! ## What a call writes is apart from what other roots read (#1993) -/
+/-! ## What a call writes is apart from what other roots read (#2178) -/
 
 /-- A store after a call, as far as what the call's row writes is concerned:
 `a1` is the arrival its arguments are evaluated at. Every place apart from
-those the row writes is as it was, the values around those keep their shape,
-and those hold what they hold in the machine in which the call ended. -/
+those the row writes is as it was, the values around those keep their shape
+where no written place covers them, and those hold what they hold in the
+machine in which the call ended. -/
 structure TakenAfter (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (written : List (String × Place))
@@ -167,7 +168,7 @@ structure TakenAfter (R : Reader) (src : SourceProgram) (prior : List (Machine S
   same : a1.sameBut a2
   ended : CallEnds R src prior s made earlier g store events params atEnd c
   outside : ∀ p, (∀ w ∈ written, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p
-  around : ∀ w ∈ written, ancestorsKept a1.store a2.store w.2 = true
+  around : ∀ w ∈ written, ancestorsKept written a1.store a2.store w = true
   taken : ∀ w ∈ written, a2.store.get? w.2 = atEnd.store.get? w.2
 
 /-- Each place a call's row writes (`callPlaces`) lies under a place the
@@ -230,7 +231,7 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
 
 def EntriesDescribed : Prop := OfEntries EntryDescribed
 
-/-! ## The store after a call that ran a body (#1993) -/
+/-! ## The store after a call that ran a body (#2179) -/
 
 /-- A call that ran a body and returned leaves the caller an arrival that is
 `BodyKept`. Its store is the caller's with only the places of the call's row
