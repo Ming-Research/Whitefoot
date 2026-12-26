@@ -490,12 +490,35 @@ private def validReferenceSource {σ : StateSetting} (st : State σ) (a : Arriva
      | _ => false)
   if sources.isEmpty then valid ref allowTemporary else sources.any fun r => valid r.1 false
 
-/-- A through access uses the binding from which the reference value
-was read. For a directly evaluated temporary L4 supplies its own
-placement. Equal target addresses do not identify the binding. -/
-def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+/-- Whether a valid binding holds the reference value: the binding from which
+it was read, or the one its own name places. Equal target addresses do not
+identify the binding. -/
+def heldReferenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
+
+/-- Whether an act formed the value `x` as a reference and no version of the
+state, a past one included, has held it. A read of a variable names the value the
+variable was given (`State.readVer`), so the node alone does not tell a temporary
+from what a variable held before it was bound again. A join keeps the versions of
+each of its inputs (`joinBase`). -/
+def State.temporaryReference {σ : StateSetting} (st : State σ) (x : String) : Bool :=
+  (match st.node? x with
+    | some ⟨_, .val (.ref _), _⟩ => true
+    | _ => false) &&
+  st.nodes.all fun n => match n.kind with
+    | .ver (.value y) | .ver (.write _ _ (.value y)) | .ver (.slots _ _ _ (.value y)) => y != x
+    | _ => true
+
+/-- Whether an access through a reference value may use it: a valid binding
+holds it, or it is a temporary, as the run `v[lo..hi]` in `v[lo..hi][i]` is, which
+no binding has held, so its content is all there is to ask for. The step that
+forms a temporary uses it before any event that could end it [REF-1, REF-2]. -/
+def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref : String) : Bool :=
+  heldReferenceValid st a v ref ||
+    (st.temporaryReference (st.canon ref) && ((a.place ref).bind a.store.get?).isNone &&
+      (contentIn (evalAll σ v st) (st.canon ref)).isSome)
 
 /-- Source evidence for the new reference, checked before adding any
 fact. The extent is compared with the length of the actual ordered capture.
