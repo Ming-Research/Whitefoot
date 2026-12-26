@@ -369,7 +369,7 @@ theorem owned_root {s : Store} {p : Place} {v : Owned} (get : s.get? p = some (.
 
 /-- The declared types of a stack's roots are the same in two stores where each
 root holds the same or no reference in either. -/
-theorem types_apart {P Ty : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)}
+theorem types_apart {P Ty : Type} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {frames : List (Frame P)}
     {s u : Store} (same : ∀ R, u.root? R = s.root? R ∨ NoRef (u.root? R) ∧ NoRef (s.root? R)) :
     stackRootTy prog nodeOf frames u = stackRootTy prog nodeOf frames s := by
   funext r
