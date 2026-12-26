@@ -251,7 +251,7 @@ def startFrame [Code C P] (c : C) : Frame P :=
   (((Machine.start c : Machine P).strands.head?).bind (·.frames.head?)).getD
     { point := Code.entry c, act := ([], 0), origin := [] }
 
-/-- Owed by the reading of a program (#762): what place resolution [REF-1] and
+/-- Owed by the reading of a program (#2081): what place resolution [REF-1] and
 the reading's names give of the paths chapter 9 compares, at the points of a
 function's body its entry reaches.
 

@@ -74,9 +74,6 @@ theorem Inside.under {x y : Sel} {w : Place} (h : Inside y w) (enc : Encloses (s
 theorem Inside.begins {x x' : Sel} {w : Place} (h : Inside x' w) (pre : x.IsPrefix x') : Inside x w :=
   ⟨fun p hp => h.1 p (pre.places_subset hp), by rw [(prefix_base pre).2]; exact h.2⟩
 
-theorem Inside.root {x : Sel} {w : Place} (h : Inside x w) : x.storage.root = w.root :=
-  (ov_covers_iff.mp h.2).1
-
 section
 variable {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId} {targets : Nat × String → Option Sel}
 

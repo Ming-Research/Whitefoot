@@ -17,28 +17,23 @@ namespace Kernel
 namespace CallProof
 
 open Joins RowComparison
+open StrandLocal (covers_root)
 
 variable {T K C P : Type}
 
 /-! ## Where the storages a reference reaches lie -/
 
-theorem covers_same {p q : Place} (h : p.covers q = true) : q.root = p.root :=
-  beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).1
-
 /-- The root of a storage is one of those of what lies strictly inside it. -/
 theorem inside_root {u : Sel} {w : Place} (h : Inside u w) {ok : Root → Prop} (r : u.RootsIn ok) : ok w.root := by
   cases u with
   | one q =>
-    have same := covers_same (h.1 q List.mem_cons_self).1
+    have same := covers_root (h.1 q List.mem_cons_self).1
     rw [← same]
     exact r.1 q List.mem_cons_self
   | elems b es =>
-    have same : b.root = w.root := covers_same h.2
+    have same : b.root = w.root := covers_root h.2
     rw [← same]
     exact r.2 b rfl
-
-theorem inside_begins {u u' : Sel} {w : Place} (pre : u.IsPrefix u') (h : Inside u' w) : Inside u w :=
-  ⟨fun p hp => h.1 p (pre.places_subset hp), (prefix_base pre).2 ▸ h.2⟩
 
 section
 variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId}
@@ -55,7 +50,7 @@ theorem select_roots {l : Loc T} {x : Sel} (held : l.heldAt tc val st act target
   subst same
   have under : ∀ (ok : Root → Prop), v.RootsIn ok → ∀ q, Under (some v) q → ok q.root := by
     rintro ok r q ⟨p, hp, cov⟩
-    rw [covers_same cov]
+    rw [covers_root cov]
     exact cell_root r hp
   refine ⟨v, hv, fun ok r => ⟨fun q hq => under ok r q (enc.1 q hq), fun b hb => ?_⟩⟩
   rcases enc.2 b hb with low | ⟨es, eq⟩
@@ -74,7 +69,7 @@ theorem reaches_root {o : OverlapAt T} {a : CodePath} {w : Place}
   · rw [rooted l res] at hv
     refine ⟨v, hv, fun ok r => ?_⟩
     obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
-    rw [covers_same cov]
+    rw [covers_root cov]
     exact cell_root (roots ok r) hq
   · have same : (l.extend [.part t p]).known.root = l.known.root := by
       cases l <;> rfl

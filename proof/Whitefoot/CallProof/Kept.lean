@@ -616,7 +616,7 @@ theorem Given.step {n : Nat} (G : Given prog c r env e ms (n + 1)) (old : PathsK
       (G.formed j (Nat.le_of_lt lt) st (List.mem_of_find?_eq_some look₀) g
         (by rw [frames₀]; exact List.mem_cons_self)) ranges
   have inside' : Inside u' w := inside_location (Bool.and_eq_true_iff.mp formed).2 held target sel through hw
-  have inside : Inside u w := inside_begins pre inside'
+  have inside : Inside u w := inside'.begins pre
   have free : ∀ q, q ≤ n + 1 → (ms q).store.holdsReference w.root = false := fun q le =>
     inside_root (ok := fun R => (ms q).store.holdsReference R = false) inside
       (G.refs.referents (j + 1) q act x u lt le begins.begun hu)

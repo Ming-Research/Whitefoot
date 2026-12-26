@@ -18,7 +18,7 @@ step that a storage it does not keep (`Store.KeepsStorage`) is one a write
 shown at a node names, the window's last elements among what may name it
 (`OverlapAt.NamesStorage`): a row that only writes `len` is judged beside
 `a[3]` as one that keeps the elements [WIN-2]. `ReferencesKept` and
-`PassedStatesHeld` say what a frame's references are while it lives, and
+`PassedStatesHeldAt` say what a frame's references are while it lives, and
 `SiblingsKeepArguments` takes from part L12 what no row says: that the members
 of an overlapped run leave each other's arguments alone.
 -/
@@ -140,7 +140,7 @@ def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog :
 def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.act = act
 
 /-- Owed by part L4's frame invariant (#814) and the reading of a program
-(#762): what the references of an execution's activations are up to its turn
+(#2081): what the references of an execution's activations are up to its turn
 `p` [REF-1].
 
 - `entries`: while an activation has a frame, each binding that keeps what a
@@ -161,7 +161,7 @@ structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : R
     rootSel (ms (j + 1)).store act (.refParam x) = some u → rootSel (ms j).store g.act (.refParam x) = some u
 
 /-- Owed by #1225 with `ParametersMissOpenedStatesAt`, from the reading of a
-body (#762) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
+body (#2081) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
 parameter of an activation refers to is one an atomic statement below the
 activation holds, and it holds it while the activation is in use. So at turn
 `p`, each strand of the activation's context that has a frame begun from the
