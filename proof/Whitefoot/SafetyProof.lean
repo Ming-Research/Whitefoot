@@ -66,7 +66,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env) :
     AfterRaceFree (R.code src) env fun m =>
       StepsFaithful (R.code src) env (R.judges src) (viewsAt (R.code src) (R.views src) m)
         (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m) m :=
-  .of_parts h.covered (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src))) h.waits
+  .of_parts h.covered (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src)) h.cells) h.waits
     h.places h.counted (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed h.names h.places)
 
 /-- No execution has a race, by induction on its steps: the start's trace is
@@ -77,7 +77,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
     (h : ContextPremises w src env) : RaceFreeRuns (R.code src) env := by
   have separate : LaunchesSeparate (R.code src) env (R.judges src) (R.views src)
       (launchDenotes (w.launchReading src)) :=
-    launchesSeparate (r := w.launchReading src) h.views h.own7 h.facts h.apart
+    launchesSeparate (r := w.launchReading src) h.own7 h.facts h.apart
   have along : ∀ m n : Machine SourcePt, Reaches (R.code src) env m n →
       Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace → ¬ Race n.trace := by
     intro m n reach
@@ -185,7 +185,8 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
 code is, for what acceptance judges (`siteCode_contextStops`), and where an
 atomic statement begins or at its guard, for that and what the bodies and
-their states say. No member waits, by the choice. -/
+their states say, and where a site's members are reduced, for what its cells
+hold (`ReductionsAreDefined`). No member waits, by the choice. -/
 theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises w src env)
     (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ContextPremises w src env)
@@ -193,9 +194,10 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
   rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites h.follow texts reach
-      (noMemberWaits choice h free reach s) stuck owner with statement | guard
+      (noMemberWaits choice h free reach s) stuck owner with statement | guard | reduce
   · exact statementsDefined accepts own h texts free m s why reach stuck statement
   · exact guardsDefined accepts own h texts free m s why reach stuck guard
+  · exact h.reduces free m s why reach stuck reduce
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)

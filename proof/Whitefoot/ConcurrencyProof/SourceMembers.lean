@@ -23,11 +23,8 @@ alone leave [PAR-4], from the soundness of the member's obligations. -/
 theorem siteCode_contributions {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     {m : Machine SourcePt} (sound : ObligationsSound c J V den env m) (sites : SitesFaithfulIn c J V den env m)
     (permitted : PermittedChoice J V env) (T : Place → Owned → Prop) :
-    ∀ b : MemberSite SourcePt, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T := by
-  intro b occurs
-  have bare : b.cells = [] := by
-    obtain ⟨_, _, _, _, _, ⟨_, row⟩, _⟩ := occurs
-    exact own_execRow_finishes b.starter.reach (c.rowAt_finishes b.frame.point b.frame.act) row
+    ∀ b : MemberSite SourcePt, b.Occurs c env m → b.cells = [] → b.Targets V den T ∧ b.Contributions c env T := by
+  intro b occurs bare
   refine ⟨?_, ?_⟩
   · unfold MemberSite.Targets
     rw [bare]
