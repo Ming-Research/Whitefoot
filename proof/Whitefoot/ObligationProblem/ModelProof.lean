@@ -1,4 +1,5 @@
 import Whitefoot.ObligationProblem.KeptProof
+import Whitefoot.ObligationProblem.HeaderProof
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.Growing
 
@@ -1610,6 +1611,56 @@ theorem Base.kept_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
     rw [B.mem_content hn hv, B.mem_named hu hty]
     exact h3 q h1 h2
 
+/-- What the problem says of a loop header's version holds. -/
+theorem Base.header_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {name entering : String} {pats : List ChangedPlace} {projected : Bool}
+    {ty : σ.Ty} (hn : (⟨name, .ver (.header entering pats projected), ty⟩ : SNode σ) ∈ E.st.nodes)
+    {k : String × List Der.ChangedShape} (hk : E.headerKept ⟨name, .ver (.header entering pats projected), ty⟩ = some k)
+    {self o : Nat} (hself : E.ver (.node name) = .ok self) (hold : E.ver (.node k.1) = .ok o) (js : List Der.Join) :
+    Der.VerDef.holds J self js (.kept o k.2) := by
+  intro q hq
+  rw [ver_mem hJ hself, ver_mem hJ hold]
+  show E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) k.1 q
+  cases hv : contentValue (evalAll σ v E.st) name with
+  | none =>
+    refine (congrFun (B.mem_fallback hn hv) q).trans ?_
+    simp only [fallback, Env.copyOf, Option.filter_none, hk, hq, Bool.false_eq_true, ↓reduceIte]
+  | some w =>
+    unfold Env.headerKept at hk
+    dsimp only at hk
+    cases projected with
+    | true => cases hk
+    | false =>
+      dsimp only at hk
+      split at hk
+      · next hc =>
+        cases hk
+        simp only [Bool.and_eq_true] at hc
+        obtain ⟨⟨hw, ht⟩, hs⟩ := hc
+        have hp : ¬ pats.any (·.whole) = true := by simpa using hw
+        have hty := named_ty B.laws ht
+        by_cases hcase : contentValue (evalAll σ v E.st) entering = none ∨ ∀ x, v.own name ≠ some (.owned x)
+        · have h1 := StateProof.Iterations.header_entering B.wf v hn hp hcase
+          exact congrFun (B.same_mem hn hv (h1.symm.trans (Growing.contentValue_some hv)) ht) q
+        · rw [not_or, Classical.not_forall] at hcase
+          obtain ⟨h1, x, h2⟩ := hcase
+          obtain ⟨u, hu⟩ := Option.ne_none_iff_exists'.1 h1
+          have hx : v.own name = some (.owned x) := Classical.not_not.1 h2
+          have h3 := StateProof.Iterations.header_over B.wf v hn hp hu hty hx
+          rw [Growing.contentValue_some hv] at h3
+          cases h3
+          rw [B.mem_content hn hv, B.mem_named hu hty]
+          refine overlay_leaf B.laws B.labels ?_ pats u hq
+          intro hel hnil
+          rw [Bool.or_eq_true] at hs
+          rcases hs with hs | hs
+          · rw [Option.isNone_iff_eq_none] at hs
+            rw [hs] at hel
+            cases hel
+          · rw [hnil] at hs
+            cases hs
+      · cases hk
+
 /-- Each definition the problem gives a version holds, where every join's
 number is its selector. -/
 theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
@@ -1677,6 +1728,16 @@ theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
         cases List.mem_singleton.1 hd
         exact B.cond_hold hJ hn ht.2 hself ha hnew ho hjs
       · cases h
+    · split at h
+      · next k hk =>
+        obtain ⟨o, hold, h⟩ := bind_ok h
+        cases pure_ok h
+        intro d hd
+        cases List.mem_singleton.1 hd
+        exact B.header_hold hJ hn hk hself hold js
+      · cases pure_ok h
+        intro d hd
+        cases hd
     · split at h
       · next k hk =>
         obtain ⟨p, hp, h⟩ := bind_ok h
