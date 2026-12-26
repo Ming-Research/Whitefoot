@@ -1603,7 +1603,7 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
     have h3 : src.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
         (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
         (contentIn (evalAll σ v E.st) src.ref) (E.st.tyOf src.ref) (contentValue (evalAll σ v E.st) before)
-        (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := B.ver_content hn hw
+        (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := (region_taken (B.ver_content hn hw)).2
     obtain ⟨cap, rty, u, sel, ps, hcap, hrty, hu, hsel, hps⟩ := CallWrites.applyRegion_some h3
     rw [CallWrites.applyRegion_eq _ _ hcap hrty hu hsel hps] at h3
     obtain ⟨hproj, b, w0, q, ks, q', el, hb, rfl, hty, hw0, hl, hbelow⟩ := B.row_place hrow hc hcap
@@ -1763,7 +1763,7 @@ theorem Base.region_put (B : Base E v entry now hist) {name old before : String}
   have h3 : src.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
       (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
       (contentIn (evalAll σ v E.st) src.ref) (E.st.tyOf src.ref) (contentValue (evalAll σ v E.st) before)
-      (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := B.ver_content hn hw
+      (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := (region_taken (B.ver_content hn hw)).2
   obtain ⟨cap, rty, u, sel, ps, hcap, hrty, hu, hsel, hps⟩ := CallWrites.applyRegion_some h3
   rw [CallWrites.applyRegion_eq _ _ hcap hrty hu hsel hps] at h3
   refine ⟨cap, rty, u, fun x => ((row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x)).lookup x).join,
@@ -3665,7 +3665,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
           have h3 : src'.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
               (v.place src'.root) (src'.projection.bind (contentIn (evalAll σ v E.st)))
               (contentIn (evalAll σ v E.st) src'.ref) (E.st.tyOf src'.ref) (contentValue (evalAll σ v E.st) before)
-              (contentValue (evalAll σ v E.st) old') (v.own name) = some (.owned w) := h3
+              (contentValue (evalAll σ v E.st) old') (v.own name) = some (.owned w) := (region_taken h3).2
           obtain ⟨cap, rty, u, tgt, ps, hcap, hrty, hu, htgt, hps⟩ := CallWrites.applyRegion_some h3
           rw [CallWrites.applyRegion_eq _ _ hcap hrty hu htgt hps] at h3
           obtain ⟨b1, es, ks, rfl, ru, hru, hheld⟩ := B.runs_held _ _ hus hcap
@@ -4207,7 +4207,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
         have h3 : src.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
             (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
             (contentIn (evalAll σ v E.st) src.ref) (E.st.tyOf src.ref) (contentValue (evalAll σ v E.st) before)
-            (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := h3
+            (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := (region_taken h3).2
         obtain ⟨cap, rty, u, tgt, ps, hcap, hrty, hu, htgt, hps⟩ := CallWrites.applyRegion_some h3
         rw [CallWrites.applyRegion_eq _ _ hcap hrty hu htgt hps] at h3
         cases hown : ownedOf (v.own name) with

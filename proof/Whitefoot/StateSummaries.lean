@@ -14,13 +14,6 @@ that settle the locations of a function's headers are in
 
 namespace Kernel
 
-/-- A storage path's steps in a shape, each subscript standing for any
-value. -/
-def SPath.shape (p : SPath) : List ShapeStep :=
-  p.map fun
-    | .index _ => .place (.index "*")
-    | s => .place s
-
 /-- The longest common prefix of two shapes. -/
 def commonShape : List ShapeStep → List ShapeStep → List ShapeStep
   | a :: as, b :: bs => if a == b then a :: commonShape as bs else []
@@ -38,41 +31,10 @@ def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
       else { d with steps := commonShape d.steps l.steps, cover := true }
   else ls ++ [{ l with suffix := [] }]
 
-/-- The locations of a reference value of the state, over every path to the
-point, with those of each value read on the way: a run several paths slice is
-read once. A target a header saved has the location that header gives its
-choice (`known`), and a part of a run, or a place below one of its elements or
-below a saved reference, is below the locations of what it is taken of. The
-nesting of those, each older than its part, is at most the number given. -/
-def State.locationsIn {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) :
-    Nat → String → List (String × List HeaderLoc) → List HeaderLoc × List (String × List HeaderLoc)
-  | 0, _, seen => ([], seen)
-  | n + 1, x, seen =>
-    match seen.lookup x with
-    | some ls => (ls, seen)
-    | none =>
-      let (ls, seen) := (st.targetsOf st.nodes.length x).foldl (fun (ls, seen) t =>
-        let below := fun (l : HeaderLoc) =>
-          if l.cover then { l with mode := t.capture.mode? }
-          else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
-        match t.capture, t.capture.parent? with
-        | .saved _, _ => (ls ++ (t.choice.bind known).toList, seen)
-        | .element parent path, _ =>
-          let (ps, seen) := st.locationsIn known n parent seen
-          (ls ++ (ps.filter (·.root == t.root)).map fun l =>
-            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none }
-            else { l with steps := l.steps ++ path.shape, mode := none }, seen)
-        | _, some parent =>
-          let (ps, seen) := st.locationsIn known n parent seen
-          (ls ++ (ps.filter (·.root == t.root)).map below, seen)
-        | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)) ([], seen)
-      let ls := ls.eraseDups
-      (ls, (x, ls) :: seen)
-
 /-- The locations of a reference value of the state. -/
 def State.locations {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) (x : String) :
     List HeaderLoc :=
-  (st.locationsIn known (st.nodes.length + 1) x []).1
+  (st.locationsIn (fun t _ => t.choice.bind known) (st.nodes.length + 1) x []).1
 
 /-- The location a header gives one of its choices. -/
 def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=

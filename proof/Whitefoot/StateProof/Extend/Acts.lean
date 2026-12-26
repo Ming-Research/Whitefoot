@@ -1271,7 +1271,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
           · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
             exact h7.1.2.2
       have h := writeThrough_wf w (ref := ref) (targets := st.targetsOf st.nodes.length ref)
-        (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := none)
+        (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := { locs := st.locationsOf })
         (targetsOf_ok w _ ref) (fun i hi => by
           have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
           rw [Bool.and_eq_true] at h6

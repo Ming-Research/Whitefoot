@@ -876,7 +876,7 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     · rw [hcap] at h1
       cases h1
     · exact Bool.and_eq_true_iff.2 ⟨leadsTo_of hl hpar hk hcov fun c hc =>
-        versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (hv ""), hplaced q List.mem_cons_self⟩
+        versionPath_range (src := ⟨t.root, "", t.projection, []⟩) hc (hv ""), hplaced q List.mem_cons_self⟩
     · rw [hcap] at h1
       cases h1
   | range b es ks =>
@@ -886,7 +886,7 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     rw [Bool.and_eq_true, Bool.and_eq_true]
     refine ⟨⟨?_, hslot b es ks rfl q hq⟩, hplaced q hq⟩
     obtain ⟨h1, _, h3⟩ := hall q hq
-    refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (h3 "")
+    refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection, []⟩) hc (h3 "")
     obtain ⟨r1, hr1⟩ := covers_split hcov
     obtain ⟨r2, hr2⟩ := covers_split h1
     have h4 := covers_append q0 (r1 ++ r2)

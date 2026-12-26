@@ -4965,7 +4965,7 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 
 -- Slicing a formal indexes its projection, even though the same
 -- element in the machine array lies below the slots descriptor.
-def logical : RangeSource := ⟨"p^", "s", some "p"⟩
+def logical : RangeSource := ⟨"p^", "s", some "p", []⟩
 def parentHeld : Option Held := some (.range (pl "xs").run [slot 0, slot 1])
 def childHeld : Option Held := some (.range (pl "xs").run [slot 1])
 #guard logical.versionPath none parentHeld (slot 1) == some [1]
@@ -8118,7 +8118,7 @@ def a2 := layer a1.1 "B"
 def a3 := layer a2.1 "C"
 def st := a3.1.applyAll [.read "parent" "r" [],
   SlicePositions.cut "last" (slice "i0" "i0" (some "parent")) 0]
-def seen := (st.locationsIn (fun _ => none) (st.nodes.length + 1) "last" []).2
+def seen := (st.locationsIn (fun _ _ => none) (st.nodes.length + 1) "last" []).2
 
 #guard a1.2 && a2.2 && a3.2 && st.WellFormed
 -- The two upper bounds differ, but both arms give one shape. Each join
@@ -8479,7 +8479,7 @@ def withEntry := values.addNode (entryVerName "r") (.ver (.value "seven")) u64
 #guard !(bindRoot "r").formedIn withEntry && (bindRoot "s").formedIn withEntry
 
 def rangeNodes (root : String) : List Cx :=
-  let src : RangeSource := ⟨root, "cap", none⟩
+  let src : RangeSource := ⟨root, "cap", none, []⟩
   let s := values.addValue "cap" .own EqualExtents.refTy
   [s.addValue "item" (.slot "old" src [.index "seven"]) u64,
    s.addValue "items" (.projection "old" src) (T.projection u64),

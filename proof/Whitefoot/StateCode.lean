@@ -183,8 +183,19 @@ def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
     under q el rest
   | _, _ => none
 
+/-- Whether the locations of a reference name the places it holds in the
+current content of the root (`RangeSource.within`). A valid reference is
+within them: a write that would lead it elsewhere ends it. -/
+def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (root ref : String) : Bool :=
+  let memo := evalAll σ v st
+  let src := st.writeSource st.locationsOf root ref
+  (st.rootVer root).any fun ver =>
+    src.within σ (v.place root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref)
+      (st.tyOf ver) (contentValue memo ver)
+
 /-- Resolve both the symbolic path and the actual capture. A difference
-in the offset, the layout or the suffix cannot justify a write. -/
+in the offset, the layout or the suffix cannot justify a write, and neither
+can a captured place that no location of the reference names (`heldWithin`). -/
 def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
     (ref : String) (t : RefTarget) (path : SPath) : Option Place := do
   let memo := evalAll σ v st
@@ -197,6 +208,7 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
     else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
   guard (p = q)
+  guard (t.capture == .plain || heldWithin σ st v t.root (t.capture.source r))
   return p
 
 /-- What the store holds of a root in the coordinates of its versions: the
@@ -211,7 +223,9 @@ def RangeSource.stored (src : RangeSource) (base : Option Place) (parent : Optio
 /-- Resolve a substituted EFF-1 entry at the call. A selector must give the
 same places in the physical capture and in the version the effect overlays,
 and the version must have the parts there as the store does
-(`writesAlike`). An entry whose path selects nothing has no place. -/
+(`writesAlike`). An entry whose path selects nothing has no place, and neither
+has one through a reference to a place none of its locations names
+(`heldWithin`). -/
 def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
     (ref : String) (t : RefTarget) (row : RowRegion) : Option (List Place) := do
   let memo := evalAll σ v st
@@ -229,6 +243,7 @@ def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
   let ps ← resolve (captureContents s h)
   guard (resolve (some target) = some ps)
   guard (ps.all fun p => (src.versionPath base parent p).any (writesAlike w stored))
+  guard (heldWithin σ st v t.root ref)
   return ps
 
 /-- What a write leaves at its place under a valuation: the written value,
@@ -1694,13 +1709,6 @@ def SValuation.prepareConstants {σ : StateSetting} (v : SValuation) (input : St
 def SValuation.atJoin {σ : StateSetting} (v : SValuation) (input : State σ)
     (a : ArrivalAt σ) (j : String) (i : Nat) : SValuation :=
   { v.prepareConstants input a with took := fun x => if x == j then some i else v.took x }
-
-/-- The places a reference or a range reference holds: the place it names,
-or the range's elements. -/
-def heldPlaces : Held → List Place
-  | .ref q _ => [q]
-  | .range _ es _ => es
-  | _ => []
 
 /-- The places at which a state reads an arrival's store through its roots: an
 ordinary root's place, whose whole content its version gives, and the places

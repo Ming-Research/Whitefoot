@@ -330,7 +330,7 @@ theorem rowAgrees_same {st : State σ} {info : CallInfo σ} {v u : SValuation} {
       (tableCall st info op).lacks σ v (evalAll σ v st) st.tyOf k t := by
     intro op k t
     unfold TableCall.lacks
-    rw [hsel, hplace, hgives]
+    rw [hsel, hplace, hgives, hp]
   unfold rowAgrees
   simp only [he, hgives, hplace, hplaces, hlacks]
 
@@ -551,16 +551,17 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
             have hlacks : (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = false := by
               rw [tableLacks_congr _ k t (fun y hy => C0.content y (reads y hy)) (fun y hy => C0.types y (reads y hy))
                 (fun _ _ => rfl) (fun _ _ => rfl)
-                (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl]
+                (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy)))
+                (fun y hy => C0.types y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl]
               have h := hrow
               unfold rowAgrees at h
               rw [hop, Option.all_some] at h
               simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1 (k, t) hx
-            show (match (contentValue (evalAll σ u S') old).bind
+            show (if (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = true then none
+              else match (contentValue (evalAll σ u S') old).bind
                 ((tableCall st info op).puts σ u (evalAll σ u S') S'.tyOf k t) with
               | some w => some (Held.owned w)
-              | none => if (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = true then none
-                else contentIn (evalAll σ u S') old) = _
+              | none => contentIn (evalAll σ u S') old) = _
             rw [hputs, hlacks, C.value hold, C.content _ hold] <;> rfl
           cases hp : (contentValue (evalAll σ u S) old).bind
               ((tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t) with

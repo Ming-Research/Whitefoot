@@ -9,7 +9,9 @@ shape [REF-1, STATE-5]. Each arrival here comes over the back edge of a loop
 that writes through its holder: where the holder's place has the location's
 shape the header's version follows the store, and where it has another, the
 write is at a place the header does not list, and the valuation covers no
-arrival (`RefTarget.placed`).
+arrival (`RefTarget.placed`). A loop that writes through a reference formed
+before it is the same: where its enum has another variant by then, the place
+is none the reference's location names (`RangeSource.within`).
 -/
 
 namespace StateCounter
@@ -21,8 +23,10 @@ namespace HeaderPartsPlaced
 open HeaderPartsSaved (nodes node kid)
 
 /-- A loop that writes through its holder at `path` below the location. The
-parameter `w` has `passed`, the cell it refers to holds `before`, and `run` is
-the run the holder is first bound below. -/
+parameter `w` has `passed`, the cell it refers to holds `before` at the
+function's entry and `enters` where the loop is entered, and `run` is the run
+the holder is first bound below. A loop that binds no holder (`rebound`) writes
+through the reference `e` formed before it. -/
 structure Case (σ : StateSetting) where
   entering : State σ
   loc : HeaderLoc
@@ -31,14 +35,18 @@ structure Case (σ : StateSetting) where
   run : Held
   before : Owned
   history : σ.History
+  rebound : Bool := true
+  enters : Owned := before
 
 variable {σ : StateSetting}
 
 def Case.loop (c : Case σ) : HeaderInfo :=
-  { name := "H", writes := [("p", { path := [] })] ++ (c.loc.changed { path := c.path }).toList,
-    summaries := [("p", [c.loc])] }
+  { name := "H"
+    writes := (if c.rebound then [("p", { path := [] })] else []) ++ (c.loc.changed { path := c.path }).toList
+    summaries := if c.rebound then [("p", [c.loc])] else [] }
 def Case.atHeader (c : Case σ) : State σ := header σ (fun _ _ => false) c.entering c.loop
-def Case.body (c : Case σ) : List (Act σ) := [.through "H p summary" c.path (.value "nine") "put"]
+def Case.body (c : Case σ) : List (Act σ) := 
+  [.through (if c.rebound then "H p summary" else "e") c.path (.value "nine") "put"]
 def Case.input (c : Case σ) : State σ := c.atHeader.applyAll c.body
 
 def Case.arrival (c : Case σ) (held : Held) (now : Owned) : ArrivalAt σ :=
@@ -58,6 +66,7 @@ def Case.valued (c : Case σ) (held : Held) (now : Owned) : SValuation :=
       else if x == "size" then some (.owned (u 1))
       else if x == "run" then some c.run
       else if x == "&w" then some c.passed
+      else if x == "fresh" then some (.owned c.enters)
       else some held
     took := fun _ => none, place := (c.arrival held now).place }
 
@@ -68,7 +77,7 @@ def Case.formed (c : Case σ) : Bool :=
 iteration wrote `now` through a holder of `held`, and whether the header's
 versions then follow the store. -/
 def Case.follows (c : Case σ) (held : Held) (now : Owned) : Bool × Bool :=
-  let v := c.valued held c.before
+  let v := c.valued held c.enters
   let w := c.valued held now
   let a := c.arrival held now
   ((checkCovers σ c.input a v fun _ => "").problems.isEmpty && versionsFollow σ c.input v a &&
@@ -149,6 +158,27 @@ def payload (variant : Nat) : Case trees :=
 #guard (payload 1).follows (reference leaf) (tree 1 9) == (true, true)
 -- The cell holds the other variant, whose parts the location does not name.
 #guard (payload 0).follows (reference leaf) (tree 0 9) == (false, false)
+
+/-- A run formed below the first variant's payload before a loop that writes
+through an element of it, where the cell holds `variant` when the loop is
+entered: the variant `first` the run was formed in, or one written since. -/
+def staleRun (first variant : Nat) : Case trees :=
+  { entering := (stateAtEntry trees treeSig).applyAll
+      ([.lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "nine" (u 9) u64,
+        .formRange "run" "size" "w^" [.payload "Branch" "t"] (T.ref (T.arr T.pair))
+          (.interval .contiguous "i0" "i1" none) (lit 1),
+        .refPart "e" "run" [.index "i0"] (T.ref T.pair)] ++
+        if first == variant then [] else [.own "fresh" T.insn, .write "w^" [] (.value "fresh") "again"])
+    loc := { root := "w^", steps := [.place (.payload "Branch" "t"), .run .range, any] }
+    path := [.field "f"], passed := .ref cell, run := .range (cell.below [0]).run [leaf]
+    before := tree first 5, enters := tree variant 5, history := made, rebound := false }
+
+#guard [staleRun 1 1, staleRun 1 0, staleRun 0 0].all fun c => c.entering.WellFormed && c.formed
+#guard (staleRun 1 1).follows (reference leaf) (tree 1 9) == (true, true)
+-- The enum was written with the other variant after the run was formed.
+#guard (staleRun 1 0).follows (reference leaf) (tree 0 9) == (false, false)
+-- The run was formed where the enum held the other variant.
+#guard (staleRun 0 0).follows (reference leaf) (tree 0 9) == (false, false)
 
 /-! ## A place of another type below a prefix -/
 
