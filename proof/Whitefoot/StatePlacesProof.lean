@@ -255,25 +255,26 @@ theorem secondCasePlaceFacts :
   noParts := by decide +kernel
   single := by decide +kernel
 
+theorem runOf?_array {t : MT} {x : Ty × Nat} (h : arrayOf? t = some x) : runOf? t = none := by
+  unfold arrayOf? at h
+  split at h
+  · rfl
+  · cases h
+
 /-- The slot the second case's setting gives an offset of an array is the one
 its rows select. -/
 theorem secondCase_slots {t : MT} (array : (arrayOf? t).isSome = true) :
     SlotSelects secondCaseStateSetting t directSubscript := by
-  intro w hw
+  intro w _
   obtain ⟨⟨e, n⟩, ha⟩ := Option.isSome_iff_exists.mp array
-  have typed : secondCaseTyped w t = true := hw
-  unfold secondCaseTyped at typed
-  rw [ha] at typed
-  cases hs : w.arraySlots with
-  | none => rw [hs] at typed; exact absurd typed (by simp)
-  | some ps =>
-    rw [hs] at typed
-    simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq] at typed
-    refine ⟨n, 0, 0, ?_, fun h => absurd h (by simp [directSubscript]), fun _ => ⟨rfl, rfl⟩, fun z hz => ⟨z, ?_, rfl⟩⟩
-    · show secondCaseRelSetting.measure t "len" w = some (n : Int)
-      simp [secondCaseRelSetting, ha]
-    · show secondCaseRelSetting.slot t w (z : Int) = some z
-      simp [secondCaseRelSetting, ha, hs, typed.1, hz]
+  refine ⟨n, 0, 0, ?_, fun h => absurd h (by simp [directSubscript]), fun _ => ⟨rfl, rfl⟩, fun z hz => ⟨z, ?_, ?_⟩⟩
+  · show secondCaseRelSetting.measure t "len" w = some (n : Int)
+    simp [secondCaseRelSetting, lengthOf?, runOf?_array ha, ha]
+  · show secondCaseRelSetting.slot t w (z : Int) = some z
+    simp [secondCaseRelSetting, lengthOf?, runOf?_array ha, ha, hz]
+  · show (if (runOf? t).isSome then [] else [Layout.slots]) ++ [z] = [Layout.slots] ++ [z]
+    rw [runOf?_array ha]
+    rfl
 
 /-- The second case's rows and its setting select the same places. -/
 theorem secondCasePlaces_read :
