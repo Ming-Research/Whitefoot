@@ -58,8 +58,8 @@ theorem secondCase_calls :
     CallReading secondCaseSource (secondCaseStateParams secondCaseSource) tyOf functions :=
   callReading_sound (by decide +kernel)
 
-/-- The program is within the limit on lookups beside a length. -/
-theorem secondCase_lengths : LookupLengthsRead secondCaseSource functions = true := by
+/-- The program is within the limit on lookups beside a measure. -/
+theorem secondCase_lengths : LookupLengthsRead secondCaseStateSetting secondCaseSource functions = true := by
   decide +kernel
 
 /-- So the two views of each function agree. -/
@@ -182,28 +182,42 @@ def owed : List RelClause := [requirement (below (.name "i"))]
 
 end Altered
 
-/-! ## The limit on lookups beside a length
+/-! ## The limit on lookups beside a measure
 
-`CallViews.LengthBesideElement` has the function the limit leaves out: the row
-`reads(a[i]), writes(b.next), writes(b.len)`. Reading `a.len` as well, it is
-within it. -/
+`CallViews.LengthBesideElement` has a function that reads an element through
+one parameter and writes the length through another: it is within the limit,
+whether or not it reads `a.len` as well. -/
 
-#guard !(CallViews.LengthBesideElement.grow false).lengthsRead
+#guard (CallViews.LengthBesideElement.grow false).lengthsRead
 #guard (CallViews.LengthBesideElement.grow true).lengthsRead
 
 /-- A row over two windows `a` and `b`. -/
 def twoWindows (row : EffRow) : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
   Probe.Calls.bnd [Probe.Calls.refP "a", Probe.Calls.refP "b", Probe.Calls.valP "i"] row
 
+/-- Reading `step` of `a` beside a write of `b`'s measure `m`. -/
+def beside (step : RStep) (m : String) : Bool :=
+  (twoWindows [⟨.reads, "a", [step]⟩, ⟨.writes, "b", [.measure m]⟩]).lengthsRead
+
+#guard beside (.index "i") "len" && beside (.range "i" "j") "len"
+-- A window part and a page name their slots by the length.
+#guard [.part .last, .part .filled, .part .next, .part .free, .page "i"].all fun step => !beside step "len"
+-- So does a segment, which is written as an element is: the setting's row tells the two apart.
+#guard [(({ path := [], selection := .segment "i" } : RowRegion), false), ({ path := [.index "i"] }, true)].all
+  fun (r, within) => within == (twoWindows [⟨.reads, "a", [.index "i"]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+    (segmentAt (CallViews.LengthBesideElement.windows [r]) "grow")
+-- Each other measure an element is looked up by is compared.
+#guard ["cap", "head"].all fun m => !beside (.index "i") m && !beside (.range "i" "j") m && !beside (.part .last) m
+
 -- A whole read holds every measure of its place, and a length one parameter
 -- writes for itself asks nothing.
-#guard (twoWindows [⟨.reads, "a", []⟩, ⟨.writes, "b", [.part .next]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+#guard (twoWindows [⟨.reads, "a", []⟩, ⟨.reads, "a", [.part .last]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
 #guard (twoWindows [⟨.reads, "a", [.field "used"]⟩, ⟨.writes, "b", [.part .next]⟩,
   ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
 -- The other way round: `a` grows itself while `b` names its next slot.
 #guard !(twoWindows [⟨.writes, "a", [.measure "len"]⟩, ⟨.writes, "b", [.part .next]⟩]).lengthsRead
 -- A length inside another place of the parameter is not the one looked up by.
-#guard !(twoWindows [⟨.reads, "a", [.field "inner", .measure "len"]⟩, ⟨.reads, "a", [.index "i"]⟩,
+#guard !(twoWindows [⟨.reads, "a", [.field "inner", .measure "len"]⟩, ⟨.reads, "a", [.part .last]⟩,
   ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
 
 end CallReadings

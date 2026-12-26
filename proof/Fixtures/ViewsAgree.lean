@@ -112,7 +112,8 @@ def Both.clauses (x : Both) : List (String × Bool) :=
     ("nodes", nodesAgree x.low.prog x.prog x.map),
     ("accesses", accessesAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("arguments", argumentsAgree x.tc x.pr x.low.prog x.prog x.states x.map),
-    ("writes", writesFromRows x.low.prog)]
+    ("writes", writesFromRows x.low.prog),
+    ("formations", formationsAgree x.tc x.pr x.low.prog x.prog x.states x.map)]
 
 /-- The clauses that refuse a program. -/
 def Both.refusedBy (x : Both) : List String := (x.clauses.filter (!·.2)).map (·.1)
