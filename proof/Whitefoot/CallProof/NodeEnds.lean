@@ -209,12 +209,12 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
       rw [node] at h calm back
       exact calm (fun k h => back rfl k (.inr h)) h
 
-/-- The row at a match: the return sink's, or an evaluation and a selection. -/
+/-- The row at a match: the return sink's, or the realization's evaluation and
+a selection. -/
 theorem node_match {t : T} {arms : List (List Label)} {hasElse : Bool} (h : NodeRealized c prog r f b pt act i)
     (ni : i ≠ b.normalExit) (node : b.node i = .matchOn t arms hasElse) :
-    Calm (fun _ => True) (Code.rowAt c pt act) ∨ ∃ (ev : (Held → Row P) → Row P) (sel : Held → Row P),
-      Code.rowAt c pt act = ev sel ∧ Evaluates (fun _ => True) ev ∧
-      ∀ x, RowEnds ownedByNoKind (NoArmFor r t arms hasElse x) (sel x) := by
+    Calm (fun _ => True) (Code.rowAt c pt act) ∨
+      i ≠ b.returnSink ∧ ∃ sel, MatchRow c r pt act t arms hasElse (r.operand pt act) sel := by
   unfold NodeRealized at h
   simp only [ite_eq_right ni] at h
   by_cases sink : i = b.returnSink
@@ -222,13 +222,15 @@ theorem node_match {t : T} {arms : List (List Label)} {hasElse : Bool} (h : Node
     obtain ⟨qs, _, takes⟩ := h
     exact .inl (ends_mono (fun _ _ => trivial) (fun _ h => h) (takes_ends _ _ _ _ takes))
   · rw [ite_eq_right sink, node] at h
-    exact .inr h
+    exact .inr ⟨sink, h⟩
 
-/-- The row at a forwarding construct: the return sink's, or a forwarding
-row. -/
+/-- The row at a forwarding construct: the return sink's, or a forwarding row
+of the realization's evaluation. -/
 theorem node_forward {mode : PassMode} {t : T} (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalExit)
     (node : b.node i = .propagate mode t) :
-    Calm (fun _ => True) (Code.rowAt c pt act) ∨ ∃ ev onOk onErr, ForwardingRow c r f b pt act ev onOk onErr := by
+    Calm (fun _ => True) (Code.rowAt c pt act) ∨
+      i ≠ b.returnSink ∧
+        ∃ onOk onErr, ForwardingRow c r f b pt act (fun k => r.operand pt act fun x => k x.2) onOk onErr := by
   unfold NodeRealized at h
   simp only [ite_eq_right ni] at h
   by_cases sink : i = b.returnSink
@@ -236,7 +238,7 @@ theorem node_forward {mode : PassMode} {t : T} (h : NodeRealized c prog r f b pt
     obtain ⟨qs, _, takes⟩ := h
     exact .inl (ends_mono (fun _ _ => trivial) (fun _ h => h) (takes_ends _ _ _ _ takes))
   · rw [ite_eq_right sink, node] at h
-    exact .inr h
+    exact .inr ⟨sink, h⟩
 
 section Accepted
 variable [DecidableEq T] [TypeSys T] [ContractReads K]
