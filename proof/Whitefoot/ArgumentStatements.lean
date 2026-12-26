@@ -149,9 +149,7 @@ def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands
   reference, since a reference names a value, and a variable that holds one is
   replaced by the path it names.
 - `members`: a member of an overlapped run has its starter's referents
-  [WAIT-2].
-- `starts`: nor does the binding that the path of a reference argument starts
-  at, from the call on. -/
+  [WAIT-2]. -/
 structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (ms : Nat → Machine P) (p : Nat) : Prop where
   entries : ∀ q q' act x, q ≤ q' → q' ≤ p → (ms q).hasFrame act → (ms q').hasFrame act →
@@ -161,9 +159,6 @@ structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : R
   members : ∀ j s st g act gn k gf gb x u, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p →
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none →
     rootSel (ms (j + 1)).store act (.refParam x) = some u → rootSel (ms j).store g.act (.refParam x) = some u
-  starts : ∀ j q s st g act gn k gf gb site paths a x, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j ≤ q →
-    q ≤ p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → .ref paths ∈ site.args →
-    a ∈ paths → a.root = .binding x → (ms q).store.holdsReference (.binding g.act x) = false
 
 /-- Owed by #1225 with `ParametersMissOpenedStatesAt`, from the reading of a
 body (#762) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
@@ -230,7 +225,7 @@ def ArgumentsStillSelect : Prop :=
     (∀ q, q ≤ p → PassedStatesHeldAt c env r ms q) → (∀ q, q < p → StorageChangesNamedAt c env prog r ms q) →
     (∀ n, Reaches c env n (ms p) →
       CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧
-        FramesHoldReferencesAt n ∧ CoverTargetsHeldAt c env prog r n) →
+        FramesHoldReferencesAt n) →
     (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
     ArgumentsStillSelectAt c env prog r e ms p
 

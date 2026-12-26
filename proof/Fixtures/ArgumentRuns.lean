@@ -356,11 +356,7 @@ def Case.referencesKept (x : Case) (ms : List (Machine Pt)) (bs : List Beginning
   bs.all fun b => (x.nodeAt b.frame.point).all fun (_, k, _, gb) => match (gb.node k).callSite? with
     | none => names.all fun y => (rootSel b.after.store b.act (.refParam y)).all fun u =>
         (rootSel b.before.store b.frame.act (.refParam y)).any (sameSel u)
-    | some site => site.args.all fun
-      | .ref paths => paths.all fun a => match a.root with
-        | .binding y => (ms.drop (b.index - 1)).all fun m => !m.store.holdsReference (.binding b.frame.act y)
-        | _ => true
-      | _ => true
+    | some _ => true
 
 /-- `PassedStatesHeldAt` of the `p`-th machine. -/
 def Case.statesHeld (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (p : Nat) (m : Machine Pt) : Bool :=

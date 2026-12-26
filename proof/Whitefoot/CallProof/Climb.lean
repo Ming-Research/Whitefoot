@@ -7,7 +7,7 @@ import Whitefoot.CallProof.Standing
 The path passed for a reference argument steps through storages that the
 parameter refers strictly inside of (`Passing`). A storage of a binding that
 it steps through is of an activation the caller could name, so of one that was
-there before the call (`referent_old`): no activation begun from the callee
+there before the call (`held_old`): no activation begun from the callee
 owns it. A write of such an activation that names the storage is under a
 reference parameter, so its caller shows a write that names it too, and so on
 up to the callee itself, whose covers are apart (`Setting.spared`).
@@ -159,25 +159,57 @@ theorem begun_later (run : RunTo c env ms p) {j t : Nat} {s : StrandId} {st : St
   refine Nat.lt_of_not_le fun back => begun_after run begins lt h ?_
   exact allocated_along (run.started le) (run.reaches back (Nat.le_of_lt lt)) al
 
-/-- What a parameter of a frame refers to is of activations with a number. -/
-theorem referent_old (reach : Reaches c env (Machine.start c) m) (rows : RowsStayLocalIn c env m) {y : Strand P}
-    (hy : y ∈ m.strands) {a : ActId} (ha : a ∈ framed y) {x : String} {v : Sel}
-    (hv : rootSel m.store a (.refParam x) = some v) :
-    v.RootsIn fun R => ∀ d i, R = .binding d i → FrameStep.Allocated m d := by
+/-- What a reference that a binding of a frame holds selects is of activations
+with a number. -/
+theorem held_old (reach : Reaches c env (Machine.start c) m) (rows : RowsStayLocalIn c env m) {y : Strand P}
+    (hy : y ∈ m.strands) {a : ActId} (ha : a ∈ framed y) {i : String} {held : Held}
+    (root : m.store.root? (.binding a i) = some held) {q : Place} (hq : q ∈ held.places) {d : ActId} {i' : String}
+    (eq : q.root = .binding d i') : FrameStep.Allocated m d := by
   have w := FrameReach.struct_reaches reach
-  obtain ⟨held, root, roots⟩ := referent_held hv
-  refine roots _ fun p hp d i eq => ?_
   obtain ⟨k, hk, rfl⟩ := List.mem_map.mp ha
   obtain ⟨before, after, split⟩ := List.append_of_mem hk
   have suf : (k.1, k.2) :: after <:+ FrameReach.keys y := ⟨before, split.symm⟩
-  rcases (FrameReach.refs_reaches rows reach).bind y.id y k.1 k.2 after _ held (strand?_of_nodup w.nd hy) suf root p hp
-    d i eq with gone | rfl | ⟨v', j, always⟩ | ⟨z, hz, _, owes⟩
+  rcases (FrameReach.refs_reaches rows reach).bind y.id y k.1 k.2 after _ held (strand?_of_nodup w.nd hy) suf root q hq
+    d i' eq with gone | rfl | ⟨v', j, always⟩ | ⟨z, hz, _, owes⟩
   · exact gone.1
   · exact frame_allocated reach hy (List.mem_map.mpr ⟨k, hk, rfl⟩)
   · obtain ⟨z, ks, A, hz, suf', _⟩ := always m (.refl _)
     exact frame_allocated reach (List.mem_of_find?_eq_some hz)
       (List.mem_map.mpr ⟨(d, ks), suf'.subset List.mem_cons_self, rfl⟩)
   · exact w.allocated (List.mem_of_find?_eq_some hz) (List.mem_append_right _ owes)
+
+/-- What a path of a frame starts at is of activations with a number. -/
+theorem start_old (reach : Reaches c env (Machine.start c) m) (rows : RowsStayLocalIn c env m) {y : Strand P}
+    (hy : y ∈ m.strands) {a : ActId} (ha : a ∈ framed y) {R : SRoot} {v : Sel} (hv : rootSel m.store a R = some v) :
+    v.RootsIn fun R => ∀ d i, R = .binding d i → FrameStep.Allocated m d := by
+  cases R with
+  | binding x =>
+    obtain rfl : Sel.one (Place.binding a x) = v := Option.some.inj hv
+    refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
+    obtain rfl := List.mem_singleton.mp hq
+    obtain ⟨rfl, _⟩ := Root.binding.inj (show Root.binding a x = .binding d i from eq)
+    exact frame_allocated reach hy ha
+  | refParam x =>
+    obtain ⟨held, root, roots⟩ := referent_held hv
+    exact roots _ fun q hq d i eq => held_old reach rows hy ha root hq eq
+  | constant k =>
+    obtain rfl : Sel.one ⟨.constant k, []⟩ = v := Option.some.inj hv
+    refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
+    obtain rfl := List.mem_singleton.mp hq
+    exact absurd (show Root.constant k = .binding d i from eq) fun h => by cases h
+  | state x =>
+    simp only [rootSel] at hv
+    split at hv
+    · rename_i o _ _
+      obtain rfl := Option.some.inj hv
+      refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
+      obtain rfl := List.mem_singleton.mp hq
+      exact absurd (show Root.state o = .binding d i from eq) fun h => by cases h
+    · cases hv
+      refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
+      obtain rfl := List.mem_singleton.mp hq
+      cases eq
+    · cases hv
 
 end
 
@@ -218,6 +250,30 @@ theorem start_allocated (run : RunTo c env ms p) {j : Nat} (le : j ≤ p) :
     (y := { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }) ?_)
   · exact List.mem_singleton.mpr rfl
   · exact List.mem_cons_self
+
+/-- An activation a step began is not the execution's first. -/
+theorem begun_not_first (run : RunTo c env ms p) {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p) : act ≠ (startFrame (P := P) c).act := by
+  rintro rfl
+  exact (begun_fresh begins).1 (start_allocated run (Nat.le_of_lt lt))
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- An activation a call node began is of the function the node calls. -/
+theorem Began.callee (run : RunTo c env ms p) {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
+    {gn fn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} {site : CallSite}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p) (at₁ : AtNode prog r g.point gn k gf gb)
+    (node : (gb.node k).callSite? = some site) (le : n ≤ p) (began : Began prog r c env ms n act fn) :
+    fn = site.callee := by
+  rcases began.how with first | ⟨_, _, _, _, _, _, _, _, _, begins', at₀, _, node', lt', eq⟩ |
+      ⟨_, _, _, _, _, _, _, begins', at₀, _, node', lt'⟩
+  · exact absurd first (begun_not_first run begins lt)
+  · obtain ⟨_, _, rfl⟩ := begins_once run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
+    obtain ⟨_, rfl, _, rfl⟩ := at₁.same at₀
+    rw [eq, Option.some.inj (node.symm.trans node')]
+  · obtain ⟨_, _, rfl⟩ := begins_once run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
+    obtain ⟨_, rfl, _, rfl⟩ := at₁.same at₀
+    rw [node] at node'
+    cases node'
 
 /-- A step at a call node at turn `j` began activation `act` of function `f`,
 whose cover `cv` starts at parameter `x`, and what the caller passed for it
@@ -327,8 +383,8 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     have away := inside_root P'.inside apart
     exact roots (fun R => w.root ≠ R) away rfl
   | refParam y =>
-    refine spared t s st g gn k gf gb le run rfl at₀ (cover_of_write (accepted_row H.laid.accepted at₀.fn at₀.body) bound mem
-      write root (H.paths.cut gn k) (fun cv l hc rt res => ?_) reaches)
+    refine spared t s st g gn k gf gb le run rfl at₀ (cover_of_write (accepted_row H.laid.accepted at₀.fn at₀.body) bound
+      mem write root (H.paths.cut gn k) (fun cv l hc rt res => ?_) reaches)
     obtain ⟨ts, eq, _⟩ := H.paths.own gn gf gb k true cv y l at₀.fn at₀.body reached hc rt res
     exact ⟨ts, eq⟩
 
@@ -347,28 +403,13 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     obtain ⟨began, _, _, there, reached⟩ := H.laid.began H.paths.selfTail (H.run.before le) run at'.site
     obtain ⟨_, _, _, rfl⟩ := at'.same there
     exact ⟨began, reached⟩
-  -- An activation a step began is not the execution's first.
-  have not_first : ∀ {i : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {b : ActId}, i < n →
-      BeginsAt c env (ms i) s st g (ms (i + 1)) b → b ≠ (startFrame (P := P) c).act := by
-    rintro i s st g b lt begins rfl
-    exact (begun_fresh begins).1 (start_allocated H.run (Nat.le_of_lt lt))
   induction h with
   | self =>
     intro used t s st fr fn i fd bd le run same at' names
     subst same
     obtain ⟨began, reached⟩ := known le run at'
     have after : j < t := begun_later H.run begins₁ P'.lt .self le (running_allocated run)
-    have fn_ : fn = site₁.callee := by
-      rcases began.how with first | ⟨_, _, _, _, _, _, _, _, _, begins, at₀, _, node, lt, eq⟩ |
-          ⟨_, _, _, _, _, _, _, begins, at₀, _, node, lt⟩
-      · exact absurd first (not_first P'.lt begins₁)
-      · obtain ⟨_, _, rfl⟩ := begins_once H.run begins₁ P'.lt begins (Nat.lt_of_lt_of_le lt le)
-        obtain ⟨_, rfl, _, rfl⟩ := at₁.same at₀
-        rw [eq, Option.some.inj (node₁.symm.trans node)]
-      · obtain ⟨_, _, rfl⟩ := begins_once H.run begins₁ P'.lt begins (Nat.lt_of_lt_of_le lt le)
-        obtain ⟨_, rfl, _, rfl⟩ := at₁.same at₀
-        rw [node₁] at node
-        cases node
+    have fn_ : fn = site₁.callee := began.callee H.run begins₁ P'.lt at₁ node₁ le
     subst fn_
     obtain rfl : fd = f := Option.some.inj (at'.fn.symm.trans callee₁)
     have apart := H.apart began le used s st fr i fd bd run rfl at' reached
@@ -386,7 +427,7 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     obtain ⟨began, reached⟩ := known le run at'
     rcases began.how with first | ⟨_, _, st₀, _, gn, k, gf, gb, site, begins', at₀, reached₀, node, lt', rfl⟩ |
         ⟨_, _, st₀, _, k, gf, gb, begins', at₀, _, node, lt'⟩
-    · exact not_first lt begins first
+    · exact begun_not_first H.run begins lt first
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once H.run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
       obtain ⟨_, ch, linked⟩ := H.linked begins' at₀ reached₀ node lt' le used run at' reached
       obtain ⟨e', he, write, ⟨y, paths, arg, start⟩, reaches⟩ := linked.names
