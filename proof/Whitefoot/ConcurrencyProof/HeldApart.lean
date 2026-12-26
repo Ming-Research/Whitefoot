@@ -197,8 +197,9 @@ theorem SeqRun.At.heldApart (h : R.At m) : HeldApart.Apart m := by
     subst hy
     cases held
   · refine (StepWalk.goes (HeldApart.movesWalk R.code R.env src.concerns) (HeldApart.movesHost src.concerns)
-      (HeldApart.Moves.refl _ _) rfl rfl (here.steps goes) fun _ _ _ _ _ turn => ?_).apart old
-    exact (HeldApart.Moves.refl _ _).set turn.found (StepWalk.found_id turn.found) (HeldApart.takes_same rfl)
+      (HeldApart.Moves.refl _ _) rfl rfl (here.steps goes) (fun _ _ k => k.same rfl)
+      fun _ _ _ _ _ turn => ?_).apart old
+    exact (HeldApart.Moves.refl _ _).set turn.found (StepWalk.found_id (m := _) turn.found) (HeldApart.takes_same rfl)
 
 end
 

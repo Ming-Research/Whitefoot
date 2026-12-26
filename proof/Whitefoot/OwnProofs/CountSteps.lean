@@ -466,7 +466,8 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
         rw [Machine.emit_store] at root
         have root := mv.others (i, 0) n v (fun same => below i hi ((homes i hi).symm.trans same)) List.not_mem_nil root
-        obtain ⟨y, hy, eq, c⟩ := count.cover _ (count.active _ _ _ root)
+        obtain ⟨y, hy, eq, c⟩ := (count.cover _ (count.active _ _ _ root)).resolve_left fun aside =>
+          aside.2 (homes i hi)
         have complete := finished i hi y hy (eq.symm.trans (homes i hi))
         rcases c with ⟨k, hk, _⟩ | c | ⟨_, clean⟩
         · rw [(all.1.2.2 y hy).done complete] at hk
@@ -817,7 +818,7 @@ theorem start (here : R.At (Machine.start R.code : Machine P)) (first : ∀ H, h
   · rw [state] at h
     cases h
   · rw [List.mem_singleton.mp ha]
-    exact ⟨_, List.mem_cons_self, here.home List.mem_cons_self, .inl ⟨_, List.mem_cons_self, rfl⟩⟩
+    exact .inr ⟨_, List.mem_cons_self, here.home List.mem_cons_self, .inl ⟨_, List.mem_cons_self, rfl⟩⟩
   · rw [List.mem_singleton.mp hy] at hi
     cases hi
   · obtain ⟨g, b, x, _, root, _⟩ := h
@@ -851,6 +852,113 @@ theorem strand_step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle
   rw [eq] at homes ⊢
   exact (step (m₂ := u) keeps bare exits starts reach run count listed homes hu).imp committed id
 
+/-- How a shift moves handles: not at all, for the activation it may begin has
+only references and the one it may end owns nothing. -/
+theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m')
+    (out : ∀ o ∈ sh.st.holding, m.outstanding o ≠ 0) :
+    ∃ new, Moves R.order.home s sh.st.holding [] new [] (fun _ => 0) (fun _ => 0) m m'
+        (says R hist' m'.strands) ∧
+      (∀ x ∈ new, R.order.home x.1 = s ∧ Aside R.order.home x) ∧
+      ∀ a ∈ m.store.acts, R.order.home a.1 ≠ s → a ∈ m'.store.acts := by
+  have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
+  have sid : sh.st.id = s := StepWalk.found_id (m := m) sh.found
+  have unique : Unique m.store := here.wellFormed.2.1
+  obtain ⟨objects, walks, _, ended⟩ := sh.same
+  have source := sh.source
+  rcases sh.begun with ⟨store, _⟩ | ⟨args, names, refs, home, _, _, store, _⟩ | ⟨home, _, gone, store, _⟩
+  · exact ⟨[], .still objects store walks ended source, fun _ h => nomatch h, fun a ha _ => by rwa [store]⟩
+  · have fresh : sh.next ∉ m.store.acts := fun h => sh.fresh (here.inv.acts _ h) rfl
+    have none_ : (args.flatMap fun x => x.2.handleList) = [] := List.flatMap_eq_nil_iff.mpr fun x hx => by
+      obtain ⟨y, eq⟩ := refs x hx
+      rw [eq]
+      rfl
+    have kept : ∀ y ∈ m'.strands, ∀ c ∈ y.frames, ∃ z ∈ m.strands, ∃ g ∈ z.frames, g.act = c.act := by
+      intro y hy c hc
+      rcases sh.mem hy with rfl | ⟨before, _⟩
+      · rcases List.mem_cons.mp hc with rfl | hc
+        · exact ⟨sh.st, mem, sh.f, by rw [sh.frames]; exact List.mem_cons_self, rfl⟩
+        · exact ⟨sh.st, mem, c, by rw [sh.frames]; exact List.mem_cons_of_mem _ hc, rfl⟩
+      · exact ⟨y, before, c, hc, rfl⟩
+    have bound : (says R hist' m'.strands).holds m.store →
+        (says R hist' m'.strands).holds (bindArgs m.store sh.next args) := by
+      intro before H eq r t root
+      refine (before H eq r t root).same fun v now => ?_
+      refine ((FrameStep.bindArgs_roots m.store sh.next args).2 r ?_).symm.trans now
+      intro n eq
+      subst eq
+      obtain ⟨y, hy, c, hc, act, _⟩ := root
+      obtain ⟨z, hz, g, hg, same⟩ := kept y hy c hc
+      exact sh.fresh (here.allocated hz hg) (same.trans act)
+    have moved : Moves R.order.home s sh.st.holding [] [sh.next] []
+        (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) m
+        { m with store := bindArgs m.store sh.next args } (says R hist' m'.strands) :=
+      Moves.args unique active fresh names out bound
+    refine ⟨[sh.next], (moved.trans (.still objects store walks ended source)).weaken (fun _ h => h) (fun _ h => h)
+      fun o => ?_, fun x hx => ?_, fun a ha _ => ?_⟩
+    · show (args.flatMap fun x => x.2.handleList).count o + 0 + 0 = 0 + (0 + 0)
+      rw [none_]
+      rfl
+    · rw [List.mem_singleton.mp hx]
+      refine ⟨home, rfl, fun same => ?_⟩
+      exact OwnStep.fresh_child here.inv sh.f.origin sh.st mem ((sid.trans home.symm).trans same)
+    · rw [store, (FrameStep.bindArgs_roots _ _ _).1]
+      exact List.mem_cons_of_mem _ ha
+  · refine ⟨[], ((Moves.drop (a := sh.last) unique out (clean_activation gone.clean)).trans
+      (.still objects store walks ended source)).weaken (fun _ h => h) (fun _ h => h) fun _ => rfl,
+      fun _ h => nomatch h, fun a ha ne => ?_⟩
+    rw [store]
+    exact List.mem_filter.mpr ⟨ha, bne_iff_ne.mpr fun same => ne (by rw [same]; exact home)⟩
+
+/-- A shift keeps the count of handles, and the types of the handles. -/
+theorem shifted (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) {m' : Machine P} {s : StrandId}
+    (sh : R.Shift m s m') (after : R.At m') (passed : ∀ H, hist' = some H → Passed R H m m') :
+    Count R (fun _ => 0) m' hist' := by
+  have here := reach.2.2.1
+  have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
+  have sid : sh.st.id = s := StepWalk.found_id (m := m) sh.found
+  have nd := (reached_inv1 reach.1 here).1.1
+  obtain ⟨new, moves, news, stays⟩ := shift_moves (hist' := hist') here count.active sh
+    (count.out mem (Moves.still (home := R.order.home) (Θ := .nothing) (s := s) (hs := sh.st.holding) (m' := m)
+      rfl rfl rfl rfl rfl))
+  have none_ : awaited sh.st.mode = [] := congrArg awaited sh.mode
+  have strands : m'.strands = setL m.strands (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin) := by
+    rw [sh.strands]
+    exact setStrand_strands _ _
+  have same : kids (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin) = kids sh.st := by
+    unfold kids
+    rw [sh.frames]
+    rfl
+  have whole : Whole R s m m' hist' := ⟨StatementBindings.shift_back here sh, fun _ => after.home,
+    fun edge => edge.back (SeqRun.Steps.rel here.inv (.shift sh)).trace,
+    fun y _ ne _ a ha eq => stays a ha fun mine => ne (eq.symm.trans mine), passed⟩
+  have nil : m.strands ++ [] = m.strands := List.append_nil _
+  refine count.next (st' := SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin) (extra := []) sh.live moves mem sid
+    rfl (by rw [nil]; exact strands) (by rw [nil]; exact nd) rfl (fun _ h => by cases h) (fun q => ?_)
+    (fun _ h no => (no h).elim) (.empty rfl) (fun _ h => by cases h)
+    (fun q _ owes => (owes.not_empty sh.pending).elim) (fun x hx => .inl (news x hx).1)
+    (fun x hx ne => (ne (news x hx).1).elim) (fun x _ _ c => ?_) (fun i hi => ?_) (.empty rfl) whole
+    ⟨fun _ h => (nomatch h), fun a i link => .inl ?_⟩ (fun _ _ _ h => .inl h)
+  · rw [strands, hands_plain nd mem (by exact rfl) (.of_eq same) (by exact rfl) (by exact fun _ => rfl) q]
+  · rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
+    · refine .inr (.inl ?_)
+      rw [sh.frames] at hg
+      rcases List.mem_cons.mp hg with rfl | hg
+      · exact ⟨_, List.mem_cons_self, act⟩
+      · exact ⟨g, List.mem_cons_of_mem _ hg, act⟩
+    · rw [sh.pending] at c
+      cases c
+    · rw [sh.going] at c
+      cases c
+    · exact .inl (news x c).2
+  · have hi : i ∈ awaited sh.st.mode := hi
+    rw [none_] at hi
+    cases hi
+  · refine Linked.back (by exact none_) (fun g hg i hi => ?_) link
+    rw [sh.frames]
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact ⟨sh.f, List.mem_cons_self, rfl, hi⟩
+    · exact ⟨g, List.mem_cons_of_mem _ hg, rfl, hi⟩
+
 /-- A machine that has not ended, each before it reached, holds its handles at
 the types of the creations on each path to it. -/
 theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
@@ -874,17 +982,27 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
     exact (stepStrand_next_shape hu).1
   induction trail with
   | start sound => exact fun _ _ => start ⟨sound, .refl _⟩ fun _ eq => (Option.some.inj eq).symm
-  | made before made taken ih =>
+  | @made m m' _ s _ _ before made taken ih =>
     intro earlier live
     have here := earlier _ _ before.reaches taken
-    have step := here.2.2.1.honest taken
+    have step : stepAt R.code R.env m (.strand s) = some m' := by
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ := made
+      exact running.1.1.ran running taken
     exact goes here (before.grows_made here.1 made taken) (fun _ => (here.2.2.1.tail taken).home) step
       (ih (fun _ _ path next => here.before path next) (unended step)) live
   | @kept m m' H src before none_ taken ih =>
     intro earlier live
     have here := earlier _ _ before.reaches taken
-    have homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id := fun _ => (here.2.2.1.tail taken).home
-    have taken := here.2.2.1.honest taken
+    have after := here.2.2.1.tail taken
+    have homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id := fun _ => after.home
+    cases here.2.2.1.steps taken with
+    | shift sh =>
+      have old := ih (fun _ _ path next => here.before path next) sh.live
+      refine shifted here old sh after fun _ eq => ?_
+      rw [← Option.some.inj eq]
+      exact (old.typed _ rfl).passed here old.registry old.active
+        (before.grows_kept here.1 fun o t => none_ _ o t rfl) (StatementBindings.shift_back here.2.2.1 sh)
+    | honest taken => ?_
     cases src with
     | strand s =>
       exact goes here (before.grows_kept here.1 fun o t => none_ s o t rfl) homes taken
@@ -916,8 +1034,15 @@ theorem counted (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (e
   | @start here _ _ => exact .inl (start (hist := none) here fun _ h => by cases h)
   | @step m m' src run taken _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) taken
-    have homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id := fun _ => (here.2.2.1.tail taken).home
-    have taken := here.2.2.1.honest taken
+    have after := here.2.2.1.tail taken
+    have homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id := fun _ => after.home
+    cases here.2.2.1.steps taken with
+    | shift sh =>
+      rcases old here with old | ⟨done, _⟩
+      · exact .inl (shifted (hist' := none) here old sh after fun _ h => by cases h)
+      · rw [sh.live] at done
+        cases done
+    | honest taken => ?_
     cases src with
     | strand s =>
       rcases old here with old | ⟨done, _⟩

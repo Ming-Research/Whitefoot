@@ -105,20 +105,19 @@ structure Idles (R : SeqRun C P Ty) : Prop where
 
 /-- What a step of the run that is no step of the machine does, for the
 running frame `f` of strand `s`, above the frames `rest`: the frame goes on in
-`origin`, the strand owes `owed`, and `base` is the machine but for the
-strand's record. -/
+`origin`, and `base` is the machine but for the strand's record. -/
 inductive Shifts (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (f : Frame P) (rest : List (Frame P)) :
-    StrandId → List Pending → Machine P → Prop where
+    StrandId → Machine P → Prop where
   /-- The frame goes on in another origin that its strand runs. -/
   | turn (origin : StrandId) (home : R.order.home origin = s)
       (used : ∀ o i, o ++ [i] <+: origin → i < (m.counts o).started) (under : s <+: origin)
       (longest : ∀ y ∈ m.strands, y.id <+: origin → y.id <+: s)
       (above : ∀ g ∈ f :: rest, R.order.rank g.act < R.order.rank (origin, (m.counts origin).acts)) :
-      Shifts R m s f rest origin [] m
+      Shifts R m s f rest origin m
   /-- The origin counts one more overlap site and the machine notes its
   launch. -/
   | note (pt : P) :
-      Shifts R m s f rest f.origin []
+      Shifts R m s f rest f.origin
         ((m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).noteLaunch
           f.origin (m.counts f.origin).sites pt)
   /-- The activation of a member is begun, whose bindings refer to those of the
@@ -128,16 +127,18 @@ inductive Shifts (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (f : Frame P
       (home : R.order.home (f.origin ++ [(m.counts f.origin).started]) = s)
       (above : ∀ g ∈ f :: rest,
         R.order.rank g.act < R.order.rank (f.origin ++ [(m.counts f.origin).started], 0)) :
-      Shifts R m s f rest f.origin []
+      Shifts R m s f rest f.origin
         ((inOrderMembers m f.origin site i [(entry, args)]).1.emit s
           (bindEvents (f.origin ++ [(m.counts f.origin).started], 0) args))
-  /-- The activation of a member that has ended is left to be dropped. -/
-  | owe (there : (f.origin, 0) ∈ m.store.acts)
+  /-- The activation of a member that has ended is dropped: no frame runs it
+  and no strand owes its drop, and its bindings hold nothing whose release does
+  work. -/
+  | retires (member : f.origin ≠ s) (home : R.order.home f.origin = s) (there : (f.origin, 0) ∈ m.store.acts)
       (unheld : ∀ y ∈ m.strands, (∀ g ∈ y.frames, g.act ≠ (f.origin, 0)) ∧ Pending.drop (f.origin, 0) ∉ y.pending)
-      (holds : ∀ x v, m.store.root? (.binding (f.origin, 0) x) = some v →
-        ∃ b y, v = .ref (Place.binding b y) ∧ b ≠ (f.origin, 0))
+      (clean : (m.store.activation (f.origin, 0)).any Held.releaseWork = false)
       (above : ∀ g ∈ f :: rest, R.order.rank g.act < R.order.rank (f.origin, 0)) :
-      Shifts R m s f rest f.origin [.drop (f.origin, 0)] m
+      Shifts R m s f rest f.origin
+        ((m.emit s (activationEnd m (f.origin, 0))).dropActivation (f.origin, 0))
 
 /-- A step of the run that is no step of the machine: the running frame of a
 strand, at a point at which the run executes no row, goes on at a point of the
@@ -149,7 +150,6 @@ structure Shift (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (m' : Machine
   rest : List (Frame P)
   pt : P
   origin : StrandId
-  owed : List Pending
   base : Machine P
   live : m.ended = none
   found : m.strand? s = some st
@@ -159,8 +159,8 @@ structure Shift (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (m' : Machine
   frames : st.frames = f :: rest
   waits : R.idle f.point = true
   node : R.nodeOf pt = R.nodeOf f.point
-  shifts : R.Shifts m s f rest origin owed base
-  after : m' = base.setStrand { st with frames := { f with point := pt, origin } :: rest, pending := owed,
+  shifts : R.Shifts m s f rest origin base
+  after : m' = base.setStrand { st with frames := { f with point := pt, origin } :: rest, pending := [],
                                         steps := st.steps + 1 }
   vals : ∀ (t : StrandId) (y y' : Strand P) (g g' : Frame P), m.strand? t = some y → m'.strand? t = some y' →
     g ∈ y.frames → g' ∈ y'.frames → g'.act = g.act → R.val m' g' = R.val m g
@@ -547,11 +547,16 @@ def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → P
 def ReleaseFixedPerEdge : Prop :=
   OnReleaseEdge fun store rel => (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
 
+/-- Where the run has ended no activation of a member that ran in order is
+left: each ended before the run went on. -/
+def MembersEnded {C P Ty : Type} [Code C P] (R : SeqRun C P Ty) : Prop :=
+  ∀ m : Machine P, R.At m → m.ended.isSome = true → ∀ a ∈ m.store.acts, a.2 = 0 → R.order.home a.1 = a.1
+
 /-- `Kernel.ReleasedExactlyOnce` of the run's machines. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P),
     R.premises m → R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
-    programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
+    programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing → R.MembersEnded →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →

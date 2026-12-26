@@ -769,6 +769,19 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
     cases e
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 
+/-- A shift leaves the bindings of every frame. -/
+theorem shift_back (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Back R m m' := by
+  refine back_of (fun y hy c hc => .inl ?_) fun g b x q hB held => ?_
+  · rcases sh.mem hy with rfl | ⟨before, _⟩
+    · have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
+      rcases List.mem_cons.mp hc with rfl | hc
+      · exact ⟨sh.st, mem, sh.f, by rw [sh.frames]; exact List.mem_cons_self, rfl,
+          fun fn k point => ⟨k, sh.node.symm.trans point⟩⟩
+      · exact Old.self mem (by rw [sh.frames]; exact List.mem_cons_of_mem _ hc)
+    · exact Old.self before hc
+  · obtain ⟨y, hy, hg, _⟩ := hB
+    rwa [sh.bindings here hy hg x] at held
+
 /-- Every machine a realized run reaches types its statement bindings by the objects they
 name. -/
 theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
@@ -783,17 +796,7 @@ theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
     exact ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
       point, hb, hn, share, key, stp, tail.tail goes⟩
   cases hrm.steps goes with
-  | shift sh =>
-    refine typed_of_back inv (back_of (fun y hy c hc => .inl ?_) fun g b x q hB held => ?_) rfl rfl carry
-    · rcases sh.mem hy with rfl | ⟨before, _⟩
-      · have mem : sh.st ∈ m₁.strands := List.mem_of_find?_eq_some sh.found
-        rcases List.mem_cons.mp hc with rfl | hc
-        · exact ⟨sh.st, mem, sh.f, by rw [sh.frames]; exact List.mem_cons_self, rfl,
-            fun fn k point => ⟨k, sh.node.symm.trans point⟩⟩
-        · exact Old.self mem (by rw [sh.frames]; exact List.mem_cons_of_mem _ hc)
-      · exact Old.self before hc
-    · obtain ⟨y, hy, hg, _⟩ := hB
-      rwa [sh.bindings hrm hy hg x] at held
+  | shift sh => exact typed_of_back inv (shift_back hrm sh) rfl rfl carry
   | honest step => ?_
   cases src with
   | strand s =>

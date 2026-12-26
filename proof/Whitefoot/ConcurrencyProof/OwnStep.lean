@@ -384,69 +384,46 @@ theorem strand?_of_nodup {P : Type} {m : Machine P} {y : Strand P} (nd : (m.stra
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
+omit [Code C P] in
 /-- What a shift changes but for the strand's record leaves the strands. -/
 theorem SeqRun.Shifts.strands {s : StrandId} {f : Frame P} {rest : List (Frame P)} {origin : StrandId}
-    {owed : List Pending} {base : Machine P} (h : R.Shifts m s f rest origin owed base) :
-    base.strands = m.strands := by
+    {base : Machine P} (h : R.Shifts m s f rest origin base) : base.strands = m.strands := by
   cases h with
   | turn _ _ _ _ _ _ => rfl
   | note _ => rfl
   | begins _ _ _ _ _ _ _ _ =>
     rw [Machine.emit_strands]
     exact OwnStep.inOrderMembers_strands _ _ _ _ _
-  | owe _ _ _ _ => rfl
+  | retires _ _ _ _ _ _ => exact Machine.emit_strands _ _ _
 
-/-- A shift leaves its strand no step to owe but the drop of an activation. -/
-theorem SeqRun.Shift.owes {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
-    ∀ q ∈ sh.owed, ∃ act, q = .drop act := by
-  intro q mem
-  have shifts := sh.shifts
-  generalize sh.owed = owed at shifts mem
-  generalize sh.origin = origin at shifts
-  generalize sh.base = base at shifts
-  cases shifts with
-  | turn _ _ _ _ _ _ => cases mem
-  | note _ => cases mem
-  | begins _ _ _ _ _ _ _ _ => cases mem
-  | owe _ _ _ _ => exact ⟨_, List.mem_singleton.mp mem⟩
-
-/-- What a shift leaves its strand to owe is nothing, or the drop of an
-activation of the origin it goes on in, which no frame runs. -/
-theorem SeqRun.Shift.drops {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
-    sh.owed = [] ∨ ∃ act : ActId, sh.owed = [.drop act] ∧ act.1 = sh.f.origin ∧ ∀ g ∈ sh.st.frames, g.act ≠ act := by
-  have shifts := sh.shifts
-  have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
-  generalize sh.owed = owed at shifts ⊢
-  generalize sh.origin = origin at shifts
-  generalize sh.base = base at shifts
-  cases shifts with
-  | turn _ _ _ _ _ _ => exact .inl rfl
-  | note _ => exact .inl rfl
-  | begins _ _ _ _ _ _ _ _ => exact .inl rfl
-  | owe _ unheld _ _ => exact .inr ⟨_, rfl, rfl, (unheld _ mem).1⟩
-
+omit [Code C P] in
 /-- A shift changes its strand's record alone. -/
 theorem SeqRun.Shift.strands {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
-    m'.strands = (m.setStrand (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed)).strands := by
+    m'.strands = (m.setStrand (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin)).strands := by
   refine (congrArg Machine.strands sh.after).trans ?_
   show sh.base.strands.map _ = m.strands.map _
   rw [sh.shifts.strands]
   rfl
 
+omit [Code C P] in
 /-- The record of the strand a shift moves on. -/
 theorem SeqRun.Shift.now {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
-    m'.strand? s = some (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed) := by
+    m'.strand? s = some (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin) := by
   refine (congrArg (fun n : Machine P => n.strand? s) sh.after).trans ?_
-  refine FrameStep.strand?_setStrand_self sh.base (StepWalk.found_id sh.found) (y := sh.st) ?_
+  refine FrameStep.strand?_setStrand_self sh.base (StepWalk.found_id (m := m) sh.found) (y := sh.st) ?_
   show sh.base.strands.find? (·.id == s) = some sh.st
   rw [sh.shifts.strands]
   exact sh.found
 
+omit [Code C P] in
 /-- A shift leaves the records of the other strands. -/
 theorem SeqRun.Shift.others {s t : StrandId} {m' : Machine P} (sh : R.Shift m s m') (ne : t ≠ s) :
     m'.strand? t = m.strand? t := by
-  refine (congrArg (fun n : Machine P => n.strand? t) sh.after).trans ?_
-  refine (FrameStep.strand?_setStrand_other sh.base fun e => ne (e.trans (StepWalk.found_id sh.found))).trans ?_
+  have id : sh.st.id = s := StepWalk.found_id (m := m) sh.found
+  have kept : m'.strand? t = sh.base.strand? t := by
+    refine (congrArg (fun n : Machine P => n.strand? t) sh.after).trans ?_
+    exact FrameStep.strand?_setStrand_other sh.base fun e => ne (e.trans id)
+  refine kept.trans ?_
   show sh.base.strands.find? (·.id == t) = m.strands.find? (·.id == t)
   rw [sh.shifts.strands]
 
@@ -454,40 +431,77 @@ theorem SeqRun.Shift.others {s t : StrandId} {m' : Machine P} (sh : R.Shift m s 
 def SeqRun.Shift.next {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : ActId :=
   (sh.f.origin ++ [(m.counts sh.f.origin).started], 0)
 
+/-- The first activation of the member a shift may end. -/
+def SeqRun.Shift.last {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : ActId := (sh.f.origin, 0)
+
+/-- What a shift that ends a member gives of the member's first activation. -/
+structure SeqRun.Shift.Retires {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Prop where
+  member : sh.f.origin ≠ s
+  there : sh.last ∈ m.store.acts
+  unheld : ∀ y ∈ m.strands, (∀ g ∈ y.frames, g.act ≠ sh.last) ∧ Pending.drop sh.last ∉ y.pending
+  clean : (m.store.activation sh.last).any Held.releaseWork = false
+
+/-- A shift may begin or end the activation `t`, which is of its strand and
+above the strand's frames. -/
+def SeqRun.Shift.Changes {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') (t : ActId) : Prop :=
+  R.order.home t.1 = s ∧ (∀ g ∈ sh.f :: sh.rest, R.order.rank g.act < R.order.rank t) ∧
+    (t = sh.next ∨ (t = sh.last ∧ sh.Retires))
+
+omit [Code C P] in
 /-- A shift changes no object, and what the machine records of the walks
 stands. -/
 theorem SeqRun.Shift.same {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
     m'.objects = m.objects ∧ m'.walks = m.walks ∧ m'.record = m.record ∧ m'.ended = m.ended := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
   subst after
+  have emitted : ∀ (n : Machine P) (ks : List EvKind), (n.emit s ks).objects = n.objects ∧
+      (n.emit s ks).walks = n.walks ∧ (n.emit s ks).record = n.record ∧ (n.emit s ks).ended = n.ended := by
+    intro n ks
+    unfold Machine.emit
+    split <;> exact ⟨rfl, rfl, rfl, rfl⟩
   cases shifts with
   | turn _ _ _ _ _ _ => exact ⟨rfl, rfl, rfl, rfl⟩
   | note _ => exact ⟨rfl, rfl, rfl, rfl⟩
-  | begins _ _ _ _ _ _ _ _ =>
-    have emitted : ∀ (n : Machine P) (ks : List EvKind), (n.emit s ks).objects = n.objects ∧
-        (n.emit s ks).walks = n.walks ∧ (n.emit s ks).record = n.record ∧ (n.emit s ks).ended = n.ended := by
-      intro n ks
-      unfold Machine.emit
-      split <;> exact ⟨rfl, rfl, rfl, rfl⟩
-    exact emitted _ _
-  | owe _ _ _ _ => exact ⟨rfl, rfl, rfl, rfl⟩
+  | begins _ _ _ _ _ _ _ _ => exact emitted _ _
+  | retires _ _ _ _ _ _ => exact emitted _ _
 
+omit [Code C P] in
+/-- A shift leaves who ended the execution. -/
+theorem SeqRun.Shift.source {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
+    m'.endedByHost = m.endedByHost := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
+  subst after
+  have emitted : ∀ (n : Machine P) (ks : List EvKind), (n.emit s ks).endedByHost = n.endedByHost := by
+    intro n ks
+    unfold Machine.emit
+    split <;> rfl
+  cases shifts with
+  | turn _ _ _ _ _ _ => rfl
+  | note _ => rfl
+  | begins _ _ _ _ _ _ _ _ => exact emitted _ _
+  | retires _ _ _ _ _ _ => exact emitted _ _
+
+omit [Code C P] in
 /-- A shift leaves the store and the trace, or begins the activation of a
-member, whose bindings refer to those of the running frame's. -/
+member, whose bindings refer to those of the running frame's, or ends that of
+one. -/
 theorem SeqRun.Shift.begun {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
     (m'.store = m.store ∧ m'.trace = m.trace) ∨
-    ∃ args : List (String × Held), (args.map (·.1)).Nodup ∧
+    (∃ args : List (String × Held), (args.map (·.1)).Nodup ∧
       (∀ z ∈ args, ∃ y, z.2 = .ref (Place.binding sh.f.act y)) ∧
       R.order.home sh.next.1 = s ∧ (∀ g ∈ sh.f :: sh.rest, R.order.rank g.act < R.order.rank sh.next) ∧
       sh.origin = sh.f.origin ∧ m'.store = bindArgs m.store sh.next args ∧
-      m'.trace = (m.emit s (bindEvents sh.next args)).trace := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
+      m'.trace = (m.emit s (bindEvents sh.next args)).trace) ∨
+    (R.order.home sh.last.1 = s ∧ (∀ g ∈ sh.f :: sh.rest, R.order.rank g.act < R.order.rank sh.last) ∧
+      sh.Retires ∧ m'.store = m.store.dropActivation sh.last ∧
+      m'.trace = ((m.emit s (activationEnd m sh.last)).dropActivation sh.last).trace) := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
   subst after
   cases shifts with
   | turn _ _ _ _ _ _ => exact .inl ⟨rfl, rfl⟩
   | note _ => exact .inl ⟨rfl, rfl⟩
   | begins _ _ _ args names refs home above =>
-    refine .inr ⟨args, names, refs, home, above, rfl, Machine.emit_store _ _ _, ?_⟩
+    refine .inr (.inl ⟨args, names, refs, home, above, rfl, Machine.emit_store _ _ _, ?_⟩)
     have traced : ∀ (n : Machine P) (ks : List EvKind), n.record = m.record → n.trace = m.trace →
         n.originOf s = m.originOf s → (n.emit s ks).trace = (m.emit s ks).trace := by
       intro n ks r t o
@@ -498,8 +512,11 @@ theorem SeqRun.Shift.begun {s : StrandId} {m' : Machine P} (sh : R.Shift m s m')
         rw [t, o]
       · exact t
     exact traced _ _ rfl rfl rfl
-  | owe _ _ _ _ => exact .inl ⟨rfl, rfl⟩
+  | retires member home there unheld clean above =>
+    refine .inr (.inr ⟨home, above, ⟨member, there, unheld, clean⟩, ?_, rfl⟩)
+    exact congrArg (·.dropActivation _) (Machine.emit_store _ _ _)
 
+omit [Code C P] in
 /-- The activation a shift may begin is of none the machine's counts have
 numbered. -/
 theorem SeqRun.Shift.fresh {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') {a : ActId}
@@ -509,36 +526,41 @@ theorem SeqRun.Shift.fresh {s : StrandId} {m' : Machine P} (sh : R.Shift m s m')
   rw [e] at r
   exact Nat.lt_irrefl _ (r (List.prefix_refl _))
 
-/-- A shift leaves every root but the bindings of the activation it may
-begin. -/
+omit [Code C P] in
+/-- A shift leaves every root but the bindings of the activation it may begin
+or end. -/
 theorem SeqRun.Shift.root {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') {r : Root}
-    (other : ∀ x, r ≠ .binding sh.next x) : m'.store.root? r = m.store.root? r := by
-  rcases sh.begun with ⟨store, _⟩ | ⟨args, _, _, _, _, _, store, _⟩
+    (other : ∀ t, sh.Changes t → ∀ x, r ≠ .binding t x) : m'.store.root? r = m.store.root? r := by
+  rcases sh.begun with ⟨store, _⟩ | ⟨args, _, _, home, above, _, store, _⟩ | ⟨home, above, gone, store, _⟩
   · rw [store]
   · rw [store]
-    exact (FrameStep.bindArgs_roots _ _ _).2 r other
+    exact (FrameStep.bindArgs_roots _ _ _).2 r (other _ ⟨home, above, .inl rfl⟩)
+  · rw [store]
+    exact FrameStep.root?_drop_other _ _ (other _ ⟨home, above, .inr ⟨rfl, gone⟩⟩)
 
-/-- A shift leaves every root that holds a value. -/
-theorem SeqRun.Shift.held {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') (here : R.At m) {r : Root}
-    (there : m.store.root? r ≠ none) : m'.store.root? r = m.store.root? r := by
-  refine sh.root fun x e => ?_
-  subst e
-  exact sh.fresh (here.inv.acts _ (here.inv.bound _ _ (Option.isSome_iff_ne_none.mpr there))) rfl
+omit [Code C P] in
+/-- No frame runs the activation a shift may begin or end. -/
+theorem SeqRun.Shift.unframed {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') {t : ActId}
+    (changes : sh.Changes t) {y : Strand P} (mem : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames)
+    (old : FrameStep.Allocated m g.act) : g.act ≠ t := by
+  rcases changes.2.2 with rfl | ⟨rfl, gone⟩
+  · exact sh.fresh old
+  · exact (gone.unheld y mem).1 g hg
 
+omit [Code C P] in
 /-- A shift leaves its frame in the origin it was in, or in one whose next
 activation is above the frame's. -/
 theorem SeqRun.Shift.above {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
     sh.origin = sh.f.origin ∨
       R.order.rank sh.f.act < R.order.rank (sh.origin, (m.counts sh.origin).acts) := by
   have shifts := sh.shifts
-  generalize sh.owed = owed at shifts
   generalize sh.origin = origin at shifts ⊢
   generalize sh.base = base at shifts
   cases shifts with
   | turn _ _ _ _ _ above => exact .inr (above _ List.mem_cons_self)
   | note _ => exact .inl rfl
   | begins _ _ _ _ _ _ _ _ => exact .inl rfl
-  | owe _ _ _ _ => exact .inl rfl
+  | retires _ _ _ _ _ _ => exact .inl rfl
 
 open FrameStep OwnStep in
 /-- A step of a run keeps the strands' ids distinct, and leaves the record of
@@ -549,8 +571,9 @@ theorem SeqRun.Steps.kept {s : StrandId} {m' : Machine P} (inv : Inv m) (ids : (
   cases step with
   | honest step => exact (keptWalk R.code R.env s).step base step
   | shift sh =>
-    refine StepWalk.shifted (keptWalk R.code R.env s).toControlWalk base sh fun _ _ _ _ _ turn => ?_
-    exact base.set (turn.rel inv) turn.found (StepWalk.found_id turn.found)
+    refine StepWalk.shifted (keptWalk R.code R.env s).toControlWalk base sh
+      (fun _ act k => k.keep (k.rel.drop act) rfl) fun _ _ _ _ _ turn => ?_
+    exact base.set (turn.rel inv) turn.found (StepWalk.found_id (m := m) turn.found)
       (.of_cons rfl turn.frames)
 
 open FrameStep OwnStep in

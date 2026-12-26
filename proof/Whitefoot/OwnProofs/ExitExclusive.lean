@@ -387,14 +387,13 @@ end Strands
 theorem SeqRun.Shift.home {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
     (sh : R.Shift m s m') (own : R.order.home sh.f.origin = s) : R.order.home sh.origin = s := by
   have shifts := sh.shifts
-  generalize sh.owed = owed at shifts
   generalize sh.origin = origin at shifts ⊢
   generalize sh.base = base at shifts
   cases shifts with
   | turn _ home _ _ _ _ => exact home
   | note _ => exact own
   | begins _ _ _ _ _ _ _ _ => exact own
-  | owe _ _ _ _ => exact own
+  | retires _ _ _ _ _ _ => exact own
 
 open Strands in
 /-- Every machine a realized run reaches has the shape of its strands, and
@@ -466,18 +465,18 @@ open Strands in
 /-- A strand after a shift is the one shifted, or one before of another id. -/
 theorem SeqRun.Shift.mem {m m' : Machine P} {s : StrandId} (sh : R.Shift m s m') {y : Strand P}
     (hy : y ∈ m'.strands) :
-    y = SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed ∨ (y ∈ m.strands ∧ y.id ≠ s) := by
+    y = SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin ∨ (y ∈ m.strands ∧ y.id ≠ s) := by
   rw [sh.strands, setStrand_strands] at hy
   rcases HostCalls.mem_setL hy with eq | ⟨old, ne⟩
   · exact .inl eq
-  · exact .inr ⟨old, fun e => ne (e.trans (StepWalk.found_id sh.found).symm)⟩
+  · exact .inr ⟨old, fun e => ne (e.trans (StepWalk.found_id (m := m) sh.found).symm)⟩
 
 omit [DecidableEq Ty] in
 /-- A shift leaves the bindings of the activations frames run. -/
 theorem SeqRun.Shift.bindings {m m' : Machine P} {s : StrandId} (sh : R.Shift m s m') (here : R.At m)
     {y : Strand P} (mem : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) (x : String) :
     m'.store.root? (.binding g.act x) = m.store.root? (.binding g.act x) :=
-  sh.root fun _ e => sh.fresh (here.allocated mem hg) (Root.binding.inj e).1
+  sh.root fun _ changes _ e => sh.unframed changes mem hg (here.allocated mem hg) (Root.binding.inj e).1
 
 open Strands in
 /-- A strand waiting at an atomic statement's begin holds no object. -/

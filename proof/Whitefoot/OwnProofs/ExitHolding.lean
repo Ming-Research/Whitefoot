@@ -203,8 +203,9 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
       exact resume_same hend hs hcomp hexh hp hmode hshape.redirect hss
         (.under ho (place_avoids reach hmem (avoids st hmem) hmode hpr dest List.mem_cons_self))
 
+omit [DecidableEq Ty] in
 /-- A shift keeps the invariant: its frame stays at its node, and the only
-bindings it may add are of an activation no frame runs. -/
+bindings it may add or end are of an activation no frame runs. -/
 theorem shift_inv {m' : Machine P} {s : StrandId} (here : R.At m) (hinv : HoldInv R m) (sh : R.Shift m s m') :
     HoldInv R m' := by
   have hmem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
@@ -212,9 +213,8 @@ theorem shift_inv {m' : Machine P} {s : StrandId} (here : R.At m) (hinv : HoldIn
   have top : sh.f ∈ sh.st.frames := by rw [sh.frames]; exact List.mem_cons_self
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m'.store := by
     rintro a x ⟨y, hy, g, hg, rfl, _⟩
-    refine sh.root fun z e => ?_
-    exact sh.fresh (here.allocated hy hg) (Root.binding.inj e).1
-  have hs : m'.strands = setL m.strands (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed) := by
+    exact sh.root fun _ changes _ e => sh.unframed changes hy hg (here.allocated hy hg) (Root.binding.inj e).1
+  have hs : m'.strands = setL m.strands (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin) := by
     rw [sh.strands]
     exact setStrand_strands _ _
   refine set_inv hinv hmem hs rfl same ?_ ?_ ?_ (wr_run sh.mode) (wl_run sh.mode) ?_
@@ -240,8 +240,7 @@ theorem shift_inv {m' : Machine P} {s : StrandId} (here : R.At m) (hinv : HoldIn
     obtain ⟨fn, j, b, point, body, rest⟩ := old
     exact ⟨fn, j, b, sh.node.trans point, body, rest⟩
   · intro g rest _ p w hit
-    obtain ⟨_, e⟩ := sh.owes _ hit
-    cases e
+    cases hit
 
 /-- Every machine a realized run reaches holds the invariant. -/
 theorem hold_inv {K : Machine P → Prop} (h : R.ReachedWith K m) : HoldInv R m := by

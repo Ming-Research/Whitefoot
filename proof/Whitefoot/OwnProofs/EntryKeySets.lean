@@ -1335,11 +1335,18 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
       rw [ht]
       exact held z hz
     cases here.2.2.1.steps goes with
-    | shift sh =>
+    | @shift s _ sh =>
       have kept : ∀ y ∈ m.strands, StackKeys R m'.store y.frames := fun y hy =>
         (old here y hy).keep
           (fun g hg x w ts saved _ => by rwa [sh.bindings here.2.2.1 hy hg (entryName x)] at saved)
-          fun _ _ _ _ backed => backed.same (sh.held here.2.2.1 backed.present)
+          fun g hg q key backed => backed.same (sh.root fun t changes x root => by
+            have near := (key_place here run sh.live hy hg key).1
+            rw [root] at near
+            have own := ExitHistory.frame_ids here sh.live hy g hg
+            have id : y.id = s := own.symm.trans (near.1.symm.trans changes.1)
+            obtain rfl : sh.st = y := Option.some.inj (sh.found.symm.trans (id ▸ strand_of here hy))
+            rw [sh.frames] at hg
+            exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt (accessible.le near) (changes.2.1 g hg)))
       intro y hy
       rcases sh.mem hy with rfl | ⟨before, _⟩
       · have own := kept sh.st (List.mem_of_find?_eq_some sh.found)

@@ -91,7 +91,7 @@ private theorem Due.ended (h : Due R s fs ps) {o : ObjId}
 
 private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : R.order.home a.1 = s) :
     Due R s [] [.release (discardedResultPlace a) walk, .drop a] :=
-  Due.cons (.inr (.inr ⟨a, rfl, id, rfl, rfl⟩)) (Due.cons ⟨fun _ h => by cases h, id, rfl⟩ Due.nil)
+  Due.cons (.inr (.inr ⟨a, rfl, id, rfl, rfl⟩)) (Due.cons ⟨rfl, id, rfl⟩ Due.nil)
 
 private def Queues (R : SeqRun C P Ty) (xs : List (Strand P)) :=
   ∀ x ∈ xs, Due R x.id x.frames x.pending
@@ -325,19 +325,7 @@ theorem due_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (found : m.s
   cases path.steps step with
   | shift sh =>
     rw [sh.strands]
-    have mem := List.mem_of_find?_eq_some sh.found
-    refine h.set (x := SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed) ?_
-    rcases sh.drops with none_ | ⟨act, some_, origin, unheld⟩
-    · show Due R _ _ sh.owed
-      rw [none_]
-      exact Due.nil
-    · show Due R sh.st.id _ sh.owed
-      rw [some_]
-      have own := (reached_inv1 reach.1 path).2 sh.st mem sh.f (by rw [sh.frames]; exact List.mem_cons_self)
-      refine Due.cons ⟨fun g hg => ?_, by rw [origin]; exact own.2, rfl⟩ Due.nil
-      rcases List.mem_cons.mp hg with rfl | hg
-      · exact unheld sh.f (by rw [sh.frames]; exact List.mem_cons_self)
-      · exact unheld g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg)
+    exact h.empty (x := SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin) rfl
   | honest step => ?_
   cases src with
   | host =>

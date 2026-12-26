@@ -883,19 +883,19 @@ theorem host (s : StrandId) : HostWalk s (Kept (P := P) s) where
       split <;> simp [ended, List.filter_append, e])
     exact g
 
-theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) :
-    Safe m := by
-  refine reaches_invariant Safe (started c) ?_ path
-  intro u v src reach h step
-  have inv := inv_reaches reach (inv_start c)
-  exact ((walk c env src.concerns).source (host src.concerns) ⟨Rel.refl inv, h⟩ step).2
-
 theorem started [Code C P] (c : C) : Safe (Machine.start c : Machine P) := by
   refine ⟨⟨Machine.start_roots_nodup c, by simp [Machine.start]⟩,
     by simp [Machine.start], by simp [Machine.start], by simp [Machine.start],
     by simp [ReleaseTrace.bounded, Machine.start], ?_⟩
   intro i
   simp [Machine.start, Balance, total, due, ended, Machine.obj?, live, dead, positive]
+
+theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) :
+    Safe m := by
+  refine reaches_invariant Safe (started c) ?_ path
+  intro u v src reach h step
+  have inv := inv_reaches reach (inv_start c)
+  exact ((walk c env src.concerns).source (host src.concerns) ⟨Rel.refl inv, h⟩ step).2
 
 theorem reserved_id {id : StrandId} (r : Lineage.Reserved m id) :
     id = [] ∨ ∃ z i, id = z ++ [i] ∧ i < (m.counts z).started := by
@@ -951,9 +951,10 @@ section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
 theorem SeqRun.At.safe (h : R.At m) : Safe m := by
-  refine h.invariant Safe (started R.code) fun u v src here old goes => ?_
-  refine (StepWalk.goes (walk R.code R.env src.concerns) (host src.concerns)
-    ⟨FrameStep.Rel.refl here.inv, old⟩ rfl rfl (here.steps goes) fun _ _ _ _ _ turn => ?_).2
+  refine h.invariant Safe (Reachability.started R.code) fun u v src here old goes => ?_
+  refine (StepWalk.goes (walk R.code R.env src.concerns) (Reachability.host src.concerns)
+    ⟨FrameStep.Rel.refl here.inv, old⟩ rfl rfl (here.steps goes)
+    (fun _ act k => ⟨k.1.drop act, k.2.store (k.2.1.drop act)⟩) fun _ _ _ _ _ turn => ?_).2
   exact ⟨turn.rel here.inv, old.quietSet _ fun _ _ mem => by cases mem⟩
 
 theorem SeqRun.At.wellFormed (h : R.At m) : m.WellFormed := wellFormed_of h.safe h.inv h.strandIds_nodup

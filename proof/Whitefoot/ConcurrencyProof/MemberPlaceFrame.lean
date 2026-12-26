@@ -1668,7 +1668,7 @@ variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 theorem SeqRun.At.placed (h : R.At m) : PlaceFrame.Valid m := by
   refine h.invariant PlaceFrame.Valid (PlaceFrame.started R.code) fun u v src here old goes => ?_
   exact (StepWalk.goes (PlaceFrame.stepWalk R.code R.env src.concerns) (PlaceFrame.hostWalk src.concerns)
-    (PlaceFrame.entry old) rfl rfl (here.steps goes) fun _ _ _ _ _ _ => (PlaceFrame.entry old).strand _).valid
+    (PlaceFrame.entry old) rfl rfl (here.steps goes) (fun _ act k => k.drop act) fun _ _ _ _ _ _ => (PlaceFrame.entry old).strand _).valid
 
 end
 

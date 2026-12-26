@@ -716,7 +716,7 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m :
     | shift sh =>
       intro y hy
       have kept : ∀ {frames : List (Frame P)}, Vacant m.store frames → Vacant m'.store frames := fun h =>
-        vacant_same (fun _ _ _ _ _ _ => sh.root fun _ e => nomatch e) h
+        vacant_same (fun _ _ _ _ _ _ => sh.root fun _ _ _ e => nomatch e) h
       rcases sh.mem hy with rfl | ⟨before, _⟩
       · have own := old here sh.st (List.mem_of_find?_eq_some sh.found)
         rw [sh.frames] at own

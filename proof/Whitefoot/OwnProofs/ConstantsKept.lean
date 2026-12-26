@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.ConcurrencyProof.ShiftWalk
 import Whitefoot.OwnProofs.Common
 
 /-!
@@ -872,7 +872,7 @@ theorem SeqRun.At.constants (h : R.At m) : ConstantsKept.ConstsSame (Machine.sta
     ConstantsKept.PendingApart m) ⟨fun _ => rfl, ConstantsKept.pendingApart_start R.code⟩ fun u v src here old goes => ?_).1
   have k : ConstantsKept.Kept u v := StepWalk.goes (ConstantsKept.constantsWalk R.code R.env src.concerns)
     (ConstantsKept.constantsHost src.concerns) (ConstantsKept.Kept.refl old.2) rfl rfl (here.steps goes)
-    fun _ _ _ _ _ _ => (ConstantsKept.Kept.refl old.2).install fun _ mem => by cases mem
+    (fun _ _ k => k.keeps (ConstantsKept.Keeps.dropActivation _ _)) fun _ _ _ _ _ _ => (ConstantsKept.Kept.refl old.2).install fun _ mem => by cases mem
   exact ⟨old.1.trans k.consts, k.now⟩
 
 theorem SeqRun.At.constantsHeld {tc : TypeCells Ty} {prog : OwnProgram Ty} (h : R.At m)

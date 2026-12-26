@@ -492,7 +492,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     rw [only t x old now, Strand.awaited_run smode, spend, sframes]
     refine ⟨?_, by simp [SeqRun.SuspendedAgree]⟩
     have node : 0 < cb.nodes.length := by
-      obtain ⟨i, j, b', here, body, inside⟩ := node_at next.1 next.2.2.1 live' there spend smode sframes
+      obtain ⟨i, j, b', here, body, inside⟩ := running_node next.1 next.2.2.1 live' there spend smode sframes
       have same := Option.some.inj (here.symm.trans given.point)
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
       obtain rfl := Option.some.inj (body.symm.trans given.body)

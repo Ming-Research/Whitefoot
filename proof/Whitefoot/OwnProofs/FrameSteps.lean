@@ -1209,7 +1209,7 @@ private theorem pending {p : Pending} (old : Others T m.store m.trace m.strands 
     split at step
     · cases step
     · cases step
-      obtain ⟨unheld, id, _⟩ : (∀ g ∈ st.frames, g.act ≠ act) ∧ R.order.home act.1 = st.id ∧ st.pending = [] := due 0 _ _ rfl
+      obtain ⟨none_, id, _⟩ : st.frames = [] ∧ R.order.home act.1 = st.id ∧ st.pending = [] := due 0 _ _ rfl
       have k {a : ActId} (ne : a ≠ act) :=
         kept_of (over := [act]) (.drop (StackOrder.Filled.refl (s := m.store)) (List.mem_singleton_self act))
           (drop_silent m st.id act) fun mem => ne (List.mem_singleton.mp mem)
@@ -1217,7 +1217,9 @@ private theorem pending {p : Pending} (old : Others T m.store m.trace m.strands 
         setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands]
       refine (old.keep fun _ _ ne a ha _ => k fun eq =>
         ne (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans id))).set
-        rfl (Ready.run mode (frames.kept fun x hx _ => k (unheld x hx)))
+        rfl (Ready.run mode (frames.kept fun x hx _ => ?_))
+      rw [none_] at hx
+      cases hx
 
 /-- The binding events of a row are of bindings of its frame's activation. -/
 theorem row_binds {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
@@ -1452,13 +1454,15 @@ theorem unrecorded (reach : R.ReachedWith K m) : ∀ a, ¬ FrameStep.Allocated m
   have absent : a ∉ y.store.acts := fun h => no (rel.now.acts a h)
   cases path.steps step with
   | @shift sid _ sh =>
-    rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, store, trace⟩
+    rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, store, trace⟩ | ⟨_, _, _, _, trace⟩
     · rw [trace]
       exact before
     · rw [trace]
       refine (bind_quiet (by rfl) sid sh.next args [] (by simp) (fun eq => absent ?_) name).trans before
       rw [store, PlaceFrame.bind_acts, eq]
       exact List.mem_cons_self
+    · rw [trace]
+      exact ((drop_silent x sid sh.last).quiet a name).trans before
   | honest step => ?_
   cases src with
   | host sid =>
@@ -1673,7 +1677,7 @@ private theorem reached (reach : R.ReachedWith K m) :
     have stack : Stack T x.store x.trace sh.st.holding sh.st.id
         ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest) := ⟨⟨id, home.trans same.symm, moved⟩, below⟩
     rw [sh.strands, setStrand_strands]
-    rcases sh.begun with ⟨store, trace⟩ | ⟨args, _, _, own, above, _, store, trace⟩
+    rcases sh.begun with ⟨store, trace⟩ | ⟨args, _, _, own, above, _, store, trace⟩ | ⟨own, above, _, store, trace⟩
     · rw [store, trace]
       exact (before.others sh.st.id).set rfl (Ready.run sh.mode stack)
     · have hk : ∀ a, a ≠ sh.next → Kept x.store x.trace y.store y.trace a := by
@@ -1684,6 +1688,19 @@ private theorem reached (reach : R.ReachedWith K m) :
         ne (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans (own.trans same.symm)))).set rfl
           (Ready.run sh.mode (stack.kept fun z hz _ => hk z.act fun eq => ?_))
       have lt : R.order.rank z.act < R.order.rank sh.next := by
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact above sh.f List.mem_cons_self
+        · exact above z (List.mem_cons_of_mem _ hz)
+      exact Nat.ne_of_lt lt (congrArg R.order.rank eq)
+    · have hk : ∀ a, a ≠ sh.last → Kept x.store x.trace y.store y.trace a := by
+        intro a ne
+        rw [store, trace]
+        exact kept_of (over := [sh.last]) (.drop .refl List.mem_cons_self) (drop_silent x sid sh.last)
+          fun mem => ne (List.mem_singleton.mp mem)
+      refine ((before.others sh.st.id).keep fun z _ ne a ha _ => hk a fun eq =>
+        ne (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans (own.trans same.symm)))).set rfl
+          (Ready.run sh.mode (stack.kept fun z hz _ => hk z.act fun eq => ?_))
+      have lt : R.order.rank z.act < R.order.rank sh.last := by
         rcases List.mem_cons.mp hz with rfl | hz
         · exact above sh.f List.mem_cons_self
         · exact above z (List.mem_cons_of_mem _ hz)

@@ -15,7 +15,8 @@ the next steps need: a state no strand holds is walked exactly
 an activation it is to drop is its own and owns nothing by then (`Queue`), an
 object without a handle left is owed its end of life or its
 state's release while the store still has the state (`Count.due`), every
-activation belongs to a frame or is about to be dropped (`Count.cover`), and
+activation belongs to a frame or is about to be dropped, or is the first of a
+member that runs in order (`Count.cover`), and
 the binding a waiting join writes owns nothing (`Count.wait`). A live object no
 strand holds has its state in the store (`Count.live`), and a state owed its
 release is there and owed it once (`Count.released`, `Count.once`). In a run
@@ -445,6 +446,10 @@ the strand has completed and left it empty for its join. -/
 def Covers (s : Store) (y : Strand P) (a : ActId) : Prop :=
   (∃ g ∈ y.frames, g.act = a) ∨ Pending.drop a ∈ y.pending ∨ (y.completed = true ∧ Clean s a)
 
+/-- The activation is the first of an origin that another strand runs, as a
+member's is that runs in order: a shift begins and ends it. -/
+def Aside (home : StrandId → StrandId) (a : ActId) : Prop := a.2 = 0 ∧ home a.1 ≠ a.1
+
 end Owing
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ : Machine P}
@@ -493,7 +498,8 @@ structure Count (R : SeqRun C P Ty) (k : ObjId → Nat) (m : Machine P)
     m.store.root? (.state o) = some (.owned v) → Visits (w v) v
   queue : ∀ y ∈ m.strands, Queue (Edged R m) R.order.home m y
   due : ∀ o, m.outstanding o = 0 → (m.store.root? (.state o)).isSome = true → ∃ y ∈ m.strands, Owes y o
-  cover : ∀ a ∈ m.store.acts, ∃ y ∈ m.strands, R.order.home a.1 = y.id ∧ Covers m.store y a
+  cover : ∀ a ∈ m.store.acts, Aside R.order.home a ∨
+    ∃ y ∈ m.strands, R.order.home a.1 = y.id ∧ Covers m.store y a
   wait : ∀ y ∈ m.strands, ∀ i ∈ awaited y.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
     (∃ a n, d.root = .binding a n ∧ R.order.home a.1 = y.id) ∧ Quiet m.store d
   binders : ∀ o d, StatementBindings.BinderNames R m o d →
@@ -603,7 +609,8 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
     (kept : ∀ o, (m₂.store.root? (.state o)).isSome = true → StrandCount.Owes st o → StrandCount.Owes st' o)
     (fresh : ∀ x ∈ new, R.order.home x.1 = s ∨ ∀ y ∈ m.strands, R.order.home x.1 ≠ y.id)
     (born : ∀ x ∈ new, R.order.home x.1 ≠ s → ∃ S ∈ extra, R.order.home x.1 = S.id ∧ ∃ g ∈ S.frames, g.act = x)
-    (cover : ∀ x ∈ m₂.store.acts, R.order.home x.1 = s → Covers m.store st x ∨ x ∈ new → Covers m₂.store st' x)
+    (cover : ∀ x ∈ m₂.store.acts, R.order.home x.1 = s → Covers m.store st x ∨ x ∈ new →
+      Aside R.order.home x ∨ Covers m₂.store st' x)
     (wait : ∀ i ∈ awaited st'.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
       (∃ a n, d.root = .binding a n ∧ R.order.home a.1 = s) ∧ Quiet m₂.store d)
     (passes : Passes m m₂ gone st.pending st'.pending) (whole : Whole R s m m₂ hist')
@@ -692,24 +699,26 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
       · exact ⟨y, there y (.inl hy) eq, owes⟩
     · exact ⟨st', here, .inl (owing _ mem')⟩
   · intro x hx
+    by_cases aside_ : Aside R.order.home x
+    · exact .inl aside_
     by_cases mine : R.order.home x.1 = st.id
-    · refine ⟨st', here, mine.trans id.symm, cover x hx mine ?_⟩
+    · refine .inr ⟨st', here, mine.trans id.symm, (cover x hx mine ?_).resolve_left aside_⟩
       rcases mv.acts x hx with hx | hx
-      · obtain ⟨y, hy, eq, c⟩ := old.cover x hx
+      · obtain ⟨y, hy, eq, c⟩ := (old.cover x hx).resolve_left aside_
         rw [own y hy (eq.symm.trans mine)] at c
         exact .inl c
       · exact .inr hx
     · rcases mv.acts x hx with hx | hx
-      · obtain ⟨y, hy, eq, c⟩ := old.cover x hx
+      · obtain ⟨y, hy, eq, c⟩ := (old.cover x hx).resolve_left aside_
         have ne : y.id ≠ st.id := fun h => mine (eq.trans h)
-        refine ⟨y, there y (.inl hy) ne, eq, ?_⟩
+        refine .inr ⟨y, there y (.inl hy) ne, eq, ?_⟩
         rcases c with c | c | ⟨done, clean⟩
         · exact .inl c
         · exact .inr (.inl c)
         · obtain ⟨h1, h2⟩ := aside y hy ne x eq
           exact .inr (.inr ⟨done, fun n v root => clean n v (mv.others x n v h1 h2 root)⟩)
       · obtain ⟨S, hS, eq, g, hg, act⟩ := born x hx mine
-        exact ⟨S, there S (.inr hS) (fun h => mine (eq.trans h)), eq, .inl ⟨g, hg, act⟩⟩
+        exact .inr ⟨S, there S (.inr hS) (fun h => mine (eq.trans h)), eq, .inl ⟨g, hg, act⟩⟩
   · -- the strand of an identity that is not an added one's, with where its result goes
     have origin : ∀ x ∈ m₂.strands, (∀ S ∈ extra, S.id ≠ x.id) →
         ∃ z ∈ m.strands, z.id = x.id ∧ z.resultTo = x.resultTo := by
@@ -852,7 +861,7 @@ theorem Count.same {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
     omega
   · rcases c with (⟨g, hg, act⟩ | c | ⟨done, _⟩) | c
     · obtain ⟨g', hg', eq⟩ := frames g hg
-      exact .inl ⟨g', hg', eq.trans act⟩
+      exact .inr (.inl ⟨g', hg', eq.trans act⟩)
     · rw [was] at c
       cases c
     · rw [open_] at done
@@ -882,7 +891,7 @@ theorem Count.one {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
   have nil : m.strands ++ [] = m.strands := List.append_nil _
   exact old.next (extra := []) live mv mem sid id (by rw [nil]; exact strands) (by rw [nil]; exact nd) target
     (fun _ h => by cases h) (fun o => by rw [strands]; exact sum o) held queue owing kept (fun _ h => by cases h)
-    (fun _ h => by cases h) (fun x hx eq c => cover x hx eq (c.elim (fun h => h) fun h => by cases h)) wait passes whole
+    (fun _ h => by cases h) (fun x hx eq c => .inr (cover x hx eq (c.elim (fun h => h) fun h => by cases h))) wait passes whole
     ⟨fun _ h => (nomatch h), fun a i l => .inl (linked a i l)⟩ given
 
 end StrandCount

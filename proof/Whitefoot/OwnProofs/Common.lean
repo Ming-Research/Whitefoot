@@ -476,7 +476,7 @@ theorem realizes_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} 
 
 /-- A strand that owes nothing and runs has its top frame at a node of the
 program, whether a row runs there or not. -/
-theorem node_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
+theorem running_node {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {rest : List (Frame P)}
     (hreal : R.realizes) (here : R.At m) (live : m.ended = none) (found : m.strand? s = some st)
     (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest) :

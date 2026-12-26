@@ -56,7 +56,7 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
     (found : m.strand? s = some st) (busy : st.frames ≠ []) :
       SameOn (Readable R.order.home s st.holding) m.store m'.store := by
   cases reach.2.2.1.steps goes with
-  | @shift t _ sh => exact OtherStrands.shift_reads reach.2.2.1 sh (fun e => other (by rw [e])) _
+  | @shift t _ sh => exact OtherStrands.shift_reads reach.2.2.1 sh (fun e => other (congrArg StepSource.strand e.symm)) _
   | honest step => ?_
   cases src with
   | strand t =>
@@ -234,7 +234,7 @@ theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
   cases reach.2.2.1.steps goes with
   | @shift t _ sh =>
     obtain ⟨new, trace, apart⟩ :=
-      (OtherStrands.shift_quiet reach.2.2.1 sh (fun e => other (by rw [e])) st.holding).events
+      (OtherStrands.shift_quiet reach.2.2.1 sh (fun e => other (congrArg StepSource.strand e.symm)) st.holding).events
     exact ⟨new, trace, fun e he => (apart e he).1⟩
   | honest step => ?_
   cases src with
@@ -266,7 +266,7 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.R
   cases reach.2.2.1.steps goes with
   | @shift t _ sh =>
     obtain ⟨new, trace, apart⟩ :=
-      (OtherStrands.shift_quiet reach.2.2.1 sh (fun e => other (by rw [e])) st.holding).events
+      (OtherStrands.shift_quiet reach.2.2.1 sh (fun e => other (congrArg StepSource.strand e.symm)) st.holding).events
     refine ⟨new, trace, fun e he a own q ts b kind x eq => (apart e he).1.1 q ts b kind ?_⟩
     rw [eq]
     exact own

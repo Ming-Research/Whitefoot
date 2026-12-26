@@ -772,7 +772,8 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
   · rw [List.nil_append] at hx
     rw [List.mem_singleton.mp hx] at ne
     exact (ne T.origin).elim
-  · rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
+  · refine .inr ?_
+    rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
     · rw [T.row.hfr] at hg
       rcases List.mem_cons.mp hg with rfl | hg
       · exact .inl ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, act⟩
@@ -896,7 +897,8 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
   · rw [List.nil_append] at hx
     rw [List.mem_singleton.mp hx]
     exact ⟨_, List.mem_cons_self, home, _, List.mem_cons_self, rfl⟩
-  · rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
+  · refine .inr ?_
+    rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
     · rw [T.row.hfr] at hg
       rcases List.mem_cons.mp hg with rfl | hg
       · exact .inl ⟨_, List.mem_cons_self, act⟩

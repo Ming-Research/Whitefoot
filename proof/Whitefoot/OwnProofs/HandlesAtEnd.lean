@@ -7,7 +7,8 @@ import Whitefoot.OwnProofs.TerminalHandles
 
 When the entry has returned, every other strand has completed: the entry
 joins what it started before it returns, and so does each strand
-(`StrandJoins.rest_done`). So no strand owes a step, holds an object or has a
+(`StrandJoins.rest_done`), and each member that ran in order has ended
+(`SeqRun.MembersEnded`). So no strand owes a step, holds an object or has a
 result to be joined, and no activation left in the store owns anything
 (`settled`). With a status that holds no handle, the handles left are those
 the states of shared objects hold, and a state still there belongs to an
@@ -81,7 +82,7 @@ handles as the states hold of it, and each state still there belongs to an
 object with a handle. -/
 theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : R.StartsWalkTheirType)
     (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : R.ReturnedCopiesOwnNothing)
-    (reach : R.Reached m)
+    (members : R.MembersEnded) (reach : R.Reached m)
     (count : Count R (fun _ => 0) m) (done : m.ended.isSome = true)
     (status : ∀ v, m.ended = some (.owned v) → v.handles = []) :
     (∀ o, m.outstanding o = (stateHandles m.store).count o) ∧
@@ -118,7 +119,8 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : R.
   have unique : Unique m.store := reach.2.2.1.wellFormed.2.1
   have clean : ∀ a ∈ m.store.acts, Clean m.store a := by
     intro a ha
-    obtain ⟨y, hy, _, cover⟩ := count.cover a ha
+    obtain ⟨y, hy, _, cover⟩ := (count.cover a ha).resolve_left fun aside =>
+      aside.2 (members m reach.2.2.1 done a ha aside.1)
     rcases cover with ⟨g, hg, act⟩ | owed | ⟨_, clean⟩
     · by_cases root : y.id = []
       · obtain ⟨_, _, _, _, f, eq, m₀, s, st, evs, r, before, running, result⟩ := returned y hy root
@@ -166,10 +168,10 @@ end HandlesAtEnd
 whose reached machines agree with the analysis. -/
 theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.TerminalHandles := by
-  intro wf row _ frames keeps bare exits starts graph copies _ m premises trace _ done status noHost
+  intro wf row _ frames keeps bare exits starts graph copies members _ m premises trace _ done status noHost
   have reach := SeqRun.reached_of_premises premises
   rcases CountSteps.counted keeps bare exits starts reach (hRun m reach) with count | ⟨_, _, host⟩
-  · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies reach count done status
+  · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies members reach count done status
     have balance := trace.2.1
     refine ⟨fun o => ?_, fun o v mem _ => ?_⟩
     · have := balance o
@@ -190,21 +192,21 @@ theorem releasedExactlyOnce_of_obligations
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P) :
     R.premises m → R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
-    programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
+    programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing → R.MembersEnded →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧
     R.OwnersReleasedAtRows m := by
-  intro hm rows bare exits starts graph copies
+  intro hm rows bare exits starts graph copies members
   have hp := SeqRun.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
   have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
   have owners := scopeAndReturn R hWF hRow hEdge frames rows exits graph copies
   have counted := countHandles R hRun hWF hRow hEdge frames rows bare exits starts m hp
   exact ⟨trace.ended_le,
-    terminalHandles R hRun hWF hRow hEdge frames rows bare exits starts graph copies owners m hm trace counted,
+    terminalHandles R hRun hWF hRow hEdge frames rows bare exits starts graph copies members owners m hm trace counted,
     trace.free, owners m hm⟩
 
 /-! ## Executions that end every handle -/

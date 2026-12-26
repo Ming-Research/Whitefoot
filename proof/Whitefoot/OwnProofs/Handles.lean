@@ -703,22 +703,28 @@ theorem of_reaches (hWF : SeqRun.MachinesWellFormed) {C Ty : Type} [Code C P] [D
     simp [Machine.start]
   · intro m m' src hrm hm hstep
     cases hrm.steps hstep with
-    | shift sh =>
+    | @shift sid _ sh =>
+      have same : ∀ ks o, (m.emit sid ks).outstanding o = m.outstanding o := by
+        intro ks o
+        unfold Machine.emit
+        split <;> rfl
       refine ⟨sh.same.2.2.1.trans hm.1, ?_⟩
       have out : m'.outstanding = m.outstanding := by
         funext o
         simp only [Machine.outstanding, Machine.obj?, sh.same.1]
       rw [out]
-      rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, _, trace⟩
+      rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, _, trace⟩ | ⟨_, _, _, _, trace⟩
       · rw [trace]
         exact hm.2
-      · have next := emit_quiet hm _ _ (bind_quiet sh.next args)
-        have same : ∀ o, (m.emit _ (bindEvents sh.next args)).outstanding o = m.outstanding o := by
-          intro o
-          unfold Machine.emit
-          split <;> rfl
+      · have next := emit_quiet hm sid _ (bind_quiet sh.next args)
         rw [trace]
-        exact ⟨fun o => by rw [← same o]; exact next.2.1 o, next.2.2⟩
+        exact ⟨fun o => by rw [← same (bindEvents sh.next args) o]; exact next.2.1 o, next.2.2⟩
+      · have next := emit_quiet hm sid (activationEnd m sh.last) (by
+          intro k hk
+          obtain ⟨_, rfl⟩ := activationEnd_scope hk
+          simp [quiet])
+        rw [trace]
+        exact ⟨fun o => by rw [← same (activationEnd m sh.last) o]; exact next.2.1 o, next.2.2⟩
     | honest hstep => ?_
     have shape := reached_strands hreal hrm
     cases src with
@@ -826,7 +832,7 @@ handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
   SeqRun.MachinesWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
-  programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
+  programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing → R.MembersEnded →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
     (∀ m₀, R.PassesThrough m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m

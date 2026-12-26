@@ -7,8 +7,8 @@ import Whitefoot.OwnProofs.Suspended
 # A shift keeps both invariants
 
 A shift (`SeqRun.Shift`) leaves its frame at the node it was at, under the
-valuation it had, and writes nothing but the bindings of the activation it may
-begin, which is above every frame of its strand. So no frame reads what it
+valuation it had, and changes nothing but the bindings of the activation it may
+begin or end, which is above every frame of its strand. So no frame reads what it
 writes (`Near`), and the two invariants hold of the machine after it
 (`shiftsAgree`, `shiftsShare`).
 -/
@@ -79,15 +79,15 @@ theorem stack_valued {frames : List (Frame P)} (vals : ∀ g ∈ frames, R.val m
         fun g hg => vals g (List.mem_cons_of_mem _ hg)]
 
 /-- The roots a strand `t` reads but the bindings of the activation a shift may
-begin: those of its strand are of a lower rank. -/
+begin or end: those of its strand are of a lower rank. -/
 def Near (sh : R.Shift m s m') (t : StrandId) (holding : List ObjId) (r : Root) : Prop :=
   Readable R.order.home t holding r ∧
-    (R.order.home sh.next.1 = s → (∀ g ∈ sh.f :: sh.rest, R.order.rank g.act < R.order.rank sh.next) →
-      ∀ a x, r = .binding a x → R.order.home a.1 = s → R.order.rank a < R.order.rank sh.next)
+    ∀ u, sh.Changes u → ∀ a x, r = .binding a x → R.order.home a.1 = s → R.order.rank a < R.order.rank u
 
 theorem near_quiet (here : R.At m) (sh : R.Shift m s m') (holding : List ObjId) :
     OtherStrands.Quiet (Near sh t holding) m m' :=
-  OtherStrands.shift_quiet_of here sh fun home above _ near => Nat.lt_irrefl _ (near.2 home above _ _ rfl home)
+  OtherStrands.shift_quiet_of here sh fun u changes _ near =>
+    Nat.lt_irrefl _ (near.2 u changes _ _ rfl changes.1)
 
 theorem near_same (here : R.At m) (sh : R.Shift m s m') (holding : List ObjId) :
     SameOn (Near sh t holding) m.store m'.store :=
@@ -100,9 +100,9 @@ theorem near_walk (reach : R.Reached m) (sh : R.Shift m s m') (holding : List Ob
     exact ⟨a, x, rfl, StackOrder.targetsAt reach root targets⟩
   · cases q with
     | binding b y =>
-      refine .inl ⟨hq.1.trans hz.1, fun home above c z e mine => ?_⟩
+      refine .inl ⟨hq.1.trans hz.1, fun u changes c z e mine => ?_⟩
       cases e
-      exact Nat.lt_of_le_of_lt (accessible.le hq) (hz.2 home above a x rfl (hq.1.symm.trans mine))
+      exact Nat.lt_of_le_of_lt (accessible.le hq) (hz.2 u changes a x rfl (hq.1.symm.trans mine))
     | constant c => exact .inr (NB.constant c)
     | state o => exact .inr (NB.state o)
     | frozen o => exact False.elim hq
@@ -113,13 +113,13 @@ theorem near_reach (reach : R.Reached m) (sh : R.Shift m s m') (found : m.strand
     (r : Root) (acc : accessible R.order g.act r) (held : stateHeld o.holding r) : Near sh t o.holding r := by
   have ids : R.order.home g.act.1 = t :=
     (ExitHistory.frame_ids reach sh.live (List.mem_of_find?_eq_some found) g mem).trans (ExitOthers.strand_id found)
-  refine ⟨readable_of_accessible ids r acc held, fun _ above a x e mine => ?_⟩
+  refine ⟨readable_of_accessible ids r acc held, fun u changes a x e mine => ?_⟩
   subst e
   have same : t = s := ids.symm.trans (acc.1.symm.trans mine)
   subst same
   obtain rfl := Option.some.inj (sh.found.symm.trans found)
   rw [sh.frames] at mem
-  exact Nat.lt_of_le_of_lt (accessible.le acc) (above g mem)
+  exact Nat.lt_of_le_of_lt (accessible.le acc) (changes.2.1 g mem)
 
 /-- Every strand's stack agrees after a shift, as it stood and valued as
 before. -/
@@ -156,11 +156,13 @@ theorem shares (reach : R.Reached m) (run : R.AgreedRun m) (sh : R.Shift m s m')
       exact same.root r (near_reach reach sh found mem r reached held))
     (fun r _ _ => congrFun (rootTy_same bindings) r) (run.share sh.live t o found g mem)
 
+omit [DecidableEq Ty] in
 /-- The frame a shift moves on has the valuation it had. -/
 theorem head_val (sh : R.Shift m s m') :
     R.val m' { sh.f with point := sh.pt, origin := sh.origin } = R.val m sh.f :=
   sh.vals s _ _ _ _ sh.found sh.now (by rw [sh.frames]; exact List.mem_cons_self) List.mem_cons_self rfl
 
+omit [DecidableEq Ty] in
 /-- The frames below it have theirs. -/
 theorem rest_val (sh : R.Shift m s m') : ∀ g ∈ sh.rest, R.val m' g = R.val m g := fun g hg =>
   sh.vals s _ _ g g sh.found sh.now (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg)
@@ -179,7 +181,8 @@ theorem moved (sh : R.Shift m s m') (kept : (R.valuedAt m).StackAgrees m' holes 
   · have older := (SeqRun.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') rfl rfl _ sh.f sh.rest
       (rest_val sh)).mp older
     have older := (suspendedAgree_point point point' _ sh.rest).mpr older
-    exact suspended_move (rootTy_head sh.node _) sh.rest _ _ _ rfl rfl rfl older
+    exact suspended_move (rootTy_head sh.node _) sh.rest _
+      { sh.f with point := sh.pt } { sh.f with point := sh.pt, origin := sh.origin } rfl rfl rfl older
 
 end
 end ShiftsKeep
@@ -194,13 +197,9 @@ theorem shiftsAgree : ShiftsAgree := by
     obtain rfl := Option.some.inj (sh.now.symm.trans found)
     have kept := stack reach run after sh sh.found
     rw [Strand.awaited_run sh.mode, sh.pending, sh.frames] at kept
-    have none_ : pendingPlaces sh.owed = [] := by
-      rcases sh.drops with e | ⟨_, e, _⟩ <;> rw [e] <;> rfl
-    have awaits : (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed).awaited = [] :=
+    have awaits : (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin).awaited = [] :=
       Strand.awaited_run sh.mode
     rw [awaits]
-    show R.StackAgrees m' [] (pendingPlaces sh.owed) _
-    rw [none_]
     exact moved sh kept
   · have before : m.strand? t = some y := (sh.others same).symm.trans found
     exact (stack_valued fun g hg => sh.vals t y y g g before found hg hg rfl).mp (stack reach run after sh before)

@@ -307,14 +307,13 @@ theorem production_root {m' : Machine P} (reach : R.Reached m) (step : stepAt R.
 
 /-! ## From a host call to the machines at which it waits -/
 
+omit [DecidableEq Ty] in
 /-- A shift leaves each root another strand reads. -/
 theorem shift_root {m' : Machine P} {s id : StrandId} {holding : List ObjId} (sh : R.Shift m s m') (ne : id ≠ s)
     (read : Readable R.order.home id holding r) : RootKept.Same r m.store m'.store := by
-  rcases sh.begun with ⟨store, _⟩ | ⟨_, _, _, home, _⟩
-  · exact .of_eq store
-  · refine sh.root fun x e => ne ?_
-    subst e
-    exact read.symm.trans home
+  refine sh.root fun t changes x e => ne ?_
+  subst e
+  exact read.symm.trans changes.1
 
 /-- A fact `Q` of the strands that wait for the host holds at every machine of
 an agreed run where it holds after each host call that waits, the steps of the

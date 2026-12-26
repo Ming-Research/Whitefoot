@@ -244,7 +244,8 @@ theorem pending_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
             exact ha1
           have hy := strand_eq_of_id reach hy0 hmem hid
           subst hy
-          exact hfr g hg (hga.trans e1)
+          rw [hfr] at hg
+          cases hg
         have s0 : RootKept.Same (.binding a x) m.store
             ((m.emit st.id (activationEnd m act)).dropActivation act).store := by
           rw [Machine.dropActivation_store, Machine.emit_store]

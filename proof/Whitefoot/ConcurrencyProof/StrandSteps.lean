@@ -414,7 +414,7 @@ theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Ma
 /-- A shift counts one more step in its strand's record. -/
 theorem shift_lt {Ty : Type} {R : SeqRun C P Ty} {u v : Machine P} {s : StrandId} (ok : Steady u)
     (sh : R.Shift u s v) : u.taken < v.taken := by
-  have more : sh.st.taken + 1 ≤ (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed).taken :=
+  have more : sh.st.taken + 1 ≤ (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin).taken :=
     taken_of_steps rfl
   refine raised ok.2 (fun x t get => ?_) sh.live sh.found sh.now more
   by_cases here : x = s

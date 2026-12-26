@@ -36,6 +36,14 @@ def dropsOf : List Pending → List ActId
   | .release _ _ :: ps => dropsOf ps
   | .endOfLife _ _ :: ps => dropsOf ps
 
+theorem mem_dropsOf {act : ActId} : ∀ {ps : List Pending}, act ∈ dropsOf ps → Pending.drop act ∈ ps
+  | .drop _ :: _, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_dropsOf h)
+  | .release _ _ :: _, h => List.mem_cons_of_mem _ (mem_dropsOf h)
+  | .endOfLife _ _ :: _, h => List.mem_cons_of_mem _ (mem_dropsOf h)
+
 theorem dropsOf_append : ∀ ps qs : List Pending, dropsOf (ps ++ qs) = dropsOf ps ++ dropsOf qs
   | [], _ => rfl
   | .drop act :: ps, qs => by
@@ -1850,19 +1858,32 @@ end StrandOrigins
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m n : Machine P} {s : StrandId}
 
-/-- A shift ends no activation. -/
-theorem SeqRun.Shift.acts (sh : R.Shift m s n) : ∀ act ∈ m.store.acts, act ∈ n.store.acts := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
-  subst after
+omit [Code C P] in
+/-- A shift ends no activation but that of a member that has ended. -/
+theorem SeqRun.Shift.acts (sh : R.Shift m s n) :
+    ∀ act ∈ m.store.acts, act ∈ n.store.acts ∨ (act = sh.last ∧ sh.Retires) := by
   intro act ha
-  cases shifts with
-  | turn _ _ _ _ _ _ => exact ha
-  | note _ => exact ha
-  | begins _ _ _ _ _ _ _ _ =>
-    show act ∈ (Machine.emit _ _ _).store.acts
-    rw [FrameStep.emit_store]
-    exact (StrandOrigins.ordered _ _ _ m _).1 act ha
-  | owe _ _ _ _ => exact ha
+  rcases sh.begun with ⟨store, _⟩ | ⟨args, _, _, _, _, _, store, _⟩ | ⟨_, _, gone, store, _⟩
+  · rw [store]
+    exact .inl ha
+  · rw [store, (FrameStep.bindArgs_roots _ _ _).1]
+    exact .inl (List.mem_cons_of_mem _ ha)
+  · by_cases same : act = sh.last
+    · exact .inr ⟨same, gone⟩
+    · rw [store]
+      exact .inl (List.mem_filter.mpr ⟨ha, bne_iff_ne.mpr same⟩)
+
+omit [Code C P] in
+/-- A shift ends the activation of no frame. -/
+theorem SeqRun.Shift.framed (sh : R.Shift m s n) {y : Strand P} (mem : y ∈ m.strands) {act : ActId}
+    (held : act ∈ y.frames.map Frame.act ∨ Pending.drop act ∈ y.pending) (ha : act ∈ m.store.acts) :
+    act ∈ n.store.acts := by
+  rcases sh.acts act ha with there | ⟨rfl, gone⟩
+  · exact there
+  · rcases held with held | held
+    · obtain ⟨g, hg, same⟩ := List.mem_map.mp held
+      exact absurd same ((gone.unheld y mem).1 g hg)
+    · exact absurd held (gone.unheld y mem).2
 
 open FrameStep Lineage StrandOrigins in
 /-- A shift keeps what `StrandAt` says of every strand. -/
@@ -1870,10 +1891,15 @@ theorem SeqRun.Shift.everyone (sh : R.Shift m s n) (inv : FrameStep.Inv m) (all 
   have rel : FrameStep.Rel s m n := (SeqRun.Steps.shift sh).rel inv
   have now := sh.now
   have others := fun t (ne : t ≠ s) => sh.others ne
-  have kept := sh.acts
-  obtain ⟨x, f, rest, pt, origin, owed, base, live, found, going, pending, mode, frames, waits, node, shifts, after,
+  have framed : ∀ t y, m.strand? t = some y → ∀ act ∈ heldOf y.frames y.pending, act ∈ m.store.acts →
+      act ∈ n.store.acts := fun t y hy act ha => by
+    refine sh.framed (List.mem_of_find?_eq_some hy) ?_
+    rcases List.mem_append.mp ha with ha | ha
+    · exact .inl ha
+    · exact .inr (mem_dropsOf ha)
+  obtain ⟨x, f, rest, pt, origin, base, live, found, going, pending, mode, frames, waits, node, shifts, after,
     vals⟩ := sh
-  have now : n.strand? s = some (SeqRun.shiftedTo x f rest pt origin owed) := now
+  have now : n.strand? s = some (SeqRun.shiftedTo x f rest pt origin) := now
   have there : ∀ t, Present n t ↔ Present m t := fun t => by
     by_cases e : t = s
     · subst e
@@ -1894,51 +1920,22 @@ theorem SeqRun.Shift.everyone (sh : R.Shift m s n) (inv : FrameStep.Inv m) (all 
       exact longest y (List.mem_of_find?_eq_some hy) pre
     | note _ => exact w.ran f top
     | begins _ _ _ _ _ _ _ _ => exact w.ran f top
-    | owe _ _ _ _ => exact w.ran f top
-  have drops : owed = [] ∨ (owed = [.drop (origin, 0)] ∧ (origin, 0) ∈ m.store.acts ∧
-      ∀ g ∈ x.frames, g.act ≠ (origin, 0)) := by
-    cases shifts with
-    | turn _ _ _ _ _ _ => exact .inl rfl
-    | note _ => exact .inl rfl
-    | begins _ _ _ _ _ _ _ _ => exact .inl rfl
-    | owe here unheld _ _ => exact .inr ⟨rfl, here, (unheld x (List.mem_of_find?_eq_some found)).1⟩
-  have held : heldOf x.frames x.pending = x.frames.map Frame.act := by
-    rw [pending]
-    exact heldOf_nil rfl
-  have after' : heldOf (SeqRun.shiftedTo x f rest pt origin owed).frames
-      (SeqRun.shiftedTo x f rest pt origin owed).pending = x.frames.map Frame.act ++ dropsOf owed := by
-    rw [frames]
+    | retires _ _ _ _ _ _ => exact w.ran f top
+  have held : heldOf (SeqRun.shiftedTo x f rest pt origin).frames (SeqRun.shiftedTo x f rest pt origin).pending =
+      heldOf x.frames x.pending := by
+    rw [pending, frames]
     rfl
-  have old : ∀ act ∈ x.frames.map Frame.act, act ∈ heldOf x.frames x.pending := fun act ha => by
-    rw [held]
-    exact ha
   intro t z hz
   by_cases e : t = s
   · subst e
     obtain rfl := Option.some.inj (now.symm.trans hz)
     refine ⟨fun act ha => ?_, fun act ha => ?_, ?_, fun g hg => ?_, fun done => ?_, fun i hi => ?_⟩
-    · rw [after'] at ha
-      rcases List.mem_append.mp ha with ha | ha
-      · exact growth.owner (w.owner act (old act ha))
-      · rcases drops with rfl | ⟨rfl, _⟩
-        · simp [dropsOf] at ha
-        · obtain rfl : act = (origin, 0) := by simpa [dropsOf] using ha
-          exact growth.owner org
-    · rw [after'] at ha
-      rcases List.mem_append.mp ha with ha | ha
-      · exact kept act (w.live act (old act ha))
-      · rcases drops with rfl | ⟨rfl, here, _⟩
-        · simp [dropsOf] at ha
-        · obtain rfl : act = (origin, 0) := by simpa [dropsOf] using ha
-          exact kept _ here
-    · rw [after']
-      have nodup := w.nodup
-      rw [held] at nodup
-      rcases drops with rfl | ⟨rfl, _, apart⟩
-      · simpa [dropsOf] using nodup
-      · refine List.nodup_append.mpr ⟨nodup, by simp [dropsOf], fun u hu v hv eq => ?_⟩
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hu
-        exact apart g hg (eq.trans (by simpa [dropsOf] using hv))
+    · rw [held] at ha
+      exact growth.owner (w.owner act ha)
+    · rw [held] at ha
+      exact framed t x found act ha (w.live act ha)
+    · rw [held]
+      exact w.nodup
     · rcases List.mem_cons.mp hg with rfl | hg
       · exact growth.owner org
       · exact growth.owner (w.ran g (by rw [frames]; exact List.mem_cons_of_mem _ hg))
@@ -1948,9 +1945,10 @@ theorem SeqRun.Shift.everyone (sh : R.Shift m s n) (inv : FrameStep.Inv m) (all 
     · refine growth.present i (w.kids i ?_)
       rw [frames]
       exact hi
-  · have v := all t z ((others t e).symm.trans hz)
-    exact ⟨fun act ha => growth.owner (v.owner act ha), fun act ha => kept act (v.live act ha), v.nodup,
-      fun g hg => growth.owner (v.ran g hg), v.done, fun i hi => growth.present i (v.kids i hi)⟩
+  · have before := (others t e).symm.trans hz
+    have v := all t z before
+    exact ⟨fun act ha => growth.owner (v.owner act ha), fun act ha => framed t z before act ha (v.live act ha),
+      v.nodup, fun g hg => growth.owner (v.ran g hg), v.done, fun i hi => growth.present i (v.kids i hi)⟩
 
 theorem SeqRun.At.everyone (h : R.At m) : StrandOrigins.Everyone m := by
   refine h.invariant StrandOrigins.Everyone (StrandOrigins.everyone_start R.code) fun u v src here old goes => ?_

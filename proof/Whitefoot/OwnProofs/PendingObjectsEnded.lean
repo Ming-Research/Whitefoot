@@ -360,8 +360,7 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     unfold PendingObjectsEnded
     rw [sh.strands, setStrand_strands]
     refine lifted.set (QueueEnded.of_binding fun _ _ mem => ?_)
-    obtain ⟨_, e⟩ := sh.owes _ mem
-    cases e
+    cases mem
   | honest step => ?_
   cases src with
   | host =>

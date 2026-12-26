@@ -588,12 +588,15 @@ private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept
   cases path.steps step with
   | shift sh =>
     refine ⟨sh.same.2.2.1.trans h.1, ?_⟩
-    rcases sh.begun with ⟨store, trace⟩ | ⟨args, _, _, _, _, _, store, trace⟩
+    rcases sh.begun with ⟨store, trace⟩ | ⟨args, _, _, _, _, _, store, trace⟩ | ⟨_, _, _, store, trace⟩
     · rw [store, trace]
       exact h.2
     · rw [store, trace]
       simp only [Machine.emit, h.1, ↓reduceIte]
       exact h.2.args _ args
+    · rw [store, trace]
+      have ended := (Kept.drop h _ sh.last).2
+      rwa [Machine.dropActivation_store, Machine.emit_store] at ended
   | honest step => ?_
   cases src with
   | host =>

@@ -50,7 +50,7 @@ def GuardReadsDeclared : Prop :=
     (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn : String)
     (i : Nat) (g : Fn T K) (v : BodyView T) (q : Place),
     Accepted prog r.states →
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.Reached m →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.run.Reached m →
     HeadersMatchTheirStatements R → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
     m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →

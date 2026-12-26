@@ -57,7 +57,7 @@ theorem before (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode =
       R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
   obtain ⟨_, _, hss⟩ := stepBy_next h.2.2.2.1
   have live := (stepStrand_next_shape hss).1
-  refine ⟨⟨h.1.2.2.1, live, h.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
+  refine ⟨⟨⟨h.1.2.2.1, h.1.2.2.1.busy h.2.2.2.1 h.2.2.1 hp hm hfr⟩, live, h.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
   have stack := h.2.1.2 live s st h.2.2.1
   rw [Strand.awaited_run hm, hp] at stack
   rw [hfr] at stack ⊢

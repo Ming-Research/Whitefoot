@@ -360,7 +360,7 @@ theorem entry_node (reach : R.Reached m) (live : m.ended = none) (found : m.stra
     (pending : st.pending = []) (mode : st.mode = .run) {rest : List (Frame P)} (frames : st.frames = f :: rest)
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) :
     j < b.nodes.length := by
-  obtain ⟨fn', j', b', at0, body', inside⟩ := node_at reach.1 reach.2.2.1 live found pending mode frames
+  obtain ⟨fn', j', b', at0, body', inside⟩ := running_node reach.1 reach.2.2.1 live found pending mode frames
   rw [point] at at0
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj at0)
   obtain rfl := Option.some.inj (body'.symm.trans body)

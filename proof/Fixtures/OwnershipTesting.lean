@@ -1934,18 +1934,18 @@ example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeK
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : R.RowsKeepHandles)
     (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) :
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded) :
     HandlesEndedOrKept m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc hd).2.1
 
 example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : R.RowsKeepHandles)
     (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded)
     (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1.allEnded acyclic
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc hd).2.1.allEnded acyclic
 
 example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (hb : ∀ pt, R.idle pt = false)

@@ -2178,7 +2178,7 @@ private theorem shift_inv {m m' : Machine P} {s : StrandId} (real : R.realizes) 
   have top : sh.f ∈ sh.st.frames := by rw [sh.frames]; exact List.mem_cons_self
   have owned := ((reached_kept real here).2 _ hmem).1 _ top
   refine ⟨?_, ?_⟩
-  · rcases sh.begun with ⟨store, _⟩ | ⟨args, _, refs, home, above, _, store, _⟩
+  · rcases sh.begun with ⟨store, _⟩ | ⟨args, _, refs, home, above, _, store, _⟩ | ⟨_, _, _, store, _⟩
     · rw [store]
       exact inv.1
     · rw [store]
@@ -2192,26 +2192,28 @@ private theorem shift_inv {m m' : Machine P} {s : StrandId} (real : R.realizes) 
         ⟨within, fun b x e => by obtain ⟨rfl, _⟩ := Root.binding.inj e; exact lt⟩
       rw [eq] at ht ⊢
       obtain rfl := Option.some.inj ht
-      refine ⟨⟨fun q hq => ?_, fun b hb => by cases hb⟩, fun q hq => by cases hq, fun _ => ⟨?_, rfl⟩⟩
+      refine ⟨⟨fun q hq => ?_, fun b hb => (by cases hb)⟩, fun q hq => (by cases hq), fun _ => ⟨?_, rfl⟩⟩
       · rw [List.mem_singleton.mp hq]
         exact within
       · exact List.all_eq_true.mpr fun q hq => by
           rw [List.mem_singleton.mp hq]
           exact Below.outside under
+    · rw [store]
+      exact inv.1.drop _
   · rw [sh.strands, Strands.setStrand_strands]
     refine stacks_set rfl (fun x hx => (inv.2 x hx).grow here.lawful grow) ⟨?_, ?_, ?_, stk.result⟩
     · refine ⟨?_, dests, below, rest⟩
       exact (sh.home (owned.2.trans hid)).trans (owned.1.trans hid).symm
     · intro g hg
       rcases List.mem_cons.mp hg with rfl | hg
-      · exact Nat.lt_of_lt_of_le (stk.counted _ top) (grow _)
+      · exact Nat.lt_of_lt_of_le (stk.counted sh.f top) (grow _)
       · exact Nat.lt_of_lt_of_le (stk.counted g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg)) (grow _)
     · intro g hg
       rcases List.mem_cons.mp hg with rfl | hg
       · show R.order.rank sh.f.act < R.order.rank (sh.origin, (m'.counts sh.origin).acts)
         rcases sh.above with same | above
         · rw [same]
-          exact Nat.lt_of_lt_of_le (stk.above _ top) (here.lawful.mono _ (grow _))
+          exact Nat.lt_of_lt_of_le (stk.above sh.f top) (here.lawful.mono _ (grow _))
         · exact Nat.lt_of_lt_of_le above (here.lawful.mono _ (grow _))
       · exact Nat.lt_of_lt_of_le (stk.above g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg))
           (here.lawful.mono _ (grow _))

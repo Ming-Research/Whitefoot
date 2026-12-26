@@ -1516,8 +1516,8 @@ variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
 /-- A turn changes the record of its strand alone. -/
 theorem SeqRun.Turned.rel {s : StrandId} {x : Strand P} {f : Frame P} {rest : List (Frame P)} {pt : P}
     {origin : StrandId} (turn : R.Turned m s x f rest pt origin) (inv : FrameStep.Inv m) :
-    FrameStep.Rel s m (m.setStrand (SeqRun.shiftedTo x f rest pt origin [])) := by
-  refine (FrameStep.Rel.refl inv).record turn.found (StepWalk.found_id turn.found) fun g hg => ?_
+    FrameStep.Rel s m (m.setStrand (SeqRun.shiftedTo x f rest pt origin)) := by
+  refine (FrameStep.Rel.refl inv).record turn.found (StepWalk.found_id (m := m) turn.found) fun g hg => ?_
   rcases List.mem_cons.mp hg with rfl | hg
   · exact turn.used
   · exact inv.frames x (List.mem_of_find?_eq_some turn.found) g (by rw [turn.frames]; exact List.mem_cons_of_mem _ hg)
@@ -1526,7 +1526,8 @@ theorem SeqRun.Turned.rel {s : StrandId} {x : Strand P} {f : Frame P} {rest : Li
 theorem SeqRun.Steps.rel {src : StepSource} (inv : FrameStep.Inv m) (step : R.Steps m src m') :
     FrameStep.Rel src.concerns m m' :=
   StepWalk.goes (FrameStep.frameWalk R.code R.env src.concerns) (FrameStep.frameHost src.concerns)
-    (FrameStep.Rel.refl inv) rfl rfl step fun _ _ _ _ _ turn => turn.rel inv
+    (FrameStep.Rel.refl inv) rfl rfl step (fun _ act k => k.drop act)
+    fun _ _ _ _ _ turn => turn.rel inv
 
 theorem SeqRun.At.inv (h : R.At m) : FrameStep.Inv m :=
   h.invariant FrameStep.Inv (FrameStep.inv_start R.code) fun _ _ _ here inv goes => ((here.steps goes).rel inv).now
