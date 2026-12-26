@@ -557,8 +557,12 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-release-stops-extend-the-run-inductions-there-are
-The run facts part L4's release stops need are parts of the inductions that count handles, follow joins, track frames and fit open states.
+The run facts part L4's release stops need are parts of the inductions that count handles and keep their objects' creation types, follow joins, track frames and fit open states.
 - rejected: an agent proposed inductions of their own, leaving the merged proofs as they were; the architect rejected it for the owner, because each change of a machine step would edit about four more case splits and the parts on rows and handles would need a bridge to the same facts.
+
+### decision l4-handle-types-are-a-row-premise-of-their-own
+Beside `RealizesProgram`, `RowsKeepHandleTypes` says that each handle a row hands on, in a result, an argument or a returned value, is one its accesses found at that type.
+- rejected: an agent proposed adding the comparison to the realization relation; the architect rejected it for the owner, because merged definitions and proofs would change and collide with the works changing the same definition.
 
 ### decision l4-frame-invariant-says-only-live-bindings-own
 Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
@@ -783,6 +787,11 @@ Each arrival of the Lean model's symbolic code lists its edge's values: a call's
 In the Lean machine and symbolic code, a test's edge into a block that runs no statement ends at a point of its own, so that a join's inputs come from distinct points.
 - rejected: an agent proposed that the machine or the arrival record carry the number of the edge taken; the architect rejected it for the owner, because the machine's control and the comparison of machines would change, and many proved theorems with them.
 - rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
+
+### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
+Part L8 reads an overlap member run in order as an arrival, at its statement, of the activation that reached the site; the second member goes on from the state the first left.
+- rejected: an agent proposed keeping the meaning of an arrival and giving each member a symbolic code and state of its own; the architect rejected it for the owner, because one statement would have two states to prove equal and keep equal.
+- rejected: an agent proposed proving a step-by-step correspondence with the program without sites and carrying its conclusions over; the architect rejected it for the owner, because numbering and inputs differ, every chapter's premises would be converted, and it is the most work.
 
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.

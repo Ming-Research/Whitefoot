@@ -115,8 +115,7 @@ def SeparatesAt (J : Judges Q) (r : LaunchReading P Q T) (pt : P) : Prop :=
 
 /-- `SeparatesAt` at each point a source's code launches a site from. -/
 def SeparatesAsOwn7 (c : SiteCode) (J : Judges Q) (r : LaunchReading SourcePt Q T) : Prop :=
-  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → pt.phase ≠ memberReturnPhase →
-    SeparatesAt J r pt
+  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → SeparatesAt J r pt
 
 /-- What the state at a launch says is true at the launching machine `m₀`.
 

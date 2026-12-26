@@ -1757,10 +1757,13 @@ frame agreement as input.
   pass the strengthened exit check. Neither instance takes a new
   hypothesis or uses the theorem about recorded walks below.
 
-Items #1952 (`beginType`) and #1953 (`guardFit`, `openFit`) owe the general
-derivation, and #1225 what it needs of the translation table's rows
-([what the two derivations prove](LEAN-L4/1943.md#what-1952-and-1953-prove)). Together they must connect creation to the handle read by the
-statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2],
+The general derivation of `beginType` connects creation to the handle read by
+the statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2].
+It is proved ([#1952](LEAN-L4/1952.md)) from two premises: that the translation
+table's rows keep the types of the handles they hand on, in arguments and
+returned values as in operation results (#1225), and that no literal holds a
+handle (#762). Item #1953 (`guardFit`, `openFit`) owes the rest
+([its plan](LEAN-L4/1943.md#what-1952-and-1953-prove)): it must
 establish restoration from the operations [SET-1, OP-10 through OP-12],
 and obtain guard fit from initialization or the last handback and
 exclusive access [SHARE-2, SHARE-3].
@@ -10888,7 +10891,11 @@ whole run before the other.
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
-  functions wait and the fit of the states' contents. `statementObjectsLive_of_realizes`
+  functions wait and the fit of the states' contents. Since #1952 it also takes
+  that the rows keep the types of the handles they hand on
+  (`RowsKeepHandleTypes`) and that no literal holds a handle
+  (`literalsWithoutHandles`), which the count alone does not
+  ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11612,8 +11619,11 @@ transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles, `HostValuesHoldNoHandle` and, since #1943, which
 functions wait (`WaitsFormed`) and the fit of the states' contents
-(`StateContentsFit`). It only protects the objects of unfinished statements.
-The release and counting statements still need their own
+(`StateContentsFit`). Since #1952 ([its record](LEAN-L4/1952.md)) the provider
+also owes that its rows keep the types of the handles they hand on
+(`RowsKeepHandleTypes`), and the program that no literal holds a handle
+(`literalsWithoutHandles`). It only protects the objects of unfinished
+statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements

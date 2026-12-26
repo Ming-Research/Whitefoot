@@ -48,11 +48,17 @@ fn nested(matrix: &Array<Array<u8, 2>, 2>, row: u64, column: u64) -> result: u8 
   return digit - 1_u8;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
-  let values = array_filled::<u8, 2>(value: 1_u8);
+fn guarded(given: Array<u8, 2>) -> result: u8 pure {
+  let values = given;
   if 1_u8 <= values[1_u64] {
     let digit = symbolic::<1>(values: &values);
-    return std::process::exit_status(code: digit);
+    return digit;
   }
-  return std::process::exit_status(code: 1_u8);
+  return 1_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u8, 2>(value: 1_u8);
+  let digit = guarded(given: values);
+  return std::process::exit_status(code: digit);
 }

@@ -249,6 +249,7 @@ import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.SourceNames
 import Whitefoot.SourceViews
+import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness
@@ -406,6 +407,7 @@ import Whitefoot.ConcurrencyProof.ReorderOrders
 import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.HostTermination
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberLineage.Locality
@@ -693,6 +695,13 @@ import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
+import Whitefoot.OwnProofs.TypedHandles
+import Whitefoot.OwnProofs.CreationTrail
+import Whitefoot.OwnProofs.TypedRoots
+import Whitefoot.OwnProofs.RowFound
+import Whitefoot.OwnProofs.EventHandles
+import Whitefoot.OwnProofs.TransferHandles
+import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitExclusive
@@ -792,6 +801,7 @@ import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.StructuralRow
 import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.FitEdit
+import Whitefoot.OwnProofs.SourceHandles
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape

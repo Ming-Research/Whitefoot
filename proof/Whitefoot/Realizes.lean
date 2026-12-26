@@ -4057,19 +4057,13 @@ walk of every interleaving checks it of one code
 def StatementObjectsLive {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
   ∀ m : Machine P, Reaches c env (Machine.start c) m → m.statementsLive
 
-/-- At machine `m` the state of each shared object fits the type it was
-created with wherever a statement is about to read it or hand it back
-[SHARE-2, SHARE-3]. The facts are independent of frame agreement and of the
-selection of any holder. -/
-structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+/-- At machine `m` the state of each shared object fits the type its
+statement's binding declares wherever a guard is about to read it or a row
+hands it back [SHARE-2, SHARE-3]. The facts are independent of frame agreement
+and of the selection of any holder. -/
+structure StatesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (m : Machine P) : Prop where
-  /-- A begin names an object some creation made, at each type a creation on a
-  path to `m` made it with (`beginAtType`). Key membership is required even
-  before recovering a creation from realization. -/
-  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture c m st = some (f, after, o) →
-    m.walks.any (·.1 == o) = true ∧
-      ∀ t, CreatedAs c env prog nodeOf m o t → beginAtType tc prog nodeOf st.frames f after o t = true
   /-- A guard about to be tested reads a whole state of its statement's type
   (`guardStateFit`). -/
   guardFit : m.ended = none → ∀ st ∈ m.strands, guardStateFit tc prog nodeOf m st = true
@@ -4079,6 +4073,19 @@ structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCell
     nodeOf f.point = some (fn, j) →
     rowStateFit (nodeAt? tc prog pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
+
+/-- At machine `m` the state of each shared object fits the type it was
+created with wherever a statement is about to read it or hand it back
+(`StatesFit`), where a begin names its object at that type. -/
+structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (m : Machine P) : Prop extends StatesFit c env tc pr prog nodeOf m where
+  /-- A begin names an object some creation made, at each type a creation on a
+  path to `m` made it with (`beginAtType`). Key membership is required even
+  before recovering a creation from realization. -/
+  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture c m st = some (f, after, o) →
+    m.walks.any (·.1 == o) = true ∧
+      ∀ t, CreatedAs c env prog nodeOf m o t → beginAtType tc prog nodeOf st.frames f after o t = true
 
 /-- At machine `m` a row that begins a statement does so where no frame of its
 strand names state, and a row of a frame passed a state of its caller's
@@ -4159,7 +4166,9 @@ statement about runs has it. What holds of the shared objects themselves is no
 part of it: a statement about a run takes it of the machines passed
 (`MachineFacts`), and `reached_of_realizes` proves it of every run of a
 realized program whose rows keep the handles, whose waiting is formed
-(`WaitsFormed`) and whose states' contents fit (`ContentsFit`). -/
+(`WaitsFormed`), whose rows keep the types of the handles
+(`RowsKeepHandleTypes`), whose literals hold none (`literalsWithoutHandles`) and
+whose states' contents fit (`StatesFit`). -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
