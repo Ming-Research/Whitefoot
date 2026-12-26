@@ -17,7 +17,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m u : 
   {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {fn : Nat}
   {chosen : Place → Prop} {b : Body Ty} {w : Call}
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 private theorem reaches_of_above {s : StrandId} {d : Nat} (path : R.PassesAbove s d m u) :
     R.Passes m u := by
   induction path with

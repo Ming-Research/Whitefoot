@@ -271,7 +271,7 @@ private theorem Dead.strand [DecidableEq Ty] {R : SeqRun C P Ty} (h : Dead D m.s
     have old := h st mem
     rw [hp] at old
     rw [stepStrand_pending hend hs hc hex hp] at step
-    exact Dead.pending reach.2.2.1 mem
+    exact Dead.pending reach.2.2.1.raw mem
       (st := { st with steps := st.steps + 1, pending := ps }) hp hD h old.tail step
   | nil =>
     rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
@@ -348,8 +348,8 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     simp at hm
   intro x y src hr _ h step
   have step := hr.2.2.1.honest step
-  have path := hr.2.2.1.raw
-  have ds := OtherStep.deadStays_step path step
+  have path := hr.2.2.1
+  have ds := OtherStep.deadStays_step path.raw step
   have lifted : Dead (EndedAt y) x.strands := fun t ht => QueueEnded.lift (h t ht) ds
   have hD : ∀ z : Machine P, z.objects = y.objects → ∀ o, EndedAt z o → EndedAt y o := by
     intro z hz o ⟨b, hb, hd⟩
