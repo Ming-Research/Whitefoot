@@ -24,7 +24,8 @@ condition of acceptance.
 
 - `agree`: the views describe one program. The reading of a program (#762)
   proves it of the two views it gives.
-- `calls` and `rows`: the program is within the limit #1891 removes.
+- `calls` and `rows`: the program is within the limit that #2018 (positions and
+  window parts), #2090 (captured lengths) and #1891 (the rest) remove.
 - `read`: each call is a written one chapters 4, 6 and 8 accept (#762).
 - `formations`: each formation and each selection through a reference is a
   written one chapter 6 types (#762).
