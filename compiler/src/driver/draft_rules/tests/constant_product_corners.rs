@@ -160,15 +160,16 @@ fn a_range_clause_owes_a_product_at_each_index() {
     ]);
 }
 
-/// [CONST-1, REL-2, OP-17] a length that is a quotient is one value, which a
-/// product keeps as a factor, and is no other quotient.
+/// [CONST-1, REL-1, OP-17] a length that is a quotient is one value and is no
+/// other quotient: the tested domain is of the operands in their order.
 #[test]
-fn a_quotient_length_is_a_factor() {
+fn a_quotient_length_is_one_value() {
     let program = |tested: &str| {
         format!("fn probe<const n: u64>(a: Array<u8, n / 2>, b: Array<u8, n / 3>, x: u64) -> r: u64 pure {{ if {tested} {{ let product = a.len * x; return product; }} return 0_u64; }}\n")
     };
     hold(vec![
-        ("its own", program("x *defined a.len"), Accept),
-        ("the other", program("x *defined b.len"), Reject("OP-17", "a.len * x")),
+        ("its own", program("a.len *defined x"), Accept),
+        ("its own, the operands exchanged", program("x *defined a.len"), Reject("OP-17", "a.len * x")),
+        ("the other", program("b.len *defined x"), Reject("OP-17", "a.len * x")),
     ]);
 }
