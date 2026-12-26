@@ -105,7 +105,7 @@ theorem walks_read {P : Type} (r : StrandReach) {t : Store} {p : Place} {held : 
   cases defined : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined t r.holding with
   | true => exact .inl fun k acc => by simp [execRow, defined, there]
   | false =>
-    exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", rfl,
+    exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", by decide +kernel,
       fun k acc => by simp [execRow, defined]⟩
 
 /-! ## The row beside the arrival -/
