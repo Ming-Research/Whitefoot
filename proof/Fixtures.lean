@@ -317,6 +317,7 @@ import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.LaunchConditions
+import Fixtures.LaunchCover
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.UntypedInvariantReadings
@@ -357,6 +358,7 @@ import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
