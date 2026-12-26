@@ -39,7 +39,9 @@ records (#762). Three things stand between them.
 
 `research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
 premise of `ChapterPremises`, and the item that owes it;
-`S5-PREMISES/1882.md` and `S5-PREMISES/2067.md` beside it do so for chapter 12.
+`S5-PREMISES/1882.md` and `S5-PREMISES/2067.md` beside it do so for chapter 12,
+and `S5-PREMISES/1915.md` has the rows that parallel groups concern; each holds
+where it differs from the list.
 -/
 
 namespace Kernel
@@ -97,7 +99,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
   cases race
 
 /-- The symbolic code describes the code: every execution has a newest
-machine, which is of one of the three kinds. -/
+machine, which is of one of the two kinds. -/
 theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env) :
     Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of := by
@@ -105,8 +107,7 @@ theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : Rac
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    rcases memberKinds m with kind | kind | kind
-    · exact h.noMember.describes free m prior ex kind
+    rcases memberKinds m with kind | kind
     · exact h.inOrder.describes free m prior ex kind
     · exact h.overlapped.describes free m prior ex kind
 
@@ -118,8 +119,7 @@ theorem StatePremises.stops (h : StatePremises (R := R) src env) (free : RaceFre
     StopsExcluded (R.code src) env .operations := by
   intro m s why reach stuck
   obtain ⟨prior, ex⟩ := execution_of_reaches reach
-  rcases memberKinds m with kind | kind | kind
-  · exact h.noMember.stops free m prior ex kind (cov _ ex) s why stuck
+  rcases memberKinds m with kind | kind
   · exact h.inOrder.stops free m prior ex kind (cov _ ex) s why stuck
   · exact h.overlapped.stops free m prior ex kind (cov _ ex) s why stuck
 
@@ -171,7 +171,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners h.ownership.waits (h.ownership.contents free)
+      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
   have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded h.contexts h.rows.texts free
   intro m reach s why stuck
   cases owner : stuckOwner why with

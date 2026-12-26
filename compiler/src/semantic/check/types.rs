@@ -12,8 +12,9 @@ use crate::{
 
 use super::super::model::{
     CheckedConst, CheckedConstant, CheckedConstantId, CheckedEffectStep, CheckedElement,
-    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedStatePath, CheckedType, CheckedValue,
-    ConstOperation, FloatType, IntegerType, WindowShape, evaluate_const_operation,
+    CheckedField, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedStatePath, CheckedType,
+    CheckedValue, ConstOperation, FloatType, IntegerType, NominalId, WindowShape,
+    evaluate_const_operation,
 };
 use super::super::places::WindowPart;
 use super::floats::parse_float_literal;
@@ -1112,16 +1113,21 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// One construction cvalue [CONST-2] totally defining a struct-typed
-    /// constant. The constructor's complete instance must match the declared
-    /// type, and the written fields must be the declared
-    /// fields in exact declared order [GRAM-8], each field value a cvalue of
-    /// the declared field type.
+    /// constant, or under the draft's rules an enum-typed one. The
+    /// constructor's complete instance must match the declared type, and the
+    /// written fields must be the declared fields in exact declared order
+    /// [GRAM-8], each field value a cvalue of the declared field type.
     fn parse_const_construction(
         &mut self,
         check_context: &CheckContext<'_>,
         node: NodeId,
         expected: CheckedType,
     ) -> Result<CheckedValue, CheckStop> {
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && let Some(value) = self.parse_const_variant(check_context, node, expected)?
+        {
+            return Ok(value);
+        }
         let CheckedType::Nominal(id) = expected else {
             return self.types.declarations.issue_node(
                 SemanticRule::Const2,
@@ -1140,29 +1146,7 @@ impl<'unit> Checker<'_, 'unit> {
             };
             fields.clone()
         };
-        // [MOD-5, TYPE-2] a const construction names every field, so outside
-        // the struct's declaring module each must be published and none may
-        // be readonly, exactly as for a runtime construction.
-        for (index, field) in declared_fields.iter().enumerate() {
-            self.types.reject_inaccessible_field(
-                check_context,
-                id,
-                None,
-                index,
-                &field.name,
-                node,
-            )?;
-            if field.readonly && self.types.field_withholds_writes(check_context, id, field) {
-                return self.types.declarations.issue_node(
-                    SemanticRule::Mod5,
-                    node,
-                    SemanticIssueKind::InaccessibleField {
-                        field: field.name.clone(),
-                        reason: "a readonly field takes its value only from its declaring module, so a construction outside that module is refused; use one of its operations",
-                    },
-                );
-            }
-        }
+        self.reject_const_field_access(check_context, node, id, None, &declared_fields)?;
         // The constructor is named as the source writes its type, with an
         // instance's type and const arguments [GRAM-3].
         let constructor_name = self.types.checked_type_name(expected)?;
@@ -1227,6 +1211,122 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticIssueKind::InvalidConstValue,
             );
         }
+        let fields = self.parse_const_fields(check_context, node, constructor_name, &declared_fields)?;
+        Ok(CheckedValue::Struct {
+            ty: expected,
+            fields,
+        })
+    }
+
+    /// One construction of an enum's variant [CONST-2, TYPE-6] naming the
+    /// enum instance `expected` is and writing the variant's payload fields as
+    /// a struct's are written; `None` where `expected` is no enum.
+    fn parse_const_variant(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        expected: CheckedType,
+    ) -> Result<Option<CheckedValue>, CheckStop> {
+        let of_enum = match expected {
+            CheckedType::Bool => true,
+            CheckedType::Nominal(id) => matches!(self.types.nominal(id)?.kind, CheckedNominalKind::Enum { .. }),
+            _ => false,
+        };
+        if !of_enum {
+            return Ok(None);
+        }
+        let usage = self
+            .types
+            .declarations
+            .use_at(check_context, node, LexicalUseRole::Construct)?;
+        let (target, constructor_name) = (usage.target(), usage.spelling().to_owned());
+        let constructor = match target {
+            ResolvedTarget::Prelude(id @ (BuiltinPreludeId::TRUE | BuiltinPreludeId::FALSE)) => {
+                if expected != CheckedType::Bool {
+                    return self.invalid_const_value(node);
+                }
+                self.parse_const_fields(check_context, node, constructor_name, &[])?;
+                return Ok(Some(CheckedValue::Bool(id == BuiltinPreludeId::TRUE)));
+            }
+            ResolvedTarget::Prelude(id) => {
+                self.prelude_constructor(check_context, node, id, &GenericSubstitution::default())?
+            }
+            ResolvedTarget::Source { declaration, .. } => {
+                self.source_constructor(check_context, node, declaration, &GenericSubstitution::default())?
+            }
+            _ => return self.invalid_const_value(node),
+        };
+        let super::Constructor::Enum { nominal, variant } = constructor else {
+            return self.invalid_const_value(node);
+        };
+        if expected != CheckedType::Nominal(nominal) {
+            return self.invalid_const_value(node);
+        }
+        let CheckedNominalKind::Enum { variants } = &self.types.nominal(nominal)?.kind else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        let selected = variants
+            .get(variant as usize)
+            .cloned()
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        self.reject_const_field_access(check_context, node, nominal, Some(variant as usize), &selected.fields)?;
+        let fields = self.parse_const_fields(check_context, node, constructor_name, &selected.fields)?;
+        Ok(Some(CheckedValue::Enum {
+            ty: expected,
+            variant: selected.tag,
+            fields,
+        }))
+    }
+
+    fn invalid_const_value<T>(&self, node: NodeId) -> Result<T, CheckStop> {
+        self.types
+            .declarations
+            .issue_node(SemanticRule::Const2, node, SemanticIssueKind::InvalidConstValue)
+    }
+
+    fn reject_const_field_access(
+        &self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        owner: NominalId,
+        variant: Option<usize>,
+        declared: &[CheckedField],
+    ) -> Result<(), CheckStop> {
+        // [MOD-5, TYPE-2] a const construction names every field, so outside
+        // the struct's declaring module each must be published and none may
+        // be readonly, exactly as for a runtime construction.
+        for (index, field) in declared.iter().enumerate() {
+            self.types.reject_inaccessible_field(
+                check_context,
+                owner,
+                variant,
+                index,
+                &field.name,
+                node,
+            )?;
+            if field.readonly && self.types.field_withholds_writes(check_context, owner, field) {
+                return self.types.declarations.issue_node(
+                    SemanticRule::Mod5,
+                    node,
+                    SemanticIssueKind::InaccessibleField {
+                        field: field.name.clone(),
+                        reason: "a readonly field takes its value only from its declaring module, so a construction outside that module is refused; use one of its operations",
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The values the construction at `node` writes for `declared_fields`: each
+    /// with its label, in declared order [GRAM-8].
+    fn parse_const_fields(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        constructor: String,
+        declared_fields: &[CheckedField],
+    ) -> Result<Vec<CheckedValue>, CheckStop> {
         let labels = self.types.declarations.tree.direct_identifiers(node)?;
         let values = self
             .types
@@ -1242,29 +1342,26 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Gram8,
                 node,
                 SemanticIssueKind::InvalidConstructionFields {
-                    constructor: constructor_name,
+                    constructor,
                     declared_fields: declared_field_names,
                 },
             );
         }
         let mut fields = Vec::with_capacity(declared_fields.len());
-        for ((label, value), declared) in labels.iter().zip(&values).zip(&declared_fields) {
+        for ((label, value), declared) in labels.iter().zip(&values).zip(declared_fields) {
             if self.types.declarations.tree.token_bytes(*label)? != declared.name.as_bytes() {
                 return self.types.declarations.issue_node(
                     SemanticRule::Gram8,
                     node,
                     SemanticIssueKind::InvalidConstructionFields {
-                        constructor: constructor_name,
+                        constructor,
                         declared_fields: declared_field_names,
                     },
                 );
             }
             fields.push(self.parse_const_value(check_context, *value, declared.ty)?);
         }
-        Ok(CheckedValue::Struct {
-            ty: expected,
-            fields,
-        })
+        Ok(fields)
     }
 
     pub(super) fn parse_const_type(
@@ -1276,7 +1373,11 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .reject_ineligible_const_storage(check_context, node)?;
         let ty = self.parse_type(check_context, node)?;
-        if self.types.const_eligible_type(ty)? {
+        let eligible = match self.types.declarations.rule_set() {
+            crate::RuleSet::Active => self.types.const_eligible_type(ty)?,
+            crate::RuleSet::Draft => self.types.draft_const_item(ty) == Some(true),
+        };
+        if eligible {
             Ok(ty)
         } else {
             self.types.declarations.issue_node(
@@ -1629,9 +1730,10 @@ impl<'unit> TypeContext<'unit> {
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
     /// Check every type reachable through CONST-2's element and field
-    /// relation. Zero-length arrays still require eligible element types;
-    /// a visited set closes recursive zero-extent nominal graphs. Parsing
-    /// the finite cvalue separately checks every written element and field.
+    /// relation, under the active rules. Zero-length arrays still require
+    /// eligible element types; a visited set closes recursive zero-extent
+    /// nominal graphs. Parsing the finite cvalue separately checks every
+    /// written element and field.
     pub(super) fn const_eligible_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
         let mut pending = vec![ty];
         let mut visited = HashSet::new();

@@ -520,7 +520,8 @@ pub(super) fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, 
         CheckedValue::ConstGeneric { .. }
         | CheckedValue::NumericIdentity { .. }
         | CheckedValue::Array { .. }
-        | CheckedValue::Struct { .. } => Err(LoweringFailure::InvalidCheckedProgram),
+        | CheckedValue::Struct { .. }
+        | CheckedValue::Enum { .. } => Err(LoweringFailure::InvalidCheckedProgram),
     }
 }
 
@@ -538,6 +539,13 @@ fn lower_global_value(value: &CheckedValue) -> Result<IrGlobalValue, LoweringFai
                 .map(lower_global_value)
                 .collect::<Result<Vec<_>, _>>()?,
         )),
+        CheckedValue::Enum { variant, fields, .. } => Ok(IrGlobalValue::Enum {
+            tag: *variant,
+            fields: fields
+                .iter()
+                .map(lower_global_value)
+                .collect::<Result<Vec<_>, _>>()?,
+        }),
         scalar => Ok(IrGlobalValue::Scalar(lower_scalar_constant(scalar)?)),
     }
 }

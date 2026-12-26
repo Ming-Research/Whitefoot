@@ -323,7 +323,7 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
     (tr : r.duringCall.targetHeld tc val st act targets = true) {x y : Sel}
     (hx : l.duringCall.select tc val st act targets = some x)
     (hy : r.duringCall.select tc val st act targets = some y) :
-    ∀ p ∈ x.places, ∀ q ∈ y.places, p.overlaps q = false := by
+    ∀ p ∈ x.reach, ∀ q ∈ y.reach, p.overlaps q = false := by
   have truly : ∀ q, answersAt tc pr val st act q = true → q.holds tc val st act = true := by
     intro q h
     unfold answersAt at h

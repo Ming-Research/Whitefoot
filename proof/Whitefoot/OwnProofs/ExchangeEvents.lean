@@ -64,11 +64,11 @@ theorem read_found (I : Inside d pre post e) {p : RPlace Ty} (kept : RowEditEven
 /-- A place the row writes is in no constant. -/
 theorem write_fixed (I : Inside d pre post e) {l : Loc Ty}
     (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) {W : Place}
-    (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l
+    (stores : l.stored d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act
       W = true) (c : String) : W.root ≠ .constant c := by
   intro at_
   rcases WriteSource.location_source I.S.row.toRowRun (st := formationStore d.m.store d.store d.f.act l.known.root)
-    under conc (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
+    under stores (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, _, root, _⟩
   · exact not_constant d (WriteSource.entry_place mem writes hz) c ((ov_covers_iff.mp cover).1.symm.trans at_)
   · cases at_.symm.trans root
@@ -289,8 +289,8 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     exact (kept₂.on_way (off _) (by simp) above way).put (law d) put address₂ occ₂ there₂ fit₂ safe
   -- the second write
   have mem : itsAccess d pre .write q ∈ accs d pre (.swap p q) := by rw [exchange_shape]; simp
-  obtain ⟨kind, l, hl, conc⟩ := RowOwners.match_loc T.matched
-  have kind : acc.kind = .write := kind
+  have kind : acc.kind = .write := (RowOwners.match_loc T.matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored T.matched (by simp [kind])
   have under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true := I.under mem l hl
   have plainq := Usable.plain T.held
   have O := Operands.start (c := d.context) I.inv I.good.liveNodup
@@ -308,20 +308,26 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       have parts := (RowFormedStep.held_parts sel).1
       rw [targets] at parts
       have mem : z ∈ z₀.places := Option.some.inj parts ▸ hz
-      exact way above onway (not_above sibs below (exchange_chosen I hX hY) hP hQ mem)) placed under conc
+      refine way above onway (not_above sibs below (exchange_chosen I hX hY) hP hQ mem fun b es eq bad => ?_)
+      -- the row of slots of a storage has no type, and the first place has one
+      obtain ⟨_, storage⟩ := held_storage I (validq x through) root' (eq ▸ sel)
+      have none_ := RowEdit.part_untyped Layout.slots
+        ((RowTail.storageAt_congr (same₂ _) (congrFun types₁ _)).trans storage)
+      rw [← bad, address₂] at none_
+      cases none_) (.inr ⟨l, placed, _, under, stores⟩)
   obtain ⟨⟨origin, there, _⟩, ⟨w', get⟩, _⟩ := place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store)
-    (gone := []) (law d) ground (by simp) partsq namedq.root T.held
+    (gone := []) (law d) ground (roots_exist d) (by simp) partsq namedq.root T.held
   have address := access_address (fun r => by rw [kind] at r; cases r) (RowEditEvents.nonmeasure_of_kept keptq hl) tyq T.held
   refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
   · exact write_admitted I.ordinary I.path₁ I.S I.B refs I.states I.headers validq origin (I.writable mem (by simp))
-      placed.2 under conc
+      placed.2 under stores
   obtain ⟨w, rfl, fit⟩ := exchange_value I (k := 1) (by omega) count T typ tyq hv
   refine ReturnWrites.put_part (Bool.and_eq_true_iff.mp there).2 fun m parent deep => ?_
-  suffices entry : ReturnWrites.Entry d.R.tc t by
-    obtain ⟨n, absent⟩ := entry.2
-    exact ReturnWrites.pack_of_fits entry.1 absent fit
+  suffices entry : m.numbers = false ∧ ReturnWrites.Entry d.R.tc t by
+    obtain ⟨numbers, type, n, absent⟩ := entry
+    exact ⟨numbers, fun _ => ReturnWrites.pack_of_fits type absent fit⟩
   have edit : RowKept.Edit s₂ d.store a.place := .inr ⟨_, put⟩
   by_cases strict : a.place.covers acc.place = true ∧ a.place.path.length < acc.place.path.length
   · -- the entry is a part of what the first write stored
@@ -329,14 +335,15 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     have address₃ : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) a.place = some t := by
       rw [types₂, RowEdit.addressTy_put put fun _ => Nat.le_refl _]
       exact address₂
-    refine below_entry (write_fixed I under conc) (EntriesTyped.typed_of_address address₃ ⟨w₂, now⟩)
+    refine below_entry (write_fixed I under stores) (EntriesTyped.typed_of_address address₃ ⟨w₂, now⟩)
       (FitEdit.fit_of_get now fit₂) (EntriesTyped.typed_of_address address ⟨w', get⟩) strict.1 (fun eq => ?_) parent
     rw [eq] at strict
     exact Nat.lt_irrefl _ strict.2
   -- the entry was there at the boundary
   have safe : a.place.covers acc.place = true → acc.place.path.length ≤ a.place.path.length :=
     fun c => Nat.le_of_not_lt fun lt => strict ⟨c, lt⟩
-  obtain ⟨m', parent₂⟩ : ∃ m', s₂.get? ⟨acc.place.root, acc.place.path.dropLast⟩ = some (.owned (.keyed m')) := by
+  obtain ⟨m', parent₂, num⟩ : ∃ m', s₂.get? ⟨acc.place.root, acc.place.path.dropLast⟩ = some (.owned (.keyed m')) ∧
+      m'.numbers = m.numbers := by
     have free : ¬ a.place.covers ⟨acc.place.root, acc.place.path.dropLast⟩ = true := by
       intro c
       have up : (⟨acc.place.root, acc.place.path.dropLast⟩ : Place).covers acc.place = true :=
@@ -349,7 +356,9 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     have head := edit.head free
     rw [parent] at head
     generalize s₂.get? ⟨acc.place.root, acc.place.path.dropLast⟩ = held at head ⊢
-    cases head <;> exact ⟨_, rfl⟩
+    cases head with
+    | same => exact ⟨_, rfl, rfl⟩
+    | keyed kept => exact ⟨_, rfl, kept.symm⟩
   have full₂ : ∃ w, s₂.get? acc.place = some (.owned w) := by
     by_cases c : a.place.covers acc.place = true
     · rw [← FitEdit.same_of_cover c (safe c)]
@@ -360,7 +369,8 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       cases head <;> exact ⟨_, rfl⟩
   have address₁ := address
   rw [types₂, RowEdit.addressTy_put put safe] at address₁
-  refine part_entry (m := m') I refs validq (fun y own => readyq.2 y own) hl placed.2 plainq under conc origin ?_ ?_ deep ?_
+  refine And.imp_left num.symm.trans (part_entry (m := m') I refs validq (fun y own => readyq.2 y own) hl placed.2 plainq
+    under stores origin ?_ ?_ deep ?_)
   · rw [← address₁]
     exact RowTail.addressTy_congr (same₂ _).symm (congrFun types₁.symm _)
   · obtain ⟨w, get⟩ := full₂
@@ -407,7 +417,7 @@ theorem swap_goes (I : Inside d pre post (.swap p q)) (eq : accs d pre (.swap p 
       (fun R _ => reads_roots I eq count quiet R) keptp mem T fun t' ty v hv => ?_
     obtain rfl := Option.some.inj (typ.symm.trans ty)
     obtain ⟨w, rfl, fit⟩ := exchange_value I (k := 0) (by omega) (by rw [count, size]; rfl) T typ tyq hv
-    refine ⟨w, rfl, fun entry => ?_⟩
+    refine ⟨w, rfl, fun entry _ => ?_⟩
     obtain ⟨n, absent⟩ := entry.2
     exact ReturnWrites.pack_of_fits entry.1 absent fit
   · simp only [List.cons_append, List.nil_append, List.cons.injEq] at rest

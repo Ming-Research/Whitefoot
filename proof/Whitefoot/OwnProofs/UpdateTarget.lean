@@ -46,7 +46,8 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
     rcases res with ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ | h <;> cases h
   rw [last] at last'
   obtain ⟨rfl, rfl, rfl, rfl⟩ := Ev.update.inj (Option.some.inj last')
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨accepted, _, _, _, _, covered, _⟩ := d.reached.1
   have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
     (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
@@ -56,8 +57,8 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  have entries := WritableStates.entry_selection d ctl nd here
-  rcases WriteSource.location_source d.toRowRun under here entries with
+  have entries := WritableStates.entry_selection d ctl nd stored
+  rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
   · refine .inr (.inl ⟨y, root, fun own => ?_⟩)

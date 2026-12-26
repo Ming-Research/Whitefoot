@@ -111,9 +111,9 @@ def Parts.same : Parts → Parts → Bool
   | .vacant r, .vacant r' => Parts.same r r'
   | _, _ => false
 
-/-- Whether two maps' slots are the same, each at its index. -/
+/-- Whether two maps' slots are the same, each at its index, with one default. -/
 def Sparse.same : Sparse → Sparse → Bool
-  | .nil, .nil => true
+  | .nil b, .nil b' => b == b'
   | .cell g p r, .cell g' p' r' => g == g' && Parts.same p p' && Sparse.same r r'
   | _, _ => false
 end

@@ -10,8 +10,8 @@ of the statements of part L4, every step realizes its node and every frame
 agrees with the analysis at every machine (`coveredRun`, which also checks
 `lenRead`). Those of the second write through one and are refused by TYPE-2
 alone, and those of the third rebind the reference to an ordinary place before
-the write. The measures no statement speaks of yet are in
-`Fixtures/MapPlaces.lean` (`keySetMeasuresOutside`, `entriesLengthOutside`).
+the write. A key set's measures and the length of selected entries are in
+`Fixtures/MapMeasures.lean`.
 -/
 
 namespace MeasureReferences

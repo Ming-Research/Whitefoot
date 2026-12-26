@@ -160,7 +160,12 @@ impl<'unit> Checker<'_, 'unit> {
             direct_give = checked.direct_give;
             give_states.extend(checked.give_states);
             loop_transfers.extend(checked.loop_transfers);
-            statements.push(checked.statement);
+            // An invariant inactive at this instance is no proof point [REL-3].
+            let inactive = matches!(&checked.statement, CheckedStatement::Proof(proof)
+                if self.body.inactive_invariants.contains(&proof.declaration));
+            if !inactive {
+                statements.push(checked.statement);
+            }
         }
         if can_continue {
             all_paths_deliver = false;

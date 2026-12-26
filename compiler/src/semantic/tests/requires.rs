@@ -382,6 +382,13 @@ fn requires_holds_a_clause_local_to_a_copy_type() {
         SemanticRule::Fn8,
         SemanticIssueKind::InvalidRequires,
     );
+    // A reference is no own value, whatever its referent's type.
+    for clauses in ["define t = n;\n  requires t^ < 8_u64;", "define t = n;\n  requires n^ < 8_u64;"] {
+        let source = format!(
+            "fn f(n: &u64) -> result: unit pure contract {{\n  {clauses}\n}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        assert_rule(source.as_bytes(), SemanticRule::Fn8, SemanticIssueKind::InvalidRequires);
+    }
     // The symbolic generic pass must intern the checked-arithmetic Result.
     // Its copy payload and copy error make the structural Result copy too.
     with_semantics(

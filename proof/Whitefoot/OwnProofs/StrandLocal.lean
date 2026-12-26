@@ -1041,7 +1041,7 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es ks hr⟩, fun hn => absurd hz hn⟩
   · cases sel with
     | one q =>
-      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨es, h0, hso⟩
+      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨_, es, h0, hso⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -1054,7 +1054,8 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
         obtain ⟨k, rfl⟩ := hso e he
         rfl
     | elems b es =>
-      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ | ⟨es', hsub, h0⟩
+      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ |
+          ⟨es', hsub, h0⟩ | ⟨_, _, h0⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -1067,6 +1068,9 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
       · rw [h0] at hs
         cases hs
         exact ⟨⟨ho.root, fun e he => ho.wf e (hsub.subset he)⟩, fun _ => rfl⟩
+      · rw [h0] at hs
+        cases hs
+        exact ⟨⟨ho.root, trivial⟩, fun _ => rfl⟩
 
 /-- A walk's selections: the steps' fold over a starting selection. -/
 def selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty))
@@ -1324,25 +1328,26 @@ theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
 theorem covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
 
 theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelWF fin) (hz : Z t.root)
-    (hc : fin.places.any (·.covers t) = true) : Z (selRoot fin) := by
-  obtain ⟨e, he, hce⟩ := List.any_eq_true.mp hc
+    (hc : fin.holds t = true) : Z (selRoot fin) := by
+  obtain ⟨e, he, hce⟩ := ov_holds_iff.mp hc
   have hr : t.root = e.root := covers_root hce
   cases fin with
   | one q =>
-    have he' : e ∈ [q] := he
-    have : e = q := List.mem_singleton.mp he'
-    subst this
+    obtain rfl := ov_cell_one.mp he
     change Z e.root
     rw [← hr]
     exact hz
   | elems b es =>
-    have hb : e.root = b.root := ho e he
+    have hb : e.root = b.root := by
+      rcases ov_cell_elems.mp he with he | ⟨_, n, rfl⟩
+      · exact ho e he
+      · rfl
     change Z b.root
     rw [← hb, ← hr]
     exact hz
 
 omit [DecidableEq Ty] in
-theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option Place}
+theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option RunBase}
     (hm : walk.matchesCapture steps ts base = true) (hts : ∀ q ∈ ts, Z q.root)
     (hb : ∀ q, base = some q → Z q.root) : Z (selRoot walk) := by
   cases walk with
@@ -1363,7 +1368,7 @@ theorem held_ne {held : Held} {ts : List Place} (ht : held.targets = some ts) :
   | range b es => exact Or.inr (by simp [Held.base])
 
 theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
     (hl : locSelects tc val s act l ts base = true) :
     ∃ fin, concretize tc val s act l.known = some fin ∧ Z (selRoot fin) := by
@@ -1399,7 +1404,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact hne hbq
     | some fin =>
       have hok := concretize_ok hf hact a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.holds q := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -1426,7 +1431,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact absurd hbq hne
 
 theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
-    {act : ActId} (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    {act : ActId} (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
     (hl : locHolds tc val s act l ts base = true) : locHolds tc val s' act l ts base = true := by
   unfold locHolds at hl ⊢

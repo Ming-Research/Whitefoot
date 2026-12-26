@@ -540,7 +540,7 @@ theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.
 theorem placed_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (z : Sel) (want : Ty) : RowEdit.selectionPlaced tc u rt want z = RowEdit.selectionPlaced tc s rt want z :=
   selectionPlaced_congr (fun z => selection_type_eq same z want)
-    fun q _ => by simp only [RowEdit.wordPos, storage_eq same]
+    fun _ _ => wordPos_congr fun z _ => address_eq same z
 
 private theorem slot_declared {step : StepR Ty} {q : Place} {t : Ty} (kind : step.baseTy? = some t)
     (typed : RowEdit.slotBase tc s rt (.one q) step = true) : (rt q.root).isSome = true := by
@@ -655,7 +655,7 @@ private theorem holds_leLen {act : ActId} {q : RPlace Ty} {z : Sel} (i : Sym)
   cases z.len? s <;> rfl
 
 theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
-    {act : ActId} {l : Loc Ty} {places : List Place} {base : Option Place}
+    {act : ActId} {l : Loc Ty} {places : List Place} {base : Option RunBase}
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
     (nd : .deref ∉ l.known.steps) (typed : l.knownTyped tc val s rt act = true)
     (holds : locHolds tc val s act l places base = true) :
@@ -756,6 +756,15 @@ theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
   exact ⟨by unfold Loc.knownTyped; rw [root]; exact typedAfter,
     Bool.and_eq_true_iff.mpr ⟨selection', Bool.and_eq_true_iff.mpr ⟨bounds', shape'⟩⟩⟩
 
+private theorem slot_of_parent (z : Sel) (a : StepR Ty)
+    (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
+  cases z with
+  | one q => cases a <;> first | rfl | exact parent
+  | elems b es =>
+    cases a with
+    | measure i => exact length_base (measure_length parent)
+    | _ => first | rfl | exact parent
+
 private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel : Sel}
     (fresh : steps.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) start = some sel) :
     basesTyped tc val s rt start steps = true := by
@@ -779,8 +788,7 @@ private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel 
         contradiction
       have parent : RowEdit.parentFits tc s rt z a = true := by
         cases hp : RowEdit.parentFits tc s rt z a <;> simp_all [RowEdit.freshStep]
-      have slot : RowEdit.slotBase tc s rt z a = true := by
-        cases z <;> cases a <;> first | rfl | exact parent
+      have slot := slot_of_parent z a parent
       cases hf : formationStep tc val s z a with
       | none => simp [RowEdit.freshStep, parent, hf] at head
       | some w =>
@@ -788,10 +796,6 @@ private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel 
         have raw := (formation_ok hf).1
         rw [ov_step_some] at raw
         exact Bool.and_eq_true_iff.mpr ⟨slot, by rw [raw]; exact ih _ fresh⟩
-
-private theorem slot_of_parent (z : Sel) (a : StepR Ty)
-    (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
-  cases z <;> cases a <;> first | rfl | exact parent
 
 /-- A captured prefix and the walk it was taken from have the same base. -/
 private theorem slot_prefix {x walk : Sel} (pre : x.IsPrefix walk) (a : StepR Ty) :
@@ -806,8 +810,7 @@ private theorem slot_prefix {x walk : Sel} (pre : x.IsPrefix walk) (a : StepR Ty
     | one => contradiction
     | elems q ys =>
       obtain ⟨rfl, _⟩ := pre
-      unfold RowEdit.slotBase
-      cases a.baseTy? <;> rfl
+      cases a <;> rfl
 
 /-- The steps formed from a captured prefix are typed along the full walk:
 a checked step selects the same result there. -/
@@ -2093,8 +2096,7 @@ private theorem selection_roots_typed {tc : TypeCells Ty} {s : Store} {rt : Root
       cases h : rt p.root with
       | none => simp [h] at typed
       | some _ => rfl
-    · obtain ⟨z, i, u, rfl, _, base⟩ := wordPos_iff.mp word
-      have typed := (RowEdit.storage_facts base).1
+    · obtain ⟨z, _, u, rfl, _, typed⟩ := wordPos_iff.mp word
       unfold RowEdit.addressTy at typed
       show (rt z.root).isSome = true
       cases h : rt z.root with

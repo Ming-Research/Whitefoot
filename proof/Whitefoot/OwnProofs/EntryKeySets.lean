@@ -157,7 +157,7 @@ theorem key_place (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = 
   have away := (apart q entry).1
   obtain ⟨p, _, e, saved, he⟩ := entry
   obtain ⟨ts, ht⟩ := selectors_targets he
-  refine ⟨(StackOrder.targetsAt reach saved ht).2 q (List.mem_append_right e.base.toList he), away,
+  refine ⟨(StackOrder.targetsAt reach saved ht).2 q (List.mem_append.mpr (.inr he)), away,
     fun o root => ?_⟩
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ e ts saved ht
   exact .inl ⟨p.1, k, ts, e.support, last, .inr ⟨q, he, root⟩⟩
@@ -307,7 +307,8 @@ theorem waiting_kept (stack : d.st.frames = d.f :: callers) (hg : g ∈ callers)
   obtain ⟨above, rest, suf⟩ := above_of (f := d.f) hg
   obtain ⟨fn, r, b, a, here, ⟨G, shared⟩, _⟩ := Suspended.here_at d stack callers [] d.f ⟨[], stack.symm⟩
     (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
-    (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) waiting suf
+    (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry))
+    (WaitingWrites.entry_not_constant d stack waiting) waiting suf
   obtain ⟨_, _, passed⟩ := shared
   obtain ⟨near, _, names⟩ := key_place d.reached d.history d.running.2.1 mem hg' key
   have foot : WaitingWrites.Foot d.R (g :: rest) q.root := .accessible near fun o root => by
@@ -330,13 +331,12 @@ theorem dest_quiet {dest : Place} (hd : dest ∈ d.ctl.pendingDest) :
   · exact .inl own
   refine .inr fun q back => Bool.eq_false_iff.mpr fun cover => ?_
   obtain ⟨w, value, work⟩ := UpdateReturn.selector_work back cover
-  rcases rest with none | ⟨t, primitive, fits⟩
+  rcases rest with none | ⟨_, _, copied⟩
   · rw [none] at value
     cases value
   · cases w with
     | owned v =>
-      have quiet : v.releaseWork = false :=
-        RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) primitive (fits v value)
+      have quiet : v.releaseWork = false := (copied.value v value).2
       have work : v.releaseWork = true := work
       rw [quiet] at work
       cases work

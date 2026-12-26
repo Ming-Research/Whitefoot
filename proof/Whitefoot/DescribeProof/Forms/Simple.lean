@@ -111,7 +111,7 @@ theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
 
 theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
-    (inside : WalkedIn pi.stmt (.node "expr" [c]))
+    (inside : (f.point.pos, .node "expr" [c]) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
@@ -170,7 +170,7 @@ theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos
 /-- A root that stands for no referent is the activation's binding of its
 name. -/
 theorem reading_place {root : String} (own : referentBinding root = none) :
-    (R.reading src m prior s f).place root = some (Place.binding f.act root) := by
+    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
   show placesAt _ _ _ _ root = _
   unfold placesAt
   rw [own]
@@ -182,7 +182,7 @@ theorem declares {done : List (Act (R.setting src))} (along : Along R src m prio
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h) :
     ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      WrittenAt (st0.applyAll done) w a (Place.binding f.act root) (some h) (.declare x root v ver) := by
+      WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) := by
   intro w holds covers
   obtain ⟨_, _, _, place⟩ := acts_back along.taken ⟨w, holds, covers⟩
   exact ⟨(place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).symm⟩
@@ -192,7 +192,7 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (noOutcome : propagated? pi.stmt = none) {k : Tree} {x : Tok} {rest : List Tree}
     (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
     (right : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = some rhs)
-    (expr : rhs.kids.find? (·.prod == "expr") = some e) (inside : WalkedIn pi.stmt e)
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (inside : (f.point.pos, e) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)

@@ -4,7 +4,8 @@
 //! reason a relation is not formed, its rejected source a conformance case
 //! the active checker refuses at the same relation where one writes it, or
 //! a source of its own where the case also declares a row its body does not
-//! need [EFF-2], which the alternatives could not keep.
+//! need [EFF-2], which the alternatives could not keep. The last pairs are of a
+//! range step over a base with no range kind [REF-4].
 
 use super::RepairPair;
 
@@ -568,6 +569,72 @@ fn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 pure contract {
   requires forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner.len, code^.inner[j].Branch.t < code^.inner.len;
 } {
   return pc;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-range-step-over-a-struct.wf",
+        rejected: br#"struct Row {
+  small: u64;
+}
+
+fn probe(a: Row) -> result: unit pure contract {
+  requires a[0_u64..1_u64].len == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-4",
+        sentences: &[
+            "]: RangeStepOverNoRun\n",
+            "\n  base: Row\n",
+            "\n  mechanical_fix: delete the range step: a relation reads the value itself, or a field, an element or a measure its type has\n",
+        ],
+        repaired: &[br#"struct Row {
+  small: u64;
+}
+
+fn probe(a: Row) -> result: unit pure contract {
+  requires a.small == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-range-step-over-an-integer.wf",
+        rejected: br#"fn probe(a: u64) -> result: unit pure contract {
+  requires a[0_u64..1_u64].len == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-4",
+        sentences: &[
+            "]: RangeStepOverNoRun\n",
+            "\n  base: u64\n",
+            "\n  mechanical_fix: delete the range step: a relation reads the value itself, or a field, an element or a measure its type has\n",
+        ],
+        repaired: &[br#"fn probe(a: u64) -> result: unit pure contract {
+  requires a == 1_u64;
+} {
+  return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

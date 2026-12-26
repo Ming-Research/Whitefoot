@@ -42,10 +42,10 @@ private theorem memberCallRow_straight (prm : RowParams) (src : Source) (pt : So
 one that neither launches a site nor makes a self-tail transfer. -/
 theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Straight (Code.rowAt c pt act) ∨
-      ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧
+      ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧
         (Code.rowAt c pt act : Row SourcePt) = siteRow c.base.params c.base.source s act := by
   show RowFinishes Control.Straight (c.rowAt pt act) ∨
-    ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧
+    ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧
       c.rowAt pt act = siteRow c.base.params c.base.source s act
   cases site : c.siteAt pt with
   | none =>
@@ -57,16 +57,12 @@ theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     | some a =>
       left
       simp only [SiteCode.rowAt, site, caller]
-      exact memberCallRow_straight _ _ _ _
+      split
+      · exact .finish _ True.intro
+      · exact memberCallRow_straight _ _ _ _
     | none =>
-      by_cases phase : pt.phase = memberReturnPhase
-      · left
-        simp only [SiteCode.rowAt, site, caller, phase, beq_self_eq_true, ↓reduceIte]
-        exact .finish _ True.intro
-      · right
-        refine ⟨s, rfl, rfl, phase, ?_⟩
-        have other : (pt.phase == memberReturnPhase) = false := by simpa using phase
-        simp only [SiteCode.rowAt, site, caller, other, Bool.false_eq_true, ↓reduceIte]
+      right
+      exact ⟨s, rfl, rfl, by simp only [SiteCode.rowAt, site, caller]⟩
 
 /-- The row of a site stops for a reason of its own or launches the entries
 `siteMember` gives its statements, with no cell. -/
@@ -89,11 +85,11 @@ launch whatever the store holds. -/
 theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {act : ActId} {t t' : Store}
     {evs : List RowEvent} {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
     (h : execRow r (Code.rowAt c pt act) t [] = .ok t' evs (.overlap members cells next)) :
-    ∃ s f, c.siteAt pt = some s ∧ pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧
+    ∃ s f, c.siteAt pt = some s ∧ pt.caller = none ∧
       c.base.source.fn? s.fn = some f ∧
       s.positions.mapM (siteMember c.base.params c.base.source s f act) = .ok members ∧ cells = [] ∧
       (Code.rowAt c pt act : Row SourcePt) = .finish (.overlap members cells next) := by
-  rcases c.rowAt_straight pt act with straight | ⟨s, site, caller, phase, row⟩
+  rcases c.rowAt_straight pt act with straight | ⟨s, site, caller, row⟩
   · exact (own_execRow_finishes r straight h).elim
   · rcases siteRow_launches c.base.params c.base.source s act with
       ⟨why, stop⟩ | ⟨f, ms, next', fn, entries, launch⟩
@@ -101,11 +97,11 @@ theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {ac
       cases h
     · rw [row, launch] at h
       cases h
-      exact ⟨s, f, site, caller, phase, fn, entries, rfl, row.trans launch⟩
+      exact ⟨s, f, site, caller, fn, entries, rfl, row.trans launch⟩
 
 theorem siteCode_sitesAnyStore (c : SiteCode) : SitesAnyStore (P := SourcePt) c := by
   intro r pt act s s' evs members cells next h t
-  obtain ⟨_, _, _, _, _, _, _, _, row⟩ := SiteCode.launch_row h
+  obtain ⟨_, _, _, _, _, _, _, row⟩ := SiteCode.launch_row h
   rw [row]
   exact ⟨t, [], rfl⟩
 
@@ -123,7 +119,7 @@ private theorem noTail_of_finishes {P : Type} {row : Row P} (h : RowFinishes Con
 /-- No row of a source's code ends with a self-tail transfer: the construct
 table's `return musttail` row is not written yet (#1848). -/
 theorem siteCode_noTail (c : SiteCode) (pt : SourcePt) (act : ActId) : (Code.rowAt c pt act : Row SourcePt).NoTail := by
-  rcases c.rowAt_straight pt act with straight | ⟨s, _, _, _, row⟩
+  rcases c.rowAt_straight pt act with straight | ⟨s, _, _, row⟩
   · exact noTail_of_finishes straight
   · rw [row]
     rcases siteRow_launches c.base.params c.base.source s act with ⟨why, stop⟩ | ⟨_, _, _, _, _, launch⟩
@@ -170,10 +166,10 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
-  obtain ⟨s, _, here, caller, phase, _, entries, none, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, here, caller, _, entries, none, _⟩ := SiteCode.launch_row row
   subst none
   rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
-  obtain ⟨⟨ms, view, length⟩, plain⟩ := read f.point s here caller phase
+  obtain ⟨⟨ms, view, length⟩, plain⟩ := read f.point s here caller
   have two := (formed s (List.mem_of_find?_eq_some here)).1
   have count : members.length = s.count := by
     rw [mapM_ok_length entries]

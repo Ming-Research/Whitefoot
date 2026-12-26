@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{Arguments, FormationFailure, Formed, Read, Subscript, WrittenComparison};
+use super::super::relation::{Arguments, FormationFailure, Formed, PayloadRead, Read, Subscript, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
@@ -58,6 +58,8 @@ pub(crate) enum WrittenPremise {
         shape: Result<WrittenComparison<Read>, FormationFailure>,
         /// Each subscript the comparison reads [REL-4].
         subscripts: Vec<Subscript>,
+        /// Each payload selection it writes [REL-4].
+        payloads: Vec<PayloadRead>,
     },
     Named {
         name: String,
@@ -148,7 +150,7 @@ impl WrittenCertificate {
                     premise if (self.concrete && inactive(premise, lookups)) || names_inactive(premise, lookups) => {
                         Premise::Inactive
                     }
-                    WrittenPremise::Comparison { formed, shape, subscripts } => Premise::Comparison {
+                    WrittenPremise::Comparison { formed, shape, subscripts, payloads } => Premise::Comparison {
                         relation: match formed {
                             Ok(Formed::Plain(relation)) => Ok(relation.clone()),
                             Ok(Formed::Forall(_)) => Err(FormationFailure::Malformed {
@@ -159,6 +161,7 @@ impl WrittenCertificate {
                         shape: shape.as_ref().ok().cloned(),
                         multiplicity: step.multiplicity.clone(),
                         subscripts: subscripts.clone(),
+                        payloads: payloads.clone(),
                     },
                     WrittenPremise::Named {
                         name,

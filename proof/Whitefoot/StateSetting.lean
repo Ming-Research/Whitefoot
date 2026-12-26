@@ -139,8 +139,9 @@ abbrev RangeMode := RangeKind
 elements, or the place `below` what the reference value `parent` refers to:
 a run, and `below` starts with the offset of one of its elements [REF-4], or
 one place a header saved. An
-interval uses the values of its two endpoints at formation. A
-subrange also records the earlier selection it slices. A loop's header knows
+interval uses the values of its two endpoints at formation, and records the
+reference value it is taken through, if any: to an earlier selection it slices,
+or to the one place whose elements it selects. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
 has in the iteration (`saved`), with the kind of the run where it is one. -/
 inductive Capture where
@@ -571,7 +572,7 @@ structure StateSetting extends RelSetting where
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/
-  rangeBinding : History → Root → Option (Place × List Place × List Place) := fun _ _ => none
+  rangeBinding : History → Root → Option (RunBase × List Place × List Place) := fun _ _ => none
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
   /-- The cells used by L4 to resolve REF-4 selectors, when this

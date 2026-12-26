@@ -34,24 +34,28 @@ section Values
 variable {Ty : Type} {tc : TypeCells Ty} {n : Nat} {t u e : Ty} {v w : Owned}
 
 /-- A map that fits but at some parts has an entry's element type, which the
-entry of an absent key fits. -/
+entry of an absent key fits, and its slots hold that entry where they store
+none. -/
 theorem keyed_entry {heap : Bool} {tag : Nat} {ps : Parts} {ex : List Path}
     (fit : fitsF tc (n + 1) t (.agg heap tag ps) ex = true) (top : ex.contains [] = false)
     (el : tc.elem t = some e) (keyed : tc.keyed t = true) :
-    tc.entryType e = true ∧ fitsF tc n e (.agg false 0 .nil) [] = true := by
+    tc.entryType e = true ∧ fitsF tc n e (.agg false 0 .nil) [] = true ∧
+      ∀ s, (Owned.agg heap tag ps).at? [Layout.slots] = some (.keyed s) → s.numbers = false := by
   simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, el, keyed] at fit
   have shape := fit.2
   split at shape
   · have both := Bool.and_eq_true_iff.mp shape
     have first := Bool.and_eq_true_iff.mp both.1
-    exact ⟨(Bool.and_eq_true_iff.mp first.1).2, first.2⟩
+    refine ⟨(Bool.and_eq_true_iff.mp first.1).2, first.2, fun s read => ?_⟩
+    cases read
+    exact Sparse.fits_numbers _ _ both.2
   · contradiction
 
 /-- A slot of a value that fits its type but at places apart from the slot's
 storage has an entry's type, where the storage's slots are a map's. -/
 theorem entry_of_slot {s : Sparse} {j : Nat} : ∀ (l : Path) {n : Nat} {t : Ty} {v : Owned} {ex : List Path},
     fitsF tc n t v ex = true → (∀ p ∈ ex, ¬ p <+: l) → typeAtPath tc t v (l ++ [j]) = some u →
-    v.at? l = some (.keyed s) → tc.entryType u = true ∧ ∃ n, fitsF tc n u (.agg false 0 .nil) [] = true
+    v.at? l = some (.keyed s) → s.numbers = false ∧ tc.entryType u = true ∧ ∃ n, fitsF tc n u (.agg false 0 .nil) [] = true
   | [], n, t, v, ex, fit, free, _, read => by
     have top : ex.contains [] = false :=
       Bool.eq_false_iff.mpr fun mem => free [] (List.contains_iff_mem.mp mem) (List.prefix_refl _)
@@ -98,7 +102,8 @@ theorem entry_of_slot {s : Sparse} {j : Nat} : ∀ (l : Path) {n : Nat} {t : Ty}
           | nil =>
             obtain rfl : e = u := by simpa [typeAtPath, outer, el] using typed
             by_cases keyed : tc.keyed t = true
-            · exact ⟨(keyed_entry fit top el keyed).1, n, (keyed_entry fit top el keyed).2⟩
+            · obtain ⟨entry, absent, slots⟩ := keyed_entry fit top el keyed
+              exact ⟨slots s read, entry, n, absent⟩
             · have shape := (storage_fit_except fit top el).1.resolve_left keyed
               unfold windowShapedExcept at shape
               split at shape
@@ -128,12 +133,13 @@ absent key fits. -/
 def Entry (tc : TypeCells Ty) (u : Ty) : Prop :=
   tc.entryType u = true ∧ ∃ n, fitsF tc n u (.agg false 0 .nil) [] = true
 
-/-- The part a place names of a map has an entry's type, where a place above
-the map fits its type but at places that do not cover the map. -/
+/-- A map a place names a part of holds entries, and the part has an entry's
+type, where a place above the map fits its type but at places that do not cover
+the map. -/
 theorem entry_of_walk {s : Store} {Z : Place} {T : Ty} {ex : List Place} {l : Path} {j : Nat} {m : Sparse}
     (fit : holdsFitExcept tc s T Z ex = true) (free : ∀ h ∈ ex, h.covers (Z.below l) = false)
     (walk : RowKept.walk tc s Z T (l ++ [j]) = some t) (parent : s.get? (Z.below l) = some (.owned (.keyed m))) :
-    Entry tc t := by
+    m.numbers = false ∧ Entry tc t := by
   have clear : ∀ p ∈ exemptUnder Z ex, ¬ p <+: l := by
     intro p mem pre
     obtain ⟨h, hh, cover⟩ := EntryOccupancy.exempt_covers mem pre
@@ -151,8 +157,8 @@ theorem entry_of_walk {s : Store} {Z : Place} {T : Ty} {ex : List Place} {l : Pa
   · cases fit
 
 /-- A value that fits an entry's type can be stored as one. -/
-theorem pack_of_fits {k : Nat} (entry : tc.entryType u = true) (absent : fitsF tc n u (.agg false 0 .nil) [] = true)
-    (fit : fitsF tc k u w [] = true) : ∃ qs, Sparse.pack (some w) = some qs := by
+theorem pack_of_fits {k i : Nat} (entry : tc.entryType u = true) (absent : fitsF tc n u (.agg false 0 .nil) [] = true)
+    (fit : fitsF tc k u w [] = true) : ∃ qs, Sparse.pack false i (some w) = some qs := by
   have top : ([] : List Path).contains [] = false := rfl
   obtain ⟨a, l, vars⟩ : ∃ a l, tc.variants u = [[], a :: l] := by
     unfold TypeCells.entryType at entry
@@ -180,7 +186,7 @@ theorem pack_of_fits {k : Nat} (entry : tc.entryType u = true) (absent : fitsF t
     | 0, body =>
       have body : partsFitF (fitsF tc k) [] 0 [] ps = true := body
       cases ps with
-      | nil => exact ⟨_, rfl⟩
+      | nil => exact ⟨none, by simp [Sparse.pack, Sparse.absent]⟩
       | vacant r => simp [partsFitF] at body
       | full x r => simp [partsFitF] at body
     | 1, body =>
@@ -196,10 +202,10 @@ theorem pack_of_fits {k : Nat} (entry : tc.entryType u = true) (absent : fitsF t
     | (simp [fitsF] at fit; simp [fit] at handle; done)
 
 /-- A write of a part the value above it has succeeds, where that value is no
-map or the value written can be an entry's. -/
+map or is a map's table of entries and the value written can be an entry's. -/
 theorem put_part {s : Store} {q : Place} (last : lastPart s q = true)
     (entry : ∀ m, s.get? ⟨q.root, q.path.dropLast⟩ = some (.owned (.keyed m)) → q.path ≠ [] →
-      ∃ qs, Sparse.pack (some v) = some qs) :
+      m.numbers = false ∧ ∀ i, ∃ qs, Sparse.pack false i (some v) = some qs) :
     ∃ s', s.put q (some (.owned v)) = some s' := by
   obtain ⟨r, path⟩ := q
   rcases rel_nil_or_snoc path with rfl | ⟨l, j, rfl⟩
@@ -225,8 +231,9 @@ theorem put_part {s : Store} {q : Place} (last : lastPart s q = true)
   cases w
   case agg heap tag ps => exact StateProof.setAt_lt (c := .agg heap tag ps) (of_decide_eq_true last) _
   case keyed m =>
-    obtain ⟨qs, packed⟩ := entry m parent (by simp)
-    simp [Owned.setAt, Sparse.set?, packed]
+    obtain ⟨numbers, packs⟩ := entry m parent (by simp)
+    obtain ⟨qs, packed⟩ := packs j
+    simp [Owned.setAt, Sparse.set?, numbers, packed]
   all_goals simp [RowKept.inBounds] at last
 
 /-- A place a waiting call can install its result at takes one of its type,
@@ -256,8 +263,8 @@ theorem put_ready [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {q : Pl
         ov_covers_trans cover (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
       have no := apart h hh
       simp [Place.overlaps, over] at no
-  obtain ⟨entry, n, absent⟩ := entry_of_walk (Z := ⟨r, []⟩) fit free walk parent
-  exact pack_of_fits entry absent value
+  obtain ⟨numbers, entry, n, absent⟩ := entry_of_walk (Z := ⟨r, []⟩) fit free walk parent
+  exact ⟨numbers, fun _ => pack_of_fits entry absent value⟩
 
 end Values
 

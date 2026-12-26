@@ -459,7 +459,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   split at read
                   · exact ⟨_, by assumption, read⟩
                   · contradiction
-                refine fits_of_find m 0 fun k qs hq => ?_
+                refine fits_of_find m 0 (Sparse.fits_numbers m 0 data.2) fun k qs hq => ?_
                 have old := find_of_fits m 0 data.2 k qs hq
                 rw [Nat.zero_add] at old ⊢
                 by_cases eq : j = k

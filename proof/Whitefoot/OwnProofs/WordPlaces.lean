@@ -3,8 +3,8 @@ import Whitefoot.OwnProofs.Overlap
 /-!
 # References that select a descriptor word
 
-A descriptor word is one step below a storage and is no part of a type, so
-the frame invariant states where a reference may select one apart from the
+A descriptor word lies below a storage or a key set (`wordPath`) and is no
+part of a type, so the frame invariant states where a reference may select one apart from the
 typed positions (`RowEdit.wordPos`, `wordTyped`). These are the two readings of
 such a place and what each depends on: the type of its root and the value the
 root holds.
@@ -44,32 +44,180 @@ theorem below_two (p : Place) (i j : Nat) : p.below [i, j] = (p.below [i]).below
 
 variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {q : Place}
 
-private theorem last_step {i : Nat} (h : q.path.getLast? = some i) :
-    q = Place.below ⟨q.root, q.path.dropLast⟩ [i] := by
-  obtain ⟨r, path⟩ := q
-  obtain ⟨ys, eq⟩ := List.getLast?_eq_some_iff.mp h
-  simp only at eq
-  subst eq
-  simp only [Place.below, List.dropLast_concat]
+/-- The types and steps that have descriptor words. -/
+theorem wordPath_shape {t : Ty} {ws : Path} (word : wordPath tc t ws = true) :
+    (tc.primitive t || tc.handle t) = false ∧ ((∃ i, ws = [i] ∧
+      (((∃ e, tc.elem t = some e) ∧ i < Layout.slots) ∨
+        (tc.elem t = none ∧ tc.keySet t = true ∧ tc.fields t = [] ∧ tc.variants t = [] ∧ i < 2))) ∨
+      ∃ n e, ws = [Layout.lengths, n] ∧ tc.elem t = some e ∧ tc.keyed t = true) := by
+  rcases ws with _ | ⟨i, _ | ⟨j, _ | ⟨k, rest⟩⟩⟩
+  · cases word
+  · simp only [wordPath, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', Option.isSome_iff_exists,
+      Option.isNone_iff_eq_none, List.isEmpty_iff, decide_eq_true_eq] at word
+    obtain ⟨plain, storage | ⟨⟨⟨⟨el, keys⟩, fields⟩, variants⟩, lt⟩⟩ := word
+    · exact ⟨plain, .inl ⟨i, rfl, .inl storage⟩⟩
+    · exact ⟨plain, .inl ⟨i, rfl, .inr ⟨el, keys, fields, variants, lt⟩⟩⟩
+  · simp only [wordPath, Bool.and_eq_true, Bool.not_eq_true', Option.isSome_iff_exists, beq_iff_eq] at word
+    obtain ⟨⟨⟨plain, e, el⟩, keyed⟩, rfl⟩ := word
+    exact ⟨plain, .inr ⟨j, e, rfl, el, keyed⟩⟩
+  · cases word
 
-/-- A word position is `len`, `cap` or `head` of a storage. -/
+/-- A map has a number for each length of a selection of its entries. -/
+theorem wordPath_length {t e : Ty} {n : Nat} (plain : (tc.primitive t || tc.handle t) = false)
+    (el : tc.elem t = some e) (keyed : tc.keyed t = true) : wordPath tc t [Layout.lengths, n] = true := by
+  simp [wordPath, plain, el, keyed]
+
+/-- A storage has the words `len`, `cap` and `head`. -/
+theorem wordPath_storage {t e : Ty} {i : Nat} (plain : (tc.primitive t || tc.handle t) = false)
+    (el : tc.elem t = some e) (lt : i < Layout.slots) : wordPath tc t [i] = true := by
+  simp [wordPath, plain, el, lt]
+
+/-- A word has a step of its own. -/
+theorem wordPath_ne {t : Ty} {ws : Path} (word : wordPath tc t ws = true) : ws ≠ [] := by
+  rintro rfl
+  cases word
+
+/-- The first step to a word leads to no part of a type, neither by the
+address nor by the value. -/
+theorem wordPath_head {t : Ty} {ws : Path} (word : wordPath tc t ws = true) : ∃ i rest, ws = i :: rest ∧
+    (∀ s q l, RowEdit.route tc s q t (i :: l) = none) ∧ ∀ v l, typeAtPath tc t v (i :: l) = none := by
+  obtain ⟨plain, ⟨i, rfl, ⟨⟨e, el⟩, lt⟩ | ⟨el, _, fields, variants, _⟩⟩ | ⟨n, e, rfl, el, _⟩⟩ := wordPath_shape word
+  · have ne : (i == Layout.slots) = false := by simpa using Nat.ne_of_lt lt
+    refine ⟨i, [], rfl, fun s q l => ?_, fun v l => ?_⟩
+    · cases l <;> simp [RowEdit.route, el, ne]
+    · cases l <;> simp [typeAtPath, el, ne]
+  · have none : ∀ v, partTy tc t v i = none := by
+      intro v
+      cases v <;> simp [partTy, fields, variants]
+    refine ⟨i, [], rfl, fun s q l => ?_, fun v l => ?_⟩
+    · simp only [RowEdit.route, plain, el, Bool.false_eq_true, ↓reduceIte]
+      split
+      · rw [none, Option.bind_none]
+      · rfl
+    · cases l <;> simp [typeAtPath, el, none]
+  · have ne : (Layout.lengths == Layout.slots) = false := rfl
+    refine ⟨Layout.lengths, [n], rfl, fun s q l => ?_, fun v l => ?_⟩
+    · cases l <;> simp [RowEdit.route, el, ne]
+    · cases l <;> simp [typeAtPath, el, ne]
+
+/-- No word lies on the way to another of the same value. -/
+theorem wordPath_prefix {t : Ty} {l ws : Path} (short : wordPath tc t l = true) (long : wordPath tc t ws = true)
+    (pre : l <+: ws) : l = ws := by
+  have clash : ∀ i, i < Layout.lengths → Layout.lengths = i → False := fun _ lt eq => Nat.ne_of_lt lt eq.symm
+  obtain ⟨_, ⟨i, rfl, how⟩ | ⟨n, _, rfl, _⟩⟩ := wordPath_shape short <;>
+    obtain ⟨_, ⟨j, rfl, _⟩ | ⟨m, _, rfl, _⟩⟩ := wordPath_shape long
+  · exact pre.eq_of_length rfl
+  · have eq : Layout.lengths = i := (List.cons_prefix_cons.mp pre).1.symm
+    refine (clash i ?_ eq).elim
+    rcases how with ⟨_, lt⟩ | ⟨_, _, _, _, lt⟩
+    · exact Nat.lt_trans lt (by decide)
+    · exact Nat.lt_trans lt (by decide)
+  · exact absurd pre.length_le (by simp)
+  · exact pre.eq_of_length rfl
+
+/-- A place cut at a step of its path. -/
+theorem place_cut (q : Place) (n : Nat) : q = Place.below ⟨q.root, q.path.take n⟩ (q.path.drop n) := by
+  simp [Place.below]
+
+/-- A word position is a descriptor word of an addressed place. -/
 theorem wordPos_iff : RowEdit.wordPos tc s rt q = true ↔
-    ∃ z i t, q = Place.below z [i] ∧ i < Layout.slots ∧ RowEdit.storageAt tc s rt z = some t := by
+    ∃ z ws t, q = Place.below z ws ∧ wordPath tc t ws = true ∧ RowEdit.addressTy tc s rt z = some t := by
   constructor
   · intro h
-    unfold RowEdit.wordPos at h
-    rw [Bool.and_eq_true] at h
-    cases last : q.path.getLast? with
-    | none => simp [last] at h
-    | some i =>
-      obtain ⟨lt, base⟩ := h
-      simp only [last, Option.any_some, decide_eq_true_eq] at lt
-      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp base
-      exact ⟨_, i, t, last_step last, lt, ht⟩
-  · rintro ⟨⟨r, path⟩, i, t, rfl, lt, base⟩
-    simp [RowEdit.wordPos, Place.below, lt, base]
+    obtain ⟨n, _, h⟩ := List.any_eq_true.mp h
+    cases ty : RowEdit.addressTy tc s rt ⟨q.root, q.path.take n⟩ with
+    | none => simp [ty] at h
+    | some t => exact ⟨_, _, t, place_cut q n, by simpa [ty] using h, ty⟩
+  · rintro ⟨⟨r, path⟩, ws, t, rfl, word, base⟩
+    refine List.any_eq_true.mpr ⟨path.length, ?_, ?_⟩
+    · have := List.length_pos_iff.mpr (wordPath_ne word)
+      simp only [Place.below, List.mem_range, List.length_append]
+      omega
+    · simp only [Place.below, List.take_left' rfl, List.drop_left' rfl, base, Option.any_some, word]
+
+/-- Whether a place is a word depends on what the places of its root have as
+types. -/
+theorem wordPos_congr (same : ∀ z : Place, z.root = q.root →
+    RowEdit.addressTy tc u rt' z = RowEdit.addressTy tc s rt z) :
+    RowEdit.wordPos tc u rt' q = RowEdit.wordPos tc s rt q := by
+  unfold RowEdit.wordPos
+  congr 1
+  funext n
+  rw [same ⟨q.root, q.path.take n⟩ rfl]
 
 variable [DecidableEq Ty] {want : Ty}
+
+/-- A checked measure step leads to a word of an addressed place or to the
+boundaries of a run of segments. -/
+theorem measure_word {i : Nat} (fits : RowEdit.parentFits tc s rt (.one q) (.measure i) = true) :
+    ∃ t, RowEdit.addressTy tc s rt q = some t ∧
+      (wordPath tc t [i] = true ∨ (RowEdit.storageAt tc s rt q = some t ∧ tc.boundsPart t i = true)) := by
+  simp only [RowEdit.parentFits] at fits
+  rcases Bool.or_eq_true_iff.mp fits with word | bounds
+  · obtain ⟨t, ty, path⟩ := any_witness word
+    exact ⟨t, ty, .inl path⟩
+  · obtain ⟨t, base, part⟩ := any_witness bounds
+    have ty : RowEdit.addressTy tc s rt q = some t := by
+      unfold RowEdit.storageAt at base
+      obtain ⟨u, ty, same⟩ := Option.bind_eq_some_iff.mp base
+      split at same
+      · cases same
+      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp same
+        exact ty
+    exact ⟨t, ty, .inr ⟨base, part⟩⟩
+
+omit [DecidableEq Ty] in
+/-- A place that holds a length of selected entries is a word of the map they
+are in, and holds the number of them. -/
+theorem lengthPlace_iff : RowEdit.lengthPlace tc s rt q = true ↔
+    ∃ b n t, q = Place.below b [Layout.lengths, n] ∧ RowEdit.storageAt tc s rt b = some t ∧ tc.keyed t = true ∧
+      s.get? q = some (.owned (.int 64 false n)) := by
+  obtain ⟨root, path⟩ := q
+  constructor
+  · intro h
+    unfold RowEdit.lengthPlace at h
+    split at h
+    · rename_i n i above cut
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl, base⟩, value⟩ := h
+      cases storage : RowEdit.storageAt tc s rt ⟨root, above.reverse⟩ with
+      | none => simp [storage] at base
+      | some t =>
+        refine ⟨⟨root, above.reverse⟩, n, t, ?_, storage, by simpa [storage] using base, value⟩
+        have whole := congrArg List.reverse cut
+        simp only [List.reverse_reverse, List.reverse_cons, List.append_assoc, List.cons_append, List.nil_append] at whole
+        simp [Place.below, whole]
+    · cases h
+  · rintro ⟨⟨r, above⟩, n, t, eq, storage, keyed, value⟩
+    simp only [Place.below, Place.mk.injEq] at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    simp [RowEdit.lengthPlace, storage, keyed, value]
+
+omit [DecidableEq Ty] in
+theorem lengthPlace_word (h : RowEdit.lengthPlace tc s rt q = true) : RowEdit.wordPos tc s rt q = true := by
+  obtain ⟨b, n, t, rfl, storage, keyed, _⟩ := lengthPlace_iff.mp h
+  unfold RowEdit.storageAt at storage
+  obtain ⟨u, address, typed⟩ := Option.bind_eq_some_iff.mp storage
+  split at typed
+  · cases typed
+  rename_i plain
+  obtain ⟨e, el, rfl⟩ := Option.map_eq_some_iff.mp typed
+  exact wordPos_iff.mpr ⟨b, _, u, rfl, wordPath_length (by simpa using plain) el keyed, address⟩
+
+omit [DecidableEq Ty] in
+/-- The length of selected entries is in the storage of the map they are in. -/
+theorem length_base {b : Place} {n : Nat} (h : RowEdit.lengthPlace tc s rt (b.below [Layout.lengths, n]) = true) :
+    (RowEdit.storageAt tc s rt b).any tc.keyed = true := by
+  obtain ⟨z, m, t, eq, storage, keyed, _⟩ := lengthPlace_iff.mp h
+  rw [below_two, below_two] at eq
+  rw [(below_one_inj (below_one_inj eq).1).1, storage]
+  exact keyed
+
+/-- A checked measure step on selected elements is at a place that holds their
+number. -/
+theorem measure_length {b : RunBase} {es : List Place} {i : Nat}
+    (fits : RowEdit.parentFits tc s rt (.elems b es) (.measure i) = true) :
+    RowEdit.lengthPlace tc s rt (b.below [Layout.lengths, es.length]) = true := fits
 
 /-- A placed selection of one place is a part of the type or a word. -/
 theorem selectionPlaced_one : RowEdit.selectionPlaced tc s rt want (.one q) = true ↔
@@ -77,8 +225,8 @@ theorem selectionPlaced_one : RowEdit.selectionPlaced tc s rt want (.one q) = tr
   simp [RowEdit.selectionPlaced, RowEdit.selectionTyped]
 
 /-- A range selects no word. -/
-theorem selectionPlaced_elems {es : List Place} :
-    RowEdit.selectionPlaced tc s rt want (.elems q es) = RowEdit.selectionTyped tc s rt want (.elems q es) := by
+theorem selectionPlaced_elems {b : RunBase} {es : List Place} :
+    RowEdit.selectionPlaced tc s rt want (.elems b es) = RowEdit.selectionTyped tc s rt want (.elems b es) := by
   simp [RowEdit.selectionPlaced]
 
 theorem placed_of_typed {sel : Sel} (h : RowEdit.selectionTyped tc s rt want sel = true) :
@@ -92,49 +240,50 @@ theorem placed_of_source {b : Body Ty} {p : RPlace Ty} {sel : Sel}
   · exact placed_of_typed typed
   · exact (Bool.and_eq_true_iff.mp word).2
 
-/-- What `wordTyped` asks: a word of a storage that is a part of its root. -/
+/-- What `wordTyped` asks: a word of a part of its root. -/
 theorem wordTyped_iff : wordTyped tc s rt want q = true ↔
-    ∃ z i T t, q = Place.below z [i] ∧ i < Layout.slots ∧ want = tc.word ∧ rt z.root = some T ∧
-      typeUnder tc s T ⟨z.root, []⟩ z = some t ∧ (tc.primitive t || tc.handle t) = false ∧
-        (tc.elem t).isSome = true := by
+    ∃ z ws T t, q = Place.below z ws ∧ wordPath tc t ws = true ∧ want = tc.word ∧ rt z.root = some T ∧
+      typeUnder tc s T ⟨z.root, []⟩ z = some t := by
   constructor
   · intro h
     unfold wordTyped at h
-    simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨word, lt⟩, base⟩ := h
-    cases last : q.path.getLast? with
-    | none => simp [last] at lt
-    | some i =>
-      simp only [last, Option.any_some, decide_eq_true_eq] at lt
-      cases root : rt q.root with
-      | none => simp [root] at base
-      | some T =>
-        simp only [root, Option.any_some] at base
-        cases under : typeUnder tc s T ⟨q.root, []⟩ ⟨q.root, q.path.dropLast⟩ with
-        | none => simp [under] at base
-        | some t =>
-          simp only [under, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at base
-          exact ⟨_, i, T, t, last_step last, lt, by simpa using word, root, under, base.1, base.2⟩
-  · rintro ⟨⟨r, path⟩, i, T, t, rfl, lt, rfl, root, under, plain, elem⟩
-    simp only [wordTyped, Place.below, List.getLast?_append, List.getLast?_singleton, Option.some_or,
-      Option.any_some, List.dropLast_concat, lt, decide_true, beq_self_eq_true, Bool.and_self,
-      Bool.true_and]
-    simp only [root, Option.any_some, under, plain, elem, Bool.not_false, Bool.and_self]
+    obtain ⟨word, h⟩ := Bool.and_eq_true_iff.mp h
+    cases root : rt q.root with
+    | none => simp [root] at h
+    | some T =>
+      rw [root, Option.any_some] at h
+      obtain ⟨n, _, h⟩ := List.any_eq_true.mp h
+      cases under : typeUnder tc s T ⟨q.root, []⟩ ⟨q.root, q.path.take n⟩ with
+      | none => simp [under] at h
+      | some t =>
+        exact ⟨_, _, T, t, place_cut q n, by simpa [under] using h, by simpa using word, root, under⟩
+  · rintro ⟨⟨r, path⟩, ws, T, t, rfl, word, rfl, root, under⟩
+    simp only at root under
+    simp only [wordTyped, beq_self_eq_true, Bool.true_and, Place.below, root, Option.any_some]
+    refine List.any_eq_true.mpr ⟨path.length, ?_, ?_⟩
+    · have := List.length_pos_iff.mpr (wordPath_ne word)
+      simp only [List.mem_range, List.length_append]
+      omega
+    · simp only [List.take_left' rfl, List.drop_left' rfl, under, Option.any_some, word]
 
-/-- The storage of a word is a typed position. -/
+/-- What a word belongs to is a typed position. -/
 theorem wordTyped_storage (h : wordTyped tc s rt want q = true) :
-    ∃ z i t, q = Place.below z [i] ∧ i < Layout.slots ∧ want = tc.word ∧ typedAt tc s rt t z = true ∧
-      (rt z.root).isSome = true ∧ (tc.primitive t || tc.handle t) = false ∧ (tc.elem t).isSome = true := by
-  obtain ⟨z, i, T, t, eq, lt, word, root, under, plain, elem⟩ := wordTyped_iff.mp h
-  refine ⟨z, i, t, eq, lt, word, ?_, by simp [root], plain, elem⟩
+    ∃ z ws t, q = Place.below z ws ∧ wordPath tc t ws = true ∧ want = tc.word ∧ typedAt tc s rt t z = true ∧
+      (rt z.root).isSome = true := by
+  obtain ⟨z, ws, T, t, eq, word, ty, root, under⟩ := wordTyped_iff.mp h
+  refine ⟨z, ws, t, eq, word, ty, ?_, by simp [root]⟩
   unfold typedAt
   cases r : z.root <;> simp only <;> rw [r] at root under <;> simp only [root, under, beq_self_eq_true]
 
-/-- A typed storage has its words. -/
-theorem wordTyped_of_storage {z : Place} {i : Nat} {t : Ty} (lt : i < Layout.slots)
-    (typed : typedAt tc s rt t z = true) (nc : ∀ c, z.root ≠ .constant c)
-    (plain : (tc.primitive t || tc.handle t) = false) (elem : (tc.elem t).isSome = true) :
-    wordTyped tc s rt tc.word (z.below [i]) = true := by
+/-- A word is of the word type. -/
+theorem wordTyped_ty (h : wordTyped tc s rt want q = true) : want = tc.word := by
+  obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp h
+  exact eq
+
+/-- A typed position has its words. -/
+theorem wordTyped_of_storage {z : Place} {ws : Path} {t : Ty} (word : wordPath tc t ws = true)
+    (typed : typedAt tc s rt t z = true) (nc : ∀ c, z.root ≠ .constant c) :
+    wordTyped tc s rt tc.word (z.below ws) = true := by
   have here : ∃ T, rt z.root = some T ∧ typeUnder tc s T ⟨z.root, []⟩ z = some t := by
     unfold typedAt at typed
     cases r : z.root with
@@ -146,7 +295,7 @@ theorem wordTyped_of_storage {z : Place} {i : Nat} {t : Ty} (lt : i < Layout.slo
       · exact ⟨_, by assumption, by simpa using typed⟩
       · cases typed
   obtain ⟨T, root, under⟩ := here
-  exact wordTyped_iff.mpr ⟨z, i, T, t, rfl, lt, rfl, root, under, plain, elem⟩
+  exact wordTyped_iff.mpr ⟨z, ws, T, t, rfl, word, rfl, root, under⟩
 
 /-- Where a word lies depends on its root's type and value only. -/
 theorem wordTyped_congr (root : rt' q.root = rt q.root) (value : u.get? ⟨q.root, []⟩ = s.get? ⟨q.root, []⟩) :
@@ -155,7 +304,7 @@ theorem wordTyped_congr (root : rt' q.root = rt q.root) (value : u.get? ⟨q.roo
 
 /-- A root is no word. -/
 theorem wordTyped_root {r : Root} : wordTyped tc s rt want ⟨r, []⟩ = false := by
-  simp [wordTyped]
+  cases root : rt r <;> simp [wordTyped, root]
 
 /-- A part of the type of a root, or a descriptor word of one. -/
 def placeTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (want : Ty) (q : Place) : Bool :=
@@ -182,10 +331,8 @@ theorem Placed.rooted (h : Placed tc s rt q) : ∃ T, rt q.root = some T := by
     exact ⟨T, eq⟩
   rcases h with ⟨t, ty⟩ | word
   · exact root ty
-  · obtain ⟨z, i, t, rfl, _, base⟩ := wordPos_iff.mp word
-    unfold storageAt at base
-    obtain ⟨u, ty, _⟩ := Option.bind_eq_some_iff.mp base
-    exact root (z := z) ty
+  · obtain ⟨z, _, t, rfl, _, base⟩ := wordPos_iff.mp word
+    exact root (z := z) base
 
 theorem placed_of_selection (h : selectionPlaced tc s rt want (.one q) = true) : Placed tc s rt q := by
   rcases selectionPlaced_one.mp h with ty | ⟨_, word⟩

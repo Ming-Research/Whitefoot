@@ -798,7 +798,7 @@ def constShortVector : Probe :=
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
     [constItem "table" (tyN "Array" [tyP "u8", [.const { left := .num 4 }]]) [.list 2, .num 10 "u8", .num 20 "u8"]
        ⟨f, 93, 135⟩]
-    [stmt (.letE "v" (.atom (rd "table" ⟨f, 375, 387⟩ [.index (.lit 0 "u64" ⟨f, 381, 386⟩)]))) ⟨f, 367, 388⟩]
+    [stmt (.letE "v" (.atom (rd "table" ⟨f, 375, 387⟩ [.index (lit "0" "u64" ⟨f, 381, 386⟩)]))) ⟨f, 367, 388⟩]
     ⟨f, 137, 173⟩ ⟨f, 391, 422⟩
 
 -- tests/conformance/cases/const2-neg-string-utf8-length.wf
@@ -867,7 +867,7 @@ def constStruct : Probe :=
 def constUtf8Encoding : Probe :=
   let f := caseFile "const2-pos-string-utf8-encoding-test-undecided"
   let check (n : Nat) (x : String) (k : Nat) (byte : String) (word read is tested call seen cond ret : Site) : List StmtW :=
-    [stmt (.letE x (.atom (rd "word" word [.index (.lit k "u64" { word with start := word.start + 5, stop := word.stop - 1 })]))) read,
+    [stmt (.letE x (.atom (rd "word" word [.index (lit (toString k) "u64" { word with start := word.start + 5, stop := word.stop - 1 })]))) read,
      stmt (.letE s!"tested_{n}" (.infix "==" (rd x is) (lit byte "u8" is) is)) tested,
      stmt (.letE s!"outcome_{n}" (.call (callW (here "seen_at_run") call [("value", rd s!"tested_{n}" call)]))) seen,
      stmt (.ifS (.atom (rd s!"outcome_{n}" cond)) (2 * n - 2) (2 * n - 1)) cond,
