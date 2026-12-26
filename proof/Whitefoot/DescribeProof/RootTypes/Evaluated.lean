@@ -36,7 +36,7 @@ theorem fold_lookup {O J : Type} {F : SNode σ → List (String × O) × J → L
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨_, h⟩
     · have hne : (n.name == m.name) = false := by
-        simpa using fun e : n.name = m.name => apart (e ▸ List.mem_map.2 ⟨n, mem, rfl⟩)
+        simpa using fun e : n.name = m.name => apart (List.mem_map.2 ⟨n, mem, e⟩)
       refine fold_lookup named l once mem acc ?_
       rcases named m (l.foldr F acc) with e | ⟨o', e⟩
       · rwa [e] at h
@@ -63,7 +63,7 @@ theorem readTargets_own {st : State σ} (w : WF st) {x : String} {ts : List RefT
   cases ts with
   | nil => exact absurd rfl ne
   | cons t0 ts =>
-    simp [State.targetInputs, List.lookup_cons] at e
+    simp [State.targetInputs] at e
     subst e
     have h2 := (Prod.mk.inj (Option.some.inj h1)).2
     intro p hp
@@ -224,6 +224,7 @@ theorem wild_name {s : Tree} {st : SStep} (h : wildStep s = some st) (named : �
     refine ⟨rfl, ?_⟩
     split at h
     · next ho =>
+      show (o.text == "[" && _) = false
       rw [eq_of_beq ho]
       rfl
     · cases h
@@ -233,6 +234,7 @@ theorem wild_name {s : Tree} {st : SStep} (h : wildStep s = some st) (named : �
     split at h
     · next ho =>
       rw [Bool.and_eq_true] at ho
+      show (o.text == "[" && _) = false
       rw [eq_of_beq ho.1]
       rfl
     · cases h
@@ -287,7 +289,7 @@ theorem steps_as {rd : ActReads σ} {name : String} : ∀ (fuel j : Nat) (ss : L
         · next st notIndex hw =>
           obtain ⟨⟨as', path'⟩, hs, h⟩ := Option.map_eq_some_iff.1 h
           cases h
-          have named : ∀ i, st ≠ .index i := fun i e => notIndex i (by rw [hw, e])
+          have named : ∀ i, st ≠ .index i := fun i e => notIndex i e
           obtain ⟨h1, h2⟩ := wild_name hw named
           refine ⟨⟨h1, h2, ?_⟩, steps_as fuel _ _ _ _ hs⟩
           cases st with
@@ -390,27 +392,32 @@ theorem run_value (hl : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name : St
     obtain ⟨⟨us, hi⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨sr, _, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
-    cases h
     refine ⟨ty, hty, ?_⟩
-    dsimp only at hform
-    split at hform
-    · cases hform
+    dsimp only at h
+    split at h
+    · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+      cases hform
+      cases h
       obtain ⟨_, f, e⟩ := last_formed hl w hf
       rw [e]
       exact formRange_run f
-    · split at hform
-      · cases hform
+    · split at h
+      · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+        cases hform
+        cases h
         obtain ⟨_, f, e⟩ := last_formed hl w hf
         rw [e]
         exact slice_run f
-      · obtain ⟨baseTy, _, hform⟩ := Option.map_eq_some_iff.1 hform
+      · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨baseTy, _, hform⟩ := Option.map_eq_some_iff.1 hform
         cases hform
+        cases h
         rw [List.append_cons] at hf ⊢
         obtain ⟨_, f, e⟩ := last_formed hl w hf
         rw [e]
         exact slice_run f
-    · cases hform
+    · obtain ⟨form, hform, _⟩ := Option.bind_eq_some_iff.1 h
+      cases hform
 
 /-! ## A place's read -/
 
@@ -458,8 +465,9 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
         obtain ⟨found, hfound⟩ := Option.isSome_iff_exists.1 f.1.2
         exact ⟨u, value, typed.run x steps s rest path rb ty t u hk hd hb (steps_as _ _ _ _ _ hsteps)
           (run_offset w' node ne runs hfound) hty ht hu⟩
-      · split at h
-        · next s rest =>
+      · cases steps with
+        | cons s rest =>
+          dsimp only at h
           split at h
           · next hs =>
             obtain ⟨⟨as, path⟩, hsteps, h⟩ := Option.map_eq_some_iff.1 h
@@ -492,7 +500,8 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
             refine ⟨u, value, typed.plain x _ path t u hk ?_ (steps_as _ _ _ _ _ hsteps)
               ((rooted' x.text r hr).1 t ht) hu⟩
             simpa using hs
-        · cases h
+        | nil =>
+          cases h
           cases read
           obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
           exact ⟨u, value, typed.plain x [] [] t u hk rfl trivial ((rooted' x.text r hr).1 t ht) hu⟩
@@ -569,19 +578,23 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
         exact ⟨ty, has.1, hty⟩
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
-        cases h
-        obtain ⟨_, f, e⟩ := last_formed hl w hf
-        rw [e]
         refine ⟨ty, ?_, hty⟩
-        dsimp only at hform
-        split at hform
-        · cases hform
+        dsimp only at h
+        split at h
+        · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+          cases hform
+          cases h
+          obtain ⟨_, f, e⟩ := last_formed hl w hf
+          rw [e]
           exact value_form f
-        · obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 hform
+        · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 hform
+          cases h
+          obtain ⟨_, f, e⟩ := last_formed hl w hf
+          rw [e]
           exact value_refPart f
     · cases h
-    · next word p _ hk =>
+    · next word p hk =>
       obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h
       split at h
