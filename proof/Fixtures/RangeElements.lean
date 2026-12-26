@@ -8,9 +8,9 @@ In `let a = v[1_u64..3_u64][0_u64];` the range step forms a run and the
 subscript selects one of its elements, whose type is the run's element type
 [OP-4, REF-4]. A reading that gives the element another type is refused, and
 so is one that gives the run no type or one of other elements. The programs
-here go on after a range step in each form the code gives acts to. A place
-with a second range step after the first has none, and nothing is asked of
-its type.
+here go on after a range step in each form the code gives acts to, a second
+range over the first run among them. A place that goes on after a second range
+step has no acts, and nothing is asked of its type.
 -/
 
 namespace RangeElements
@@ -33,7 +33,8 @@ def runsListed (src : Source) : Bool :=
 def text : String := DeclaredPlaces.program "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n" [
   "  let v = array_filled::<u64, 3>(value: 1_u64);", "  let a = v[1_u64..3_u64][0_u64];", "  let b = a;",
   "  set v[1_u64..3_u64][0_u64] = b;", "  let r = &v[1_u64..3_u64][0_u64];", "  let n = v[1_u64..3_u64].len;",
-  "  let w = Row(used: 2_u64, cells: v);", "  let q = &w;", "  let c = q^.cells[0_u64..2_u64][1_u64];"]
+  "  let w = Row(used: 2_u64, cells: v);", "  let q = &w;", "  let c = q^.cells[0_u64..2_u64][1_u64];",
+  "  let s = &v[0_u64..3_u64][1_u64..3_u64];", "  let t = s^[0_u64];"]
 
 /-- Whether the equations of `text` hold, and whether each borrowed run is of
 its base's elements, where the reading gives the expressions `alter` names
@@ -64,8 +65,12 @@ def runOf (t : Whitefoot.Ty) : Option Whitefoot.Ty := refTy (runTy t)
 #guard meets [("q^.cells[0_u64..2_u64][1_u64]", some .bool)] == some (false, true)
 -- The run read at no type, and the run and the element at a type of other elements.
 #guard meets [(run, none)] == some (false, true)
-#guard (runOf (.int .u8)).any fun t => meets [(run, some t), (element, some (.int .u8)), ("a", some (.int .u8)),
-  ("b", some (.int .u8)), ("&" ++ element, refTy (.int .u8))] == some (true, false)
+#guard (runOf (.int .u8)).any fun t => meets [(run, some t), ("v[1_u64..3_u64]", some (runTy (.int .u8))),
+  (element, some (.int .u8)), ("a", some (.int .u8)), ("b", some (.int .u8)), ("&" ++ element, refTy (.int .u8))] == some (true, false)
+-- A run taken of the first: the first read right by its borrow and at other elements as the second's base.
+#guard (runOf (.int .u8)).any fun t => meets [("v[0_u64..3_u64]", some (runTy (.int .u8))),
+  ("&v[0_u64..3_u64][1_u64..3_u64]", some t), ("s", some t), ("s^[0_u64]", some (.int .u8)), ("t", some (.int .u8))] ==
+  some (false, true)
 
 /-! ## Fields and pages below an element, and a second range step -/
 
@@ -100,8 +105,8 @@ def bound (b : String) : Option MT :=
   else none
 
 def exprTys : List (String × MT) :=
-  [("k", word), ("j", word), ("a", word), ("p^", shelf), ("&p^[k..j]", leafRef), ("p^[k..j][k].mark", word),
-    ("p^.pages[k]", leaf), ("&p^.pages[k][k..j]", leafRef), ("p^.pages[k][k..j][k].mark", word),
+  [("k", word), ("j", word), ("a", word), ("p^", shelf), ("&p^[k..j]", leafRef), ("p^[k..j]", leaf), ("p^[k..j][k].mark", word),
+    ("p^.pages[k]", leaf), ("&p^.pages[k][k..j]", leafRef), ("p^.pages[k][k..j]", leaf), ("p^.pages[k][k..j][k].mark", word),
     ("p^[k..j][k].deep.pages[k]", page), ("&p^[k..j][k].deep.pages[k]", pageRef),
     ("p^[k..j][k].deep", paged), ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
 
@@ -144,7 +149,7 @@ def goesOn (e : String) : Option Bool := do
 
 #guard goesOn "p^[k..j][k].mark" == some true
 #guard goesOn "p^[k..j][k].deep" == some true
--- A second range step has no acts, so acceptance refuses the point.
+-- A place that goes on after a second range step has no acts, so acceptance refuses the point.
 #guard goesOn "p^[k..j][k].deep[k..j][k]" == some false
 
 end RangeElements
