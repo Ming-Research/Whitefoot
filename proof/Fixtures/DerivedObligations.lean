@@ -331,8 +331,9 @@ def st (bounded : Bool) : St := stateAtEntry stSetting (sig [("xs", .arr u64, fa
 
 -- A map is the same value as itself, and no other: what `P unchanged` compares
 -- of a map, and what the definedness of a read of one compares.
-#guard (Owned.keyed (.cell 2 .nil .nil)).same (.keyed (.cell 2 .nil .nil))
-#guard !(Owned.keyed (.cell 2 .nil .nil)).same (.keyed (.cell 1 .nil .nil))
+#guard (Owned.keyed (.cell 2 .nil (.nil false))).same (.keyed (.cell 2 .nil (.nil false)))
+#guard !(Owned.keyed (.cell 2 .nil (.nil false))).same (.keyed (.cell 1 .nil (.nil false)))
+#guard !(Owned.keyed (.nil false)).same (.keyed (.nil true))
 
 end Undefined
 

@@ -21,7 +21,7 @@ use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::relation_shadow::{RelationSite, recorded, recorded_optional};
+use super::super::relation_shadow::{Decided, Judged, RelationSite, Shadow, range_formed, recorded};
 use super::super::separations::Preservation;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::proofs::AffineProofOwner;
@@ -496,12 +496,12 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<
         (
             Vec<NodeId>,
-            Vec<crate::semantic::range_facts::CheckedRangeClause>,
+            crate::semantic::range_facts::CheckedRangeLoop,
         ),
         CheckStop,
     > {
         let mut affine = Vec::with_capacity(nodes.len());
-        let mut ranges = Vec::new();
+        let mut ranges = crate::semantic::range_facts::CheckedRangeLoop::default();
         for invariant in nodes {
             match self
                 .types
@@ -522,7 +522,11 @@ impl<'unit> Checker<'_, 'unit> {
                         clause,
                     );
                     let formed = self.check_range_clause(context, clause, bindings);
-                    ranges.extend(recorded_optional(shadow, formed)?);
+                    let (shadow, formed) = range_formed(shadow, formed);
+                    match self.header_outcome(context, clause, bindings, shadow, formed, &mut ranges)? {
+                        Decided::Active(clause) => ranges.invariants.extend(clause),
+                        Decided::Moves(_) | Decided::Inactive(_) => self.leave_range_fact(clause)?,
+                    }
                 }
                 None => affine.push(invariant),
             }
@@ -530,14 +534,47 @@ impl<'unit> Checker<'_, 'unit> {
         Ok((affine, ranges))
     }
 
+    /// [`Checker::decided`] for the header invariant at `node`: one the new
+    /// checker decides joins `ranges`, and one that states nothing at this
+    /// instance [REL-3] leaves the unit's contract table.
+    fn header_outcome<T>(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        shadow: Option<Shadow>,
+        active: Result<T, CheckStop>,
+        ranges: &mut crate::semantic::range_facts::CheckedRangeLoop,
+    ) -> Result<Decided<T>, CheckStop> {
+        let judged = Judged {
+            check_context: context.check_context,
+            bindings: Some(bindings),
+            node,
+            postcondition: None,
+        };
+        let decided = self.decided(judged, shadow, active)?;
+        let path = self.types.declarations.tree.path(node)?.clone();
+        let place = crate::semantic::RelationPlace::LoopHeaderInvariant;
+        match &decided {
+            Decided::Active(_) => {}
+            Decided::Inactive(_) => self.deactivate(context.function.id, place, &path),
+            Decided::Moves(stop) => {
+                let clause = self.moved_clause(context.function.id, place, &path, (stop.clone(), false))?;
+                self.body.moved_invariants.push(clause);
+                ranges.moved.push(path);
+            }
+        }
+        Ok(decided)
+    }
+
     fn form_loop_invariants(
         &mut self,
         context: FunctionContext<'_, '_>,
         nodes: Vec<NodeId>,
-        loop_id: CheckedLoopId,
+        (loop_id, loop_depth): (CheckedLoopId, usize),
         bindings: &HashMap<DeclarationId, LocalBinding>,
         allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
+        ranges: &mut crate::semantic::range_facts::CheckedRangeLoop,
     ) -> Result<Vec<CheckedLoopInvariant>, CheckStop> {
         let mut names = HashSet::new();
         let mut invariants = Vec::with_capacity(nodes.len());
@@ -553,16 +590,45 @@ impl<'unit> Checker<'_, 'unit> {
                 },
                 node,
             );
-            let formed = self.check_loop_invariant(
+            let (declaration, name) = match self.loop_invariant_name(node, &mut names) {
+                Ok(named) => named,
+                Err(stop) => return recorded(shadow, Err(stop)),
+            };
+            let formed = self.check_ordered_affine_relation(
                 context,
                 node,
-                loop_id,
                 bindings,
                 allowed_values,
                 loop_depth,
-                &mut names,
+                AffineProofOwner::InvariantTarget,
             );
-            invariants.push(recorded(shadow, formed)?);
+            let relation = match self.header_outcome(context, node, bindings, shadow, formed, ranges)? {
+                Decided::Active(relation) => relation,
+                Decided::Moves(_) => {
+                    self.body.computed_invariants.insert(declaration);
+                    continue;
+                }
+                Decided::Inactive(_) => {
+                    self.body.inactive_invariants.insert(declaration);
+                    continue;
+                }
+            };
+            if relation.reads_a_computed_place() {
+                // Only the draft's checker has a value for such a measure.
+                if self.types.declarations.rule_set() == crate::RuleSet::Active {
+                    return self
+                        .types
+                        .declarations
+                        .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+                }
+                self.body.computed_invariants.insert(declaration);
+            }
+            invariants.push(CheckedLoopInvariant {
+                loop_id,
+                declaration,
+                name,
+                relation,
+            });
         }
         Ok(invariants)
     }
@@ -680,15 +746,15 @@ impl<'unit> Checker<'_, 'unit> {
         });
 
         let allowed_invariant_values = header_keys.iter().copied().collect::<HashSet<_>>();
-        let (affine_nodes, range_invariants) =
+        let (affine_nodes, mut ranges) =
             self.split_range_invariants(context, invariant_nodes, &body_bindings)?;
         let invariants = self.form_loop_invariants(
             context,
             affine_nodes,
-            id,
+            (id, scope.loops.len()),
             &body_bindings,
             &allowed_invariant_values,
-            scope.loops.len(),
+            &mut ranges,
         )?;
         // [RANGE-4] the certificate may use this function's range
         // requirements and the range invariants of every loop enclosing this
@@ -720,14 +786,9 @@ impl<'unit> Checker<'_, 'unit> {
             }
             None => None,
         };
-        if !range_invariants.is_empty() || apart.is_some() {
-            self.body.range_facts.loops.insert(
-                id,
-                crate::semantic::range_facts::CheckedRangeLoop {
-                    invariants: range_invariants,
-                    apart,
-                },
-            );
+        ranges.apart = apart;
+        if ranges.states_something() {
+            self.body.range_facts.loops.insert(id, ranges);
         }
         let mut checked = self.check_block(
             context,
@@ -890,17 +951,13 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn check_loop_invariant(
-        &mut self,
-        context: FunctionContext<'_, '_>,
+    /// The declaration and the name of the header invariant at `node`, which
+    /// no other of its loop in `names` has.
+    fn loop_invariant_name(
+        &self,
         node: NodeId,
-        loop_id: CheckedLoopId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
         names: &mut HashSet<String>,
-    ) -> Result<CheckedLoopInvariant, CheckStop> {
+    ) -> Result<(DeclarationId, String), CheckStop> {
         let declaration = self
             .types
             .declarations
@@ -919,31 +976,7 @@ impl<'unit> Checker<'_, 'unit> {
                 "give every invariant in this loop a distinct name",
             );
         }
-        let relation = self.check_ordered_affine_relation(
-            context,
-            node,
-            bindings,
-            allowed_values,
-            loop_depth,
-            AffineProofOwner::InvariantTarget,
-        )?;
-        if relation.reads_a_computed_place() {
-            // Only the draft's checker has a value for such a measure.
-            if self.types.declarations.rule_set() == crate::RuleSet::Active {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
-            }
-            self.body.computed_invariants.insert(declaration.id());
-        }
-
-        Ok(CheckedLoopInvariant {
-            loop_id,
-            declaration: declaration.id(),
-            name,
-            relation,
-        })
+        Ok((declaration.id(), name))
     }
 
     fn check_counted_endpoint(
@@ -997,10 +1030,21 @@ impl<'unit> Checker<'_, 'unit> {
                 ),
             );
         }
-        if !self
-            .types
-            .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
+        // [GRAM-13] the draft's endpoint is any `u64` atom; ENT-2's terms are
+        // the active rules' alone.
+        if self.types.declarations.rule_set() == crate::RuleSet::Active
+            && !self
+                .types
+                .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
         {
+            // ENT-2 admits the endpoint, and the flow has no term for its
+            // offset.
+            if endpoint.expression.reads_an_admitted_place(&self.types.nominals) {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+            }
             return self.types.declarations.issue_node(
                 SemanticRule::Ent2,
                 node,
@@ -1066,24 +1110,18 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         let mut body_bindings = header_bindings.clone();
         let allowed_invariant_values = base_keys.iter().copied().collect::<HashSet<_>>();
-        let (affine_nodes, range_invariants) =
+        let (affine_nodes, mut ranges) =
             self.split_range_invariants(context, invariant_nodes, &body_bindings)?;
         let invariants = self.form_loop_invariants(
             context,
             affine_nodes,
-            id,
+            (id, scope.loops.len()),
             &body_bindings,
             &allowed_invariant_values,
-            scope.loops.len(),
+            &mut ranges,
         )?;
-        if !range_invariants.is_empty() {
-            self.body.range_facts.loops.insert(
-                id,
-                crate::semantic::range_facts::CheckedRangeLoop {
-                    invariants: range_invariants,
-                    apart: None,
-                },
-            );
+        if ranges.states_something() {
+            self.body.range_facts.loops.insert(id, ranges);
         }
         let mut checked = self.check_block(
             context,

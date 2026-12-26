@@ -13,11 +13,13 @@
 //! specification's ids and a target cites the draft's. A rule the draft
 //! defines and the active specification does not, which the compiler cites
 //! only under the draft's rules, is compared as itself. A `run` target whose
-//! program makes a map with `map_new`, or names a cancellation state with
-//! `cancel_state`, is built under the draft's rules, sequentially and with the
-//! `--par` lowering, and run, and each exit status is compared: the draft lowers
-//! maps its own way, and it relates the targets of a statement that names a
-//! cancellation state by rules of its own [SHARE-2]. Every other `run` target is
+//! program makes a map with `map_new`, names a cancellation state with
+//! `cancel_state`, or declares a const whose value holds a construction, is
+//! built under the draft's rules, sequentially and with the `--par` lowering,
+//! and run, and each exit status is compared: the draft lowers maps its own
+//! way, it relates the targets of a statement that names a cancellation state
+//! by rules of its own [SHARE-2], and it alone admits a const of an enum
+//! [CONST-2], which no active lowering has met. Every other `run` target is
 //! compared as acceptance: its draft lowering is the active one, which the walk
 //! runs.
 //! A stop as unsupported under the draft's rules is counted and listed and
@@ -332,6 +334,42 @@ fn judge(entries: &[&Entry], map: &RuleMap, reach: impl Fn(&Entry) -> Verdict) -
     report
 }
 
+/// Reaches every entry of `entries` that has a target, on the walk's threads,
+/// and gives the verdicts back by entry, so that what judges them prints and
+/// lists in the ledger's order.
+fn reach_together(
+    entries: &[&Entry],
+    reach: impl Fn(&Entry) -> Verdict + Sync,
+) -> impl Fn(&Entry) -> Verdict {
+    let targeted: Vec<&Entry> = entries
+        .iter()
+        .copied()
+        .filter(|entry| entry.target.is_some())
+        .collect();
+    let verdicts = super::run_cases(&targeted, super::case_workers(), |entry| {
+        let _named = NamedPanic(&entry.id);
+        reach(entry)
+    });
+    let verdicts: BTreeMap<String, Verdict> = targeted
+        .iter()
+        .map(|entry| entry.id.clone())
+        .zip(verdicts)
+        .collect();
+    move |entry| verdicts[&entry.id].clone()
+}
+
+/// Says which entry a worker thread was judging when it panicked, which the
+/// thread's own panic message does not.
+struct NamedPanic<'a>(&'a str);
+
+impl Drop for NamedPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("verdict ledger: the panic above is from entry {}", self.0);
+        }
+    }
+}
+
 /// The ready lines whose target `reach` now gives: met as an entry's is, but
 /// with no cited id that has another destination than the target, since such a
 /// citation does not say that the target's rule is the one that rejected.
@@ -372,7 +410,8 @@ fn reach_under_draft(entry: &Entry) -> Verdict {
 }
 
 /// The exit status of the case `id` in `directory`, built under the draft's
-/// rules, where its program makes a map or names a cancellation state;
+/// rules, where its program makes a map, names a cancellation state or
+/// declares a const that holds a construction;
 /// acceptance for any other.
 /// The sequential and the parallel build must reach one status.
 fn run_under_draft(directory: &Path, id: &str) -> Verdict {
@@ -380,7 +419,11 @@ fn run_under_draft(directory: &Path, id: &str) -> Verdict {
         return Verdict::Accept;
     };
     let text = String::from_utf8_lossy(&source);
-    if !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
+    let constructed = text
+        .split("\nconst ")
+        .skip(1)
+        .any(|declared| declared.split(';').next().is_some_and(|value| value.contains('(')));
+    if !constructed && !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
         return Verdict::Accept;
     }
     let logical = format!("{id}.wf");
@@ -547,10 +590,10 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
         return;
     }
     let selected = corpus::shard(entries.iter());
-    let report = judge(&selected, &map, reach_under_draft);
+    let report = judge(&selected, &map, reach_together(&selected, reach_under_draft));
     let ready = lines_of("ready");
     let ready = corpus::shard(ready.iter());
-    let reached = reached_ready_lines(&ready, &map, reach_under_draft);
+    let reached = reached_ready_lines(&ready, &map, reach_together(&ready, reach_under_draft));
     for line in report.failures.iter().chain(&report.unsupported) {
         println!("{line}");
     }

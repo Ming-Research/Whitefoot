@@ -18,6 +18,9 @@ namespace SecondCaseRuns
 
 open Kernel
 
+/-- The transcription has no overlap site, so no point of it is a member's. -/
+instance : PointReading OwnFixture.Pt := {}
+
 -- A two-element array distinguishes the slot count from the four
 -- outer parts of storage. A flat four-element aggregate has no slots.
 private def twoWords := OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 9)]
@@ -1194,7 +1197,7 @@ private def matchOn (scrutinee : String) (arms : List String) : Option Tree :=
 #guard (matchOn "m +wrap 1_u64" supportedArms).any fun t => (flowOf t).isEmpty
 #guard ((matchOn "m +wrap 1_u64" supportedArms).bind (armsInto · [3, 1, 0])) == some [(1, "L64false0,else")]
 
--- Three empty arms reach one point, numbered by their arms; each arm's
+-- Three empty arms, numbered by their arms, each at its own point; each arm's
 -- edge is needed for the match to be complete [STATE-1].
 private def threeEmpty := ["    0_u64 => {", "    }", "    1_u64 => {", "    }", "    else => {", "    }"]
 #guard (matchIn threeEmpty).any fun t => (flowOf t).isEmpty

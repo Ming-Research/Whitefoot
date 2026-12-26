@@ -28,14 +28,14 @@ theorem write_held {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite
     exact StateProof.get?_put_self put
   · cases ok
 
-/-- A write of a value succeeds where the place exists, the strand may write it
-and a map's entry can hold the value. -/
+/-- A write of a value succeeds where the place exists and takes the value, and
+the strand may write it. -/
 theorem written {hs : List ObjId} {p : Place} {v : Owned}
     (adm : ({ kind := .write, place := p } : Access).defined m.store hs = true)
-    (fits : m.store.selectsEntry p = true → ∃ e, Sparse.pack (some v) = some e) :
+    (fits : m.store.takesAt p v = true) :
     ∃ n, lifecycleWrite m y hs p (.owned v) = .ok n ∧ n.store.get? p = some (.owned v) := by
   obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) (ReplayRows.defined_exists adm)
-    fun _ eq entry => Option.some.inj eq ▸ fits entry
+    fun _ eq => by cases eq; exact fits
   have put : m.store.put p (some (.owned v)) = some t := put
   have ok : lifecycleWrite m y hs p (.owned v) = .ok (({ m with store := t } : Machine P).emit y
       (EvKind.ofWrite { kind := .write, place := p } p (.owned v))) := by
@@ -117,16 +117,15 @@ private def operand (h : Option Held) : Option Owned :=
 
 /-- What a reduction with the copy of one more member `a` takes: the cell is
 written as before, the member's copy is what the member leaves of the cell's
-initial copy where it leaves `w` of what the reduction before leaves, and a
-map's entry can hold `w`. -/
+initial copy where it leaves `w` of what the reduction before leaves, and the
+cell takes `w`. -/
 structure More (U : Owned → Prop) (r : StrandReach) (a : ActId) (before after : Store) (i : Nat) (cl : Cell)
     (w : Option Held) : Prop where
   lawful : cl.family.Lawful U
   write : ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).defined before r.writeHolding = true
   link : cl.family.Leaves U cl.family.initialCopy (after.get? (cl.cell.redirectBy r.redirect))
     (before.get? (copyPlace a i)) w
-  entry : before.selectsEntry (cl.cell.redirectBy r.redirect) = true → ∀ v, w = some (.owned v) →
-    ∃ e, Sparse.pack (some v) = some e
+  entry : ∀ v, w = some (.owned v) → before.takesAt (cl.cell.redirectBy r.redirect) v = true
 
 theorem more_cell {U : Owned → Prop} {a : ActId} {i : Nat} {cl : Cell} {w : Option Held}
     (cell : m'.store.get? (cl.cell.redirectBy r.redirect) = m.store.get? (cl.cell.redirectBy r.redirect))
@@ -169,7 +168,7 @@ theorem more_cell {U : Owned → Prop} {a : ActId} {i : Nat} {cl : Cell} {w : Op
             (acts ++ [a]).map fun b => EvKind.access { kind := .read, place := copyPlace b i })) (y := y')
           (hs := r.writeHolding) (p := p.redirectBy r.redirect) (v := (vs ++ [d]).foldl op u)
           (by rw [FrameStep.emit_store]; exact adm)
-          (by rw [FrameStep.emit_store, fold]; exact fun h => entry h _ last)
+          (by rw [FrameStep.emit_store, fold]; exact entry _ last)
         refine ⟨n', ?_, now.trans (by rw [fold, last])⟩
         simp only [reduceCell]
         have held' : m'.store.get? (p.redirectBy r.redirect) = some (.owned u) := cell.trans held
@@ -193,7 +192,7 @@ theorem more_cell {U : Owned → Prop} {a : ActId} {i : Nat} {cl : Cell} {w : Op
             EvKind.access { kind := .read, place := copyPlace b i })) y'
             r.writeHolding (p.redirectBy r.redirect) (.owned x) = .ok n' ∧
           n'.store.get? (p.redirectBy r.redirect) = some (.owned x) := fun last =>
-      written (by rw [FrameStep.emit_store]; exact adm) (by rw [FrameStep.emit_store]; exact fun h => entry h _ last)
+      written (by rw [FrameStep.emit_store]; exact adm) (by rw [FrameStep.emit_store]; exact entry _ last)
     simp only [reduceCell] at ok ⊢
     rw [marks]
     rcases link with ⟨copy, last⟩ | ⟨copy, last⟩
@@ -268,7 +267,9 @@ theorem more_cells {a : ActId} {U : Cell → Owned → Prop} {w : Nat → Option
           have there := more (j + 1) d hj
           rw [show i + (j + 1) = i + 1 + j by omega] at there
           have same := (onCells d (List.mem_of_getElem? hj)).2
-          refine ⟨there.lawful, ?_, ?_, fun h => there.entry (same.2.trans h)⟩
+          refine ⟨there.lawful, ?_, ?_, fun v eq => by
+            simp only [Store.takesAt, ← same.2]
+            exact there.entry v eq⟩
           · have adm := there.write
             simp only [Access.defined, same.1.1] at adm ⊢
             exact adm
@@ -344,14 +345,13 @@ theorem idle_position (facts : MemberFacts c env J V den T n) (live : n.ended = 
 /-! ## What the cells of a waiting strand take -/
 
 /-- A cell a waiting strand reduces is of a lawful family, may be written, and
-where it is a map's entry takes each value of its type. -/
+takes each value of its type. -/
 theorem target_facts (facts : MemberFacts c env J V den T n) (live : n.ended = none) (look : n.strand? s = some st)
     {ids : List StrandId} {cells : List Cell} {next : P} (mode : st.mode = .joining ids cells next) {cl : Cell}
     (hc : cl ∈ cells) :
     cl.family.Lawful (T cl.cell) ∧ (∀ v, cl.family = .mark v → T cl.cell v) ∧
       ({ kind := .write, place := st.reached cl.cell } : Access).admitted st.writes = true ∧
-      (n.store.selectsEntry (st.reached cl.cell) = true → ∀ v, T cl.cell v →
-        ∃ e, Sparse.pack (some v) = some e) := by
+      ∀ v, T cl.cell v → n.store.takesAt (st.reached cl.cell) v = true := by
   rcases (SerialJoins.source facts live s st look ids cells next mode).2 with
     ⟨none, _⟩ | ⟨b, occ, id, rfl, rfl, frames, reach⟩
   · rw [none] at hc
@@ -363,9 +363,9 @@ theorem target_facts (facts : MemberFacts c env J V den T n) (live : n.ended = n
       exact facts.lawful _ _ _ _ _ _ _ _ _ _ ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
         (List.mem_of_find?_eq_some current) run pending stack row hc
     obtain ⟨marks, writes⟩ := (facts.sites b occ).1.2 cl hc
-    refine ⟨law, fun v eq => ?_, ?_, fun sel v typed =>
-      entry n st ids ⟨facts.reached, .refl _⟩ (by rw [id, ReplaySteps.foundId look]; exact look) frames reach mode sel
-        v typed⟩
+    refine ⟨law, fun v eq => ?_, ?_, fun v typed =>
+      entry n st ids ⟨facts.reached, .refl _⟩ (by rw [id, ReplaySteps.foundId look]; exact look) frames reach mode v
+        typed⟩
     · rw [eq] at marks
       exact marks.1
     · have admit := (Bool.and_eq_true_iff.mp (writes
@@ -651,7 +651,7 @@ theorem reduced' : ∃ p, reduceCells n' st.id st.reach (ended o n') 0 o.site.ce
     rw [Nat.zero_add]
     have hc := List.mem_of_getElem? hi
     obtain ⟨law, _, admit, entry⟩ := target_facts facts S.live' S.starter' S.run.waiter.mode hc
-    refine ⟨law, ?_, ?_, fun sel w eq => ?_⟩
+    refine ⟨law, ?_, ?_, fun w eq => ?_⟩
     · refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, rfl⟩, admit⟩
       show n'.store.placeExists (cl.cell.redirectBy st.reach.redirect) = true
       rw [S.redirected]
@@ -662,7 +662,7 @@ theorem reduced' : ∃ p, reduceCells n' st.id st.reach (ended o n') 0 o.site.ce
       have leaves := (S.link red hi).1
       rw [eq, ← drop, ← S.redirected, now] at leaves
       exact leaves
-    · refine entry sel w ?_
+    · refine entry w ?_
       rcases (typed i cl hi).2 with none_ | ⟨w', eq', good⟩
       · rw [none_] at eq
         cases eq
@@ -1144,8 +1144,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
   {m n n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {later : List (Strand P)}
   {e : List Effect}
 
-theorem aside_refl (m : Machine P) : Aside m m := ⟨m.store, m.trace, m.endedBindings, rfl, rfl⟩
-
 /-- Where the running member returns from its last function, its starter's step
 below returns to the first frame of the next member, or to the starter's own
 after the site. -/
@@ -1191,21 +1189,18 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   have down := low
   rw [MemberRows.rowThen (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
     (room faithful run.pair.inside.reaches) emptyY (modeY.trans mode) framesM rowM] at down
-  have lookRow : ∀ {w : Machine P} {i : StrandId} {r : Strand P} (s : StrandId) (store : Store)
-      (evs : List RowEvent), w.strand? i = some r → (ReplaySteps.rowMachine w s store evs).strand? i = some r :=
-    fun s store evs look => (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ s store evs) _).trans look
   have lookV' : o.varied.strand? v.id = some v := by rw [idV]; exact lookV
   have lookA' : o.actual.strand? v.id = some v := by rw [idV, ← tv]; exact lookA
   -- The run `varied` returns too: its record completes as that of the run from the launch does.
   obtain ⟨resA, strandA⟩ := last_strand (t := { v with steps := v.steps + 1 }) memberT namedV ctlA
-    (lookRow v.id storeA evs lookA')
+    (row_look v.id storeA evs lookA')
   have strandA : uc.strand? v.id = _ := strandA
   have twins : wc.strand? v.id = uc.strand? v.id := by
     rw [idV]
     exact tw.strand
   obtain ⟨r', rfl⟩ : ∃ r', ctl' = .ret r' := Classical.byContradiction fun no => by
     have turnV := turned calls' (fun _ r eq => no ⟨r, eq⟩) ctlV
-    have strandV := turnV.strand (lookRow v.id alone evs' lookV')
+    have strandV := turnV.strand (row_look v.id alone evs' lookV')
     have over : v.completed = true :=
       congrArg Strand.completed (Option.some.inj (strandV.symm.trans (twins.trans strandA)))
     rw [activeV] at over
@@ -1232,7 +1227,7 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
     simp only [Strand.goto, eq] at no
     cases no) down
   have idY : y.id = o.site.starter.id := Lineage.foundId run.starter
-  have strandM := turnM.strand (lookRow y.id below (evs'.map (RowEvent.onStack o.site x.id))
+  have strandM := turnM.strand (row_look y.id below (evs'.map (RowEvent.onStack o.site x.id))
     (by rw [idY]; exact run.starter))
   obtain ⟨Y, eqM⟩ : ∃ Y, m₁ = (ReplayTurn.ended (ReplaySteps.rowMachine m y.id below
       (evs'.map (RowEvent.onStack o.site x.id))) y.id f.act).setStrand Y := by
@@ -1256,14 +1251,14 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   -- What the levels share.
   have like := SerialMemberShared.row_shared h run.listed (like_running faithful run) sites
     (claims (by rintro i eq; cases eq)) y.id x.id below above
-  have both := like_aside like (aside_ended _ y.id f.act) (aside_refl _)
+  have both := SerialRowShared.like_same like (same_ended _ y.id f.act) (.refl _)
   have shared : (commit m₁ e).LevelShared (commit n₁ e) := by
     rw [eqM, eqN]
     exact like_shared both _ _ e
   have members := both.members
   -- The member's record and the runs after the step.
   obtain ⟨res, strandN⟩ := last_strand (t := { x with steps := x.steps + 1 }) memberX namedX up
-    (lookRow x.id above evs h.look)
+    (row_look x.id above evs h.look)
   obtain ⟨_, a₁, v₁, a, v', _, goes, _, _⟩ :=
     memberRunsExtend C P Q c env J T L m n _ os o x later y faithful run step
   obtain ⟨x', B⟩ := beside_of h run.first step (a₁ := a₁) (v₁ := v₁) (a := a) (v := v')
@@ -1296,10 +1291,10 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   have gone : x'.activations = [] := by
     rw [record]
     simp only [Strand.activations, empty, List.map_nil, List.filterMap_nil, List.append_nil]
-  have frees : ∀ r, ¬ n.Frees x r := by
-    rintro r ⟨_, _, _, _, pend, _⟩
-    rw [empty] at pend
-    cases pend
+  have freed := frees_none n empty
+  have frees : ∀ r, ¬ n.Frees x r := fun r no => by
+    rw [freed] at no
+    exact no
   have stores : o.site.Beside x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations)
       (RowEvent.accesses evs') (n.Frees x)
       (ReplaySteps.rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))).store
@@ -1308,7 +1303,6 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
       funext a
       rw [gone]
       simp
-    have freed : n.Frees x = fun _ => False := funext fun r => propext ⟨fun no => frees r no, False.elim⟩
     have left : (commit wc eV).store = alone := storeV
     rw [acts, freed, left, ReplaySteps.rowMachine_store]
     exact beside
@@ -1391,14 +1385,14 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
         · exfalso
           have old := (FrameStep.strand?_setStrand_other (t := y.id) (ReplayTurn.ended (ReplaySteps.rowMachine m y.id
             below (evs'.map (RowEvent.onStack o.site x.id))) y.id f.act) (Ne.symm same)).symm.trans found
-          rw [StrandOrigins.strand?_same (aside_ended _ y.id f.act).strands,
-            lookRow y.id below _ (by rw [idY]; exact run.starter)] at old
+          rw [StrandOrigins.strand?_same (same_ended _ y.id f.act).strands,
+            row_look y.id below _ (by rw [idY]; exact run.starter)] at old
           have steps := congrArg Strand.steps (Option.some.inj old)
           have steps : y.steps = y.steps + 1 := steps
           omega
       rw [eqM]
       exact (FrameStep.strand?_setStrand_other _ fun eq => other (eq.trans (Yid.trans idY))).trans
-        ((StrandOrigins.strand?_same (aside_ended _ y.id f.act).strands s).trans
+        ((StrandOrigins.strand?_same (same_ended _ y.id f.act).strands s).trans
           (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) s)))
     (by rw [eqM, eqN]; exact members)
   exact ⟨kept, _, turn,

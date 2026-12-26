@@ -1,0 +1,19 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn probe(m: &ConcurrentHashMap<u64>, start: Own) -> result: u64 reads(m) {
+  doc "REF-2, OP-4: The owner of the key set is moved and the ended reference then selects entries.";
+  let w = move start;
+  let k = &w.keys;
+  let gone = move w;
+  let entries = &m^[k^];
+  return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

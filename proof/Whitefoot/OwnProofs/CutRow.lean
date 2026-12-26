@@ -155,7 +155,7 @@ theorem binding_matches {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {entry
     (place : a.place = Place.binding act y) :
     accessMatches tc val entry u act dests a ⟨.write, [bindingLoc y], false, none, none⟩ = true := by
   simp [accessMatches, kind, mark, place, bindingLoc, concretizesB, concretize, rootSel, Sel.places, Loc.boundedAt,
-    Loc.known, boundedIn, shapedAlong]
+    Loc.known, Loc.stored, takesLength, ov_covers_refl, boundedIn, shapedAlong]
 
 end Rows
 
@@ -218,7 +218,10 @@ theorem measure_below {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
         simp only [selStep, Option.some.injEq] at step
         subst step
         simp [Sel.places, Place.below] at mem
-      | elems b es => simp [selStep] at step
+      | elems b es =>
+        simp only [selStep, Option.ite_none_right_eq_some, Option.some.injEq] at step
+        rw [← step.2] at mem
+        simp [Sel.places, Place.below] at mem
     · cases step
   · cases step
 
@@ -326,7 +329,7 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
     dsimp only at held
     split at held
     · rename_i sel fresh
-      obtain ⟨mem, edit⟩ := Bool.and_eq_true_iff.mp held
+      obtain ⟨mem, edit⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
       obtain ⟨⟨r, path⟩, eq⟩ : ∃ q, a.place = q := ⟨_, rfl⟩
       rw [eq] at mem get
       cases path with
@@ -737,7 +740,7 @@ theorem says_access {r : Root} {t u : History} (says : SaysOf r t u) (a : Access
   have quiet : OtherSteps.Unbinding (made d a) := fun _ _ _ h => by simp [made] at h
   obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
   rw [OtherSteps.last_unbinding quiet] at last
-  obtain ⟨old, spares⟩ := OtherSteps.valid_of_push last quiet valid
+  obtain ⟨old, spares, _⟩ := OtherSteps.valid_of_push last quiet valid
   obtain ⟨there, i₁, i₂, ts', base', at₁, at₂⟩ := says old
   rw [last] at at₁
   cases at₁

@@ -73,6 +73,10 @@ impl<'f> State<'f> {
                         None => below.extend(elements),
                     },
                     (Step::Field(field), CheckedValue::Struct { fields, .. }) => below.extend(fields.get(*field as usize)),
+                    // A value that holds another variant has no such payload.
+                    (Step::Payload { variant, field }, CheckedValue::Enum { variant: held, fields, .. }) if variant == held => {
+                        below.extend(fields.get(*field as usize));
+                    }
                     _ => {}
                 }
             }
@@ -133,6 +137,7 @@ impl<'f> State<'f> {
             .map(|held| match held {
                 CheckedValue::Integer { ty, bits } if !tag => Some(integer_value(*ty, *bits)),
                 CheckedValue::Bool(truth) if tag => Some(i128::from(truth_tag(*truth))),
+                CheckedValue::Enum { variant, .. } if tag => Some(i128::from(*variant)),
                 _ => None,
             })
             .collect::<Option<Vec<_>>>();
@@ -154,6 +159,18 @@ impl<'f> State<'f> {
                 _ => None,
             },
         }
+    }
+
+    /// The integer constant `value` is where it reads a named constant that
+    /// holds one integer at every position the read may select.
+    pub(super) fn declared_integer(&mut self, value: ValueId) -> Result<Option<ValueId>, StateFailure> {
+        let Some(CheckedType::Integer(ty)) = self.type_of(value) else {
+            return Ok(None);
+        };
+        let Some(&[CheckedValue::Integer { bits, .. }]) = self.declared_values(value).as_deref() else {
+            return Ok(None);
+        };
+        self.constant(ty, integer_value(ty, *bits))
     }
 
     /// The float `value` is where it reads a named constant that holds one

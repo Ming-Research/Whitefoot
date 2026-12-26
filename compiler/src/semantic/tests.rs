@@ -90,6 +90,7 @@ mod range_ordinary;
 mod range_references;
 mod range_type_invariants;
 mod recursive_postconditions;
+mod reference_table;
 mod references;
 mod reinterpret;
 mod requires;
@@ -310,7 +311,7 @@ fn run_resolved_semantics(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        rule_set.grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

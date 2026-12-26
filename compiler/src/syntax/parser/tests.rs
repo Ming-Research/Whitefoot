@@ -155,7 +155,7 @@ fn every_form_the_amendment_adds_parses() {
 program no_heap;
 struct Header { readonly len: u64; head: u64; }
 fn window(run: &Slots<i32, 4>, part: &[i32], node: &Tree, lo: u64, hi: u64)
--> result: unit reads(node.Some.value), writes(part[lo..hi]), writes(run[lo])
+-> result: unit reads(node.Some.value), writes(run[lo]), writes(part[lo..hi])
 {
 let whole = &run[lo..hi];
 let element = &run[lo];
@@ -795,7 +795,7 @@ fn main() -> result: unit pure {}
                 )
             })
     );
-    for production in productions() {
+    for production in productions(crate::RuleSet::Active) {
         let present = parsed
             .tree
             .elements
@@ -810,7 +810,7 @@ fn main() -> result: unit pure {}
             });
         assert!(present, "fixture omitted {production:?}");
     }
-    assert_eq!(productions().len(), 103);
+    assert_eq!(productions(crate::RuleSet::Active).len(), 103);
     assert_eq!(
         parsed
             .tree
@@ -836,7 +836,7 @@ fn main() -> result: unit pure {}
     ) else {
         panic!("the all-production derivation must pass the independent shape finalizer");
     };
-    assert!(finalized.node_count() >= productions().len());
+    assert!(finalized.node_count() >= productions(crate::RuleSet::Active).len());
 }
 
 const ORDINARY_INPUTS_ENTRY: &[u8] =
@@ -1332,7 +1332,9 @@ fn qualified_value_issue(
     let ParseOutcome::SourceIssue(issue) = outcome else {
         panic!("{name}: a qualified path in a value position must reject: {outcome:?}");
     };
-    let repair = issue.mechanical_fix().and_then(|fix| fix.sentence(source));
+    let repair = issue
+        .mechanical_fix()
+        .and_then(|fix| fix.sentence(crate::RuleSet::Active, source));
     (issue.rule(), issue_bytes(source, issue), repair)
 }
 
@@ -1480,7 +1482,7 @@ fn a_qualified_call_is_not_a_qualified_const() {
     assert_eq!(
         issue
             .mechanical_fix()
-            .and_then(|fix| fix.sentence(source))
+            .and_then(|fix| fix.sentence(crate::RuleSet::Active, source))
             .as_deref(),
         Some(
             "a `call` or `construct` in an atom position does not derive [GRAM-9]: bind the inner call with its own preceding `let` in this body and write that binder in the atom position — `let inner = f(x: 0_u64); let outer = g(y: inner);`"

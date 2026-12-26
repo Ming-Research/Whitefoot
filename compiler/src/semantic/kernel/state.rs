@@ -52,7 +52,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) use point::{Below, Evaluated, ReadBase};
+pub(crate) use point::{Below, Evaluated, ReadBase, SumOf};
 #[cfg(test)]
 pub(crate) use reading::Trial;
 pub(crate) use rows::{GivenResult, StorageRow};
@@ -65,7 +65,8 @@ use values::{Node, Path, Step, ValueId};
 use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
+    FloatType, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
@@ -603,8 +604,15 @@ impl<'f> State<'f> {
     /// The value of `row` applied to `operands` [OP-17]: a row applied to
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
-    /// program applies it.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    /// program applies it. A named constant's integer is that integer as an
+    /// operand [REL-2, CONST-2], so a row applied to the constant's name and
+    /// to its literal is one value.
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        for operand in &mut operands {
+            if let Some(constant) = self.declared_integer(*operand)? {
+                *operand = constant;
+            }
+        }
         if let IrOperation::Integer {
             operation: IrIntegerOperation::ShiftRightExact,
             operand_type,
@@ -704,6 +712,25 @@ impl<'f> State<'f> {
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
         let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        self.values.note_type(constant, checked)?;
+        Ok(Some(constant))
+    }
+
+    /// The float constant of type `ty` whose bits are `bits`, the value the
+    /// program's own constant of that type and those bits is.
+    pub(crate) fn float_constant(
+        &mut self,
+        ty: FloatType,
+        bits: u64,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let checked = CheckedType::Float(ty);
+        let Some(ir) = self.ir_type(checked) else {
+            return Ok(None);
+        };
+        let constant = self.interned_row(
+            &IrOperation::Constant(IrConstant::Float { ty: ir, bits }),
+            Vec::new(),
+        );
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
     }

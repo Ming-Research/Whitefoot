@@ -91,16 +91,8 @@ def atomTy (fn : String) (a : Tree) : Option MT :=
   | [p] => placeTy fn p
   | _ => none
 
-def contractOf (src : Source) (fn result : String) (resultTy : MT) : Option Contract := do
-  let decl ← secondCaseDecl src fn
-  let f := readFn decl
-  let ty := fun x => if x == result then some resultTy else tyOf fn x
-  match decl.kids.find? (·.prod == "contract_block") with
-  | some n =>
-    let c := (← RelRead.contractBlock n).contract f.params result
-    return { c with requires := c.requires.map (·.measures rel ty),
-                    ensures := c.ensures.map fun e => { e with body := e.body.measures rel ty } }
-  | none => return { params := f.params, result, requires := [], ensures := [] }
+def contractOf (src : Source) (fn : String) (params : List (String × MT)) (resultTy : MT) : Option Contract :=
+  (secondCaseDecl src fn).bind fun d => (writtenContract d).map (Contract.measures rel params (some resultTy))
 
 def declared (src : Source) (n : String) : Option (DeclaredFn setting) :=
   if n == "std::process::exit_status" then
@@ -108,7 +100,7 @@ def declared (src : Source) (n : String) : Option (DeclaredFn setting) :=
            resultTy := MT.owned exitStatusTy,
            ctx := { params := [("code", MT.owned u8)], results := [("result", MT.owned exitStatusTy)] } }
   else if n == "total" then
-    (contractOf src "total" "sum" (.owned u8)).map fun c =>
+    (contractOf src "total" [("run", MT.owned box)] (.owned u8)).map fun c =>
       { params := ["run"], contract := c, resultTy := MT.owned u8,
         ctx := { params := [("run", MT.owned box)], results := [("sum", MT.owned u8)] } }
   else (spec n).bind fun s => s.declared setting (fun t => (some t : Option MT))
@@ -130,9 +122,9 @@ def headerInv (fn : String) : HeaderInvariant → HeaderInvariant
 
 def sp (src : Source) : SourceStateParams setting where
   entry f := do
-    let (ps, r, t) := if f.name == "total" then ([("run", MT.owned box, false)], "sum", MT.owned u8)
-      else ([], "status", MT.owned exitStatusTy)
-    let contract ← contractOf src f.name r t
+    let (ps, t) := if f.name == "total" then ([("run", MT.owned box, false)], MT.owned u8)
+      else ([], MT.owned exitStatusTy)
+    let contract ← contractOf src f.name (ps.map fun (x, ty, _) => (x, ty)) t
     return { fn := f.name, params := ps, contract, ctx := {} }
   declared := declared src
   litTy := firstCaseLitTy

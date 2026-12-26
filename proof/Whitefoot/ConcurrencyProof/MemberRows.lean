@@ -291,7 +291,8 @@ theorem takenMove {u : Machine P} {s : Strand P} {members : List (P × List (Str
       u'.strand? s.id = some { s with mode := .joining ids cells next } := by
   let base := u.setCounts f.origin { u.counts f.origin with sites := (u.counts f.origin).sites + 1 }
   let out := startMembers base s.id f.origin (u.counts f.origin).sites cells s.reach 0 members
-  refine ⟨out.1.setStrand { s with mode := .joining out.2 cells next }, out.2, ?_, ?_⟩
+  refine ⟨(out.1.noteLaunch f.origin (u.counts f.origin).sites f.point).setStrand
+    { s with mode := .joining out.2 cells next }, out.2, ?_, ?_⟩
   · simp only [applyControl, choice, ↓reduceIte] <;> rfl
   · refine FrameStep.strand?_setStrand_self _ (y := st) rfl ?_
     exact HeldLive.launch_keeps _ _ _ _ _ members base 0 look
