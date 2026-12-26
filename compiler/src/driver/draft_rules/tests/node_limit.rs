@@ -37,7 +37,7 @@ fn program(doublings: usize, clauses: &str) -> String {
 
 /// The draft forms a requirement of 4096 nodes and refuses one of 4097 at
 /// the definition's name that brings the count past the limit, or at the
-/// comparison itself, with no repair.
+/// comparison itself, with the repair of a value in a contract.
 #[test]
 fn draft_rules_form_4096_nodes_and_refuse_4097() {
     assert_accepted(&program(10, "  requires d10 <= e10;\n"), RuleSet::Draft);
@@ -47,9 +47,29 @@ fn draft_rules_form_4096_nodes_and_refuse_4097() {
         assert_eq!(failure.rule_id(), Some("REL-5"), "{clause}: {failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  condition: 1\n  reason: TooManyNodes\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  mechanical_fix: where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`; where it reads only the parameters, take it as a parameter of its own, which the caller computes\n"),
+            "{text}"
+        );
         assert_eq!(cited, form, "{text}");
     }
+}
+
+/// A disjunction over the limit in an invariant is refused with no repair: no
+/// change of its form is sure to keep what it states, and no parameter can
+/// carry its value there.
+#[test]
+fn a_disjunction_over_the_limit_in_an_invariant_prints_no_repair() {
+    let sum = |name: &str| vec![name; 1024].join(" + ");
+    let small = format!("bor({} <= 9216_u64, {} <= 9216_u64)", sum("i"), sum("j"));
+    let source = format!(
+        "fn probe(i: u64, j: u64) -> result: unit pure contract {{\n  requires i <= 9_u64;\n  requires j <= 9_u64;\n}} {{\n  invariant small: {small};\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    );
+    let (failure, _) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("\n  place: LocalInvariant\n  condition: 1\n  reason: TooManyNodes\n"), "{text}");
+    assert!(!text.contains("mechanical_fix"), "{text}");
 }
 
 /// The names of [`program`]'s contract, over the syntax alone. The active

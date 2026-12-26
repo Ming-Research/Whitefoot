@@ -21,7 +21,10 @@ Tag-only enums, `Bool` included, compare with `==` and `!=`, and `eeq` and `ene`
 - rejected: an agent proposed exhaustive nested matches over every ordered pair of variants; the owner rejected it, because the repeated identity test would have needed a projected 6,952 source-level variant-pair arms.
 
 ### decision proofs-read-equality-by-its-definition
-The checker reads a value equality as the executable operation computes it: an established struct equality gives its field equalities, and a struct equality goal holds when every field equality does.
+A value equality is its parts' equalities, given by it and proving it; under the draft an array of over 512 parts, or of a length its instance does not fix, is one part, its two values read whole.
+- replaced: listing every part of an array under the draft was on main; the owner changed it, because from 2048 elements it takes the proofs beside the comparison over the 4096-atom ceiling, and a symbolic length has no list.
+- rejected: an agent proposed reading a long array's equality as a fact of each element, as a range clause is; the owner rejected it, because it needs a new form in the rules, the derivation and the Lean model.
+- rejected: an agent proposed drawing the line at 4096 listed values, 2048 for each array; the owner rejected it, because programs that compare two arrays of 2048, or two pairs of 1500, compile today and would have an unrelated proof beside the comparison refused.
 - rejected: an agent proposed reading value equality in proofs as an opaque predicate; the owner rejected it, because it gives no field fact, so a proof that needs one, such as that a filled array field is zero, cannot be made.
 - rejected: an agent proposed expanding `==` into integer projections only inside generic range clauses; the owner rejected it, because proofs would then hold an equality that the executable language does not have.
 

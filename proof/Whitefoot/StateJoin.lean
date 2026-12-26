@@ -341,9 +341,11 @@ def stateChoices (hits : List (String × String × Int)) : List (List (String ×
   hits.flatMap fun h => [h :: hits, [h]]
 
 -- spec STATE-4 bfd0378c24601320
+-- spec STATE-4 714130ba77efd033
 /-- The state forms: each comparison (`Rel.asBounds`) that a fact of the
-state at the fork, other than a join's bound and the range of a value's type,
-which gives no form, states under no condition and
+state at the fork, other than a join's bound, the range of a value's type,
+which gives no form, and what a measure's Measures cell states of it, which
+gives no state form, states under no condition and
 no route (`Fact.plain`), and each form carried by a join that dominates
 the fork, which are the forms the fork's state carries, that names `x0` of a
 bounded place with the coefficient 1 or -1 gives, for each such place, two
@@ -367,7 +369,8 @@ def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred
       else (stateChoices hits).map fun choice =>
         ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
            state := true, const := -l.k, sources } : Form)
-  ((fork.facts.filter fun f => f.source != FactSource.join && f.source != FactSource.type && f.plain).flatMap fun f =>
+  ((fork.facts.filter fun f => f.source != FactSource.join && f.source != FactSource.type &&
+      f.source != FactSource.measure && f.plain).flatMap fun f =>
     match f.stated with
     | .rel r => ofRel r []
     | _ => []) ++
@@ -413,13 +416,14 @@ def intervalForms (bs : List Bounded) : List Form :=
     [{ F := { terms := [(.name b.v, 1)] }, state := false }, { F := { terms := [(.name b.v, -1)] }, state := false }]
 
 -- spec STATE-4 4afeb2dd0c33eba0
--- spec STATE-4 b2bb9f8cca6460ff
+-- spec STATE-4 714130ba77efd033
 /-- The arm forms: each comparison other than a disequality that a fact
 which a remaining input holds and the state at the fork does not hold states
 over values that all exist at the fork, the bounds of a join nested in that
 input among them. The range of a value's type gives no form, here as in
 `stateForms`; a fact of a type names one value, so the relative and the pair
-forms (`relatedForms`) need no test of it. -/
+forms (`relatedForms`) need no test of it. What a measure's Measures cell
+states of it gives each of these three as any other fact does. -/
 def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) : List Form :=
   inputs.flatMap fun (_, st) =>
     (st.facts.filter fun f => f.source != FactSource.type && f.plain && !fork.facts.any (·.id == f.id)).flatMap fun f =>
@@ -1334,7 +1338,7 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     ver := (bases.rootVer l.root).getD ""
     path := h.indexPath r l.root l.path
     capture := if l.plain then .plain else .saved l.mode
-    projection := if l.plain then bases.projectionOf l.root else none
+    projection := bases.projectionOf l.root
     choice := some (h.choiceName r l.root) }
 
 def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (bases : State σ)
@@ -1526,18 +1530,15 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
           | _, _ => false)
 
 -- spec STATE-5 3f713fde3b9ba3ad
-/-- The judgment of a loop's invariants, in its order: their names and
-formation first [REL-5], which `formed` gives, then the base batch, then
-each next-header input's batch in source order, every member derived in
+/-- The judgment of the batches of a loop's invariants, in its order: the base
+batch, then each next-header input's in source order, every member derived in
 that input's state and none adding a fact for another member or input; an
-instance not derived rejects [REL-6]. -/
+instance not derived rejects [REL-6]. That the invariants are formed [REL-5]
+is `formationRejections`' to judge. -/
 def headerRejection {σ : StateSetting} (derives : State σ → Obligation → Bool) (h : HeaderInfo)
-    (formed : Option Failure) (entering : State σ) (nexts : List (State σ)) : Option (Failure ⊕ Rejection6) :=
-  match formed with
-  | some f => some (.inl f)
-  | none =>
-    let D := stateDerivation σ derives
-    let batches := (baseBatchState entering h) :: nexts.map fun s => nextBatchState s h
-    batches.findSome? fun s => (rejectAt D s h.name h.batch).map Sum.inr
+    (entering : State σ) (nexts : List (State σ)) : Option Rejection6 :=
+  let D := stateDerivation σ derives
+  let batches := (baseBatchState entering h) :: nexts.map fun s => nextBatchState s h
+  batches.findSome? fun s => rejectAt D s h.name h.batch
 
 end Kernel

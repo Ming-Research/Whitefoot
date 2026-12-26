@@ -63,7 +63,7 @@ def passed (readsKey : Bool) : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
         nd [.init "bytes" (.leaf (lit source))] [2],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [3],
         nd [.scopeExit [["table", "bytes"]]] [4],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],
@@ -78,7 +78,7 @@ def passed (readsKey : Bool) : Lowered :=
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
-private def listed (kw : KeyWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
   let L := keyed use 1 3
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let first := (nodeAccesses kw c a node.evs).take n

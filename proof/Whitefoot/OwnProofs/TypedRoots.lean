@@ -227,7 +227,7 @@ theorem goodHeld_handle {tc : TypeCells Ty} {ty u : Ty} {o : ObjId} (state : tc.
 /-! ## What a control writes -/
 
 /-- The typed handles a control takes from its row to where it puts them: those
-of a new state, of the arguments it binds and of a returned value, each value
+of a new state, of the arguments it binds and of the returned values, each value
 at the type the function `b` or the callee declares, and the object of a
 further handle or of a begun statement, at the state type of the handle it was
 read from. -/
@@ -235,7 +235,7 @@ def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev
   | .share _ _ t, .create _ _ v _ _ => typedHandles tc t v
   | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
     handlesPassed tc prog f args
-  | .ret _ _, .ret [v] => (b.result.map (typedHandles tc · v)).getD []
+  | .ret _ _, .ret vs => (b.results.zip vs).flatMap fun (t, v) => typedHandles tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((b.placeTy tc h).bind tc.state).map (o, ·)).toList
   | _, _ => []
@@ -339,13 +339,16 @@ theorem linked_fits {K : Machine P → Prop} (reach : R.ReachedWith K m) (nd : (
     obtain rfl := Option.some.inj (found.symm.trans at_)
     exact ⟨g, hg, act, child x (by rw [to, act])⟩
   rcases link with ⟨g, rest, frames, act, mem⟩ | ⟨g, hg, act, mem⟩
-  · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩
+  · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩ |
+      ⟨_, _, _, _, _, _, _, mode⟩
     · rw [mode] at mem
       cases mem
     · rw [mode] at mem
       obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans frames')
       obtain ⟨_, _, _, _, _, _, _, _, _, children⟩ := waits
       exact take g (by rw [frames]; exact List.mem_cons_self) act (children _ mem)
+    · rw [mode] at mem
+      cases mem
     · rw [mode] at mem
       cases mem
   · exact take g hg act (shape.children g hg _ mem)

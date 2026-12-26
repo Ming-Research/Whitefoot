@@ -183,12 +183,16 @@ pub(super) fn check_correspondence<'a>(
         );
         if expected != written {
             issues.push(ResolutionIssue {
-                rule: ResolutionRule::Mod7,
+                rule: classified
+                    .source_bundle()
+                    .rule_set()
+                    .select(ResolutionRule::Mod7, ResolutionRule::Mod15),
                 origin: declarations[*definition].origin().clone(),
                 kind: ResolutionIssueKind::Correspondence {
                     spelling: declarations[*definition].spelling().to_owned(),
                     reason: "the definition repeats its interface declaration's complete signature and contract: equal parameters, results, generics, effect row and clauses, compared by resolved identity",
                 },
+                unformed: None,
             });
         }
     }

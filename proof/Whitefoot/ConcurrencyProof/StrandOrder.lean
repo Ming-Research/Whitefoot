@@ -408,7 +408,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
         (quiet : ∀ k ∈ ks, Lineage.Kind Any f.origin [] k) : Trace Any f.origin [] u
           (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
       (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
-    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
       simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
       split at control
@@ -675,8 +675,8 @@ theorem bindingsOrdered : BindingsOrdered := by
           simp only at at'
           simp [Machine.cleanupObject?, at']
         · rfl
-      have none := permissionSeparates C P Q c env J V den m' separation permitted reach' faithful.covered
-        faithful.sites faithful.names i j e e' hi hj apart (program i e a hi kind place)
+      have none := permissionSeparates C P Q c env J V den m' separation faithful.positions permitted reach'
+        faithful.covered faithful.sites faithful.names i j e e' hi hj apart (program i e a hi kind place)
         (program j e' a' hj kind' (same.trans place))
       rw [clash] at none
       cases none

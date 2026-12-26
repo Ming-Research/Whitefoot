@@ -1,6 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.Fits
 
 /-!
 # Piece 1 of part L8's proofs: the acts that make values (#894)
@@ -1421,7 +1422,7 @@ theorem form_none_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     ∃ u, CoversUnder σ (st.perform (.form name root path ty none)) a' u ∧
       ActOutput st (.form name root path ty none) v u := by
   obtain ⟨rfl, hn, _⟩ := htk
-  have hf' : ((st.fresh name && st.referencePath root path ty) && true) = true := hf
+  have hf' : ((st.fresh name && st.referencePath root path ty) && (true && st.passedKept root)) = true := hf
   simp only [Bool.and_eq_true] at hf'
   obtain ⟨⟨hfr, hrp⟩, _⟩ := hf'
   obtain ⟨_, ver, _, _, _, _, _, hv, _⟩ := referencePath_spec hrp
@@ -1513,9 +1514,10 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     ∃ u, CoversUnder σ (st.perform (.form name root path ty (some e))) a' u ∧
       ActOutput st (.form name root path ty (some e)) v u := by
   obtain ⟨rfl, hn, _, hext, hind⟩ := htk
-  have hf' : ((st.fresh name && st.referencePath root path ty) && st.termReadsValues e) = true := hf
+  have hf' : ((st.fresh name && st.referencePath root path ty) &&
+      (st.termReadsValues e && st.passedKept root)) = true := hf
   simp only [Bool.and_eq_true] at hf'
-  obtain ⟨⟨hfr, hrp⟩, hev⟩ := hf'
+  obtain ⟨⟨hfr, hrp⟩, hev, hkept⟩ := hf'
   obtain ⟨hidx, ver, nm, kver, t, s, target, hv, hnode, hpt, href, hsame⟩ := referencePath_spec hrp
   have hst : s = target := hl.same_ty _ _ hsame
   subst hst
@@ -1523,8 +1525,8 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   have hverH : st.has ver = true := has_of_node? hnode
   have hwT := perform_wf hT hl hw hf
   have hf0 : (Act.form name root path ty none).formedIn st = true := by
-    show ((st.fresh name && st.referencePath root path ty) && true) = true
-    rw [hfr, hrp]
+    show ((st.fresh name && st.referencePath root path ty) && (true && st.passedKept root)) = true
+    rw [hfr, hrp, hkept]
     rfl
   have hw1 := (perform_wf hT hl hw hf0).2
   rw [form_none_eq hv] at hw1
@@ -1725,11 +1727,14 @@ theorem ranged_content {T : State σ} (hw : T.WellFormed = true) {v : SValuation
   dsimp only at h1
   split at h1
   · next u hu =>
+    unfold RefTarget.given at h1
     rw [ite_eq_left (hb u (List.mem_of_find?_eq_some hu))] at h1
     split at h1
     · next b es ks ho =>
-      rw [ho]
-      exact h1
+      split at h1
+      · rw [ho]
+        exact h1
+      · cases h1
     · cases h1
   · cases h1
 
@@ -1816,11 +1821,11 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     (hc : CoversUnder σ st a v) (htk : ActTaken σ st v a a' (.formRange name len root path ty sel e)) :
     ∃ u, CoversUnder σ (st.perform (.formRange name len root path ty sel e)) a' u ∧
       ActOutput st (.formRange name len root path ty sel e) v u := by
-  obtain ⟨rfl, hn, _, hrange⟩ := htk
+  obtain ⟨rfl, hn, _, hrange, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hrun : (sel.canonical st.canon).isRun = true := by
-    have h := hf'.2
+    have h := hf'.2.2
     cases sel <;> first
       | (cases h; done)
       | rfl
@@ -1836,7 +1841,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     exact hc
   | some ver =>
     refine formRun_covered
-      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, none, none⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
+      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, st.projectionOf root, none⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
       (bne_iff_ne.1 hf'.1.1.1.1.2) hf'.1.2 (fun t ht => ?_) ?_ (fun n hm h => (hn n hm h).1) (rangeAt_spec hrange) hc
     · rw [List.mem_singleton.1 ht]
       exact hrun
@@ -1851,7 +1856,7 @@ theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ}
     (hc : CoversUnder σ st a v) (htk : ActTaken σ st v a a' (.slice name len ref mode lo hi ty e)) :
     ∃ u, CoversUnder σ (st.perform (.slice name len ref mode lo hi ty e)) a' u ∧
       ActOutput st (.slice name len ref mode lo hi ty e) v u := by
-  obtain ⟨rfl, hn, hslice⟩ := htk
+  obtain ⟨rfl, hn, hslice, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩ := hf'

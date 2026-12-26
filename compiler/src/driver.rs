@@ -42,7 +42,8 @@ pub use draft_rules::{
     compile_with_overlap_under,
 };
 pub use packages::{
-    FormattedFile, ModuleProgramFailure, form_module_program_graph, format_module_program,
+    FormattedFile, ModuleProgramFailure, form_module_program_graph,
+    form_module_program_graph_under, format_module_program,
 };
 
 use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_layout};
@@ -947,7 +948,7 @@ fn form_graph_record(
         }
         Ok(Err(issue)) => Err(CompilationFailure::at_source(
             CompilationStage::ModuleGraph,
-            issue.rule_id(),
+            issue.rule_id(bundle.rule_set()),
             &issue,
             &bundle,
             issue.coordinate(),
@@ -1168,7 +1169,7 @@ pub enum CheckOutcome {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TaskKind {
     /// A definition that no longer repeats its interface declaration
-    /// [MOD-7].
+    /// [MOD-7], in the draft [MOD-15].
     Definition,
     /// A function body, such as one whose call a changed declaration no
     /// longer admits.
@@ -1558,7 +1559,7 @@ fn impact_task(
     let implementation = item
         .is_some_and(|(record, _, _)| records[*record].role() == crate::SourceRole::Implementation);
     let kind = match (implementation, &function) {
-        (true, Some(_)) if failure.rule_id() == Some("MOD-7") => TaskKind::Definition,
+        (true, Some(_)) if failure.kind_name() == Some("Correspondence") => TaskKind::Definition,
         (true, Some(_)) => TaskKind::Body,
         _ => TaskKind::Declaration,
     };
@@ -3183,7 +3184,7 @@ fn admit_entry(
         return Ok(());
     };
     let bundle = resolved.syntax().classified_bundle().source_bundle();
-    let rule = rejection.rule();
+    let rule = rejection.rule(bundle.rule_set());
     // A named entry's rejection is located at its `entry_decl` in the graph
     // record; an unnamed entry is written only in the build's selection.
     let at_entry = |issue: CompositionIssue| {
@@ -3346,7 +3347,7 @@ fn derive_syntax(
             let span = issue.span();
             return Err(CompilationFailure::at_source(
                 CompilationStage::Lexing,
-                issue.kind().rule_id(),
+                issue.kind().rule_id(bundle.rule_set()),
                 &issue,
                 bundle,
                 crate::SyntaxCoordinate::new(span.source(), span.start(), span.end()),

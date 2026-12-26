@@ -14,7 +14,7 @@ proved.
   its function's entry asks (`EntryArrival`).
 - `ReturnsKeepStore` (#1993): what a call that ran a body did to the store
   (`StoreKept`).
-- `ReturnsGiveGuarantees` (#2063): what its callee guarantees, and the way on
+- `ReturnsGiveGuarantees` (#2180): what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
   the callee returns (`ReturnedReferencesValid`, #2030).
@@ -31,11 +31,6 @@ arguments are evaluated at (`ArgumentsAt`), the machine in which the call
 ended (`CallEnds`) and the arrival after the call: the second and the fourth
 part give one, and the third speaks of any that is `StoreKept`, so neither
 proof needs the other's.
-
-Only the proof of `CallWritesApart` may use the limit
-`DescribePremises.lengths`, until #2070 removes it. The three parts that take
-the statement rest on the limit through it alone, `ReturnsGiveGuarantees` for
-the join of a started call.
 -/
 
 namespace Kernel
@@ -74,9 +69,10 @@ found as it was before the call (`lookupsKept`); that the call brings into view
 no part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
-(`CallEnds`): the return has its history, the clauses read its store through the
-parameters, and each place the call writes holds after it what that machine
-holds there. -/
+(`CallEnds`): the clauses read its store through the parameters, and each place
+the call writes holds after it what that machine holds there. The return has
+the history of the machine it goes on from (`Control.goesOnFrom`), which is
+`atEnd` but at the join of a started call. -/
 structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
@@ -90,7 +86,7 @@ structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine So
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) →
     CallReturned (R.setting src) st info v a1 a2 params result
   ended : CallEnds R src prior s made earlier g store events params atEnd c
-  history : a2.history = R.history src atEnd.trace
+  history : a2.history = R.history src (c.goesOnFrom made atEnd).trace
   reads : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
   written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     ∀ w ∈ callPlaces (R.setting src) st info v a1.store, a2.store.get? w.2 = atEnd.store.get? w.2
@@ -100,8 +96,8 @@ arrival `a2` after it: the result is one of the callee's result type, the
 postconditions and the invariants hold in the frame of the return, the acts
 after the call take its result, each write giving its place what the act says
 (`WriteGives`), and the transfers after them reach the caller's arrival in the
-newest machine by the way of one step (`Reader.StepWay`), counting references
-valid as its moment does (`Moment`). The acts after the call pass no join, so
+newest machine by the way of one step (`Reader.StepWay`), agreeing with its
+moment (`Moment`, `Reader.ValidIn`). The acts after the call pass no join, so
 they keep what the joins took. The last arrival there has the entry store and
 the places `a2` has, what the state reads of it is untouched, the versions
 follow the store, and the hidden slots hold what the run names
@@ -151,11 +147,11 @@ structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 /-! ## What each part takes -/
 
 /-- A part takes what `EntriesAndReturns` takes, and that each reference read
-through selects one target (`ReferencesSelect`, #2096). -/
+through selects one target (`ReferencesSelect`, #2161). -/
 def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
-    ClauseReadsAvailable → EveryDescribed S
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+    EveryDescribed KeepsWays → ReferencesSelect → ClauseReadsAvailable → EveryDescribed S
 
 /-! ## What a call writes is apart from what other roots read (#1993) -/
 
@@ -180,13 +176,11 @@ of the caller reads, in the store before the call and in the one after it, and
 each element another root looks up is found after the call where it was before
 it (`lookupsKept`), since a length the call writes takes no element from view
 or into it that EFF-5 was shown lies below it. It is EFF-5's judgment of the
-caller's own arguments and of this call. A window part, a page or a segment
-that another root reads beside a length the call writes, and an element beside
-another measure the call writes, are what the limit
-`DescribePremises.lengths` is for: `PlaceApart` compares the words they are
-looked up by, and EFF-5 does not [WIN-2]. It is one statement for a call that
-ran a body, a started call at its join and a call made in place, so that #2070
-changes one place. -/
+caller's own arguments and of this call. `PlaceApart` compares the length a
+window part or a page of another root lies by, and so does EFF-5, since an
+accepted row names that length, and the measures a row writes are lengths alone
+(`rowLengths`). It is one statement for a call that ran a body, a started call
+at its join and a call made in place. -/
 def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
@@ -215,9 +209,9 @@ def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine Sou
 
 /-- The first arrival of an activation, as the machine reads it, meets what
 its function's entry asks, and the transfers from there reach its point by the
-way of one step (`Reader.StepWay`), counting references valid as its moment
-does (`Moment`). There the versions follow the store and the hidden slots hold
-what the run names. The program's first activation has it from the trusted
+way of one step (`Reader.StepWay`), agreeing with its moment (`Moment`,
+`Reader.ValidIn`). There the versions follow the store and the hidden slots
+hold what the run names. The program's first activation has it from the trusted
 base; another from the state of its caller, which covers the call or the start
 and derived the requirements there. The arguments are apart where a caller's row writes one of
 them (`comparedApart`), by EFF-5's judgment of the call over the same boundary
@@ -295,10 +289,10 @@ def ReturnedReferenceValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : Mac
           ((if atEntry then (R.reading src n later s h).entry else atEnd.store).get? q).isSome = true
 
 def ReturnedReferencesValid : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
-    EveryDescribed ReturnedReferenceValid
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+    EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed ReturnedReferenceValid
 
-/-! ## What a callee guarantees (#2063) -/
+/-! ## What a callee guarantees (#2180) -/
 
 /-- After a call that ran a body the activation goes on from one of the call's
 continuations, whatever arrival after the call is `BodyKept`. The callee's run
@@ -306,7 +300,7 @@ reached its end (`Reader.EndsAt`), whose state derived the postconditions, and
 what the clauses read there is what the callee's last machine holds
 (`EndReads`). That each read reaches a value (`exitReads`) follows from
 `ReturnedReferencesValid` and from what the obligation names and what its route
-binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). #2063 gives
+binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). #2180 gives
 those two, and each referent its source (`ExitSources`). -/
 def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →

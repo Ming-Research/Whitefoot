@@ -102,9 +102,11 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
 /// the third, `release_map_reserve` takes the map itself, which is an ordinary
 /// value in the draft [SHARE-1, PRE-2]. In the fourth, a cancellation state is
 /// `nocopy`: it settles once in the draft, so a program must hold no copy of
-/// one to make a state of its own from [SHARE-2, TYPE-12, PRE-2]. The switch
+/// one to make a state of its own from [SHARE-2, TYPE-12, PRE-2]. In the
+/// fifth, `cancel_fire` reads its source: its body changes the state behind
+/// the source's handle and not the source [EFF-2, SHARE-3, PRE-2]. The switch
 /// to the draft (#480) writes them in `lib/std` and removes this table.
-const DRAFT_PARTS: [(&str, &str); 4] = [
+const DRAFT_PARTS: [(&str, &str); 5] = [
     ("reads(cancel), reads(source)", "reads(source), reads(cancel)"),
     ("reads(cancel), reads(address)", "reads(address), reads(cancel)"),
     (
@@ -114,6 +116,10 @@ const DRAFT_PARTS: [(&str, &str); 4] = [
     (
         "public opaque struct CancelState {",
         "public opaque nocopy struct CancelState {",
+    ),
+    (
+        "cancel_fire(source: &CancelSource) -> result: unit writes(source) waits",
+        "cancel_fire(source: &CancelSource) -> result: unit reads(source) waits",
     ),
 ];
 
@@ -147,6 +153,13 @@ fn records_under(rule_set: crate::RuleSet) -> impl Iterator<Item = (&'static str
 /// states no snapshot export, so its library has no `std::snapshot` [PRE-2].
 fn offers(path: &str, rule_set: crate::RuleSet) -> bool {
     rule_set == crate::RuleSet::Active || path != "snapshot"
+}
+
+/// Each of [`RECORDS`] as the draft states it, by its path below the library's
+/// own root, where the library's own graph [`GRAPH`] places it.
+#[cfg(test)]
+pub(crate) fn draft_records() -> impl Iterator<Item = (&'static str, &'static str)> {
+    records_under(crate::RuleSet::Draft).map(|(path, text)| (path.trim_start_matches("std/"), text))
 }
 
 /// The symbol of the build's definition of the host function whose symbol

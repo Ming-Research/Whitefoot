@@ -1,12 +1,13 @@
-import Whitefoot.DescribeProof.Formed.Later
-import Whitefoot.DescribeProof.Formed.Targets
+import Whitefoot.DescribeProof.Formed.Entered
+import Whitefoot.SourceStarts
 
 /-!
 # The edges of a point
 
 The edges a point has number themselves apart, no two of them go to one point
 of the machine, and each that goes to a point arrives at it as `Good` says,
-and not at the function's first point (`symEdges_fine`).
+not at the function's first point, and past no statement without a block but
+from the statement or from past it (`symEdges_fine`).
 -/
 
 namespace Kernel.DescribeProof.Formed
@@ -18,7 +19,8 @@ goes to a point of the machine, it arrives there. -/
 def Leaves (f : SourceFn) (pt : SourcePt) (e : SymEdge σ) : Prop :=
   e.src = pt ∧ (Runnable f.body pt.pos → e.exit = none →
     Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧ e.dst.fn = pt.fn ∧
-      (pt.caller = none → e.dst.caller = none) ∧ Later f.body ((e.dst.pos, e.dst.phase), e.passed))
+      (pt.caller = none → e.dst.caller = none) ∧ Later f.body ((e.dst.pos, e.dst.phase), e.passed) ∧
+      Enters f.body pt.pos pt.phase e.dst.pos e.dst.phase)
 
 /-- At most one edge, numbered `k`. -/
 def One (f : SourceFn) (pt : SourcePt) (k : Nat) (es : List (SymEdge σ)) : Prop :=
@@ -52,7 +54,8 @@ theorem to_flat {α : Type} {T : SPos → Nat → Prop} {l : List α} {F : α �
 
 /-- Where an edge from the point goes, if the point's statement runs. -/
 def Goes (f : SourceFn) (pt : SourcePt) (q : Option Arrival) : Prop :=
-  ∀ a, q = some a → Runnable f.body pt.pos → Good f.body a ∧ Later f.body a
+  ∀ a, q = some a → Runnable f.body pt.pos →
+    Good f.body a ∧ Later f.body a ∧ Enters f.body pt.pos pt.phase a.1.1 a.1.2
 
 theorem one_nil {k : Nat} : One (σ := σ) f pt k [] := .inl rfl
 
@@ -144,18 +147,24 @@ theorem one_map {k : Nat} {es : List (SymEdge σ)} (g : SymEdge σ → SymEdge �
     rw [c, d]
     exact leaves run (x ▸ none')
 
-theorem goes_lit {q : SPos} {phase : Nat} (run : Runnable f.body pt.pos → Runnable f.body q)
+theorem goes_lit {q : SPos} {phase : Nat}
+    (run : Runnable f.body pt.pos → Runnable f.body q ∧ Enters f.body pt.pos pt.phase q phase)
     (zero : phase ≠ 0) (one : phase = emptyBodyPhase → prodAt f.body q ≠ some "loop_stmt")
     (two : phase = 2 → prodAt f.body q ≠ some "for_stmt") (five : phase ≠ 5) :
     Goes f pt (some ((q, phase), [])) := by
   intro a h here
   cases h
-  exact ⟨⟨(entryLoop_none zero one two five).symm, run here⟩, later_phase zero⟩
+  exact ⟨⟨(entryLoop_none zero one two five).symm, (run here).1⟩, later_phase zero, (run here).2⟩
 
 /-- A phase of the point's own statement that no walk enters. -/
 theorem goes_own {phase : Nat} (zero : phase ≠ 0) (one : phase ≠ 1) (two : phase ≠ 2)
-    (five : phase ≠ 5) : Goes f pt (some ((pt.pos, phase), [])) :=
-  goes_lit id zero (fun e => absurd e one) (fun e => absurd e two) five
+    (five : phase ≠ 5) (six : phase ≠ 6) : Goes f pt (some ((pt.pos, phase), [])) :=
+  goes_lit (fun run => ⟨run, enters_own five six⟩) zero (fun e => absurd e one) (fun e => absurd e two) five
+
+/-- After a site's last join. -/
+theorem goes_six (joins : pt.phase = 5) : Goes f pt (some ((pt.pos, 6), [])) :=
+  goes_lit (fun run => ⟨run, by rw [joins]; exact enters_six⟩) (by decide)
+    (fun e => by simp [emptyBodyPhase] at e) (fun e => by cases e) (by decide)
 
 theorem one_mk {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {owns : List (String × String)} (goes : Goes f pt q) :
@@ -168,12 +177,12 @@ theorem one_mk {established : List String} {k : Nat} {q : Option Arrival} {acts 
     generalize h : throughCompletion f.body pt.pos pt.phase a = t
     obtain ⟨⟨pos, phase⟩, passed⟩ := t
     have good : Runnable f.body pt.pos → Good f.body ((pos, phase), passed) ∧
-        Later f.body ((pos, phase), passed) := by
+        Later f.body ((pos, phase), passed) ∧ Enters f.body pt.pos pt.phase pos phase := by
       intro run
       unfold throughCompletion at h
       split at h
       · cases h
-        exact goes_own (f := f) (pt := pt) (by decide) (by decide) (by decide) (by decide) _ rfl run
+        exact goes_own (f := f) (pt := pt) (by decide) (by decide) (by decide) (by decide) (by decide) _ rfl run
       · subst h
         exact goes _ rfl run
     cases call with
@@ -206,19 +215,31 @@ theorem to_mk {T : SPos → Nat → Prop} {established : List String} {k : Nat} 
 
 theorem goes_none : Goes f pt none := fun _ h => by cases h
 
-theorem goes_next : Goes f pt (followingWith f.body pt.pos) := fun _ h run => ⟨following_good run h, following_later run h⟩
+theorem runnable_odd {body : List Tree} {q : SPos} (runs : Runnable body q) : q.length % 2 = 1 := by
+  obtain ⟨s, at', _⟩ := runs
+  exact stmtAt_length _ _ _ at'
 
-theorem goes_enter {k : Nat} : Goes f pt (enterWith f.body pt.pos k) := by
-  intro a h run
-  have later := enter_later run h
-  obtain ⟨s, at', _⟩ := run
-  exact ⟨enter_good (stmtAt_length _ _ _ at') h, later⟩
+theorem goes_after {q : SPos} (runs : Runnable f.body q) (under : q <+: pt.pos) :
+    Goes f pt (followingWith f.body q) :=
+  fun _ h run => ⟨following_good runs h, following_later runs h,
+    enters_following run under (runnable_odd runs) h⟩
+
+theorem goes_into {q : SPos} {k : Nat} (runs : Runnable f.body q) (under : q <+: pt.pos) :
+    Goes f pt (enterWith f.body q k) :=
+  fun _ h run => ⟨enter_good (runnable_odd runs) h, enter_later runs h,
+    enters_entering run under (runnable_odd runs) h⟩
+
+theorem goes_next : Goes f pt (followingWith f.body pt.pos) :=
+  fun a h run => goes_after run List.prefix_rfl a h run
+
+theorem goes_enter {k : Nat} : Goes f pt (enterWith f.body pt.pos k) :=
+  fun a h run => goes_into run List.prefix_rfl a h run
 
 theorem goes_through {a : Arrival} (goes : Goes f pt (some a)) :
     Goes f pt (some (throughCompletion f.body pt.pos pt.phase a)) := by
   unfold throughCompletion
   split
-  · exact goes_own (by decide) (by decide) (by decide) (by decide)
+  · exact goes_own (by decide) (by decide) (by decide) (by decide) (by decide)
   · exact goes
 
 /-- An edge of a test, to a block of its statement or past it. -/
@@ -241,14 +262,14 @@ theorem goes_target {s : Tree} {established : List String} {k : Nat} {target : O
     simp only [Option.map_some]
     split
     · exact goes_through goes
-    · refine goes_own ?_ ?_ ?_ ?_ <;> unfold leavePhase <;> omega
+    · refine goes_own ?_ ?_ ?_ ?_ ?_ <;> unfold leavePhase <;> omega
 
 theorem goes_mapped {q : Option Arrival} {phase : Nat} (zero : phase ≠ 0) (one : phase ≠ 1)
-    (two : phase ≠ 2) (five : phase ≠ 5) :
+    (two : phase ≠ 2) (five : phase ≠ 5) (six : phase ≠ 6) :
     Goes f pt (q.map fun _ => ((pt.pos, phase), [])) := by
   cases q with
   | none => exact goes_none
-  | some _ => exact goes_own zero one two five
+  | some _ => exact goes_own zero one two five six
 
 theorem goes_or {q : Option Arrival} {r : Unit → Option Arrival} (goes : Goes f pt q)
     (goes' : Goes f pt (r ())) : Goes f pt (q.orElse r) := by
@@ -270,18 +291,20 @@ theorem goes_resume {q : Option Arrival} (notLoop : prodAt f.body pt.pos ≠ som
     unfold stmtContinuation
     split
     · exact goes b rfl run
-    · exact goes_lit (f := f) (pt := pt) (phase := 1) id (by decide) (fun _ => notLoop)
+    · exact goes_lit (f := f) (pt := pt) (phase := 1)
+        (fun run => ⟨run, enters_own (by decide) (by decide)⟩) (by decide) (fun _ => notLoop)
         (fun e => by cases e) (by decide) _ rfl run
 
 theorem goes_again (notLoop : prodAt f.body pt.pos ≠ some "loop_stmt") :
     Goes f pt (some ((pt.pos, 1), [])) :=
-  goes_lit id (by decide) (fun _ => notLoop) (fun e => by cases e) (by decide)
+  goes_lit (fun run => ⟨run, enters_own (by decide) (by decide)⟩) (by decide) (fun _ => notLoop)
+    (fun e => by cases e) (by decide)
 
 theorem goes_header (counted : prodAt f.body pt.pos = some "for_stmt") :
     Goes f pt (some ((pt.pos, 2), [.header pt.pos])) := by
   intro a h run
   cases h
-  refine ⟨⟨?_, run⟩, later_phase (by decide)⟩
+  refine ⟨⟨?_, run⟩, later_phase (by decide), enters_own (p := 2) (by decide) (by decide)⟩
   simp [headerOf, entryLoop, counted]
 
 /-- The loop a `break` or `continue` leaves or continues is a statement that
@@ -315,17 +338,36 @@ theorem enclosingInit_runs {body : List Tree} {pos q : SPos} {x : String}
       simp [valueForm?, inv] at value
     · cases found
 
-theorem goes_after {q : SPos} (runs : Runnable f.body q) : Goes f pt (followingWith f.body q) :=
-  fun _ h _ => ⟨following_good runs h, following_later runs h⟩
+theorem enclosing_under {pos q : SPos} (h : q ∈ enclosing pos) : q <+: pos := by
+  unfold enclosing at h
+  obtain ⟨n, _, rfl⟩ := List.mem_map.1 h
+  exact List.take_prefix _ _
 
-theorem goes_into {q : SPos} {k : Nat} (runs : Runnable f.body q) : Goes f pt (enterWith f.body q k) := by
-  intro a h _
-  have later := enter_later runs h
-  obtain ⟨s, at', _⟩ := runs
-  exact ⟨enter_good (stmtAt_length _ _ _ at') h, later⟩
+theorem enclosingLoop_under {body : List Tree} {pos q : SPos} {label : Option String}
+    (h : enclosingLoop body pos label = some q) : q <+: pos := by
+  unfold enclosingLoop at h
+  exact enclosing_under (List.mem_of_find?_eq_some h)
 
-theorem goes_update {q : SPos} (runs : Runnable f.body q) : Goes f pt (some ((q, 3), [])) :=
-  goes_lit (fun _ => runs) (by decide) (fun e => by simp [emptyBodyPhase] at e)
+theorem enclosingInit_under {body : List Tree} {pos q : SPos} {x : String}
+    (h : enclosingInit body pos = some (q, x)) : q <+: pos := by
+  unfold enclosingInit at h
+  obtain ⟨before, q', after, split, found, _⟩ := List.findSome?_eq_some_iff.1 h
+  have mem : q' ∈ enclosing pos := by rw [split]; simp
+  revert found
+  cases eq : stmtAt body q' with
+  | none => simp
+  | some s =>
+    intro found
+    dsimp only at found
+    split at found
+    · cases found
+      exact enclosing_under mem
+    · cases found
+
+theorem goes_update {q : SPos} (runs : Runnable f.body q) (under : q <+: pt.pos) :
+    Goes f pt (some ((q, 3), [])) :=
+  goes_lit (fun run => ⟨runs, enters_phase run under (runnable_odd runs) (by decide) (by decide)⟩) (by decide)
+    (fun e => by simp [emptyBodyPhase] at e)
     (fun e => by cases e) (by decide)
 
 theorem goes_delivered :
@@ -336,7 +378,7 @@ theorem goes_delivered :
   | some qx =>
     obtain ⟨q, x⟩ := qx
     simp only [init, Option.bind_some] at h
-    exact goes_after (enclosingInit_runs init) a h run
+    exact goes_after (enclosingInit_runs init) (enclosingInit_under init) a h run
 
 theorem goes_siteKey {ss : List Tree} {j : JoinSite} {n : Nat} (h : siteKey ss j = some n) :
     n ≤ ss.length := by
@@ -348,20 +390,24 @@ theorem goes_siteKey {ss : List Tree} {j : JoinSite} {n : Nat} (h : siteKey ss j
     have := (List.getElem?_eq_some_iff.1 at').1
     omega
 
-theorem goes_joined {ss : List Tree} {key : Option Nat}
+theorem goes_joined {ss : List Tree} {key : Option Nat} (joined : pt.phase = 6)
     (block : blockAt f.body pt.pos.dropLast = some ss) (valid : ∀ n, key = some n → n ≤ ss.length)
-    (after : ∀ n, key = some n → pt.pos.getLast?.getD 0 < n) :
+    (after : ∀ n, key = some n → pt.pos.getLast?.getD 0 < n)
+    (only : ∀ n, JoinIndex f.body pt.pos.dropLast (pt.pos.getLast?.getD 0) n → n = key.getD ss.length) :
     Goes f pt (joinTarget f.body pt.pos.dropLast ss key) := by
   intro a h run
   have later := joinTarget_later run block valid after h
-  obtain ⟨s, at', _⟩ := run
-  have odd := stmtAt_length _ _ _ at'
-  refine ⟨joinTarget_good ?_ block valid h, later⟩
-  simp only [List.length_dropLast]
-  omega
+  have odd := runnable_odd run
+  have even : pt.pos.dropLast.length % 2 = 0 := by
+    simp only [List.length_dropLast]
+    omega
+  have enters := enters_joined even only h
+  rw [← last_split (q := pt.pos) (by intro e; simp [e] at odd)] at enters
+  exact ⟨joinTarget_good even block valid h, later, by rw [joined]; exact enters⟩
 
 /-- The next join of a chain is not its first. -/
-theorem goes_chain {ss : List Tree} {key : Option Nat} {i x j : Nat} {rest : List Nat}
+theorem goes_chain {ss : List Tree} {key : Option Nat} {i x j : Nat} {rest : List Nat} (joins : pt.phase = 5)
+    (here : i = pt.pos.getLast?.getD 0)
     (block : blockAt f.body pt.pos.dropLast = some ss)
     (chain : (joinsAt f.body pt.pos.dropLast ss key).dropWhile (· != i) = x :: j :: rest) :
     Goes f pt (some ((pt.pos.dropLast ++ [j], 5), [])) := by
@@ -390,7 +436,16 @@ theorem goes_chain {ss : List Tree} {key : Option Nat} {i x j : Nat} {rest : Lis
       simp only [List.cons_append, List.head?_cons, ne_eq, Option.some.injEq]
       intro same
       exact apart y (by rw [before]; exact List.mem_cons_self) j (by simp) same
-  refine ⟨⟨?_, joinsAt_runnable even block mem⟩, later_phase (by decide)⟩
+  have first : i ∈ joinsAt f.body pt.pos.dropLast ss key := by
+    have is := List.head?_dropWhile_not (· != i) (joinsAt f.body pt.pos.dropLast ss key)
+    rw [chain] at is
+    have is : x = i := by simpa using is
+    rw [← split, ← is]
+    simp
+  have enters := enters_chain block first mem
+  rw [here, ← last_split (q := pt.pos) (by intro e; simp [e] at odd)] at enters
+  refine ⟨⟨?_, joinsAt_runnable even block mem⟩, later_phase (by decide),
+    by rw [joins]; exact enters⟩
   have five : (5 : Nat) ≠ emptyBodyPhase := by decide
   have other : ¬(joinsAt f.body pt.pos.dropLast ss (firstRunnable ss 0)).head? = some j := by
     intro head
@@ -445,7 +500,9 @@ theorem later_own {body : List Tree} {pos : SPos} {phase p : Nat} (zero : p ≠ 
 
 set_option maxHeartbeats 2000000 in
 theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree)
-    (rd : ActReads σ) (fuel : Nat) (prod : prodAt f.body pt.pos = some s.prod) :
+    (rd : ActReads σ) (fuel : Nat) (prod : prodAt f.body pt.pos = some s.prod)
+    (binds : ∀ t x ck, stmtAt f.body pt.pos = some t → spawnBinding? t = some (x, ck) →
+      ∃ ck', spawnBinding? s = some (x, ck')) :
     Fine f pt (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
@@ -516,13 +573,13 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     exact fine_arms (blocksOf s).length _ _ (fun _ _ => one_mk (hOnEdge _ _)) (fun _ k => to_mk (hOnto _ k))
   have short : returned.length ≤ 1 := by
     simp only [returned, List.length_map]
-    cases leavesVia prm f s pt (takenAt prm src f.body s pt.pos pt.phase) <;> simp
+    cases leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) <;> simp
   have hReturned : ∀ x ∈ returned, Goes f pt (some x.1) := by
     intro x hx
     simp only [returned, List.mem_map, Option.mem_toList] at hx
     obtain ⟨p, via, rfl⟩ := hx
     rcases leavesVia_cases via with h | h | h | h | h <;> subst h <;>
-      exact goes_own (by decide) (by decide) (by decide) (by decide)
+      exact goes_own (by decide) (by decide) (by decide) (by decide) (by decide)
   have hEnding : ∀ (k : Nat) acts call, One f pt k (ending k acts call) := by
     intro k acts call
     simp only [ending]
@@ -591,13 +648,29 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     · exact one_nil
   have hSite : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) →
       blockAt f.body pt.pos.dropLast = some ss ∧ chain = joinsAt f.body pt.pos.dropLast ss key ∧
-        (∀ n, key = some n → n ≤ ss.length) ∧ ∀ n, key = some n → pt.pos.getLast?.getD 0 < n := by
+        (∀ n, key = some n → n ≤ ss.length) ∧ (∀ n, key = some n → pt.pos.getLast?.getD 0 < n) ∧
+        ∀ n, JoinIndex f.body pt.pos.dropLast (pt.pos.getLast?.getD 0) n → n = key.getD ss.length := by
     intro x ck chain key ss h
     simp only [site] at h
     split at h
-    · rename_i x' ck' ss' _ block
+    · rename_i x' ck' ss' bound block
       cases h
-      exact ⟨block, rfl, fun n hn => goes_siteKey hn, fun n hn => siteKey_after hn⟩
+      refine ⟨block, rfl, fun n hn => goes_siteKey hn, fun n hn => siteKey_after hn, ?_⟩
+      rintro n ⟨ss1, key1, block1, mem, rfl⟩
+      rw [block] at block1
+      cases block1
+      obtain ⟨t, x1, ck1, at1, bound1, keyed⟩ := mem_joinsAt mem
+      have odd := stmtAt_length _ _ _ there
+      have even : pt.pos.dropLast.length % 2 = 0 := by
+        rw [List.length_dropLast]
+        omega
+      have at2 : stmtAt f.body pt.pos = some t := by
+        rw [last_split (q := pt.pos) (by intro e; simp [e] at odd), stmtAt_snoc _ _ _ even, block]
+        exact at1
+      obtain ⟨ck2, bound2⟩ := binds t x1 ck1 at2 bound1
+      rw [bound] at bound2
+      cases bound2
+      rw [keyed]
     · cases h
   have hApart : ∀ es, apart = some es → One f pt 0 es := by
     intro es h
@@ -620,18 +693,19 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       show Goes f pt ((prm.discarded pt g).bind fun _ => next.map fun _ => ((pt.pos, discardPhase), []))
       cases prm.discarded pt g with
       | none => exact goes_none
-      | some _ => exact goes_mapped (by decide) (by decide) (by decide) (by decide)
-  have hJoined : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) →
+      | some _ => exact goes_mapped (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hJoined : pt.phase = 6 → ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) →
       Goes f pt (joinTarget f.body pt.pos.dropLast ss key) := by
-    intro x ck chain key ss h
-    obtain ⟨block, _, valid, after⟩ := hSite x ck chain key ss h
-    exact goes_joined block valid after
-  have hChain : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) → ∀ i y j rest,
-      chain.dropWhile (· != i) = y :: j :: rest → Goes f pt (some ((pt.pos.dropLast ++ [j], 5), [])) := by
-    intro x ck chain key ss h i y j rest dropped
+    intro joined x ck chain key ss h
+    obtain ⟨block, _, valid, after, only⟩ := hSite x ck chain key ss h
+    exact goes_joined joined block valid after only
+  have hChain : pt.phase = 5 → ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) → ∀ y j rest,
+      chain.dropWhile (· != pt.pos.getLast?.getD 0) = y :: j :: rest →
+        Goes f pt (some ((pt.pos.dropLast ++ [j], 5), [])) := by
+    intro joins x ck chain key ss h y j rest dropped
     obtain ⟨block, same, _⟩ := hSite x ck chain key ss h
     subst same
-    exact goes_chain block dropped
+    exact goes_chain joins rfl block dropped
   have resumeGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt resume :=
     fun h => goes_resume h hNext
   have againGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt again := fun h => goes_again h
@@ -643,7 +717,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   rw [ite_eq_right leaving]
   clear leaving
   generalize dispatched : (testKind? s).getD s.prod = d
-  generalize pt.phase = phase
+  generalize at_ : pt.phase = phase
   split
   -- Each branch is a few matches around edges of the shapes above.
   all_goals
@@ -673,20 +747,21 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact goes_none
       | exact resumeGoes (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
       | exact againGoes (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
-      | exact goes_own (by decide) (by decide) (by decide) (by decide)
+      | exact goes_own (by decide) (by decide) (by decide) (by decide) (by decide)
+      | exact goes_six (by first | assumption | (subst_vars; assumption))
       | exact goes_header (is_for prod (by first | assumption | (subst_vars; assumption)))
       | exact goes_entered (by assumption)
-      | exact goes_after (enclosingLoop_runs (by assumption))
-      | exact goes_into (enclosingLoop_runs (by assumption))
-      | exact goes_update (enclosingLoop_runs (by assumption))
-      | exact goes_after (enclosingInit_runs (by assumption))
+      | exact goes_after (enclosingLoop_runs (by assumption)) (enclosingLoop_under (by assumption))
+      | exact goes_into (enclosingLoop_runs (by assumption)) (enclosingLoop_under (by assumption))
+      | exact goes_update (enclosingLoop_runs (by assumption)) (enclosingLoop_under (by assumption))
+      | exact goes_after (enclosingInit_runs (by assumption)) (enclosingInit_under (by assumption))
       | exact goes_resume (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
-          (goes_after (enclosingInit_runs (by assumption)))
+          (goes_after (enclosingInit_runs (by assumption)) (enclosingInit_under (by assumption)))
       | exact goes_delivered
       | exact hApart _ rfl
       | exact fine_of_one (hApart _ rfl)
-      | exact hJoined _ _ _ _ _ rfl
-      | exact hChain _ _ _ _ _ rfl _ _ _ _ (by assumption)
+      | exact hJoined (by first | assumption | (subst_vars; assumption)) _ _ _ _ _ rfl
+      | exact hChain (by first | assumption | (subst_vars; assumption)) _ _ _ _ _ rfl _ _ _ (by assumption)
       | split
       | (dsimp only)
       | apply fine_of_one
@@ -698,7 +773,7 @@ theorem listEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   unfold listEdges
   extract_lets nm value
   have after : Goes f pt (some ((pt.pos, afterListed es.length i), [])) := by
-    refine goes_own ?_ ?_ ?_ ?_ <;> unfold afterListed <;> split <;> omega
+    refine goes_own ?_ ?_ ?_ ?_ ?_ <;> unfold afterListed <;> split <;> omega
   have hValue : ∀ rd e leaves, One f pt 0 (value rd e leaves) := by
     intro rd e leaves
     simp only [value]
@@ -717,7 +792,7 @@ theorem listEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     · split
       · exact hValue _ _ _
       · split
-        · exact one_mk (goes_own (by omega) (by omega) (by omega) (by omega))
+        · exact one_mk (goes_own (by omega) (by omega) (by omega) (by omega) (by omega))
         · exact one_nil
 
 theorem partMove_prod {scope : List (String × String)} {s : Tree} {m : PartMove}
@@ -728,6 +803,18 @@ theorem partMove_prod {scope : List (String × String)} {s : Tree} {m : PartMove
   · dsimp only at h
     cases h
     rfl
+
+/-- A statement that moves a part binds what it bound before the move. -/
+theorem partMove_binds {scope : List (String × String)} {s0 : Tree} {m : PartMove} {pos : SPos}
+    (at' : stmtAt f.body pos = some s0) (moved : partMove? scope s0.stmt = some m) :
+    ∀ t x ck, stmtAt f.body pos = some t → spawnBinding? t = some (x, ck) →
+      ∃ ck', spawnBinding? m.stmt = some (x, ck') := by
+  intro t x ck at1 bound
+  rw [at'] at at1
+  cases at1
+  obtain ⟨a, y, b, c, ck', eq, rfl, form, _, marked⟩ := SourceStarts.moved_binding bound moved
+  rw [eq] at form ⊢
+  exact ⟨ck', SourceStarts.letCall_binding form marked⟩
 
 /-- The edges of a point are numbered apart, no two go to one point, and each
 arrives where it goes. -/
@@ -742,23 +829,29 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
     split
     · exact listEdges_fine _ _ _ _ _ _ _ _
     · split
-      · exact stmtEdges_fine _ _ _ _ _ _ prod
+      · refine stmtEdges_fine _ _ _ _ _ _ prod fun t x ck at1 bound => ⟨ck, ?_⟩
+        rw [at'] at at1
+        cases at1
+        obtain ⟨a, y, b, c, shape, rfl, form, marked⟩ := SourceStarts.binding_shape bound
+        rw [shape] at form ⊢
+        exact SourceStarts.letCall_binding form marked
       · rename_i m moved
         have same : m.stmt.prod = s0.stmt.prod := partMove_prod moved
+        have binds := partMove_binds (f := f) at' moved
         split
         · split
           · refine fine_of_one (k := 0) (.inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨?_, rfl, fun h => h,
-              later_phase (phase := afterPartMove) (by decide)⟩⟩)
+              later_phase (phase := afterPartMove) (by decide), enters_own (p := afterPartMove) (by decide) (by decide)⟩⟩)
             exact (goes_own (f := f) (pt := pt) (phase := afterPartMove) (by decide) (by decide)
-              (by decide) (by decide) _ rfl run).1
+              (by decide) (by decide) (by decide) _ rfl run).1
           · exact fine_nil
         · split
           · have inner := stmtEdges_fine (f := f) (pt := { pt with phase := 0 }) prm sp src m.stmt
               { names := m.names pt.pos ++ scopeAt f pt.pos, referent := referentAt f pt.pos,
                 place := referentPlaceAt f pt.pos, litTy := sp.litTy,
-                exprTy := fun e => sp.exprTy f pt.pos (m.written (s0.stmt.tokens.length * 4 + 8) e),
+                exprTy := fun e => sp.exprTy f pt.pos (m.written e),
                 measure := measured? prm src }
-              (s0.stmt.tokens.length * 4 + 8) (same ▸ prod)
+              (s0.stmt.tokens.length * 4 + 8) (same ▸ prod) binds
             refine ⟨?_, ?_, ?_⟩
             · rw [List.map_map]
               refine (List.map_congr_left fun e _ => ?_) ▸ inner.1
@@ -766,7 +859,14 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
               split <;> rfl
             · intro e he
               obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
-              have leaves := (inner.2.1 e0 mem).2
+              have leaves : Runnable f.body pt.pos → e0.exit = none →
+                  Good f.body ((e0.dst.pos, e0.dst.phase), e0.passed) ∧ e0.dst.fn = pt.fn ∧
+                    (pt.caller = none → e0.dst.caller = none) ∧
+                    Later f.body ((e0.dst.pos, e0.dst.phase), e0.passed) ∧
+                    Enters f.body pt.pos pt.phase e0.dst.pos e0.dst.phase := by
+                intro run none'
+                obtain ⟨good, fn, caller, later, enters⟩ := (inner.2.1 e0 mem).2 run none'
+                exact ⟨good, fn, caller, later, enters.moved⟩
               split
               · exact ⟨rfl, fun run none' => leaves run none'⟩
               · exact ⟨rfl, fun run none' => leaves run none'⟩
@@ -776,6 +876,6 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
               have one := inner.2.2 e0 mem e1 mem'
               revert none1 none2 same
               split <;> split <;> exact one
-          · exact stmtEdges_fine _ _ _ _ _ _ (same ▸ prod)
+          · exact stmtEdges_fine _ _ _ _ _ _ (same ▸ prod) binds
 
 end Kernel.DescribeProof.Formed

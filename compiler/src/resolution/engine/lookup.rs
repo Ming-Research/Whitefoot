@@ -17,6 +17,8 @@ use super::{
 /// module's inventory scope [MOD-3, MOD-5].
 pub(super) struct ModuleView<'a> {
     pub(super) modules: &'a [crate::ModuleRecord],
+    /// The rules the unit is judged under, which a refused use cites.
+    pub(super) rules: crate::RuleSet,
 }
 
 impl ModuleView<'_> {
@@ -110,6 +112,7 @@ fn resolve_module_prefix(
                 kind: ResolutionIssueKind::LibraryNamesItself {
                     path: written_path(qualifier, ""),
                 },
+                unformed: None,
             }));
         }
         package = crate::Package::Standard;
@@ -141,6 +144,7 @@ fn resolve_module_prefix(
                 kind: ResolutionIssueKind::UnknownModule {
                     path: written_path(qualifier, ""),
                 },
+                unformed: None,
             }));
         }
     }
@@ -165,6 +169,7 @@ fn resolve_module_prefix(
             kind: ResolutionIssueKind::UnknownModule {
                 path: written_path(qualifier, ""),
             },
+            unformed: None,
         }));
     };
     if !modules.permits(use_record.module, module) {
@@ -175,6 +180,7 @@ fn resolve_module_prefix(
                 from: modules.name(use_record.module),
                 to: modules.name(module),
             },
+            unformed: None,
         }));
     }
     Ok(Ok(module))
@@ -385,6 +391,7 @@ pub(super) fn resolve_uses_deferred(
                                 role: use_record.role,
                                 origins: labels,
                             },
+                            unformed: None,
                         }),
                     ));
                 }
@@ -405,7 +412,7 @@ pub(super) fn resolve_uses_deferred(
                 return Ok((
                     resolved,
                     Some(ResolutionIssue {
-                        rule: use_rule(use_record.role),
+                        rule: use_rule(use_record.role, modules.rules),
                         origin: use_record.origin.clone(),
                         kind: ResolutionIssueKind::InvisibleUse {
                             spelling: use_record.spelling.clone(),
@@ -421,10 +428,12 @@ pub(super) fn resolve_uses_deferred(
                                     .then(|| {
                                         crate::semantic::header_invariant_scope_repair(
                                             &use_record.spelling,
+                                            modules.rules,
                                         )
                                     })
                             },
                         },
+                        unformed: None,
                     }),
                 ));
             }
@@ -434,7 +443,7 @@ pub(super) fn resolve_uses_deferred(
                 return Ok((
                     resolved,
                     Some(ResolutionIssue {
-                        rule: use_rule(use_record.role),
+                        rule: use_rule(use_record.role, modules.rules),
                         origin: use_record.origin.clone(),
                         kind: ResolutionIssueKind::UnresolvedUse {
                             spelling: use_record.spelling.clone(),
@@ -442,6 +451,7 @@ pub(super) fn resolve_uses_deferred(
                             admissible,
                             available,
                         },
+                        unformed: None,
                     }),
                 ));
             }
@@ -518,6 +528,7 @@ fn resolve_qualified(
                         spelling: use_record.spelling.clone(),
                         module: modules.name(module),
                     },
+                    unformed: None,
                 }));
             }
             Ok(Ok(candidate_target(declarations, metas, meta, *class)?))
@@ -538,6 +549,7 @@ fn resolve_qualified(
                     use_record,
                 ),
             },
+            unformed: None,
         })),
         _ => Err(ResolutionCompilerFailure::AmbiguousResolution),
     }
@@ -602,6 +614,7 @@ fn resolve_member(
                 spelling: use_record.spelling.clone(),
                 reason,
             },
+            unformed: None,
         }))
     };
     let ResolvedTarget::Source {
@@ -771,10 +784,11 @@ fn universe_classes(role: LexicalUseRole) -> Vec<DeclarationClass> {
     }
 }
 
-fn use_rule(role: LexicalUseRole) -> ResolutionRule {
+fn use_rule(role: LexicalUseRole, rules: crate::RuleSet) -> ResolutionRule {
     match role {
-        LexicalUseRole::Type | LexicalUseRole::TypeArgument | LexicalUseRole::PlaceBase => {
-            ResolutionRule::Type5
+        LexicalUseRole::Type | LexicalUseRole::PlaceBase => ResolutionRule::Type5,
+        LexicalUseRole::TypeArgument => {
+            rules.select(ResolutionRule::Type5, ResolutionRule::Type6)
         }
         LexicalUseRole::GenericBound | LexicalUseRole::FormalGroup => ResolutionRule::Fn3,
         LexicalUseRole::Construct
@@ -784,15 +798,21 @@ fn use_rule(role: LexicalUseRole) -> ResolutionRule {
         LexicalUseRole::EffectRoot | LexicalUseRole::EffectIndex => ResolutionRule::Eff1,
         LexicalUseRole::Const => ResolutionRule::Const1,
         LexicalUseRole::ConstValue => ResolutionRule::Const2,
-        LexicalUseRole::IntegerMatchValue => ResolutionRule::Gram12,
-        LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => ResolutionRule::Op1,
+        LexicalUseRole::IntegerMatchValue => {
+            rules.select(ResolutionRule::Gram12, ResolutionRule::Type6)
+        }
+        LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => {
+            rules.select(ResolutionRule::Op1, ResolutionRule::Op7)
+        }
         // FN-3 selects the function named by a binding group's member;
         // FN-4 checks its compatibility after resolution.
         LexicalUseRole::FunctionBinding => ResolutionRule::Fn3,
-        LexicalUseRole::GenericNumericSuffix => ResolutionRule::Form5,
-        LexicalUseRole::InvariantValue => ResolutionRule::Inv1,
+        LexicalUseRole::GenericNumericSuffix => {
+            rules.select(ResolutionRule::Form5, ResolutionRule::Type6)
+        }
+        LexicalUseRole::InvariantValue => rules.select(ResolutionRule::Inv1, ResolutionRule::Rel5),
         LexicalUseRole::ProofValue => ResolutionRule::Prf1,
-        LexicalUseRole::InvariantFact => ResolutionRule::Inv1,
+        LexicalUseRole::InvariantFact => rules.select(ResolutionRule::Inv1, ResolutionRule::Prf2),
     }
 }
 
@@ -840,6 +860,7 @@ pub(super) fn resolve_alias_targets(
                 target: written_path(qualifier, ""),
                 reason,
             },
+            unformed: None,
         };
         if modules.bound_package(alias_module, &spelling).is_some() {
             issues.push((
@@ -850,6 +871,7 @@ pub(super) fn resolve_alias_targets(
                     kind: ResolutionIssueKind::AliasNamesPackage {
                         spelling: spelling.clone(),
                     },
+                    unformed: None,
                 },
             ));
             continue;
@@ -875,6 +897,7 @@ pub(super) fn resolve_alias_targets(
                     kind: ResolutionIssueKind::LibraryNamesItself {
                         path: written_path(qualifier, ""),
                     },
+                    unformed: None,
                 },
             )),
             Err(AliasRefusal::Edge(target_module)) => issues.push((
@@ -886,6 +909,7 @@ pub(super) fn resolve_alias_targets(
                         from: modules.name(alias_module),
                         to: modules.name(target_module),
                     },
+                    unformed: None,
                 },
             )),
             Ok(target) => {

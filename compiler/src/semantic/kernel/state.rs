@@ -31,6 +31,7 @@ pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
 mod point;
+mod products;
 #[cfg(test)]
 pub(crate) mod recording;
 mod reading;
@@ -115,6 +116,11 @@ impl Point {
         })
     }
 }
+
+/// Where a relation's read of a measure states its bound [STATE-2]: the
+/// point, the measure and the one that bounds it, and the variant some value
+/// holds where the bound is stated.
+type BoundedAt = (Point, ValueId, ValueId, Option<(ValueId, u32)>);
 
 /// The state of one analysis-phase function under its program's callee
 /// rows and type declarations.
@@ -214,8 +220,9 @@ pub(crate) struct State<'f> {
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Arc<Fact>)>>,
     /// The measures relations read, each with the point and the measure that
-    /// bounds it there [`State::first_bounded`].
-    bounded: HashSet<(Point, ValueId, ValueId)>,
+    /// bounds it there, and the variant some value holds where the bound is
+    /// stated [`State::first_bounded`].
+    bounded: HashSet<BoundedAt>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
@@ -249,6 +256,8 @@ pub(crate) struct State<'f> {
     pub(crate) left_out_late: usize,
     /// What each truth value a rule asked for states.
     truths: HashMap<ValueId, Rc<Stated>>,
+    /// What each const expression over const generics computes [CONST-1].
+    const_expressions: HashMap<ValueId, ValueId>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
     sourced: bool,
     /// The one constant each value a literal gives is,
@@ -353,6 +362,7 @@ impl<'f> State<'f> {
             #[cfg(test)]
             left_out_late: 0,
             truths: HashMap::new(),
+            const_expressions: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
             declared_bounds: HashMap::new(),

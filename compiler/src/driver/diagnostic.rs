@@ -45,7 +45,7 @@ use crate::{
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
     SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue,
     SyntaxRepair, TerminalIssue, UndischargedCallRequirementDetail,
-    UndischargedPostconditionDetail, UnsupportedSemanticFeature,
+    UndischargedPostconditionDetail, Unformed, UnsupportedSemanticFeature,
 };
 
 /// How a caller asks for compiler stops to be printed.
@@ -1195,8 +1195,8 @@ variant_names! {
     }
     RelationRefusal {
         Product, NotAValue, NotAnInteger, NotARelation, BareTruth, RelationAsValue, TooManyNodes, NoSuchStep,
-        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
-        ConflictingVariants,
+        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderOperand,
+        BinderUnread, ManyBinders, ConflictingVariants,
     }
     ReservedDeclarationRole {
         Function, NamedConst, Parameter, Let, ContractDefinition, ForBinder, AtomicBinder,
@@ -1216,6 +1216,7 @@ variant_names! {
         ContractConsistency,
         UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause,
         UnjudgedSeparationCertificate,
+        UnjudgedBinding,
     }
 }
 
@@ -1279,8 +1280,10 @@ impl Report for SemanticIssue {
             location: _,
             kind,
             request,
+            unformed,
         } = self;
         let name = kind.report(fields);
+        report_unformed(*unformed, fields);
         fields.field("requested_at", &request.map(|at| Related { at, node: at }));
         name
     }
@@ -1501,6 +1504,19 @@ report_kind_fn!(report_resolution_kind, RESOLUTION_KINDS, ResolutionIssueKind;
     UndeclaredSetTarget { spelling, mechanical_fix };
 );
 
+/// The place and the condition of a relation that is not formed [REL-5], where
+/// the kind does not carry them.
+fn report_unformed(unformed: Option<Unformed>, fields: &mut Fields<'_>) {
+    let Some(Unformed { place, condition }) = unformed else {
+        return;
+    };
+    match place {
+        Some(place) => fields.field("place", &place),
+        None => fields.field("place", "ContractBlock"),
+    }
+    fields.field("condition", &condition);
+}
+
 /// The rule and origin are the envelope's; the kind carries the payload.
 impl Report for ResolutionIssue {
     fn report(&self, fields: &mut Fields<'_>) -> &'static str {
@@ -1508,7 +1524,9 @@ impl Report for ResolutionIssue {
             rule: _,
             origin: _,
             kind,
+            unformed,
         } = self;
+        report_unformed(*unformed, fields);
         if matches!(
             kind,
             ResolutionIssueKind::UnresolvedUse {
@@ -1629,6 +1647,12 @@ impl Report for SemanticUnsupported {
             fields.field(
                 "reason",
                 &"not yet supported: a separation certificate of a form the new checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedBinding {
+            fields.field(
+                "reason",
+                &"not yet supported: a supplied function whose contract, or its formal's, has a clause the new checker does not judge",
             );
         }
         feature.name()

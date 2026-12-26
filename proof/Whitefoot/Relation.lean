@@ -197,6 +197,14 @@ structure LocalInvariant where
   rel : Rel
   certificate : Option (List ProofUse)
 
+/-- An `apart_clause`, the separation certificate of a counted loop [PAR-3]:
+its two names, of which the first stands for the lower of two iterations and
+the second for the higher, and its `proof_use` steps in source order. -/
+structure SeparationCertificate where
+  lower : String
+  higher : String
+  steps : List ProofUse
+
 -- spec REL-1 a894097c7581c3d4
 /-- A domain atom: the domain predicate of one row of the operation table,
 the row's selected type arguments in order, the identities of its operand
@@ -231,6 +239,8 @@ def Terms.beq : Terms → Terms → Bool
   | .cons t r, .cons t' r' => Term.beq t t' && Terms.beq r r'
   | _, _ => false
 end
+
+instance : BEq Term := ⟨Term.beq⟩
 
 mutual
 /-- The term with each name the list maps replaced by its term, at once. -/
@@ -317,7 +327,7 @@ end
 def Term.norm (t : Term) : Term := t.normAt false
 
 mutual
--- spec REL-4 f7d6d0047151e4eb
+-- spec REL-4 3a2001c04aa248ee
 /-- The reads a term in formation's form forms: each read with its prefixes,
 down to its root, and the reads of its subscripts and of a row's operands,
 each read after its prefixes and its subscripts' reads, left to right. A
@@ -485,6 +495,18 @@ def foldConst (σ : RelSetting) : Term → Option Int
     let y ← foldConst σ b
     pure (x * y)
   | _ => none
+
+-- spec REL-2 925ca5c8a9cda859
+/-- Whether a term is a constant expression: an affine expression whose
+values are all integer constants. At a symbolic instance a const generic has
+its integer type and no integer (`RelSetting.constant`), so an expression that
+names one folds to none (`foldConst`) and is a constant expression still. What
+a product by it is, `Term.products` says. -/
+def isConstExpr (σ : RelSetting) : Term → Bool
+  | .lit .. => true
+  | .name x => (σ.constant x).any fun c => σ.isInteger c.1
+  | .add a b | .sub a b | .mul a b => isConstExpr σ a && isConstExpr σ b
+  | _ => false
 
 /-- A term with the value definitions of its block substituted, each later
 definition first. -/

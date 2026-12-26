@@ -145,6 +145,9 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩
   case atomicEnd n => exact go n stays
+  case input n => exact go n stays
+  case host n => exact go n stays
+  case endExecution => exact True.intro
   all_goals exact stays.elim
 
 /-- A call leaves the caller's entry bindings with the references its row
@@ -216,7 +219,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts w
     change (R.nodeOf (Code.entry R.code)).map Prod.fst = some i at eq
     rw [point] at eq
     obtain rfl : 0 = i := Option.some.inj eq
-    have takes : entryTakesNothing R.prog = true := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    have takes : entryTakesNothing R.prog = true := reach.1.2.2.2.2.2.2.2.2.2.2.1.1
     have params : b.params = [] := by simpa [entryTakesNothing, body] using takes
     rw [params] at mem
     cases mem
@@ -273,7 +276,9 @@ private theorem reached_calls (h : R.Reached m) (live : m.ended = none) (mem : s
   | atomic o hd seen p =>
     simp only [mode] at ready
     exact calls_waiting logged ready.2.1 ready.2.2
-  | host => simp only [mode] at ready
+  | host k' dest writes p produced =>
+    simp only [mode] at ready
+    exact calls_running logged ready.2
 
 /-- The frames of a strand, each newer than every caller, with the call that
 began it: its destinations and the point where its caller waits come from one

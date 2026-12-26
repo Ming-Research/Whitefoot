@@ -308,11 +308,7 @@ theorem clash_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls')
 theorem contra_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') (w : List Lit)
     (hc : (under c s).contra ls w = true) : (under c s').contra ls' w = true := by
   unfold Ctx.contra at hc ⊢
-  rcases Bool.or_eq_true_iff.1 hc with h1 | h1
-  · obtain ⟨l, hl, h2⟩ := List.any_eq_true.1 h1
-    exact Bool.or_eq_true_iff.2 (Or.inl (List.any_eq_true.2
-      ⟨l, hl, List.contains_iff_mem.2 (h _ (List.contains_iff_mem.1 h2))⟩))
-  · exact Bool.or_eq_true_iff.2 (Or.inr (clash_mono H (append_sub h w) h1))
+  exact clash_mono H (append_sub h w) hc
 
 theorem entails_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') (l : Lit)
     (hc : (under c s).entails ls l = true) : (under c s').entails ls' l = true :=

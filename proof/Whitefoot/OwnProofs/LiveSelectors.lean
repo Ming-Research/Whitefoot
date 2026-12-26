@@ -161,7 +161,7 @@ theorem SelectorsLive.leaves {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty)
   exact SelectorsLive.leaf hs c l
 
 theorem SelectorsLive.call {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : SelectorsLive (callStep c a args ws d).1 := by
+    (ws : List (RPlace Ty)) (d : List String) : SelectorsLive (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : SelectorsLive z.1 := by
@@ -175,11 +175,9 @@ theorem SelectorsLive.call {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (
   | mk s rs =>
     have hw : SelectorsLive (ws.foldl (writeEffect c) s) :=
       fold_inv SelectorsLive (show SelectorsLive s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv SelectorsLive hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply SelectorsLive.bind
-      apply SelectorsLive.write
-      exact fold_inv SelectorsLive hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv SelectorsLive (fold_inv SelectorsLive hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem SelectorsLive.pop {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     SelectorsLive (popStep c a p x).1 := by
@@ -305,7 +303,7 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -360,13 +358,13 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
     apply fold_inv SelectorsLive (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g => exact ha.bindRef x _ _ (fun d hd => by simp at hd)
   | atomicEnd => exact ha.invalidate _ _ _
 

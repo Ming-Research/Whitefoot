@@ -401,7 +401,7 @@ def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : L
         (termFailure σ ctx k bound b) with
     | some e => some e
     | none =>
-      if (a.foldConst σ).isSome || (b.foldConst σ).isSome then none
+      if (a.foldConst σ).isSome || (b.foldConst σ).isSome || a.isConstExpr σ || b.isConstExpr σ then none
       else some (fail k 1 "a product with no constant expression as a factor")
 
 /-- Conditions 1 and 2 on a row's operands. -/
@@ -789,8 +789,9 @@ instance with its row's substitution made, with the certificate an
 invariant writes, which part L10 checks with the same derivation
 (`certified` in `Certificate.lean`);
 `routed` a routed postcondition's instance, derived in the state where the
-returned value holds the variant; `entails` what a function formal's
-contract owes at a binding, a goal derived from premises. -/
+returned value holds the variant; `entails` a goal
+derived from premises, which a certificate's step and an operation's domain
+ask. -/
 inductive Obligation where
   | defined (place : PlaceKind) (clause : Nat) (read : Term)
   | scopedDefined (place : PlaceKind) (clause : Nat) (binders : List Binder) (read : Term)
@@ -899,50 +900,21 @@ def Ensures.atResult (result : String) (e : Ensures) : Stated × Option String :
     (e.body.substMany (rt.binds.map fun b => (b.bound, Term.payload (.name result) rt.variant b.field)),
      some rt.variant)
 
--- spec REL-6 3d07e1dde16c220a
-/-- What binding an actual to a function formal owes: each of the actual's
-requirements derived from the formal's requirements, and each of the
-formal's postconditions from the actual's postconditions that hold at the
-same exits, or, for a postcondition that an integer read ends equal to its
-entry value, from the actual's row writing nothing that overlaps that read
-[OWN-7], which `keeps` says: such a postcondition, routed or not, is an
-equality of a read and the same read under the entry former, or `P unchanged`
-of a read of a referent, the only `unchanged` formation admits [MSR-3, REL-5
-condition 2]. A postcondition is judged such as the goal reads it, its
-route's field binders read through the result, so a written read of a field
-binder is never taken for a read the actual leaves unwritten. `keeps` is
-true of a read exactly where it is an integer read and
-the actual's row writes nothing that overlaps it; the read's type and the
-overlap are parts L3's, L4's and L6's, and `KeepsUnwritten` states what a
-caller may take from them. The actual's parameters and result binder are
-named by the formal's, and each postcondition reads its routed fields
-through the result (`Ensures.atResult`). An unrouted postcondition of the
-formal, owed at every exit, is derived from the actual's unrouted ones; a
-routed one, owed where the result holds its variant, from that variant,
-the actual's unrouted ones and the actual's routed ones of that variant. -/
-def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obligation :=
-  let rename := actual.params.zip (formal.params.map Term.name)
-  let renameExit := (actual.result, Term.name formal.result) :: rename
-  let actualReqs := actual.requires.map (·.substMany rename)
-  let actualPosts := actual.ensures.map fun e =>
-    let (s, v) := e.atResult actual.result
-    (s.substMany renameExit, v)
-  let unrouted := actualPosts.filterMap fun (s, v) => if v.isNone then some s else none
-  let routed := fun (variant : String) =>
-    actualPosts.filterMap fun (s, v) => if v == some variant then some s else none
-  let framed := fun (e : Ensures) =>
-    match (e.atResult formal.result).1 with
-    | .rel (.cmp .eq a b) =>
-      (a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
-        keeps (if a.hasEntry then b else a)
-    | .rel (.unchanged t) => t.selectsReferent && keeps t
-    | _ => false
-  actualReqs.map (Obligation.entails formal.requires ·) ++
-    (formal.ensures.filter (fun e => !framed e)).map fun e =>
-      match e.atResult formal.result with
-      | (goal, none) => Obligation.entails unrouted goal
-      | (goal, some variant) =>
-        Obligation.entails (.rel (.isV (.name formal.result) false variant) :: unrouted ++ routed variant) goal
+-- spec REL-6 a66802e06f567aa7
+/-- What binding an actual to a function formal owes: the obligations of one
+call of the actual on the formal's parameters. First what that call owes in
+the state before it (`owedAtCall`), then, for each of the formal's
+postconditions, the variant its route selects, `none` for an unrouted one,
+and what it owes at the call's exit where the result holds that variant: the
+definedness of each of its reads, then its instance [REL-4]. A postcondition
+reads its routed fields through the result (`Ensures.atResult`). What the two
+states hold is `EntersBinding`'s and `LeavesBinding`'s; the obligations are
+the same whatever the actual promises. The formal's requirements owe no
+definedness here: its declaration owes that (`owedAtEntry`). -/
+def bindingOwed (formal actual : Contract) : List Obligation × List (Option String × List Obligation) :=
+  (owedAtCall actual (formal.params.map Term.name),
+   formal.ensures.zipIdx.map fun (e, i) =>
+     ((e.atResult formal.result).2, owedFrom .postcondition i [(e.atResult formal.result).1]))
 
 /-- The local invariant's obligation at its point, with its certificate. -/
 def owedAtInvariant (inv : LocalInvariant) : List Obligation :=
@@ -1003,9 +975,10 @@ def firstUnderived {σ : RelSetting} (D : Derivation σ) (st : D.State) (os : Li
   os.find? fun o => !D.derives st o
 
 -- spec REL-6 21ab60044be41602
--- spec REL-6 29e356f14cefbea5
+-- spec REL-6 82827c26fea01109
 /-- A REL-6 rejection, judged in the semantic stage: at the site the place's
-row names, the place, the clause, the instance and its first atom not
+row names, or at the binding entry or the raw function argument for what a
+binding owes (`bindingOwed`), the place, the clause, the instance and its first atom not
 derived, and its disposition, which DIAG-1 defines. -/
 structure Rejection6 where
   site : String

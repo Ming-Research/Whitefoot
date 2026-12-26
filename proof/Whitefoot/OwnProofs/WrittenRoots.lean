@@ -17,7 +17,7 @@ activation, or in the state a statement binding names then
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace WriteSource
 
 open WholeNames
@@ -78,7 +78,12 @@ private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allo
   cases l with
   | lit => exact .nil
   | use p mode =>
-    cases mode <;> simp only [leafAccesses] <;>
+    cases mode with
+    | bare =>
+      simp only [leafAccesses]
+      exact .append (rooted_resolve c a p) (.reads fun _ h => valueRead_read h)
+    | move =>
+      simp only [leafAccesses]
       exact .append (rooted_resolve c a p)
         (.cons (fun _ _ hl => good.resolve_root (place p _ rfl) hl) .nil)
 
@@ -159,7 +164,10 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     simp only [evAccesses]
     exact .append (.append (rooted_resolve _ _ _) (rooted_resolve _ _ _))
       (.cons (fun h => absurd rfl h) (.cons (fun _ => binder r) .nil))
-  | read p | test p v | branch p | handle x p =>
+  | read p =>
+    simp only [evAccesses]
+    exact .append (rooted_resolve _ _ _) (.reads fun _ h => valueRead_read h)
+  | test p v | branch p | handle x p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil)
   | selectRef p v bs =>
@@ -183,9 +191,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
       · exact .nil
   | ret s r =>
     simp only [evAccesses]
-    cases s with
-    | none => exact .nil
-    | some s => exact rooted_leaves good fun p hp => places p (List.mem_append_left _ hp)
+    exact rooted_leaves good fun p hp => places p (List.mem_append_left _ (Src.mem_places.mpr hp))
   | pop b x =>
     have locs := placed (p := b) (by simp [Ev.places]) good
     simp only [evAccesses]
@@ -211,7 +217,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
   | atomicBegin x p guard =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) (.cons (fun _ => binder x) .nil))
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 end Roots
 

@@ -19,7 +19,7 @@ and the access's own location names no identity of a key set
 
 namespace Kernel.RowKeyEdits
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 open Joins RowShares KeySets
 
@@ -271,10 +271,7 @@ theorem operand_place {e : Ev Ty} {p : RPlace Ty} {m : Spell} (mem : Leaf.use p 
   cases e with
   | init | share => exact source mem
   | assign => exact List.mem_cons_of_mem _ (source mem)
-  | ret s r =>
-    cases s with
-    | none => exact (List.not_mem_nil (show _ ∈ ([] : List (Leaf Ty)) from mem)).elim
-    | some s => exact List.mem_append.mpr (.inl (source mem))
+  | ret s r => exact List.mem_append.mpr (.inl (Src.mem_places.mpr (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)))
   | select | destructure =>
     obtain rfl := List.mem_singleton.mp mem
     exact List.mem_singleton_self _

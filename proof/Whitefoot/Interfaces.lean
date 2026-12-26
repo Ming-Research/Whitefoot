@@ -26,15 +26,6 @@ that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads 
 
 namespace Kernel
 
-/-- How a parameter receives its argument, or an expression gives a value
-[FN-1]: an owned value, a reference, or a reference of either range-reference
-kind [TYPE-8], which part L3 defines. -/
-inductive PassMode where
-  | owned
-  | ref
-  | rangeRef
-  deriving DecidableEq, Repr
-
 -- spec EFF-1 f55888f8083f517a
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
@@ -178,14 +169,59 @@ def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuatio
   | .cover a t _ measured =>
     (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] measured) sel.places sel.base?
 
+/-- Whether one location is where the path of another ends sooner: its path cut
+short, or, of a loop-header summary, the known prefix cut short or the
+suffix. -/
+def Loc.CutOf {T : Type} : Loc T → Loc T → Prop
+  | .path p', .path p => p'.root = p.root ∧ p'.steps <+: p.steps
+  | .path p', .cover a _ _ _ => p'.root = a.root ∧ p'.steps <+: a.steps
+  | .cover a' t' s' _, .cover a t s _ => a' = a ∧ t' = t ∧ s' <+: s
+  | .cover .., .path _ => False
+
+/-- What a path selects at the point, in activation `act` of a store, under
+the valuation of its captured positions and the activation's current targets:
+the selection of its resolution (`Loc.select`), and none for a path with no
+resolution. -/
+def OverlapAt.selected {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : Option Sel :=
+  (o.resolve a).bind (Loc.select o.tc val st act targets)
+
 /-- The machine places a path names at the point, in activation `act` of a
 store, under the valuation of its captured positions and the activation's
-current targets: the places its resolution selects (`Loc.select`), several
+current targets: the places its resolution selects (`OverlapAt.selected`), several
 for a range, a page or a window part, and none for a path with no resolution.
 No other definition of part L6 gives a path's machine places. -/
 def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
-  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
+  ((o.selected val st act targets a).map Sel.places).getD []
+
+/-- What EFF-5 reads of one position on a contract footprint path: the
+values it stands for, terms over the callee's names, one for an index or a
+page and two for a range, into which a call puts its arguments
+(`footprint`); whether it depends on a clause-bound variable or the result;
+whether it lies in a requirement; and whether it is formed by arithmetic from
+literals, named constants, const generics and whole by-value parameters
+alone. -/
+structure PosFacts where
+  values : List Term
+  boundOrResult : Bool
+  inRequirement : Bool
+  closedArithmetic : Bool
+  deriving BEq
+
+/-- One step of a contract footprint path: a step with no position, or a
+position step with what EFF-5 reads of it. -/
+inductive FootStep where
+  | plain (s : RStep)
+  | position (s : RStep) (facts : PosFacts)
+  deriving BEq
+
+/-- One place a clause reads through reference parameter `param`, after
+definitions expand [REL-1]. -/
+structure FootRead where
+  param : String
+  steps : List FootStep
+  deriving BEq
 
 /-- The locations a path reaches at the point: what it resolves to, and, for a
 read, the descriptor words that say which places those are
@@ -196,29 +232,30 @@ def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath)
   | some l => l :: if write then [] else l.positionReads o.tc
   | none => []
 
-/-- The places a read through path `a` may lie under: those it selects, and
-for selected entries of a map the map's lengths, where the number of them is
-(`Sel.reach`). No program writes a length [TYPE-2]. -/
-def OverlapAt.readPlaces {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
-    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
-  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.reach).getD []
+/-- What chapter 9 reads of the types, which part L3 defines: the decoded
+range of an integer type; the variants of an enum type; for the prelude's
+success-or-failure enum [PRE-1], its success and failure types; and the type a
+step selects from a place of a type, none where the type does not supply the
+step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the reading of a path's steps by
+its root's type. Types are compared by equality, with no conversion [TYPE-4].
+Which values a type has is no part of it: chapter 9 takes chapter 7's judgment
+of them (`fitsTy`), so the two chapters read one judgment. `L3.typeSys`
+(`CellTypes.lean`) gives these over part L3's types from a program's own
+declarations, its inventory read from part L13's record view by the reading of
+a program (#762).
 
-/-- What chapter 9 reads of the types, which part L3 defines: the values of a
-type [TYPE-1]; the decoded range of an integer type; the variants of an enum
-type; for the prelude's success-or-failure enum [PRE-1], its success and
-failure types; and the type a step selects from a place of a type, none where
-the type does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the
-reading of a path's steps by its root's type. Types are compared by equality,
-with no conversion [TYPE-4]. `l3Step` gives `step` over part L3's types; an
-instance over a program's types reads that program's own declarations, its
-inventory read from part L13's record view by the reading of a program
-(#762). -/
+`invariantReads t x requirement` is every place the invariants type `t`
+carries [INV-2] read of the referent of reference parameter `x`, where `x`'s
+referent has type `t`: their reads as requirements, or as postconditions
+[REL-3, EFF-5]. Part L11 defines the invariants a type carries, and
+`carriedReads` (`RelLink.lean`) their reads; the reading of a program (#762)
+gives it over the program's types. -/
 class TypeSys (T : Type) where
-  values : T → Owned → Prop
   intRange : T → Option (Int × Int)
   variants : T → Option (List String)
   resultParts : T → Option (T × T)
   step : T → RStep → Option T
+  invariantReads : T → String → Bool → List FootRead
 
 /-- The type a step selects from a place of part L3's type `t`, the
 declarations being those of `inv`, read from L3's cells only; none where `t`

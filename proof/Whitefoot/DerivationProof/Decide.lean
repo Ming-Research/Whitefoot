@@ -56,10 +56,6 @@ theorem all_false_of {α : Type} {l : List α} {p : α → Bool} {x : α} (hx : 
     (hp : p x = false) : l.all p = false :=
   List.all_eq_false.2 ⟨x, hx, by rw [hp]; exact Bool.false_ne_true⟩
 
-theorem any_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
-    l.any p = false :=
-  List.any_eq_false.2 (fun x hx => by rw [h x hx]; exact Bool.false_ne_true)
-
 /-- What `below` gives is its first argument. -/
 theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < f b}}
     (h : below f a b = some x) : x.1 = a := by
@@ -333,11 +329,7 @@ theorem clash_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c 
 theorem contra_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
     {ls w : List Lit} (hls : ∀ l ∈ ls, l.holds I) (hw : ∀ l ∈ w, l.holds I) : c.contra ls w = false := by
   unfold Ctx.contra
-  rw [clash_false hT hc (all_append hls hw), Bool.or_false]
-  apply any_false_of
-  intro l hl
-  refine Bool.eq_false_iff.2 (fun h => ?_)
-  exact (Lit.holds_neg I l).1 (hls _ (List.contains_iff_mem.1 h)) (hw l hl)
+  exact clash_false hT hc (all_append hls hw)
 
 /-- Some case of a premise that does not hold holds. -/
 theorem failing_cover {I : Interp} {l : Lit} (h : ¬ l.holds I) : Has I (failing l) := by
@@ -707,6 +699,11 @@ theorem atValue_grows {base st : St} (h : Grows base st) (r : Read) (place : Lis
       exact grows_of_eq (register_grows h v' (p' ++ r.path.drop place.length)) rfl rfl rfl
     | own => exact h
 
+theorem openMates_grows (old : Nat) (w : PutValue) {base : St} : ∀ (ms : List Read) (st : St), Grows base st →
+    Grows base (openMates old w ms st).2
+  | [], _, h => h
+  | m :: ms, _, h => openMates_grows old w ms _ (register_grows (register_grows h old m.path) w.ver _)
+
 theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base st) :
     Grows base (openRead p st r) := by
   unfold openRead
@@ -745,11 +742,13 @@ theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base s
         | some v' =>
           try dsimp only
           exact grows_of_eq (register_grows ha v' r.path) rfl rfl rfl
-    | kept old changed =>
+    | kept old changed put =>
       try dsimp only
       split
       · exact h
-      · exact grows_of_eq (register_grows h old r.path) rfl rfl rfl
+      · cases put with
+        | none => exact grows_of_eq (register_grows h old r.path) rfl rfl rfl
+        | some w => exact grows_of_eq (openMates_grows old w (st.mates r w.depth) st h) rfl rfl rfl
 
 theorem openPass_grows (p : Problem) {base st : St} (h : Grows base st) :
     Grows base (openPass p st) := by
@@ -1287,7 +1286,7 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
             · obtain ⟨m, hm, hw⟩ := List.mem_flatMap.1 hw
               exact hside m (hns m hm) w hw
           unfold Ctx.contra
-          rw [hcw, Bool.or_true]
+          rw [hcw]
           exact Bool.false_ne_true
 
 /-! ## One choice for each join -/

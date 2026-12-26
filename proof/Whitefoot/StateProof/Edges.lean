@@ -656,13 +656,13 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
       | group sel =>
         rw [step_group] at H
         have hg : positionsOf σ idx false ty (some b) sel = positionsOf σ idx false ty (some a) sel ∧
-            positionWords σ false vp ty (some b) sel = positionWords σ false vp ty (some a) sel := by
+            positionWords σ idx false vp ty (some b) sel = positionWords σ idx false vp ty (some a) sel := by
           have hdeps := partsApart_mono H fun _ hx => List.mem_append_left _ hx
           cases sel with
           | interval lo hi => exact ⟨rfl, rfl⟩
           | whole | measure _ | page _ | segment _ | window _ | all =>
-            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.rowSlots _) hdeps
-            exact ⟨Eq.symm (hl.2 idx), hd⟩
+            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.group idx _) hdeps
+            exact ⟨Eq.symm (group_slots hl), hd⟩
         rw [step_group, step_group, hg.1, hg.2]
         congr 1
         cases ho : positionsOf σ idx false ty (some a) sel with
@@ -814,7 +814,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       exact flatMap_same _ fun i hi => index _ fun part hm =>
         H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
     | group sel =>
-      have noWords : ∀ w, positionWords σ true [] ty w sel = [] := by
+      have noWords : ∀ w, positionWords σ idx true [] ty w sel = [] := by
         intro w
         cases sel <;> first | rfl | exact bare w _
       rw [step_group, noWords, List.nil_append] at H
@@ -1032,9 +1032,20 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
       cases hf : ts.find? (RefTarget.selected v memo) with
       | none => simp only [nodeContent, hs, hf]
       | some t =>
-        have h := hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
-          List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))
+        have h := given_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+          (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
+            List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))) rfl (fun _ _ => rfl) (fun _ _ => rfl)
         simp only [nodeContent, hs, hf, h]
+    | summary ts =>
+      have hs : RefTarget.selected { v with place := g } memo = RefTarget.selected v memo := rfl
+      have ha : activeChoice { v with place := g } memo ts = activeChoice v memo ts := rfl
+      cases hf : ts.find? (RefTarget.selected v memo) with
+      | none => simp only [nodeContent, hs, hf]
+      | some t =>
+        have h := given_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+          (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
+            List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))) rfl (fun _ _ => rfl) (fun _ _ => rfl)
+        simp only [nodeContent, hs, hf, ha, h]
     | handed call =>
       have h := tableGives_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
         (tyOf := tyOf) (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)

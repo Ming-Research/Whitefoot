@@ -52,6 +52,9 @@ pub(in crate::semantic::check) enum PlaceUseContext {
 #[derive(Clone, Copy)]
 struct PlaceUseOptions {
     explicit_move: bool,
+    /// Whether the use is a consumption [EXEC-3]: a written one, or a
+    /// position that consumes its operand however it is written.
+    consumes: bool,
     context: PlaceUseContext,
     loop_depth: usize,
 }
@@ -331,7 +334,7 @@ impl<'unit> Checker<'_, 'unit> {
         // dead root would leave the rest uninitialized.
         if !local.live && !suffixes.is_empty() {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                 node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
@@ -865,17 +868,19 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
         {
+            let explicit_move = self
+                .types
+                .declarations
+                .tree
+                .has_fixed(node, FixedTerminal::Move)?;
             let value = self.check_place_use(
                 context,
                 node,
                 place,
                 bindings,
                 PlaceUseOptions {
-                    explicit_move: self
-                        .types
-                        .declarations
-                        .tree
-                        .has_fixed(node, FixedTerminal::Move)?,
+                    explicit_move,
+                    consumes: explicit_move,
                     context: place_context,
                     loop_depth,
                 },
@@ -988,7 +993,15 @@ impl<'unit> Checker<'_, 'unit> {
                 options,
             );
         }
-        if !self.types.declarations.tree.children(pbase)?.is_empty() {
+        // [MSR-3] an entry former's steps are the place's own, so a reference
+        // read without `^` inside it is refused below as one outside it is.
+        let projected_entry = check_context.active_postcondition.is_some()
+            && self
+                .types
+                .declarations
+                .tree
+                .has_fixed(pbase, crate::FixedTerminal::Entry)?;
+        if !self.types.declarations.tree.children(pbase)?.is_empty() && !projected_entry {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         }
         let usage =
@@ -1026,20 +1039,33 @@ impl<'unit> Checker<'_, 'unit> {
                         );
                     }
                     if options.explicit_move {
-                        return self.types.declarations.issue_node(
-                            SemanticRule::Own1,
+                        let consumption = self.ownership_issue(
+                            check_context,
+                            node,
+                            local.ty,
+                            true,
+                            Some(local.mode),
+                            None,
+                        )?;
+                        if self.types.declarations.rule_set() == crate::RuleSet::Active {
+                            return self.types.declarations.issue_node(
+                                SemanticRule::Own1,
+                                use_node,
+                                consumption,
+                            );
+                        }
+                        // The rejection is certain, whether or not the
+                        // reference is still valid [REF-2, DIAG-4].
+                        self.defer_moved_reference(
+                            check_context,
                             use_node,
-                            self.ownership_issue(
-                                check_context,
-                                node,
-                                local.ty,
-                                true,
-                                Some(local.mode),
-                                None,
-                            )?,
-                        );
+                            node,
+                            local.ty,
+                            consumption,
+                        )?;
+                    } else {
+                        self.check_bare_reference_valid(&local, use_node, node)?;
                     }
-                    self.check_reference_valid(&local, use_node)?;
                     return Ok(TypedExpression {
                         expression: CheckedExpression::Binding {
                             carrier: self.types.declarations.tree.path(use_node)?.clone(),
@@ -1077,14 +1103,14 @@ impl<'unit> Checker<'_, 'unit> {
                 let copy = self.types.is_copy_type(check_context, ty)?;
                 if options.explicit_move && copy && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.misspelled_use_rule(node, options.consumes)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, true, None, None)?,
                     );
                 }
                 if !copy && !options.explicit_move {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.misspelled_use_rule(node, options.consumes)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, false, None, None)?,
                     );
@@ -1102,6 +1128,12 @@ impl<'unit> Checker<'_, 'unit> {
                         .one(&ResolvedPlace::fields(local.binding, fields.clone())),
                     use_node,
                 )?;
+                if copy {
+                    self.body.note_commit_copy(
+                        use_node,
+                        &ResolvedPlace::fields(local.binding, fields.clone()),
+                    );
+                }
                 let read_out = !copy
                     && options.explicit_move
                     && self.body.take_commit_read_out(&ResolvedPlace::fields(
@@ -1336,7 +1368,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let constant = self.types.constant(constant)?;
                 if !self.types.is_copy_type(check_context, constant.ty)? {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -1403,6 +1435,21 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Const2,
                 node,
                 SemanticIssueKind::ImmutableSetTarget,
+            );
+        }
+        // The draft's [TYPE-2] condition 3: a measure is no target in any
+        // module. A range's length reaches here, because its place is the
+        // elements the reference names and no field of a declared shape.
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && let Some(measure) = place.measure
+        {
+            return self.types.declarations.issue_node(
+                SemanticRule::Type2,
+                node,
+                SemanticIssueKind::ReadonlyWriteTarget {
+                    spelling: measure.spelling().to_owned(),
+                    mechanical_fix: Checker::READONLY_WRITE_TARGET_FIX,
+                },
             );
         }
         let places = &place.resolved.members;
@@ -1490,6 +1537,7 @@ impl<'unit> Checker<'_, 'unit> {
             bindings,
             PlaceUseOptions {
                 explicit_move,
+                consumes: true,
                 context: PlaceUseContext::Ordinary,
                 loop_depth,
             },
@@ -1593,6 +1641,10 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let mut fields = Vec::with_capacity(operands.len());
         for ((value, atom), declared) in operands.into_iter().zip(atoms).zip(&declared_fields) {
+            if self.types.declarations.is_no_implicit_read(&value) {
+                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                return self.types.reject_reference(atom, &value, &expected);
+            }
             if value.expression.ty() != declared.ty {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
@@ -1975,6 +2027,10 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(written, Production::Atom)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             let value = self.check_atom(context, atom, bindings, loop_depth)?;
+            if self.types.declarations.is_no_implicit_read(&value) {
+                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                return self.types.reject_reference(atom, &value, &expected);
+            }
             if value.expression.ty() != declared.ty {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
@@ -2173,7 +2229,7 @@ impl<'unit> TypeContext<'unit> {
             super::linearity::LinearityClass::Linear
         ) {
             return self.declarations.issue_node(
-                SemanticRule::Win3,
+                self.declarations.cited(SemanticRule::Win3, SemanticRule::Win4),
                 node,
                 SemanticIssueKind::LinearAssignmentTarget {
                     target_type: self.checked_type_name(ty)?,
