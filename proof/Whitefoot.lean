@@ -1509,6 +1509,7 @@ import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.Returns
 import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.DescribeProof.WaysKept.Waiting
+import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.WaysKept.Words
 import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.WholeCaseSettings
