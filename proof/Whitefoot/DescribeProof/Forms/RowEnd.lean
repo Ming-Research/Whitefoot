@@ -218,7 +218,8 @@ theorem end_reads (cover : CoversUnder σ st a v) (follows : versionsFollow σ s
   have placed := end_placed (own := own) (roots := roots) apart hidden places
   refine ⟨Others.untouched_of_kept (a' := { a with store }) kept
     (fun x _ _ _ => (kept.root (.constant x) fun _ _ e => nomatch e).symm) covers placed, ?_⟩
-  rw [Others.versionsFollow_same (a' := { a with store }) rfl rfl kept covers placed]
+  rw [Others.versionsFollow_same (Z := fun r => ∀ x ∈ aside ++ (own ++ roots), r ≠ .binding act x) (a := a)
+    (a' := { a with store }) rfl rfl kept covers placed]
   exact leaves_follow _ formal follows
 
 end End
