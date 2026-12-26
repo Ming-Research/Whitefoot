@@ -271,7 +271,7 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
 
 #eval expectEq "a self-tail call's arguments of the other parameter's type"
   (report (throughTransfer true))
-  (true, some 0, ["function 1 node 3: creation type"], [], ["function 1 node 1"], true)
+  (true, some 0, ["function 1 node 2: creation type"], [], ["function 1 node 1"], true)
 
 -- Each result is one handle where the operands were two, or a copy of one, so
 -- the counts miss too, and only this premise tells the two results apart.
