@@ -9,7 +9,8 @@ execution of an accepted program whose rows realize its bodies
 (`RealizesProgram`) begins no site, and each frame of it stands at a point of
 the source with no caller, or at the point where a site would be launched
 (`RowReasons.Bare`). There a frame's statement is read in the frame's own
-activation (`plainPoints`). It holds only while no body has a node for a site.
+activation (`plainPoints`), and the frame a strand runs next stands at a point
+with no caller (`plainPoints_running`). It holds only while no body has a node for a site.
 -/
 
 namespace Kernel
@@ -104,5 +105,37 @@ theorem plainPoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : SiteCo
   rcases point with plain | ⟨_, _, launched, _⟩
   · simp only [SourcePt.callAct?, plain, Option.getD_none]
   · simp only [SourcePt.callAct?, launched, Option.getD_none]
+
+/-- The frame a strand of such an execution runs a row of next stands at a point
+of the source with no caller: at the point where a site would be launched the
+next row is the launch, which realizes no node. -/
+theorem plainPoints_running {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : SiteCode} {env : Env}
+    (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c) (follow : SitesFollow c)
+    (texts : ReaderTexts c.base.params c.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {nodeOf : SourcePt → Option (Nat × Nat)}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
+    {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunningFrame c env m s st f) : f.point.caller = none := by
+  have entry : RowReasons.Bare c (Code.entry c) := .inl c.entry_caller
+  have rows := PlainPoints.rows_plain accepts formed follow texts real
+  have mine : f ∈ st.frames := by
+    obtain ⟨_, _, _, _, _, _, frames⟩ := run
+    rw [frames]
+    exact List.mem_cons_self
+  have point := (SourceStops.settled_of_run entry rows run.1 st (List.mem_of_find?_eq_some run.2.2.1)).1 f mine
+  rcases point with plain | ⟨_, _, role, launched⟩
+  · exact plain
+  · exfalso
+    obtain ⟨at_, site⟩ := Option.isSome_iff_exists.mp launched
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
+    obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
+    obtain ⟨ms, cells, next, row⟩ := RowReasons.siteRow_launched formed site role f.act
+    have begins : (Code.rowAt c f.point f.act : Row SourcePt) = .finish (.overlap ms cells next) := by
+      show c.rowAt f.point f.act = _
+      simp only [SiteCode.rowAt, site]
+      exact row
+    rw [begins] at step
+    simp only [execRow] at step
+    exact PlainPoints.overlap_unrealized step
 
 end Kernel

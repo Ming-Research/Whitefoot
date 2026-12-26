@@ -46,7 +46,7 @@ private theorem runLength_follows (prm : RowParams) (src : Source) (f : SourceFn
   split
   · rename_i longer
     simp only [Bool.and_eq_true, beq_iff_eq] at longer
-    obtain ⟨⟨next, goes⟩, _⟩ := longer
+    obtain ⟨⟨⟨next, goes⟩, _⟩, _⟩ := longer
     intro j h
     by_cases inner : j + 1 < best
     · exact before j inner

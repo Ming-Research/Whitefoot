@@ -533,7 +533,8 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
   case call entry args dests resume =>
     cases ok
     rw [h.counts]
-    exact ⟨_, rfl, (((h.withStore (h.store.bind (old.calls _ (Nat.le_refl _)) args)).emit _ _).setCounts _ _).setStrand _⟩
+    have bound := h.withStore (h.store.bind (old.calls _ (Nat.le_refl _)) args)
+    exact ⟨_, rfl, ((bound.emit _ _).setCounts _ _).setStrand _⟩
   case ret results =>
     split at ok
     · cases ok
@@ -625,7 +626,8 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
     rename_i admitted
     rw [ite_eq_right admitted, h.counts]
     cases ok
-    exact ⟨_, rfl, (((h.withStore (h.store.bind (old.calls _ (Nat.le_refl _)) args)).emit _ _).setCounts _ _).setStrand _⟩
+    have bound := h.withStore (h.store.bind (old.calls _ (Nat.le_refl _)) args)
+    exact ⟨_, rfl, ((bound.emit _ _).setCounts _ _).setStrand _⟩
   case start entry args dest next walk =>
     cases ok
     rw [h.counts]
@@ -975,7 +977,8 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
           | cons x xs ih =>
             intro t mem there
             rcases List.mem_cons.mp mem with rfl | mem
-            · have less : ∀ (ys : List ActId) (v : Store), act ∈ (ys.foldl Store.dropActivation v).acts → act ∈ v.acts := by
+            · have less : ∀ (ys : List ActId) (v : Store),
+                  act ∈ (ys.foldl Store.dropActivation v).acts → act ∈ v.acts := by
                 intro ys
                 induction ys with
                 | nil => exact fun _ h => h

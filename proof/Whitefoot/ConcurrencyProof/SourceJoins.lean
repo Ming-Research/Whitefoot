@@ -290,7 +290,7 @@ theorem run_statement (formed : SitesFormed c) (follow : SitesFollow c) {fn : St
   rw [name, hf] at found
   cases found
   simp only [form] at sound
-  obtain ⟨e, made⟩ := sound.2 none ([], 0) [] p here
+  obtain ⟨e, made⟩ := sound.2.1 none ([], 0) [] p here
   obtain ⟨pi, info, _⟩ := siteMember_entry made
   unfold posInfo at info
   obtain ⟨t, at', _⟩ := Option.map_eq_some_iff.mp info
@@ -652,7 +652,7 @@ theorem run_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Source
     exact fn
   have members := member_owed formed follow hs form fn
   simp only [form] at sound
-  obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2 pt.inside act pt.refs)
+  obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2.1 pt.inside act pt.refs)
   -- No join point stands at the run's first statement.
   have joins : pt.phase ≠ 5 ∧ pt.phase ≠ 6 := by
     refine no_join (L.steady.2.2 f fn') fun t at' => ?_
