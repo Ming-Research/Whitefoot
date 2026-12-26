@@ -121,9 +121,14 @@ def introduces (args : String) (header : String := "T") : String :=
 -- as many names as the header takes do not make up for another argument
 #guard refusal (introduces "A, Box<u8>") == some ("FN-3", some "condition 3")
 
+/-- A body that passes a truth operation's result to a parameter of a type. -/
+def passesTruth (ty : String) : String :=
+  s!"fn takes(x: {ty}) -> r: unit pure \{ return unit; } fn both_of(a: Bool, b: Bool) -> r: unit pure " ++
+  "{ let t = band(a, b); let u = takes(x: t); return u; }"
+
 -- a truth operation of a body is an operation, whose result has its row's type
-#guard accepted "fn both_of(a: Bool, b: Bool) -> r: Bool pure { return band(a, b); }"
-#guard (refusal "fn both_of(a: Bool, b: Bool) -> r: u8 pure { return band(a, b); }").isSome
+#guard accepted (passesTruth "Bool")
+#guard refusal (passesTruth "u8") == some ("TYPE-5", some "condition 4")
 
 /-! ## PRE-1's functions
 
