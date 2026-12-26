@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.ClauseReads.Invariants
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # No atomic statement's root is a reference parameter's (part L8, #2123)

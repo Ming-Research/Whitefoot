@@ -388,6 +388,14 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
   show some ((σ.referent ty).bind fun t => reachedPath pageTy t _) = _
   rw [refers, Option.bind_some, goes]
 
+/-- The last of a list is the last of what stands after one of its elements. -/
+theorem last_after {α : Type} (a : α) (l : List α) (b c : α) (more : List α) :
+    (a :: (l ++ b :: c :: more)).getLast? = (c :: more).getLast? := by
+  have parts : a :: (l ++ b :: c :: more) = (a :: (l ++ [b])) ++ (c :: more) := by simp
+  have some_ : (c :: more).getLast? = some (more.getLast?.getD c) := List.getLast?_cons
+  rw [parts, List.getLast?_append, some_]
+  rfl
+
 /-- The setting's fields reach no type along a place that ends in a measure, so
 such a place has every type its path reaches. -/
 theorem measured_place (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
@@ -445,22 +453,13 @@ theorem measured_place (reads : StateReading src prm sp bound) (laws : StateLaws
       run_element reads laws hf map typed hk hb no range reach forms as offset borrow refers hu
     refine measured_untyped kids word sel as2 ?_ below
     rw [hk] at last
-    have ends : (next :: more).getLast? = some m := by
-      have parts : Tree.node "pbase" [.leaf x] :: (above ++ s :: next :: more) =
-          (Tree.node "pbase" [.leaf x] :: (above ++ [s])) ++ (next :: more) := by simp
-      rw [parts, List.getLast?_append] at last
-      cases found : (next :: more).getLast? with
-      | none => exact absurd (List.getLast?_eq_none_iff.1 found) (List.cons_ne_nil _ _)
-      | some z =>
-        rw [found] at last
-        exact last
     cases more with
     | nil =>
-      have is : next = m := Option.some.inj ends
+      have is : next = m := Option.some.inj ((last_after _ above s next []).symm.trans last)
       obtain ⟨_, _, _, hn⟩ := index_kids sub
       rw [is, kids] at hn
       cases hn
-    | cons a more => simpa using ends
+    | cons a more => exact List.getLast?_cons_cons.symm.trans ((last_after _ above s next (a :: more)).symm.trans last)
 
 end Place
 

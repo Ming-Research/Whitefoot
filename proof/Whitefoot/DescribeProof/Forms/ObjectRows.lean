@@ -138,7 +138,6 @@ theorem does_object (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
           (validAs_reads fun e mem => by
             rw [List.mem_singleton.1 mem]
             rfl).2 stood'.valid
-        dsimp only
         split
         · exact does_finish ⟨b, out, along', rfl, valid, .inr ⟨_, rfl⟩⟩
         · exact does_outside fun owner => absurd owner (object_apart (by simp))
