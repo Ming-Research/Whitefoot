@@ -270,8 +270,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
-    (point : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node)
+    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (he : node.evs.getLast? = some (.call fa actuals writes name false))
     (hk : R.nodeOf resume = some (fn, k)) (hu : R.stateAt fn k = some u)
     (tr : Joins.Transfer k (o.atHeader k (reboundAt b k)) u)
@@ -492,7 +491,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     obtain ⟨x, t, eq, rfl, decl, _⟩ := h.callResultTyped hb hn he hcb ctrl d hd
     exact h.callResultClear hp hm hs hr hb hn hed (eq ▸ he) hk hu ho decl hfn (fun _ => ctx.qualifiedAfter) hag
       y hy hv v found
-  have pending := h.pendingCall hp hm hs hr hfn hb hn he hk hu tr hcb hen ctrl clear
+  have pending := h.pendingCall hp hm hs hr hb hn he hk hu tr hcb hen ctrl clear
   exact ⟨h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits
     pending, cb, hcb, fun z hz hv w found => ⟨spares z hz hv w found, clear z hz hv w found⟩⟩
 
