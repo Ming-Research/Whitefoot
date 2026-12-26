@@ -746,10 +746,11 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
     (stage : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
       listStage? prm src pt.fn pi.stmt pt.phase = none) (act : ActId) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
-  have stmt : ∀ (f : SourceFn) (pi : PosInfo),
+  have stmt : ∀ p : SourcePt, p.phase = pt.phase → ∀ (f : SourceFn) (pi : PosInfo),
       Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos))
-        (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
-    intro f pi
+        (stmtRow (fun q _ => q) prm src posInfo p act f pi) := by
+    intro p same f pi
+    rw [← same] at late
     rcases late with late | twelve
     · simp only [stmtRow]
       rw [ite_eq_left late]
@@ -777,10 +778,10 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, none_, moves]
-        exact stmt _ _
+        exact stmt _ rfl _ _
       | some m =>
         simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
-        exact stmt _ _
+        exact stmt _ rfl _ _
 
 end FirstReads
 end DescribeProof
