@@ -58,9 +58,10 @@ theorem row_leaves (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mo
   obtain ⟨run, _⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of h.1 run hres
   have ordinary := plain fn j b node here.point here.body here.atNode
-  have kind := here.acts
-  simp only [stepActs, Bool.and_eq_true] at kind
-  have kind := controlMatches_realizable kind.2
+  have acts := here.acts
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have kind := controlMatches_realizable acts.2
+  clear acts
   obtain ⟨n', e, control, eq⟩ := rowStep_of_stepFrom h hp hm hfr hres
   have rows := Machine.afterRow_strands m s store evs
   have sid : st.id = s := ExitOthers.strand_id h.2.2.1
@@ -249,7 +250,9 @@ theorem row_returns (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   · exact .inl ⟨_, found strands sid, rfl⟩
   · subst below
     rw [eq]
-    exact .inr (ret_ends control)
+    refine .inr ?_
+    show f.act ∉ n'.store.acts
+    exact ret_ends control
 
 end LeftNode
 end Kernel
