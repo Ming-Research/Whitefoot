@@ -38,7 +38,7 @@ theorem parts_incomplete : ∀ (ps : Parts) (i : Nat) (x : Option Owned) (ys : P
 
 theorem entries_incomplete (qs : Parts) (hole : (qs.length != 0 && qs.complete) = false) :
     ∀ (s : Sparse) (i : Nat), (s.put i (some qs)).complete = false
-  | .nil, i => by
+  | .nil _, i => by
     simp only [Sparse.put, Sparse.complete, hole, Bool.false_and]
   | .cell k ps tail, i => by
     unfold Sparse.put
@@ -57,15 +57,20 @@ theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (
   split at packed
   · cases packed
     exact entries_incomplete _ rfl s i
-  · have none_ := hole _ rfl
-    simp [Owned.complete, Parts.complete] at none_
   · cases packed
     have part := hole _ rfl
     simp only [Owned.complete] at part
     exact entries_incomplete _ (by rw [part, Bool.and_false]) s i
   · cases packed
     exact entries_incomplete _ (by simp [Parts.complete]) s i
-  · cases packed
+  · -- the value at an index with no cell has no hole
+    split at packed
+    · rename_i eq
+      have none_ := hole _ rfl
+      rw [eq] at none_
+      unfold Sparse.absent at none_
+      split at none_ <;> simp [Owned.complete, Parts.complete] at none_
+    · cases packed
 
 /-- A value a part of which was consumed is not complete. -/
 theorem consumed_incomplete : ∀ (rest : Path) (i : Nat) (w w' : Owned),
