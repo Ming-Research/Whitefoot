@@ -127,6 +127,25 @@ def writesThrough (held : String) : Source :=
 #guard sitesOf overlapCaseParams (writesThrough "u64") == [{ fn := "main", first := [2], count := 2 }]
 #guard sitesOf overlapCaseParams (writesThrough "Shared<u64>") == []
 
+/-! ## A call whose callee has a requirement is no member -/
+
+/-- The case with a contract of these clauses on `store`. -/
+def contracted (clauses : List String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes (overlapCaseLines.flatMap fun l =>
+    if l == "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {" then
+      ["fn store(slot: &u64, value: u64) -> result: unit writes(slot) contract {"] ++ clauses ++ ["} {"]
+    else [l]))))
+
+-- Every source below makes the case's accesses, so only the requirement of
+-- the callee, which the stand-in does not prove, refuses the overlap; a
+-- postcondition is no obligation of the call [PAR-1, CALL-6].
+#guard [(["  ensures slot^ == value;"], true),
+    (["  requires value <= 9_u64;"], false),
+    (["  requires value <= 9_u64;", "  ensures slot^ == value;"], false)].all fun (clauses, free) =>
+  (callViews (contracted clauses)).map (·.map fun (x, ok) => (x.accesses, ok)) ==
+      some (caseViews.map fun (accesses, _) => (accesses, free)) &&
+    sitesOf overlapCaseParams (contracted clauses) == if free then overlapCaseSites else []
+
 /-! ## A site forced onto a control gives another result -/
 
 /-- A control's code with the run of its two calls forced into a site, which
