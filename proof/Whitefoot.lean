@@ -1358,6 +1358,7 @@ import Whitefoot.DescribeProof.Forms.Made
 import Whitefoot.DescribeProof.Forms.ObjectEnd
 import Whitefoot.DescribeProof.Forms.Shared
 import Whitefoot.DescribeProof.Forms.Entering
+import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries

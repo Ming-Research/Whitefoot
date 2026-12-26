@@ -178,43 +178,38 @@ theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places
   · exact .inl (by simpa using valid)
 
 /-- The roots the state has after the edge are placed at none of the bindings
-where the stores can differ. -/
-theorem end_placed {own roots : List String} (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
-    (hidden : ∀ x ∈ own, ∀ y ∈ st.roots, y.1 ≠ x) (places : OwnPlaces act st a) :
-    ∀ r ∈ (st.applyAll ((extra ++ roots).map Act.leave)).roots, ∀ p, a.place r.1 = some p →
-      ∀ x ∈ aside ++ (own ++ roots), p.root ≠ .binding act x := by
-  intro r mem p at_ x hx e
-  rw [leaves_roots, List.mem_filter] at mem
-  obtain ⟨mem, off⟩ := mem
-  have off : r.1 ∉ extra ++ roots := fun there => by
-    have off : (!(extra ++ roots).contains r.1) = true := off
-    rw [List.contains_iff_mem.2 there] at off
-    cases off
+where the stores can differ: those of `aside`, and `names`, which it has no
+more. -/
+theorem end_placed {gone names : List String} (sub : ∀ x ∈ extra, x ∈ gone)
+    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
+    (ended : ∀ x ∈ names, ∀ y ∈ (st.applyAll (gone.map Act.leave)).roots, y.1 ≠ x) (places : OwnPlaces act st a) :
+    ∀ r ∈ (st.applyAll (gone.map Act.leave)).roots, ∀ p, a.place r.1 = some p →
+      ∀ x ∈ aside ++ names, p.root ≠ .binding act x := by
+  intro r there p at_ x hx e
+  obtain ⟨mem, off⟩ := left_roots (done := []) there
   have it := places r mem p at_ x e
   rcases List.mem_append.1 hx with hx | hx
   · rcases apart x hx with ⟨_, hx⟩ | none_
-    · exact off (List.mem_append_left _ (it ▸ hx))
+    · exact off (it ▸ sub x hx)
     · exact none_ r mem it
-  · rcases List.mem_append.1 hx with hx | hx
-    · exact hidden x hx r mem it
-    · exact off (List.mem_append_right _ (it ▸ hx))
+  · exact ended x hx r there it
 
-variable {own roots : List String} {store : Store}
+variable {gone names : List String} {store : Store}
 
 /-- What the state reads after the edge is the same in the arrival's store and in
 the machine's with its releases done, and its versions follow the second. -/
 theorem end_reads (cover : CoversUnder σ st a v) (follows : versionsFollow σ st v a = true)
-    (kept : Beside act (aside ++ (own ++ roots)) a.store store)
+    (kept : Beside act (aside ++ names) a.store store) (sub : ∀ x ∈ extra, x ∈ gone)
     (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
-    (hidden : ∀ x ∈ own, ∀ y ∈ st.roots, y.1 ≠ x) (places : OwnPlaces act st a)
-    (formal : ∀ x ∈ extra ++ roots, st.formal? x = none) :
-    Untouched σ (st.applyAll ((extra ++ roots).map Act.leave)) v a { a with store } ∧
-      versionsFollow σ (st.applyAll ((extra ++ roots).map Act.leave)) v { a with store } = true := by
-  have covers := leaves_cover (extra ++ roots) cover
-  have placed := end_placed (own := own) (roots := roots) apart hidden places
+    (ended : ∀ x ∈ names, ∀ y ∈ (st.applyAll (gone.map Act.leave)).roots, y.1 ≠ x) (places : OwnPlaces act st a)
+    (formal : ∀ x ∈ gone, st.formal? x = none) :
+    Untouched σ (st.applyAll (gone.map Act.leave)) v a { a with store } ∧
+      versionsFollow σ (st.applyAll (gone.map Act.leave)) v { a with store } = true := by
+  have covers := leaves_cover gone cover
+  have placed := end_placed sub apart ended places
   refine ⟨Others.untouched_of_kept (a' := { a with store }) kept
     (fun x _ _ _ => (kept.root (.constant x) fun _ _ e => nomatch e).symm) covers placed, ?_⟩
-  rw [Others.versionsFollow_same (Z := fun r => ∀ x ∈ aside ++ (own ++ roots), r ≠ .binding act x) (a := a)
+  rw [Others.versionsFollow_same (Z := fun r => ∀ x ∈ aside ++ names, r ≠ .binding act x) (a := a)
     (a' := { a with store }) rfl rfl kept covers placed]
   exact leaves_follow _ formal follows
 
@@ -328,19 +323,30 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt
   {strand : Strand SourcePt} {e : SymEdge (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
   {made : List (Act (R.setting src))} {own extra roots aside : List String} {a : ArrivalAt (R.setting src)}
 
-/-- After the step of a row that went on by an edge the strand runs at the point
-the edge goes to. With the releases it owes made, the machine's store holds what
-the arrival's does, but at the hidden bindings, those only acts have and those
-that left scope. -/
+variable (st0 e own roots) in
+/-- The bindings the row ended that the state after the edge has no more. -/
+def goneNames : List String :=
+  (own ++ roots).filter fun x => (st0.applyAll e.acts).roots.all fun y => y.1 != x
+
+theorem mem_gone {x : String} :
+    x ∈ goneNames st0 e own roots ↔ x ∈ own ++ roots ∧ ∀ y ∈ (st0.applyAll e.acts).roots, y.1 ≠ x := by
+  unfold goneNames
+  rw [List.mem_filter, List.all_eq_true]
+  simp only [bne_iff_ne]
+
+/-- After the step of a row that went on by an edge, but for one that joins the
+contexts it started, the strand runs at the point the edge goes to. With the
+releases it owes made, the machine's store holds what the arrival's does, but at
+the hidden bindings, those only acts have and those that left scope. -/
 theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
     (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1)
+    (step : stepBy (R.code src) env m s = some m1) (unjoined : ∀ q, c ≠ .join q)
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
     ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = { f with point := e.dst } :: callers ∧
-      Beside f.readAct (aside ++ (own ++ roots)) a.store (m1.store.emptied st1.owedPlaces) := by
+      Beside f.readAct (aside ++ goneNames st0 e own roots) a.store (m1.store.emptied st1.owedPlaces) := by
   have beside := going.left.beside
-  rcases going.leads with ⟨rfl, _⟩ | ⟨rel, rfl⟩
+  rcases going.leads with ⟨rfl | rfl, _⟩ | ⟨rel, rfl⟩
   · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := goto_step ready running row step
     refine ⟨st1, callers, found, mode, frames, ?_⟩
     have owes : st1.owedPlaces = [] := by
@@ -349,16 +355,22 @@ theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : 
       rfl
     rw [owes, store]
     exact sameOn_fewer beside fun r off x mem => off x (List.mem_append_left _ mem)
+  · exact absurd rfl (unjoined _)
   · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := exit_step recording ready running row step
     refine ⟨st1, callers, found, mode, frames, ?_⟩
     have owes : st1.owedPlaces = rel.map (·.1) := by
       unfold Strand.owedPlaces
       rw [pending, plain]
       exact release_places rel
+    have ended : ∀ x ∈ endedIn (st0.applyAll e.acts) f.readAct ((own ++ roots).map (Root.binding f.readAct)),
+        x ∈ (goneNames st0 e own roots).map (Root.binding f.readAct) := by
+      intro x there
+      obtain ⟨mem, off⟩ := mem_ended.1 there
+      obtain ⟨n, hn, rfl⟩ := List.mem_map.1 mem
+      exact List.mem_map_of_mem (mem_gone.2 ⟨hn, fun y hy same => off y hy (by rw [same])⟩)
     rw [owes, store]
     exact (sameOn_fewer beside fun r off x mem => off x (List.mem_append_left _ mem)).trans
-      (sameOn_fewer (owed_beside plain (fun x mem => (mem_ended.1 mem).1) t) fun r off x mem =>
-        off x (List.mem_append_right _ mem))
+      (sameOn_fewer (owed_beside plain ended t) fun r off x mem => off x (List.mem_append_right _ mem))
 
 end Step
 
