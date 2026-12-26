@@ -90,7 +90,7 @@ arrival `a2` after it: the result is one of the callee's result type, the
 postconditions and the invariants hold in the frame of the return, the acts
 after the call take its result, each write giving its place what the act says
 (`WriteGives`), and the transfers after them reach the caller's arrival in the
-newest machine, counting references valid as its moment does (`Moment`). The
+newest machine, agreeing with its moment (`Moment`, `Reader.ValidIn`). The
 last arrival there has the entry store and the places `a2` has, what the state
 reads of it is untouched, the versions follow the store,
 and the hidden slots hold what the run names (`Reader.SlotsHold`): the call's
@@ -193,7 +193,7 @@ def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine Sou
 
 /-- The first arrival of an activation, as the machine reads it, meets what
 its function's entry asks, and the transfers from there reach its point,
-counting references valid as its moment does (`Moment`). There the versions
+agreeing with its moment (`Moment`, `Reader.ValidIn`). There the versions
 follow the store and the hidden slots hold what the run names. The program's
 first activation has it from the trusted base; another from the
 state of its caller, which covers the call or the start and derived the

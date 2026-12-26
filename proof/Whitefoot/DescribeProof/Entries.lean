@@ -100,7 +100,10 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
   have ended : R.CallEnded src s f.act (m :: prior) (SPt.of g.point) a2.history :=
     ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl,
       callEnds_bare kept.ended, kept.history⟩
-  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ traced back ended, way, ⟨?_, ?_, untouched⟩, follow, slots⟩
+  have begins : R.Begins src m prior s f start b out :=
+    .returned made earlier g strand store events c atEnd start b inputs out row (callEnds_bare kept.ended) traced
+      (by rw [← kept.history]; exact back)
+  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ traced back ended, begins, way, ⟨?_, ?_, untouched⟩, follow, slots⟩
   · rw [places.2, entry, kept.same.1, at_.entry]
   · rw [places.1, place, kept.same.2.1, at_.place]
 
@@ -117,7 +120,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
            ends := inPlace.ends }
   · obtain ⟨start, sig, into, arrival, last, to_, way, settles, follow, slots⟩ := entries s f ready arrives first
     exact ⟨start, sig, into, R.reading src m prior s f, fun _ => True, last, to_,
-      .entry _ start sig _ into arrival (first_reading so.execution arrives first), way, settles,
+      .entry _ start sig _ into arrival (first_reading so.execution arrives first),
+      .entry start sig _ first into, way, settles,
       follow, slots⟩
   · have point' := point
     unfold Reader.lastPoint at point'

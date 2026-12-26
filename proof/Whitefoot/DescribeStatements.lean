@@ -42,10 +42,13 @@ header. `SymChain` is that way, and `Settles` what separates its last arrival
 from the machine's, which other strands and the releases of a scope's end
 change. Each piece speaks of every way between two points that ends at the
 machine's arrival (`OnTheWay`), so that the pieces need not name one between
-them. No machine holds the arrivals on it, so the way names the trace whose
-references they count as valid (`Moment`): the ends of the scopes a row leaves
-come after the first of them, and the releases of owners the next state still has
-before it, as the acts of the row's edge make them.
+them. It begins at the reading of the machine that ran the activation's last
+row, at the return of the call that row made, or at the activation's entry
+(`Begins`), and not at an arrival of an earlier passage of a loop. No machine
+holds the arrivals on it, so the way names the trace whose references they
+count as valid and the store they agree with (`Moment`): the ends of the scopes
+a row leaves come after the first of them, and the releases of owners the next
+state still has before it, as the acts of the row's edge make them.
 
 Where a piece needs what another concludes, it takes that piece's statement,
 and none states the condition again.
@@ -125,6 +128,16 @@ inductive SymChain (c : C) (derives : State σ → Obligation → Bool) (passes 
   | cons (p q r : P) (a b d : ArrivalAt σ) (before here after : SValuation → Prop) :
       SymStep c derives p a before q b here → passes q b → SymChain c derives passes q b here r d after →
       SymChain c derives passes p a before r d after
+
+/-- A way goes on by one more transfer. -/
+theorem SymChain.snoc {c : C} {derives : State σ → Obligation → Bool} {passes : P → ArrivalAt σ → Prop}
+    {p q r : P} {a b d : ArrivalAt σ} {before here after : SValuation → Prop}
+    (way : SymChain c derives passes p a before q b here) (step : SymStep c derives q b here r d after)
+    (holds : passes r d) : SymChain c derives passes p a before r d after := by
+  induction way with
+  | nil p a inputs => exact .cons p r r a d d inputs after after step holds (.nil r d after)
+  | cons p q s a b e before here last first ok _ ih =>
+    exact .cons p q r a b d before here after first ok (ih step)
 
 theorem SymChain.mono {c : C} {derives : State σ → Obligation → Bool} {ok ok' : P → ArrivalAt σ → Prop}
     (weaker : ∀ p a, ok p a → ok' p a) {p q : P} {a b : ArrivalAt σ} {before after : SValuation → Prop}
@@ -402,6 +415,20 @@ def owedConsumes (r : StrandReach) (gone : List Root) (rel : List (Place × (Own
   (rel.filter fun x => !gone.contains x.1.root).map fun x =>
     .access { kind := .consume, place := x.1.redirectBy r.redirect } none
 
+/-- The store with each of these places emptied, where it can be: what a
+machine holds once the releases of them are done. -/
+def Store.emptied (s : Store) (ps : List Place) : Store :=
+  ps.foldl (fun s p => (s.put p none).getD s) s
+
+/-- What the arrivals on a way are compared with (`Reader.Moment`): a trace,
+whose references they count as valid, and a store, whose contents they have. -/
+structure MomentView where
+  trace : Array Event
+  store : Store
+
+/-- What a machine itself gives. -/
+def Machine.view {P : Type} (m : Machine P) : MomentView := { trace := m.trace, store := m.store }
+
 /-- The row `start`, executed from the store `initial`, completed and left the
 release of the place `p` to its strand, `acc` being the row's records and the
 consumptions the strand owes before that one. The row itself makes no access
@@ -594,20 +621,23 @@ def DescribedBefore (src : SourceProgram) (env : Env) (prior : List (Machine Sou
 def RunsIn (m : Machine SourcePt) (s : StrandId) (act : ActId) : Prop :=
   ∃ st g callers, m.strand? s = some st ∧ st.mode = .run ∧ st.frames = g :: callers ∧ g.act = act
 
-/-- The trace after a row of strand `s` that ends the scopes of `gone` and
-leaves the releases `rel`, on the way to frame `f`: with the row's own events
-and the consumptions the strand owes of owners the state at the frame's point
-still has. -/
-def leftTrace (src : SourceProgram) (n : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (r : StrandReach)
+/-- The trace and the store after a row of strand `s` that ends the scopes of
+`gone` and leaves the releases `rel`, on the way to frame `f`: with the row's
+own events and the consumptions the strand owes of owners the state at the
+frame's point still has, whose places are emptied. An owner of a block that
+ends on the way is in the store: the edge makes no act for its release, and an
+invariant between the ends of two blocks may read one of the outer block. -/
+def leftView (src : SourceProgram) (n : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (r : StrandReach)
     (store : Store) (events : List RowEvent) (gone : List Root) (rel : List (Place × (Owned → List ObjId))) :
-    Array Event :=
-  let left := (R.stateAt src (SPt.of f.point)).elim gone (endedIn · f.act gone)
-  (n.afterRow s store (events ++ owedConsumes r left rel)).trace
+    MomentView :=
+  let owed := owedConsumes r ((R.stateAt src (SPt.of f.point)).elim gone (endedIn · f.act gone)) rel
+  { trace := (n.afterRow s store (events ++ owed)).trace
+    store := store.emptied ((RowEvent.accesses owed).map (·.place)) }
 
-/-- The trace `t` the arrivals on the way to frame `f` read, and the bindings
-`ends` that leave scope on that way: what the row the activation left its last
-point by did is in the trace, with the end of a call or a wait that followed;
-so are the consumptions the strand owes of owners the state at the frame's
+/-- The trace and the store `t` the arrivals on the way to frame `f` agree with
+(`ValidIn`), and the bindings `ends` that leave scope on that way: what the row
+the activation left its last point by did is in them, with the end of a call or
+a wait that followed; so are the consumptions the strand owes of owners the state at the frame's
 point still has, which the row's edge makes by acts (`owedConsumes`); and the
 end of the scopes that it leaves is not. A way may pass an invariant between the ends of two blocks,
 which reads the bindings of the outer one [REL-6], so each arrival adds the
@@ -616,20 +646,20 @@ end of those already left (`ValidIn`).
 
 - An activation that executed no row yet arrives at its entry, in the newest
   machine.
-- Of a row that ends scopes or leaves releases it is the trace after the row's
-  own events and those consumptions.
-- Of any other row it is the trace of the first machine after it at which the
-  strand runs in the activation again. -/
+- Of a row that ends scopes or leaves releases it is what the row's own events
+  and those consumptions leave (`leftView`).
+- Of any other row it is the first machine after it at which the strand runs in
+  the activation again. -/
 def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
-    (f : Frame SourcePt) (t : Array Event) (ends : List Root) : Prop :=
-  ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.trace ∧ ends = []) ∨
+    (f : Frame SourcePt) (t : MomentView) (ends : List Root) : Prop :=
+  ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.view ∧ ends = []) ∨
   ∃ n earlier g strand store events c, CallRow R src prior s f.act n earlier g strand store events c ∧
     match c with
     | .scopeExit names rel _ => ends = names.map (Root.binding f.act) ∧
-        t = R.leftTrace src n s f strand.reach store events ends rel
+        t = R.leftView src n s f strand.reach store events ends rel
     | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.act ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
-          between.length < later.length → ¬ RunsIn x s f.act) ∧ t = n'.trace
+          between.length < later.length → ¬ RunsIn x s f.act) ∧ t = n'.view
 
 /-- Whether an arrival counts the references of the roots of the state `st` as
 valid where the trace `t` does once the bindings of `ends` that the state has no
@@ -640,37 +670,85 @@ def validAt {σ : StateSetting} (st : State σ) (act : ActId) (t : Array Event) 
     Kernel.refValid (t.push ⟨[], .scopeEnd (endedIn st act ends), [], false⟩)
       (.binding act r.1)
 
-/-- An arrival of activation `act` at a point counts references as valid as
-the trace `t` does with the ends so far (`validAt`). -/
-def ValidIn (src : SourceProgram) (act : ActId) (t : Array Event) (ends : List Root) (p : SPt)
-    (a : ArrivalAt (R.setting src)) : Prop :=
-  ∀ st, R.stateAt src p = some st → validAt st act t ends a = true
+/-- Whether an arrival's store holds at the place of each ordinary root of the
+state `st` what the store `s` does. A root that has left scope is no root of
+the state, so it is compared where it still stands. A formal referent is not
+compared: its version may hold an older value of a part that another
+reference parameter wrote (`versionsFollow`). -/
+def holdsAt {σ : StateSetting} (st : State σ) (s : Store) (a : ArrivalAt σ) : Bool :=
+  st.roots.all fun r => (st.formal? r.1).isSome ||
+    (a.place r.1).all fun p => sameHeld (a.store.get? p) (s.get? p)
 
-/-- A way whose arrivals read the trace `t` and the ends of `ends`
+/-- An arrival of activation `act` at a point agrees with the moment `t`: it
+counts references as valid as the trace does with the ends so far (`validAt`),
+and its store holds what the moment's does at each ordinary root the state
+there has (`holdsAt`). `Settles` compares only the last arrival of a way, whose
+state has lost the roots that left on it. -/
+def ValidIn (src : SourceProgram) (act : ActId) (t : MomentView) (ends : List Root) (p : SPt)
+    (a : ArrivalAt (R.setting src)) : Prop :=
+  ∀ st, R.stateAt src p = some st → validAt st act t.trace ends a = true ∧ holdsAt st t.store a = true
+
+/-- A way whose arrivals agree with the moment `t` and the ends of `ends`
 (`ValidIn`). -/
-abbrev WayIn (src : SourceProgram) (act : ActId) (t : Array Event) (ends : List Root) (p : SPt)
+abbrev WayIn (src : SourceProgram) (act : ActId) (t : MomentView) (ends : List Root) (p : SPt)
     (a : ArrivalAt (R.setting src)) (before : SValuation → Prop) (q : SPt) (b : ArrivalAt (R.setting src))
     (after : SValuation → Prop) : Prop :=
   SymChain (R.symbolic src) (R.derives src) (R.ValidIn src act t ends) p a before q b after
 
+/-- Where the way to the arrival of frame `f` begins, with the valuations
+there.
+
+- `entry`: an activation that had not arrived before begins at its function's
+  entry, at the reading of the newest machine.
+- `row`: after a row that makes no call, at the point of the row and the
+  reading of the machine that ran it, the row `Moment` names.
+- `returned`: after a call, at its continuation, where the return leads from
+  the reading of the machine that made the call, with the history that call
+  ended with (`CallEnds`).
+
+An arrival of an earlier passage of a loop is a run's too (`Traced`), and what
+chapter 7 judges at the row's node says nothing of it. -/
+inductive Begins (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | entry (start : SPt) (sig : EntrySig (R.setting src)) (inputs : SValuation → Prop) :
+      R.lastPoint src prior s f = none → SymCode.into (R.symbolic src) start = .entry sig →
+      Begins src m prior s f start (R.reading src m prior s f) inputs
+  | row (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (strand : Strand SourcePt)
+      (store : Store) (events : List RowEvent) (c : Control SourcePt) (inputs : SValuation → Prop) :
+      CallRow R src prior s f.act made earlier g strand store events c →
+      Begins src m prior s f (SPt.of g.point) (R.reading src made earlier s g) inputs
+  | returned (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+      (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt)
+      (atEnd : Machine SourcePt) (start : SPt) (b : ArrivalAt (R.setting src)) (before after : SValuation → Prop) :
+      CallRow R src prior s f.act made earlier g strand store events c →
+      CallEnds R src prior s made earlier g store events [] atEnd c →
+      R.Traced src s f.act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) before →
+      SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) before
+        (R.history src atEnd.trace) start b after →
+      Begins src m prior s f start b after
+
 /-- A run of the activation stands at `p` on the way to a machine's arrival:
-the transfer from there to `q` and more reach the point of frame `f`, where
-the last arrival settles into the machine's. The arrivals from `q` on count
-the references valid that the trace of that moment does (`Moment`). -/
+a way that begins where that of the step does (`Begins`) leads there, and the
+transfer from there to `q` and more reach the point of frame `f`, where the
+last arrival settles into the machine's. The arrivals after the first agree
+with that moment (`Moment`, `ValidIn`). -/
 def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (p : SPt) (a : ArrivalAt (R.setting src)) (before : SValuation → Prop)
     (q : SPt) (b : ArrivalAt (R.setting src)) (after : SValuation → Prop) : Prop :=
   R.Traced src s f.act (m :: prior) p a before ∧
-    ∃ t ends, R.Moment src m prior s f t ends ∧ R.ValidIn src f.act t ends q b ∧
+    ∃ t ends, R.Moment src m prior s f t ends ∧
+    (∃ start a0 from0, R.Begins src m prior s f start a0 from0 ∧ R.WayIn src f.act t ends start a0 from0 p a before) ∧
+    R.ValidIn src f.act t ends q b ∧
     ∃ last to_, R.WayIn src f.act t ends q b after (SPt.of f.point) last to_ ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
-/-- A frame's arrival is reached from a run of its activation at `start`, by a
-way that reads the trace of its moment (`Moment`); the versions there follow
+/-- A frame's arrival is reached from a run of its activation at `start`, where
+the way to it begins (`Begins`), by a way that agrees with its moment
+(`Moment`); the versions there follow
 the store, and the hidden slots hold what the run names. -/
 def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (start : SPt) : Prop :=
-  ∃ a0 from0 last to_, R.Traced src s f.act (m :: prior) start a0 from0 ∧
+  ∃ a0 from0 last to_, R.Traced src s f.act (m :: prior) start a0 from0 ∧ R.Begins src m prior s f start a0 from0 ∧
     (∃ t ends, R.Moment src m prior s f t ends ∧ R.WayIn src f.act t ends start a0 from0 (SPt.of f.point) last to_) ∧
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
     VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_ ∧
