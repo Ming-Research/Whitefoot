@@ -156,7 +156,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn ring_head_read_can_share_an_owner_with_a_back_append() {
-    let source = br#"fn observe_and_append(source: &Box<Ring<u8>>, target: &Box<Ring<u8>>) -> result: u64 reads(source.inner.head), writes(target.inner.next), writes(target.inner.len) contract {
+    let source = br#"fn observe_and_append(source: &Box<Ring<u8>>, target: &Box<Ring<u8>>) -> result: u64 reads(source.inner.head), writes(target.inner.len), writes(target.inner.next) contract {
   requires target^.inner.len < target^.inner.cap;
   ensures target^.inner.len == entry(target)^.inner.len + 1_u64;
 } {
@@ -193,7 +193,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
         return std::process::exit_status(code: 5_u8);
       }
       let removed = take_front(window: &window.inner);
-      if removed != 7_u8 {
+      let removed_probe = opaque_u8(value: removed);
+      if removed_probe != 7_u8 {
         return std::process::exit_status(code: 6_u8);
       }
     } else {
@@ -222,6 +223,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
       return std::process::exit_status(code: 3_u8);
     }
   }
+}
+
+fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
 }
 "#;
     let llvm = compile(source);
@@ -275,7 +280,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
 
 #[test]
 fn a_narrow_range_read_can_share_an_owner_with_a_back_append() {
-    let source = br#"fn append_range_length(source: &Box<Slots<u64>>, target: &Box<Slots<u64>>, sink: &Box<Slots<u64>>, lo: u64, hi: u64, tag: u64) -> result: unit reads(source.inner[lo..hi]), writes(target.inner.next), writes(target.inner.len), writes(sink) contract {
+    let source = br#"fn append_range_length(source: &Box<Slots<u64>>, target: &Box<Slots<u64>>, sink: &Box<Slots<u64>>, lo: u64, hi: u64, tag: u64) -> result: unit reads(source.inner[lo..hi]), writes(target.inner.len), writes(target.inner.next), writes(sink) contract {
   requires lo == 0_u64;
   requires hi == 0_u64;
   requires target^.inner.len < target^.inner.cap;
@@ -308,7 +313,8 @@ fn main() -> status: std::process::ExitStatus pure {
       return std::process::exit_status(code: 2_u8);
     }
   }
-  if window.inner.len != 18_u64 {
+  let len_probe = opaque_u64(value: window.inner.len);
+  if len_probe != 18_u64 {
     return std::process::exit_status(code: 3_u8);
   }
   let sink_length = cvt::<u64, u8>(sink.inner.len);
@@ -321,6 +327,10 @@ fn main() -> status: std::process::ExitStatus pure {
     }
   }
   return std::process::exit_status(code: sink_length);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     let llvm = compile(source);
@@ -594,18 +604,22 @@ fn main() -> status: std::process::ExitStatus pure {
     let right = i +wrap 29_u64;
     set values.inner[i].left = left;
     set values.inner[i].right = right;
-    if values.inner[i].left != left {
+    let left_probe = opaque_u64(value: values.inner[i].left);
+    if left_probe != left {
       return std::process::exit_status(code: 1_u8);
     }
-    if values.inner[i].right != right {
+    let right_probe = opaque_u64(value: values.inner[i].right);
+    if right_probe != right {
       return std::process::exit_status(code: 2_u8);
     }
     set values.inner[0_u64].left = i;
     set values.inner[0_u64].right = next;
-    if values.inner[0_u64].left != i {
+    let left_probe2 = opaque_u64(value: values.inner[0_u64].left);
+    if left_probe2 != i {
       return std::process::exit_status(code: 3_u8);
     }
-    if values.inner[0_u64].right != next {
+    let right_probe2 = opaque_u64(value: values.inner[0_u64].right);
+    if right_probe2 != next {
       return std::process::exit_status(code: 4_u8);
     }
   }
@@ -620,6 +634,10 @@ fn main() -> status: std::process::ExitStatus pure {
     }
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     let llvm = compile(source);

@@ -152,7 +152,8 @@ fn main() -> status: std::process::ExitStatus pure {
   } else {
     return std::process::exit_status(code: 3_u8);
   }
-  if twin.values[1_u64] == 7_u8 {
+  let _u_probe = opaque_u8(value: twin.values[1_u64]);
+  if _u_probe == 7_u8 {
   } else {
     return std::process::exit_status(code: 4_u8);
   }
@@ -161,6 +162,10 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 5_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
 }
 "#;
     let module = compile(source);
@@ -368,7 +373,8 @@ fn read_entry(value: &Entry) -> result: u64 reads(value.tag) {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  if entries[1_u64].samples[1_u64][1_u64] != 53_u64 {
+  let _u_probe = opaque_u64(value: entries[1_u64].samples[1_u64][1_u64]);
+  if _u_probe != 53_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   let first = read(values: &entries, outer: 0_u64, row: 0_u64, column: 1_u64);
@@ -389,6 +395,10 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   let stored_tag = cvt::<u64, u8>(stored_entry.tag);
   return std::process::exit_status(code: stored_tag);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     // The program's exit status is the constant `stored_entry.tag` read
@@ -859,13 +869,19 @@ fn main() -> status: std::process::ExitStatus pure {
   set mixed[1_u64].tag = 19_u64;
   set mixed[1_u64].empty = Empty();
   let mixed_empty = mixed[1_u64].empty;
-  if mixed[0_u64].tag != 7_u64 {
+  let tag_probe = opaque_u64(value: mixed[0_u64].tag);
+  if tag_probe != 7_u64 {
     return std::process::exit_status(code: 3_u8);
   }
-  if mixed[1_u64].tag != 19_u64 {
+  let tag_probe2 = opaque_u64(value: mixed[1_u64].tag);
+  if tag_probe2 != 19_u64 {
     return std::process::exit_status(code: 4_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
@@ -1274,11 +1290,16 @@ fn general_run_elements_preserve_array_places_and_standing_extents() {
   if rows[0_u64][0_u64] != 7_u64 {
     return std::process::exit_status(code: 1_u8);
   }
-  if rows[0_u64][1_u64] != 9_u64 {
+  let _u_probe = opaque_u64(value: rows[0_u64][1_u64]);
+  if _u_probe != 9_u64 {
     return std::process::exit_status(code: 3_u8);
   }
   let width_code = cvt::<u64, u8>(width);
   return std::process::exit_status(code: width_code);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     for overlap in [crate::OverlapLowering::Off, crate::OverlapLowering::On] {
@@ -1526,14 +1547,16 @@ fn main() -> status: std::process::ExitStatus pure {
   if rows.inner[0_u64][1_u64] != 19_u64 {
     return std::process::exit_status(code: 2_u8);
   }
-  if rows.inner[1_u64][0_u64] != 11_u64 {
+  let _u_probe = opaque_u64(value: rows.inner[1_u64][0_u64]);
+  if _u_probe != 11_u64 {
     return std::process::exit_status(code: 3_u8);
   }
   let observed = read(rows: &rows.inner[0_u64..2_u64], index: 1_u64);
   if observed != 19_u64 {
     return std::process::exit_status(code: 4_u8);
   }
-  if seed[0_u64] != 7_u64 {
+  let _u_probe2 = opaque_u64(value: seed[0_u64]);
+  if _u_probe2 != 7_u64 {
     return std::process::exit_status(code: 5_u8);
   }
   let empty = box_array_filled::<Array<u64, 2>>(count: 0_u64, value: seed);
@@ -1541,6 +1564,10 @@ fn main() -> status: std::process::ExitStatus pure {
   let empty_seed = array_filled::<u64, 0>(value: 0_u64);
   let zero_width = box_array_filled::<Array<u64, 0>>(count: 3_u64, value: empty_seed);
   return std::process::exit_status(code: empty_length);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     let module = retain_calls(&compile(source))

@@ -89,12 +89,17 @@ fn main() -> status: std::process::ExitStatus pure {
   let b = &cells[1_u64..2_u64];
   let go = True();
   both(a: a, b: b, go: go);
-  if cells[0_u64] == 7_u64 {
+  let _u_probe = opaque_u64(value: cells[0_u64]);
+  if _u_probe == 7_u64 {
     if cells[1_u64] == 7_u64 {
       return std::process::exit_status(code: 0_u8);
     }
   }
   return std::process::exit_status(code: 1_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
 

@@ -1238,10 +1238,12 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   if values[3_u64] != 7_u64 {
     return std::process::exit_status(code: 4_u8);
   }
-  if before0 != 7_u64 {
+  let before_probe = opaque_u64(value: before0);
+  if before_probe != 7_u64 {
     return std::process::exit_status(code: 5_u8);
   }
-  if before2 != 7_u64 {
+  let before_probe2 = opaque_u64(value: before2);
+  if before_probe2 != 7_u64 {
     return std::process::exit_status(code: 6_u8);
   }
   let bytes = array_filled::<u64, 4>(value: 13_u64);
@@ -1285,6 +1287,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
   }
 }
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
+}
 "#;
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let module = emit_lowered(source, overlap);
@@ -1324,19 +1330,30 @@ fn main() -> status: std::process::ExitStatus pure {
   if x[1_u64] != 8_u32 {
     return std::process::exit_status(code: 2_u8);
   }
-  if x[9_u64] != 5_u32 {
+  let _u_probe = opaque_u32(value: x[9_u64]);
+  if _u_probe != 5_u32 {
     return std::process::exit_status(code: 3_u8);
   }
-  if y[15_u64] != 2_u32 {
+  let _u_probe2 = opaque_u32(value: y[15_u64]);
+  if _u_probe2 != 2_u32 {
     return std::process::exit_status(code: 4_u8);
   }
   let first = box_new::<u64>(value: 1_u64);
   let second = box_new::<u64>(value: 2_u64);
   swap(first: &first, second: &second);
-  if first.inner != 2_u64 {
+  let first_probe = opaque_u64(value: first.inner);
+  if first_probe != 2_u64 {
     return std::process::exit_status(code: 5_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u32(value: u32) -> result: u32 pure {
+  return value;
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
 

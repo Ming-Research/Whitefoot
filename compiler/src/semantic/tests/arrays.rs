@@ -597,7 +597,8 @@ fn assigning_an_owned_cell_kills_its_contents_old_measure() {
     let source = br#"fn main() -> status: std::process::ExitStatus pure {
   let old_run = slots_new::<u8, 1>();
   place_back(window: &old_run, value: 7_u8);
-  let block = box_new::<Slots<u8, 1>>(value: move old_run);
+  let made = box_new::<Slots<u8, 1>>(value: move old_run);
+  let block = passed(value: move made);
   let fresh_run = slots_new::<u8, 1>();
   let fresh = box_new::<Slots<u8, 1>>(value: move fresh_run);
   let old_length = block.inner.len;
@@ -609,6 +610,10 @@ fn assigning_an_owned_cell_kills_its_contents_old_measure() {
   } else {
     return std::process::exit_status(code: 3_u8);
   }
+}
+
+fn passed(value: Box<Slots<u8, 1>>) -> result: Box<Slots<u8, 1>> pure {
+  return move value;
 }
 "#;
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
