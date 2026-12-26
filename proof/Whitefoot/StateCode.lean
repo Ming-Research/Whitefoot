@@ -399,12 +399,12 @@ def leadsAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arrival
   (st.formal? root).isNone || placeUnder σ st v root path == formalPlace σ st v a root path
 
 /-- Formation names the place the store has at the path, whether or not the
-reference has an extent. It reads the selected object once. The supplied extent
+reference has an extent, and there is such a place. It reads the selected object once. The supplied extent
 must denote its measured length before the history or the storage can change. -/
 def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) : Bool :=
   match extent with
-  | none => leadsAlike σ st v a root path
+  | none => leadsAlike σ st v a root path && ((st.formal? root).isNone || (placeUnder σ st v root path).isSome)
   | some e =>
     let f := frameOf σ st (evalAll σ v st) a.entry a.store a.history
     let p := placeUnder σ st v root path
