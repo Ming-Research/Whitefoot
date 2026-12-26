@@ -191,22 +191,22 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
       · have hz : z = b.toPlace ∨ z ∈ ks := by
           simpa [Sel.capture, Held.support, Held.base, Held.selectors, RefSupport.places] using hz
         exact .inr (hz.imp (fun eq => ⟨b, rfl, eq⟩) id)
-  rcases parts with hz | ⟨b, hb, rfl⟩ | hz
-  · exact beside.1 _ hT z hz
+  rcases parts with there | ⟨b, hb, rfl⟩ | key
+  · exact beside.1 _ hT z there
   · exact beside.2 _ hT b hb
   -- a key set
   have quiet : ∀ e ∈ I.S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e he n p guard rfl
     have goes := I.S.goes he
     simp [Ev.endsStep] at goes
-  have inKeys : z ∈ (old.capture ks).selectors := by cases old <;> exact hz
+  have inKeys : z ∈ (old.capture ks).selectors := by cases old <;> exact key
   rcases RowKeySets.boundaries_keyed I.S.row shared quiet pre I.S.store I.S.events I.S.row.finalBoundary g mem' valid
       (old.capture ks) kept z inKeys with entry | ⟨k, hk, _, v, vals, sel⟩
   · refine entry_missed I same memp (by simp) (fun m hm => I.good.resolve_root (fun n eq => ?_) hm) matched entry
     rcases namedp.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at eq <;> cases eq
   · have mine := RowKeyEdits.selected_plain (locs_plain I memq l hl) vals z sx
-    have key := RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp sel))
-    exact ((compared_under I vals mine key).2.1 ((apart l hl).2 k hk)).1 _ hT z (by simp [Sel.places])
+    have at_ := RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp sel))
+    exact ((compared_under I vals mine at_).2.1 ((apart l hl).2 k hk)).1 _ hT z (by simp [Sel.places])
 
 omit [DecidableEq Ty] in
 /-- The take of an update's target keeps a reference that it is at or above
