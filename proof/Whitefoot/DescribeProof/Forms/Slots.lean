@@ -55,7 +55,6 @@ structure Past (strand : Strand SourcePt) (x : String) (row : Row SourcePt) (acc
 /-- The taking of a value out of its slot. -/
 theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k : Held → Row SourcePt} {Site : Prop}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (free : SlotFree R src m f strand x)
-    (unnamed : ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ x)
     (stood : Stood R src m s f st0 strand (takeOne (Place.binding f.readAct x) copy k) acc done a)
     (rest : ∀ h s0 acc, a.store.get? (Place.binding f.readAct x) = some h →
       Past R src m s f st0 strand x (k h) acc done a s0 → Does strand.reach Post Site (k h) s0 acc) :
@@ -195,7 +194,7 @@ theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt 
   have far : (leavePhase k == 1) = false := by
     unfold leavePhase
     exact beq_eq_false_iff_ne.2 (by omega)
-  rw [← test_quiet stands test k]
+  refine Eq.trans ?_ (test_quiet stands test k)
   unfold leavingRootsBy
   rw [scope]
   simp [far, show ¬ leavePhase 0 ≤ 1 by decide, show ¬ leavePhase 0 ≤ 0 by decide]
@@ -230,7 +229,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand 
   have stood := begun.stood
   rw [steps] at stood
   rw [edges, steps]
-  refine does_take row.plain free unnamed stood fun h s0 acc got past => ?_
+  refine does_take row.plain free stood fun h s0 acc got past => ?_
   have value := slot h got
   have places : ∀ r, a.place r = (R.reading src m prior s f).place r := fun r => by rw [begun.along.begins]
   have on : ∀ (es : List (SymEdge (R.setting src))) k truth site target, h = .owned (Owned.bool truth) →
