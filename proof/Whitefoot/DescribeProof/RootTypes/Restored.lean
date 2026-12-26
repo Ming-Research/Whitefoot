@@ -137,7 +137,8 @@ theorem one_kid {S : List String} (word : S.contains "" = false) {p : String}
 /-! ## The held values by number -/
 
 /-- The held values are named by their order. -/
-def Numbered (held : List (String × Tree)) : Prop := ∀ i x, held[i]? = some x → x.1 = s!"#held{i}"
+def Numbered (held : List (String × Tree)) : Prop :=
+  ∀ (i : Nat) (x : String × Tree), held[i]? = some x → x.1 = s!"#held{i}"
 
 theorem held_number {i j : Nat} (h : s!"#held{i}" = s!"#held{j}") : i = j :=
   Nat.repr_inj.mp (Formed.append_cancel "#held" h)
@@ -427,7 +428,7 @@ theorem args_found {ck : List Tree} (d : Derived (.node "call" ck)) {k : Tree} (
     (is : argLists.contains k.prod = true) :
     ck.find? (fun k => k.prod == "atom_list" || k.prod == "fieldinit_list") = some k := by
   have same : ∀ x : Tree, (x.prod == "atom_list" || x.prod == "fieldinit_list") = argLists.contains x.prod := fun x => by
-    simp [argLists]
+    simp only [argLists, List.contains_cons, List.contains_nil, Bool.or_false]
   cases h : ck.find? (fun k => k.prod == "atom_list" || k.prod == "fieldinit_list") with
   | none =>
     have := List.find?_eq_none.1 h k hk
@@ -495,7 +496,7 @@ theorem operand_fit {e : Tree} (fit : Each Fit e) : ∀ a ∈ operandsOf e, Each
     rcases List.mem_cons.1 ha with rfl | ha
     · exact fit.kid (by rw [hk]; exact List.mem_cons_self)
     · cases List.mem_singleton.1 ha
-      exact (fit.kid (k := .node "infix_tail" [o, b]) (by rw [hk]; exact List.mem_cons_of_mem _ List.mem_cons_self)).kid
+      exact (fit.kid (k := .node "infix_tail" [o, _]) (by rw [hk]; exact List.mem_cons_of_mem _ List.mem_cons_self)).kid
         (List.mem_cons_of_mem _ List.mem_cons_self)
   · next ak hk =>
     cases List.mem_singleton.1 ha
@@ -544,7 +545,7 @@ theorem operands_written (n : Numbered m.held) {e : Tree} (W : Written e) {ops :
     subst hk
     have h : [m.written a] = [.node "atom" ak] := h
     exact h
-  · next row rest _ hk =>
+  · next ops row rest hk =>
     have hk : ks = [.node "truth_apply" (row :: rest)] := hk
     subst hk
     have h : ops.map m.written = rest.filter (·.prod == "atom") := h
@@ -552,7 +553,7 @@ theorem operands_written (n : Numbered m.held) {e : Tree} (W : Written e) {ops :
     rw [List.map_singleton, written_node (p := "truth_apply") (by decide) (by decide), List.map_cons,
       written_fit n row (truth.kid List.mem_cons_self),
       refill_written rest ops h fun k hk => written_fit n k (truth.kid (List.mem_cons_of_mem _ hk))]
-  · next ck _ hk =>
+  · next ops ck hk =>
     have hk : ks = [.node "call" ck] := hk
     subst hk
     have h : ops.map m.written = (callArgs ck).map (·.2) := h
@@ -729,7 +730,7 @@ theorem let_restored (n : Numbered m.held) {s : Tree} (is : s.prod = "let_stmt")
           rcases mem with e | e | e | e <;> simp [e])
       obtain ⟨kk, hkk⟩ : ∃ l, k = .node k.prod l := by
         cases k with
-        | leaf _ => exact absurd right (by decide)
+        | leaf _ => exact absurd (show letRights.contains "" = true from right) (by decide)
         | node p l => exact ⟨l, rfl⟩
       have same : ∀ x ∈ k.kids, m.written x = x := fun x hx => written_fit n x (kf.kid hx)
       have inner : (refill (·.prod == "expr") k.kids es').map m.written = k.kids := by
@@ -785,7 +786,7 @@ theorem restored {s : Tree} (e : partMove? scope s = some m) (all : ∀ e ∈ ro
   · exact let_restored n isLet fit derived h prods (apart isLet)
   by_cases isExpr : s.prod = "expr_stmt"
   · obtain ⟨ks, rfl⟩ := node_of isExpr (by decide)
-    refine found (by decide) (by decide) ⟨ks, rfl⟩ ?_
+    refine found (show "expr_stmt" ≠ "atom" by decide) (show "expr_stmt" ≠ "callee" by decide) ⟨ks, rfl⟩ ?_
     show (refill (fun _ => true) ks (es'.flatMap Tree.kids)).map m.written = ks
     have h : es'.map m.written = (ks.head?.map fun c => Tree.node "expr" [c]).toList := h
     cases ks with
@@ -798,12 +799,11 @@ theorem restored {s : Tree} (e : partMove? scope s = some m) (all : ∀ e ∈ ro
         match l', hl with
         | [], hl => cases hl
         | [c'], hl =>
-          have rest : refill (fun _ => true) l [] = l := by cases l <;> simp only [refill]
           show (refill (fun _ => true) (c :: l) [c']).map m.written = c :: l
           simp only [refill, ite_true]
-          rw [rest, List.map_cons, (List.cons.inj hl).1, map_same fun x hx => same x (List.mem_cons_of_mem _ hx)]
+          rw [List.map_cons, (List.cons.inj hl).1, map_same fun x hx => same x (List.mem_cons_of_mem _ hx)]
         | _ :: _ :: _, hl => cases hl
-      | _ :: _ :: _, h, _ => cases h
+      | _ :: _ :: _, h, _ => exact absurd (List.cons.inj h).2 (by simp)
   · have others : s.prod ∈ ["return_stmt", "set_stmt", "give_stmt", "if_stmt", "match_stmt", "value_if"] := by
       unfold rowExprs at he0
       split at he0
@@ -813,7 +813,9 @@ theorem restored {s : Tree} (e : partMove? scope s = some m) (all : ∀ e ∈ ro
         | contradiction
     have node : ∃ l, s = .node s.prod l := by
       cases s with
-      | leaf _ => exact absurd others (by decide)
+      | leaf _ =>
+        have others : "" ∈ ["return_stmt", "set_stmt", "give_stmt", "if_stmt", "match_stmt", "value_if"] := others
+        exact absurd others (by decide)
       | node p l => exact ⟨l, rfl⟩
     have refills : withRowExprs s es' = .node s.prod (refill (·.prod == "expr") s.kids es') := by
       unfold withRowExprs
@@ -824,11 +826,11 @@ theorem restored {s : Tree} (e : partMove? scope s = some m) (all : ∀ e ∈ ro
     simp only [List.mem_cons, List.not_mem_nil, or_false] at others
     rcases others with is | is | is | is | is | is
     · refine found (by rw [is]; decide) (by rw [is]; decide) node ?_
-      have r : rowExprs s = s.kids.filter (·.prod == "expr") := by unfold rowExprs; rw [is]
+      have r : rowExprs s = s.kids.filter (·.prod == "expr") := by unfold rowExprs; rw [is] <;> rfl
       rw [refills]
       exact refill_written s.kids es' (h.trans r) same
     all_goals
       exact found (by rw [is]; decide) (by rw [is]; decide) node
-        (first refills (by unfold rowExprs; rw [is]))
+        (first refills (by unfold rowExprs; rw [is] <;> rfl))
 
 end Kernel.DescribeProof.RootTypes
