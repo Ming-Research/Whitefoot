@@ -304,14 +304,16 @@ theorem Only.launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : Stran
     · obtain ⟨⟨i, cl⟩, mem, eq⟩ := List.mem_filterMap.mp copy
       have lawful := clean cl (List.of_mem_zip mem).2
       obtain ⟨h₀, first, rfl⟩ := Option.map_eq_some_iff.mp eq
-      cases hf : cl.family with
-      | op identity combine =>
-        rw [hf] at lawful first
-        cases first
-        exact Fine.none_ lawful.1
-      | mark constant =>
-        rw [hf] at first
-        cases first
+      rcases Cell.initial_cases first with own | ⟨w, rfl⟩
+      · cases hf : cl.family with
+        | op identity combine =>
+          rw [hf] at lawful own
+          cases own
+          exact Fine.none_ lawful.1
+        | mark constant =>
+          rw [hf] at own
+          cases own
+      · exact Fine.none_ rfl
 
 theorem Only.inOrder {o : StrandId} {site : Nat} :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat),

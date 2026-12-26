@@ -679,12 +679,9 @@ theorem startMembers_strands (s o : StrandId) (site : Nat) (cells : List Cell) (
         · exact .inl old
       · intro d hd
         obtain ⟨⟨j, cl⟩, _, e⟩ := List.mem_filterMap.mp hd
-        cases hf : cl.family with
-        | op identity _ =>
-          simp only [hf, Family.initialCopy, Option.map_some, Option.some.injEq] at e
-          subst e
-          exact owned_places _
-        | mark _ => simp [hf, Family.initialCopy] at e
+        obtain ⟨h₀, first, rfl⟩ := Option.map_eq_some_iff.mp e
+        obtain ⟨v, rfl⟩ := Cell.initial_owned first
+        exact owned_places _
     refine ⟨z :: B, ?_, ?_, ?_, ?_, ?_⟩
     · rw [startMembers_cons, hs, str, List.append_assoc]
       rfl

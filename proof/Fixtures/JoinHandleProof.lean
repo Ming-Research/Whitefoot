@@ -594,7 +594,7 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   lawful := by
     intro m₀ st f callers s' accs members cells next cl pass hst hmode hpend hf hrow hcl
     rw [cells_nil_of_noCellsAt (node_parts (passes pass)).2.2.2.1 hst hmode hpend hf hrow] at hcl
-    cases hcl
+    exact ((CellPart.in_nil _).mp hcl).elim
   sites := siteFacts
   resources := fun _ pass _ hst _ => resources_of (node_parts (passes pass)).2.2.2.2.2.2.2.1 hst
   soloHandles := soloRunsCounted

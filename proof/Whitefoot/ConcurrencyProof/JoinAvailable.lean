@@ -882,9 +882,6 @@ theorem partLawful (facts : MemberFacts c env J V den T m)
   exact facts.lawful _ _ _ _ _ _ _ _ _ _ ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
     (List.mem_of_find?_eq_some current) run pending stack row hc
 
-section
-variable [Code C P] {c : C}
-
 /-- What a part a join may combine holds at the launch: the join reads an
 operation's, so it holds a value. -/
 theorem targetHolds (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
@@ -933,8 +930,6 @@ theorem targetStorage {w u : Machine P} {t : Strand P} {cl : CellPart}
     rw [holds]
     exact held o root
   | frozen | word => rw [root] at ord; cases ord
-
-end
 
 /-! ## The starter and its subtree between the launch and the join -/
 
@@ -1378,7 +1373,9 @@ theorem copyEntry (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m)
       have key' : n' = n := by
         rw [← eq] at eq'
         exact (List.cons.inj eq').1.symm
-      have eqx : x' = x := hx'.same hx index (l := []) (l' := []) (by rw [sub', sub, key'])
+      have eqx : x' = x := hx'.same hx index (l := []) (l' := []) (by
+        rw [sub', sub, key']
+        exact List.prefix_refl _)
       rw [eqx] at under
       exact no ⟨z, key, u, starts.2.2.2.2.2.2, starts.2.2.2.2.2.1, path, ev, he, a, kind, under⟩
   rw [CopyEntries.get_entry root, CopyEntries.get_entry endRoot] at same
