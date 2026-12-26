@@ -96,6 +96,31 @@ def throughStart (bad : Bool) : Lowered :=
         nd [retStatus 0] []] },
     beginsFirst] }
 
+/-- Both handles are arguments of a self-tail call, after which the function
+begins a statement on its first handle. The realization follows each argument
+to its operand and does not compare the operand's type with the parameter's,
+so here the program, and not its code, exchanges the two. -/
+def throughTransfer (bad : Bool) : Lowered :=
+  { prog := [
+      { locals := [("h", "Shared", .own), ("g", "Shared<u8>", .own)]
+        nodes := creations ++ [
+          nd [.call 1 [.own (lit (bool true)), .own (mv (B "h")), .own (mv (B "g"))] [] none false] [3],
+          nd [.scopeExit [["h", "g"]]] [4],
+          nd [retStatus 0] []] },
+      { params := [("more", "bool", .own), ("h", "Shared", .own), ("g", "Shared<u8>", .own)]
+        locals := [("w", "u64", .ref)]
+        nodes := [
+          nd [.branch (B "more")] [1, 3],
+          nd [.call 1 (.own (lit (bool false)) ::
+              if bad then [.own (mv (B "g")), .own (mv (B "h"))] else [.own (mv (B "h")), .own (mv (B "g"))])
+            [] none true, .scopeExit [["more", "h", "g"]]] [2],
+          nd [.transfer 1 3] [],
+          nd [.atomicBegin "w" (B "h") []] [4],
+          nd [.atomicEnd "w"] [5],
+          nd [.scopeExit [["w"]]] [6],
+          nd [.scopeExit [["more", "h", "g"]]] [7],
+          nd [retUnit] []] }] }
+
 /-- The nodes that take the pair `p` apart and begin a statement on its first
 part, from node `n`. -/
 private def beginsPart (n : Nat) : List (Node T) :=
@@ -226,8 +251,8 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
 
 #eval expectEq "handles passed on in their order"
   ([throughCall, throughUpdate, throughStart, throughReturn, throughOperation, throughAggregate, throughBegin,
-    throughShare].map fun l => report (l false))
-  (List.replicate 8 (true, some 0, [], [], [], true))
+    throughShare, throughTransfer].map fun l => report (l false))
+  (List.replicate 9 (true, some 0, [], [], [], true))
 
 #eval expectEq "exchanged handles are found at the step that exchanges them, and by the realization where one begins"
   ([throughCall, throughUpdate, throughStart, throughReturn, throughOperation].map fun l => report (l true))
@@ -244,6 +269,10 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
 #eval expectEq "a further handle to another object than the handle read names"
   (report (throughShare true))
   (true, some 0, ["function 0 node 7: creation type"], [], ["function 0 node 6"], true)
+
+#eval expectEq "a self-tail call's arguments of the other parameter's type"
+  (report (throughTransfer true))
+  (true, some 0, ["function 1 node 3: creation type"], [], ["function 1 node 1"], true)
 
 -- Each result is one handle where the operands were two, or a copy of one, so
 -- the counts miss too, and only this premise tells the two results apart.
