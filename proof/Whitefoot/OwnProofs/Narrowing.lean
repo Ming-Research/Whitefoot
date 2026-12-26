@@ -706,6 +706,7 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
     (hs : strandAt m.strands sid = some st) (fr : st.frames = f :: fs)
     (id : x.id = st.id) (xf : x.frames = st.frames)
     (point : nodes f.point = some (g, j)) (stays : ControlStays nodes g node ctl)
+    (vals : HostCalls.supplied env m f.origin ctl)
     (hc : applyControl env m x f fs ctl accs eff = .next u effects) (deep : Deep w u.strands) :
     Within chosen b w.act u.store ∧ Located w nodes u.strands := by
   have replace (y : Strand P) (shape : u.strands = setL m.strands y) (hid : y.id = st.id)
@@ -826,6 +827,16 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       simp only [Machine.setStrand, StackOrder.complete_store _ he]
       exact old
     · cases hc
+  case input dest n =>
+    exact ⟨old.plain (StackOrder.Plain.input .refl vals hc),
+      replace _ (ctlInput_strands hc) id (.top rfl (nextPoint point stays))⟩
+  case host name args waits dest writes n =>
+    obtain ⟨_, h, _⟩ := ctlHost_strands hc
+    exact ⟨old.plain (StackOrder.Plain.host .refl vals hc),
+      replace _ h id (.top rfl (nextPoint point stays))⟩
+  case endExecution =>
+    rw [StackOrder.end_store hc, ctlEnd_strands hc]
+    exact ⟨old, loc⟩
   all_goals contradiction
 
 /-! ## Following the call through the execution -/
@@ -881,7 +892,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
           exact loc.set hs rfl .same deep
   | nil =>
     rcases (shape.2.2 st mem).mode with hmode | ⟨g, rest, ids, next, hfr, hmode, wait⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, wait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, wait⟩ | ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hc hex hp hmode] at hu
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hu
@@ -918,7 +929,8 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
           exact control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
-            (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays applyCtl deep
+            (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays
+            (HostCalls.supplied_counts (funext hMc) (HostCalls.supplied_at h.1 run hc res)) applyCtl deep
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
       obtain ⟨st', h2, id, _, _, _, _, _, _, _, hfr'⟩ :=
         joining_strands hend hs hc hex hp hmode hfr hu
@@ -932,6 +944,18 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
       rcases hcase with ⟨_, same, _⟩ | ⟨_, _, moved⟩
       · rw [same]; exact .same
       · rw [hfr, moved]; exact .top rfl (nextPoint point ⟨k, nextAt⟩)
+    · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting h.1 h.2.2.1 mem hmode
+      exact ⟨old.plain (StackOrder.Plain.resume .refl hend hs hc hex hp hmode vals given hu),
+        change _ (resumed_strands hend hs hc hex hp hfr hmode hu) rfl .same⟩
+
+/-- The host's production writes values and leaves every frame where it is. -/
+theorem hostStep (h : R.Reached m) (live : Live w R chosen b m)
+    (step : stepAt R.code R.env m (.host sid) = some u) (deep : Deep w u.strands) : Live w R chosen b u := by
+  obtain ⟨_, _, _, _, _, _, hs, _, _, _, _, same⟩ := HostCalls.produced_strands step
+  refine ⟨live.1.plain (StackOrder.Plain.production .refl step fun x k d ws n hx mode =>
+    (HostCalls.supplied_waiting h.1 h.2.2.1 (List.mem_of_find?_eq_some hx) mode).1), ?_⟩
+  rw [same] at deep ⊢
+  exact live.2.set hs rfl .same deep
 
 end CallScope
 end Kernel

@@ -460,7 +460,7 @@ theorem suspendedAgree_after {R : Realized C P Ty}
   refine Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') (frames := frames) rfl rfl
     holes f' callers ?_
   intro g hg
-  exact (capturesKept_of_realizes hreal m m' s t t' st st' g g hreach hstep hst
+  exact (capturesKept_step hreal m m' s t t' st st' g g hreach hstep hst
     (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2.2 f callers f' callers hfr hg hfr' hg
 
 end

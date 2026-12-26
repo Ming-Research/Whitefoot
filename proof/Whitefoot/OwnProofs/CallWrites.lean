@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Aliasing
 import Whitefoot.OwnProofs.ExitDests
+import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.RowDests
@@ -137,6 +138,20 @@ theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m' e where
   takes a kind take _ old := (h.2.1 a kind (by rw [take]; decide) (.inl old)).elim
 
 omit [Code C P] [DecidableEq Ty] in
+/-- An event that says nothing of a kept root, or writes one of some places the
+call may write, leaves the kept roots as `Leaves` says. -/
+private theorem Leaves.only {ps : List Place} {e : Event} (h : OtherStrands.Quiet.OnlyAt w.Kept ps e)
+    (allowed : ∀ q ∈ ps, w.Allowed q) : w.Leaves m' e := by
+  rcases h with apart | ⟨p, mem, kind⟩
+  · exact .of_apart apart
+  · refine ⟨Spares.of_access kind fun _ old => ?_, fun a is take => by
+      rw [kind] at is
+      cases is
+      cases take⟩
+    obtain ⟨c, hc, over⟩ := allowed p mem old
+    exact ⟨c, hc, over, fun no => by cases no⟩
+
+omit [Code C P] [DecidableEq Ty] in
 /-- No binding of the callee's activation or of a later one is old. -/
 theorem young {a : ActId} {x : String} (later : w.call.act.2 ≤ a.2) : ¬ w.Old (.binding a x) := by
   intro old
@@ -174,15 +189,17 @@ open Ongoing
 /-- The call is under way at `m`: its callee's activation is on the strand's
 stack over the frames `below`, what the callee may write lies under the
 selected places, each place a frame above it saves for its return is one the
-call may write, and the strand holds what it held at the call while a frame
-below has a statement open. -/
+call may write, the strand holds what it held at the call while a frame below
+has a statement open, and a host call the strand waits on names places the call
+may write. -/
 structure Ongoing.At (w : Ongoing R) (m : Machine P) : Prop where
   body : R.prog[w.call.fn]? = some w.body
   live : CallScope.Live w.call R w.chosen w.body m
   depth : w.below.length = w.call.depth
   stack : ∃ st above g, m.strand? w.call.strand = some st ∧ st.frames = above ++ g :: w.below ∧
     g.act = w.call.act ∧ (∀ k ∈ above, ∀ d ∈ k.dests, w.Allowed d) ∧
-    ((∃ x ∈ w.below, Opened R x) → st.holding = w.held)
+    ((∃ x ∈ w.below, Opened R x) → st.holding = w.held) ∧
+    ∀ k d ws p v, st.mode = .host k d ws p v → ∀ q ∈ d :: ws, w.Allowed q
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The stack of the call's strand, with the callee's point. -/
@@ -190,7 +207,7 @@ theorem Ongoing.At.parts (at' : w.At m) (found : m.strand? w.call.strand = some 
     ∃ above g, st.frames = above ++ g :: w.below ∧ g.act = w.call.act ∧
       (∃ j, R.nodeOf g.point = some (w.call.fn, j)) ∧ (∀ k ∈ above, ∀ d ∈ k.dests, w.Allowed d) ∧
       ((∃ x ∈ w.below, Opened R x) → st.holding = w.held) := by
-  obtain ⟨y, above, g, there, frames, act, dests, holding⟩ := at'.stack
+  obtain ⟨y, above, g, there, frames, act, dests, holding, _⟩ := at'.stack
   obtain rfl := Option.some.inj (found.symm.trans there)
   obtain ⟨x, hx, above', a, below', shape, size, _, _, eq, k, here⟩ := at'.live.2.1
   have same : st = x := Option.some.inj (found.symm.trans hx)
@@ -200,6 +217,15 @@ theorem Ongoing.At.parts (at' : w.At m) (found : m.strand? w.call.strand = some 
     rw [List.length_cons, List.length_cons, size, at'.depth])
   obtain ⟨rfl, _⟩ := List.cons.inj tail
   exact ⟨above, g, frames, act, ⟨k, here⟩, dests, holding⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The places a host call names that the call's strand waits on are ones the
+call may write. -/
+theorem Ongoing.At.hosts (at' : w.At m) (found : m.strand? w.call.strand = some st) {k : Nat} {d : Place}
+    {ws : List Place} {p : P} {v : Option Held} (mode : st.mode = .host k d ws p v) : ∀ q ∈ d :: ws, w.Allowed q := by
+  obtain ⟨_, _, _, there, _, _, _, _, hosts⟩ := at'.stack
+  obtain rfl := Option.some.inj (found.symm.trans there)
+  exact hosts k d ws p v mode
 
 /-- Of a stack whose frames `below` wait under the callee, the running frame is
 the callee's or a later one, and `below` waits under it. -/
@@ -310,6 +336,28 @@ private theorem origin_allowed (d : RowDone C P Ty) (w : Ongoing d.R) (stack : d
     obtain ⟨_, x, hx, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, Opened d.R x := old
     exact (OpenBelow.callers_closed reach d.running stack d.point d.body binder
       ⟨_, [⟨.state o, []⟩], bound, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ x (later x hx) opened).elim
+
+/-- A place a host call made by a row of the call names is one the call may
+write: it is under one the row's frame may write, in a binding of that frame, or
+in the state its own statement holds open. -/
+private theorem host_allowed (d : RowDone C P Ty) (w : Ongoing d.R) (stack : d.st.frames = d.f :: callers)
+    {above : List (Frame P)} {g : Frame P} (front : Front w (d.f :: callers) above g)
+    (body : d.R.prog[w.call.fn]? = some w.body)
+    (within : CallScope.Within w.chosen w.body w.call.act d.m.store) {name : String} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : P}
+    (ctl : d.ctl = .host name args waits dest writes next) : ∀ q ∈ dest :: writes, w.Allowed q := by
+  intro q hq
+  obtain ⟨h⟩ := HostPlaces.host_call d ctl
+  have order := WaitingWrites.order_of d.toRowContext.reached d.running.2.1 d.running.2.2.1
+  rw [stack] at order
+  obtain ⟨later, _, young', _⟩ := front_order front.shape order.acts
+  rcases h.source hq with ⟨e, mem, writes, z, selected, cover⟩ | ⟨y, root, _⟩ | ⟨o, root, opened⟩
+  · exact origin_allowed d w stack front body within (.entry e mem writes z selected cover)
+  · exact origin_allowed d w stack front body within (.own y root)
+  · intro old
+    rw [root] at old
+    obtain ⟨_, x, hx, other⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, Opened d.R x := old
+    exact ((List.pairwise_cons.mp order.opened).1 x (later x hx) opened other).elim
 
 /-- What an ordinary row of the call writes or consumes in an old root lies
 under a selected place, strictly where the value is taken away: a row takes
@@ -474,7 +522,7 @@ theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X 
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
     rcases shape.mode with mode | ⟨f, below, ids, nx, stack, join, _⟩ |
-        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _⟩
+        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
     · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending mode
       have run := SharesKept.running_of h pending mode stack
       obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of reach run res
@@ -550,6 +598,21 @@ theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X 
         obtain ⟨_, strands⟩ := ctlAtomicBegin_strands control
         rw [rows, same] at strands
         exact put strands mine (.same stack.symm rfl)
+      case input =>
+        have strands := ctlInput_strands control
+        rw [rows, same] at strands
+        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+      case host =>
+        obtain ⟨_, strands, _⟩ := ctlHost_strands control
+        rw [rows, same] at strands
+        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+      case endExecution =>
+        have strands := ctlEnd_strands control
+        rw [rows, same] at strands
+        have whole : m'.strands = m.strands := by rw [eq]; exact strands
+        refine ⟨⟨st, (congrArg (strandAt · s) whole).trans found, .same rfl rfl⟩, fun t x old new => ?_⟩
+        rw [show m'.strand? t = none from (congrArg (strandAt · t) whole).trans old] at new
+        cases new
       all_goals simp [Control.realizable, Control.concurrent] at kind
     · obtain ⟨X, strands, id, _, _, _, holding, _, _, _, now⟩ :=
         joining_strands live found going supplied pending join stack taken
@@ -564,6 +627,7 @@ theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X 
         rw [empty] at holds
         exact (closed_opened (StateRuns.closed_stack st.frames holds x
           (by rw [stack]; exact List.mem_cons_of_mem _ hx)) opened).elim
+    · exact put (resumed_strands live found going supplied pending stack host taken) mine (.same rfl rfl)
 
 /-- A step of a strand moves its stack so (`Move`). -/
 theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ Move R m st X :=
@@ -579,6 +643,30 @@ theorem other_record (h : R.StepFrom m s st m') {t : StrandId} {y : Strand P} (n
   rw [found] at absent
   cases absent
 
+/-- A strand that waits on the host after its own step made its call in it, so
+the call's strand then waits at places the call may write. -/
+private theorem step_hosts (at' : w.At m) (h : R.StepFrom m w.call.strand st m') {X : Strand P}
+    (there : m'.strand? w.call.strand = some X) :
+    ∀ k d ws p v, X.mode = .host k d ws p v → ∀ q ∈ d :: ws, w.Allowed q := by
+  intro k d ws p v mode
+  obtain ⟨reach, _, found, step, _⟩ := id h
+  have mem : X ∈ m'.strands := List.mem_of_find?_eq_some there
+  rcases HostCalls.step_waits reach.1 reach.2.2.1 step (fun _ hy waits => HostCalls.idle reach.1 reach.2.2.1 hy waits)
+      mem ⟨_, _, _, _, _, mode⟩ with ⟨_, ne⟩ | ⟨x, f, callers, store, evs, name, args, dest, writes, next, made, rfl⟩
+  · exact (ne (ExitOthers.strand_id there)).elim
+  · cases (show (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) = .host k d ws p v from mode)
+    have run := made.running
+    obtain rfl := Option.some.inj (found.symm.trans run.2.2.1)
+    have res : R.result m st f = .ok store evs (.host name args true dest writes next) := made.row
+    obtain ⟨above, g, shape, act, point, _, _⟩ := at'.parts found
+    rw [made.frames] at shape
+    obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+    obtain ⟨node', _, _, atNode, ordinary, _⟩ :=
+      ExitOthers.row_node reach run res (fun _ no => by cases no) here.point here.body
+    obtain rfl := Option.some.inj (atNode.symm.trans here.atNode)
+    exact host_allowed (SharesKept.contextOf reach h.2.2.2.2.2.1 run made.frames res here ordinary) w made.frames
+      ⟨shape, act, point⟩ at'.body at'.live.1 rfl
+
 /-- The call is under way still after a step of a strand that leaves the callee
 on its stack. -/
 private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
@@ -592,18 +680,19 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
   · subst same
     obtain ⟨above, g, shape, act, _, saved, holding⟩ := at'.parts found
     obtain ⟨X, there, move⟩ := own_move h
+    have hosts := step_hosts at' h there
     cases move with
-    | same frames kept => exact ⟨X, above, g, there, frames.trans shape, act, saved, fun o => kept.trans (holding o)⟩
+    | same frames kept => exact ⟨X, above, g, there, frames.trans shape, act, saved, fun o => kept.trans (holding o), hosts⟩
     | @top f f' cs was now act' dests kept =>
       rw [was] at shape
       cases above with
       | nil =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
-        exact ⟨X, [], f', there, now, act'.trans act, (fun _ hk => by cases hk), fun o => (kept o).trans (holding o)⟩
+        exact ⟨X, [], f', there, now, act'.trans act, (fun _ hk => by cases hk), fun o => (kept o).trans (holding o), hosts⟩
       | cons k above =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
         refine ⟨X, f' :: above, g, there, now, act, fun k hk => ?_, fun ⟨x, hx, o⟩ =>
-          (kept ⟨x, by simp [hx], o⟩).trans (holding ⟨x, hx, o⟩)⟩
+          (kept ⟨x, by simp [hx], o⟩).trans (holding ⟨x, hx, o⟩), hosts⟩
         rcases List.mem_cons.mp hk with rfl | hk
         · rw [dests]
           exact saved f List.mem_cons_self
@@ -626,12 +715,12 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
       cases above with
       | nil =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
-        refine ⟨X, [k], f', there, now, act'.trans act, fun z hz => ?_, fun o => kept.trans (holding o)⟩
+        refine ⟨X, [k], f', there, now, act'.trans act, fun z hz => ?_, fun o => kept.trans (holding o), hosts⟩
         rw [List.mem_singleton.mp hz]
         exact new
       | cons y above =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
-        refine ⟨X, k :: f' :: above, g, there, now, act, fun z hz => ?_, fun o => kept.trans (holding o)⟩
+        refine ⟨X, k :: f' :: above, g, there, now, act, fun z hz => ?_, fun o => kept.trans (holding o), hosts⟩
         rcases List.mem_cons.mp hz with rfl | hz
         · exact new
         rcases List.mem_cons.mp hz with rfl | hz
@@ -649,7 +738,7 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
       | cons y above =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
         exact ⟨X, above, g, there, now, act, fun z hz => saved z (List.mem_cons_of_mem _ hz),
-          fun o => kept.trans (holding o)⟩
+          fun o => kept.trans (holding o), hosts⟩
   · obtain ⟨y, above, g, there, rest⟩ := at'.stack
     exact ⟨y, above, g, other_record h same there, rest⟩
 
@@ -794,10 +883,10 @@ private theorem last_return {env : Env} {m₂ : Machine P} {r : List Owned} {acc
          (congrArg (fun xs => setL xs _) (Machine.lastReturn_strands ..))) rfl rfl)
 
 /-- What a control of a row of the call writes, binds and ends is no kept root,
-but for the places a return writes. -/
+but for the places a return or a host call writes. -/
 private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st m') (pending : st.pending = [])
     (mode : st.mode = .run) (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
-    (goes : ∀ r, ctl ≠ .ret r) :
+    (goes : ∀ r, ctl ≠ .ret r) (calls : ∀ name args waits d ws next, ctl ≠ .host name args waits d ws next) :
     OtherStrands.Quiet.Unread w.Kept (m.afterRow w.call.strand store evs) f callers ctl := by
   obtain ⟨reach, _, found, _, _⟩ := id h
   have run := SharesKept.running_of h pending mode stack
@@ -876,6 +965,10 @@ private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st
   · exact fun r eq => (goes r eq).elim
   · exact passed
   · exact given
+  · rintro d n rfl
+    obtain ⟨x, _, last, rfl, _⟩ := controlMatches_input control
+    exact written x (source _ (Ev.mem_of_getLast? last) x (by simp [Ev.names]))
+  · exact fun name args waits d ws next eq => (calls name args waits d ws next eq).elim
 
 /-- A step of the call's own strand. -/
 private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m') (pending : st.pending = [])
@@ -897,7 +990,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
   have order := StackOrder.activationOrder reach acts
   have recording := ExitHistory.recording reach
   rcases shape.mode with mode | ⟨f, below, ids, nx, stack, join, joins⟩ |
-      ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩
+      ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
   · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending mode
     have run := SharesKept.running_of h pending mode stack
     obtain ⟨n', e', control, eq'⟩ := rowStep_of_stepFrom h pending mode stack res
@@ -1026,9 +1119,26 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
           obtain ⟨new, after, apart⟩ := OtherStrands.Quiet.completed_events quiet.record (fun o _ => none_ o) done
           exact ⟨new, after, fun e he => .of_apart (apart e he)⟩
         · cases control
-      have un := control_unread at' h pending mode stack res fun r eq => returns ⟨r, eq⟩
+      have vals := HostCalls.supplied_counts (funext (Machine.afterRow_counts m w.call.strand store evs))
+        (HostCalls.supplied_at reach.1 run going res)
+      by_cases calls : ∃ name args waits d ws next, ctl = .host name args waits d ws next
+      · obtain ⟨name, args, waits, d, ws, next, rfl⟩ := calls
+        obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+        obtain ⟨node', _, _, atNode, ordinary, _⟩ :=
+          ExitOthers.row_node reach run res (fun _ no => by cases no) here.point here.body
+        obtain rfl := Option.some.inj (atNode.symm.trans here.atNode)
+        obtain ⟨above', g', shape', act', point, _, _⟩ := at'.parts found
+        rw [stack] at shape'
+        have allowed := host_allowed (SharesKept.contextOf reach h.2.2.2.2.2.1 run stack res here ordinary) w stack
+          ⟨shape', act', point⟩ at'.body at'.live.1 rfl
+        obtain ⟨new, after, all⟩ := (OtherStrands.Quiet.Adds.host (Z := w.Kept)
+          (st := { st with steps := st.steps + 1, frames := f :: callers }) quiet.record shape.redirect vals
+          control).events
+        exact ⟨new, after, fun e he => .only (all e he) allowed⟩
+      have un := control_unread at' h pending mode stack res (fun r eq => returns ⟨r, eq⟩)
+        fun name args waits d ws next eq => calls ⟨name, args, waits, d, ws, next, eq⟩
       obtain ⟨new, after, apart⟩ := (quiet.control
-        (st := { st with steps := st.steps + 1, frames := f :: callers }) kind shape.redirect un
+        (st := { st with steps := st.steps + 1, frames := f :: callers }) kind shape.redirect un vals
         (fun next eq => (completes ⟨next, eq⟩).elim) control).events
       exact ⟨new, after, fun e he => .of_apart (apart e he).1⟩
   · refine calm (OtherStrands.joining_apart reach found join pending joins ?_ ?_ taken)
@@ -1050,6 +1160,18 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
   · refine calm ?_
     simp only [stepStrand, live, found, going, supplied, pending, atomic, Bool.false_eq_true, ↓reduceIte] at taken
     exact (OtherStrands.Quiet.refl recording).guarded taken
+  · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 acts host
+    obtain ⟨v, m₁, out, wrote, rfl⟩ := HostCalls.resume_step live found going supplied pending host taken
+    have plain : v.targets = none := by
+      rcases given with none' | some'
+      · rw [none'] at out
+        cases out
+      · rw [some'] at out
+        cases out
+        exact (HostCalls.host_pairs (at' := st.reached) vals).1
+    obtain ⟨new, after, all⟩ :=
+      (OtherStrands.Quiet.Adds.resumed (Z := w.Kept) (writes := writes) recording shape.redirect plain wrote).events
+    exact ⟨new, by rw [eq]; exact after, fun e he => .only (all e he) (at'.hosts found host)⟩
 
 /-! ## From the call to its return -/
 
@@ -1092,6 +1214,63 @@ theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
         fun rs kind r hr kept => ends rs kind r hr (kept_readable at' h.1 live there kept),
         fun o kind kept => completes o kind (kept_readable at' h.1 live there kept)⟩
 
+/-- The host's production of an outcome keeps the call under way, and spares
+what was there before it. -/
+theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
+    (step : stepAt R.code R.env m (.host s) = some m') :
+    w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
+  obtain ⟨y, above, g, there, frames, act, saved, holding, hosts⟩ := at'.stack
+  obtain ⟨st, k, dest, writes, next, live, found, mem, id, _, mode, strands⟩ := HostCalls.produced_strands step
+  have recording := ExitHistory.recording reach
+  constructor
+  · by_cases same : w.call.strand = s
+    · subst same
+      obtain rfl := Option.some.inj (found.symm.trans there)
+      have now : m'.strand? w.call.strand =
+          some { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) } := by
+        show strandAt m'.strands _ = _
+        rw [strands]
+        exact strandAt_setL_self found rfl
+      refine ⟨at'.body, CallScope.hostStep reach at'.live step ?_, at'.depth, _, above, g, now, frames, act, saved,
+        holding, ?_⟩
+      · intro z hz
+        obtain rfl := Option.some.inj (now.symm.trans hz)
+        refine .inl ?_
+        show w.call.depth < st.frames.length
+        rw [frames, List.length_append, List.length_cons, at'.depth]
+        omega
+      · intro k' d ws p v eq
+        cases eq
+        exact hosts _ _ _ _ _ mode
+    · have now : m'.strand? w.call.strand = some y := by
+        show strandAt m'.strands _ = _
+        rw [strands]
+        refine strandAt_setL_other there fun eq => same ?_
+        exact (ExitOthers.strand_id there).symm.trans (Eq.trans eq id)
+      refine ⟨at'.body, CallScope.hostStep reach at'.live step ?_, at'.depth, y, above, g, now, frames, act, saved,
+        holding, hosts⟩
+      intro z hz
+      obtain rfl := Option.some.inj (now.symm.trans hz)
+      refine .inl ?_
+      rw [frames, List.length_append, List.length_cons, at'.depth]
+      omega
+  · by_cases same : w.call.strand = s
+    · subst same
+      obtain ⟨x, k', dest', writes', next', n, _, found', _, mode', made, rfl⟩ := stepAt_host step
+      obtain rfl := Option.some.inj (found.symm.trans found')
+      obtain ⟨vals, _⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode'
+      have straight := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).redirect
+      obtain ⟨new, after, all⟩ := (OtherStrands.Quiet.Adds.produced (Z := w.Kept) (dest := dest') recording straight
+        (HostCalls.host_pairs vals).2 made).events
+      exact ⟨new, after, fun e he => .only (all e he) (at'.hosts found mode')⟩
+    · obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach recording step same there).events
+      refine ⟨new, grows, fun e he => .of_apart ?_⟩
+      obtain ⟨binds, changes, ends, completes⟩ := (apart e he).1
+      exact ⟨fun r ts b kind kept => binds r ts b kind (kept_readable at' reach live there kept),
+        fun a kind ne kept => changes a kind ne (kept_readable at' reach live there kept),
+        fun rs kind r hr kept => ends rs kind r hr (kept_readable at' reach live there kept),
+        fun o kind kept => completes o kind (kept_readable at' reach live there kept)⟩
+
 /-- At each machine from one of the call to one of the call, the call is under
 way, and each event between them spares what was there before the call. -/
 theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
@@ -1114,7 +1293,9 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
           at'.step ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep
             fun empty => goes_before rest (goes empty)
         exact ⟨now, new, grows, fun e he => (all e he).spares⟩
-      | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+      | host s =>
+        obtain ⟨now, new, grows, all⟩ := at'.production here step
+        exact ⟨now, new, grows, fun e he => (all e he).spares⟩
       | terminate =>
         obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step
         refine ⟨⟨at'.body, ?_, at'.depth, ?_⟩, [_], trace (ExitHistory.recording here), fun e he => ?_⟩
@@ -1172,7 +1353,11 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
     rw [act] at pos
     exact pos
   refine ⟨b, pos', body, ⟨body, ?_, by simp [calling, stack], _, [], _, there, rfl, act,
-    fun _ hk => (by cases hk), fun _ => rfl⟩⟩
+    fun _ hk => (by cases hk), fun _ => rfl, fun k d ws p v mode => ?_⟩⟩
+  rotate_left
+  · have before : st₀.mode = .host k d ws p v := mode
+    rw [run₀.2.2.2.2.1] at before
+    cases before
   have same : (⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, .inl pos'⟩ : CallScope.Call) =
       ⟨s, st₀.frames.length, _, callee, .inl pos⟩ := by
     congr 1

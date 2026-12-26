@@ -298,7 +298,8 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
       rcases List.mem_append.mp hp with hole | saved
       · exact clear p hole
       · obtain ⟨_, _, _, t, _, _, _, position⟩ := ready p saved
-        rcases saved_apart stack store h place saved (Bool.and_eq_true_iff.mp position).1 written with
+        rcases saved_apart h place saved (Bool.and_eq_true_iff.mp position).1 (fun foot =>
+            (EntriesTyped.typedAt_root (ended_types stack store (h.outside foot)).symm).trans written) with
           off | ⟨z, _, _, whole, _⟩
         · exact off
         · exact (deep (by rw [whole]; rfl)).elim
@@ -360,11 +361,12 @@ theorem caller_fit (stack : d.st.frames = d.f :: callers) {results : List Owned}
     have other : (([], 0) : ActId) ≠ d.f.act := fun same => away x (by rw [same])
     simp only [Store.rootExists, Store.dropActivation, acts]
     exact List.contains_iff_mem.mpr (List.mem_filter.mpr ⟨there, by simpa using other⟩)
-  · have given : d.R.nodeOf.callerTy (ReturnPlaces.callerRoot x) = some u :=
+  · have given : d.R.nodeOf.callerTy (callerRoot x) = some u :=
       (ReturnPlaces.caller_type d.reached mem (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ hk) outer
         _ x).symm.trans typed
-    have fit := ReturnPlaces.row_caller d.reached d.history
-      (ReturnPlaces.callerFit d.reached d.history d.st mem) d.running stack d.ran top x u given
+    have kept := ReturnPlaces.callerFit d.reached d.history d.st mem
+    rw [Strand.awaited_run d.running.2.2.2.2.1] at kept
+    have fit := ReturnPlaces.row_caller d.reached d.history kept d.running stack d.ran top x u given
     rw [ctl, stack] at fit
     simp only [Control.pendingDest, List.nil_append, List.flatMap_cons, saved, List.singleton_append] at fit
     exact OpenStates.fit_same (RootKept.dropActivation_same d.store d.f.act away) fit
@@ -388,7 +390,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
   have binder : x ∈ bk.atomicBinders := BinderSet.label_binder jk (Pr.label_lt label) x label
   have atomic : bk.hasAtomic = true := StateLanding.atomic_of_binder binder
   obtain ⟨T, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 body binder
-  have opened : OpenStates.OpenAs d.R k T := ⟨fnk, jk, bk, x, point, body, atomic, label, decl⟩
+  have opened : d.R.OpenAs k T := ⟨fnk, jk, bk, x, point, body, atomic, label, decl⟩
   have held : o ∈ d.st.holding := by
     have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem (k := d.f)
       (by rw [stack]; exact List.mem_cons_self) hq
@@ -398,7 +400,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     cases ro : d.st.readOnly with
     | false => rfl
     | true =>
-      have no := OpenStates.openReadOnly headers d.reached d.history mem ro (g := k)
+      have no := OpenStates.openReadOnly headers d.history mem ro (g := k)
         (by rw [stack]; exact List.mem_cons_of_mem _ hk) ⟨fnk, jk, point, body, atomic, label⟩
       rw [writable] at no
       cases no
@@ -415,7 +417,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
   · rw [drop_types stack fun _ hx => hx, row_types stack fun _ hx => hx, root]
     exact OpenStates.state_type d.reached mem ((Hold.hold_inv d.reached).sh d.st mem)
       (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz) hk whole opened held
-  · have fit := OpenStates.row_fit d.reached d.history (OpenStates.openFit d.reached d.history) d.running stack
+  · have fit := OpenStates.row_fit d.reached d.history d.history.fits d.running stack
       d.ran (d.f :: younger) k older whole T opened o held
     rw [ctl] at fit
     have fit : holdsFitExcept d.R.tc d.store T ⟨.state o, []⟩ (d.f.dests ++ younger.flatMap (·.dests)) = true := fit

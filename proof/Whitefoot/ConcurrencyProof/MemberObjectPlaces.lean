@@ -1714,7 +1714,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     · split at move <;> try contradiction
       cases move
       refine Quiet.action (Quiet.set ?_ _
-        ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩) ok
+        ⟨here next, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩) ok
       refine Quiet.trans ?_ (Quiet.emit t.id (by simp [NoWrite]))
       exact (Quiet.refl m).counts _ _ rfl
     · split at move <;> try contradiction

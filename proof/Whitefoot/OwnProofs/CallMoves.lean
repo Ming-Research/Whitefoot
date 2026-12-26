@@ -102,7 +102,8 @@ theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m') (old : w.O
   · have same : t = w.call.strand := old.1.trans own
     have shapes := (reached_strands reach.1 reach.2.2.1).2.2
     have empty : cells = [] := by
-      rcases (shapes st acts).mode with run | ⟨_, _, _, _, _, join, _⟩ | ⟨_, _, _, _, _, _, _, atomic, _⟩
+      rcases (shapes st acts).mode with run | ⟨_, _, _, _, _, join, _⟩ | ⟨_, _, _, _, _, _, _, atomic, _⟩ |
+        ⟨_, _, _, _, _, _, _, host⟩
       · rw [mode] at run
         cases run
       · rw [mode] at join
@@ -110,6 +111,8 @@ theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m') (old : w.O
         rfl
       · rw [mode] at atomic
         cases atomic
+      · rw [mode] at host
+        cases host
     subst empty
     have done := Hold.joining_done live found going supplied pending mode taken
     have waits := List.find?_eq_none.mp (show ids.find? _ = none from done) t mem
@@ -177,19 +180,18 @@ private theorem saved_present (h : R.StepFrom m s st m')
             rfl
       · exact .inr ⟨X, above, g, k, now, frames, mem, dest⟩
 
-/-- One step of a strand that leaves the callee on its stack: an old root that
-stands changes by writes under the selected places, and a place none of them
-lies strictly above stays present. -/
-theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
-    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
-    (goes : w.below = [] → m'.ended = none) (old : w.Old r) (there : Standing r m.store) :
-    Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
-      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
-  obtain ⟨next, new, grows, all⟩ := at'.step h stays goes
-  have stands := at'.standing h old there
-  have rel := FrameStep.stepAt_rel (src := .strand s)
-    (FrameStep.inv_reaches h.1.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
-  have events : stepEvents m m' = new := stepEvents_append (by rw [grows]; simp)
+/-- A step that keeps the call under way and whose events spare what was there
+before it changes an old root that stands by writes under the selected places,
+and keeps a place present that none of them lies strictly above, if a frame
+that saves it keeps it so (`saves`). -/
+private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event}
+    (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves n' e) (rel : FrameStep.Rel s m n')
+    (old : w.Old r) (there : Standing r m.store) (stands : Standing r n'.store)
+    (saves : ∀ {q : Place} {y : Strand P} {above : List (Frame P)} {g k : Frame P}, m.strand? w.call.strand = some y →
+      y.frames = above ++ g :: w.below → k ∈ above → q ∈ k.dests → w.Present n' q) :
+    Edits (Under w.chosen) r m.store n'.store ∧
+      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present n' q := by
+  have events : stepEvents m n' = new := stepEvents_append (by rw [grows]; simp)
   have edits := rel.edits r fun act name eq => ⟨there act name eq, stands act name eq⟩
   rw [events] at edits
   -- A write in the old root is under a selected place.
@@ -200,7 +202,7 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
     obtain ⟨c, hc, over, strict⟩ := (all e he).spares.changes a kind
       (fun read => by simp [Access.writes, read] at writes) (by rw [root]; exact old)
     exact ⟨e, he, a, c, kind, rfl, takes, hc, over, strict⟩
-  refine ⟨stands, edits.within fun p v here root => ?_, fun q root spared present => ?_⟩
+  refine ⟨edits.within fun p v here root => ?_, fun q root spared present => ?_⟩
   · obtain ⟨_, _, _, c, _, _, _, hc, over, _⟩ := under p v here root
     exact ⟨c, hc, over⟩
   by_cases taken : ∃ e ∈ new, ∃ a, e.kind = .access a ∧ a.kind = .consume ∧ a.updateTarget = true ∧ a.place = q
@@ -224,7 +226,50 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
     cases mark : a.updateTarget with
     | true => exact taken ⟨e, he, a, kind, takes none, mark, place.trans eq⟩
     | false => exact Nat.not_lt.mpr le (strict (takes none) mark)
-  · exact saved_present h found shape mem dest
+  · exact saves found shape mem dest
+
+/-- One step of a strand that leaves the callee on its stack: an old root that
+stands changes by writes under the selected places, and a place none of them
+lies strictly above stays present. -/
+theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
+    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
+    (goes : w.below = [] → m'.ended = none) (old : w.Old r) (there : Standing r m.store) :
+    Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
+      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
+  obtain ⟨next, new, grows, all⟩ := at'.step h stays goes
+  have stands := at'.standing h old there
+  have rel := FrameStep.stepAt_rel (src := .strand s)
+    (FrameStep.inv_reaches h.1.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
+  exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h)⟩
+
+/-- `Ongoing.At.move` for the host's production of an outcome, which moves no
+frame. -/
+theorem Ongoing.At.produce (at' : w.At m) (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m')
+    (old : w.Old r) (there : Standing r m.store) :
+    Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
+      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
+  obtain ⟨next, new, grows, all⟩ := at'.production reach step
+  obtain ⟨x, k, dest, writes, resume, _, found, mem, id, _, mode, strands⟩ := HostCalls.produced_strands step
+  have straight := ((reached_strands reach.1 reach.2.2.1).2.2 x mem).redirect
+  have stands : Standing r m'.store := fun act name eq => by
+    rw [(HostPlaces.production_written step found mode straight).acts]
+    exact there act name eq
+  have rel := FrameStep.stepAt_rel (src := .host s)
+    (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)) step
+  refine ⟨stands, spared_moves next grows all rel old there stands fun {q y above g z} seen shape mem dest => ?_⟩
+  by_cases same : y.id = x.id
+  · obtain rfl : x = y := Option.some.inj (found.symm.trans (by
+      rw [← id, ← same, ExitOthers.strand_id seen]
+      exact seen))
+    refine .inr ⟨{ x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) }, above, g, z,
+      ?_, shape, mem, dest⟩
+    show strandAt m'.strands _ = _
+    rw [strands]
+    exact strandAt_setL_self seen rfl
+  · refine .inr ⟨y, above, g, z, ?_, shape, mem, dest⟩
+    show strandAt m'.strands _ = _
+    rw [strands]
+    exact strandAt_setL_other seen same
 
 /-- **What a call does to an old root**, from one of its machines to a later
 one: writes under the places its written paths select. -/
@@ -250,7 +295,7 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         have run := allAgree_of_agreeing returnAgrees R m here
         exact at'.move ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep
           (fun empty => goes_before rest (goes empty)) old there
-      | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+      | host s => exact at'.produce here step old there
       | terminate =>
         obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step
         refine ⟨by rw [store]; exact there, by rw [store]; exact .refl, fun q _ _ present => ?_⟩
