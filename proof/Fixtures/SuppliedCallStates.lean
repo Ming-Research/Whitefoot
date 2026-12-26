@@ -1,7 +1,8 @@
 import Fixtures.CallFormsTesting
 import Fixtures.CallValues
+import Fixtures.ChapterSetting
 import Fixtures.StatementStepsCorners
-import Whitefoot.ChapterSetting
+import Whitefoot.StateJudgments
 
 /-!
 # States over calls of library and host functions (#2023)
@@ -103,8 +104,6 @@ def Prog.input (p : Prog) : ChapterInput where
 
 def Prog.setting (p : Prog) : StateSetting := p.input.chapterSetting
 
-instance (p : Prog) : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
-
 /-! ## What the code reads of a program -/
 
 /-- The type a type's tokens spell. -/
@@ -130,8 +129,8 @@ def Prog.paramTys (p : Prog) (decl : Tree) : List (String × MT × Bool) :=
 
 /-- The name a function's contract gives what a call returns, and its type. -/
 def Prog.resultOf (p : Prog) (name : String) (decl : Tree) : Option (String × MT) :=
-  match (decl.kids.filter (·.prod == "result_binding")).map (·.kids) with
-  | [.leaf x :: rest] => (p.typeAmong rest).map fun t => (x.text, .owned t)
+  match (decl.kids.filter (·.prod == "result_binding")).map fun (k : Tree) => k.kids with
+  | [Tree.leaf x :: rest] => (p.typeAmong rest).map fun t => (x.text, .owned t)
   | _ => some ("(results)", .owned (listTy name))
 
 /-- What a source function's declaration says: its parameters, contract and
@@ -158,9 +157,9 @@ def Prog.declared (p : Prog) (src : Source) (name : String) : Option (DeclaredFn
   match p.spec? ((p.declaredAs.lookup name).getD name), host? name with
   | some app, _ => app.declared p.setting some
   | _, some fn => some (hostDeclared p fn)
-  | _, _ => (p.written src name).map fun (params, contract, ty) =>
+  | _, _ => (p.written src name).map fun (ps, contract, ty) =>
       { params := contract.params, contract, resultTy := ty
-        ctx := { params := params.map fun (x, t, _) => (x, t), results := [(contract.result, ty)] } }
+        ctx := { params := ps.map fun (x, t, _) => (x, t), results := [(contract.result, ty)] } }
 
 /-- The type of a place, its base's from the table. -/
 def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
@@ -201,7 +200,7 @@ def Prog.exprTy (p : Prog) (prm : RowParams) (src : Source) (f : SourceFn) (e : 
   | _ => none
 
 def Prog.stateParams (p : Prog) (l : Linked) : SourceStateParams p.setting where
-  entry f := (p.written l.src f.name).map fun (params, contract, _) => { fn := f.name, params, contract, ctx := {} }
+  entry f := (p.written l.src f.name).map fun (ps, contract, _) => { fn := f.name, params := ps, contract, ctx := {} }
   declared := p.declared l.src
   litTy := firstCaseLitTy
   exprTy f _ := p.exprTy l.prm l.src f
@@ -228,7 +227,7 @@ def pointOf : CallPoint SourcePt → SourcePt
 def linkedAt (q : SourcePt) : CallPoint SourcePt :=
   if q.fn == suppliedFn then (if q.phase == 0 then .enter (q.pos.headD 0) else .resume (q.pos.headD 0)) else .source q
 
-#guard [CallPoint.source (sp "main" [1]), .enter 3, .resume 2].all fun q => linkedAt (pointOf q) == q
+#guard [CallPoint.source (FirstCaseCorners.sp "main" [1]), .enter 3, .resume 2].all fun q => linkedAt (pointOf q) == q
 
 def frameOf (f : Frame (CallPoint SourcePt)) : Frame SourcePt :=
   { point := pointOf f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
