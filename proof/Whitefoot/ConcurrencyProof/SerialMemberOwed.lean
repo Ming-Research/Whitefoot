@@ -352,7 +352,7 @@ theorem memberPendingLowers : MemberPendingLowers := by
     have thereM : m.store.placeExists (o.site.onStack x.id p) = true := below.1.trans there
     obtain ⟨store, putM⟩ : ∃ store, m.store.put (o.site.onStack x.id p) none = some store :=
       StorePut.putDefined (x := none) thereM (fun _ no => by cases no)
-    exact ⟨release_program h run.listed run.pair.related.1.objects lands.1 program, below.2, alone, store, put,
+    exact ⟨release_program h run.listed run.pair.related.shared.objects lands.1 program, below.2, alone, store, put,
       putM, start.put (near h) (fun _ no => (List.not_mem_nil no).elim)
         (x := { kind := .consume, place := p }) lands rfl there thereM put putM⟩
   · rintro a rfl
@@ -370,7 +370,7 @@ theorem memberCleanupLowers : MemberCleanupLowers := by
   obtain ⟨st, k, h⟩ := runner faithful run
   have b := running_between faithful run
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
-  have shared := run.pair.related.1
+  have shared := run.pair.related.shared
   have object : ∃ ob, n.obj? d = some ob ∧ (ob.live = false ∨ ob.handles = 0) ∧
       owed.onStack o.site x.id = owed := by
     rcases which with ⟨r, rfl⟩ | ⟨p, walk, rfl, clean⟩

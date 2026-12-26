@@ -25,7 +25,7 @@ namespace Kernel.SerialBeside
 open ReplayEdits ReplayRows ReplayKeep
 open StorePut (agreesPut apartAgrees)
 
-variable {P : Type} {b : MemberSite P} {z : StrandId} {base s t s' t' : Store} {acts : ActId → Prop}
+variable {P : Type} {b : MemberSite P} {parts : List CellPart} {z : StrandId} {base s t s' t' : Store} {acts : ActId → Prop}
   {log : List Access} {freed : Root → Prop}
 
 /-! ## What two places have in common below them -/
@@ -67,23 +67,24 @@ theorem agrees_of_projects {p : Place} (h : PlaceProjects s p t p) : PlaceAgrees
 
 /-! ## What a step's edits rest on -/
 
-/-- The cells of the site lie apart from each other and from the member's
-activations. -/
-structure Near (b : MemberSite P) (z : StrandId) (acts : ActId → Prop) : Prop where
-  apart : b.cells.Pairwise fun x y =>
+/-- The parts of the site's cells in question lie apart from each other and
+from the member's activations. -/
+structure Near (b : MemberSite P) (parts : List CellPart) (z : StrandId) (acts : ActId → Prop) : Prop where
+  inside : ∀ x ∈ parts, x.In b.cells
+  apart : ∀ x ∈ parts, ∀ y ∈ parts, x ≠ y →
     (b.starter.reached x.cell).overlaps (b.starter.reached y.cell) = false
-  cells : ∀ cl ∈ b.cells, ∀ a name, (b.starter.reached cl.cell).root = .binding a name → ¬ z <+: a.1
+  cells : ∀ x ∈ parts, ∀ a name, (b.starter.reached x.cell).root = .binding a name → ¬ z <+: a.1
   under : ∀ a, acts a → z <+: a.1
 
 /-- The member may access the place: it keeps off the cells, and a copy it is
-under is of a cell and stands for that cell's place. -/
-def Lands (b : MemberSite P) (z : StrandId) (p : Place) : Prop :=
-  OnSite b z p ∧ (p.root.copyOf z → ∃ i, i < b.cells.length ∧ p.root = (copyPlace (z, 0) i).root)
+under is of a part in `parts` and stands for that part's place. -/
+def Lands (b : MemberSite P) (parts : List CellPart) (z : StrandId) (p : Place) : Prop :=
+  OnSite b (· ∈ parts) z p ∧ (p.root.copyOf z → ∃ i, i < b.cells.length ∧ p.root = (copyPlace (z, 0) i).root)
 
 theorem copy_is_copy (z : StrandId) (i : Nat) : (copyPlace (z, 0) i).root.copyOf z :=
   ⟨rfl, Segments.copyStarts i⟩
 
-theorem Near.cell_not_copy (near : Near b z acts) {cl : Cell} (mem : cl ∈ b.cells) {r : Root}
+theorem Near.cell_not_copy (near : Near b parts z acts) {cl : CellPart} (mem : cl ∈ parts) {r : Root}
     (copy : r.copyOf z) : r ≠ (b.starter.reached cl.cell).root := by
   intro eq
   cases r with
@@ -93,7 +94,7 @@ theorem Near.cell_not_copy (near : Near b z acts) {cl : Cell} (mem : cl ∈ b.ce
     exact List.prefix_refl _
   | _ => exact copy
 
-theorem Near.cell_not_own (near : Near b z acts) {cl : Cell} (mem : cl ∈ b.cells) {a : ActId}
+theorem Near.cell_not_own (near : Near b parts z acts) {cl : CellPart} (mem : cl ∈ parts) {a : ActId}
     (own : acts a) (name : String) : Root.binding a name ≠ (b.starter.reached cl.cell).root :=
   fun eq => near.cells cl mem a name eq.symm (near.under a own)
 
@@ -101,69 +102,62 @@ theorem Near.cell_not_own (near : Near b z acts) {cl : Cell} (mem : cl ∈ b.cel
 
 /-- Where the cells hold what the copies hold, they do after the same write at a
 place and at the one it stands for. -/
-theorem cells_put (near : Near b z acts) {x : Place} {h : Option Held} (site : OnSite b z x)
-    (cells : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-      PlaceProjects t (b.starter.reached cl.cell) s (copyPlace (z, 0) i))
+theorem cells_put (near : Near b parts z acts) {x : Place} {h : Option Held} (site : OnSite b (· ∈ parts) z x)
+    (cells : ∀ X ∈ parts, PlaceProjects t (b.starter.reached X.cell) s (X.copy (z, 0)))
     (ps : s.put x h = some s') (pt : t.put (b.onStack z x) h = some t') :
-    ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-      PlaceProjects t' (b.starter.reached cl.cell) s' (copyPlace (z, 0) i) := by
-  intro j cj hj
-  rcases placeCases site with ⟨i, ci, hi, at', stands⟩ | ⟨off, stands⟩
+    ∀ X ∈ parts, PlaceProjects t' (b.starter.reached X.cell) s' (X.copy (z, 0)) := by
+  intro Y hY
+  rcases placeCases near.inside site with ⟨X, rest, hX, at', stands⟩ | ⟨off, stands⟩
   · rw [stands] at pt
-    by_cases ij : i = j
-    · subst ij
-      obtain rfl : ci = cj := Option.some.inj (hi.symm.trans hj)
-      rw [at'] at ps
-      exact projectPut (C := copyPlace (z, 0) i) (cells i ci hi) ps pt
-    · have ne : (copyPlace (z, 0) j).root ≠ x.root := by
-        rw [at']
-        exact fun e => ij (ReplayPlaces.copyRootEq e).2.symm
-      obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached cj.cell) pt
-        (ov_apart_of_covers (targetsApart near.apart hi hj ij) (covers_under _ _) (ov_covers_refl _))
-      exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (cells j cj hj))
-        rfl rfl ex get
+    rw [at'] at ps
+    by_cases same : X = Y
+    · subst same
+      exact projectPut (C := X.copy (z, 0)) (cells X hX) ps pt
+    · obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached Y.cell) pt
+        (ov_apart_of_covers (near.apart X hX Y hY same) (covers_under _ _) (ov_covers_refl _))
+      obtain ⟨ex', get'⟩ := apartTop (p := Y.copy (z, 0)) ps
+        (ov_apart_of_covers (copiesApart (near.inside X hX) (near.inside Y hY) same) (covers_under _ _)
+          (ov_covers_refl _))
+      exact projectKeep (cells Y hY) ex' get' ex get
   · rw [stands] at pt
-    have ne : (copyPlace (z, 0) j).root ≠ x.root :=
-      fun e => off j (List.getElem?_eq_some_iff.mp hj).1 e.symm
-    obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached cj.cell) pt (site.apart (List.mem_of_getElem? hj))
-    exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (cells j cj hj))
+    have ne : (Y.copy (z, 0)).root ≠ x.root := fun e => off Y.index (near.inside Y hY).bound e.symm
+    obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached Y.cell) pt (site.apart (near.inside Y hY))
+    exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (cells Y hY))
       rfl rfl ex get
 
 /-- The same write keeps what a place and the one it stands for have in common,
 at any place the member may access. -/
-theorem projects_put (near : Near b z acts) {x y : Place} {h : Option Held} (site : OnSite b z x)
-    (other : OnSite b z y)
-    (cells : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-      PlaceProjects t (b.starter.reached cl.cell) s (copyPlace (z, 0) i))
+theorem projects_put (near : Near b parts z acts) {x y : Place} {h : Option Held} (site : OnSite b (· ∈ parts) z x)
+    (other : OnSite b (· ∈ parts) z y)
+    (cells : ∀ X ∈ parts, PlaceProjects t (b.starter.reached X.cell) s (X.copy (z, 0)))
     (es : s.placeExists x = true) (et : t.placeExists (b.onStack z x) = true)
     (ps : s.put x h = some s') (pt : t.put (b.onStack z x) h = some t')
     (same : PlaceProjects t (b.onStack z y) s y) : PlaceProjects t' (b.onStack z y) s' y := by
-  rcases placeCases other with ⟨j, cj, hj, at', stands⟩ | ⟨off, stands⟩
-  · have := projects_below (cells_put near site cells ps pt j cj hj) y.path
+  rcases placeCases near.inside other with ⟨Y, rest, hY, at', stands⟩ | ⟨off, stands⟩
+  · have := projects_below (cells_put near site cells ps pt Y hY) rest
     rw [stands]
     rw [at']
     exact this
   · rw [stands] at same ⊢
-    rcases placeCases site with ⟨i, ci, hi, atX, standsX⟩ | ⟨_, standsX⟩
+    rcases placeCases near.inside site with ⟨X, rest, hX, atX, standsX⟩ | ⟨_, standsX⟩
     · rw [standsX] at pt
       have ne : y.root ≠ x.root := by
         rw [atX]
-        exact off i (List.getElem?_eq_some_iff.mp hi).1
+        exact off X.index (near.inside X hX).bound
       obtain ⟨ex, get⟩ := apartTop (p := y) pt (ov_apart_of_covers
-        (overlaps_symm (other.apart (List.mem_of_getElem? hi))) (covers_under _ _) (ov_covers_refl _))
+        (overlaps_symm (other.apart (near.inside X hX))) (covers_under _ _) (ov_covers_refl _))
       exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) same) rfl rfl ex get
     · rw [standsX] at pt et
       exact projects_of_agrees (agreesPut (agrees_of_projects same) pt ps et es)
 
 /-- The place a write changes holds the same in both stores after it. -/
-theorem projects_written (near : Near b z acts) {x : Place} {h : Option Held} (site : OnSite b z x)
-    (cells : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-      PlaceProjects t (b.starter.reached cl.cell) s (copyPlace (z, 0) i))
+theorem projects_written (near : Near b parts z acts) {x : Place} {h : Option Held} (site : OnSite b (· ∈ parts) z x)
+    (cells : ∀ X ∈ parts, PlaceProjects t (b.starter.reached X.cell) s (X.copy (z, 0)))
     (es : s.placeExists x = true) (et : t.placeExists (b.onStack z x) = true)
     (ps : s.put x h = some s') (pt : t.put (b.onStack z x) h = some t') :
     PlaceProjects t' (b.onStack z x) s' x := by
-  rcases placeCases site with ⟨i, ci, hi, at', stands⟩ | ⟨_, stands⟩
-  · have := projects_below (cells_put near site cells ps pt i ci hi) x.path
+  rcases placeCases near.inside site with ⟨X, rest, hX, at', stands⟩ | ⟨_, stands⟩
+  · have := projects_below (cells_put near site cells ps pt X hX) rest
     rw [stands]
     rw [at']
     exact this
@@ -176,14 +170,14 @@ namespace Kernel.MemberSite.Beside
 
 open ReplayEdits ReplayRows ReplayKeep SerialBeside
 
-variable {P : Type} {b : MemberSite P} {z : StrandId} {base s t s' t' : Store} {acts : ActId → Prop}
+variable {P : Type} {b : MemberSite P} {parts : List CellPart} {z : StrandId} {base s t s' t' : Store} {acts : ActId → Prop}
   {log : List Access} {freed : Root → Prop}
 
 /-- An access that changes neither store, of a place that holds the same in
 both. -/
-theorem look (S : b.Beside z base acts log freed t s) {x : Access}
+theorem look (S : b.Beside parts z base acts log freed t s) {x : Access}
     (same : PlaceProjects t (b.onStack z x.place) s x.place) :
-    b.Beside z base acts (log ++ [x]) freed t s where
+    b.Beside parts z base acts (log ++ [x]) freed t s where
   cells := S.cells
   own := S.own
   copies := S.copies
@@ -197,35 +191,34 @@ theorem look (S : b.Beside z base acts log freed t s) {x : Access}
 
 /-- The same value written at a place and at the one it stands for on the
 starter's stack, or both left empty. -/
-theorem put (S : b.Beside z base acts log freed t s) (near : Near b z acts)
-    (sites : ∀ y ∈ log, OnSite b z y.place) {x : Access} {h : Option Held} (lands : Lands b z x.place)
+theorem put (S : b.Beside parts z base acts log freed t s) (near : Near b parts z acts)
+    (sites : ∀ y ∈ log, OnSite b (· ∈ parts) z y.place) {x : Access} {h : Option Held} (lands : Lands b parts z x.place)
     (writes : x.writes = true) (es : s.placeExists x.place = true)
     (et : t.placeExists (b.onStack z x.place) = true) (ps : s.put x.place h = some s')
     (pt : t.put (b.onStack z x.place) h = some t') :
-    b.Beside z base acts (log ++ [x]) freed t' s' where
+    b.Beside parts z base acts (log ++ [x]) freed t' s' where
   cells := cells_put near lands.1 S.cells ps pt
   own := by
     intro a ha
     refine ⟨by rw [FrameStep.put_acts ps, FrameStep.put_acts pt]; exact (S.own a ha).1, fun name plain => ?_⟩
     have old := (S.own a ha).2 name plain
-    rcases placeCases lands.1 with ⟨i, ci, hi, at', stands⟩ | ⟨_, stands⟩
+    rcases placeCases near.inside lands.1 with ⟨X, rest, hX, at', stands⟩ | ⟨_, stands⟩
     · rw [stands] at pt
-      have mem := List.mem_of_getElem? hi
       have ne : Root.binding a name ≠ x.place.root := by
         rw [at']
         intro e
         refine plain ?_
         rw [e]
-        exact copy_is_copy z i
-      rw [put_root_other ps ne, put_root_other pt (near.cell_not_own mem ha name)]
+        exact copy_is_copy z X.index
+      rw [put_root_other ps ne, put_root_other pt (near.cell_not_own hX ha name)]
       exact old
     · rw [stands] at pt
       exact StorePut.pairedPut (q := ⟨.binding a name, []⟩) pt ps old
   copies := by
     intro r copy
-    rcases placeCases lands.1 with ⟨i, ci, hi, _, stands⟩ | ⟨off, stands⟩
+    rcases placeCases near.inside lands.1 with ⟨X, rest, hX, _, stands⟩ | ⟨off, stands⟩
     · rw [stands] at pt
-      rw [put_root_other pt (near.cell_not_copy (List.mem_of_getElem? hi) copy)]
+      rw [put_root_other pt (near.cell_not_copy hX copy)]
       exact S.copies r copy
     · rw [stands] at pt
       have ne : r ≠ x.place.root := by
@@ -250,10 +243,10 @@ theorem put (S : b.Beside z base acts log freed t s) (near : Near b z acts)
 
 /-- The member begins an activation with the same arguments on both sides, new
 to both. -/
-theorem begin (S : b.Beside z base acts log freed t s) {act : ActId} {args : List (String × Held)}
-    (near : Near b z acts) (sites : ∀ y ∈ log, OnSite b z y.place) (first : act ≠ (z, 0))
+theorem begin (S : b.Beside parts z base acts log freed t s) {act : ActId} {args : List (String × Held)}
+    (near : Near b parts z acts) (sites : ∀ y ∈ log, OnSite b (· ∈ parts) z y.place) (first : act ≠ (z, 0))
     (under : z <+: act.1) (fresh : ∀ name, s.root? (.binding act name) = none ∧ t.root? (.binding act name) = none) :
-    b.Beside z base (fun a => acts a ∨ a = act) log freed (bindArgs t act args) (bindArgs s act args) := by
+    b.Beside parts z base (fun a => acts a ∨ a = act) log freed (bindArgs t act args) (bindArgs s act args) := by
   have keep : ∀ (u : Store) (r : Root), (∀ n, r ≠ .binding act n) →
       (bindArgs u act args).root? r = u.root? r ∧ (bindArgs u act args).rootExists r = u.rootExists r :=
     fun u r ne => ⟨PlaceFrame.bind_root u act args r ne, bind_exists u act args ne⟩
@@ -263,13 +256,13 @@ theorem begin (S : b.Beside z base acts log freed t s) {act : ActId} {args : Lis
   have new : ∀ name, (bindArgs t act args).root? (.binding act name) =
       (bindArgs s act args).root? (.binding act name) :=
     bind_same act args fun name => (fresh name).2.trans (fresh name).1.symm
-  have cellRoot : ∀ cl ∈ b.cells, ∀ n, (b.starter.reached cl.cell).root ≠ .binding act n :=
+  have cellRoot : ∀ cl ∈ parts, ∀ n, (b.starter.reached cl.cell).root ≠ .binding act n :=
     fun cl hc n e => near.cells cl hc act n e under
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i cl hi
-    have ks := keep s (copyPlace (z, 0) i).root fun n e => first (Root.binding.inj e).1.symm
-    have kt := keep t _ (cellRoot cl (List.mem_of_getElem? hi))
-    exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 (S.cells i cl hi))
+  · intro X hX
+    have ks := keep s (X.copy (z, 0)).root fun n e => first (Root.binding.inj e).1.symm
+    have kt := keep t _ (cellRoot X hX)
+    exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 (S.cells X hX))
   · intro a ha
     by_cases eq : a = act
     · subst eq
@@ -285,13 +278,13 @@ theorem begin (S : b.Beside z base acts log freed t s) {act : ActId} {args : Lis
     · rintro n rfl
       exact first copy.1
   · intro y hy
-    rcases placeCases (sites y hy) with ⟨i, ci, hi, at', stands⟩ | ⟨_, stands⟩
+    rcases placeCases near.inside (sites y hy) with ⟨X, rest, hX, at', stands⟩ | ⟨_, stands⟩
     · have ks := keep s y.place.root fun n e => first (by
         rw [at'] at e
         exact (Root.binding.inj e).1.symm)
       have kt := keep t (b.onStack z y.place).root (by
         rw [stands]
-        exact cellRoot ci (List.mem_of_getElem? hi))
+        exact cellRoot X hX)
       exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 (S.accessed y hy))
     · have old := S.accessed y hy
       rw [stands] at old ⊢
@@ -316,10 +309,10 @@ theorem begin (S : b.Beside z base acts log freed t s) {act : ActId} {args : Lis
 
 /-- Both sides end an activation of the member that holds no copy: it is not
 the member's first, or the site has no cell. -/
-theorem drop (S : b.Beside z base acts log freed t s) (near : Near b z acts)
-    (sites : ∀ y ∈ log, OnSite b z y.place) {act : ActId} (own : acts act)
+theorem drop (S : b.Beside parts z base acts log freed t s) (near : Near b parts z acts)
+    (sites : ∀ y ∈ log, OnSite b (· ∈ parts) z y.place) {act : ActId} (own : acts act)
     (first : act ≠ (z, 0) ∨ b.cells = []) :
-    b.Beside z base acts log freed (t.dropActivation act) (s.dropActivation act) := by
+    b.Beside parts z base acts log freed (t.dropActivation act) (s.dropActivation act) := by
   have keep : ∀ (u : Store) (r : Root), (∀ n, r ≠ .binding act n) →
       (u.dropActivation act).root? r = u.root? r ∧ (u.dropActivation act).rootExists r = u.rootExists r := by
     intro u r ne
@@ -339,7 +332,7 @@ theorem drop (S : b.Beside z base acts log freed t s) (near : Near b z acts)
     show (u.dropActivation act).acts.contains act = false
     rw [← Bool.not_eq_true, List.contains_iff_mem]
     exact fun h => (ReplaySteps.memDrop.mp h).2 rfl
-  have cellRoot : ∀ cl ∈ b.cells, ∀ n, (b.starter.reached cl.cell).root ≠ .binding act n :=
+  have cellRoot : ∀ cl ∈ parts, ∀ n, (b.starter.reached cl.cell).root ≠ .binding act n :=
     fun cl hc n e => near.cells cl hc act n e (near.under act own)
   have copyRoot : ∀ i, i < b.cells.length → ∀ n, (copyPlace (z, 0) i).root ≠ .binding act n := by
     intro i hi n e
@@ -348,10 +341,10 @@ theorem drop (S : b.Beside z base acts log freed t s) (near : Near b z acts)
     · rw [none] at hi
       exact Nat.not_lt_zero _ hi
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i cl hi
-    have ks := keep s _ (copyRoot i (List.getElem?_eq_some_iff.mp hi).1)
-    have kt := keep t _ (cellRoot cl (List.mem_of_getElem? hi))
-    exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 (S.cells i cl hi))
+  · intro X hX
+    have ks := keep s (X.copy (z, 0)).root (copyRoot X.index (near.inside X hX).bound)
+    have kt := keep t _ (cellRoot X hX)
+    exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 (S.cells X hX))
   · intro a ha
     refine ⟨?_, fun name plain => ?_⟩
     · show a ∈ t.acts.filter _ ↔ a ∈ s.acts.filter _
@@ -370,13 +363,13 @@ theorem drop (S : b.Beside z base acts log freed t s) (near : Near b z acts)
       exact S.copies r copy
   · intro y hy
     have old := S.accessed y hy
-    rcases placeCases (sites y hy) with ⟨i, ci, hi, at', stands⟩ | ⟨_, stands⟩
+    rcases placeCases near.inside (sites y hy) with ⟨X, rest, hX, at', stands⟩ | ⟨_, stands⟩
     · have ks := keep s y.place.root (by
         rw [at']
-        exact copyRoot i (List.getElem?_eq_some_iff.mp hi).1)
+        exact copyRoot X.index (near.inside X hX).bound)
       have kt := keep t (b.onStack z y.place).root (by
         rw [stands]
-        exact cellRoot ci (List.mem_of_getElem? hi))
+        exact cellRoot X hX)
       exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 old)
     · rw [stands] at old ⊢
       by_cases at' : ∃ n, y.place.root = .binding act n
@@ -397,17 +390,17 @@ theorem drop (S : b.Beside z base acts log freed t s) (near : Near b z acts)
 
 /-- The root of a cleaned object is emptied below, where no cell, binding or
 access of the step is. -/
-theorem free (S : b.Beside z base acts log freed t s) {r : Root} (object : ∀ a name, r ≠ .binding a name)
-    (cells : ∀ cl ∈ b.cells, (b.starter.reached cl.cell).root ≠ r)
+theorem free (S : b.Beside parts z base acts log freed t s) {r : Root} (object : ∀ a name, r ≠ .binding a name)
+    (cells : ∀ cl ∈ parts, (b.starter.reached cl.cell).root ≠ r)
     (off : ∀ y ∈ log, (b.onStack z y.place).root ≠ r) :
-    b.Beside z base acts log (fun q => freed q ∨ q = r) (t.setRoot r none) s := by
+    b.Beside parts z base acts log (fun q => freed q ∨ q = r) (t.setRoot r none) s := by
   have keep : ∀ q, q ≠ r → (t.setRoot r none).root? q = t.root? q ∧
       (t.setRoot r none).rootExists q = t.rootExists q :=
     fun q ne => ⟨Store.root?_setRoot_other _ _ ne, rootExists_acts rfl q⟩
   refine ⟨?_, ?_, ?_, ?_, ?_, S.others⟩
-  · intro i cl hi
-    have kt := keep _ (cells cl (List.mem_of_getElem? hi))
-    exact projects_left kt.1 kt.2 (S.cells i cl hi)
+  · intro X hX
+    have kt := keep _ (cells X hX)
+    exact projects_left kt.1 kt.2 (S.cells X hX)
   · intro a ha
     refine ⟨(S.own a ha).1, fun name plain => ?_⟩
     rw [(keep _ (object a name).symm).1]

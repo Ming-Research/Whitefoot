@@ -1187,7 +1187,7 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
     rw [framesY, frames]
     rfl
   have down := low
-  rw [MemberRows.rowThen (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+  rw [MemberRows.rowThen (run.pair.related.shared.ended.1.trans run.unended) run.starter liveY
     (room faithful run.pair.inside.reaches) emptyY (modeY.trans mode) framesM rowM] at down
   have lookV' : o.varied.strand? v.id = some v := by rw [idV]; exact lookV
   have lookA' : o.actual.strand? v.id = some v := by rw [idV, ← tv]; exact lookA

@@ -103,7 +103,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
     rfl
   have up : e = ofRow evs ++ added ctl := effects_added raw stays (by rintro _ _ _ rfl; simp [Control.waits] at quiet)
     (by rintro _ _ _ _ rfl; simp [Control.waits] at quiet) named
-  have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
+  have live : m.ended = none := run.pair.related.shared.ended.1.trans run.unended
   have framesM : y.frames =
       f :: (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) := by
     rw [framesY, frames]
@@ -136,7 +136,7 @@ theorem of_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running 
     memberStands C P Q c env J T L m n os o x later y faithful run
   obtain ⟨hend, _, full⟩ := stepStrand_next_shape raw
   rw [stepStrand_pending hend h.look h.live full owes] at raw
-  have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
+  have live : m.ended = none := run.pair.related.shared.ended.1.trans run.unended
   have below := stepStrand_pending (c := c) live run.starter liveY (room faithful run.pair.inside.reaches)
     (p := q.onStack o.site x.id) (rest := rest.map (Pending.onStack o.site x.id)) (by rw [pendingY, owes]; rfl)
   obtain ⟨m', e', next⟩ := owed_defined fun why stuck =>

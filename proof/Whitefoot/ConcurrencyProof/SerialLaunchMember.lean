@@ -390,7 +390,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
         (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) es' next')
         (((RowEvent.accesses (evs'.map (RowEvent.onStack o.site x.id))).filter Access.shared).map
           fun _ => Effect.shared) :=
-    (stepStrand_row (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+    (stepStrand_row (run.pair.related.shared.ended.1.trans run.unended) run.starter liveY
       (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl) (modeY.trans mode)).trans
       ((SerialLower.rowStep_of (st := { y with steps := y.steps + 1 }) framesM rowM).trans
         (FrameSites.inOrder_shape (inner _ (Nat.le_succ _) _)))
@@ -412,7 +412,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   have countsM : (rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))).counts f.origin =
       (rowMachine o.varied v.id alone evs').counts f.origin := by
     rw [ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts, originsV]
-    exact (run.pair.related.1.counts _).trans (h.position.counts _ under)
+    exact (run.pair.related.shared.counts _).trans (h.position.counts _ under)
   have selfN := launched_self (u := rowMachine n x.id above evs) (t := { x with steps := x.steps + 1 }) (f := f)
     (fs := fs) (es := es) (next := next) rfl
     ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands n x.id above evs) x.id).trans h.look)

@@ -118,17 +118,18 @@ theorem serial_tail (path : SerialReaches c env a u) (early : ¬ AfterIncomplete
 
 /-- The relation of two adjacent levels, from its reading site by site. -/
 theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
-    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os) : LevelRelated c env T L m n := by
+    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os) {ps : List Place}
+    (held : ∀ o ∈ os, o.Holds c env ps) : LevelRelatedAt c env T L ps m n := by
   obtain ⟨defined, together⟩ := (relatedByRegion C P Q c env J T L m n os above sites).mpr holds
   exact ⟨shared, os, sites.distinct, fun o ho => ⟨(sites.sites o ho).level, (sites.sites o ho).isOpen⟩,
-    sites.covers, defined, together⟩
+    sites.covers, defined, together, held⟩
 
 /-- The sites `LevelRelated` gives, with the relation read site by site. -/
-theorem sites_of (above : LevelAbove c env J T L n) (related : LevelRelated c env T L m n) :
-    ∃ os, n.LevelSites c env T L os ∧ m.LevelAt L n os := by
-  obtain ⟨_, os, distinct, opens, cover, defined, together⟩ := related
+theorem sites_of (above : LevelAbove c env J T L n) (related : LevelRelated c env T L m n)
+    (ps : List Place) : ∃ os, n.LevelSites c env T L os ∧ m.LevelAt L n os ∧ ∀ o ∈ os, o.Holds c env ps := by
+  obtain ⟨_, os, distinct, opens, cover, defined, together, held⟩ := related ps
   have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
-  exact ⟨os, sites, (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩⟩
+  exact ⟨os, sites, (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩, held⟩
 
 /-- A step of a source outside every open site, which is no member of a site of
 the level, launches none and is not the host's termination, is its step below. -/
@@ -143,9 +144,11 @@ theorem source_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : Lev
   have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
   have reach := pair.outside.reaches
   obtain ⟨y, look, active, idle⟩ := stepping all reach step host
-  obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
-  obtain ⟨out, free⟩ := apart os
+  have apart' := fun os sites holds => apart os
     ⟨all, pair.outside, ReadyArrivalsProof.running_of_stepAt step, .refl n, reach, sites, holds⟩
+  have free : n.levelMember L src.concerns = false := by
+    obtain ⟨os, sites, holds, _⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related []
+    exact (apart' os sites holds).2
   have stays : src.under L n = src := by
     cases src with
     | strand z => simp [StepSource.under, show n.levelMember L z = false from free]
@@ -156,9 +159,11 @@ theorem source_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : Lev
     ⟨y, look, active, fun ids cells next mode pending =>
       SerialLower.waiting_of_clear (idle ids cells next mode pending)⟩ early).2.1
   rw [stays] at kept ⊢
+  refine ⟨kept, .of_each fun ps => ?_⟩
+  obtain ⟨os, sites, holds, held⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related ps
   obtain ⟨m', below, shared, sites', holds'⟩ := outsideStepLowers C P Q c env J T L m n n' os src faithful pair
-    sites holds host out early (fun launch => absurd launch kind) step
-  exact ⟨kept, m', below, related_of ⟨faithful, serial_tail pair.outside early step⟩ shared sites' holds'⟩
+    sites holds host (apart' os sites holds).1 early (fun launch => absurd launch kind) step
+  exact ⟨m', below, related_of ⟨faithful, serial_tail pair.outside early step⟩ shared sites' holds' held⟩
 
 /-- A step of kind `others` that a strand takes, or the host for a strand, is
 one below. -/
@@ -301,7 +306,7 @@ theorem terminate_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : 
   have allM : Everywhere (P := P) c (env.below L) J T := everywhere faithful _
   have reach := pair.outside.reaches
   have live := ReadyArrivalsProof.running_of_stepAt step
-  have shared := pair.related.1
+  have shared := pair.related.shared
   have liveM : m.ended = none := shared.ended.1.trans live
   have room : m.exhausted (env.below L) = false := by
     obtain ⟨_, _, facts⟩ := allM m pair.inside.reaches
@@ -309,15 +314,16 @@ theorem terminate_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : 
     intro t _
     simp [facts.inexhaustible t.id t.steps]
   obtain ⟨k, status, input, le, rfl⟩ := terminate_at step
-  obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
-  refine ⟨root_early allM pair.inside.reaches liveM, terminated m status,
+  refine ⟨root_early allM pair.inside.reaches liveM, .of_each fun ps => ?_⟩
+  obtain ⟨os, sites, holds, held⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related ps
+  refine ⟨terminated m status,
     terminate_of liveM room input (by rw [shared.taken.2.1]; exact le),
     related_of (os := os)
       ⟨faithful, serial_tail (src := .terminate) pair.outside (root_early all reach live) step⟩
       (terminated_shared shared)
       ⟨sites.distinct, fun o ho => ⟨(sites.sites o ho).level,
         terminated_open all reach step (sites.sites o ho).isOpen⟩, sites.covers⟩
-      ⟨fun o ho => ?_, holds.roots, holds.acts, holds.gone, holds.strands, holds.members⟩⟩
+      ⟨fun o ho => ?_, holds.roots, holds.acts, holds.gone, holds.strands, holds.members⟩ held⟩
   obtain ⟨r, low, roots, acts, starter⟩ := holds.sites o ho
   obtain ⟨r', low', same⟩ := (lowerLocal C P Q c env J T L n o ⟨faithful, pair.outside⟩ (sites.sites o ho) r
     low).2.2.2.2 _ (terminated_same o n status)

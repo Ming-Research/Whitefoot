@@ -395,7 +395,7 @@ theorem member_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runn
   have above := raw
   rw [stepStrand_pending hend h.look h.live full owes] at above
   have below := low
-  rw [stepStrand_pending (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+  rw [stepStrand_pending (run.pair.related.shared.ended.1.trans run.unended) run.starter liveY
     (SerialMemberStep.room faithful run.pair.inside.reaches) (p := q.onStack o.site x.id)
     (rest := rest.map (Pending.onStack o.site x.id)) (by rw [pendingY, owes]; rfl)] at below
   have framesM : y.frames ≠ [] := by

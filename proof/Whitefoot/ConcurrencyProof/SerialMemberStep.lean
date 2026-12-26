@@ -209,7 +209,7 @@ theorem row_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
     memberStands C P Q c env J T L m n os o x later y faithful run
   obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, reachV, rowV, checked, kind, same, _, known, twins⟩ :=
     row_known h b run.listed run.first layer empty frames row
-  have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
+  have live : m.ended = none := run.pair.related.shared.ended.1.trans run.unended
   obtain ⟨below, evs₂, ctl₂, rowM⟩ := row_runs faithful run.pair.inside.reaches live run.starter liveY
     (by rw [pendingY, empty]; rfl) (modeY.trans mode)
     (f := f) (fs := fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)

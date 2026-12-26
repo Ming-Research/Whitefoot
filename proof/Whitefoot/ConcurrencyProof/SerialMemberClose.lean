@@ -57,12 +57,12 @@ theorem like_running (faithful : ChoiceFaithful (P := P) c env J T)
   exact {
     recordL := (FrameStep.inv_reaches run.pair.inside.reaches (FrameStep.inv_start c)).record
     recordR := (FrameStep.inv_reaches run.pair.outside.reaches (FrameStep.inv_start c)).record
-    ended := run.pair.related.1.ended
-    taken := run.pair.related.1.taken
-    objects := run.pair.related.1.objects
-    walks := run.pair.related.1.walks
-    counts := run.pair.related.1.counts
-    history := run.pair.related.1.history
+    ended := run.pair.related.shared.ended
+    taken := run.pair.related.shared.taken
+    objects := run.pair.related.shared.objects
+    walks := run.pair.related.shared.walks
+    counts := run.pair.related.shared.counts
+    history := run.pair.related.shared.history
     roots := fun _ no => no.elim
     live := fun _ no => no.elim
     strands := fun _ no => no.elim

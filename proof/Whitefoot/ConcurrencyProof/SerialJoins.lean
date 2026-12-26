@@ -745,14 +745,21 @@ theorem changed_cell {cl : CellPart} (ok : reduceCell m y r acts cl = .ok n) :
     · cases ok
       exact changed_emit _ _ _ (quiet_reads acts _)
 
-/-- A join's reductions change the roots of the cells alone. -/
+theorem changed_parts : ∀ {parts : List CellPart} {m n : Machine P}, reduceParts m y r acts parts = .ok n →
+    Changed (fun x => ∃ d ∈ parts, x = (d.cell.redirectBy r.redirect).root) m n := fun {parts m n} ok =>
+  reduceParts_keeps (R := Changed (fun x => ∃ d ∈ parts, x = (d.cell.redirectBy r.redirect).root) m) ok
+    (.refl _ _) fun _ _ x mem h first => h.trans ((changed_cell first).mono fun _ e => ⟨x, mem, e⟩)
+
+theorem quiet_family (acts : List ActId) (i : Nat) (cells : List Cell) :
+    ∀ k ∈ familyReads acts i cells, hostKind k = false := by
+  intro k hk
+  obtain ⟨_, _, _, rfl⟩ := familyReads_mem hk
+  rfl
+
+/-- A join's reductions change the roots of the parts they combine alone. -/
 theorem changed_cells {cells : List Cell} (ok : reduceCells m y r acts 0 cells = .ok n) :
-    Changed (fun x => ∃ d : CellPart, d.In cells ∧ x = (d.cell.redirectBy r.redirect).root) m n :=
-  reduceCells_each (R := Changed (fun x => ∃ d : CellPart, d.In cells ∧ x = (d.cell.redirectBy r.redirect).root) m) ok
-    (fun ks reads => changed_emit _ _ _ fun k hk => by
-      obtain ⟨_, _, _, rfl⟩ := reads k hk
-      rfl)
-    (fun _ _ x mem h first => h.trans ((changed_cell first).mono fun _ e => ⟨x, mem, e⟩))
+    Changed (fun x => ∃ d ∈ joinedParts m.store acts 0 cells, x = (d.cell.redirectBy r.redirect).root) m n :=
+  (changed_emit _ _ _ (quiet_family acts 0 cells)).trans (changed_parts ok)
 
 /-! ### The same writes in two stores -/
 
@@ -874,23 +881,35 @@ theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {cl : C
       simp only [test]
       exact ⟨_, rfl, emits _ _⟩
 
-theorem same_cells {Z : Root → Prop} : ∀ {cells : List Cell} {m m' n : Machine P} {i : Nat},
-    SameOn Z m.store m'.store → (∀ cl ∈ cells, Z (cl.cell.redirectBy r.redirect).root) →
-    (∀ a ∈ acts, ∀ j, Z (.binding a (copyName j))) → reduceCells m y r acts i cells = .ok n →
-      ∃ n', reduceCells m' y' r acts i cells = .ok n' ∧ SameOn Z n.store n'.store
-  | [], m, m', n, i, same, _, _, ok => by
-    simp only [reduceCells, Except.ok.injEq] at ok
+theorem same_parts {Z : Root → Prop} : ∀ {parts : List CellPart} {m m' n : Machine P},
+    SameOn Z m.store m'.store → (∀ cl ∈ parts, Z (cl.cell.redirectBy r.redirect).root) →
+    (∀ a ∈ acts, ∀ j, Z (.binding a (copyName j))) → reduceParts m y r acts parts = .ok n →
+      ∃ n', reduceParts m' y' r acts parts = .ok n' ∧ SameOn Z n.store n'.store
+  | [], m, m', n, same, _, _, ok => by
+    simp only [reduceParts, Except.ok.injEq] at ok
     subst ok
     exact ⟨m', rfl, same⟩
-  | cl :: cs, m, m', n, i, same, targets, copies, ok => by
-    cases h : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h] at ok
+  | cl :: cs, m, m', n, same, targets, copies, ok => by
+    cases h : reduceCell m y r acts cl with
+    | error e => simp [reduceParts, h] at ok
     | ok u =>
-      simp only [reduceCells, h] at ok
+      simp only [reduceParts, h] at ok
       obtain ⟨u', h', same'⟩ := same_cell (y' := y') same (targets cl List.mem_cons_self)
-        (fun a ha => copies a ha i) h
-      obtain ⟨n', ok', done⟩ := same_cells same' (fun c hc => targets c (List.mem_cons_of_mem _ hc)) copies ok
-      exact ⟨n', by simp only [reduceCells, h', ok'], done⟩
+        (fun a ha => copies a ha cl.index) h
+      obtain ⟨n', ok', done⟩ := same_parts same' (fun c hc => targets c (List.mem_cons_of_mem _ hc)) copies ok
+      exact ⟨n', by simp only [reduceParts, h', ok'], done⟩
+
+theorem same_cells {Z : Root → Prop} {cells : List Cell} (same : SameOn Z m.store m'.store)
+    (targets : ∀ cl ∈ joinedParts m.store acts 0 cells, Z (cl.cell.redirectBy r.redirect).root)
+    (copies : ∀ a ∈ acts, ∀ j, Z (.binding a (copyName j))) (ok : reduceCells m y r acts 0 cells = .ok n) :
+    ∃ n', reduceCells m' y' r acts 0 cells = .ok n' ∧ SameOn Z n.store n'.store := by
+  have parts : joinedParts m'.store acts 0 cells = joinedParts m.store acts 0 cells :=
+    joinedParts_congr (fun a ha j => same.get? (r := .binding a (copyName j)) [] (copies a ha j)) cells 0
+  unfold reduceCells at ok ⊢
+  rw [parts]
+  refine same_parts ?_ targets copies ok
+  rw [FrameStep.emit_store, FrameStep.emit_store]
+  exact same
 
 /-! ### The activations a join ends -/
 

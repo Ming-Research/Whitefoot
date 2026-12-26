@@ -229,8 +229,8 @@ variable {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
 
 theorem start_pair (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) :
     LevelPair (P := P) c env T L (Machine.start c) (Machine.start c) := by
-  refine ⟨.refl _, .refl _, ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
-    [], List.nodup_nil, by simp, ?_, by simp, ?_⟩
+  refine ⟨.refl _, .refl _, fun ps => ⟨⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, ⟨rfl, rfl⟩,
+    ⟨rfl, rfl, rfl⟩, rfl⟩, [], List.nodup_nil, by simp, ?_, by simp, ?_, by simp⟩⟩
   · intro st _ z member
     simp [Machine.levelMember, Machine.start] at member
   · exact ⟨fun _ => .nil, fun _ => .nil, fun _ member => by simp [Machine.levelMember, Machine.start] at member,
@@ -388,7 +388,7 @@ theorem descend_all (d : Down) (back : ∀ L, Back (P := P) c env T L)
   | L + 1, n, path => by
     obtain ⟨u, pair⟩ := descend d facts path
     obtain ⟨m, low, ended, shown, rest⟩ := descend_all d back facts L u pair.inside
-    have shared := pair.related.1
+    have shared := pair.related.shared
     refine ⟨m, low, ended.trans shared.ended.1, shown.trans shared.history, fun none => ?_⟩
     obtain ⟨none', free, settled⟩ := (back L u n pair).2.2 none
     obtain ⟨none'', free', settled'⟩ := rest none'

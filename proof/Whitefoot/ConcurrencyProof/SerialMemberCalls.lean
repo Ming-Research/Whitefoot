@@ -530,7 +530,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [framesY, frames]
     rfl
   have down := low
-  rw [MemberRows.rowThen (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+  rw [MemberRows.rowThen (run.pair.related.shared.ended.1.trans run.unended) run.starter liveY
     (room faithful run.pair.inside.reaches) emptyY (modeY.trans mode) framesM rowM] at down
   -- What each control does.
   have origin : x.id <+: f.origin := by
@@ -539,7 +539,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [frames] at own
     exact own
   have countsM : ∀ s store evs, (ReplaySteps.rowMachine m s store evs).counts f.origin = n.counts f.origin :=
-    fun _ _ _ => (ReplaySteps.rowMachine_counts _ _ _ _ _).trans (run.pair.related.1.counts _)
+    fun _ _ _ => (ReplaySteps.rowMachine_counts _ _ _ _ _).trans (run.pair.related.shared.counts _)
   have countsN : ∀ s store evs, (ReplaySteps.rowMachine n s store evs).counts f.origin = n.counts f.origin :=
     fun _ _ _ => ReplaySteps.rowMachine_counts _ _ _ _ _
   have countsA : ∀ s store evs,

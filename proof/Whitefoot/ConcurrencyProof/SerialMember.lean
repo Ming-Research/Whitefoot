@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.SerialBelow
 import Whitefoot.ConcurrencyProof.SerialReduce
 import Whitefoot.ConcurrencyProof.MemberTransfer
+import Whitefoot.ConcurrencyProof.ReplayKeep
 
 /-!
 # The member that runs, its two runs alone, and its starter below
@@ -158,11 +159,23 @@ structure Twin (z : StrandId) (a v : Machine P) : Prop where
 theorem Twin.symm (h : Twin z a v) : Twin z v a :=
   ⟨h.strand.symm, h.trace.symm, h.origins.symm, h.objects.symm, h.walks.symm, h.acts.symm, fun p off => (h.reads p off).symm⟩
 
-/-- Each access of a member's run alone keeps off the cells, and stands for one
-place under a cell where it is under a copy. -/
+/-- Each access of a member's run alone keeps off the parts of the cells, and
+stands for one place under a part where it is under a copy. -/
 def CopyAccesses (b : MemberSite P) (z : StrandId) (a : Machine P) : Prop :=
   ∀ e ∈ a.trace.toList.drop b.start.trace.size, ∀ x, e.kind = .access x →
-    ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach z i x.place = true
+    ReplayKeep.OnSite b (·.In b.cells) z x.place
+
+/-- An access of a member's run alone that is at one of the places a site is
+compared at keeps to the parts the site is compared at. -/
+theorem CopyAccesses.held {o : LevelSite P} (all : CopyAccesses o.site z a) {ps : List Place}
+    (held : o.Holds c env ps) (listed : z ∈ o.ids) (starts : o.site.Starts z k)
+    (path : StepsAlone c env.solo z (fun _ => True) o.site.start a) {e : Event}
+    (he : e ∈ a.trace.toList.drop o.site.start.trace.size) {x : Access} (kind : e.kind = .access x)
+    (mem : x.place ∈ ps) : ReplayKeep.OnSite o.site (· ∈ o.parts) z x.place := by
+  refine ⟨(all e he x kind).1, fun i lt root => ?_⟩
+  obtain ⟨X, inside, index, cover⟩ := (all e he x kind).2 i lt root
+  exact ⟨X, held X ⟨inside, .inr ⟨z, k, a, starts.2.2.2.2.2.2, starts.2.2.2.2.2.1, path, e, he, x, kind, cover⟩⟩ z
+    listed _ mem cover, index, cover⟩
 
 theorem partner (sound : b.Contributions c env T) (starts : b.Starts z k) (legal : b.CopyStarts T z s)
     (path : StepsAlone c env.solo z (fun _ => True) b.start a) :

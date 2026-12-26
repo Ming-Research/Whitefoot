@@ -703,16 +703,13 @@ theorem reduceEach {r : StrandReach} {acts : List ActId} {cells : List CellPart}
       exact ih he fun c hc => targets c (List.mem_cons_of_mem _ hc)
 
 theorem reduces {r : StrandReach} {acts : List ActId} {cells : List Cell}
-    (targets : ∀ x : CellPart, x.In cells → Admits Z r.writeHolding (x.cell.redirectBy r.redirect))
+    (targets : ∀ x ∈ joinedParts n.store acts 0 cells, Admits Z r.writeHolding (x.cell.redirectBy r.redirect))
     (copies : ∀ a ∈ acts, ∀ name, Z (.binding a name)) :
     Both Z K G L S (reduceCells m y r acts 0 cells) (reduceCells n y r acts 0 cells) := by
-  have reads : ∀ k ∈ familyReads acts 0 cells, hostKind k = false := by
-    intro k hk
-    obtain ⟨_, _, _, rfl⟩ := familyReads_mem hk
-    rfl
+  have reads := SerialJoins.quiet_family acts 0 cells
   unfold reduceCells
   rw [joinedParts_congr (fun a ha j => h.get (p := copyPlace a j) (copies a ha _)) cells 0]
-  exact (h.quiet y reads reads).reduceEach (fun x hx => targets x (joinedParts_in hx)) copies
+  exact (h.quiet y reads reads).reduceEach targets copies
 
 theorem results {r : StrandReach} {ids : List StrandId} (known : ∀ i ∈ ids, K i)
     (dests : ∀ i ∈ ids, ∀ x d, n.strand? i = some x → x.resultTo = some d →
