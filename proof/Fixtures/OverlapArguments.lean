@@ -57,14 +57,17 @@ def checkCalls {C P : Type} [Code C P] (c : C) (env : Env) (binding : Place)
   walk c env.unordered (fun m => rowsStayLocalAt c env.unordered m && soloRowsAt c env.solo m)
     (fun _ _ => ()) (fun _ m => forwards m && origins (reads binding m)) 20 () (Machine.start c)
 
-def eitherOrder (ids : List StrandId) : Bool := ids == [[0], [1]] || ids == [[1], [0]]
+-- The launch first reads the reference variables its members name, in the
+-- strand that launches them (`readRefs`); each call then reads its operand.
+def inOrder (ids : List StrandId) : Bool := ids == [[], [0], [1]]
+def eitherOrder (ids : List StrandId) : Bool := inOrder ids || ids == [[], [1], [0]]
 
 -- Check delivery and locality separately so a missing call can be
 -- distinguished from a read attributed to the wrong origin.
 #guard checkCalls code.base {} operand (· == [[], []])
 #guard checkCalls code {} operand (fun _ => true)
 #guard checkCalls code overlapTaken operand (fun _ => true)
-#guard checkCalls code {} operand (· == [[0], [1]])
+#guard checkCalls code {} operand inOrder
 #guard checkCalls code overlapTaken operand eitherOrder
 
 -- The site is in a second activation. Its parameter selects a place in
@@ -94,7 +97,7 @@ def parameter := Place.binding ([], 1) "p"
 #guard checkCalls nested.base {} parameter (· == [[], []])
 #guard checkCalls nested {} parameter (fun _ => true)
 #guard checkCalls nested overlapTaken parameter (fun _ => true)
-#guard checkCalls nested {} parameter (· == [[0], [1]])
+#guard checkCalls nested {} parameter inOrder
 #guard checkCalls nested overlapTaken parameter eitherOrder
 
 -- At launch the repeated operand refers only to the inner binding.
