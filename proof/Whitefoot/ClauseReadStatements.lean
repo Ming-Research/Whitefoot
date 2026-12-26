@@ -90,8 +90,9 @@ true of the machine there (`OwnershipPremises.holds`). That what a reference
 refers to is of the type the state gives it is `ReferentsTyped`'s: chapter 7
 has types of its own for the bindings of a body. -/
 def InvariantRootsLive : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
-    ReferentsTyped → EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+    EveryDescribed KeepsWays → ReferencesSelect → ReferentsTyped →
+    EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
 
@@ -101,7 +102,7 @@ summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
-    ReferencesSelect → ReferentsTyped → InvariantRootsLive →
+    EveryDescribed KeepsWays → ReferencesSelect → ReferentsTyped → InvariantRootsLive →
       EveryDescribed fun R src _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/

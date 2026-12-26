@@ -401,14 +401,15 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine S
   follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
 
 def WritesTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → OthersAndAtomic → EveryDescribed WritesTake
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → OthersAndAtomic →
+    EveryDescribed WritesTake
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
 root's version, which is the source's (`SourceRootsTyped`). -/
 def ExpressionsTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → OthersAndAtomic →
-    EveryDescribed ExpressionsTake
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
 
@@ -559,8 +560,8 @@ the arrival has the complete values the row can read at a walk
 (`KeepsComplete`), and that the versions follow the store after an act that
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → EveryDescribed StepsTakeEdges
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
 
 /-- From the step that executed a row to the strand's next arrival, the
 releases it owes, its wait and the steps of other sources leave what its edge's
@@ -568,13 +569,13 @@ acts left, wherever the state at the next point reads; and the way to that point
 passes the joins, headers and invariant statements between, its arrivals agreeing
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → EveryDescribed FormsTake
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed FormsTake
 
 end Kernel

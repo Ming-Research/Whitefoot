@@ -1,5 +1,7 @@
 import Fixtures.StateCounterexamples
 import Fixtures.StatementInstances
+import Whitefoot.DescribeStatements
+import Whitefoot.StateProof.Beside
 
 /-!
 # A parameter that refers to a descriptor word
@@ -18,9 +20,11 @@ taken, the state after it covers the arrival, `q` is valid, and `q` selects no
 target, since the length admits no element.
 
 No program makes that entry, since no reference a program passes for writing is
-to such a word [TYPE-2]. A proof of `ReferencesSelect` therefore needs, of each
-activation, that the places its parameters refer to are parts of typed values of
-the callers, and none a word of a layout.
+to such a word [TYPE-2]. `ArgumentsLed`, which `WaysKept` says of each beginning
+of an activation, refuses it (`not_led`), and holds of an entry with `p` at an
+element of the array (`element_led`). A later machine of an activation can meet
+all that an entry asks and be so, where the body gave `p` such a reference to
+read through. So a run begins where its activation does (`Reader.BeginsAt`).
 -/
 
 namespace WordReferents
@@ -91,5 +95,62 @@ def after (done : List (Act σ)) (z : Int) : Option (Bool × Bool × Option Bool
 #guard after (acts 0) 0 == some (true, true, some false)
 -- The control: a length that admits the element.
 #guard after (acts 1) 1 == some (true, true, some true)
+
+/-! ## What `ArgumentsLed` says of it -/
+
+/-- Steps from an array of words to a word pass a slot. -/
+theorem through_slot {idx : String → Option Int} {path : SPath} {w : Owned} {q : Path}
+    (walk : walkPath σ idx w (T.arr u64) path = some (q, u64)) :
+    ∃ k r, q = σ.toRelSetting.slotPath (T.arr u64) k ++ r := by
+  cases path with
+  | nil =>
+    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
+    exact absurd walk.2 (by decide)
+  | cons s rest =>
+    obtain ⟨o, tp, el, first, part, ends⟩ := StateProof.Writes.walk_uncons walk
+    have slot : ∃ k, tp = σ.toRelSetting.slotPath (T.arr u64) k := by
+      cases s with
+      | field f =>
+        obtain rfl : ObservationStep.field f = o := Option.some.inj first
+        exact nomatch (show (none : Option (Path × σ.Ty)) = some (tp, el) from part)
+      | payload vn f =>
+        obtain rfl : ObservationStep.payload vn f = o := Option.some.inj first
+        exact nomatch (show (none : Option (Path × σ.Ty)) = some (tp, el) from part)
+      | index x =>
+        obtain ⟨z, _, rfl⟩ := Option.map_eq_some_iff.1 first
+        have shown : ObservationStep.part σ w (T.arr u64) (.index z) =
+            (σ.slot (T.arr u64) w z).map fun k => (σ.toRelSetting.slotPath (T.arr u64) k, u64) := by
+          show (match (some u64 : Option T), σ.slot (T.arr u64) w z with
+            | some el, some k => some (σ.toRelSetting.slotPath (T.arr u64) k, el)
+            | _, _ => none) = _
+          cases σ.slot (T.arr u64) w z <;> rfl
+        rw [shown] at part
+        obtain ⟨k, _, eq⟩ := Option.map_eq_some_iff.1 part
+        exact ⟨k, (congrArg Prod.fst eq).symm⟩
+    obtain ⟨k, rfl⟩ := slot
+    rcases ends with ⟨_, r, _, _, eq⟩ | ⟨_, eq, _⟩
+    · exact ⟨k, r, eq⟩
+    · exact ⟨k, [], by rw [eq, List.append_nil]⟩
+
+/-- The entry with `p` at the length is not one an activation begins with. -/
+theorem not_led : ¬ ArgumentsLed σ sig entered := by
+  intro led
+  have both := led "p" (T.ref u64) "r" (T.ref (T.arr u64)) (.head _) (.tail _ (.head _))
+    ⟨{ path := [] }, .head _⟩ (pl "p") (.ref len) u64 (pl "r") (.ref (pl "obj")) (T.arr u64)
+    (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) rfl
+    (len, u64) (.head _) (pl "obj", T.arr u64) (.head _)
+  obtain ⟨idx, path, w, q, _, walk, eq⟩ := both.1 (by decide +kernel)
+  obtain ⟨k, r, whole⟩ := through_slot walk
+  have one : [Layout.len] = q := congrArg Place.path eq
+  have short := congrArg List.length (one.trans whole)
+  rw [List.length_append] at short
+  have two : (σ.toRelSetting.slotPath (T.arr u64) k).length = 2 := rfl
+  rw [two] at short
+  simp only [List.length_singleton] at short
+  omega
+
+/-- Steps lead from the array to its first element. -/
+theorem element_led : LedTo σ entered.store (pl "obj") (T.arr u64) ((pl "obj").below [Layout.slots, 0]) u64 :=
+  ⟨fun _ => some 0, [.index "i"], arrV [1, 2], [Layout.slots, 0], by decide +kernel, by decide +kernel, rfl⟩
 
 end WordReferents
