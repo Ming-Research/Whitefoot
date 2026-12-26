@@ -45,6 +45,7 @@ import Whitefoot.Prelude.ReadTokens
 import Whitefoot.Prelude.ReadItems
 import Whitefoot.Prelude.ReadProof
 import Whitefoot.Prelude.Linked
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval

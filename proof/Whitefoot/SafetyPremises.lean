@@ -152,8 +152,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   the frame, where those statements speak of a run (#2088). #762 reads both
   views from one source.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
-  L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
-  #762 reads; #2088 owes its premises).
+  L9). For an execution that takes no parallel group's permission,
+  `ProvesHoldsOfCover` gives it where the answers are the states', which #762
+  reads; #2088 owes its premises, and one of them, `RunningCovered`, asks that
+  the states cover every running frame. The states need not cover a member of an
+  overlapped execution, so there `holds` needs another ground, which #2118
+  owes.
 - `counted`: each range a machine holds has a count that is a `u64`, whether
   or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
@@ -261,14 +265,9 @@ structure CallPremises : Prop where
 
 /-! ## Chapters 8, 10 and 11 -/
 
-/-- No parallel group's permission was taken in the execution up to the
-machine: each member ran in order on the strand that reached its group, or no
-group was reached [PAR-1]. A machine keeps every member its execution began,
-so this says it of the whole execution so far, as does the kind below. -/
-def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
-
 /-- An execution up to the machine took a group's permission, whose members
-are strands of their own. -/
+are strands of their own. A machine keeps every member its execution began, so
+this and `NoneTaken` speak of the whole execution so far. -/
 def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
 
 /-- Each machine is of one of the two kinds. -/
@@ -280,8 +279,8 @@ theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapp
     | false => rfl
     | true => exact absurd ⟨x, hx, h⟩ taken
 
-/-- What the states give of the executions whose newest machine is of kind
-`K`.
+/-- What the states give of the executions that overlap no members, whose
+newest machine is `NoneTaken`.
 
 - `describes`: every strand that executes a row next is reached by a symbolic
   run of its activation (`ArrivalsDescribedIn`).
@@ -289,13 +288,13 @@ theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapp
   machine is stuck for a reason of an operation's, a subscript's or a run's,
   since acceptance derived its obligation. A strand that waits at a guard is
   among them: it executes no row next, so `describes` does not speak of it. -/
-structure DescribedKind (K : Machine SourcePt → Prop) : Prop where
+structure DescribedInOrder : Prop where
   describes : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
-    Execution (R.started src start received) env (m :: prior) → K m →
+    Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior)
   stops : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
-    Execution (R.started src start received) env (m :: prior) → K m →
+    Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) →
     ∀ (s : StrandId) (why : String), stepStrand (R.started src start received) env m s = .stop (.stuck why) →
@@ -331,15 +330,21 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   value (`WriteGives`, #2033 and #2025 for a row's writes, #2063 and #1995 about
   a call); and that each value whose measure a relation of the state reads has
   its type (`MeasuresTyped`, #1967).
-- `overlapped`: those that take a permission (#893). Such a member is read in
-  that activation too, but its strand has no record of the activation's entry
-  and joins; its reading is settled with what SAFE-2 says of it. -/
+- `overlapped`: of an execution that takes a permission, only that no strand is
+  stuck for a reason of an operation's, a subscript's or a run's [SAFE-1], since
+  PAR-1 derives each member's obligations with no fact an earlier member
+  establishes (#893). It asks nothing of the members' arrivals: a member may
+  arrive before an earlier one has written what the state records, so the states
+  need not cover them, and SAFE-2 does not speak of them. -/
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
   ordered : SymCode.Ordered (R.symbolic src)
-  inOrder : DescribedKind (R := R) src env start received NoneTaken
-  overlapped : DescribedKind (R := R) src env start received MembersOverlapped
+  inOrder : DescribedInOrder (R := R) src env start received
+  overlapped : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.started src start received) env (m :: prior) → MembersOverlapped m →
+    ∀ (s : StrandId) (why : String), stepStrand (R.started src start received) env m s = .stop (.stuck why) →
+      stuckOwner why ≠ some .operations
 
 /-! ## Chapter 12 -/
 
@@ -349,8 +354,10 @@ structure StatePremises : Prop where
 - `own7`, `facts` and `apart`: what the judges separate, OWN-7's judgment
   separates at the launch (#762); there the cells are lawful, the state's
   answers true and the references well formed (`LaunchFactsHold`: #762 for the
-  state, #2088 and #1881 for its answers, #814 for the references, #1967 for
-  the induction that gives them of each launching machine); and two places of
+  state, #2088 and #1881 for its answers, #2118 for them at a launch in an
+  execution that has already overlapped members, whose states need not cover it,
+  #814 for the references, #1967 for the induction that gives them of each
+  launching machine); and two places of
   different roots the state answers apart are apart as the calls reach them
   (`WidenedApartHolds`, #2018). `launchesSeparate` proves from the three that
   what the judges separate is apart.
