@@ -270,6 +270,7 @@ import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReferenceCounterexamples
 import Fixtures.SettingLaws
+import Fixtures.ValidityDigest
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
