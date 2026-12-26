@@ -352,13 +352,6 @@ theorem lead_below {path : SPath} {w : Option Owned} {ty el : σ.Ty} {t : Path} 
   have h1 := lead_lies path [] w ty el t r h trivial
   rwa [List.append_nil] at h1
 
-theorem lies_nil {ty : σ.Ty} : ∀ {S : SPath}, Lies σ ty S [] → S = []
-  | [], _ => rfl
-  | s :: S, h => by
-    rcases h with ⟨t, el, p', h1, h2, _⟩ | ⟨_, _, _, _, h⟩
-    · exact absurd (List.append_eq_nil_iff.1 h2.symm).1 (stepLies_ne h1)
-    · exact absurd rfl h
-
 theorem past_nil : ∀ {path : SPath}, leadsPast path [] = true → path.all isField = true
   | [], _ => rfl
   | _ :: _, h => h
@@ -372,10 +365,6 @@ theorem past_append : ∀ path S : SPath, leadsPast path (path ++ S) = true
     simp only [List.cons_append, leadsPast, beq_self_eq_true, ↓reduceIte]
     exact past_append path S
   | .index _ :: path, S => past_append path S
-
-theorem past_self (path : SPath) : leadsPast path path = true := by
-  have h := past_append path []
-  rwa [List.append_nil] at h
 
 theorem field_part {o : Owned} {ty el : σ.Ty} {f : String} {i : Nat} (h : σ.field ty f = some (i, el)) :
     (ObservationStep.field f).part σ o ty = some ([i], el) := by
