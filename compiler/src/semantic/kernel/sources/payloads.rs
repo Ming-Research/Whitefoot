@@ -179,9 +179,7 @@ pub(crate) fn payload(
         .or_else(|| match (formed.kind, &formed.goal.claim, &formed.clause) {
             // The analysis form keeps no node for a range clause.
             (RecordKind::HeaderInvariant, Claim::Clause { .. }, Some(clause)) => Some(format!("invariant {clause}")),
-            (RecordKind::RangeEndpoints, _, Some(clause)) => {
-                Some(format!("{} {clause}", if of_type { "invariant" } else { "requires" }))
-            }
+            (RecordKind::RangeEndpoints, _, Some(clause)) => Some(format!("requires {clause}")),
             _ => None,
         })
         .unwrap_or_else(|| described("the construct that owes the goal"));

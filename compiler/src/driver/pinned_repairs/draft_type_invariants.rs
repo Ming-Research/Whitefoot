@@ -485,7 +485,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  place: TypeInvariant\n",
             "\n  atom: f^.at < f^.rows.len\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add an invariant that states `f.at < f.rows.len` to the type ahead of the invariant that contains `invariant forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8`, so that every value of the type satisfies it\n",
+            "\n  mechanical_fix: add an invariant that states `f.at < f.rows.len` to the type ahead of the invariant that contains `invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;`, so that every value of the type satisfies it\n",
         ],
         repaired: &[
             br#"struct Rows {
