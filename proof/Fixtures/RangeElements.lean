@@ -64,8 +64,8 @@ def runOf (t : Whitefoot.Ty) : Option Whitefoot.Ty := refTy (runTy t)
 #guard meets [("q^.cells[0_u64..2_u64][1_u64]", some .bool)] == some (false, true)
 -- The run read at no type, and the run and the element at a type of other elements.
 #guard meets [(run, none)] == some (false, true)
-#guard (runOf .bool).any fun t => meets [(run, some t), (element, some .bool), ("a", some .bool), ("b", some .bool),
-  ("&" ++ element, refTy .bool)] == some (true, false)
+#guard (runOf (.int .u8)).any fun t => meets [(run, some t), (element, some (.int .u8)), ("a", some (.int .u8)),
+  ("b", some (.int .u8)), ("&" ++ element, refTy (.int .u8))] == some (true, false)
 
 /-! ## Fields and pages below an element, and a second range step -/
 
@@ -109,8 +109,9 @@ def exprTys : List (String × MT) :=
 meets the function's equations. -/
 def typedWith (alter : List (String × Option MT)) : Bool :=
   let sp : SourceStateParams runs := {
-    entry := fun _ => some { fn := "parts", params := [("p", shelfRef, true), ("k", word, false), ("j", word, false)],
-      contract := { params := ["p", "k", "j"], result := "result", requires := [], ensures := [] }, ctx := {} },
+    entry := fun _ => some
+      { fn := "parts", params := [("p", shelfRef, true), ("k", word, false), ("j", word, false)],
+        contract := { params := ["p", "k", "j"], result := "result", requires := [], ensures := [] }, ctx := {} },
     declared := fun _ => none,
     litTy := fun _ => none,
     exprTy := fun _ _ e => (alter.lookup (read e)).getD (exprTys.lookup (read e)),
