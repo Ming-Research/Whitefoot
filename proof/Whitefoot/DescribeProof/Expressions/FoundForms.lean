@@ -300,13 +300,13 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
           (t.capture.below ++ path.canonical st.canon)).map Prod.fst) = some p := by
       dsimp only at place
       by_cases own : (t.capture == .plain) = true
-      · rw [if_pos own] at place ⊢
+      · rw [ite_eq_left own] at place ⊢
         obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
         have same : p1 = q := of_guard_some same
         rw [leads, ← same]
         exact place
-      · rw [if_neg own] at place ⊢
+      · rw [ite_eq_right own] at place ⊢
         obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
         have same : p1 = q := of_guard_some same

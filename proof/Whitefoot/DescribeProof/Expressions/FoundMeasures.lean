@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.RootTypes.Values
 import Whitefoot.StateProof.Extend
@@ -260,6 +261,7 @@ theorem measure_at_given (laws : StateLaws σ)
           have source : st.rangeSource root ref = ⟨root, ref, some ref⟩ := by
             unfold State.rangeSource
             rw [projection, canon_of_has well hasRef]
+          dsimp only at inside
           rw [source] at inside
           have listed : y ∈ ver :: ref :: ref :: SPath.subscripts (path.canonical st.canon) := inside
           simp only [List.mem_cons] at listed

@@ -1463,6 +1463,7 @@ import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads
 import Whitefoot.DescribeProof.Expressions.FoundForms
 import Whitefoot.DescribeProof.Expressions.FoundMeasures
+import Whitefoot.DescribeProof.Expressions.KnownMeasures
 import Whitefoot.DescribeProof.Expressions.FoundReads
 import Whitefoot.DescribeProof.Expressions.StaysFound
 import Whitefoot.DescribeProof.Expressions.LaterReads
