@@ -16,7 +16,7 @@ jobs:
           - name: rules
             args: --lib draft_rules
           - name: sources
-            args: --lib semantic::kernel
+            args: --lib -- semantic:: driver::tests::relation_formation
           - name: pinned
             args: --lib pinned_repairs
           - name: ledger
@@ -36,7 +36,8 @@ jobs:
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
           if [ "${{ matrix.name }}" = rules ]; then grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true; fi
           grep -E '^test .*FAILED|test result' "$RUNNER_TEMP/out.txt" || true
-          if [ "${{ matrix.name }}" = ledger ]; then grep -vE '^(ok|test) ' "$RUNNER_TEMP/out.txt" | cut -c1-1200 | tail -400; fi
+          grep 'TMP1955' "$RUNNER_TEMP/out.txt" | grep -v 'Proved$' | grep -v 'unformed \[\]' | sort | uniq -c | head -80 || true
+          if [ "${{ matrix.name }}" = ledger ]; then grep -v TMP1955 "$RUNNER_TEMP/out.txt" | grep -vE '^(ok|test) ' | cut -c1-1200 | tail -400; fi
           sed -n '/^failures:/,$p' "$RUNNER_TEMP/out.txt" | cut -c1-1500 | head -700
           tail -5 "$RUNNER_TEMP/out.txt"
           exit $status

@@ -323,7 +323,7 @@ impl Former<'_, '_> {
             CompareOp::Eq => Rel::Eq,
             CompareOp::Ne => Rel::Ne,
         };
-        Ok(Some(vec![TemplateLiteral { lin, rel }]))
+        Ok(Some(vec![TemplateLiteral { lin, rel, unlisted: false }]))
     }
 
     /// Restore reads absent from the normalized comparison. A tag,
@@ -366,6 +366,7 @@ impl Former<'_, '_> {
             Relation::True | Relation::False => Some(vec![TemplateLiteral {
                 lin: Template::constant(Num::ONE),
                 rel: Rel::Le,
+                unlisted: false,
             }]),
             Relation::Not(inner) => self.clause_literals(at, roots, inner, !positive)?,
             Relation::And(parts) if positive => {
@@ -397,7 +398,7 @@ impl Former<'_, '_> {
                     (CompareOp::Eq, true) | (CompareOp::Ne, false) => (lin, Rel::Eq),
                     (CompareOp::Ne, true) | (CompareOp::Eq, false) => (lin, Rel::Ne),
                 };
-                Some(vec![TemplateLiteral { lin, rel }])
+                Some(vec![TemplateLiteral { lin, rel, unlisted: atom.unlisted() }])
             }
             _ => None,
         })
@@ -445,7 +446,7 @@ impl Former<'_, '_> {
                 };
                 let mut lin = Template::constant(Num::ZERO);
                 add_scaled(&mut lin, &subscript, &Num::from(-1));
-                TemplateLiteral { lin, rel: Rel::Le }
+                TemplateLiteral { lin, rel: Rel::Le, unlisted: false }
             }
             (ReadStep::Index(offset), ReadCondition::BelowLength) => {
                 let Some(length) = self.length(at, roots, prefix())? else {
@@ -457,14 +458,14 @@ impl Former<'_, '_> {
                 let mut lin = Template::clone(&subscript);
                 add_scaled(&mut lin, &length, &Num::from(-1));
                 lin.constant = lin.constant.plus(&Num::ONE);
-                TemplateLiteral { lin, rel: Rel::Le }
+                TemplateLiteral { lin, rel: Rel::Le, unlisted: false }
             }
             (ReadStep::Payload { variant, .. }, ReadCondition::HasVariant) => {
                 let mut tagged = prefix();
                 tagged.steps.push(ReadStep::Tag);
                 let Some(mut lin) = self.read(at, roots, &tagged)? else { return Ok(None) };
                 lin.constant = lin.constant.minus(&Num::from(i128::from(*variant)));
-                TemplateLiteral { lin, rel: Rel::Eq }
+                TemplateLiteral { lin, rel: Rel::Eq, unlisted: false }
             }
             _ => return Err(StateFailure("a definedness condition does not match its selection".to_owned())),
         };
@@ -988,6 +989,7 @@ fn literal_template(literal: &Literal) -> TemplateLiteral {
     TemplateLiteral {
         lin: lin_template(&literal.lin),
         rel: literal.rel.clone(),
+        unlisted: false,
     }
 }
 

@@ -128,6 +128,15 @@ pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
     )
 }
 
+/// A goal over a ceiling that is itself the equality of values of many parts
+/// [REL-1, DER-2]: only the parts relied on are stated and compared, since the
+/// equality of the whole values is over the ceiling wherever it is read.
+pub(crate) fn state_only_the_parts(goal: &str) -> String {
+    format!(
+        "in place of `{goal}`, state only the equality of each part that is relied on, such as one field of the two values, or a range clause over the elements of an array, and compare only those parts where it is proved, since the equality of the whole values takes every goal it reaches over the ceiling; where a type parameter's function states `{goal}`, call one written for this type"
+    )
+}
+
 /// An unproved goal that names an integer or a length a join gives no bound
 /// because it comes after the `parts` of the joined value's type that a join
 /// bounds [STATE-4]: a binding of its own, whose integer every join bounds.

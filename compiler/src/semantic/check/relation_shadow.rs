@@ -1500,12 +1500,6 @@ impl Env for Environment<'_, '_> {
             // read a part, a type parameter's or a symbolic constant's, the
             // parts below decide at this instance.
             _ if self.types.draft_equality_type(ty) == Some(false) => Parts::Opaque,
-            CheckedType::Array { element, length } if !matches!(length, CheckedConst::Value(_)) => {
-                match self.types.element_type(element) {
-                    Ok(element) if !matches!(self.parts(element), Parts::Opaque) => Parts::Unlisted,
-                    _ => Parts::Opaque,
-                }
-            }
             _ => super::super::kernel::state::Types {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,

@@ -342,7 +342,11 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
                 // type the instance gives it, and one of any other type
                 // parameter is taken as an integer [REL-3].
                 if let Some(ty) = state.type_of(*value)
-                    && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_))
+                    && !matches!(
+                        ty,
+                        CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_) | CheckedType::Array { .. }
+                    )
+                    && !atom.unlisted()
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));
                 }

@@ -199,6 +199,10 @@ impl TypeContext<'_> {
                 )
             })
             .min_by_key(|drafted| drafted.answer.order);
+        for drafted in sources.draft_only.iter().chain(&sources.unrecorded) {
+            eprintln!("TMP1955 {} {:?} {:?}", actual.name, drafted.kind, drafted.answer.outcome);
+        }
+        eprintln!("TMP1955 {} unformed {:?}", actual.name, sources.unformed);
         let unjudged = || self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
         if !sources.unformed.is_empty() {
             return unjudged();

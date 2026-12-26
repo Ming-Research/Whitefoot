@@ -23,7 +23,7 @@ use super::super::state::truth_tag;
 use super::super::tallies::{self, Tally};
 use super::{
     Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed, Limit,
-    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Linear, Meaning, NoEquality, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
     Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version, Written, WrittenComparison,
     bound, compare, equality_parts,
 };
@@ -1053,7 +1053,7 @@ impl Former<'_> {
                         if self.in_range_relation && written == Written::NotEqual && self.env.argument(ty) {
                             return Err(Failure::refused(node, Refusal::NotAnInteger));
                         }
-                        self.equality(node, left, right, ty, self.in_conclusion && written == Written::Equal)?
+                        self.equality(node, left, right, ty)?
                     }
                     // Two integers compared above.
                     _ => return Err(Failure::malformed(node)),
@@ -1079,18 +1079,13 @@ impl Former<'_> {
         }
     }
 
-    /// The parts of `left == right` at type `ty`. Those of an equality of more
-    /// parts than a problem holds atoms are cut to one more than that where it
-    /// is a range clause's `conclusion`: a problem an instance of the clause
-    /// enters is over the ceiling, and the clause as a goal is
-    /// [`super::super::derive`]'s to judge so [DER-2].
+    /// The parts of `left == right` at type `ty`.
     fn equality(
         &self,
         node: NodeId,
         left: Value,
         right: Value,
         ty: CheckedType,
-        conclusion: bool,
     ) -> Formation<Vec<Part>> {
         if matches!(self.env.parts(ty), Parts::Integer) {
             return Ok(vec![Part {
@@ -1099,11 +1094,8 @@ impl Former<'_> {
             }]);
         }
         let (left, right) = (self.place_read(node, &left)?, self.place_read(node, &right)?);
-        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).or_else(|none| match none {
-            NoParts::Past(parts) if conclusion => Ok(parts),
-            NoParts::Past(_) | NoParts::Unlisted => Err(Failure::unsupported(node, Limit::EqualityParts)),
-            NoParts::Opaque => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
-        })
+        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty))
+            .map_err(|NoEquality| Failure::refused(node, Refusal::NotAnEqualityType))
     }
 
     /// An integer part of a value equality's side; a truth value there

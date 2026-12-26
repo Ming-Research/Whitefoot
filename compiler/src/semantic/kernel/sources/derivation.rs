@@ -66,8 +66,6 @@ pub(crate) enum Tested {
     Decided(bool),
     /// Not decided, or tested in a state the basis finds contradictory.
     Admitted,
-    /// It compares values whose parts are not listed: a compiler limit.
-    Unlisted,
 }
 
 /// The one derivation, as the fact sources read it.
@@ -355,7 +353,7 @@ fn basis_of(
     point: Point,
     facts: &[&Fact],
     asked: &[Asked<'_>],
-) -> Result<Option<(Basis, Vec<TermId>)>, StateFailure> {
+) -> Result<(Basis, Vec<TermId>), StateFailure> {
     Basis::new(state, point, facts, asked, &mut |state: &mut State<'_>, out: &Tags, atom: &DomainAtom<ValueId>| {
         constant_atom(state, point, facts, out, atom)
     })
@@ -515,9 +513,7 @@ impl Derivation for One {
     fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
         let facts = state.facts_at(point)?;
         let facts = facts.iter().collect::<Vec<_>>();
-        let Some((mut basis, ids)) = basis_of(state, point, &facts, &[Asked::Relation(relation)])? else {
-            return Ok(false);
-        };
+        let (mut basis, ids) = basis_of(state, point, &facts, &[Asked::Relation(relation)])?;
         let decided = ids.iter().all(|id| basis.decides(*id));
         self.spend(&basis);
         Ok(decided)
@@ -529,9 +525,7 @@ impl Derivation for One {
         let facts = state.facts_at(point)?;
         let facts = facts.iter().collect::<Vec<_>>();
         let truths = [true, false];
-        let Some((mut basis, ids)) = basis_of(state, point, &facts, &truths.map(|truth| Asked::Truth(value, truth)))? else {
-            return Ok(Tested::Unlisted);
-        };
+        let (mut basis, ids) = basis_of(state, point, &facts, &truths.map(|truth| Asked::Truth(value, truth)))?;
         let decided = truths.into_iter().zip(ids).find(|(_, id)| basis.decides(*id));
         let tested = match decided {
             Some((truth, _)) if !basis.contradictory() => Tested::Decided(truth),
@@ -544,9 +538,7 @@ impl Derivation for One {
     fn deciding(&mut self, state: &mut State<'_>, point: Point, value: ValueId, truth: bool) -> Result<Vec<Fact>, StateFailure> {
         let facts = state.facts_at(point)?;
         let facts = facts.iter().collect::<Vec<_>>();
-        let Some((mut basis, ids)) = basis_of(state, point, &facts, &[Asked::Truth(value, truth)])? else {
-            return Ok(Vec::new());
-        };
+        let (mut basis, ids) = basis_of(state, point, &facts, &[Asked::Truth(value, truth)])?;
         let mut constants =
             |state: &mut State<'_>, out: &Tags, atom: &DomainAtom<ValueId>| constant_atom(state, point, &facts, out, atom);
         let needed = basis.deciding(state, &mut constants, ids[0], facts.len())?;

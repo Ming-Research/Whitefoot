@@ -210,8 +210,6 @@ pub(crate) enum Unsupported {
     Unformed(String),
     /// No reachable block holds the record's instruction.
     Unreached,
-    /// A computed value equality whose parts are not listed.
-    EqualityParts,
     /// A range goal or fact the derivation cannot express.
     RangeClause,
     /// A local invariant with a written certificate the certificate checker
@@ -1012,10 +1010,6 @@ impl<'c> Walk<'c> {
         };
         let value = state.class(*scrutinee)?;
         let decided = match derivation.condition(state, point, value)? {
-            Tested::Unlisted => {
-                self.stop(record, Unsupported::EqualityParts);
-                return Ok(());
-            }
             Tested::Admitted => None,
             Tested::Decided(truth) => {
                 let function = self.context.function;
@@ -1450,14 +1444,8 @@ impl<'c> Walk<'c> {
                 value,
                 ..
             } => return Self::publish_checked(state, derivation, point, result, std::slice::from_ref(value)),
-            IrOperation::ValueEquality { .. } => {
-                // What it states is read where its truth is.
-                let result = state.class(result)?;
-                if *super::truth::stated(state, result)? == super::truth::Stated::Unlisted {
-                    self.sources.unformed.push(Unsupported::EqualityParts);
-                }
-                return Ok(());
-            }
+            // What it states is read where its truth is.
+            IrOperation::ValueEquality { .. } => return Ok(()),
             IrOperation::NumericConversion {
                 mode: IrConversionMode::Wrap,
                 source_type,

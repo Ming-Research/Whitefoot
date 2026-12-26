@@ -854,6 +854,7 @@ fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
                 constant: n(0),
             },
             rel: Rel::Le,
+            unlisted: false,
         },
         defined,
         unchanged: false,
@@ -919,6 +920,7 @@ fn instances_are_formed_in_two_rounds_and_no_third() {
                 constant: n(0),
             },
             rel: Rel::Le,
+            unlisted: false,
         },
         defined: Vec::new(),
         unchanged: false,
@@ -946,6 +948,7 @@ fn each_conclusion_holds_only_where_its_reads_are_defined() {
             constant: n(1),
         },
         rel: Rel::Le,
+        unlisted: false,
     };
     let fact = clause(vec![nonnegative(0, vec![live])]);
     for (length, refuted) in [(0, false), (1, true)] {
@@ -1030,6 +1033,7 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
                     constant: n(-value),
                 },
                 rel: Rel::Eq,
+                unlisted: false,
             },
             defined: Vec::new(),
             unchanged: false,
@@ -1055,6 +1059,7 @@ fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
                 constant: n(0),
             },
             rel: Rel::Le,
+            unlisted: false,
         },
         defined: Vec::new(),
         unchanged: false,
@@ -1117,6 +1122,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
                         constant: n(0),
                     },
                     rel: Rel::Eq,
+                    unlisted: false,
                 },
                 defined: Vec::new(),
                 unchanged: false,
@@ -1176,6 +1182,7 @@ fn instances_of_two_rounds_count_together_against_the_ceiling() {
                 constant: n(0),
             },
             rel: Rel::Le,
+            unlisted: false,
         },
         defined: Vec::new(),
         unchanged: false,
@@ -1208,6 +1215,7 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
                 constant: n(0),
             },
             rel: Rel::Le,
+            unlisted: false,
         },
         defined: Vec::new(),
         unchanged: false,
@@ -1443,6 +1451,7 @@ fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
             }],
             rules: Vec::new(),
             named: Vec::new(),
+            unlisted: false,
         };
         super::problem::hold(&mut problem, negated.clone(), true);
         let part = super::shortcut::part(&problem, &negated).expect("a part");
@@ -1495,6 +1504,7 @@ fn the_shortcut_takes_no_literal_of_a_case() {
             conclusions: vec![none],
         }],
         named: Vec::new(),
+        unlisted: false,
     };
     let negated = vec![vec![Literal::at_most(&c(1), &x(x0))]];
     super::problem::hold(&mut problem, negated.clone(), true);

@@ -49,6 +49,7 @@ mod self_containment;
 mod sources;
 mod truth_values;
 mod type_invariants;
+mod value_equality;
 mod variants;
 mod window_measures;
 
@@ -58,11 +59,17 @@ use crate::{
     SourceInput,
 };
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict, and a write of the range `out`.
-const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
+/// A certificate whose steps state relations, which the draft's grammar drops
+/// [PRF-1] and the new checker leaves to the active verdict with their
+/// function, and a write of the range `out`.
+const KEPT: &str = "  let whole = out^.len;
+  let halves = whole / 2_u64;
+  for (pair in 0_u64..halves) {
+    invariant even: 2_u64 * pair + 2_u64 <= whole {
+      use (2_u64 * halves <= whole);
+      use 2 times (pair < halves);
+    }
+  }
   for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;

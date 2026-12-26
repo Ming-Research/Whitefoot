@@ -116,6 +116,9 @@ impl Template {
 pub(crate) struct TemplateLiteral {
     pub(crate) lin: Template,
     pub(crate) rel: Rel,
+    /// Whether each instance of it puts the problem over the atoms' ceiling
+    /// ([`Problem::unlisted`]).
+    pub(crate) unlisted: bool,
 }
 
 /// One conclusion of a clause, with the literals that state where the reads
@@ -274,6 +277,7 @@ pub(crate) trait Reads {
         values: &[Lin],
         formed: &mut HashMap<usize, Lin>,
     ) -> Result<Literal, StateFailure> {
+        self.problem().unlisted |= template.unlisted;
         Ok(Literal {
             lin: self.instance_lin(&template.lin, values, formed)?,
             rel: template.rel.clone(),
@@ -441,7 +445,8 @@ impl Problem {
     /// counting its expression atom and one atom for each distinct member of
     /// its set. A join's
     /// inclusion of its selector in some inputs' numbers is no exclusion,
-    /// and its members are integers.
+    /// and its members are integers. An equality whose parts are not listed
+    /// is more than any number of atoms.
     pub(crate) fn size(&self) -> usize {
         let exclusions: BTreeSet<(&Lin, &[Num])> = self
             .given
@@ -454,6 +459,9 @@ impl Problem {
                 _ => None,
             })
             .collect();
+        if self.unlisted {
+            return usize::MAX;
+        }
         self.atoms.len() + exclusions.iter().map(|(_, set)| set.len() + 1).sum::<usize>()
     }
 }

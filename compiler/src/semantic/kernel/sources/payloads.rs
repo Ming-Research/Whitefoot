@@ -241,6 +241,7 @@ pub(crate) fn payload(
                 alternatives
             }
         },
+        Disposition::OverCeiling(_) if equates_parts(&formed.goal.claim) => vec![words::state_only_the_parts(&obligation)],
         Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
     Ok(Some(Payload {
@@ -254,6 +255,25 @@ pub(crate) fn payload(
         first_not_derived,
         repairs,
     }))
+}
+
+/// Whether `claim` is the equality of two values of more than one part, or
+/// concludes one.
+fn equates_parts(claim: &Claim) -> bool {
+    fn equates<K>(relation: &Relation<K>) -> bool {
+        match relation {
+            Relation::Atom(Atom::Compare(atom)) => atom.op() == CompareOp::Eq,
+            // A payload part's, where both values hold its variant.
+            Relation::Or(ways) => ways.last().is_some_and(equates),
+            _ => false,
+        }
+    }
+    match claim {
+        Claim::Relation(Relation::And(parts)) => parts.iter().all(equates),
+        Claim::Relation(relation) => relation.names_unlisted(),
+        Claim::Clause { clause, .. } => clause.conclusions.iter().any(Relation::names_unlisted),
+        Claim::Defined(_) | Claim::Instance(_) | Claim::Separation(_) => false,
+    }
 }
 
 /// The instance a contract's or an invariant's goal is judged of [REL-6,

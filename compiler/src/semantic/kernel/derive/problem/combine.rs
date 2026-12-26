@@ -130,6 +130,7 @@ impl Former<'_, '_> {
             Relation::Not(inner) => self.member(inner, !positive)?,
             Relation::Atom(Atom::Domain(atom)) => self.domain(atom, positive)?,
             Relation::Atom(Atom::Compare(atom)) => {
+                self.problem.unlisted |= atom.unlisted();
                 let lin = self.sum(atom.terms(), atom.constant())?;
                 let literal = match atom.op() {
                     CompareOp::Le => Literal::at_most(&lin, &Lin::default()),

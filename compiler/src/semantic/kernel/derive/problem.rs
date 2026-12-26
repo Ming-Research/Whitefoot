@@ -1259,7 +1259,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let stated = truth::stated(self.state, whole)?;
         let (holds, fails) = (is(this, true), is(this, false));
         match stated.as_ref() {
-            Stated::Unlisted | Stated::Nothing => {}
+            Stated::Nothing => {}
             Stated::Row { operation, operands } => {
                 let mut tags = Vec::with_capacity(operands.len());
                 for operand in operands {

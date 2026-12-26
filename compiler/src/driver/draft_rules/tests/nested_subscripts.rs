@@ -46,7 +46,7 @@ fn caller(callee: &str, width: &str) -> String {
     )
 }
 
-/// `probe`, whose last statement returns 0, with an equality before it that
+/// `probe`, whose last statement returns 0, with a certificate before it that
 /// leaves it to the active verdict.
 pub(super) fn undecided(probe: &str) -> String {
     probe

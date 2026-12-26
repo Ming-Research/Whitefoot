@@ -485,7 +485,7 @@ fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
-/// says nothing of the one selected after, also where an equality leaves the
+/// says nothing of the one selected after, also where a certificate leaves the
 /// function to the active verdict.
 #[test]
 fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
