@@ -428,7 +428,7 @@ theorem test_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.
     · exact one (is.symm.trans test)
     · unfold valueForm? at test
       split at test
-      · next eq => exact two (is.symm.trans eq)
+      · next eq => exact two (is.symm.trans (eq_of_beq eq))
       · cases test
   exact choice_quiet stands (apart _ (by decide) (by decide)) (apart _ (by decide) (by decide)) k
 

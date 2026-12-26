@@ -241,6 +241,22 @@ theorem walks_eat (rd : ActReads σ) : ∀ fuel, WalksEat rd fuel
             · exact gives_map (ih.steps _ _ _) fun _ h => h
         · exact gives_none
 
+/-- The acts of the walks within `fuel` neither place a root nor let one
+leave. -/
+structure WalksRootless (rd : ActReads σ) (fuel : Nat) : Prop where
+  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Rootless x.1
+  run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Rootless x.1
+  measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) Rootless
+  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Rootless x.1
+  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Rootless x.1
+
+theorem walks_rootless (rd : ActReads σ) (fuel : Nat) : WalksRootless rd fuel :=
+  have eat := walks_eat rd fuel
+  ⟨fun _ _ => (eat.atom _ _).imp fun _ => Eating.rootless, fun _ _ _ => (eat.run _ _ _).imp fun _ => Eating.rootless,
+    fun _ _ _ _ => (eat.measure _ _ _ _).imp fun _ => Eating.rootless,
+    fun _ _ => (eat.place _ _).imp fun _ => Eating.rootless,
+    fun _ _ _ => (eat.steps _ _ _).imp fun _ => Eating.rootless⟩
+
 theorem place_rootless {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
     (h : placeActs rd name fuel p = some (acts, q)) : Rootless acts :=
   Eating.rootless ((walks_eat rd fuel).place name p _ h)
