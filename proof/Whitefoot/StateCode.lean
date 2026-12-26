@@ -2052,6 +2052,8 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A reference type has no owned value: what a binding of it holds is a
   reference or a run (L3). -/
   referent_no_value : ∀ (ty u : σ.Ty) (w : Owned), σ.referent ty = some u → σ.typed w ty = false
+  /-- What a reference refers to is no reference: its referent has a value (L3). -/
+  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
