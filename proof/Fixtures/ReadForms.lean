@@ -102,6 +102,11 @@ def items : List Case := [
   ("nocopy enum E<T> { A(x: T); }",
     [.decl { kind := .enum, name := "E", modifier := .nocopy, header := { generics := [{ name := "T" }] },
              variants := ["A"], fields := [{ name := "x", ty := tyN "T", variant := some "A", site := z }], site := z }]),
+  ("enum E { A(x: u8, y: u8, z: T); }",
+    [.decl { kind := .enum, name := "E", variants := ["A"], site := z,
+             fields := [{ name := "x", ty := tyP "u8", variant := some "A", site := z },
+                        { name := "y", ty := tyP "u8", variant := some "A", site := z },
+                        { name := "z", ty := tyN "T", variant := some "A", site := z }] }]),
   ("nodrop enum E { }", [.decl { kind := .enum, name := "E", modifier := .nodrop, site := z }])]
 
 #eval demand (wrong items)
@@ -126,7 +131,12 @@ def groups : List Case := [
                    results := [{ name := "r", ty := tyN "T" }, { name := "s", ty := tyP "u8" }],
                    row := [.lit "reads", .binder "x", .lit "writes", .binder "y"], waits := true,
                    clauses := [.requires [.binder "y", .lit ".", .lit "len", .lit "==", .lit "1_u64"]] } }] }]),
+  ("interface I { fn a() -> (r: T, s: u8, t: unit) pure; }",
+    [.decl { kind := .interface, name := "I", site := z, members := [{ name := "a", site := z, sig := {
+      results := [{ name := "r", ty := tyN "T" }, { name := "s", ty := tyP "u8" }, { name := "t", ty := tyP "unit" }],
+      row := pureRow } }] }]),
   ("binding B: I { }", [bindingOf (here "I") []]),
+  ("binding B: I { m = g; }", [bindingOf (here "I") [] [{ member := "m", fn := here "g", site := z }]]),
   ("binding B: p::q::I { doc \"d\"; }", [bindingOf (pathOf (.ident "p") ["q", "I"]) []]),
   ("public binding B: std::I<u8, 4, fn g> { m = g; n = p::g::<u8>; o = D::m; q = pkg::D<T>::m::<fn k>; r = ineg.wrap; }",
     [.decl { kind := .binding, name := "B", isPublic := true, site := z,
@@ -147,6 +157,9 @@ def groups : List Case := [
   ("const c: Str = \"a\\n\";", [constOf (tyN "Str") [.str "a\n"]]),
   ("const c: u8 = d;", [constOf (tyP "u8") [.ident "d"]]),
   ("const c: Array<u8, 1> = [1_u8];", [constOf (.name (here "Array") 2 :: [.prim "u8", .const { left := .num 1 }]) [.list 1, .num 1 "u8"]]),
+  ("const c: T = [1_u8, d, 2_u8];", [constOf (tyN "T") [.list 3, .num 1 "u8", .ident "d", .num 2 "u8"]]),
+  ("const c: T = S(a: 1_u8, b: d, c: 2_u8);",
+    [constOf (tyN "T") [.construct (here "S") [] none ["a", "b", "c"], .num 1 "u8", .ident "d", .num 2 "u8"]]),
   ("const c: T = [[1_u8, d], S()];",
     [constOf (tyN "T") [.list 2, .list 2, .num 1 "u8", .ident "d", .construct (here "S") [] none []]]),
   ("const c: T = p::S<u8>(a: 1_u8);",
@@ -192,6 +205,10 @@ def functions : List Case := [
   ("fn f() -> r: unit pure;", [.decl { kind := .func, name := "f", header := { results := unitR, row := pureRow }, site := z }]),
   ("public fn f() -> r: unit pure doc \"d\";",
     [.decl { kind := .func, name := "f", isPublic := true, doc := true, header := { results := unitR, row := pureRow }, site := z }]),
+  ("fn f(a: &T) -> (r: T, s: u8) reads(a) { }",
+    [.decl (fnD { params := [{ name := "a", kind := "&", ty := tyN "T" }],
+                  results := [{ name := "r", ty := tyN "T" }, { name := "s", ty := tyP "u8" }],
+                  row := [.lit "reads", .binder "a"] })]),
   ("fn f() -> r: unit pure { doc \"d\"; }", [.decl (fnD { results := unitR, row := pureRow })]),
   ("fn f<T>(a: T, b: &T, c: &[T]) -> (r: T, s: p::T, t: unit) reads(a), writes(b.x), reads(b.V.y), writes(c[i]), " ++
     "reads(c[i..j].x) waits contract { } { }",
@@ -234,6 +251,22 @@ def contracts : List (String × List Clause) :=
       [.ensures (l ["forall"] ++ [.binder "all"] ++ l ["("] ++ [i] ++ l ["in"] ++ [a] ++ l [".."] ++ [b] ++ l [","] ++ [j] ++ l ["in"] ++
         [i] ++ l [".."] ++ [b] ++ l [")", "when"] ++ [i] ++ l ["<"] ++ [j] ++ l [","] ++ [j] ++ l ["<"] ++ [b] ++ l [":"] ++ [i] ++
         l ["<"] ++ [a] ++ l [","] ++ [a] ++ l ["<"] ++ [j])]),
+    ("define w = a + b - 1_u64; requires w <= b;",
+      [.define "w" (a :: .lit "+" :: b :: l ["-", "1_u64"]), .requires [.binder "w", .lit "<=", b]]),
+    ("ensures forall all(i in a .. b, j in a .. b, k in a .. b) when i < j: i < a, j < a, k < a;",
+      let i : STok := .binder "i"
+      let j : STok := .binder "j"
+      let k : STok := .binder "k"
+      let span : List STok := [.lit "in", a, .lit "..", b]
+      [.ensures ([.lit "forall", .binder "all", .lit "(", i] ++ span ++ [.lit ",", j] ++ span ++ [.lit ",", k] ++ span ++
+        [.lit ")", .lit "when", i, .lit "<", j, .lit ":", i, .lit "<", a, .lit ",", j, .lit "<", a, .lit ",", k, .lit "<", a])]),
+    ("ensures forall all(i in a .. b) when i < a, i < b, a < b: i < a;",
+      let i : STok := .binder "i"
+      [.ensures [.lit "forall", .binder "all", .lit "(", i, .lit "in", a, .lit "..", b, .lit ")", .lit "when", i, .lit "<", a,
+        .lit ",", i, .lit "<", b, .lit ",", a, .lit "<", b, .lit ":", i, .lit "<", a]]),
+    ("ensures when Three(x: v, y: w, z: u): v == w;",
+      [.ensures (l ["when", "Three", "(", "x", ":"] ++ [.binder "v"] ++ l [",", "y", ":"] ++ [.binder "w"] ++ l [",", "z", ":"] ++
+        [.binder "u"] ++ l [")", ":"] ++ [.binder "v", .lit "==", .binder "w"])]),
     ("ensures when Some(value: v): v == a; ensures when r is Both(x: v, y: w): v == w;",
       [.ensures (l ["when", "Some", "(", "value", ":"] ++ [.binder "v"] ++ l [")", ":"] ++ [.binder "v", .lit "==", a]),
        .ensures (l ["when"] ++ [.binder "r"] ++ l ["is", "Both", "(", "x", ":"] ++ [.binder "v"] ++ l [",", "y", ":"] ++ [.binder "w"] ++
@@ -269,6 +302,8 @@ def exprs : List (String × ExprW) :=
    ("a.V.b[1_u8][i.k..&j]", .atom (r "a" [.payload "V" "b", .index one, .range (r "i" [.field "k"]) (.borrow (place "j" z))])),
    ("f()", .call (callOf (here "f"))), ("f(a, 1_u8)", .call (callOf (here "f") [("", r "a"), ("", one)])),
    ("f(a)", .call (callOf (here "f") [("", r "a")])),
+   ("f(a, b, c)", .call (callOf (here "f") [("", r "a"), ("", r "b"), ("", r "c")])),
+   ("S(a: a, b: b, c: c)", .call (callOf (here "S") [("a", r "a"), ("b", r "b"), ("c", r "c")])),
    ("p::f::<u8>(k: a)", .call (callOf (pathOf (.ident "p") ["f"]) [("k", r "a")] [tyP "u8"])),
    ("pkg::q::f(k: a, l: 1_u8)", .call (callOf (pkgP ["q", "f"]) [("k", r "a"), ("l", one)])),
    ("std::S<T>()", .call (callOf (stdP ["S"]) (bare := [tyN "T"]))),
@@ -309,8 +344,19 @@ def bodies : List (String × List StmtW) := [
     [st (.loop none 0), st (.loop (some "l") 1), st (.call (callOf (here "f"))) [1]]),
   ("for (i in 1_u8 .. a) { } for @l (i in a .. b, invariant c: i < b, invariant d: i < b, apart (i, j) { }) { f(); }",
     [st (.forLoop none "i" one (r "a") 0), st (.forLoop (some "l") "i" (r "a") (r "b") 1), st (.call (callOf (here "f"))) [1]]),
-  ("for (i in a .. b, apart (i, j) { use c(i, j); use (i < j); use 2 times (i < j); }) { }",
+  ("for (i in a .. b, apart (i, j) { use c(i, j); use (i < j); use k times (i < j); }) { }",
     [st (.forLoop none "i" (r "a") (r "b") 0)]),
+  ("return a, b, c; let S(b: x, c: y, d: w) = a;",
+    [st (.ret [.atom (r "a"), .atom (r "b"), .atom (r "c")]),
+     st (.letDestr (here "S") [] [("b", "x"), ("c", "y"), ("d", "w")] false (place "a" z) false)]),
+  ("loop (invariant a: x < y, invariant c: x < y, invariant d: x < y) { }", [st (.loop none 0)]),
+  ("for (i in a .. b, invariant c: i < b) { f(); g(); } for (i in a .. b, apart (i, j) { use c(i, j); }) { }",
+    [st (.forLoop none "i" (r "a") (r "b") 0), st (.call (callOf (here "f"))) [0], st (.call (callOf (here "g"))) [0],
+     st (.forLoop none "i" (r "a") (r "b") 1)]),
+  ("if a { } else { f(); g(); } let x = if a { f(); g(); } else { }",
+    [st (.ifS (.atom (r "a")) 0 1), st (.call (callOf (here "f"))) [1], st (.call (callOf (here "g"))) [1],
+     st (.letValue "x" 2), st (.ifS (.atom (r "a")) 3 4) [2], st (.call (callOf (here "f"))) [2, 3],
+     st (.call (callOf (here "g"))) [2, 3]]),
   ("invariant c: a < b; invariant c: a < b { use d(a); } invariant c: a < b { use d(a, b); use (a < b); } f();",
     [st (.call (callOf (here "f")))]),
   ("if a { } if a { f(); } else { } if a { } else if b { f(); g(); } else { g(); }",
@@ -347,7 +393,9 @@ def unreads : List (String × List (ReadRecords.Form × String)) := [
   ("atomic a = &b, c = &d.e when a < c { } atomic a = &b { spawn f(); f(); }",
     [(.atomicStmt, "atomic a = &b, c = &d.e when a < c { }"), (.atomicStmt, "atomic a = &b { spawn f(); f(); }")]),
   ("let x = spawn p::f(a); if a { spawn f(); }", [(.spawnCall, "spawn p::f(a)"), (.spawnCall, "spawn f()")]),
-  ("let x = entry(a.b)^; f(entry(b));", [(.entryPlace, "entry(a.b)^"), (.entryPlace, "entry(b)")]),
+  ("let x = entry(a.b)^; f(entry(b));", [(.entryPlace, "entry(a.b)"), (.entryPlace, "entry(b)")]),
+  ("f(entry(a.b^).c);", [(.entryPlace, "entry(a.b^)")]),
+  ("atomic a = &b, c = &d, e = &g { }", [(.atomicStmt, "atomic a = &b, c = &d, e = &g { }")]),
   ("let x = f(a);", [])]
 
 def sliced (src : String) (s : Site) : String :=
@@ -406,6 +454,8 @@ def graphText : String :=
   "package geo = \"../geo\"; package b = \"../b\"; pkg: []; pkg::a: [pkg]; pkg::a::b: [std::io, geo::v]; " ++
   "entry main = pkg::a::main; entry small = pkg::go { no_heap; }"
 
+def shortGraph : String := "package geo = \"../geo\"; pkg: [pkg::a, pkg::b, std::io]; entry main = pkg::main;"
+
 def graphView : GraphRecord :=
   { bindings := [{ name := "geo", location := "../geo", site := z }, { name := "b", location := "../b", site := z }],
     rows := [row [] [], row ["a"] [pkgP []], row ["a", "b"] [stdP ["io"], pathOf (.ident "geo") ["v"]]],
@@ -413,6 +463,9 @@ def graphView : GraphRecord :=
 
 #guard ((treeFrom "graph_file" graphText).map fun t => Reader.graphShape (readGraph file t)) == some graphView
 #guard ((treeFrom "graph_file" graphText).map (unreadGraph file)) == some []
+#guard ((treeFrom "graph_file" shortGraph).map fun t => Reader.graphShape (readGraph file t)) == some
+  { bindings := [{ name := "geo", location := "../geo", site := z }],
+    rows := [row [] [pkgP ["a"], pkgP ["b"], stdP ["io"]]], entries := [entryOf "main" ["main"] false] }
 #guard ((treeFrom "graph_file" "a: [];").map fun t => (readGraph file t).rows.map (·.path)) == some [pathOf (.ident "a") []]
 #guard ((treeFrom "graph_file" "std::a: [];").map fun t => (readGraph file t).rows.map (·.path)) == some [stdP ["a"]]
 
@@ -480,7 +533,7 @@ def texts : List String :=
 
 def allTaken : List Choice :=
   (texts.flatMap fun s => ((treeFrom "program" s).map choicesIn).getD []) ++
-  ([graphText, "a: [];", "std::a: [];"].flatMap fun s => ((treeFrom "graph_file" s).map choicesIn).getD [])
+  ([graphText, shortGraph, "a: [];", "std::a: [];"].flatMap fun s => ((treeFrom "graph_file" s).map choicesIn).getD [])
 
 /-- The choices no text takes. `graph_segment` derives one segment of a graph
 record for its diagnostics, and no record is read from it. -/
