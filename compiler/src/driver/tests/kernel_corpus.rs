@@ -1415,7 +1415,9 @@ fn the_table_lowering_reads_is_the_same_from_either_checker() {
             for line in std::mem::take(&mut tables.differing) {
                 let entry = (case_name(case), function.function.as_str());
                 match TABLES_DIFFER.iter().find(|(name, of, _)| (*name, *of) == entry) {
-                    Some(known) => drop(listed.insert(*known)),
+                    Some(known) => {
+                        listed.insert(*known);
+                    }
                     None => found.push(format!("{}\t{}\t{line}", entry.0, entry.1)),
                 }
             }
