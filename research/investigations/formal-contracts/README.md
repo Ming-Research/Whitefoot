@@ -28,6 +28,19 @@ loops, are among the 134. In Halo and Firn one decided function,
 `move_results` (`package/halo/vm/calls.wf:55`), is rejected at OP-17 for
 `dest + i`, before the trial as with it; it calls no function parameter.
 
+The row for Firn does not cover Firn's own code. The draft refuses, at SHARE-2,
+the modules `scripting`, `commands`, `connection_events`, `persistence` and
+`server`, and `store` at OP-1, before their functions are judged, so the 960
+are almost all Halo's. Two functions of Firn's `scripting/entry.wf` rest on a
+function parameter's contract as well: `answer_call` (`meta^.log.inner.len`
+is no shorter than at entry) and `answer_call_entries` (`slots^.len` is as at
+entry). The study of `driver::tests::shortcut_study`, which judges the fact
+sources under the active rules, reaches them and proves neither postcondition
+(`../downstream-gaps/README.md`, runs 51538659372 and 51557240617);
+`../downstream-gaps/probes/18-formal-ensures.wf` is the smallest program. The
+trial was not run on them, nor on Firn's binding `FirnCommands`, whose module
+is one of the refused.
+
 The draft derives the two invariants of the kept pair without their steps.
 With the steps deleted from the two sources all 136 functions are decided and
 accepted (commit caaa75b82, run 51518898435). With a comparison written in
@@ -71,6 +84,15 @@ in an interface member's postcondition.
 The implication between a parameter's contract and the actual's [REL-6], range
 clauses in either contract, the product as a term, and a payload disequality
 in a range clause.
+
+Item 1855's branch, which item 1946's holds, already judges a contract through
+one body that calls its own declaration (`analysis_form/self_call.rs`) and
+keeps an interface member's contract in a table of its own
+(`ContractTable::take_declaration`), both read at ef6e99985. It asks only
+whether the clauses contradict each other: it poses neither the call's
+requirements nor the postconditions at the exit, which a binding needs. A range
+clause in a parameter's or member's contract is still refused at RANGE-1 there
+(`check/behavior/contracts.rs:330-385`).
 
 ## Against the draft's fourth condition of FN-4
 
