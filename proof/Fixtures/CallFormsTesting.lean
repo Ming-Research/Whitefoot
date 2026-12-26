@@ -436,12 +436,12 @@ private def elems : List Place := [bytes.below [1], bytes.below [2]]
 
 -- The call writes every element of the range and no place of the reference it
 -- only reads, in the order of its row's write entries.
-#guard readRow [.ref factory, .ref (bytes.below [9]), .range bytes elems, .owned (codeV 3)] ==
+#guard readRow [.ref factory, .ref (bytes.below [9]), .range bytes.run elems, .owned (codeV 3)] ==
   some (true, [codeV 3], elems ++ [factory])
 -- The two reference kinds are distinct.
 #guard readRow [.ref factory, .ref (bytes.below [9]), .ref bytes, .owned (codeV 3)] == none
-#guard readRow [.ref factory, .range bytes elems, .range bytes elems, .owned (codeV 3)] == none
-#guard readRow [.ref factory, .ref (bytes.below [9]), .range bytes elems] == none
+#guard readRow [.ref factory, .range bytes.run elems, .range bytes.run elems, .owned (codeV 3)] == none
+#guard readRow [.ref factory, .ref (bytes.below [9]), .range bytes.run elems] == none
 
 /-! ## The other readers of a callee -/
 
