@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.SyntaxProof.Select
+import Whitefoot.SyntaxProof.DeliveryTrees
 import Whitefoot.ConcurrencyProof.OwedEdges
 
 /-!
@@ -329,7 +330,7 @@ section Plains
 
 variable {σ : StateSetting}
 
-theorem holding_plain {act : Act σ} (h : holding act = true) : lets act = false := by
+theorem holding_crosses {act : Act σ} (h : holding act = true) : crosses act = false := by
   cases act <;> first | rfl | cases h
 
 theorem held_holding {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String → String} :
@@ -351,13 +352,13 @@ theorem held_holding {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String �
       · rw [List.mem_singleton.1 mem] <;> rfl
     · exact held_holding ops others act mem
 
-/-- The acts of a part move's first row let nothing leave. -/
-theorem partMoveActs_plain {rd : ActReads σ} {fuel : Nat} {pos : SPos} {move : PartMove} {nm : String → String}
-    {acts : List (Act σ)} (gives : partMoveActs rd fuel pos move nm = some acts) : Plain acts := by
+/-- The acts of a part move's first row stay in the row. -/
+theorem partMoveActs_within {rd : ActReads σ} {fuel : Nat} {pos : SPos} {move : PartMove} {nm : String → String}
+    {acts : List (Act σ)} (gives : partMoveActs rd fuel pos move nm = some acts) : Within acts := by
   obtain ⟨holds, held, rfl⟩ := partMoveActs_some gives
   intro act mem
   rcases List.mem_append.1 mem with mem | mem
-  · exact holding_plain (held_holding _ held act mem)
+  · exact holding_crosses (held_holding _ held act mem)
   · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
     rfl
 
@@ -423,7 +424,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
   rw [edges] at coded ⊢
   have edge : OnEdge R src f st0 acts := by
     obtain ⟨acts', begins, mem⟩ := coded _ (List.mem_singleton.2 rfl)
-    obtain ⟨after, eq⟩ := begins.1 acts [] (by simp) (partMoveActs_plain gives)
+    obtain ⟨after, eq⟩ := begins.1 acts [] (by simp) (partMoveActs_within gives).plain
     exact ⟨after, eq ▸ mem⟩
   have stood := (Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
     premises.validity).ahead placed logged
@@ -442,7 +443,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       (h.atReads premises expressions writes (base_reads h.stands)) scope fuels
       recording premises.validity apart places remains (premises.reads.places.remains _ _ _ _ remains) gives ends
       distinct (HeldRead.atom held) (partMove_covers moves one) own plain edge h.along stood
-      (List.mem_singleton.2 rfl) rfl rfl rfl rfl rfl
+      (List.mem_singleton.2 rfl) rfl rfl rfl rfl ((partMoveActs_within gives).opens (roots := []) (by simp))
 
 /-- The first row of a statement that moves a part goes on by the point's
 edge. -/
@@ -526,7 +527,7 @@ theorem return_scope {pi : PosInfo} {pos : SPos} {ph : Nat} (info : posInfo fn p
     split
     · next eq =>
       rw [eq] at is
-      cases is
+      exact absurd is (by simp [Tree.prod])
     · rfl
   have arms : armsOf pi.stmt = [] := by
     unfold armsOf
@@ -558,7 +559,13 @@ theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat}
       have inside : inBlock (a ++ [0]) pt.pos = true := by
         cases c with
         | nil => exact absurd rfl some_
-        | cons x rest => simp [inBlock, shape]
+        | cons x rest =>
+          have taken : pt.pos.take (a ++ [0]).length = a ++ [0] := by
+            rw [shape, show a ++ 0 :: x :: rest = (a ++ [0]) ++ x :: rest by simp]
+            exact List.take_left
+          simp only [inBlock, taken, beq_self_eq_true, Bool.and_true, decide_eq_true_eq]
+          rw [shape]
+          simp
       simp [inside]
   have through : throughCompletion fn.body pt.pos pt.phase ((pt.pos, ph), []) = ((pt.pos, ph), []) := by
     simp [throughCompletion, stays]
