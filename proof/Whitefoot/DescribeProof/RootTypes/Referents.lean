@@ -122,9 +122,21 @@ theorem let_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
   have isRhs : rhs.prod = "ordinary_let_rhs" := eq_of_beq (by have is := List.find?_some right; exact is)
   have isExpr : e.prod = "expr" := eq_of_beq (by have is := List.find?_some expr; exact is)
   have noOutcome : propagated? s0.stmt = none := by
+    have none_ : s0.stmt.kids.find? (·.prod == "propagate_let_rhs") = none := by
+      refine List.find?_eq_none.2 fun y hy => ?_
+      rw [shape] at hy
+      have hy : y ∈ [Tree.leaf k, .leaf x, .leaf o, rhs] := hy
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+      have word : ¬(("" : String) == "propagate_let_rhs") = true := by decide
+      rcases hy with rfl | rfl | rfl | rfl
+      · exact word
+      · exact word
+      · exact word
+      · dsimp only
+        rw [isRhs]
+        decide
     unfold propagated?
-    rw [shape]
-    simp [Tree.kids, Tree.prod, List.find?_cons, isRhs]
+    rw [none_] <;> rfl
   have own : Own s0.stmt rhs := by
     refine own_child R.small (Own.self (t := s0.stmt) (by rw [is]; decide)) (List.mem_of_find?_eq_some right)
       (by rw [isRhs]; decide) ?_
@@ -266,6 +278,36 @@ theorem mapM_nil {α β : Type} {g : α → Option β} : ∀ {l : List α}, l.ma
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
 
+/-- Where the steps read below a reference add no path and no run, there are
+none. -/
+theorem empty_below {above : ReferentPlace} {below : List Tree} {path payload : SPath}
+    (wild : wildPath (below.partition fun s => hasNode s.kids "range_tail").2 = some path)
+    (noPath : above.path ++ path ++ payload = [])
+    (noRun : (above.run || !(below.partition fun s => hasNode s.kids "range_tail").1.isEmpty) = false) :
+    below = [] ∧ payload = [] ∧ above.path = [] ∧ above.run = false := by
+  rw [List.partition_eq_filter_filter] at wild noRun
+  dsimp only at wild noRun
+  obtain ⟨noPath, noPayload⟩ := List.append_eq_nil_iff.1 noPath
+  obtain ⟨noAbove, noSel⟩ := List.append_eq_nil_iff.1 noPath
+  obtain ⟨noRun, noRange⟩ := Bool.or_eq_false_iff.1 noRun
+  subst noSel
+  refine ⟨List.eq_nil_iff_forall_not_mem.2 fun s mem => ?_, noPayload, noAbove, noRun⟩
+  have selected := mapM_nil wild
+  cases ranged : hasNode s.kids "range_tail" with
+  | true =>
+    have mem : s ∈ below.filter fun s => hasNode s.kids "range_tail" := List.mem_filter.2 ⟨mem, ranged⟩
+    cases e : below.filter fun s => hasNode s.kids "range_tail" with
+    | nil =>
+      rw [e] at mem
+      cases mem
+    | cons _ _ =>
+      rw [e] at noRange
+      cases noRange
+  | false =>
+    refine List.eq_nil_iff_forall_not_mem.1 selected s (List.mem_filter.2 ⟨List.mem_filter.2 ⟨mem, ?_⟩, ?_⟩)
+    · simp [ranged]
+    · simp [ranged]
+
 /-- What a reference to a whole root says of the root's type: it is a binding
 of the type the reference `r` refers to, or the referent of a binding that
 refers to that type. -/
@@ -296,65 +338,50 @@ theorem within_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
       split at h
       · next y steps hk =>
         obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨⟨above, below⟩, start, h⟩ := Option.bind_eq_some_iff.1 h
-        dsimp only at h
-        rw [List.partition_eq_filter_filter] at h
-        dsimp only at h
-        obtain ⟨sel, wild, h⟩ := Option.bind_eq_some_iff.1 h
-        cases h
-        dsimp only at path run ⊢
-        obtain ⟨path, noPayload⟩ := List.append_eq_nil_iff.1 path
-        obtain ⟨noAbove, noSel⟩ := List.append_eq_nil_iff.1 path
-        obtain ⟨noRun, noRange⟩ := Bool.or_eq_false_iff.1 run
-        subst noSel
-        have none_ : below = [] := by
-          refine List.eq_nil_iff_forall_not_mem.2 fun s mem => ?_
-          have selected := mapM_nil wild
-          cases ranged : hasNode s.kids "range_tail" with
-          | true =>
-            have mem : s ∈ below.filter fun s => hasNode s.kids "range_tail" := List.mem_filter.2 ⟨mem, ranged⟩
-            cases e : below.filter fun s => hasNode s.kids "range_tail" with
-            | nil =>
-              rw [e] at mem
-              cases mem
-            | cons _ _ =>
-              rw [e] at noRange
-              cases noRange
-          | false =>
-            refine List.eq_nil_iff_forall_not_mem.1 selected s (List.mem_filter.2 ⟨List.mem_filter.2 ⟨mem, ?_⟩, ?_⟩)
-            · simp [ranged]
-            · simp [ranged]
         obtain ⟨here, s0, hs, from_⟩ := source_of source
-        have from_ : FromLet s0.stmt formed r p := by
+        have from_ : payload = [] → FromLet s0.stmt formed r p := fun none_ => by
           rcases from_ with ⟨from_, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, _, e⟩
           · exact from_
-          · rw [noPayload] at e
+          · rw [none_] at e
             cases e
         have bound' := scope_root here hb
         cases steps with
         | nil =>
+          obtain ⟨_, start, h⟩ := Option.bind_eq_some_iff.1 h
           cases start
-          exact .inr ⟨bound', let_refers reads hf map here hs from_ hk hb (held := false) ⟨rfl, trivial⟩ rfl rfl⟩
+          obtain ⟨sel, wild, h⟩ := Option.bind_eq_some_iff.1 h
+          cases h
+          obtain ⟨_, none_, _, _⟩ := empty_below (above := { root := b }) (below := []) wild path run
+          exact .inr ⟨bound',
+            let_refers reads hf map here hs (from_ none_) hk hb (held := false) ⟨rfl, trivial⟩ rfl rfl⟩
         | cons s rest =>
-          dsimp only at start
-          split at start
+          dsimp only at h
+          split at h
           · next ref =>
-            obtain ⟨above', inner, e⟩ := Option.map_eq_some_iff.1 start
+            obtain ⟨_, start, h⟩ := Option.bind_eq_some_iff.1 h
+            obtain ⟨above, inner, e⟩ := Option.map_eq_some_iff.1 start
             cases e
-            subst none_
+            obtain ⟨sel, wild, h⟩ := Option.bind_eq_some_iff.1 h
+            cases h
+            obtain ⟨last, none_, noAbove, noRun⟩ := empty_below (above := above) (below := rest) wild path run
+            subst last
             obtain ⟨t, one⟩ : ∃ t, s.kids = [.leaf t] := by
               unfold isReferentStep at ref
               split at ref
               · next t ht => exact ⟨t, ht⟩
               · cases ref
             have same : (rootTy b).bind σ.referent = (rootTy r).bind σ.referent :=
-              let_refers reads hf map here hs from_ hk hb (held := true)
+              let_refers reads hf map here hs (from_ none_) hk hb (held := true)
                 ⟨by simp [ref], trivial⟩ (l := s) rfl one
             rcases ih formed b above inner bound' noAbove noRun with ⟨b', hb', e, h⟩ | ⟨h1, h2⟩
             · exact .inl ⟨b', hb', e, h.trans same⟩
             · exact .inr ⟨h1, h2.trans same⟩
-          · cases start
-            cases none_
+          · obtain ⟨_, start, h⟩ := Option.bind_eq_some_iff.1 h
+            cases start
+            obtain ⟨sel, wild, h⟩ := Option.bind_eq_some_iff.1 h
+            cases h
+            obtain ⟨last, _⟩ := empty_below (above := { root := b }) (below := s :: rest) wild path run
+            cases last
       · cases h
 
 /-- The root a reference binding refers to the whole of has the type it refers
