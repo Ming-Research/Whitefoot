@@ -8,6 +8,7 @@ import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
 import Whitefoot.StateStatements
+import Whitefoot.StateTypes
 import Whitefoot.ViewsStatements
 
 /-!
@@ -111,6 +112,15 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 
 /-! ## Chapter 7 -/
 
+/-- The steps of each certified loop that acceptance judges are those of a
+separation certificate the source writes, as the symbolic code reads it
+[PAR-3]. A reader gives the loops apart from its source, so without this it
+could judge a step whose reads no body lists. Which of the source's loops it is
+stays open, since a certified loop names its place by a text alone. -/
+def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams σ) (fns : List SourceFn)
+    (loops : List (CertifiedLoop Q)) : Prop :=
+  ∀ l ∈ loops, ∃ f ∈ fns, ∃ x ∈ statementsOf f, ∃ c, sp.separation f x.1 = some c ∧ l.steps = c.steps
+
 /-- What chapter 7's statements take (part L4).
 
 - `views`: chapter 7's bodies and chapter 9's functions describe one program,
@@ -178,8 +188,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   handle (`HostValuesHoldNoHandle`; #1225, from the declared types of the
   host functions, none of which holds one).
 - `invariantReads`: the bodies list what the loops' invariants and the local
-  invariants read, their certificates' steps included, which chapter 7 judges
-  there (`InvariantReadsListed`; #762).
+  invariants read, their certificates' steps and those of the loops'
+  separation certificates included, which chapter 7 judges there
+  (`InvariantReadsListed`; #2081, under #762).
+- `certifiedSteps`: the steps of the certified loops acceptance judges are
+  steps the source writes, whose reads `invariantReads` lists
+  (`CertifiedStepsWritten`; #762, and #2108 for which loop each is).
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
@@ -215,6 +229,7 @@ structure OwnershipPremises : Prop where
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
+  certifiedSteps : CertifiedStepsWritten (R.stateParams src) (R.source src).fns (R.certified src)
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
@@ -242,7 +257,7 @@ and the other chapters give (part L6).
   the witness says (part L2, #1225). The witness reads both classes from a
   point of the code (#762): a point where a member executes carries its
   caller (`SourcePt.caller`), and the phase says where a member ends
-  (`memberReturnPhase`).
+  (`SourcePt.returnsMember`).
 - `values` and `exact`: values are of their types and a type's values are
   its integers and variants (part L3, #1879). -/
 structure CallPremises : Prop where
@@ -366,10 +381,8 @@ structure StatePremises : Prop where
 - `sites` and `views`: the reader's sites are of call statements, and the view
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`), and no member's first frame makes a
-  self-tail transfer (`firstFramesMakeNoTail`).
-- `follow`: control goes from one member of a site to the next at once, so no
-  join stands between them. `sitesFollow_of_sitesOf` gives it of the sites
-  `sitesOf` derives; #2081 owes it of the reader's.
+  self-tail transfer (`firstFramesMakeNoTail`); and no join stands between two
+  members of a site (`sitesFollow_of_formed`).
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, and the reader releases no such place (#762).
@@ -396,7 +409,6 @@ structure ContextPremises : Prop where
   waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.code src) env
   sites : SitesFormed (R.code src)
-  follow : SitesFollow (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   names : ReaderNames (R.code src).base.params (R.code src).base.source
 
