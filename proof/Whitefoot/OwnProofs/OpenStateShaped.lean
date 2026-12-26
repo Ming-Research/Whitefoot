@@ -286,7 +286,7 @@ above a frame of its stack write on their return. -/
 theorem row_root (reach : R.Reached m) (run : R.AgreedRun m)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {younger older : List (Frame P)} {g : Frame P}
-    (split : st.frames = younger ++ g :: older) {r : Root} {t : Ty} (away : ∀ y, r ≠ .binding f.act y)
+    (split : st.frames = younger ++ g :: older) {r : Root} {t : Ty}
     (outside : ∀ d : RowDone C P Ty, d.R = R → d.m = m → d.st = st → d.f = f → RowEdits.Outside d r)
     (type : R.rootTy st.frames m.store r = some t)
     (before : holdsFitExcept R.tc m.store t ⟨r, []⟩ (younger.flatMap (·.dests)) = true) :
@@ -420,7 +420,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
     have foot : WaitingWrites.Foot R callers (.state o) := by
       obtain ⟨fn', j', b', x, point, body, _, label, _⟩ := opened
       exact ⟨g, low, fn', j', b', x, point, body, label⟩
-    refine row_root reach run running stack res split (fun _ h => nomatch h) ?_
+    refine row_root reach run running stack res split ?_
       (state_type reach mem holds (fun _ hk => hk) here split opened ho) before
     rintro d rfl rfl rfl rfl
     exact WaitingWrites.foot_outside d stack foot

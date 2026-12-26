@@ -1452,12 +1452,13 @@ private def Replaced (a : ActId) (g : Frame P) (rest : List (Frame P)) : Prop :=
 /-- What one strand keeps: the order of its frames, each frame's activation
 counted by its origin, a completed context's result holding no reference, the
 place of an activation a self-tail transfer replaced while its end is owed, and
-no frame of the root context below activation `low`. -/
+no frame or such activation of the root context below activation `low`. -/
 private structure Stack (low : Nat) (cnt : StrandId → Counts) (x : Strand P) : Prop where
   frames : Frames x.frames
   counted : ∀ g ∈ x.frames, g.act.2 < (cnt g.act.1).acts
   result : ∀ v, x.result = some v → v.targets = none
-  replaced : ∀ a g rest, Pending.drop a ∈ x.pending → x.frames = g :: rest → Replaced a g rest
+  replaced : ∀ a g rest, Pending.drop a ∈ x.pending → x.frames = g :: rest →
+    Replaced a g rest ∧ (a.1 = [] → low ≤ a.2)
   floor : ∀ g ∈ x.frames, g.act.1 = [] → low ≤ g.act.2
 
 /-- A strand whose first frame has activation `b` owes the end of
@@ -1499,8 +1500,8 @@ private theorem Stack.top {low : Nat} {cnt : StrandId → Counts} {x y : Strand 
     exact h.result
   · intro a k ks mem eq
     obtain ⟨rfl, rfl⟩ := List.cons.inj (hy.symm.trans eq)
-    obtain ⟨o', lt, above, ds⟩ := h.replaced a f fs (hp a mem) hx
-    exact ⟨by rw [ha]; exact o', by rw [ha]; exact lt, above, by rw [hd]; exact ds⟩
+    obtain ⟨⟨o', lt, above, ds⟩, from_⟩ := h.replaced a f fs (hp a mem) hx
+    exact ⟨⟨by rw [ha]; exact o', by rw [ha]; exact lt, above, by rw [hd]; exact ds⟩, from_⟩
   · intro k hk
     rw [hy] at hk
     rcases List.mem_cons.mp hk with rfl | hk
@@ -2179,7 +2180,8 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
       · intro a g rest' mem eq
         obtain ⟨rfl, rfl⟩ := List.cons.inj eq
         rw [dropped a mem]
-        exact ⟨ho.symm, top, fun h hh => (below h hh).2, hd⟩
+        exact ⟨⟨ho.symm, top, fun h hh => (below h hh).2, hd⟩,
+          sx.floor f (by rw [hx]; exact List.mem_cons_self)⟩
       · intro k hk root
         rcases List.mem_cons.mp hk with rfl | hk
         · have here := sx.floor f (by rw [hx]; exact List.mem_cons_self)
@@ -2523,17 +2525,29 @@ runs it (`callerAct_apart`). -/
 def _root_.Kernel.CallerAct (R : Realized C P Ty) (a : ActId) : Prop :=
   a = ([], 0) ∧ (Code.entryStart (P := P) R.code).caller ≠ []
 
-theorem callerAct_apart {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands)
-    {g : Frame P} (hg : g ∈ st.frames) : ¬ CallerAct R g.act := by
-  rintro ⟨eq, lent⟩
-  have low := entryFirst h mem g hg (by rw [eq])
+private theorem caller_below {a : ActId} (caller : CallerAct R a)
+    (low : a.1 = [] → (Code.entryStart (P := P) R.code).act.2 ≤ a.2) : False := by
+  obtain ⟨rfl, lent⟩ := caller
   have act : (Code.entryStart (P := P) R.code).act = ([], 1) := by
     unfold EntryStart.act
     cases some_ : (Code.entryStart (P := P) R.code).caller with
     | nil => exact absurd some_ lent
     | cons _ _ => rfl
-  rw [act, eq] at low
+  have low := low rfl
+  rw [act] at low
   exact absurd low (by decide)
+
+theorem callerAct_apart {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands)
+    {g : Frame P} (hg : g ∈ st.frames) : ¬ CallerAct R g.act := by
+  exact fun caller => caller_below caller (entryFirst h mem g hg)
+
+/-- Nor is it an activation a self-tail transfer replaced, while its end is
+owed. -/
+theorem callerAct_not_replaced {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (mem : st ∈ m.strands) {a : ActId} (owed : Pending.drop a ∈ st.pending)
+    (left : ExitFacts.replaced st.frames a) : ¬ CallerAct R a := by
+  obtain ⟨g, rest, frames, _⟩ := left
+  exact fun caller => caller_below caller (((reached h).2 st mem).replaced a g rest owed frames).2
 
 /-- A root the entry's caller types is a binding of its activation. -/
 theorem callerAct_of_typed {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {a : ActId} {x : String} {t : Ty}
@@ -2699,7 +2713,7 @@ theorem replacedOrder {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWit
     (owed : Pending.drop a ∈ x.pending) (frames : x.frames = g :: rest) :
     (a.1 = g.act.1 ∧ a.2 < g.act.2 ∧ ∀ k ∈ rest, k.act.2 < a.2) ∧
       ∀ d ∈ g.dests, ExitFacts.accessible a d.root ∧ ∀ y, d.root ≠ .binding a y := by
-  obtain ⟨o, lt, above, dests⟩ := ((reached h).2 x hx).replaced a g rest owed frames
+  obtain ⟨⟨o, lt, above, dests⟩, _⟩ := ((reached h).2 x hx).replaced a g rest owed frames
   exact ⟨⟨o, lt, above⟩, dests⟩
 
 /-- Meanwhile its first frame's references name only what lies below that
