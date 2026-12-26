@@ -166,6 +166,7 @@ theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → B
   rw [view] at h
   obtain ⟨both, _⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨all, steps⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨all, _⟩ := Bool.and_eq_true_iff.mp all
   refine ⟨fun a ha l hl => sameAccess_total (List.all_eq_true.mp (List.all_eq_true.mp all a ha) l hl), fun y hy x root => ?_⟩
   have each := List.all_eq_true.mp steps y hy
   rw [root] at each

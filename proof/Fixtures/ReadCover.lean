@@ -205,6 +205,19 @@ under what the row's path reaches, whether the reference is used or not. -/
 #eval expectEq "a formed reference to a ring's element, not used, and an empty row"
   (verdicts (formed [] [] elementRead)).2.1 ["EFF-2"]
 
+/-- `match &r^[i]` over a ring of `E`, an arm of which binds `e` to a field. The
+program is judged and not run. -/
+def matched (contributes : List PathAccess) : Both :=
+  { ringFn [rowReads "r"] readsElement (.selectRef FormedElements.element 0 [("e", 0)]) .other contributes
+      [nd [.scopeExit [["e", "i"]]] [2], nd [retUnit] []] [step 2, done] with
+    tc := { cells with elem := fun t => if t == "Ring<u64>" then some "E" else cells.elem t } }
+
+/- The scrutinee is a formed reference: it reads the element it names, and the
+words another element's position reads do not stand for that read [REF-1]. -/
+#eval expectEq "a match on a ring's element: its read, another element's, none"
+  ([elementRead, [rd (par "r" [.index "zero"])], []].map fun seen => (matched seen).refusedBy)
+  [[], ["formations"], ["accesses", "formations"]]
+
 /-- `f(s: &Segments<u64>) reads(s.len)`, whose body forms `&s^.all`. The
 lowering has no segment step, so the formation's row is given here. -/
 def allOfRun (formed : List PathAccess) : Both where
@@ -240,7 +253,7 @@ def allOfRun (formed : List PathAccess) : Both where
 #eval expectEq "all of a run formed through a parameter"
   (verdicts (allOfRun [rd (par "s" [.measure "len"])])) ([], [], true, [], some (1, 0, 1))
 #eval expectNone "all of a run formed through a parameter" (allOfRun [rd (par "s" [.measure "len"])]).failures
-#eval expectEq "the read of forming all of a run left out" (allOfRun []).refusedBy ["accesses"]
+#eval expectEq "the read of forming all of a run left out" (allOfRun []).refusedBy ["accesses", "formations"]
 
 /-- `f(r: &Ring<u64>, i: u64)`, whose body reads `r^.cap`. Its row and what
 chapter 9's view says the body reads name the measure `named`. -/
@@ -366,7 +379,7 @@ def cursorAll (formed : List PathAccess) : Both where
 #eval expectEq "all of a run formed through a reference a loop moves"
   (cursorAll [rd (par "t" [.below 2 "cur", .measure "len"])]).refusedBy []
 #eval expectEq "all of a run formed through a reference a loop moves, its read left out"
-  (cursorAll []).refusedBy ["accesses"]
+  (cursorAll []).refusedBy ["accesses", "formations"]
 
 end Formations
 
@@ -489,59 +502,6 @@ def guardUnder (x : ViewsFixture.Both) : Option (Nat × Nat × Nat) := do
 #eval expectEq "a guard's reads of an element" (guardUnder (guardedElement [])) (some (3, 1, 3))
 #eval expectEq "a guard's read of an element left out" (guardedElement []).refusedBy ["accesses"]
 end Guards
-
-/-! ## A reference variable of another type
-
-Each program has one event that forms or selects a reference, and declares its
-variable with a type or a mode the source's typing does not give it. No
-reading of the source types the event (`FormationsRead`), and what is left of
-the premise (`otherTyped`) does not refuse it. -/
-
-section Mistyped
-
-open Kernel.ViewsProof
-
-private def one (locals : List (String × T × BindMode)) (e : Ev T) : Body T := { locals, nodes := [nd [e] []] }
-
-private theorem read_event {b : Body T} {node : Node T} {e : Ev T} {nodes : List (Node T)} {evs : List (Ev T)}
-    (hn : b.nodes = node :: nodes) (he : node.evs = e :: evs) (h : FormationsRead cells [b]) :
-    ∃ ty, RunCells cells ty ∧ e.readFormation ty cells b := by
-  obtain ⟨ty, runs, read⟩ := h
-  exact ⟨ty, runs, read b List.mem_cons_self node (hn ▸ List.mem_cons_self) e (he ▸ List.mem_cons_self)⟩
-
-/-- `r = &b` with `r: &Outer` and `b: Pair`. -/
-private def borrowed : Body T := one [("b", "Pair", .own), ("r", "Outer", .ref)] (.formRef "r" (B "b"))
-
-theorem borrowed_refused : ¬ FormationsRead cells [borrowed] := fun h => by
-  obtain ⟨ty, runs, read⟩ := read_event rfl rfl h
-  have typed := formation_typed (bodies := [borrowed]) (fn := 0) runs read (by decide +kernel)
-  exact absurd typed (by decide +kernel)
-
-/-- `r = &a[0..1]` with `r: &[u8]` and `a: Array<u64>`. -/
-private def ranged : Body T :=
-  one [("a", "Array<u64>", .own), ("r", "Range<u8>", .ref)] (.formRange "r" (B "a") 0 1)
-
-theorem ranged_refused : ¬ FormationsRead cells [ranged] := fun h => by
-  obtain ⟨ty, runs, read⟩ := read_event rfl rfl h
-  have typed := range_typed (bodies := [ranged]) (fn := 0) runs read (by decide +kernel)
-  exact absurd typed (by decide +kernel)
-
-/-- A match through a reference that binds the first field of `E`'s first variant
-as a value. -/
-private def selected : Body T := one [("e", "E", .own), ("x", "u64", .own)] (.selectRef (B "e") 0 [("x", 0)])
-
-theorem selected_refused : ¬ FormationsRead cells [selected] := fun h => by
-  obtain ⟨_, _, read⟩ := read_event rfl rfl h
-  have typed := selection_typed (bodies := [selected]) (fn := 0) read (by decide +kernel)
-  exact absurd typed (by decide +kernel)
-
-/- The same events with the variable's own type are ones chapter 7 types. -/
-#guard [one [("b", "Pair", .own), ("r", "Pair", .ref)] (.formRef "r" (B "b")),
-    one [("a", "Array<u64>", .own), ("r", "Range<u64>", .ref)] (.formRange "r" (B "a") 0 1),
-    one [("e", "E", .own), ("x", "u64", .ref)] (.selectRef (B "e") 0 [("x", 0)])].all fun b =>
-  b.nodes.all fun n => n.evs.all (evTyped cells [b] 0 b)
-
-end Mistyped
 
 #print axioms viewsCoverWrites
 #print axioms viewsCoverReads

@@ -70,7 +70,7 @@ def segmentAs (steps : List RStep) (known : List RowStep := []) : ViewsFixture.B
 
 #eval expectEq "a segment formed, its length read" (segmentAs [.index "i", .measure "len"]).refusedBy []
 #eval expectEq "a segment formed, no read in the view"
-  (segmentFormed (rowReads "s") [ent .reads "s" [.index "i", .measure "len"]] []).refusedBy ["accesses"]
+  (segmentFormed (rowReads "s") [ent .reads "s" [.index "i", .measure "len"]] []).refusedBy ["accesses", "formations"]
 #eval expectEq "a segment formed, the count of segments read in the view: refused"
   (refused (segmentAs [.measure "len"] [.measure Layout.len])) true
 #eval expectEq "a segment formed, another segment's length read in the view: refused"
