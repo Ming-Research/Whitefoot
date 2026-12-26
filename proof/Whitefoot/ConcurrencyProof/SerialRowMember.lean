@@ -75,12 +75,12 @@ theorem goes_on (kind : ctl.serialKind = .rows) (quiet : ctl.waits = false) (sta
 /-- A member's control of a row that leaves the member running does not wait,
 if it neither closes a handle nor ends the execution. -/
 theorem waits_not (member : st.member = true) (kind : ctl.serialKind = .rows) (keeps : ∀ a b k, ctl ≠ .close a b k)
-    (goes : ∀ fn args s, ctl ≠ .endExecution fn args s) (look : m.strand? st.id = some old)
+    (goes : ∀ fn args s d, ctl ≠ .endExecution fn args s d) (look : m.strand? st.id = some old)
     (h : applyControl env m st f fs ctl accs eff = .next n e) (now : n.strand? st.id = some t)
     (mode : t.mode = .run) : ctl.waits = false := by
   cases ctl
   case close a b k => exact absurd rfl (keeps a b k)
-  case endExecution fn args s => exact absurd rfl (goes fn args s)
+  case endExecution fn args s d => exact absurd rfl (goes fn args s d)
   case atomicBegin i hd k =>
     obtain ⟨_, strands⟩ := Strands.ctlAtomicBegin_strands h
     have new := ReplaySteps.found (new := { st with mode := .atomic i hd [] k }) look rfl strands
