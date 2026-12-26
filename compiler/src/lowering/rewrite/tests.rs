@@ -2164,7 +2164,7 @@ fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
     let acquire = block_of(&|step| matches!(step, IrAtomicStep::Take { first: true, .. }));
     assert!(
         matches!(steps[acquire].first(), Some(IrAtomicStep::Begin)),
-        "the acquisition begins the snapshot again before it takes: {:?}",
+        "the acquisition begins the statement again before it takes: {:?}",
         steps[acquire]
     );
     let watch = block_of(&|step| matches!(step, IrAtomicStep::Watch { .. }));
@@ -2187,7 +2187,7 @@ fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
             steps[proceed].as_slice(),
             [IrAtomicStep::Release { watched: false, .. }, IrAtomicStep::End]
         ),
-        "the block runs, then releases its object and ends the snapshot: {:?}",
+        "the block runs, then releases its object and ends the statement: {:?}",
         steps[proceed]
     );
     assert!(!steps.iter().flatten().any(|step| matches!(step, IrAtomicStep::Flag { .. })));
@@ -2236,7 +2236,7 @@ fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
     }
     assert!(
         steps.iter().any(|steps| matches!(steps.as_slice(), [IrAtomicStep::End])),
-        "the snapshot ends where both paths meet"
+        "the statement ends where both paths meet"
     );
 }
 

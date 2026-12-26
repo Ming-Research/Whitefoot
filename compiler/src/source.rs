@@ -814,7 +814,7 @@ impl SourceBundle {
         if inputs.is_empty() {
             return Err(SourceBundleError::EmptySourceSequence);
         }
-        match crate::library::bundle_part(inputs, rule_set) {
+        match crate::library::bundle_part(inputs) {
             Some((records, modules)) => {
                 let mut bundle = Self::with_prelude_records(&records, limits, rule_set)?;
                 bundle.modules = modules;

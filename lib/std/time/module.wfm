@@ -37,7 +37,7 @@ public opaque struct CancelWatch {
   state: SharedRead<CancelState>;
 }
 
-public opaque struct CancelState {
+public opaque nocopy struct CancelState {
   public fired: Bool;
 }
 
@@ -49,7 +49,7 @@ public fn cancel_share(source: &CancelSource) -> result: CancelSource reads(sour
 
 public fn cancel_watch(source: &CancelSource) -> result: CancelWatch reads(source) doc "Returns a watch retaining source's cancellation state independently of its source handles.";
 
-public fn cancel_fire(source: &CancelSource) -> result: unit writes(source) waits doc "Permanently fires source's cancellation state; repeated firings have no further effect.";
+public fn cancel_fire(source: &CancelSource) -> result: unit reads(source) waits doc "Permanently fires source's cancellation state; repeated firings have no further effect.";
 
 public fn cancel_never() -> result: CancelWatch pure doc "Returns a watch that never fires.";
 

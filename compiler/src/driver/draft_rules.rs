@@ -6,7 +6,7 @@
 use super::{
     BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, admit_entry, composition_inputs,
     entry_selection, module_check_inputs, registered_module, require_module_verdicts,
-    with_checked_program_using, with_library_records_under,
+    with_checked_program_using, with_library_records,
 };
 use crate::{RuleSet, SourceInput, VerdictScope};
 
@@ -79,7 +79,7 @@ pub fn check_module_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
-    let inputs = &with_library_records_under(graph, inputs, rule_set);
+    let inputs = &with_library_records(graph, inputs);
     let target = registered_module(graph, module)?;
     let selected = module_check_inputs(graph, inputs, target, interface_only);
     with_checked_program_using(
@@ -104,7 +104,7 @@ pub fn check_module_program_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
-    let inputs = &with_library_records_under(graph, inputs, rule_set);
+    let inputs = &with_library_records(graph, inputs);
     let modules = graph.program_modules().collect::<Vec<_>>();
     require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::under(rule_set))
 }
@@ -123,7 +123,7 @@ pub fn check_module_entry_under(
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
     let front = FrontEnd::under(rule_set);
-    let inputs = &with_library_records_under(graph, inputs, rule_set);
+    let inputs = &with_library_records(graph, inputs);
     let selection = entry_selection(graph, entry)?;
     let (modules, selected) = composition_inputs(graph, inputs, selection.module);
     require_module_verdicts(graph, inputs, &modules, limits, front)?;
@@ -149,7 +149,7 @@ pub(super) fn record_wait_restoration_entry(
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
     let selection = entry_selection(graph, entry)?;
-    let inputs = &with_library_records_under(graph, inputs, rule_set);
+    let inputs = &with_library_records(graph, inputs);
     let (_, selected) = composition_inputs(graph, inputs, selection.module);
     with_checked_program_using(
         &selected,

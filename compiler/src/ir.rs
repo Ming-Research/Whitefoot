@@ -1370,11 +1370,6 @@ pub enum IrOperation {
     SharedFree {
         object: IrValueId,
     },
-    /// Native snapshot signal preparation before any atomic acquisition.
-    /// Erased when the composition uses no snapshot export.
-    SnapshotAtomicBegin,
-    /// Activates prepared captures after all atomic targets are released.
-    SnapshotAtomicEnd,
     /// [SHARE-2, SHARE-3] waits until this context holds the object alone.
     /// Defines `Unit`.
     SharedAcquire {
@@ -1876,8 +1871,6 @@ impl IrOperation {
             | Self::SharedRetain { .. }
             | Self::SharedCountOut { .. }
             | Self::SharedFree { .. }
-            | Self::SnapshotAtomicBegin
-            | Self::SnapshotAtomicEnd
             | Self::SharedAcquire { .. }
             | Self::SharedTake { .. }
             | Self::SharedWatch { .. }

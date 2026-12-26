@@ -34,7 +34,6 @@ mod runs;
 mod segments;
 mod shared;
 mod slice;
-mod snapshot;
 mod storage_alias;
 mod union_enums;
 mod value_equality;
@@ -90,7 +89,6 @@ use resource_records::{
 pub enum BackendFailure {
     TargetLayout(TargetLayoutFailure),
     InvalidIr,
-    SnapshotTargetUnsupported,
     CounterOverflow,
     TextEmission,
     /// The selected native toolchain or its required probe environment failed.
@@ -331,9 +329,6 @@ fn emit_module(
 ) -> Result<LlvmModule, BackendFailure> {
     require_run_phase(program)?;
     crate::toolchain::prepare_toolchain().map_err(|_| BackendFailure::Toolchain)?;
-    if snapshot::required(program) && target.triple() != "x86_64-unknown-linux-gnu" {
-        return Err(BackendFailure::SnapshotTargetUnsupported);
-    }
     validate_program(target, program).map_err(BackendFailure::TargetLayout)?;
     let mut intrinsics = BTreeSet::new();
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
@@ -2117,11 +2112,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     }
 
     fn emit(mut self) -> Result<Module, BackendFailure> {
-        if let Some(module) =
-            snapshot::definition(self.program, self.target, self.function, self.intrinsics)?
-        {
-            return Ok(module);
-        }
         let declaration = self.function.blocks().is_empty();
         let reachable = self.reachable_blocks()?;
         let waiting = self.function.waits();
@@ -2974,8 +2964,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_shared_count_out(result, ty, *object)
             }
             IrOperation::SharedFree { object } => self.emit_shared_free(result, *object),
-            IrOperation::SnapshotAtomicBegin => self.emit_snapshot_atomic(result, true),
-            IrOperation::SnapshotAtomicEnd => self.emit_snapshot_atomic(result, false),
             IrOperation::SharedAcquire { object } => {
                 self.emit_shared_wait(result, *object, "wf__shared_acquire", "acquire", "")
             }

@@ -42,9 +42,6 @@ fn record_slot_name(record: IrRecord) -> String {
     format!("%wf.record.{}.slot", record.index())
 }
 
-/// The frame word that keeps a suspended statement's prepared snapshot jobs.
-const SNAPSHOT_PENDING: &str = "%wf.snapshot.pending";
-
 /// The scratch place the runtime writes an entries selection's hold and
 /// first position to before they are part of a value.
 fn selection_scratch_name(result: IrValueId) -> String {
@@ -118,11 +115,6 @@ pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> Stri
         records.insert(record.index(), record);
     }
     let mut prelude = String::new();
-    if snapshot::required(program) && takes_a_target(function) {
-        prelude.push_str(&format!(
-            "  {SNAPSHOT_PENDING} = alloca ptr, align 8\n  store ptr null, ptr {SNAPSHOT_PENDING}, align 8\n"
-        ));
-    }
     for block in function.blocks() {
         for instruction in block.instructions() {
             if let IrInstruction::Define {
@@ -179,28 +171,6 @@ pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> Stri
     prelude
 }
 
-/// Whether a statement of `function` takes a target, which may suspend it.
-fn takes_a_target(function: &IrFunction) -> bool {
-    function
-        .blocks()
-        .iter()
-        .flat_map(|block| block.instructions())
-        .any(|instruction| {
-            matches!(
-                instruction,
-                IrInstruction::Define {
-                    operation: IrOperation::SharedAcquire { .. }
-                        | IrOperation::SharedTake { .. }
-                        | IrOperation::AtomicGroupTake { .. }
-                        | IrOperation::AtomicGroupAcquire { .. }
-                        | IrOperation::TableLockEntry { .. }
-                        | IrOperation::TableHoldTake { .. },
-                    ..
-                }
-            )
-        })
-}
-
 /// The answer of a call that may park the running frame.
 #[derive(Clone, Copy)]
 enum Parked<'a> {
@@ -212,22 +182,6 @@ enum Parked<'a> {
 }
 
 impl FunctionEmitter<'_, '_> {
-    pub(super) fn emit_snapshot_atomic(
-        &mut self,
-        result: IrValueId,
-        begin: bool,
-    ) -> Result<(), BackendFailure> {
-        if snapshot::required(self.program) {
-            self.emit_unit_call(result, if begin {
-                "wf_snapshot_atomic_begin"
-            } else {
-                "wf_snapshot_atomic_end"
-            }, "")
-        } else {
-            self.emit_constant(result, IrType::Unit, IrConstant::Unit)
-        }
-    }
-
     pub(super) fn emit_atomic_group_target(
         &mut self,
         result: IrValueId,
@@ -1452,24 +1406,6 @@ impl FunctionEmitter<'_, '_> {
     ) -> Result<(), BackendFailure> {
         let prefix = labels(prefix, result);
         self.names(&[entry, "llvm.coro.save"]);
-        let snapshot = snapshot::required(self.program);
-        let before = if snapshot && retries {
-            // The statement may hold targets already, so its prepared jobs
-            // move with it to the executor that resumes it.
-            self.names(&["wf_snapshot_atomic_resume"]);
-            format!("  call void @wf_snapshot_atomic_resume(ptr {SNAPSHOT_PENDING})\n")
-        } else {
-            String::new()
-        };
-        let after = if snapshot && !retries {
-            // The native watch has released its single object before it
-            // returns either answer. Activation therefore occurs outside
-            // every hold and before a parked frame can move executors.
-            self.names(&["wf_snapshot_atomic_end"]);
-            "  call void @wf_snapshot_atomic_end()\n"
-        } else {
-            ""
-        };
         let (kind, parks) = match answer {
             Parked::Word => ("i32", "icmp ne i32 %PREFIX.parked, 0"),
             Parked::Null { .. } => ("ptr", "icmp eq ptr %PREFIX.parked, null"),
@@ -1478,20 +1414,14 @@ impl FunctionEmitter<'_, '_> {
         writeln!(
             self.output,
             "  br label %{prefix}.try\n\
-             {prefix}.try:\n{before}  \
+             {prefix}.try:\n  \
              %{prefix}.saved = call token @llvm.coro.save(ptr null)\n  \
              %{prefix}.parked = call {kind} @{entry}({arguments})\n  \
-             {after}%{prefix}.suspends = {parks}\n  \
+             %{prefix}.suspends = {parks}\n  \
              br i1 %{prefix}.suspends, label %{prefix}.suspend, label %{prefix}.done\n\
              {prefix}.suspend:"
         )
         .map_err(|_| BackendFailure::TextEmission)?;
-        if snapshot && retries {
-            // Restore this executor's mask before suspension; the retry arms
-            // whichever executor resumes.
-            self.names(&["wf_snapshot_atomic_pause"]);
-            writeln!(self.output, "  call void @wf_snapshot_atomic_pause(ptr {SNAPSHOT_PENDING})")?;
-        }
         let resumed = if retries {
             format!("{prefix}.try")
         } else {

@@ -7,7 +7,7 @@
 use super::module_inputs;
 use crate::driver::{
     ModuleEntry, compile_selected, composition_inputs, draft_rules::FrontEnd, entry_selection,
-    require_module_verdicts, with_library_records_under,
+    require_module_verdicts, with_library_records,
 };
 use crate::{CompilerLimits, LOCK_LEDGER_PREFIX, OverlapLowering, RuleSet, SourceInput};
 
@@ -28,7 +28,7 @@ fn compile_in_a_late_module(source: &str, interface: &str, overlap: OverlapLower
         ("zoo/main.wf", source.as_bytes()),
     ];
     let inputs = module_inputs(&graph, &records);
-    let inputs = with_library_records_under(&graph, &inputs, RuleSet::Draft);
+    let inputs = with_library_records(&graph, &inputs);
     let selection = entry_selection(&graph, ModuleEntry::Named("app")).expect("the entry exists");
     let (modules, selected) = composition_inputs(&graph, &inputs, selection.module);
     let front = FrontEnd::under(RuleSet::Draft);

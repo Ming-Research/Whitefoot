@@ -40,15 +40,6 @@ ANNOTATIONS = Path("tests/conformance/annotations.jsonl")
 NEXT_ANNOTATIONS = Path("tests/conformance/next/annotations.jsonl")
 CASES = Path("tests/conformance/cases")
 LIBRARY = Path("lib/std")
-# Each part of a lib/std record that the draft writes otherwise until the
-# switch: the module, the part as the record has it, and as appendix B does.
-DRAFT_RECORD_LINES = (
-    ("process", "release_map_reserve<V: drop>(map: &Shared<ConcurrentHashMap<V>>,",
-     "release_map_reserve<V: drop>(map: &ConcurrentHashMap<V>,"),
-    ("time", "public opaque struct CancelState {", "public opaque nocopy struct CancelState {"),
-    ("time", "cancel_fire(source: &CancelSource) -> result: unit writes(source) waits",
-     "cancel_fire(source: &CancelSource) -> result: unit reads(source) waits"),
-)
 
 CORE_HEADINGS = [
     "# Kernel Specification",
@@ -1150,11 +1141,6 @@ def host_errors(root, core, appendix):
             errors.append(f"{where(at)}: std::{module} has no record {path}")
         else:
             expected = (root / path).read_text()
-            for changed, active, draft in DRAFT_RECORD_LINES:
-                if changed == module and expected.count(active) != 1:
-                    errors.append(f"{path}: does not have once the part the draft changes, '{active}'")
-                elif changed == module:
-                    expected = expected.replace(active, draft)
             if without_entry_order(record[1]) != without_entry_order(expected):
                 errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
         headers = dict(re.findall(r'^public (fn ([a-z_0-9]+)\b.*?)(?: doc ".*")?;$', record[1], re.M))

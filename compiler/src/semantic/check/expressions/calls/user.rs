@@ -835,9 +835,6 @@ impl<'unit> Checker<'_, 'unit> {
             bindings,
         )?;
         self.check_held_call(node, function, signature, &actual_paths, bindings)?;
-        let selected = self.types.signatures.get(target.0 as usize)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.qualify_snapshot_selection(node, selected.declaration, &selected.substitution)?;
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
             self.record_held_write(node, &entry.place);
         }

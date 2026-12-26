@@ -54,19 +54,6 @@ fn an_unused_bound_context_awaits_after_the_atomic_statement_at_block_end() {
                 )
             })
         }));
-        assert!(
-            main.blocks()[*await_block].instructions()[..*await_index]
-                .iter()
-                .any(|instruction| matches!(
-                    instruction,
-                    IrInstruction::Define {
-                        operation: IrOperation::SnapshotAtomicEnd,
-                        ..
-                    }
-                )),
-            "the atomic statement must finish before the block-end await"
-        );
-
         let unlocks = main
             .blocks()
             .iter()

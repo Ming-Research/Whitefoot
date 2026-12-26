@@ -35,7 +35,7 @@ fn spell(destination: &[u8], value: u64) -> result: unit writes(destination) {
   return unit;
 }
 
-fn released(store: &Shared<ConcurrentHashMap<u64>>, meter: &MemoryMeter) -> code: u8 reads(store), writes(meter) {
+fn released(store: &ConcurrentHashMap<u64>, meter: &MemoryMeter) -> code: u8 reads(store), writes(meter) {
   doc "Compare released reserve bytes with the decrease in heap holding.";
   let before = std::process::heap_in_use(meter: meter);
   let freed = std::process::release_map_reserve::<u64>(map: store, meter: meter);
@@ -85,7 +85,10 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
     }
     set small_next = small_next +wrap 1_u64;
   }
-  let small_code = released(store: &small, meter: &meter);
+  let small_code = 0_u8;
+  atomic t = &small {
+    set small_code = released(store: t, meter: &meter);
+  }
   if small_code != 0_u8 {
     let small_exit = small_code +wrap 10_u8;
     return exit_status(code: small_exit);
@@ -118,7 +121,10 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
     }
     set medium_next = medium_next +wrap 1_u64;
   }
-  let medium_code = released(store: &medium, meter: &meter);
+  let medium_code = 0_u8;
+  atomic t = &medium {
+    set medium_code = released(store: t, meter: &meter);
+  }
   if medium_code != 0_u8 {
     let medium_exit = medium_code +wrap 20_u8;
     return exit_status(code: medium_exit);
@@ -151,7 +157,10 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
     }
     set large_next = large_next +wrap 1_u64;
   }
-  let large_code = released(store: &large, meter: &meter);
+  let large_code = 0_u8;
+  atomic t = &large {
+    set large_code = released(store: t, meter: &meter);
+  }
   if large_code != 0_u8 {
     let large_exit = large_code +wrap 30_u8;
     return exit_status(code: large_exit);

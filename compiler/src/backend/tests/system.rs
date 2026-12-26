@@ -322,7 +322,7 @@ fn opaque_drop_has_no_implicit_native_close() {
 #[test]
 fn generic_host_instances_call_one_host_symbol() {
     let source = include_bytes!(
-        "../../../../tests/conformance/cases/share-pos-map-release-reserve-read-handle.wf"
+        "../../../../tests/conformance/next/cases/share-pos-map-release-reserve-read-map.wf"
     );
     let llvm = super::emit(source);
     let symbol = "@wf_std.process.release_map_reserve";

@@ -2019,52 +2019,6 @@ fn main() -> status: std::process::ExitStatus pure waits {
             "../../../../tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf"
         )],
     },
-    // [HOLD-1] a held contract on a callable that waits.
-    RepairPair {
-        name: "hold-neg-waiting-contract.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/hold-neg-waiting-contract.wf"
-        ),
-        rule: "HOLD-1",
-        sentences: &[
-            "\n  mechanical_fix: declare one nonempty held group of distinct reference parameters on a nonwaiting callable with a pure or reads row; pass references from one atomic block or the enclosing declared held group, and prove writes disjoint from their protected regions or move those writes outside the block\n",
-        ],
-        repaired: &[br##"fn sample(value: &u64) -> result: u64 reads(value) contract {
-  requires held(value);
-} {
-  return value^;
-}
-"##],
-    },
-    // [SNAP-1] a snapshot of a value that holds shared state.
-    RepairPair {
-        name: "snapshot-neg-shared.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/snapshot-neg-shared.wf"
-        ),
-        rule: "SNAP-1",
-        sentences: &[
-            "\n  mechanical_fix: select a value type whose complete owned graph contains only primitives, declared structs and enums, storage shapes and owned Box contents\n",
-        ],
-        repaired: &[br##"alias Reserve = std::snapshot::Reserve;
-alias Job = std::snapshot::Job;
-alias CreateError = std::snapshot::CreateError;
-
-struct Inner {
-  state: u8;
-}
-
-struct Entry {
-  inner: Box<Inner>;
-}
-
-fn capture(reserve: Reserve, table: &Shared<ConcurrentHashMap<Entry>>, sequence: &Shared<u64>) -> result: Result<Job, CreateError> reads(table), reads(sequence) waits {
-  atomic held_map = &table^, held_cut = &sequence^ {
-    return std::snapshot::capture_export::<Entry>(reserve: move reserve, map: held_map, cut: held_cut);
-  }
-}
-"##],
-    },
     // [CALL-4] a routed ensures that names no result ordinal.
     RepairPair {
         name: "call4-neg-enum-ambiguous-ordinal.wf",

@@ -354,24 +354,9 @@ pub(super) fn lower_program_with(
         .iter()
         .map(|variant| {
             let function = &checked.data.functions[variant.source.0 as usize];
-            if function.body.is_none() && function.symbol == "std.snapshot.capture_export" {
-                let map = function
-                    .parameters
-                    .get(1)
-                    .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-                let IrType::Nominal(id) = lower_type(types, map.ty)? else {
-                    return Err(LoweringFailure::InvalidCheckedProgram);
-                };
-                Ok(format!(
-                    "{}.typed.{}",
-                    function.symbol,
-                    nominals[id.index()].link_name()
-                ))
-            } else {
-                Ok(function.symbol.clone())
-            }
+            function.symbol.clone()
         })
-        .collect::<Result<Vec<_>, LoweringFailure>>()?;
+        .collect::<Vec<_>>();
     let map_values = checked.data.rule_set == crate::RuleSet::Draft;
     let setup = ProgramSetup {
         data: &checked.data,

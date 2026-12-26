@@ -118,8 +118,6 @@ pub enum SemanticRule {
     /// Atomic statements: the target's type, and a guard or block free of
     /// waiting calls, nested atomic statements and guard writes.
     Share2,
-    /// Typed snapshot resource-free owned closure.
-    Snap1,
     /// Type invariants: their formation over a struct's own fields and the
     /// publicity of that struct's fields [TYPE-11].
     Type11,
@@ -369,7 +367,6 @@ impl SemanticRule {
             Self::Wait3 => "WAIT-3",
             Self::Share1 => "SHARE-1",
             Self::Share2 => "SHARE-2",
-            Self::Snap1 => "SNAP-1",
             Self::Call4 => "CALL-4",
             Self::Eff1 => "EFF-1",
             Self::Eff2 => "EFF-2",
@@ -406,244 +403,214 @@ impl SemanticRule {
         }
     }
 
-    /// The rules only the draft's rules cite: rules of the draft in
-    /// `spec/next/` and of no active specification, outside the active
-    /// definition order.
+    /// The first rule in the specification's definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 16] = [
-        Self::Op17,
-        Self::Rel5,
-        Self::Rel6,
-        Self::Fn12,
-        Self::Inv2,
-        Self::Own16,
-        Self::Own17,
-        Self::Par3,
-        Self::Prf2,
-        Self::Prov7,
-        Self::Win4,
-        Self::Fn11,
-        Self::Give2,
-        Self::Gram14,
-        Self::Mod14,
-        Self::Prog5,
-    ];
+    pub(crate) const FIRST: Self = Self::Stor8;
 
-    /// The first rule in the active specification's definition order.
-    #[cfg(test)]
-    pub(crate) const FIRST: Self = Self::Form5;
-
-    /// The rule defined immediately after this one, or `None` for the last.
+    /// The rule defined immediately after this one among the citable rules,
+    /// or `None` for the last.
     ///
     /// This is the enumeration of the semantic rules, and it exists so that a
     /// checked set over them cannot silently omit one. The match is exhaustive,
     /// so a new variant does not compile until it is given a position here and
-    /// a rank in [`Self::definition_rank`] — two matches that
-    /// `definition_rank_matches_the_active_specification` then checks against
-    /// each other, since walking this chain must yield the ranks 0, 1, 2, … in
-    /// order. `SemanticRule::Gram6` was omitted from that check's
-    /// hand-maintained list until 2026-08-08, which is the omission this makes
-    /// impossible rather than merely unlikely.
+    /// a rank in [`Self::definition_rank`]: two matches that
+    /// `definition_rank_matches_the_specification` then checks against
+    /// each other, since walking this chain must yield the ranks 0, 1, 2, ... in
+    /// order.
     #[cfg(test)]
     pub(crate) const fn next_in_definition_order(self) -> Option<Self> {
         Some(match self {
+            Self::Stor8 => Self::Form5,
             Self::Form5 => Self::Form7,
             Self::Form7 => Self::Gram6,
             Self::Gram6 => Self::Give1,
-            Self::Give1 => Self::Gram8,
-            Self::Gram8 => Self::Gram10,
-            Self::Gram10 => Self::Gram11,
-            Self::Gram11 => Self::Gram12,
-            Self::Gram12 => Self::Type2,
-            Self::Type2 => Self::Type11,
-            Self::Type11 => Self::Type5,
-            Self::Type5 => Self::Type6,
-            Self::Type6 => Self::Type8,
+            Self::Give1 => Self::Give2,
+            Self::Give2 => Self::Gram8,
+            Self::Gram8 => Self::Gram12,
+            Self::Gram12 => Self::Gram14,
+            Self::Gram14 => Self::Prog5,
+            Self::Prog5 => Self::Mod5,
+            Self::Mod5 => Self::Mod6,
+            Self::Mod6 => Self::Mod14,
+            Self::Mod14 => Self::Type2,
+            Self::Type2 => Self::Type8,
             Self::Type8 => Self::Type9,
-            Self::Type9 => Self::Type10,
+            Self::Type9 => Self::Msr1,
+            Self::Msr1 => Self::Type10,
             Self::Type10 => Self::Type7,
-            Self::Type7 => Self::Set1,
-            Self::Set1 => Self::Const1,
+            Self::Type7 => Self::Type5,
+            Self::Type5 => Self::Set1,
+            Self::Set1 => Self::Type6,
+            Self::Type6 => Self::Const1,
             Self::Const1 => Self::Const2,
-            Self::Const2 => Self::Own1,
-            Self::Own1 => Self::Ref1,
-            Self::Ref1 => Self::Ref2,
-            Self::Ref2 => Self::Ref3,
-            Self::Ref3 => Self::Ref4,
-            Self::Ref4 => Self::Own11,
-            Self::Own11 => Self::Liv1,
-            Self::Liv1 => Self::Prov6,
-            Self::Prov6 => Self::Win3,
-            Self::Win3 => Self::Stor8,
-            Self::Stor8 => Self::Op1,
-            Self::Op1 => Self::Op2,
-            Self::Op2 => Self::Op4,
-            Self::Op4 => Self::Op5,
-            Self::Op5 => Self::Op6,
-            Self::Op6 => Self::Op10,
-            Self::Op10 => Self::Op11,
-            Self::Op11 => Self::Op12,
-            Self::Op12 => Self::Op14,
-            Self::Op14 => Self::Fn1,
-            Self::Fn1 => Self::Fn2,
+            Self::Const2 => Self::Fn2,
             Self::Fn2 => Self::Fn3,
             Self::Fn3 => Self::Fn4,
             Self::Fn4 => Self::Fn5,
             Self::Fn5 => Self::Fn6,
-            Self::Fn6 => Self::Fn8,
-            Self::Fn8 => Self::Hold1,
-            Self::Hold1 => Self::Fn9,
-            Self::Fn9 => Self::Call4,
-            Self::Call4 => Self::Fn10,
+            Self::Fn6 => Self::Fn12,
+            Self::Fn12 => Self::Own1,
+            Self::Own1 => Self::Own16,
+            Self::Own16 => Self::Own17,
+            Self::Own17 => Self::Own11,
+            Self::Own11 => Self::Liv1,
+            Self::Liv1 => Self::Prov6,
+            Self::Prov6 => Self::Prov7,
+            Self::Prov7 => Self::Win3,
+            Self::Win3 => Self::Win4,
+            Self::Win4 => Self::Ref1,
+            Self::Ref1 => Self::Ref2,
+            Self::Ref2 => Self::Ref3,
+            Self::Ref3 => Self::Ref4,
+            Self::Ref4 => Self::Op17,
+            Self::Op17 => Self::Op7,
+            Self::Op7 => Self::Op4,
+            Self::Op4 => Self::Op5,
+            Self::Op5 => Self::Op10,
+            Self::Op10 => Self::Op11,
+            Self::Op11 => Self::Op12,
+            Self::Op12 => Self::Op14,
+            Self::Op14 => Self::Fn1,
+            Self::Fn1 => Self::Fn11,
+            Self::Fn11 => Self::Fn10,
             Self::Fn10 => Self::Wait1,
             Self::Wait1 => Self::Eff1,
             Self::Eff1 => Self::Eff2,
             Self::Eff2 => Self::Eff5,
             Self::Eff5 => Self::Err2,
             Self::Err2 => Self::Err3,
-            Self::Err3 => Self::Mod5,
-            Self::Mod5 => Self::Mod6,
-            Self::Mod6 => Self::Wait3,
+            Self::Err3 => Self::Msr3,
+            Self::Msr3 => Self::Rel5,
+            Self::Rel5 => Self::Rel6,
+            Self::Rel6 => Self::Call6,
+            Self::Call6 => Self::Prf1,
+            Self::Prf1 => Self::Prf2,
+            Self::Prf2 => Self::Inv2,
+            Self::Inv2 => Self::Par3,
+            Self::Par3 => Self::Wait3,
             Self::Wait3 => Self::Share1,
             Self::Share1 => Self::Share2,
-            Self::Share2 => Self::Snap1,
-            Self::Snap1 => Self::Ent2,
-            Self::Ent2 => Self::Msr1,
-            Self::Msr1 => Self::Msr3,
-            Self::Msr3 => Self::Call6,
-            Self::Call6 => Self::Inv1,
-            Self::Inv1 => Self::Prf1,
-            Self::Prf1 => Self::Range1,
-            Self::Range1 => Self::Range3,
-            Self::Range3 => Self::Range4,
-            Self::Range4 => Self::Range5,
-            // The draft-only rules follow no active rule.
-            Self::Range5
-            | Self::Rel5
-            | Self::Rel6
-            | Self::Op17
-            | Self::Fn12
-            | Self::Inv2
-            | Self::Own16
-            | Self::Own17
-            | Self::Op7
-            | Self::Par3
-            | Self::Prf2
-            | Self::Prov7
-            | Self::Win4
-            | Self::Fn11
-            | Self::Give2
-            | Self::Gram14
-            | Self::Mod14
-            | Self::Prog5 => return None,
+            // The rules of the superseded checker follow no rule.
+            Self::Share2
+            | Self::Gram10
+            | Self::Gram11
+            | Self::Type11
+            | Self::Op1
+            | Self::Op2
+            | Self::Op6
+            | Self::Fn8
+            | Self::Hold1
+            | Self::Fn9
+            | Self::Call4
+            | Self::Ent2
+            | Self::Inv1
+            | Self::Range1
+            | Self::Range3
+            | Self::Range4
+            | Self::Range5 => return None,
         })
     }
 
     /// [DIAG-1] same-node citation rank: this rule's definition position in
-    /// the active kernel specification. Simultaneously established
+    /// the kernel specification. Simultaneously established
     /// post-resolution rejections whose offending premise is the same use of
     /// the same canonical node are one rejection event citing the established
     /// rule whose rank is least, so a site with a known simultaneity asks its
     /// judgments in ascending rank order. The order is machine-checked
-    /// against the active specification text by
-    /// `definition_rank_matches_the_active_specification`.
+    /// against the specification text by
+    /// `definition_rank_matches_the_specification`.
     #[must_use]
     pub const fn definition_rank(self) -> usize {
         match self {
-            Self::Form5 => 0,
-            Self::Form7 => 1,
-            Self::Gram6 => 2,
-            Self::Give1 => 3,
-            Self::Gram8 => 4,
-            Self::Gram10 => 5,
-            Self::Gram11 => 6,
+            Self::Stor8 => 0,
+            Self::Form5 => 1,
+            Self::Form7 => 2,
+            Self::Gram6 => 3,
+            Self::Give1 => 4,
+            Self::Give2 => 5,
+            Self::Gram8 => 6,
             Self::Gram12 => 7,
-            Self::Type2 => 8,
-            Self::Type11 => 9,
-            Self::Type5 => 10,
-            Self::Type6 => 11,
-            Self::Type8 => 12,
-            Self::Type9 => 13,
-            Self::Type10 => 14,
-            Self::Type7 => 15,
-            Self::Set1 => 16,
-            Self::Const1 => 17,
-            Self::Const2 => 18,
-            Self::Own1 => 19,
-            Self::Ref1 => 20,
-            Self::Ref2 => 21,
-            Self::Ref3 => 22,
-            Self::Ref4 => 23,
-            Self::Own11 => 24,
-            Self::Liv1 => 25,
-            Self::Prov6 => 26,
-            Self::Win3 => 27,
-            Self::Stor8 => 28,
-            Self::Op1 => 29,
-            Self::Op2 => 30,
-            Self::Op4 => 31,
-            Self::Op5 => 32,
-            Self::Op6 => 33,
-            Self::Op10 => 34,
-            Self::Op11 => 35,
-            Self::Op12 => 36,
-            Self::Op14 => 37,
-            Self::Fn1 => 38,
-            Self::Fn2 => 39,
-            Self::Fn3 => 40,
-            Self::Fn4 => 41,
-            Self::Fn5 => 42,
-            Self::Fn6 => 43,
-            Self::Fn8 => 44,
-            Self::Hold1 => 45,
-            Self::Fn9 => 46,
-            Self::Call4 => 47,
-            Self::Fn10 => 48,
-            Self::Wait1 => 49,
-            Self::Eff1 => 50,
-            Self::Eff2 => 51,
-            Self::Eff5 => 52,
-            Self::Err2 => 53,
-            Self::Err3 => 54,
-            Self::Mod5 => 55,
-            Self::Mod6 => 56,
-            Self::Wait3 => 57,
-            Self::Share1 => 58,
-            Self::Share2 => 59,
-            Self::Snap1 => 60,
+            Self::Gram14 => 8,
+            Self::Prog5 => 9,
+            Self::Mod5 => 10,
+            Self::Mod6 => 11,
+            Self::Mod14 => 12,
+            Self::Type2 => 13,
+            Self::Type8 => 14,
+            Self::Type9 => 15,
+            Self::Msr1 => 16,
+            Self::Type10 => 17,
+            Self::Type7 => 18,
+            Self::Type5 => 19,
+            Self::Set1 => 20,
+            Self::Type6 => 21,
+            Self::Const1 => 22,
+            Self::Const2 => 23,
+            Self::Fn2 => 24,
+            Self::Fn3 => 25,
+            Self::Fn4 => 26,
+            Self::Fn5 => 27,
+            Self::Fn6 => 28,
+            Self::Fn12 => 29,
+            Self::Own1 => 30,
+            Self::Own16 => 31,
+            Self::Own17 => 32,
+            Self::Own11 => 33,
+            Self::Liv1 => 34,
+            Self::Prov6 => 35,
+            Self::Prov7 => 36,
+            Self::Win3 => 37,
+            Self::Win4 => 38,
+            Self::Ref1 => 39,
+            Self::Ref2 => 40,
+            Self::Ref3 => 41,
+            Self::Ref4 => 42,
+            Self::Op17 => 43,
+            Self::Op7 => 44,
+            Self::Op4 => 45,
+            Self::Op5 => 46,
+            Self::Op10 => 47,
+            Self::Op11 => 48,
+            Self::Op12 => 49,
+            Self::Op14 => 50,
+            Self::Fn1 => 51,
+            Self::Fn11 => 52,
+            Self::Fn10 => 53,
+            Self::Wait1 => 54,
+            Self::Eff1 => 55,
+            Self::Eff2 => 56,
+            Self::Eff5 => 57,
+            Self::Err2 => 58,
+            Self::Err3 => 59,
+            Self::Msr3 => 60,
+            Self::Rel5 => 61,
+            Self::Rel6 => 62,
+            Self::Call6 => 63,
+            Self::Prf1 => 64,
+            Self::Prf2 => 65,
+            Self::Inv2 => 66,
+            Self::Par3 => 67,
+            Self::Wait3 => 68,
+            Self::Share1 => 69,
+            Self::Share2 => 70,
+            // Each rule of the superseded checker ranks as the rule that now
+            // states its condition.
+            Self::Gram10 => 7,
+            Self::Gram11 => 7,
+            Self::Type11 => 17,
+            Self::Op1 => 44,
+            Self::Op2 => 45,
+            Self::Op6 => 46,
+            Self::Fn8 => 62,
+            Self::Hold1 => 62,
+            Self::Fn9 => 62,
+            Self::Call4 => 53,
             Self::Ent2 => 61,
-            Self::Msr1 => 62,
-            Self::Msr3 => 63,
-            Self::Call6 => 64,
-            Self::Inv1 => 65,
-            Self::Prf1 => 66,
+            Self::Inv1 => 66,
             Self::Range1 => 67,
-            Self::Range3 => 68,
-            Self::Range4 => 69,
-            Self::Range5 => 70,
-            // After every active rule, in the draft's order: these are cited
-            // only where the draft's rules replace an active outcome, never
-            // beside an active rule at one node.
-            Self::Op17 => 71,
-            Self::Rel5 => 72,
-            Self::Rel6 => 73,
-            Self::Fn12 => 74,
-            Self::Inv2 => 75,
-            // These state a condition an active rule states and a check of
-            // the active formation finds, so each ranks as that rule does and
-            // a tie at one node falls the same way.
-            Self::Own16 => 19,
-            Self::Own17 => 19,
-            Self::Op7 => 29,
-            Self::Par3 => 70,
-            Self::Prf2 => 69,
-            Self::Prov7 => 26,
-            Self::Win4 => 27,
-            Self::Fn11 => 38,
-            Self::Give2 => 3,
-            Self::Gram14 => 7,
-            Self::Mod14 => 56,
-            Self::Prog5 => 28,
+            Self::Range3 => 67,
+            Self::Range4 => 67,
+            Self::Range5 => 67,
         }
     }
 }
@@ -1759,8 +1726,6 @@ pub enum SemanticIssueKind {
     InvalidRequires,
     /// Structural callable requirement failed with ordinary repair guidance.
     InvalidHeldContract { reason: String, mechanical_fix: String },
-    /// A selected snapshot input closure contains a resource vertex.
-    SnapshotResource { owned_path: String, mechanical_fix: &'static str },
     /// An ensures selector does not match the concrete result class FN-9 admits.
     InvalidPostconditionSelector {
         /// The admitted result data and routes, and how to remove this clause.

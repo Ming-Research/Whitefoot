@@ -971,18 +971,9 @@ fn with_library_records<'input>(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'input>],
 ) -> Vec<SourceInput<'input>> {
-    with_library_records_under(graph, inputs, crate::RuleSet::Draft)
-}
-
-/// [`with_library_records`] with the records `rule_set` states.
-fn with_library_records_under<'input>(
-    graph: &crate::ModuleGraph,
-    inputs: &[SourceInput<'input>],
-    rule_set: crate::RuleSet,
-) -> Vec<SourceInput<'input>> {
     let mut all = inputs.to_vec();
     all.extend(
-        crate::library::records(graph.modules(), |_| true, rule_set)
+        crate::library::records(graph.modules(), |_| true)
             .into_iter()
             .filter(|record| {
                 !inputs
@@ -3797,11 +3788,6 @@ fn lower_selected(
             BackendFailure::Toolchain => CompilationFailure::toolchain(
                 crate::toolchain::prepare_toolchain()
                     .expect_err("Toolchain failure records the settled resolution/probe error"),
-            ),
-            BackendFailure::SnapshotTargetUnsupported => CompilationFailure::new(
-                CompilationStage::Backend,
-                CompilationFailureKind::Unsupported,
-                "snapshot export requires Linux x86-64 with glibc; source checking succeeded",
             ),
             failure => CompilationFailure::new(
                 CompilationStage::Backend,

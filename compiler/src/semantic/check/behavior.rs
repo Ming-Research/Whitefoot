@@ -321,24 +321,7 @@ impl<'unit> Checker<'_, 'unit> {
                         )?;
                     }
                 }
-                let snapshot_site = if self.is_snapshot_export(value.declaration)? {
-                    let (key, _) = value.substitution.entries().first()
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    Some(self.types.behavior_binding_site(
-                        self.types.function_templates[template].node,
-                        *key,
-                        &value.substitution,
-                    )?)
-                } else {
-                    None
-                };
-                let id = self.instantiate_function_signature(check_context, template, value.substitution)?;
-                if let Some(site) = snapshot_site {
-                    let selected = self.types.signatures.get(id.0 as usize)
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    self.qualify_snapshot_selection(site, selected.declaration, &selected.substitution)?;
-                }
-                Ok(id)
+                self.instantiate_function_signature(check_context, template, value.substitution)
             }
             FunctionArgument::Parameter(key) => {
                 let context = self.types.symbolic_formal_context(check_context, key)?;
@@ -479,10 +462,6 @@ impl<'unit> Checker<'_, 'unit> {
                     argument_rule,
                     0,
                 )?;
-                if self.is_snapshot_export(declaration)? {
-                    self.ensure_nominals_in_function(check_context, source, &substitution)?;
-                    self.qualify_snapshot_selection(node, declaration, &substitution)?;
-                }
                 self.types
                     .intern_function_reference(declaration, &substitution)
             }

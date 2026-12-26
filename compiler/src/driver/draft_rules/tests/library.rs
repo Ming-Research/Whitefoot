@@ -6,17 +6,12 @@ use crate::semantic::DraftKept;
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilerLimits, RuleSet, SourceInput, form_module_graph};
 
-/// `std::snapshot` is left out, since the draft's library has no such module
-/// [PRE-2].
 #[test]
 fn the_new_checker_decides_every_library_function() {
     let limits = CompilerLimits::default();
-    let rows = crate::library::GRAPH.replace("pkg::snapshot: [pkg::time];\n", "");
-    assert_ne!(rows, crate::library::GRAPH, "the active library's graph has the snapshot module");
-    let graph = form_module_graph(SourceInput::new("modules.wfg", rows.as_bytes()), limits)
+    let graph = form_module_graph(SourceInput::new("modules.wfg", crate::library::GRAPH.as_bytes()), limits)
         .expect("the library's graph forms");
-    let records = crate::library::draft_records().collect::<Vec<_>>();
-    let records = records.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
+    let records = crate::library::RECORDS.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
     let inputs = module_inputs(&graph, &records);
     let (verdict, made) = decisions(|| crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft));
     let kept = made

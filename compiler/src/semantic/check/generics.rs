@@ -1203,7 +1203,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Err(SemanticCompilerFailure::UnsupportedGenericHostAbi.into());
         }
         let symbol = if host {
-            crate::library::host_symbol(base, self.types.declarations.rule_set())
+            base
         } else if template.generic_parameters.is_empty() {
             base
         } else {

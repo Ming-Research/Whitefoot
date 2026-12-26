@@ -249,12 +249,9 @@ impl Representation<'_, '_> {
         };
         let word = WORD.ty();
         match step {
-            IrAtomicStep::Begin => {
-                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicBegin)?;
-            }
-            IrAtomicStep::End => {
-                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicEnd)?;
-            }
+            // This statement keeps no record of its own, so its beginning and
+            // its end define nothing.
+            IrAtomicStep::Begin | IrAtomicStep::End => {}
             IrAtomicStep::Flag { result } => {
                 let zero = self.define(
                     out,

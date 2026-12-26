@@ -2090,19 +2090,10 @@ uint64_t wf__body_heap_in_use(wf_value *meter) {
     return wf__heap_in_use();
 }
 
-/* A Shared handle stores the object pointer; its immutable state stores the
- * map pointer. The keyed-table unit supplies the same pool-granted and host
- * mapping accounting used by heap_in_use. No entry hold is required. */
+/* A map place stores the map pointer, which is constant while the place is
+ * live, so no hold is required.  The keyed-table unit supplies the same
+ * pool-granted and host mapping accounting used by heap_in_use. */
 uint64_t wf__body_release_map_reserve(void *const *map, wf_value *meter) {
-    wf_transition(meter);
-    void *object = *map;
-    wf_cmap *table = *(wf_cmap **)((unsigned char *)object + WF_SHARED_STATE_OFFSET);
-    return wf__keyed_table_release_reserve(table);
-}
-
-/* The form over a map value, whose place stores the map pointer.  That
- * pointer is constant while the place is live, so no hold is required. */
-uint64_t wf__body_release_reserve_of_map(void *const *map, wf_value *meter) {
     wf_transition(meter);
     return wf__keyed_table_release_reserve(*map);
 }

@@ -131,7 +131,7 @@ An accepted program is safe if the following are correct. They are not verified 
 | Part | Trusted for | Size |
 |---|---|---|
 | The Whitefoot compiler, in safe Rust | Parsing and checking, so that it accepts only what the specification accepts; lowering and emitting LLVM IR that means what the checked program means. | 221,514 lines in 261 files |
-| The runtime, in C and LLVM IR, linked into every program | The scheduler (`sched/`); the completion runtime, which carries file, network and timer operations, snapshot export and stop signals (`completion/`); the heap allocator (`heap.c`); the concurrent map and the keyed table behind shared maps (`concurrent_map.c`, `keyed_table.c`); the prelude implementations (`ordinary_values.*`); and the resource-exhaustion floor (`wf_floor.c`). It is also trusted to keep the progress promise of `WAIT-2`, under the conditions that rule states; that is a promise of progress, and no claim on this page rests on it. | 28,549 lines of C and headers in 39 files; 1,036 lines of LLVM IR in 1 file |
+| The runtime, in C and LLVM IR, linked into every program | The scheduler (`sched/`); the completion runtime, which carries file, network and timer operations and stop signals (`completion/`); the heap allocator (`heap.c`); the concurrent map and the keyed table behind shared maps (`concurrent_map.c`, `keyed_table.c`); the prelude implementations (`ordinary_values.*`); and the resource-exhaustion floor (`wf_floor.c`). It is also trusted to keep the progress promise of `WAIT-2`, under the conditions that rule states; that is a promise of progress, and no claim on this page rests on it. | 28,549 lines of C and headers in 39 files; 1,036 lines of LLVM IR in 1 file |
 | Linked function definitions | Each definition supplied outside Whitefoot source, such as a C function bound by the build, implements its declaration with the same value, ownership, effect, contract and call-lifetime meaning as a Whitefoot body (`SCOPE-3`). The prelude implementations above are the runtime's own and are counted with it. | Not counted: a definition a program binds in is that program's own |
 | The Rust crates the compiler depends on | `sha2` and what it pulls in, as listed in `compiler/Cargo.lock`. | Not counted |
 | LLVM 22.1.8: clang, lld and the optimizer | Compiling the runtime's C, optimizing and generating code for the emitted IR, and linking. | 5,938,981 lines (LLVM 3,954,214; clang 1,873,115; lld 111,652) |
@@ -162,7 +162,6 @@ A build with `--sanitize address` instruments the program and the runtime. Addre
 | A freed cell array of 2 MiB or more, or another freed block over 2 MiB | only until its addresses are used again: before that the access is a fault | |
 | The unused end of a pool block that holds no frames, since a block's size is rounded up | no | |
 | A concurrent map's released entry that it keeps in a chunk of host memory for reuse | no | |
-| The child process's part of snapshot export (`fork_capsule.c`, `snapshot_export.c`) | no: these two files are compiled without instrumentation | |
 | The `io_uring` rings and buffers, and all other runtime memory not named here | not verified | |
 
 ## Reproducing

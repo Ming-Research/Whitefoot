@@ -101,8 +101,6 @@ macro_rules! operation_operands {
             | IrOperation::ConstantAddress { .. }
             | IrOperation::Window
             | IrOperation::ContextJoin { .. }
-            | IrOperation::SnapshotAtomicBegin
-            | IrOperation::SnapshotAtomicEnd
             | IrOperation::StatementOpen { .. }
             | IrOperation::StatementBegin { .. }
             | IrOperation::StatementEnd { .. }

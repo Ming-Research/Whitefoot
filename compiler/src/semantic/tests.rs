@@ -1804,18 +1804,16 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// [DIAG-1] the same-node citation rank is the rules' definition order in
-/// the active specification; `SemanticRule::definition_rank` must agree with
-/// the specification bytes for every citable rule.
+/// the specification; `SemanticRule::definition_rank` must agree with its
+/// bytes for every citable rule.
 ///
 /// The set under check is **walked from the enum**, not listed here. Both
 /// `next_in_definition_order` and `definition_rank` are exhaustive matches, so
 /// a new variant does not compile until it appears in each; this test then
 /// makes the two check each other, since walking the chain must yield the
-/// ranks 0, 1, 2, … in order. A hand-maintained list stood here until
-/// 2026-08-08 and silently omitted `Gram6`, reporting every rule verified
-/// while one was not.
+/// ranks 0, 1, 2, ... in order.
 #[test]
-fn definition_rank_matches_the_active_specification() {
+fn definition_rank_matches_the_specification() {
     let mut all = Vec::new();
     let mut rule = Some(SemanticRule::FIRST);
     while let Some(current) = rule {
@@ -1853,35 +1851,7 @@ fn definition_rank_matches_the_active_specification() {
         assert_eq!(
             walked.id(),
             specified.id(),
-            "definition_rank disagrees with the active specification order"
+            "definition_rank disagrees with the specification's order"
         );
-    }
-}
-
-/// A rule only the draft's rules cite is a rule of the draft in `spec/next/`
-/// and of no active specification, outside the active definition order; every
-/// rule of that order is a rule of the active specification, as the test above
-/// shows.
-#[test]
-fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
-    const DRAFT: &str = include_str!("../../../spec/next/kernel-spec.md");
-    let defines = |text: &str, rule: SemanticRule| {
-        let prefix = format!("[{}] ", rule.id());
-        text.lines().any(|line| line.starts_with(&prefix))
-    };
-    let mut active = Vec::new();
-    let mut rule = Some(SemanticRule::FIRST);
-    while let Some(current) = rule {
-        active.push(current);
-        rule = current.next_in_definition_order();
-    }
-    for rule in SemanticRule::DRAFT_ONLY {
-        assert!(defines(DRAFT, rule), "the draft defines {}", rule.id());
-        assert!(
-            !defines(ACTIVE_KERNEL_SPEC_TEXT, rule),
-            "the active specification defines {}",
-            rule.id()
-        );
-        assert!(!active.contains(&rule), "{} is in the active order", rule.id());
     }
 }

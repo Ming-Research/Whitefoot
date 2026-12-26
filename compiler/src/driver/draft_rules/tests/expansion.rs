@@ -420,7 +420,7 @@ fn library_bodies_in_the_unit_change_no_verdict() {
     take_expansion_work();
     let full = modules.with(|graph, inputs| {
         crate::driver::with_checked_program_using(
-            &crate::driver::with_library_records_under(graph, inputs, RuleSet::Draft),
+            &crate::driver::with_library_records(graph, inputs),
             Some(graph.modules()),
             CompilerLimits::default(),
             crate::driver::draft_rules::FrontEnd::under(RuleSet::Draft),
@@ -495,7 +495,7 @@ fn a_composition_judges_no_limit() {
         // The entry selects the program's two modules and the library's,
         // whose verdicts make all the judgments: composing adds none.
         let root = graph.module_named("pkg").expect("the root module");
-        let records = crate::driver::with_library_records_under(graph, inputs, RuleSet::Draft);
+        let records = crate::driver::with_library_records(graph, inputs);
         let (selected, _) = crate::driver::composition_inputs(graph, &records, root);
         assert!(selected.len() > 2);
         assert_eq!(take_expansion_work().judged, JUDGMENTS * selected.len());
@@ -589,7 +589,7 @@ fn every_foreign_declaration_a_judgment_reaches_is_read() {
     assert_eq!(names, ["Inner", "Outer", "Pair"].into());
     modules.with(|graph, inputs| {
         let limits = CompilerLimits::default();
-        let inputs = crate::driver::with_library_records_under(graph, inputs, RuleSet::Draft);
+        let inputs = crate::driver::with_library_records(graph, inputs);
         let target = graph.module_named("pkg").expect("the root module");
         let selected = crate::driver::module_check_inputs(graph, &inputs, target, false);
         let bundle = crate::SourceBundle::with_prelude_and_modules(

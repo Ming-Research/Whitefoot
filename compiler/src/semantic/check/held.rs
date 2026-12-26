@@ -6,7 +6,7 @@ use crate::{DeclarationId, DeferredUseRole, Production, SemanticCompilerFailure,
 use crate::syntax::NodeId;
 use super::{CheckStop, Checker, EffectRow, FunctionSignature, LocalBinding, ParameterSignature};
 use super::super::model::{CheckedHeldProtectionUse, CheckedMode, CheckedNominalKind, CheckedShared, CheckedType};
-use super::generics::{GenericArgument, GenericSubstitution};
+use super::generics::GenericSubstitution;
 use super::super::place_graph::Side;
 use super::super::places::compare::{Comparison, Known, Meeting};
 use super::super::places::{CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace};
@@ -55,58 +55,6 @@ impl Checker<'_, '_> {
         })
     }
 
-    pub(super) fn qualify_snapshot_selection(&self, node: NodeId, declaration: DeclarationId, substitution: &GenericSubstitution) -> Result<(), CheckStop> {
-        if !self.is_snapshot_export(declaration)? { return Ok(()); }
-        let ty = substitution.entries().iter().find_map(|(_, argument)| match argument { GenericArgument::Type(ty) => Some(*ty), _ => None }).ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.snapshot_graph(node, ty, "value".to_owned(), &mut HashSet::new())
-    }
-
-    pub(super) fn is_snapshot_export(&self, declaration: DeclarationId) -> Result<bool, CheckStop> {
-        // SNAP-1 qualifies the resolved PRE-2 item, never a caller's spelling
-        // or an enclosing item's name. MOD-4 aliases retain this same key.
-        let record = self.types.declarations.resolved.declaration(declaration)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        Ok(matches!(record.key(), crate::DeclarationKey::Item(crate::ItemKey::Declared {
-            home: crate::ItemHome::Module {
-                package: crate::PackageKey::Standard,
-                path,
-                record: crate::SourceRole::Interface,
-            },
-            role: crate::DeclarationRole::Function,
-            spelling,
-        }) if path.len() == 1 && path[0] == "snapshot" && spelling == "capture_export"))
-    }
-
-    fn snapshot_graph(&self, node: NodeId, ty: CheckedType, path: String, seen: &mut HashSet<CheckedType>) -> Result<(), CheckStop> {
-        if !seen.insert(ty) { return Ok(()); }
-        match ty {
-            CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_) => Ok(()),
-            // A written generic body retains the graph obligation; every
-            // concrete selection runs this same walk on its substitution.
-            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => Ok(()),
-            CheckedType::Array { element, .. } | CheckedType::Buffer { element } | CheckedType::Window { element, .. } | CheckedType::Segments { element } => self.snapshot_graph(node, self.types.element_type(element)?, format!("{path}.element"), seen),
-            CheckedType::Nominal(id) => {
-                let nominal = self.types.nominal(id)?;
-                match &nominal.kind {
-                    CheckedNominalKind::Struct { fields } => {
-                        for field in fields { self.snapshot_graph(node, field.ty, format!("{path}.{}", field.name), seen)?; }
-                        Ok(())
-                    }
-                    CheckedNominalKind::Enum { variants } => {
-                        for variant in variants { for field in &variant.fields { self.snapshot_graph(node, field.ty, format!("{path}.{}.{}", variant.name, field.name), seen)?; } }
-                        Ok(())
-                    }
-                    CheckedNominalKind::Box { content, .. } if !content.is_frozen() => self.snapshot_graph(node, content.read(), format!("{path}.inner"), seen),
-                    _ => self.snapshot_resource(node, format!("{path}: {}", nominal.name)),
-                }
-            }
-            CheckedType::KeySet | CheckedType::Entries { .. } => self.snapshot_resource(node, format!("{path}: keyed shared storage")),
-        }
-    }
-
-    fn snapshot_resource(&self, node: NodeId, owned_path: String) -> Result<(), CheckStop> {
-        self.types.declarations.issue_node(SemanticRule::Snap1, node, SemanticIssueKind::SnapshotResource { owned_path, mechanical_fix: "select a value type whose complete owned graph contains only primitives, declared structs and enums, storage shapes and owned Box contents" })
-    }
     pub(super) fn held_failure<T>(&self, node: NodeId, reason: String) -> Result<T, CheckStop> {
         self.types.declarations.issue_node(SemanticRule::Hold1, node, SemanticIssueKind::InvalidHeldContract { reason, mechanical_fix: REPAIR.to_owned() })
     }

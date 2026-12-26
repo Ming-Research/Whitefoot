@@ -479,7 +479,7 @@ fn linked_definitions_return_their_declared_register_results() {
 #[test]
 fn no_linked_body_takes_an_input_its_result_may_overlay() {
     with_ir(
-        b"alias SocketAddress = std::net::SocketAddress;\nalias Reserve = std::snapshot::Reserve;\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+        b"alias SocketAddress = std::net::SocketAddress;\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
         |program| {
             let mut linked = 0;
             let mut overlaid = Vec::new();
