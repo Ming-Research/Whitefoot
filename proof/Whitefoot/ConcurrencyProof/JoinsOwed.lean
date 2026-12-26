@@ -171,6 +171,15 @@ theorem At.child (h : w.At D f) (owed : w.owes f.point k) : ∃ i ∈ f.children
   obtain ⟨O, rest, _, all, perm, _⟩ := h
   exact List.mem_map.1 (perm.mem_iff.2 (List.mem_append_left _ (List.mem_map.2 ⟨k, (all k).2 owed, rfl⟩)))
 
+/-- A context whose result goes to a place is that of a start the point owes. -/
+theorem At.owed (h : w.At D f) (mem : i ∈ f.children) {d : Place} (to : D i = some d) :
+    ∃ k, d = w.place f.act k ∧ w.owes f.point k := by
+  obtain ⟨O, rest, _, all, perm, none_, _⟩ := h
+  rcases List.mem_append.1 (perm.mem_iff.1 (List.mem_map.2 ⟨i, mem, to⟩)) with there | there
+  · obtain ⟨k, own, eq⟩ := List.mem_map.1 there
+    exact ⟨k, (Option.some.inj eq).symm, (all k).1 own⟩
+  · cases none_ _ there
+
 /-- The join of a context whose result goes to the place of key `k`. -/
 theorem At.take (h : w.At D f) (mem : i ∈ f.children) (to : D i = some (w.place f.act k))
     (owed : w.owes f.point k) (next : ∀ k', w.owes n k' ↔ w.owes f.point k' ∧ k' ≠ k)
@@ -833,6 +842,36 @@ theorem dest_kept {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     · have res := inv.ids z (List.mem_of_find?_eq_some hz)
       rw [Lineage.foundId hz, e] at res
       exact absurd (res _ j (List.prefix_refl _)) (Nat.not_lt.mpr le)
+
+/-- A step keeps each strand and the place its result goes to. -/
+theorem strand_kept {src : StepSource} (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some m') {i : StrandId} {z : Strand P} (hz : m.strand? i = some z) :
+    ∃ z', m'.strand? i = some z' ∧ z'.resultTo = z.resultTo := by
+  suffices there : ∃ z', m'.strand? i = some z' by
+    obtain ⟨z', found⟩ := there
+    exact ⟨z', found, (dest_of found).symm.trans (dest_kept reach step hz)⟩
+  by_cases live : src = .terminate
+  · subst live
+    have same : m'.strands = m.strands := by
+      simp only [stepAt, terminateStep] at step
+      repeat' split at step
+      all_goals first
+        | (cases step; done)
+        | (cases step; rfl)
+    exact ⟨z, (StrandOrigins.strand?_same same i).trans hz⟩
+  · obtain ⟨_, _, _, moved⟩ := (StrandOrigins.moved (FrameStep.inv_reaches reach (FrameStep.inv_start c))
+      (StrandOrigins.everyone reach) step).resolve_left live
+    exact moved.present i ⟨z, hz⟩
+
+theorem strand_along {n : Machine P} (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    {i : StrandId} {z : Strand P} (hz : m.strand? i = some z) :
+    ∃ z', n.strand? i = some z' ∧ z'.resultTo = z.resultTo := by
+  induction path generalizing z with
+  | refl => exact ⟨z, hz, rfl⟩
+  | step m m' n src step _ ih =>
+    obtain ⟨z', found, same⟩ := strand_kept reach step hz
+    obtain ⟨z'', found', same'⟩ := ih (reach.tail step) found
+    exact ⟨z'', found', same'.trans same⟩
 
 /-- Every strand of a reached machine has the contexts its frames' points
 owe. -/
