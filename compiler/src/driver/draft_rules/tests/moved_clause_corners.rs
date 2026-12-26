@@ -906,8 +906,9 @@ fn a_relation_reads_another_module_s_constant() {
 
 /// [INV-2, REL-3] each construction a constant's value writes owes its
 /// struct's invariants, below a payload, an element and a field too, and over
-/// signed values, enum parts and a const generic. An operation's value is known
-/// by its row's result facts alone [OP-17].
+/// signed values, enum parts and a const generic. An operation a relation
+/// applies is no step and publishes no result fact [STATE-2], so its value is
+/// known only as the one value of equal operands [OP-17].
 #[test]
 fn a_constant_owes_invariants_wherever_its_value_constructs() {
     let low = "struct Low {\n  value: u64;\n  invariant low(v): v.value <= table[1_u64];\n}\n\n";
@@ -916,7 +917,7 @@ fn a_constant_owes_invariants_wherever_its_value_constructs() {
         "struct Upto<const n: u64> {\n  value: u64;\n  invariant low(v): v.value < n;\n}\n\n";
     let same = "enum Level {\n  Low();\n  High(by: u8);\n}\n\nstruct Twice {\n  one: Level;\n  two: Level;\n  invariant same(v): v.one == v.two;\n}\n\n";
     let capped = "struct Capped {\n  cells: Array<i32, 3>;\n  invariant(s): forall cap(a in 0_u64..3_u64): s^.cells[a] <= 4_i32;\n}\n\n";
-    let masked = "struct Masked {\n  value: u64;\n  invariant low(v): iand(v.value, 12_u64) <= 8_u64;\n}\n\n";
+    let masked = "struct Masked {\n  one: u64;\n  two: u64;\n  invariant same(v): iand(v.one, 12_u64) == iand(v.two, 12_u64);\n}\n\n";
     let named = "const six: u64 = 6_u64;\n\n";
     let of = |items: &str, ty: &str, value: &str| {
         let gap = if value.starts_with('[') { "" } else { " " };
@@ -1010,13 +1011,13 @@ fn a_constant_owes_invariants_wherever_its_value_constructs() {
             REL6,
         ),
         (
-            "an operation, by its result facts",
-            of(masked, "Masked", "Masked(value: 8_u64)"),
+            "an operation at equal operands",
+            of(masked, "Masked", "Masked(one: 8_u64, two: 8_u64)"),
             Accept,
         ),
         (
-            "an operation fails",
-            of(masked, "Masked", "Masked(value: 12_u64)"),
+            "an operation at other operands",
+            of(masked, "Masked", "Masked(one: 8_u64, two: 4_u64)"),
             REL6,
         ),
     ]);
