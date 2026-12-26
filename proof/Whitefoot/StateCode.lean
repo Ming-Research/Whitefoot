@@ -1682,11 +1682,8 @@ structure StateLaws (σ : StateSetting) : Prop where
   lookup_reads : ∀ (ty : σ.Ty) (a : Owned) (k : Option String) (z : Int) (m : String) (p : Path),
     σ.lookupReads ty k m = false → σ.measurePath ty a m = some p →
     ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart p d = true
-  /-- Only a type with elements stores a measure in a word, and the words that
-  find a slot or a measure lie beside its slot sequence, so no element is one
-  (L3). -/
-  measure_elements : ∀ (ty : σ.Ty) (a : Owned) (m : String) (p : Path), σ.measurePath ty a m = some p →
-    (σ.element ty).isSome = true
+  /-- In a type with elements, the words that find a slot or a measure lie
+  beside the slot sequence, so no element is one (L3). -/
   slots_beside : ∀ (ty el : σ.Ty) (a : Owned) (k : Option String) (z : Int), σ.element ty = some el →
     ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart (σ.slotsPath ty) d = true
   /-- A value stored in another keeps its slots beside their descriptor. Only

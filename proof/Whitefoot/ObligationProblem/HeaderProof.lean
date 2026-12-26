@@ -173,7 +173,7 @@ inductive Hit (σ : StateSetting) : Owned → σ.Ty → SPath → Option String 
   | here (o : Owned) (ty : σ.Ty) : Hit σ o ty [] none false []
   | word {o : Owned} {ty : σ.Ty} {m : String} {p : Path} : σ.measurePath ty o m = some p →
       Hit σ o ty [] (some m) false p
-  | room {o : Owned} {ty : σ.Ty} {m : String} {p : Path} : σ.measurePath ty o m = some p →
+  | room {o : Owned} {ty el : σ.Ty} {m : String} : σ.element ty = some el →
       Hit σ o ty [] (some m) true (σ.slotsPath ty)
   | slots {o : Owned} {ty el : σ.Ty} {x : String} : σ.element ty = some el →
       Hit σ o ty [.index x] none false (σ.slotsPath ty)
@@ -199,7 +199,7 @@ theorem hit_nil (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {S : SPath} {w : 
   | word hm =>
     rw [hp] at hm
     exact absurd hm (laws.measure_inside _ _ _)
-  | room hm => exact absurd hp (hs (laws.measure_elements _ _ _ _ hm))
+  | room he => exact absurd hp (hs (by rw [he]; rfl))
   | slots he => exact absurd hp (hs (by rw [he]; rfl))
   | step h1 _ _ => exact absurd (List.append_eq_nil_iff.1 hp).1 (stepPart_ne h1)
 
@@ -219,9 +219,7 @@ theorem hit_apart (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {S : SPath} {w 
   cases h with
   | here => exact absurd ⟨rfl, rfl⟩ hn
   | word hm => exact laws.lookup_reads _ _ _ _ _ _ (hr _ rfl rfl) hm d hd
-  | room hm =>
-    obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 (laws.measure_elements _ _ _ _ hm)
-    exact laws.slots_beside _ _ _ _ _ he d hd
+  | room he => exact laws.slots_beside _ _ _ _ _ he d hd
   | slots he => exact laws.slots_beside _ _ _ _ _ he d hd
   | @step _ _ el st _ _ _ t p h1 _ _ =>
     cases st with
@@ -319,8 +317,8 @@ theorem hit_step (laws : StateLaws σ) {o : Owned} {ty el : σ.Ty} {S : SPath} {
     refine apart ((Writes.step_apart laws ht).2.1 (.measure m) p ?_)
     unfold layoutPaths
     exact List.mem_append_left _ (by simp only [hm, Option.toList_some, List.mem_singleton])
-  | room hm =>
-    obtain ⟨x, hx⟩ := (Writes.step_apart laws ht).2.2 (laws.measure_elements _ _ _ _ hm)
+  | room he =>
+    obtain ⟨x, hx⟩ := (Writes.step_apart laws ht).2.2 (by rw [he]; rfl)
     obtain ⟨k, rfl, _⟩ := slot x hx
     refine ⟨fun h => (by cases h), fun o' p' _ he => ?_⟩
     have hl := congrArg List.length he
@@ -634,15 +632,16 @@ theorem rooms_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPla
   | some m =>
     rw [hw] at h
     obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 h
-    obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 hp
-    obtain ⟨u, hu, hm⟩ := Option.bind_eq_some_iff.1 hq
-    have hne := steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ x hx) hs (laws.measure_elements _ _ _ _ hm)
-    have h1 := wild_hit (S2 := []) (w := some m) (r := true) (p := σ.slotsPath x.2) (fun e => absurd e hne) c.path o ty x hx
-      fun o' ho => by
-        rw [hu] at ho
-        cases ho
-        exact .room hm
-    rwa [List.append_nil] at h1
+    by_cases hel : (σ.element x.2).isSome = true
+    · rw [if_pos hel] at hp
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hp
+      obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 hel
+      have hne := steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ x hx) hs hel
+      have h1 := wild_hit (S2 := []) (w := some m) (r := true) (p := σ.slotsPath x.2) (fun e => absurd e hne)
+        c.path o ty x hx fun _ _ => .room he
+      rwa [List.append_nil] at h1
+    · rw [if_neg hel] at hp
+      cases hp
 
 /-- Each value at or below another is one some path leads to. -/
 theorem tail_hit (laws : StateLaws σ) : ∀ (n : Nat) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),

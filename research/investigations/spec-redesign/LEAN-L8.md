@@ -100,8 +100,7 @@ needs one takes `StateLaws` whole.
 | `steps_fields`, `steps_payloads` | Every field and every payload field of a type is among the steps to its parts (`partSteps`), so a header's walk over the values below an unknown tail misses none. | L3 |
 | `measure_inside` | A measure is stored in a word inside its value, never as the whole value (`measurePath` is not `[]`), so a call that writes only a measure leaves the value one of its type's range. | L3 |
 | `lookup_reads` | Where `lookupReads` says that a subscript or a measure of a type does not read the word that stores a measure, each word that finds it lies apart from that word. | L3 |
-| `measure_elements` | Only a type with elements stores a measure in a word. | L3 |
-| `slots_beside` | The words that find a slot or a measure lie apart from the slot sequence (`slotsPath`). | L3 |
+| `slots_beside` | In a type with elements, the words that find a slot or a measure lie apart from the slot sequence (`slotsPath`). | L3 |
 | `part_slots` | A field, a payload field or an element whose type has elements keeps its slots below a path of its own (`slotsPath` is not `[]`). Only the private projection is its own slot sequence. | L3 |
 | `projection_row_slots` | The elements a row's selector names on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
@@ -2644,8 +2643,8 @@ the reads that keep their value
 parts from the overlay itself: `ChangedPlace.Names` gives a part's position alone,
 and two variants' fields may share one.
 
-The walk needs four laws of L3 that say which words a lookup reads and where they
-lie: `lookup_reads`, `measure_elements`, `slots_beside` and `part_slots`. The
+The walk needs three laws of L3 that say which words a lookup reads and where they
+lie: `lookup_reads`, `slots_beside` and `part_slots`. The
 section `Windows` of `Fixtures/HeaderFactsTesting.lean` evaluates `lookup_reads`
 and `slots_beside` on ordinary values of a plain window, a ring and a paged window,
 and shows a wrong `lookupReads` failing.
@@ -2654,7 +2653,9 @@ The overlay lengthened the slot sequence of each value a changed measure's place
 names, whether or not the value stores that measure. Below an unknown tail such a
 place names values of every type, so a struct's part at the position of a
 window's slots could be lengthened too. `ChangedPlace.roomsFrom` now lists only
-values that store the measure.
+values that have elements and store the measure. A type may store a measure and
+have no elements, as `KeySet` does [TYPE-12]. The section `NoElements` of the same
+fixture changes one of the two words of such a type and derives the other.
 
 ### What a table row's call and an exchange give (item 1790)
 
