@@ -877,7 +877,7 @@ theorem leave_plain (rs : List Root) : ∀ k ∈ leave rs, Plain k := by
   · exact plain_nil
   · exact plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil
 
-theorem taken_exit {ends : List Root} {rel : List (Place × (Owned → List ObjId))}
+theorem taken_exit {ends : List String} {rel : List (Place × (Owned → List ObjId))}
     (ok : applyControl env.unordered m st f callers (.scopeExit ends rel next) accs eff = .next m₁ e) :
     Taken env st f callers (.scopeExit ends rel next) accs eff m m₁ e := by
   simp only [applyControl] at ok
@@ -885,7 +885,7 @@ theorem taken_exit {ends : List Root} {rel : List (Place × (Owned → List ObjI
   · rename_i admits
     cases ok
     rw [leave_eq]
-    refine taken_plain (leave_plain ends) (((goes_emit _ _).set _ ?_).imp ?_)
+    refine taken_plain (leave_plain _) (((goes_emit _ _).set _ ?_).imp ?_)
     · rfl
     · rintro n n' ⟨_, rfl, rfl⟩
       simp only [applyControl]

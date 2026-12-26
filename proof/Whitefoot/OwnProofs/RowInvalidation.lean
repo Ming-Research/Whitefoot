@@ -133,7 +133,7 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
       (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
   intro z hz o
   have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
-  exact atomicSources_holder (d.toRowRun.asWhole begins).atomic_sources begins memberIn
+  exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins memberIn
     valid (((begin_write d only x read).2 _).symm.trans root) (by rw [places]; exact hz) o
 
 /-! ## The accesses of an event that binds references -/

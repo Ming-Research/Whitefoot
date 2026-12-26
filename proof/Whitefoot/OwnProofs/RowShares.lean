@@ -271,7 +271,7 @@ private theorem typed_binder (d : RowRun C P Ty) {s : Store} {g : Frame P} {b : 
 
 /-- A typed address that is a whole root is no binder of an atomic statement
 of any frame. -/
-private theorem typed_apart (d : RowRun C P Ty) {s : Store} {q : Place} {t : Ty}
+theorem typed_apart (d : RowRun C P Ty) {s : Store} {q : Place} {t : Ty}
     (typed : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) q = some t) :
     q.path = [] → ∀ g ∈ d.st.frames, ∀ b, ((d.R.nodeOf g.point).bind fun (fn, _) => d.R.prog[fn]?) = some b →
       ∀ n ∈ b.atomicBinders, q.root ≠ .binding g.act n := by
@@ -432,7 +432,7 @@ private theorem unheld_resolution {c : Ctx Ty} {p : RPlace Ty} (hh : holderOf c 
   | _ => rfl
 
 omit [DecidableEq Ty] in
-private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉ p.steps) :
+theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉ p.steps) :
     resolve a p = [.path p] := by
   rcases p with ⟨root, steps⟩
   cases root with
@@ -449,7 +449,7 @@ theorem binding_selects {tc : TypeCells Ty} {val : Valuation} {now : Store} {act
   RowComparison.selects_of_selected (RowComparison.direct (G := G) (p := ⟨.binding y, []⟩) (by simp) rfl) trivial
 
 /-- The location a witness names selects what its reference holds. -/
-private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {rt : Root → Option Ty}
+theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {G : TargetMap} {a : AState Ty} {h : Holder Ty} {w : RowSelection Ty}
     (good : Joins.Good (fun _ => True) a) (member : h ∈ a.holders) (hw : w.Witness tc val act G now rt b h) :
     ∃ old ks, now.root? (.binding act h.name) = some (old.capture ks) ∧ (old.capture ks).sel? = some old ∧
@@ -875,7 +875,7 @@ theorem swap_second_checked {c : Ctx Ty} {a : AState Ty} {p q : RPlace Ty}
     | none => rfl
     | some r => simp [evStep, hp, hq] at clean
 
-private theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : AState Ty) (e : Ev Ty)
+theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : AState Ty) (e : Ev Ty)
     (post : List (Ev Ty)), nodeArgsApart c st (pre ++ e :: post) = true →
       argumentsApart c (pre.foldl (fun a d => (evStep c a d).1) st) e = true
   | [], st, e, post, h => by
@@ -2349,7 +2349,7 @@ It changes the binder's root, which has no root type, and the stack's root
 types at state roots only. No valid reference selects state at a begin
 (`atomicSources`), so every other witness is kept (`witness_moved`), and the
 binder selects the state its control names, whose root type is the binder's
-declared type (`SharedStates`, `beginAtType`). -/
+declared type (`ContentsFit.beginType`, `beginAtType`). -/
 
 section Begin
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
@@ -2481,7 +2481,7 @@ theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard 
 
 /-- The binder of an atomic begin holds the state its control names, whose
 root type in the store the row leaves is the binder's declared type
-(`SharedStates`, `beginAtType`, the creation `WalkOrder.objects` recovers). -/
+(`ContentsFit.beginType`, `beginAtType`, the creation `WalkOrder.objects` recovers). -/
 theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∃ o t, d.store.root? (.binding d.f.act n) = some (.ref ⟨.state o, []⟩) ∧
@@ -2507,8 +2507,7 @@ theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g
     unfold beginCapture
     rw [d.running.2.2.2.1, d.running.2.2.2.2.1, frames]
     simp only [r, hctl]
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := d.reached.1
-  obtain ⟨walks, typed⟩ := (states d.m d.running.1 d.running.2.1 d.st stMem).2 d.f d.store o capture
+  obtain ⟨walks, typed⟩ := d.reached.known.contents.beginType d.running.2.1 d.st stMem d.f d.store o capture
   obtain ⟨⟨o', walk⟩, mem, named⟩ := List.any_eq_true.mp walks
   have same : o' = o := by simpa using named
   obtain ⟨t, created, _⟩ := WalkOrder.objects d.reached.1 d.reached.2.2.1 o walk (same ▸ mem)
@@ -2559,7 +2558,7 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
     refine ⟨w, witness_moved hw paths.known paths.suffix wf ?_ ?_ ?_ (binder_untyped binders x.after) ?_ ?_⟩
     · intro q hq o
       have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
-      exact atomicSources_holder (d.toRowRun.asWhole begins).atomic_sources begins member valid
+      exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins member valid
         ((roots _).symm.trans hw.1.1) hq o
     · intro r hr
       exact rootTy_off_state d.R d.st.frames x.before x.after hr

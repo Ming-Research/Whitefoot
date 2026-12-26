@@ -103,7 +103,7 @@ theorem Turn.ordinary (d : Turn c env last m n st) (edit : Edit m st t)
     (upd : Update m n t []) (members : n.members = m.members)
     (numbers : ∀ x, (n.counts x).acts = (m.counts x).acts)
     (started : ∀ x, (n.counts x).started = (m.counts x).started)
-    (roots : Roots n.store) (acts : n.store.acts = m.store.acts) (trace : Trace st.origin [] m n) :
+    (roots : Roots n.store) (acts : n.store.acts = m.store.acts) (trace : Trace Any st.origin [] m n) :
     Advance c env last m n st.id := by
   have g := upd.growth (fun x => Nat.le_of_eq (numbers x).symm)
     (fun x => Nat.le_of_eq (started x).symm)
@@ -115,7 +115,7 @@ theorem Turn.ordinary (d : Turn c env last m n st) (edit : Edit m st t)
     g roots (edit.sound.move g (fun _ => keep _)) (fun _ _ _ => keep _) (.none members) ?_
   exact ⟨[], trace, .same acts, by simp, by simp [Clear]⟩
 
-theorem Turn.quiet (d : Turn c env last m n st) (q : Quiet st.origin [] m u)
+theorem Turn.quiet (d : Turn c env last m n st) (q : Quiet Any st.origin [] m u)
     (edit : Edit m st t) {eff : List Effect}
     (eq : n = commit (u.setStrand t) eff) : Advance c env last m n st.id := by
   subst n
@@ -126,7 +126,7 @@ theorem Turn.quiet (d : Turn c env last m n st) (q : Quiet st.origin [] m u)
   · simp only [commit, Machine.setStrand, q.strands, List.append_nil]
   · rw [edit.same.id]; exact d.present
 
-theorem Turn.counted (d : Turn c env last m n st) (q : Quiet st.origin [] m u)
+theorem Turn.counted (d : Turn c env last m n st) (q : Quiet Any st.origin [] m u)
     (edit : Edit m st t) (counts : Counts)
     (acts : counts.acts = (u.counts st.origin).acts)
     (starts : counts.started = (u.counts st.origin).started) {eff : List Effect}
@@ -163,14 +163,14 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
     simp only [pendingStep] at run
     split at run
     · rename_i u qs release
-      obtain ⟨q, safe⟩ := Quiet.releasePlace (stack := st.frames.map Frame.act) (o := st.origin) head release
+      obtain ⟨q, safe⟩ := Quiet.releasePlace (N := Any) (stack := st.frames.map Frame.act) (o := st.origin) head release
       exact d.quiet q (.prependPending d.ok pending (by simp) _ (safe.append tail)) run
     · cases run
   | endOfLife obj dest =>
     simp only [pendingStep] at run
     split at run
     · rename_i u qs life
-      obtain ⟨q, safe⟩ := Quiet.life (stack := st.frames.map Frame.act) (o := st.origin) head life
+      obtain ⟨q, safe⟩ := Quiet.life (N := Any) (stack := st.frames.map Frame.act) (o := st.origin) head life
       exact d.quiet q (.prependPending d.ok pending (by simp) _ (safe.append tail)) run
     · cases run
   | drop act =>
@@ -183,9 +183,9 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
         pending := ps
         completed := st.completed || (st.frames.isEmpty && ps.isEmpty) }
       change n = commit ((b.dropActivation act).setStrand t) [] at run
-      have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _)
-      have pre := q.store d.state.roots
       obtain ⟨origin, gone⟩ : act.1 = st.origin ∧ act ∉ st.frames.map Frame.act := head
+      have q : Quiet Any st.origin [] m b := .emit _ _ _ (scopeKinds _ _ (.inl origin))
+      have pre := q.store d.state.roots
       have upd : Update m n t [] := by
         refine ⟨?_, d.present, by simp⟩
         rw [run]

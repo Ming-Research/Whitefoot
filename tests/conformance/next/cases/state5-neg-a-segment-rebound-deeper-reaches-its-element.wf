@@ -1,0 +1,36 @@
+struct Under {
+  far: Box<Segments<u64>>;
+}
+
+struct Shelf {
+  near: Box<Segments<u64>>;
+  under: Under;
+}
+
+fn probe(root: &Shelf, n: u64) -> result: u64 writes(root) contract {
+  requires 0_u64 < root^.near.inner.len;
+  requires 0_u64 < root^.near.inner[0_u64].len;
+} {
+  if root^.near.inner[0_u64][0_u64] != 2_u64 {
+    return 0_u64;
+  }
+  let x = &root^.near.inner[0_u64];
+  for (i in 0_u64..n) {
+    if 0_u64 < x^.len {
+      set x^[0_u64] = 0_u64;
+    }
+    if 0_u64 < root^.under.far.inner.len {
+      set x = &root^.under.far.inner[0_u64];
+    }
+  }
+  if 0_u64 < root^.near.inner.len {
+    if 0_u64 < root^.near.inner[0_u64].len {
+      return 10_u64 / root^.near.inner[0_u64][0_u64];
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

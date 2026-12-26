@@ -35,7 +35,9 @@ theorem lookup_entry {β : Type} {p : SPt} {b : β} : ∀ l : List (SPt × β), 
 /-- Each transfer's acts are formed in the state before them. -/
 theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
     ∀ p st acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) → st.actsFormed acts = true := by
-  obtain ⟨nodup, fed, nexts⟩ := table_fed R src accepts reads
+  have nodup := table_nodup R src reads
+  have fed := table_fed R src accepts reads
+  have nexts := nexts_listed R src reads
   have codeFormed := acceptedCodeFormed R src accepts reads
   have calls := accepts.complete.2.2.1
   have order : (R.symbolic src).order = topo (R.symbolic src).table := rfl

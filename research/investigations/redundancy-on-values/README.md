@@ -8,9 +8,12 @@ and the effect-row entries another entry covers or no access exhibits
 the request that deletes redundant source [DIAG-3] as library code that only
 the compiler's tests reach until the switch. The active checker stays the
 acceptance path; the new judgments run only in the compiler's tests, on the
-facts of the test stand-in (`compiler/src/semantic/tests/kernel_derive/stand_in.rs`),
-which #471's fact sources and #474's invariant facts replace.
-[RESULTS.md](RESULTS.md) gives the numbers.
+facts of a test stand-in. [RESULTS.md](RESULTS.md) gives the numbers.
+
+Item #1956 replaced the stand-in by the fact sources and deleted it: under the
+draft's rules the new checker now judges every condition itself.
+[FORMAL-SOURCES.md](FORMAL-SOURCES.md) records that comparison. The question
+and the criterion below are the first comparison's.
 
 ## When the question and the criterion were written
 
@@ -25,9 +28,8 @@ the stand-in's facts, reach the verdicts that the works of the redesign
 handed to the redundancy block (C8 of the redesign's skeleton)?
 
 - T5's ready line `op5-pos-redundant-explicit-use-needed`;
-- the 15 `now-redundant` ready lines of
-  `tests/conformance/next/ready/t3.jsonl` and the one of
-  `tests/conformance/next/ledger/t3.jsonl`;
+- the 15 `now-redundant` lines of T3, ready lines then, and the one its ledger
+  held, now all in `tests/conformance/next/ledger/t3.jsonl`;
 - the five originals of T1's `*-certificate-deleted` ready lines;
 - the 42 and 3 cases of section 3 of
   `research/investigations/spec-redesign/T2-TARGETS.md`;
@@ -57,6 +59,6 @@ replace the stand-in.
 
 Where the rules give another verdict that only the new checker reaches, the
 case becomes a ready line of class `now-redundant`, with a source the new
-checker accepts once the redundant form is deleted, in
-`tests/conformance/next/ready/`; no ledger line changes, since the
-ledger holds only targets the draft's front end reaches.
+checker accepts once the redundant form is deleted. No ledger line changed then,
+since the ledger holds only targets the draft's front end reaches; #1956 moved
+the lines into the ledger.

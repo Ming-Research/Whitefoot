@@ -716,7 +716,7 @@ private def endpointAnswers : Query String → Bool :=
       nodes := [cNode [.formRange "left" (cWhole "values") 0 1] [1],
                 cNode [.assign (cWhole "i") (.leaf (.lit (cU64 1)))] [2],
                 cNode [.formRange "right" (cWhole "values") 2 3] []] }
-  prOfStates secondCaseDerives [b] (fun _ _ => some endpointState) 0 2
+  prOfStates secondCaseDerives noHeads [b] (fun _ _ => some endpointState) 0 2
 
 #guard endpointState.canon "old" == "three" && endpointState.canon "new" == "one"
 #guard endpointAnswers (.le 2 2)
@@ -860,7 +860,7 @@ def mismatches (facts : List (Nat × Query String)) : List (Pt × Query String) 
       | _ => false
   | _, _ => false
 #guard (mismatches secondCaseFacts).isEmpty
-#guard analysesAgree (prOfStates secondCaseDerives secondCaseProg secondCaseStateAt) secondCaseFacts
+#guard analysesAgree (prOfStates secondCaseDerives noHeads secondCaseProg secondCaseStateAt) secondCaseFacts
 #guard secondCaseDecision.accepts
 
 -- The page-count question of OP-4 is the offset below the page count measure
@@ -1194,7 +1194,7 @@ private def matchOn (scrutinee : String) (arms : List String) : Option Tree :=
 #guard (matchOn "m +wrap 1_u64" supportedArms).any fun t => (flowOf t).isEmpty
 #guard ((matchOn "m +wrap 1_u64" supportedArms).bind (armsInto · [3, 1, 0])) == some [(1, "L64false0,else")]
 
--- Three empty arms reach one point, numbered by their arms; each arm's
+-- Three empty arms, numbered by their arms, each at its own point; each arm's
 -- edge is needed for the match to be complete [STATE-1].
 private def threeEmpty := ["    0_u64 => {", "    }", "    1_u64 => {", "    }", "    else => {", "    }"]
 #guard (matchIn threeEmpty).any fun t => (flowOf t).isEmpty

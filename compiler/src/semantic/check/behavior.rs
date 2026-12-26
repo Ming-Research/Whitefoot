@@ -110,6 +110,17 @@ pub(super) struct BehaviorInventory {
     pub(super) formals: HashMap<DeclarationId, FormalGroup>,
     pub(super) actuals: HashMap<DeclarationId, ActualGroup>,
     references: RefCell<Vec<FunctionReference>>,
+    /// The text that stands for each function reference with arguments of its
+    /// own in an identity. References share the ones they name, so writing
+    /// each one out wherever it is named could double the text at each level.
+    pub(super) identities: RefCell<HashMap<FunctionReferenceId, String>>,
+    /// How each function reference is written in the name of a type or an
+    /// instance over it, once every function it names has an instance.
+    pub(super) spellings: RefCell<HashMap<FunctionReferenceId, String>>,
+    /// How many functions with arguments were written without an instance.
+    pub(super) unnamed: std::cell::Cell<usize>,
+    /// The arguments each binding group gives, the same wherever it is named.
+    expanded: HashMap<DeclarationId, Vec<GenericArgument>>,
     binding_sites: RefCell<BindingSites>,
     /// [TYPE-9, FN-2] the parameter selected by each exchange in its
     /// canonical symbolic body. Equal concrete arguments must retain their
@@ -379,6 +390,8 @@ impl<'unit> Checker<'_, 'unit> {
         node: NodeId,
         caller: &GenericSubstitution,
     ) -> Result<FunctionArgument, CheckStop> {
+        #[cfg(test)]
+        counted::add(|counts| counts.expansions += 1);
         let callee = self
             .types
             .declarations
@@ -661,6 +674,12 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let _ = caller;
+        if let Some(values) = self.types.behavior.expanded.get(&declaration) {
+            // Another checking view may have formed them.
+            let values = values.clone();
+            self.types.activate_arguments(values.iter().copied())?;
+            return Ok(values);
+        }
         let context = GenericSubstitution::default();
         let formal = self
             .types
@@ -689,6 +708,7 @@ impl<'unit> Checker<'_, 'unit> {
                 &context,
             )?));
         }
+        self.types.behavior.expanded.insert(declaration, values.clone());
         Ok(values)
     }
 
@@ -1816,6 +1836,35 @@ impl<'unit> DeclarationInventory<'unit> {
                 "a forwarded group names an interface declaration",
             ),
         }
+    }
+}
+
+/// The work of forming instances over nested function arguments on this
+/// thread, which a compiler test reads.
+#[cfg(test)]
+pub(crate) mod counted {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug, Default)]
+    pub(crate) struct Counts {
+        /// The function bindings expanded.
+        pub(crate) expansions: usize,
+        /// The bytes of text the identities of substitutions took.
+        pub(crate) identity_bytes: usize,
+    }
+
+    thread_local! {
+        static COUNTS: Cell<Counts> = const { Cell::new(Counts { expansions: 0, identity_bytes: 0 }) };
+    }
+
+    pub(crate) fn add(change: impl FnOnce(&mut Counts)) {
+        let mut counts = COUNTS.get();
+        change(&mut counts);
+        COUNTS.set(counts);
+    }
+
+    pub(crate) fn take() -> Counts {
+        COUNTS.take()
     }
 }
 
