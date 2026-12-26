@@ -727,6 +727,29 @@ theorem cert_init (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src T
     obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) sa hs l' hl'
 
+/-- A close writes its binding whole. The handle it consumes is its control's,
+no access of the row's. -/
+theorem cert_close (c : Ctx Ty) (a : AState Ty) (k : Nat) (x y : String)
+    (facts : EvFacts c a (.close x y)) (clean : (evStep c a (.close x y)).2 = []) :
+    ∃ evs, Survives c a (.close x y) evs ∧
+      ∀ sa ∈ evAccesses kw c a k (.close x y), ∀ l' ∈ sa.locs, AnswersIn c (.close x y) sa l' evs := by
+  let ls : List (Leaf Ty) := [.use (wholeOf y) .move]
+  have step : evStep c a (.close x y) =
+      ((writeEffect c (useLeaves c a ls).1 (wholeOf x)).bind x, (useLeaves c a ls).2) := rfl
+  rw [step] at clean
+  obtain ⟨evsU, sU, _⟩ := useLeaves_steps c a ls clean
+  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c (useLeaves c a ls).1 (wholeOf x)
+  have total : Steps c a (evStep c a (.close x y)).1 (evsU ++ evsW) := by
+    rw [step]
+    exact (sU.trans sW).bind x
+  refine ⟨evsU ++ evsW, total.survives, ?_⟩
+  intro sa hs l' hl'
+  simp only [evAccesses, List.mem_singleton] at hs
+  have wi : WriteInfo c a (wholeOf x) (evsU ++ evsW) :=
+    (wInfo.resolve sU).mono fun e he => List.mem_append.mpr (.inr he)
+  obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
+  exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) sa hs l' hl'
+
 theorem cert_share (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src Ty) (t : Ty)
     (clean : (evStep c a (.share x s t)).2 = []) :
     ∃ evs, Survives c a (.share x s t) evs ∧
@@ -1221,6 +1244,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | storeRef r into => exact cert_reads c a k _ AllRead.nil
   | pop b x => exact absurd rfl (notPop b x)
   | share x s t => exact cert_share c a k x s t clean
+  | close x y => exact cert_close c a k x y facts clean
   | scopeExit scopes => exact cert_reads c a k _ AllRead.nil
   | branch p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append (AllRead.single rfl))
   | transfer f n => exact absurd rfl (notTransfer f n)

@@ -720,6 +720,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     simp only [RPlace.extend, List.any_append, parts, List.any_cons, List.any_nil, Bool.or_false]
   | share x s t =>
     exact source (fun p sp mem => inSource mem) clean h
+  | close => exact single h
   | start f args x =>
     exact source (fun p sp mem => List.mem_filterMap.mpr ⟨_, mem, rfl⟩) clean h
   | transfer => cases move

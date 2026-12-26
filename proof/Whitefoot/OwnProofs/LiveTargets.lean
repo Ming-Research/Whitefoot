@@ -507,7 +507,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
   | call => exact ha.call _ _ _ _
   | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
   | pop => exact ha.pop _ _ _
-  | share => exact ((ha.leaves _ _).write _ _).bind _
+  | share | close => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha

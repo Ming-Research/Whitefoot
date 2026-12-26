@@ -848,7 +848,7 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
   have vr : e.refBounds.2.1 ⊆ roots b :=
     fun _ h => List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, he, h⟩)
   cases e with
-  | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | init | share | close => exact ((ha.leaves _ _).write _ _).bind _
   | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x _ _ =>
     apply Fits.bindRef ha (vn List.mem_cons_self)

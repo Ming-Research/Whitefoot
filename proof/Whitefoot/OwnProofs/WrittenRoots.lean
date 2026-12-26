@@ -206,6 +206,9 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
   | share x s t =>
     simp only [evAccesses]
     exact rooted_leaves good places
+  | close x y =>
+    simp only [evAccesses]
+    exact .cons (fun _ => binder x) .nil
   | start fn args dest =>
     simp only [evAccesses]
     exact rooted_leaves good places

@@ -188,6 +188,7 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       (fun p m mem => source_place mem) eq count T with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go I T rest (by simp)
+  | close x y => exact writes_go I T (l := left) whole (whole_one x)
   | start f args x =>
     rcases leaves_split I args (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
       (fun p m mem => source_place mem) eq count T with go | ⟨l, _, rest⟩

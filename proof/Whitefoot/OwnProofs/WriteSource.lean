@@ -428,6 +428,9 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
   | share x s t =>
     simp only [evAccesses, Ev.operands]
     exact taken_leaves c a _
+  | close x y =>
+    simp only [evAccesses, Ev.operands]
+    exact .cons (taken_other (by simp)) .nil
   | start f args dest =>
     simp only [evAccesses, Ev.operands]
     exact taken_leaves c a _
