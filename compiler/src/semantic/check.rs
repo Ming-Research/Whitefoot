@@ -722,6 +722,9 @@ struct BodyChecker {
     /// Empty everywhere else: `check_commit` installs it around exactly that
     /// one expression and removes it before any rejection leaves.
     commit_read_outs: Vec<control::CommitReadOut>,
+    /// [DIAG-4] the consumption [OWN-1] or ended use [REF-2] of a bare
+    /// reference variable the statement being checked met, which it rejects.
+    refused_references: control::RefusedReferences,
     /// [EFF-5, REF-2, HOLD-1, SHARE-2] the comparisons of the function being
     /// checked that syntax could not settle, handed to the entailment
     /// fragment with the finished body.
@@ -2295,7 +2298,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         if checked.can_continue {
             return Err(CheckStop::source_issue(SemanticIssue {
-                rule: SemanticRule::Fn1,
+                rule: self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11),
                 location: SemanticLocation::SourceNode(
                     self.types.declarations.tree.path(signature.node)?.clone(),
                     self.types
@@ -2558,6 +2561,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
+            place_sets: std::sync::Arc::clone(&self.types.places),
             entry_reference_statements: std::mem::take(&mut self.body.entry_reference_statements)
                 .into_iter()
                 .collect(),
@@ -3510,7 +3514,7 @@ impl<'unit> TypeContext<'unit> {
         // the declaring module.
         if !public && self.declarations.in_published_header(node)? {
             return self.declarations.issue_node(
-                SemanticRule::Mod6,
+                self.declarations.cited(SemanticRule::Mod6, SemanticRule::Mod14),
                 node,
                 SemanticIssueKind::InaccessibleField {
                     field: name.to_owned(),

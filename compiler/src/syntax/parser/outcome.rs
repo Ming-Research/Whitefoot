@@ -170,6 +170,8 @@ pub enum SyntaxRule {
     Eff1,
     /// MOD-5 qualified path written where a value stands.
     Mod5,
+    /// The same path under the draft, whose MOD-13 states it.
+    Mod13,
     /// The redesigned REL-1's contract, invariant and relation grammar.
     Rel1,
 }
@@ -192,6 +194,7 @@ impl SyntaxRule {
             Self::Const2 => "CONST-2",
             Self::Eff1 => "EFF-1",
             Self::Mod5 => "MOD-5",
+            Self::Mod13 => "MOD-13",
             Self::Rel1 => "REL-1",
         }
     }
