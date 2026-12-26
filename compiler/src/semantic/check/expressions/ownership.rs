@@ -3,7 +3,6 @@
 use super::*;
 
 impl Checker<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     /// The rule a `move` written on the copy value at `place` breaks: under
     /// the draft, its spelling is OWN-16's where the place is rooted in an
     /// own-mode binding, and consuming a place a reference reaches is
@@ -21,6 +20,7 @@ impl Checker<'_, '_> {
         Ok(declarations.cited(crate::SemanticRule::Own1, draft))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::semantic::check) fn ownership_issue(
         &self,
         check_context: &CheckContext<'_>,
