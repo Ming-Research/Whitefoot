@@ -1316,6 +1316,8 @@ import Whitefoot.DescribeProof.SitePlaces
 import Whitefoot.DescribeProof.SiteLaunch
 import Whitefoot.DescribeProof.SiteHistory
 import Whitefoot.DescribeProof.SiteBegins
+import Whitefoot.DescribeProof.SiteReturn
+import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.Since
@@ -1323,6 +1325,7 @@ import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later
 import Whitefoot.DescribeProof.Formed.Edges
+import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
