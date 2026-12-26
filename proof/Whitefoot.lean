@@ -248,7 +248,9 @@ import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces
+import Whitefoot.SideSymbols
 import Whitefoot.SourceSitesFormed
+import Whitefoot.SiteViewsFormed
 import Whitefoot.SourceSitesFollow
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
@@ -590,6 +592,11 @@ import Whitefoot.FirstCaseProof.DivisionPart4
 import Whitefoot.FirstCaseProof.DivisionPart5
 import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
+import Whitefoot.MemberRows
+import Whitefoot.MemberRowsProof
+import Whitefoot.SiteJudges
+import Whitefoot.SiteReading
+import Whitefoot.SiteStates
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
@@ -1329,6 +1336,7 @@ import Whitefoot.SourceLaunches
 import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.SiteLaunches
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
@@ -1408,6 +1416,7 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges

@@ -85,7 +85,7 @@ def uncovered {C : Type} [Code C SourcePt] (c : C) : List (SPos × Nat × String
 /-- The arrivals at members' entries and return points. -/
 def atMembers {C : Type} [Code C SourcePt] (c : C) : List (SPos × Nat) :=
   (arrivals c).filterMap fun (pt, _) =>
-    if pt.caller.isSome then some (pt.pos, pt.phase) else none
+    if pt.callAct?.isSome then some (pt.pos, pt.phase) else none
 
 /-- Whether the run ends. -/
 def whole {C : Type} [Code C SourcePt] (c : C) : Bool := ((inOrder c).getLast?.bind (·.ended)).isSome
@@ -109,7 +109,7 @@ def answered : List (SPos × Nat) :=
   let ms := inOrder overlapCaseCode
   (ms.zip (arrivalRecords sym.joinOf sym.preds sym.opens ms)).flatMap fun (m, w) =>
     (readyOf m).filterMap fun (s, f) => do
-      guard f.point.caller.isSome
+      guard f.point.callAct?.isSome
       let a ← answers.readAt w s f m
       let st ← stateAt sym firstCaseDerives (SPt.of f.point)
       guard (missing st a).isEmpty
@@ -126,7 +126,7 @@ def noneTaken (ms : List (Machine SourcePt)) : Bool := ms.all fun m => m.members
 #guard !noneTaken (machines overlapCaseCode overlapTaken 60 [Machine.start overlapCaseCode])
 
 /-- Whether a member's return stands on the way along its statement's edge. -/
-def midCall (pt : SourcePt) : Bool := pt.caller.isSome && pt.phase == memberReturnPhase
+def midCall (pt : SourcePt) : Bool := pt.callAct?.isSome && pt.phase == memberReturnPhase
 
 /-! ## Each step is its symbolic step -/
 
@@ -192,7 +192,7 @@ def Subject.arrive (S : Subject σ) (records : ArrivalState SourcePt) (m : Machi
   let act := a.frame.readAct
   let pt := a.frame.point
   let here := PointReading.statement pt
-  let launch := a.how == .enter && pt.caller.isSome
+  let launch := a.how == .enter && pt.callAct?.isSome
   let given := k.prev.bind fun prev => S.returned prev a
   let owed := (given.map fun x => (act, x.2)).toList ++ k.owed
   let old := (k.wits.lookup act).getD { last := here }
@@ -217,12 +217,21 @@ def Subject.arrive (S : Subject σ) (records : ArrivalState SourcePt) (m : Machi
     visits := k.visits ++ [visit w]
     problems := k.problems ++ problems }
 
-/-- The arrivals of the run in order. -/
+/-- Whether a point launches a site with what its members are given: the step
+that reads those comes from the same statement, and the symbolic code has no
+edge for it (#2117). -/
+def launching (pt : SourcePt) : Bool :=
+  match pt.caller with
+  | some (.launch _ _ _) => true
+  | _ => false
+
+/-- The arrivals of the run in order, but at a point that launches a site: the
+activation stands at the statement it arrived at before. -/
 def Subject.run (S : Subject σ) : Carried :=
   (inOrder S.code).foldl (init := {}) fun k m =>
-    let as := match k.prev with
+    let as := (match k.prev with
       | none => startArrivals m
-      | some prev => stepArrivals prev m
+      | some prev => stepArrivals prev m).filter fun a => !launching a.frame.point
     let records := arrivalsInto S.F.sym.joinOf S.F.sym.preds S.F.sym.opens k.records as m
     let k := as.foldl (S.arrive records m) k
     { k with prev := some m, records }
@@ -324,7 +333,7 @@ def Subject.ends (S : Subject σ) (x : Visit) : Option Bool := do
       (S.state e.point).any fun st => sameHeld (contentIn (evalAll σ z.2 st) (st.canon e.value)) (some (.owned v))
 
 def label (x : Visit) : String :=
-  s!"{x.frame.point.fn} {x.frame.point.pos}, {x.frame.point.phase}{if x.frame.point.caller.isSome then " of a site" else ""}"
+  s!"{x.frame.point.fn} {x.frame.point.pos}, {x.frame.point.phase}{if x.frame.point.callAct?.isSome then " of a site" else ""}"
 
 /-- What fails of a run: its end, its arrivals, its steps, the rows that
 return, and the index a join took. -/
@@ -356,7 +365,7 @@ calls and evaluates them. -/
 def rowFailures (ms : List (Machine SourcePt)) (code : SiteCode) : List String :=
   let at_ := fun (f : Frame SourcePt) => s!"{f.point.fn} {f.point.pos}, {f.point.phase}"
   let entered := ms.flatMap fun m => (readyOf m).filterMap fun (s, f) =>
-    if f.point.caller.isSome && f.point.phase == 0 then
+    if f.point.callAct?.isSome && f.point.phase == 0 then
       match rowControl code m s f with
       | some c@(.call ..) =>
         if c.evaluatesArguments then none else some s!"nothing is said of the arguments at the entry {at_ f}"
@@ -417,19 +426,25 @@ def nestedText : String := text ["fn both(out: &u64, first: u64) -> result: unit
   ["  let one = 0_u64;", "  let two = 0_u64;", "  both(out: &one, first: 1_u64);", "  both(out: &two, first: 2_u64);",
    "  let sum = one +wrap two;"]
 
-/-- A program's code with the sites the judgment derives, and its symbolic
-code. -/
+/-- The sites the judgment derives whose members are all call statements: a
+member that is none runs in an activation the symbolic code does not read yet
+(#2117). -/
+def callSites (prm : RowParams) (src : Source) : List SourceSite :=
+  (sitesOf prm src).filter fun s => s.form == .run && (src.fn? s.fn).any fun f =>
+    s.positions.all fun p => (posInfo f p).any fun pi => callStatement prm src pi.stmt
+
+/-- A program's code with those sites, and its symbolic code. -/
 def subject (tree : Tree) : Subject (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
   let sym := DeclaredPlaces.symOf tree
-  { code := siteCodeOf { source := src, params := DeclaredPlaces.params },
+  { code := ⟨{ source := src, params := DeclaredPlaces.params }, callSites DeclaredPlaces.params src⟩,
     F := { src, sym, derives := srcDerives, hist := fun _ => (), referent := referentBinding },
     states := Kernel.statesOf sym srcDerives }
 
 /-- The arrivals at the members of a program's sites. -/
 def membersOf (visits : List Visit) : List (String × SPos × Nat) :=
   visits.filterMap fun x =>
-    if x.frame.point.caller.isSome then some (x.frame.point.fn, x.frame.point.pos, x.frame.point.phase) else none
+    if x.frame.point.callAct?.isSome then some (x.frame.point.fn, x.frame.point.pos, x.frame.point.phase) else none
 
 /-- What a member at a position passes. -/
 def member (fn : String) (p : SPos) : List (String × SPos × Nat) := [(fn, p, 0), (fn, p, memberReturnPhase)]
@@ -468,7 +483,7 @@ def bothFrom (p : SPos) : List (String × SPos × Nat) :=
 entries, and what the controls find there. -/
 def controlsOf {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) : List String :=
   let entry := fun (p : SPos) => S.steps.find? fun s => s.here.frame.point.pos == p && s.here.launch == (p == [2]) &&
-    s.here.frame.point.caller.isSome && s.here.frame.point.phase == 0
+    s.here.frame.point.callAct?.isSome && s.here.frame.point.phase == 0
   match entry [2], entry [3] with
   | some first, some second =>
     match S.state (SPt.of second.here.frame.point), second.value, second.before with
@@ -520,7 +535,7 @@ def releasing : RowParams := { DeclaredPlaces.params with discarded := fun _ g =
 def subjectReleasing (tree : Tree) : Subject (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
   let sym := DeclaredPlaces.symOf tree none releasing
-  { code := siteCodeOf { source := src, params := releasing },
+  { code := ⟨{ source := src, params := releasing }, callSites releasing src⟩,
     F := { src, sym, derives := srcDerives, hist := fun _ => (), referent := referentBinding },
     states := Kernel.statesOf sym srcDerives }
 
