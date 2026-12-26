@@ -18,7 +18,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m u 
   {chosen : Place → Prop} {b : Body Ty} {w : Call}
 
 omit [DecidableEq Ty] in
-private theorem reaches_of_above {s : StrandId} {d : Nat} (path : ReachesAbove R.code R.env s d m u) :
+theorem reaches_of_above {s : StrandId} {d : Nat} (path : ReachesAbove R.code R.env s d m u) :
     Reaches R.code R.env m u := by
   induction path with
   | refl => exact .refl _
@@ -105,6 +105,41 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
         rw [eq, fresh] at lt
         exact Nat.lt_irrefl _ lt
 
+/-- A call that begins is live at the machine its step leaves, with the places
+its written paths select in the store its calling row leaves. -/
+theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P} {fn' j' : Nat} {store₀ : Store}
+    {evs₀ : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' : Body Ty}
+    {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
+    (run₀ : RunningFrame R.code R.env m₀ s st₀ g₀) (point₀ : R.nodeOf g₀.point = some (fn', j'))
+    (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (hb' : R.prog[fn']? = some b') (hn' : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
+    (called : e.callee = some (callee, writes)) (step : stepBy R.code R.env m₀ s = some m₁)
+    (after : R.Reached m₁) :
+    ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (pos : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
+      st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
+      f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
+      Live ⟨s, st₀.frames.length, f₁.act, callee, pos⟩ R
+        (fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path) b m₁ := by
+  obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
+    entry_places_selected after.1 run₀ point₀ row hb' hn' last called step
+  have pos : 0 < f₁.act.2 := by
+    rw [fresh]
+    exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
+  have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
+  refine ⟨st₁, f₁, b, pos, hs, hf, hb, fresh, ?_⟩
+  refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩) before run₀ row hs hf size point hb names bound
+    rfl fresh stacks ?_ ?_
+  · intro rest shape g hg same
+    have pw := StackOrder.activationOrder after (List.mem_of_find?_eq_some hs)
+    rw [shape] at pw
+    have lt := ((List.pairwise_cons.mp pw).1 g hg).2
+    rw [same] at lt
+    exact Nat.lt_irrefl _ lt
+  · intro r he wr q hq
+    obtain ⟨p, hp, eq⟩ := selected r he wr
+    rw [eq] at hq
+    exact ⟨p, hp, hq⟩
+
 omit [DecidableEq Ty] in
 private theorem finish {j : Nat} (live : Live w R chosen b m)
     (run : RunningFrame R.code R.env m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
@@ -132,28 +167,10 @@ theorem callAliasing : CallAliasing := by
     b' node' e callee writes run₀ point₀ row hb' hn' last called step path hr run len
     store evs ctl res a ha hw ho
   have reach := Realized.reached_of_premises hr.1
-  obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
-    entry_places_selected reach.1 run₀ point₀ row hb' hn' last called step
-  have pos : 0 < f₁.act.2 := by
-    rw [fresh]
-    exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
-  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩
-  let chosen := fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
   have started : Reaches R.code R.env (Machine.start R.code) m₁ := run₀.1.tail (s := .strand s) step
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
-  have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
-  have start : Live w R chosen b m₁ := by
-    refine initial before run₀ row hs hf size point hb names bound rfl fresh stacks ?_ ?_
-    · intro rest shape g hg same
-      have pw := StackOrder.activationOrder after (List.mem_of_find?_eq_some hs)
-      rw [shape] at pw
-      have lt := ((List.pairwise_cons.mp pw).1 g hg).2
-      rw [same] at lt
-      exact Nat.lt_irrefl _ lt
-    intro r he wr q hq
-    obtain ⟨p, hp, eq⟩ := selected r he wr
-    rw [eq] at hq
-    exact ⟨p, hp, hq⟩
+  obtain ⟨st₁, f₁, b, pos, _, _, hb, _, start⟩ := begun run₀ point₀ row hb' hn' last called step after
+  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩
   have live := duration (w := w) hb start path started reach
   obtain ⟨same, within⟩ := finish live run hr.2.2 len
   have body : R.prog[fn]? = some b := by rw [same]; exact hb

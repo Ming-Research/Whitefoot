@@ -21,7 +21,7 @@ namespace Kernel
 
 variable {p q : Place}
 
-private theorem properPrefix_of_cover {t : Place} (h : p.covers q = true)
+theorem properPrefix_of_cover {t : Place} (h : p.covers q = true)
     (ht : machineRel.properPrefix q t = true) : machineRel.properPrefix p t = true := by
   obtain ⟨hr, hp⟩ := ov_covers_iff.mp h
   simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
