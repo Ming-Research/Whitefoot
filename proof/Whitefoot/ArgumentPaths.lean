@@ -25,6 +25,17 @@ namespace Kernel
 
 variable {T K C P : Type}
 
+/-- Whether a footprint step is an unknown descendant. -/
+def FootStep.isBelow : FootStep → Bool
+  | .plain s | .position s _ => s.isBelow
+
+/-- Whether no path of a boundary's row or contract names an unknown
+descendant, which no source writes [EFF-1]. The reading of a program (#762)
+proves it of the boundaries it reads. -/
+def Boundary.NamesNoSummary [ContractReads K] (b : Boundary T K) : Prop :=
+  (∀ e ∈ b.row, e.steps.any RStep.isBelow = false) ∧
+    ∀ k ∈ b.requires ++ b.ensures, ∀ x ∈ ContractReads.reads k, x.steps.any FootStep.isBelow = false
+
 /-! ## Two lists of steps read alike -/
 
 /-- A step with the symbols its positions captured left out: its kind, its
@@ -185,18 +196,19 @@ function's body its entry reaches.
 
 - `cells`: the points read one table of the types' cells.
 - `rooted`: a resolved path keeps its root.
+- `resolved`: a location's known prefix holds no referent step.
 - `appended`: steps appended to a path, none an unknown descendant, are
   appended to its location, one for each.
 - `cut`: a path that ends sooner resolves to its location cut short.
-- `own`: a cover resolves to a path from its reference parameter with no
-  referent step, and with steps of the same shapes at every point of the
-  function.
+- `own`: a cover resolves to a path from its reference parameter, with steps
+  of the same shapes at every point of the function.
 - `call`: the path a call compares for a cover of its callee resolves to the
   argument's location with steps of the shapes the cover has in the callee.
 - `selfTail`: a self-tail transfer names its own function. -/
 structure PathsResolveByStep [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
   cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
   rooted : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.root = a.root
+  resolved : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.hasDeref = false
   appended : ∀ fn i (a : CodePath) (ss : List RStep) l, ss.any RStep.isBelow = false →
     (r.states fn i).resolve { a with steps := a.steps ++ ss } = some l →
     ∃ l' ts, (r.states fn i).resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length
@@ -204,7 +216,7 @@ structure PathsResolveByStep [ContractReads K] (prog : Prog T K) (r : Realizatio
     (r.states fn i).resolve { a with steps := a.steps.take n } = some l' → l'.CutOf l
   own : ∀ fn f b i w c x l, prog.fn? fn = some f → f.body = some b → i ∈ reachableVertices b →
     (w, c) ∈ comparedCovers f.boundary → c.root = .refParam x → (r.states fn i).resolve c = some l →
-    ∃ ts, l = .path ⟨.refParam x, ts⟩ ∧ .deref ∉ ts ∧ ∀ j ∈ reachableVertices b,
+    ∃ ts, l = .path ⟨.refParam x, ts⟩ ∧ ∀ j ∈ reachableVertices b,
       ∃ us, (r.states fn j).resolve c = some (.path ⟨.refParam x, us⟩) ∧ SameShapes ts us
   call : ∀ gn g gb k site f b i ch w c q x ts l, prog.fn? gn = some g → g.body = some gb →
     k ∈ reachableVertices gb → (gb.node k).callSite? = some site → prog.fn? site.callee = some f →
@@ -262,10 +274,28 @@ def SameReferents [ContractReads K] (self : Boundary T K) (now later : Store) (a
     rootSel before first (.refParam x) = some u ∧
       u.RootsIn fun R => later.recalls now act R = false ∧ before.recalls now first R = false
 
+/-- An activation that a chain of steps begun in activation `act`, none of
+them after machine `m`, ends in: `act` itself, or one that a step of a frame
+of such an activation began. -/
+inductive BegunFrom [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) : ActId → Prop
+  | self : BegunFrom c env m act act
+  | step {m₀ m₁ : Machine P} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId} :
+      BegunFrom c env m act g.act → BeginsAt c env m₀ s st g m₁ next → Reaches c env m₁ m →
+      BegunFrom c env m act next
+
+/-- Activation `act` has not ended for good at machine `m`: it, or an
+activation begun from it, has a frame there. An activation that called or
+started one with a frame waits for it or has yet to join it [WAIT-3], and one
+that ended by a self-tail transfer left its reference arguments to the
+activation the transfer began [FN-10]. Once `act` and all it began have ended,
+its caller may write what it lent. -/
+def InUse [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) : Prop :=
+  ∃ y ∈ m.strands, ∃ h ∈ y.frames, BegunFrom c env m act h.act
+
 /-- An open statement's content (`ArgumentsStillSelect`), of the store of one
-machine `m`: at each running frame of a machine before it, the references the
-frame's activation was passed are what the paths that named them still select
-in the present store.
+machine `m`: at each running frame of a machine before it whose activation is
+still in use at `m` (`InUse`), the references the activation was passed are
+what the paths that named them still select in the present store.
 
 Where a step at a call node began the activation, the path of each argument
 that a cover names selects, under the caller's values at the step and with its
@@ -278,7 +308,8 @@ those it began with. -/
 def ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (n : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
-    (b : BodyView T), Reaches c env n m → RunningFrame c env n s st fr → AtNode prog r fr.point fn i f b →
+    (b : BodyView T), Reaches c env n m → RunningFrame c env n s st fr → InUse c env m fr.act →
+    AtNode prog r fr.point fn i f b →
     (∀ m₀ s₀ st₀ g m₁ gn k gf gb site, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
       AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → site.callee = fn →
       heldWellFormed (m₀.store.recall m.store g.act) g.act = true ∧

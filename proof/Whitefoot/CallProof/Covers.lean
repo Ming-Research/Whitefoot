@@ -1,6 +1,7 @@
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Graph
 import Whitefoot.StateProof.ComparedCalls
+import Whitefoot.ViewsProof.Pairs
 import Whitefoot.ViewsProof.Targets
 
 /-!
@@ -24,6 +25,17 @@ namespace CallProof
 open Joins RowComparison StateProof.ComparedCalls
 
 variable {T K : Type}
+
+/-- A node that makes a call is one of the body's. -/
+theorem call_node_mem {b : BodyView T} {k : Nat} {site : CallSite} (node : (b.node k).callSite? = some site) :
+    b.node k ∈ b.nodes := by
+  unfold BodyView.node at node ⊢
+  rw [List.getD_eq_getElem?_getD] at node ⊢
+  cases e : b.nodes[k]? with
+  | none =>
+    rw [e] at node
+    cases node
+  | some n => exact List.mem_of_getElem? e
 
 /-! ## The path a call compares for a cover -/
 
@@ -160,23 +172,6 @@ theorem compared_disjoint [DecidableEq T] {st : OverlapAt T} {site : CallSite} {
     (hb : b ∈ callAccesses callee site.args ∨ (b.access.write = false ∧ b ∈ footprint callee site.args))
     (ne : a.arg ≠ b.arg) (write : (a.access.write || b.access.write) = true) :
     st.disjoint a.access.path b.access.path = true ∨ st.disjoint b.access.path a.access.path = true := by
-  have each : ∀ x y : CallEffect,
-      (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) →
-      (x.access.write || y.access.write) = true → st.disjoint x.access.path y.access.path = true := by
-    intro x y mem w
-    unfold eff5Check at ok
-    dsimp only at ok
-    split at ok
-    · cases ok
-    · rename_i none_
-      have no := List.find?_eq_none.mp none_ (x, y) mem
-      cases d : st.disjoint x.access.path y.access.path with
-      | true => rfl
-      | false =>
-        have fails : ((x.access.write || y.access.write) && !st.disjoint x.access.path y.access.path) = true := by
-          rw [w, d]
-          rfl
-        exact absurd fails no
   have pair : (a, b) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
       (b, a) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) := by
     rcases ha with ha | ⟨wa, ha⟩ <;> rcases hb with hb | ⟨wb, hb⟩
@@ -186,8 +181,8 @@ theorem compared_disjoint [DecidableEq T] {st : OverlapAt T} {site : CallSite} {
     · rw [wa, wb] at write
       cases write
   rcases pair with h | h
-  · exact .inl (each a b h write)
-  · exact .inr (each b a h (by rw [Bool.or_comm]; exact write))
+  · exact .inl (ViewsProof.compared_apart (by rw [ok]; rfl) h write)
+  · exact .inr (ViewsProof.compared_apart (by rw [ok]; rfl) h (by rw [Bool.or_comm]; exact write))
 
 end
 

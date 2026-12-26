@@ -879,6 +879,7 @@ import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.ArgumentPaths
+import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.CallProof.ExecutionEnd
@@ -893,6 +894,8 @@ import Whitefoot.CallProof.Points
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
+import Whitefoot.CallProof.RowApart
+import Whitefoot.CallProof.Arguments
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -1242,6 +1245,7 @@ import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows

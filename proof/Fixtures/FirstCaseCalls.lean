@@ -380,13 +380,23 @@ theorem places_at (places : CodePath → List Place) (act : ActId) :
   · exact rowEnds_all (quiet (quietAt x hx hs f b hf hb)) _
 
 /-- The code the construct table generates for the first case realizes the
-program's calls, under every environment. -/
+program's calls, under every environment. No path of the program has a step,
+so none has a position. -/
 theorem firstCase_realizesCalls (env : Env) : RealizesCalls firstCaseCode env prog real := by
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro pt act fn i f b hs hf hb
     exact eachSite_mem _ pt fn i layout nodesRealized (siteIn_mem layout pt (fn, i) hs) act f b hf hb
   · apply destinationsRealized_of
     intro pt act fn i f b hs hf hb places
     exact places_at places act (pt, fn, i) (siteIn_mem layout pt (fn, i) hs) f b hf hb
+  · intro m s st fr fn i f b site store evs ctl args _ _ _ _ _ _ _ k move place offsets v bits signed z _ _ a q l t
+      last res _
+    exfalso
+    have res : (if a.steps.isEmpty then some (Loc.path ⟨a.root, []⟩) else none) = some l := res
+    cases e : a.steps with
+    | nil =>
+      rw [e] at last
+      cases last
+    | cons x xs => simp [e] at res
 
 end Probe.FirstCaseCalls

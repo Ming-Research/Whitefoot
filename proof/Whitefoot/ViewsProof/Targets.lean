@@ -1,4 +1,4 @@
-import Whitefoot.Realize
+import Whitefoot.ArgumentPaths
 
 /-!
 # The loop-header summaries a call compares have their targets
@@ -6,7 +6,7 @@ import Whitefoot.Realize
 `ResolvedOverlapSoundAt` and `ArgumentsDoNotInterfere` speak of a path that
 names a loop-header summary only where the summary's current target lies under
 its known prefix (`Loc.targetHeld`, in `Realization.standsAt`).
-`CoverTargetsHeld`, which part L4's frame invariant owes (#814), says so of
+`CoverTargetsHeldAt`, which part L4's frame invariant owes (#814), says so of
 the paths a node names. `comparedTargetsHeld` carries it to every path EFF-5
 compares at the node's call, the callee's row and contract substituted: each
 is a path the node names with steps appended, and those keep the target.
@@ -15,25 +15,6 @@ is a path the node names with steps appended, and those keep the target.
 namespace Kernel
 
 variable {T K : Type}
-
-/-- Whether steps appended to a path, none of them an unknown descendant, are
-appended to the path's location: place resolution takes a path step by step
-[REF-1]. The reading of a program (#762) proves it of its resolver. -/
-def OverlapAt.Appends (o : OverlapAt T) : Prop :=
-  ∀ (a : CodePath) (ss : List RStep) (l : Loc T), ss.any RStep.isBelow = false →
-    o.resolve { a with steps := a.steps ++ ss } = some l →
-    ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts
-
-/-- Whether a footprint step is an unknown descendant. -/
-def FootStep.isBelow : FootStep → Bool
-  | .plain s | .position s _ => s.isBelow
-
-/-- Whether no path of a boundary's row or contract names an unknown
-descendant, which no source writes [EFF-1]. The reading of a program (#762)
-proves it of the boundaries it reads. -/
-def Boundary.NamesNoSummary [ContractReads K] (b : Boundary T K) : Prop :=
-  (∀ e ∈ b.row, e.steps.any RStep.isBelow = false) ∧
-    ∀ k ∈ b.requires ++ b.ensures, ∀ x ∈ ContractReads.reads k, x.steps.any FootStep.isBelow = false
 
 namespace ViewsProof
 
@@ -142,19 +123,19 @@ theorem targetHeld_extend {tc : TypeCells T} {val : Valuation} {st : Store} {act
 target (`Loc.targetHeld`), the part of `Realization.standsAt` that speaks of
 targets. -/
 theorem comparedTargetsHeld [ContractReads K] {C P : Type} [Code C P] {c : C} {env : Env} {prog : Prog T K}
-    {r : Realization T P} (held : CoverTargetsHeld c env prog r) {m : Machine P} {s : StrandId} {st : Strand P}
+    {r : Realization T P} {m : Machine P} (held : CoverTargetsHeldAt c env prog r m)
+    (paths : PathsResolveByStep prog r) {s : StrandId} {st : Strand P}
     {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
     (run : RunningFrame c env m s st fr) (at' : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f)
-    (hb : f.body = some b) (h : (b.node i).callSite? = some site) (appends : (r.states fn i).Appends)
-    (written : callee.NamesNoSummary) {x : CallEffect}
+    (hb : f.body = some b) (h : (b.node i).callSite? = some site) (written : callee.NamesNoSummary) {x : CallEffect}
     (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site) {l : Loc T}
     (hl : (r.states fn i).resolve x.access.path = some l) :
     l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true := by
   obtain ⟨a, ha, ss, known, eq⟩ := compared_path h written hx
   rw [eq] at hl
-  obtain ⟨l', ts, named, rfl⟩ := appends a ss l known hl
+  obtain ⟨l', ts, named, rfl, _⟩ := paths.appended fn i a ss l known hl
   rw [targetHeld_extend]
-  exact held m s st fr fn i f b a l' run at' hf hb ha named
+  exact held s st fr fn i f b a l' run at' hf hb ha named
 
 end ViewsProof
 end Kernel

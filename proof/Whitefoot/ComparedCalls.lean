@@ -25,22 +25,6 @@ section
 
 variable {T K P : Type}
 
-/-- The path that ends after `n` steps of this one. -/
-def CodePath.upTo (p : CodePath) (n : Nat) : CodePath := { p with steps := p.steps.take n }
-
-/-- The last step of a location: of its path, or of a loop-header summary's
-suffix, which holds the steps after the summary. -/
-def Loc.last? : Loc T → Option (StepR T)
-  | .path p => p.steps.getLast?
-  | .cover _ _ suffix _ => suffix.getLast?
-
-/-- Where a step's position is the value the call names `v`, the resolved
-step's symbol stands for `z` [EFF-2]. -/
-def PositionIs (val : Valuation) (v : String) (z : Int) : RStep → StepR T → Prop
-  | .index p, .index _ s | .index p, .segment _ s | .page p, .page _ s => p = v → (val s : Int) = z
-  | .range a b, .range _ lo hi => (a = v → (val lo : Int) = z) ∧ (b = v → (val hi : Int) = z)
-  | _, _ => True
-
 /-- EFF-5's judgment of one call, in the store of the machine that makes it:
 `site` is the call at node `i` of `fn`, `callee` its boundary and `args` what
 the step passes.

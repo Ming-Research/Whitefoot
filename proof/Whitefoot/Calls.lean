@@ -331,10 +331,9 @@ apart.
   entry is needed.
 
 Part L6's
-statement `RowApartSound` says this answer is true where each cover selects
-within the places its caller compared for it (`CoversSelectCallPlaces`), with
-that premise's limit: it says nothing of a program that reaches an activation
-writing what a cover's step reads. -/
+statement `RowApartSound` says this answer is true in the store of each machine
+at which the function runs, also where the function has moved a window part
+its row names. -/
 def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (p q : RPlace T) : Bool :=
   let covers := comparedCovers self
