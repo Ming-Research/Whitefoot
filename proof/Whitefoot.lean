@@ -864,6 +864,7 @@ import Whitefoot.Match
 import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
+import Whitefoot.ArgumentPaths
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.CallProof.ExecutionEnd
@@ -875,6 +876,8 @@ import Whitefoot.CallProof.Graph
 import Whitefoot.CallProof.FrameMoves
 import Whitefoot.CallProof.NodeEnds
 import Whitefoot.CallProof.Points
+import Whitefoot.CallProof.Walks
+import Whitefoot.CallProof.Covers
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
