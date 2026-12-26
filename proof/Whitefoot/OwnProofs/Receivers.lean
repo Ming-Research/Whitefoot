@@ -313,7 +313,7 @@ theorem handle_left (d : RowDone C P Ty) {x y : String} (last : d.node.evs.getLa
   rw [← held, ← before, ← final]
   rcases a.advance.storeEffect with ⟨same, _⟩ | ⟨v, put, _, _⟩
   · rw [same]
-  · obtain ⟨w, eq, _⟩ := OccupiedReleases.put_root put
+  · obtain ⟨w, eq, _⟩ := HandleCount.put_root_value put
     rw [eq, place]
     exact Store.root?_setRoot_other _ _ fun eq => ne (Root.binding.inj eq).2.symm
 
@@ -341,9 +341,8 @@ theorem close_store {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {s
   have run := SharesKept.running_of h hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of h.1 run res
   obtain ⟨_, ordinary⟩ := at'.close h.1 run res
+  obtain ⟨x, y, last, rfl, rfl, _, ne⟩ := RowControl.close_names h.1 h.2.2.2.2.2.1 run hfr res at'
   let d : RowDone C P Ty := SharesKept.contextOf h.1 h.2.2.2.2.2.1 run hfr res at' ordinary
-  obtain ⟨x, y, last, rfl, rfl, _, _, _, _, ne⟩ :=
-    RowControl.close_event d (handle := handle) (dest := dest) (n := k) rfl
   obtain ⟨_, _, _, _, _, put, _⟩ :=
     RowControl.close_step d (m' := m') h hfr (y := y) (dest := Place.binding d.f.act x) (n := k) rfl
   refine ((ConsumeKeeps.Released.of_put put).root _ fun eq => ne (Root.binding.inj eq).2).trans ?_
@@ -366,11 +365,11 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
   have run := SharesKept.running_of h hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
   obtain ⟨_, ordinary⟩ := at'.close reach run res
-  have other : ∀ o hd n, Control.close handle dest k ≠ .atomicBegin o hd n := fun _ _ _ eq => by cases eq
+  obtain ⟨x, y, last, rfl, rfl, _, _⟩ := RowControl.close_names reach h.2.2.2.2.2.1 run hfr res at'
+  have other : ∀ o hd n, Control.close (P := P) (Place.binding f.act y) (Place.binding f.act x) k ≠
+      .atomicBegin o hd n := fun _ _ _ eq => by cases eq
   have after := SharesKept.after_row reach h.2.2.2.2.2.1 run hfr res at' ordinary (at'.unbegun other)
   let d : RowDone C P Ty := SharesKept.contextOf reach h.2.2.2.2.2.1 run hfr res at' ordinary
-  obtain ⟨x, y, last, rfl, rfl, _, _, _, _, _⟩ :=
-    RowControl.close_event d (handle := handle) (dest := dest) (n := k) rfl
   obtain ⟨_, _, _, _, _, put, _⟩ :=
     RowControl.close_step d (m' := m') h hfr (y := y) (dest := Place.binding d.f.act x) (n := k) rfl
   have release := ConsumeKeeps.Released.of_put put
@@ -512,6 +511,7 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
               · exact .inr ⟨o, d, rfl, close_store h hp mode hfr (store := store) (evs := es) res,
                   close_clears h hp mode hfr (store := store) (evs := es) res⟩
             · left
+              have old : y ∈ (m.afterRow st.id store es).strands := old
               rw [Machine.afterRow_strands] at old
               exact ⟨old, fun same => ne (same.trans sid.symm)⟩
           · obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
@@ -519,7 +519,7 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
             obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
             simp only [stepActs, Bool.and_eq_true] at acts
             refine two fun y hy => ?_
-            have left := control_step (st := { st with steps := st.steps + 1, frames := f :: callers }) hp
+            have left : y ∈ (m.afterRow st.id store es).strands ∨ Plain y.pending := control_step (st := { st with steps := st.steps + 1, frames := f :: callers }) hp
               (controlMatches_realizable acts.2) (fun hd d k eq => closes ⟨hd, d, k, eq⟩) next y hy
             rw [Machine.afterRow_strands] at left
             exact left
@@ -568,7 +568,7 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
         m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧ Clears R m'.store y.frames d := by
       intro y d o live before owes value clears same
       obtain ⟨f, callers, x, frames, rfl, own⟩ := kept live before owes
-      refine ⟨(same _ own).trans value, ?_⟩
+      refine ⟨(same (.binding f.act x) own).trans value, ?_⟩
       intro f' callers' eq fn j a point state z hz valid held root
       have head : f' = f := (List.cons.inj (eq.symm.trans frames)).1
       subst head

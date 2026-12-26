@@ -2594,6 +2594,7 @@ private theorem life_keeps {o : ObjId} {r : Option Place} (safe : ∀ d, r = som
       refine ⟨?_, by simp [SafePending]⟩
       rw [emit_store] at put
       have delivered := Preserves.put put (fun _ => safe d rfl)
+      rw [emit_store]
       refine Preserves.trans ⟨rfl, ?_⟩ delivered
       intro a x _ hx
       change (m.store.setRoot (ob.kind.root o) none).root? (.binding a x) ≠ none at hx

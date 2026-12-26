@@ -246,6 +246,18 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
     · exact fun g hg => by rw [frames]; exact List.mem_cons_of_mem _ hg
     · exact fun g hg => caller_unread d frames hg y
 
+/-- `close_event`, in the terms of the machine the row ran on. -/
+theorem close_names {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {handle dest : Place} {n : P} (reach : R.Reached m)
+    (history : R.AgreedRun m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs (.close handle dest n)) {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {a out : AState Ty} (at' : SharesKept.At R m st f store evs (.close handle dest n) fn j b node a out) :
+    ∃ x y, node.evs.getLast? = some (.close x y) ∧ handle = Place.binding f.act y ∧
+      dest = Place.binding f.act x ∧ y ∉ out.live ∧ x ≠ y := by
+  obtain ⟨x, y, last, from_, to, _, _, _, dead, ne⟩ :=
+    close_event (SharesKept.contextOf reach history run hfr res at' (at'.close reach run res).2) rfl
+  exact ⟨x, y, last, from_, to, dead, ne⟩
+
 /-- What the step of a close leaves: its handle's binding is empty, the events
 it adds end only references into that binding, its strand goes on at the
 control's node and owes at most the end of an object's life. -/
@@ -255,8 +267,8 @@ theorem close_step (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames
       d.store.get? (Place.binding d.f.act y) = some (.owned (.handle o)) ∧
       d.store.put (Place.binding d.f.act y) none = some m'.store ∧ mc.strands = d.m.strands ∧
       pendingPlaces pend = [] ∧
-      m' = commit (mc.setStrand { d.st with steps := d.st.steps + 1, frames := { d.f with point := n } :: callers,
-        pending := pend }) e ∧
+      m' = commit (mc.setStrand { d.st with
+        steps := d.st.steps + 1, frames := { d.f with point := n } :: callers, pending := pend }) e ∧
       ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧
         ∀ e ∈ evs, ConsumeKeeps.Harmless (.binding d.f.act y) e := by
   have pend := d.running.2.2.2.1

@@ -34,7 +34,7 @@ theorem some_fits [DecidableEq Ty] {tc : TypeCells Ty} {t : Ty} (result : closeR
   simp only [closeResult, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', Option.isNone_iff_eq_none] at result
   obtain ⟨⟨⟨⟨variants, primitive⟩, handle⟩, view⟩, elem⟩ := result
   have inner : fitsF tc (some_ v).size t v [] = true :=
-    FitEdit.fits_fuel ⟨_, fit⟩ (by simp only [some_, Owned.size, Parts.size]; omega)
+    FitEdit.fits_fuel ⟨_, fit⟩ (by simp only [Owned.size, Parts.size]; omega)
   unfold fitsTy
   generalize (some_ v).size = n at inner ⊢
   simpa [some_, fitsF, variants, primitive, handle, view, elem, partsFitF, pathsUnder] using inner
@@ -140,7 +140,7 @@ theorem released : ConsumeKeeps.Released (k.root o) m.store mid := by
   rw [L.taken]
   exact .of_setRoot_none _ _
 
-omit [Code C P] in
+omit [Code C P] L in
 theorem apart (_ : Lands R m m' s st f callers x tx fn j b k o v mid evs a) (act : ActId) (n : String) :
     Root.binding act n ≠ k.root o := by
   intro same
@@ -160,6 +160,7 @@ omit [Code C P] in
 theorem emptied : mid.root? (.binding f.act x) = some (.owned (.agg false 0 .nil)) :=
   (L.binding _ _).trans L.empty
 
+omit L in
 /-- No reference is in the object's root. -/
 theorem plain (h : R.StepFrom m s st m') : ConsumeKeeps.NoRef (k.root o) m.store := fun w hw =>
   StackOrder.object_owned h.1 (show m.store.get? ⟨k.root o, []⟩ = some w from hw)
@@ -188,7 +189,7 @@ theorem ranges (wf : rangesWellFormed m.store = true) : rangesWellFormed m'.stor
 
 theorem own (h : R.StepFrom m s st m') :
     m'.strand? s = some { st with steps := st.steps + 1, pending := [] } :=
-  own_strand h L.strands (ExitOthers.strand_id h.2.2.1)
+  own_strand h L.strands (show st.id = s from ExitOthers.strand_id h.2.2.1)
 
 theorem user (h : R.StepFrom m s st m') : machineName x = false :=
   Creation.declared_name h.1.1.2.2.2.2.2.2.2.2.1 L.body L.decl
@@ -215,7 +216,7 @@ theorem stack_agrees (h : R.StepFrom m s st m') : R.StackAgrees m' [] [] st.fram
     exact all
   have unread := L.unread h
   have after : (R.valuedAt m).StackAgrees took [] [] st.frames :=
-    ConsumeKeeps.stackAgrees_release (m' := took) L.released (L.plain h) ⟨evs, rfl, L.harmless⟩
+    ConsumeKeeps.stackAgrees_release (m' := took) L.released (Lands.plain h) ⟨evs, rfl, L.harmless⟩
       (unread.unread s st found) (unread.dests s st found) (fun _ no => by cases no) (fun _ no => by cases no)
       (fun g _ _ n same => (L.apart g.act n same).elim) (fun g _ n => L.apart g.act n) before
   have fresh : ∀ r z ts, mid.root? r = some z → z.targets = some ts →
@@ -395,7 +396,7 @@ theorem delivery_agrees {d : Place} {tail : List Pending} (h : R.StepFrom m s st
   obtain ⟨f, callers, x, tx, fn, j, b, k, v, mid, evs, a, L⟩ := lands h hp
   obtain ⟨reach, agree, found, step, _⟩ := id h
   refine ⟨ExitHistory.recording h.next_reached, fun _ t y hy => ?_⟩
-  rcases strand_after L.strands (ExitOthers.strand_id found) hy with ⟨_, rfl⟩ | ⟨ne, before⟩
+  rcases strand_after L.strands (show st.id = s from ExitOthers.strand_id found) hy with ⟨_, rfl⟩ | ⟨ne, before⟩
   · have stack := L.stack_agrees h
     have quiet : ({ st with steps := st.steps + 1, pending := [] } : Strand P).awaited = [] := L.quiet
     rw [quiet]
@@ -430,7 +431,7 @@ theorem delivery_shares {d : Place} {tail : List Pending} (h : R.StepFrom m s st
   intro _ t y hy g mem
   have wf : rangesWellFormed m.store = true :=
     ranges_at L.live agree found (g := f) (by rw [L.frames]; exact List.mem_cons_self)
-  rcases strand_after L.strands (ExitOthers.strand_id found) hy with ⟨rfl, rfl⟩ | ⟨ne, before⟩
+  rcases strand_after L.strands (show st.id = s from ExitOthers.strand_id found) hy with ⟨rfl, rfl⟩ | ⟨ne, before⟩
   · refine (L.stack_shares h g mem).land reach (L.ranges wf) (carried reach step found hy L.frames L.frames rfl ?_)
     have mem : g ∈ st.frames := mem
     rw [L.frames] at mem

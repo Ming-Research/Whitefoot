@@ -29,14 +29,15 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f (by rw [hfr]; exact List.mem_cons_self)).trans sid
-  have other : ∀ o hd k, Control.close handle dest n ≠ .atomicBegin o hd k := fun _ _ _ eq => by cases eq
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
-  obtain ⟨⟨_, _, last⟩, ordinary⟩ := at'.close reach run hres
+  obtain ⟨_, ordinary⟩ := at'.close reach run hres
+  obtain ⟨x, y, last, rfl, rfl, dead, _⟩ := RowControl.close_names reach hfrom.2.2.2.2.2.1 run hfr hres at'
+  have other : ∀ o hd k, Control.close (P := P) (Place.binding f.act y) (Place.binding f.act x) n ≠
+      .atomicBegin o hd k := fun _ _ _ eq => by cases eq
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
   let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
-  obtain ⟨x, y, _, rfl, _, _, _, _, dead, _⟩ := RowControl.close_event d (handle := handle) (dest := dest) (n := n) rfl
   obtain ⟨o, mc, pend, e, get, put, unchanged, _, eq, _⟩ :=
-    RowControl.close_step d (m' := m') hfrom hfr (y := y) (dest := dest) (n := n) rfl
+    RowControl.close_step d (m' := m') hfrom hfr (y := y) (dest := Place.binding f.act x) (n := n) rfl
   have get : store.root? (.binding f.act y) = some (.owned (.handle o)) := get
   have release : ConsumeKeeps.Released (.binding f.act y) store m'.store := ConsumeKeeps.Released.of_put put
   have plain : ConsumeKeeps.NoRef (.binding f.act y) store := by

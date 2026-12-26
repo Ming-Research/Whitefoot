@@ -89,8 +89,8 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
     | .owned t => tc.releaseAction t
     | _ => false
   word := .owned tc.word
-  state
-    | .owned t => (tc.state t).map .owned
+  object
+    | .owned t => (tc.object t).map fun p => (p.1, .owned p.2)
     | _ => none
   canHoldElements
     | .owned t => tc.canHoldElements t
