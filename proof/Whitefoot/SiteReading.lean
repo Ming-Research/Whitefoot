@@ -79,7 +79,7 @@ steps is its offset number `i`. It says too where the access is made, since two
 members' places are compared in what each has established there [PAR-1]: the
 function, the position `here` of the statement, and the members the statement
 lies in, the outermost first, of which the first `depth` are those the site lies
-in and the next is the site's own. `mayHold` says that a value of the place may
+in, the next is the site's own and the rest are of sites granted inside it. `mayHold` says that a value of the place may
 hold a shared handle. -/
 structure SitePlace where
   place : RPlace String
@@ -109,7 +109,9 @@ def arrayCell : String := "array"
 
 /-- What the reading of a member's accesses takes: the member, those it lies in,
 the outermost first, the type of each binding of the function and the bindings
-that the member's own block, or a block inside it, declares. -/
+that the member's own block, or a block inside it, declares. `within` are the
+members of the sites granted inside it, each by the whole path that leads to it,
+which its accesses there are read through [PAR-1]. -/
 structure MemberCtx where
   prm : RowParams
   src : Source
@@ -118,6 +120,7 @@ structure MemberCtx where
   member : SoloMember
   tys : List (String × MT)
   inner : List String
+  within : List (List SoloMember) := []
 
 /-- What the statement at a position declares for the statements after it. -/
 def declaredBy (f : SourceFn) (p : SPos) : List String :=
@@ -143,9 +146,16 @@ def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
       | some s => (List.range (blocksOf s).length).flatMap fun k => (bindsIn s k).map (binderName · (p ++ [k]))
       | none => []
 
-def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember) :
-    MemberCtx :=
-  { prm, src, f, outer, member := m, tys := secondCaseBindings src f, inner := declaredInside m f }
+def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
+    (within : List (List SoloMember) := []) : MemberCtx :=
+  { prm, src, f, outer, member := m, tys := secondCaseBindings src f, inner := declaredInside m f, within }
+
+/-- The members the statement at a position lies in, the outermost first: the
+longest of the paths granted inside the member that lead to it, and the member's
+own where none does. -/
+def MemberCtx.pathAt (c : MemberCtx) (p : SPos) : List SoloMember :=
+  (c.within.filter fun path => path.getLast?.any fun m => m.region.isPrefixOf p).foldl
+    (fun best path => if best.length < path.length then path else best) (c.outer ++ [c.member])
 
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
@@ -357,7 +367,7 @@ def placeAt (p : SPos) (t : Tree) : Option ResolvedPlace := c.readPlace ((fnPosi
 /-- A resolved place as a view names it, for an access of the statement at a
 position. -/
 def name (p : SPos) (q : ResolvedPlace) : SitePlace :=
-  { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.outer ++ [c.member], depth := c.outer.length,
+  { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.pathAt p, depth := c.outer.length,
     here := p, mayHold := !q.ty.any handleFree }
 
 /-- An access of a resolved place by the statement at a position, the member's own where its root is a
@@ -676,7 +686,9 @@ def owesNothing : Bool :=
         | _ => false)
 
 /-- Whether every obligation of the member is proved: it owes none, or the one
-derivation derives each in the state [PAR-1] and [PAR-2] give it. -/
+derivation derives each in the state [PAR-1] and [PAR-2] give it. An obligation
+inside a site granted in the member is asked again of that site's own member,
+which knows less there. -/
 def proved : Bool :=
   c.owesNothing || c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member]))
 
@@ -706,10 +718,11 @@ end MemberCtx
 /-- The view of a member of a site, inside the members `outer`, with whether
 its obligations are proved. A statement of a run that moves a part out of a
 binding (`partMove?`), whose owner the machine ends in a row of its own [WIN-3],
-or that binds a reference variable (`MemberCtx.bindsReference`) has none. -/
-def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember) :
-    Option (Member SitePlace × Bool) :=
-  let c := MemberCtx.of prm src f outer m
+or that binds a reference variable (`MemberCtx.bindsReference`) has none.
+`within` are the members of the sites granted inside it (`MemberCtx.within`). -/
+def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
+    (within : List (List SoloMember) := []) : Option (Member SitePlace × Bool) :=
+  let c := MemberCtx.of prm src f outer m within
   match m with
   | .statement _ p =>
     match posInfo f p with

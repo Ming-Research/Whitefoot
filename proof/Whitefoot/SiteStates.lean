@@ -19,9 +19,11 @@ invariant. Every rule after it is the source's own. The member's obligations
 are then asked, by the one derivation, at the points of its region only
 (`SoloMember.owesNothing`).
 
-A member of a site inside another member is judged on that member's code, so
-both layers' earlier members are left out, as [PAR-1] asks of the two taken
-together.
+A member of a site inside another member is judged on that member's code
+(`soloCode`), so the earlier members of both layers are left out, as [PAR-1] asks
+of the two taken together. What the outer site's own judgment asks of a point
+inside the inner member is asked there too, where both sites are granted: `fits`
+(`SourceSites.lean`) judges the outer site again before it grants the inner one.
 
 An invariant a member states is a fact of the member only where the member
 proves it again by itself [PAR-1]. A local one enters where it is derived, with

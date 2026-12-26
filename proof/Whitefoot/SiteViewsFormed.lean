@@ -144,7 +144,7 @@ end NoCells
 
 /-- No access of a member's view names an accumulated cell. -/
 theorem memberOf_noCells {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {m : SoloMember}
-    {x : Member SitePlace × Bool} (h : memberOf prm src f outer m = some x) : NoCells x.1.accesses := by
+    {within : List (List SoloMember)} {x : Member SitePlace × Bool} (h : memberOf prm src f outer m within = some x) : NoCells x.1.accesses := by
   unfold memberOf at h
   dsimp only at h
   split at h

@@ -74,6 +74,7 @@ import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
+import Fixtures.NestedSites
 import Fixtures.SiteCertificates
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches

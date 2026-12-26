@@ -417,12 +417,12 @@ def siteAnswers (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p
     Query String → Bool :=
   answersIn src p q (pairStates prm src ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
 
-/-- Whether an access is made by the statement of a run that is its member, and
-not by one inside it: nothing the member establishes comes before it, so its
-state there is the launch's. -/
+/-- Whether an access is made by the statement of a run that is its site's own
+member, and not by one inside it: nothing the member establishes comes before it,
+so its state there is the launch's. -/
 def SitePlace.direct (p : SitePlace) : Bool :=
-  match p.path.getLast? with
-  | some (.statement _ here) => here == p.here
+  match p.path.drop p.depth with
+  | [.statement _ here] => here == p.here
   | _ => false
 
 /-- Whether no two members make both of two accesses: `holds` judges, in each of
