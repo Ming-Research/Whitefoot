@@ -418,8 +418,8 @@ def formMissed (L : Lowered) : List String :=
    ("rows", rowsOnRefParams L.prog), ("atomics", L.prog.all (·.atomicsFormed)),
    ("hosts", hostsFormed L.prog)].filterMap fun (n, ok) => if ok then none else some n
 
-/-- A start of `after`, which does not wait and takes values alone. The draft
-admits it [WAIT-3]; the machine has no step for it. -/
+/-- A start of `after`, which takes values alone and does not wait, so the
+draft refuses it [WAIT-3], as `hostsFormed` does. -/
 def startsHost (host : Bool) : Lowered := { prog := [
   { result := some "Status",
     nodes := [nd [.start 1 [lit (u 1), lit (u 2)] none] [1], nd [.join] [2], nd [retStatus 0] []] },
@@ -461,6 +461,18 @@ def givesHandle : Lowered := { prog := [
       nd [retStatus 0] []] },
   { params := [("h", "Shared", .own)], result := some "u64", host := some ⟨"close", true⟩ }] }
 
+/-- `takesHandle` with a cancellation watch, a struct that holds the handle, as
+the outcome. -/
+def takesWatch : Lowered := { prog := [
+  { result := some "Status",
+    locals := [("h", "Shared<CancelState>", .own), ("got", "CancelWatch", .own)],
+    nodes := [
+      nd [.share "h" (.agg false 0 [lit (bool false)]) "CancelState"] [1],
+      nd [.call 1 [] [] (some "got") false] [2],
+      nd [.scopeExit [["h", "got"]]] [3],
+      nd [retStatus 0] []] },
+  { result := some "CancelWatch", host := some ⟨"watch", true⟩ }] }
+
 /-- Why the strands of a run's last machine take no further step: the reason
 one is stuck for, or that its host call has no outcome. -/
 def atRest (L : Lowered) (env : Env) : List String :=
@@ -473,9 +485,9 @@ def atRest (L : Lowered) (env : Env) : List String :=
 -- Each meets every premise of the relation and fails only the premise on
 -- handles.
 #eval expectEq "values with a handle"
-  ([(takesHandle, giving (.handle ([], 0))), (givesHandle, nine)].map fun (L, env) =>
-    (premisesHold L, firstRefusal L env))
-  [(true, ["handles"]), (true, ["handles"])]
+  ([(takesHandle, giving (.handle ([], 0))), (takesWatch, giving (.agg false 0 (Parts.ofList [some (.handle ([], 0))]))),
+    (givesHandle, nine)].map fun (L, env) => (premisesHold L, firstRefusal L env))
+  [(true, ["handles"]), (true, ["handles"]), (true, ["handles"])]
 
 -- Without that premise the count is wrong: the handle the host made has no
 -- end left to it, and the one it kept is never ended though the entry returns.

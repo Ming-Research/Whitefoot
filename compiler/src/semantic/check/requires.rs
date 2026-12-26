@@ -974,7 +974,7 @@ impl<'unit> Checker<'_, 'unit> {
             return stop;
         };
         if let SemanticIssueKind::BareAffineUse { mechanical_fix, .. } = &mut issue.kind
-            && matches!(issue.rule, SemanticRule::Own1)
+            && matches!(issue.rule, SemanticRule::Own1 | SemanticRule::Own16)
         {
             *mechanical_fix = "restate the definition or clause over copy operands or non-consuming admitted reads".to_owned();
         }
