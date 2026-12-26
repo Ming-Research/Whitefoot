@@ -1,5 +1,6 @@
 import Whitefoot.ArgumentPaths
 import Whitefoot.LaunchPlaces
+import Whitefoot.ViewsAgree
 
 /-!
 # What the members of an overlapped run leave each other [PAR-1, EFF-5]

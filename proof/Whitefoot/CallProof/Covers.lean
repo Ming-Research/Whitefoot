@@ -175,8 +175,8 @@ omit [ContractReads K] in
 passes for the entry's parameter. -/
 theorem row_access {e : Entry} {paths : List CodePath} {a : CodePath} (he : e ∈ callee.row)
     (arg : callee.argument args e.root = some (.ref paths)) (mem : a ∈ paths) :
-    ∃ x ∈ callAccesses callee args, x.access = { write := e.cat == .writes,
-      path := { a with steps := a.steps ++ e.steps.map (substStep callee args) } } := by
+    ∃ x ∈ callAccesses callee args, x.access =
+      ⟨e.cat == .writes, { a with steps := a.steps ++ e.steps.map (substStep callee args) }⟩ := by
   unfold Boundary.argument at arg
   obtain ⟨i, found, supplied⟩ := Option.bind_eq_some_iff.mp arg
   refine ⟨CallEffect.mk i ⟨e.cat == .writes, { a with
