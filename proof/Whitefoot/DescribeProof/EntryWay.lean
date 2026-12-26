@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Points
@@ -31,41 +32,9 @@ namespace DescribeProof
 open Others OtherSteps StateProof StateProof.Extend FormsProof
 open _root_.Kernel.DescribeProof.Formed
 
-/-! ## Contents that are one -/
-
-section Same
-
-variable {free : Path → Bool}
-
-mutual
-
-theorem owned_same : ∀ (x : Owned) (at_ : Path), ownedAlike free at_ x x = true
-  | .agg _ _ ps, at_ => by
-    unfold ownedAlike
-    simp [parts_same ps at_ 0]
-  | .int .., _ => by unfold ownedAlike; simp
-  | .float .., _ => by unfold ownedAlike; simp
-  | .unit, _ => by unfold ownedAlike; simp
-  | .handle _, _ => by unfold ownedAlike; simp
-  | .keyed _, _ => by unfold ownedAlike; simp
-
-theorem parts_same : ∀ (ps : Parts) (at_ : Path) (k : Nat), partsAlike free at_ k ps ps = true
-  | .nil, _, _ => by unfold partsAlike; rfl
-  | .vacant ps, at_, k => by
-    unfold partsAlike
-    exact parts_same ps at_ (k + 1)
-  | .full v ps, at_, k => by
-    unfold partsAlike
-    rw [owned_same v (at_ ++ [k]), parts_same ps at_ (k + 1)]
-    rfl
-
-end
-
 theorem held_same : ∀ x : Option Held, sameHeld x x = true
   | none => rfl
   | some h => held_same_refl h
-
-end Same
 
 /-! ## The states before a function's first point -/
 
@@ -195,7 +164,7 @@ theorem entry_follows {sig : EntrySig σ} (formed : sig.formed = true) {st : Sta
         rw [snapshot]
         cases captureContents a.store h with
         | none => rfl
-        | some w => exact owned_same w []
+        | some w => exact alike_self w []
 
 theorem untouched_same (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Untouched σ st v a a :=
   ⟨List.all_eq_true.2 fun _ _ => held_same _, fun _ _ _ _ => rfl⟩

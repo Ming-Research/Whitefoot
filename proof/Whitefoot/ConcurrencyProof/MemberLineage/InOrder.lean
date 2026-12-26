@@ -34,7 +34,11 @@ theorem Executing.order
     intro k hk
     obtain ⟨⟨g, _, args⟩, mem, h⟩ := List.mem_flatMap.mp hk
     obtain ⟨first, new⟩ := fresh g (List.of_mem_zip mem).1
-    exact bindKinds g.act args (.inr ⟨by rw [first.1]; exact new.child, trivial⟩) k h
+    have passed : Args g.act.1 args := by
+      obtain ⟨i, id⟩ := new.child
+      rw [first.1]
+      exact (r.inputs _ (List.of_mem_zip mem).2).extend ⟨[i], id.symm⟩
+    exact bindKinds g.act args passed (.inr ⟨by rw [first.1]; exact new.child, trivial⟩) k h
   rw [r.base] at fresh
   have a := r.allocate alloc q eq
   have upd : Update m n t [] := by

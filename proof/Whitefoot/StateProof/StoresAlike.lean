@@ -387,11 +387,12 @@ theorem available_agree {σ : StateSetting} {f : RelFrame σ.toRelSetting} (h : 
       | ref => rw [kind] at shape; exact shape
       | range b es sup =>
         rw [kind] at shape held
-        refine ⟨shape.1, shape.2.1, fun p hp => ?_, shape.2.2.2⟩
-        have at_ := held p hp
-        have one := shape.2.2.1 p hp
-        simp only [ownedAt, at_] at one ⊢
-        exact one
+        obtain ⟨distinct, covered, ⟨el, element, each⟩, counted⟩ := shape
+        refine ⟨distinct, covered, ⟨el, element, fun p hp => ?_⟩, counted⟩
+        obtain ⟨w', at_, typed⟩ := each p hp
+        refine ⟨w', ?_, typed⟩
+        unfold ownedAt at at_ ⊢
+        rwa [← held p hp]
     · refine underBinders_agree (s1 := s1) (s2 := s2) (fun g hg typed => ?_) u.scope h below
       simp only [evalInt_agree hg] at typed
       exact typed
