@@ -1,0 +1,615 @@
+import Whitefoot.DescribeProof.ClauseReads.Uses
+import Whitefoot.EntryReturnStatements
+
+/-!
+# The parameters an exit's obligations read through (part L8)
+
+An obligation of a function's end and the contract reads EFF-5 compared are two
+views of one clause: the obligation is of the clause as written, its reads in
+formation's form (`Obligation.rootReads`), and the contract read is a use of the
+clause read through the result (`Stated.readUses` of `Ensures.atResult`). A read
+through a parameter in the first is one in the second (`owed_read_used`),
+where no binder of the clause's route has the parameter's name: a clause reads
+through a name outside its own binders (`StatedThrough`), and a capture-avoiding
+substitution of other names keeps the read (`subst_used`).
+-/
+
+namespace Kernel
+namespace ClauseRoots
+
+open RelSubst ReadMapProof
+
+/-! ## Reading through a name -/
+
+mutual
+/-- The term selects the referent of the name `x`, at the point or at entry. -/
+def Through (x : String) : Term → Prop
+  | .lit .. => False
+  | .flt .. => False
+  | .name _ => False
+  | .entry t => Through x t
+  | .field t _ => Through x t
+  | .payload t _ _ => Through x t
+  | .deref t => bareName t = some x ∨ Through x t
+  | .index t i => Through x t ∨ Through x i
+  | .measure t _ => Through x t
+  | .row _ _ args => ThroughTs x args
+  | .add a b => Through x a ∨ Through x b
+  | .sub a b => Through x a ∨ Through x b
+  | .mul a b => Through x a ∨ Through x b
+
+/-- The same of operands. -/
+def ThroughTs (x : String) : Terms → Prop
+  | .nil => False
+  | .cons t r => Through x t ∨ ThroughTs x r
+end
+
+/-- The same of a relation. -/
+def RelThrough (x : String) : Rel → Prop
+  | .truth1 _ a => RelThrough x a
+  | .truth2 _ a b => RelThrough x a ∨ RelThrough x b
+  | .cmp _ a b => Through x a ∨ Through x b
+  | .defined _ a b => Through x a ∨ Through x b
+  | .paired a b => Through x a ∨ Through x b
+  | .isV t _ _ => Through x t
+  | .unchanged t => Through x t
+  | .bare t => Through x t
+
+/-- An end of a range selects the referent of `x`, or `leaf` holds, with no
+binder before it of that name. -/
+def BindersThrough (x : String) (leaf : Prop) : List Binder → Prop
+  | [] => leaf
+  | b :: bs => (Through x b.lo ∨ Through x b.hi) ∨ (b.var ≠ x ∧ BindersThrough x leaf bs)
+
+/-- The clause selects the referent of the name `x`, which its own binders do
+not bind there. -/
+def StatedThrough (x : String) : Stated → Prop
+  | .rel r => RelThrough x r
+  | .range c => BindersThrough x (∃ g ∈ c.guards ++ c.concl, RelThrough x g) c.binders
+
+theorem BindersThrough.mono {x : String} {p q : Prop} (h : p → q) :
+    ∀ {bs : List Binder}, BindersThrough x p bs → BindersThrough x q bs
+  | [], hp => h hp
+  | _ :: _, hp => hp.imp id fun r => ⟨r.1, BindersThrough.mono h r.2⟩
+
+/-- What the ranges before a binder and its own ends read, a clause with that
+binder reads. -/
+theorem BindersThrough.before {x : String} {leaf : Prop} {b : Binder} {post : List Binder} :
+    ∀ {pre : List Binder}, BindersThrough x (Through x b.lo ∨ Through x b.hi) pre →
+      BindersThrough x leaf (pre ++ b :: post)
+  | [], h => .inl h
+  | _ :: _, h => h.imp id fun r => ⟨r.1, BindersThrough.before r.2⟩
+
+/-! ## A root read is one -/
+
+section Reads
+
+variable {x : String}
+
+mutual
+private theorem formed_through {u : Term} (hu : Through x u) : ∀ t : Term, u ∈ t.formedReads → Through x t
+  | .lit .., h => by simp [Term.formedReads] at h
+  | .flt .., h => by simp [Term.formedReads] at h
+  | .name _, h => by
+    simp only [Term.formedReads, List.mem_singleton] at h
+    rw [← h]
+    exact hu
+  | .entry _, h => by
+    simp only [Term.formedReads, List.mem_singleton] at h
+    rw [← h]
+    exact hu
+  | .field t _, h => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at h
+    rcases h with h | h
+    · exact formed_through hu t h
+    · rw [← h]
+      exact hu
+  | .payload t _ _, h => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at h
+    rcases h with h | h
+    · exact formed_through hu t h
+    · rw [← h]
+      exact hu
+  | .deref t, h => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at h
+    rcases h with h | h
+    · exact .inr (formed_through hu t h)
+    · rw [← h]
+      exact hu
+  | .index t i, h => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at h
+    rcases h with (h | h) | h
+    · exact .inl (formed_through hu t h)
+    · exact .inr (formed_through hu i h)
+    · rw [← h]
+      exact hu
+  | .measure t _, h => by
+    simp only [Term.formedReads, List.mem_append, List.mem_singleton] at h
+    rcases h with h | h
+    · exact formed_through hu t h
+    · rw [← h]
+      exact hu
+  | .row _ _ args, h => formeds_through hu args (by simpa only [Term.formedReads] using h)
+  | .add a b, h => by
+    simp only [Term.formedReads, List.mem_append] at h
+    exact h.imp (formed_through hu a) (formed_through hu b)
+  | .sub a b, h => by
+    simp only [Term.formedReads, List.mem_append] at h
+    exact h.imp (formed_through hu a) (formed_through hu b)
+  | .mul a b, h => by
+    simp only [Term.formedReads, List.mem_append] at h
+    exact h.imp (formed_through hu a) (formed_through hu b)
+
+private theorem formeds_through {u : Term} (hu : Through x u) :
+    ∀ ts : Terms, u ∈ Terms.formedReads ts → ThroughTs x ts
+  | .nil, h => by simp [Terms.formedReads] at h
+  | .cons t r, h => by
+    simp only [Terms.formedReads, List.mem_append] at h
+    exact h.imp (formed_through hu t) (formeds_through hu r)
+end
+
+mutual
+private theorem norm_through : ∀ (e : Bool) (t : Term), Through x (t.normAt e) → Through x t
+  | _, .lit .., h => by simp [Term.normAt, Through] at h
+  | _, .flt .., h => by simp [Term.normAt, Through] at h
+  | e, .name _, h => by cases e <;> simp [Term.normAt, Through] at h
+  | _, .entry t, h => norm_through true t (by simpa only [Term.normAt] using h)
+  | e, .field t _, h => norm_through e t (by simpa only [Term.normAt, Through] using h)
+  | e, .payload t _ _, h => norm_through e t (by simpa only [Term.normAt, Through] using h)
+  | e, .deref t, h => by
+    simp only [Term.normAt, Through, bareName_norm] at h
+    exact h.imp id (norm_through e t)
+  | e, .index t i, h => by
+    simp only [Term.normAt, Through] at h
+    exact h.imp (norm_through e t) (norm_through false i)
+  | e, .measure t _, h => norm_through e t (by simpa only [Term.normAt, Through] using h)
+  | _, .row _ _ args, h => norms_through args (by simpa only [Term.normAt, Through] using h)
+  | e, .add a b, h => by
+    simp only [Term.normAt, Through] at h
+    exact h.imp (norm_through e a) (norm_through e b)
+  | e, .sub a b, h => by
+    simp only [Term.normAt, Through] at h
+    exact h.imp (norm_through e a) (norm_through e b)
+  | e, .mul a b, h => by
+    simp only [Term.normAt, Through] at h
+    exact h.imp (norm_through e a) (norm_through e b)
+
+private theorem norms_through : ∀ ts : Terms, ThroughTs x (Terms.normAt ts) → ThroughTs x ts
+  | .nil, h => by simp [Terms.normAt, ThroughTs] at h
+  | .cons t r, h => by
+    simp only [Terms.normAt, ThroughTs] at h
+    exact h.imp (norm_through false t) (norms_through r)
+end
+
+private theorem term_through {u t : Term} (hu : Through x u) (h : u ∈ t.reads) : Through x t :=
+  norm_through false t (formed_through hu _ h)
+
+private theorem ends_through {u : Term} {b : Binder} (hu : Through x u) (h : u ∈ b.lo.reads ++ b.hi.reads) :
+    Through x b.lo ∨ Through x b.hi :=
+  (List.mem_append.1 h).imp (term_through hu) (term_through hu)
+
+private theorem rel_through {u : Term} (hu : Through x u) : ∀ r : Rel, u ∈ r.reads → RelThrough x r
+  | .truth1 _ a, h => rel_through hu a h
+  | .truth2 _ a b, h => (List.mem_append.1 h).imp (rel_through hu a) (rel_through hu b)
+  | .cmp _ _ _, h | .defined _ _ _, h | .paired _ _, h =>
+    (List.mem_append.1 h).imp (term_through hu) (term_through hu)
+  | .isV _ _ _, h | .bare _, h => term_through hu h
+  | .unchanged t, h =>
+    (List.mem_append.1 h).elim (term_through hu) (term_through (t := .entry t) hu)
+
+/-- The read of a root through the parameter `x`. -/
+private theorem parameter_through {t : Term} {atEntry : Bool} (h : t.throughParameter? = some (x, atEntry)) :
+    t.rootName? = some x ∧ Through x t := by
+  unfold Term.throughParameter? at h
+  split at h
+  · cases h
+    exact ⟨rfl, .inl rfl⟩
+  · cases h
+    exact ⟨rfl, .inl rfl⟩
+  · cases h
+
+private theorem root_free {t : Term} {bound : List String} {ts : List Term} (root : t.rootName? = some x)
+    (h : t ∈ rootReadsOf bound ts) : t ∈ ts ∧ x ∉ bound := by
+  obtain ⟨mem, free⟩ := List.mem_filter.1 h
+  rw [root] at free
+  exact ⟨mem, by simpa using free⟩
+
+private theorem scoped_through {t : Term} (root : t.rootName? = some x) (ht : Through x t) {leaf : List Term} :
+    ∀ (bs : List Binder) (bound : List String), t ∈ scopedRoots bound leaf bs →
+      x ∉ bound ∧ BindersThrough x (t ∈ leaf) bs
+  | [], _, h => (root_free root h).symm
+  | b :: bs, bound, h => by
+    rcases List.mem_append.1 h with h | h
+    · obtain ⟨mem, free⟩ := root_free root h
+      exact ⟨free, .inl (ends_through ht mem)⟩
+    · obtain ⟨free, rest⟩ := scoped_through root ht bs _ h
+      exact ⟨fun mem => free (List.mem_cons_of_mem _ mem),
+        .inr ⟨fun eq => free (by rw [eq]; exact List.mem_cons_self), rest⟩⟩
+
+private theorem stated_through {t : Term} (root : t.rootName? = some x) (ht : Through x t) :
+    ∀ s : Stated, t ∈ s.rootReads → StatedThrough x s
+  | .rel r, h => rel_through ht r (root_free root h).1
+  | .range c, h => (scoped_through root ht c.binders [] h).2.mono fun mem => by
+    rcases List.mem_append.1 mem with mem | mem
+    · obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
+      exact ⟨g, List.mem_append_left _ hg, rel_through ht g mem⟩
+    · obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
+      exact ⟨g, List.mem_append_right _ hg, rel_through ht g mem⟩
+
+private theorem selection_at : ∀ (bs prev : List Binder) (r : ScopedRead), r ∈ Stated.owedSelections.go prev bs →
+    ∃ pre b post, bs = pre ++ b :: post ∧ r.binders = prev ++ pre ∧ r.term ∈ b.lo.reads ++ b.hi.reads
+  | [], _, _, h => by simp [Stated.owedSelections.go] at h
+  | b :: bs, prev, r, h => by
+    simp only [Stated.owedSelections.go] at h
+    rcases List.mem_append.1 h with h | h
+    · obtain ⟨t, mem, rfl⟩ := List.mem_map.1 h
+      exact ⟨[], b, bs, rfl, (List.append_nil _).symm, (List.mem_filter.1 mem).1⟩
+    · obtain ⟨pre, b', post, eq, binders, mem⟩ := selection_at bs _ r h
+      exact ⟨b :: pre, b', post, by rw [eq]; rfl, by rw [binders, List.append_assoc]; rfl, mem⟩
+
+/-- A read whose definedness a clause owes reads through no other name than the
+clause does. -/
+private theorem selection_through {t : Term} (root : t.rootName? = some x) (ht : Through x t) {k : PlaceKind} {i : Nat}
+    {s : Stated} {r : ScopedRead} (hr : r ∈ s.owedSelections) (h : t ∈ (r.obligation k i).rootReads) :
+    StatedThrough x s := by
+  have h : t ∈ scopedRoots [] r.term.reads r.binders := by
+    obtain ⟨binders, term⟩ := r
+    cases binders with
+    | nil => exact h
+    | cons b bs => exact h
+  have here := (scoped_through root ht _ _ h).2
+  cases s with
+  | rel R =>
+    obtain ⟨u, mem, rfl⟩ := List.mem_map.1 hr
+    exact rel_through (term_through ht here) R (List.mem_filter.1 mem).1
+  | range c =>
+    obtain ⟨pre, b, post, eq, binders, mem⟩ := selection_at c.binders [] r hr
+    rw [binders, List.nil_append] at here
+    show BindersThrough x _ c.binders
+    rw [eq]
+    exact (here.mono fun h => ends_through (term_through ht h) mem).before
+
+private theorem owed_from {ex : ExitInfo} {variantOf : Route → Option Nat} {o : Obligation} :
+    ∀ (es : List Ensures) (i : Nat), o ∈ owedAtExit.go (ex := ex) (variantOf := variantOf) i es →
+      ∃ j e, es[j]? = some e ∧
+        ((∃ r ∈ e.body.owedSelections, o = r.obligation .postcondition (i + j)) ∨
+          (o = .holds .postcondition (i + j) e.body none ∧ e.route = none) ∨ ∃ n, o = .routed (i + j) n e.body)
+  | [], _, h => by simp [owedAtExit.go] at h
+  | e :: es, i, h => by
+    have later : o ∈ owedAtExit.go (ex := ex) (variantOf := variantOf) (i + 1) es → _ := owed_from es (i + 1)
+    simp only [owedAtExit.go, List.mem_append] at h
+    rcases h with h | h
+    · refine ⟨0, e, rfl, ?_⟩
+      rw [Nat.add_zero]
+      split at h
+      · next route =>
+        rcases List.mem_append.1 h with h | h
+        · obtain ⟨r, hr, eq⟩ := List.mem_map.1 h
+          exact .inl ⟨r, hr, eq.symm⟩
+        · exact .inr (.inl ⟨List.mem_singleton.1 h, route⟩)
+      · split at h
+        · split at h
+          · rcases List.mem_append.1 h with h | h
+            · obtain ⟨r, hr, eq⟩ := List.mem_map.1 h
+              exact .inl ⟨r, hr, eq.symm⟩
+            · exact .inr (.inr ⟨_, List.mem_singleton.1 h⟩)
+          · cases h
+        · cases h
+    · obtain ⟨j, e', at_, form⟩ := later h
+      refine ⟨j + 1, e', by simpa using at_, ?_⟩
+      rw [show i + (j + 1) = i + 1 + j by omega]
+      exact form
+
+end Reads
+
+/-! ## The uses of a clause that reads through a name -/
+
+/-- One of the uses selects the referent of `x`. -/
+def UsedThrough (x : String) (us : List ReadUse) : Prop := ∃ u ∈ us, u.root = x ∧ u.selection.isSome = true
+
+section Used
+
+variable {x : String}
+
+theorem UsedThrough.left {us vs : List ReadUse} (h : UsedThrough x us) : UsedThrough x (us ++ vs) :=
+  h.imp fun _ h => ⟨List.mem_append_left _ h.1, h.2⟩
+
+theorem UsedThrough.right {us vs : List ReadUse} (h : UsedThrough x vs) : UsedThrough x (us ++ vs) :=
+  h.imp fun _ h => ⟨List.mem_append_right _ h.1, h.2⟩
+
+private theorem norm_bare : ∀ (t : Term) (e : Bool), bareName t = some x →
+    t.normAt e = .name x ∨ t.normAt e = .entry (.name x)
+  | .name y, e, h => by
+    have hy : y = x := Option.some.inj h
+    subst hy
+    cases e
+    · exact .inl rfl
+    · exact .inr rfl
+  | .entry t, _, h => norm_bare t true h
+  | .lit .., _, h | .flt .., _, h | .field .., _, h | .payload .., _, h | .deref _, _, h | .index .., _, h
+  | .measure .., _, h | .row .., _, h | .add .., _, h | .sub .., _, h | .mul .., _, h => by simp [bareName] at h
+
+private theorem through_plain : ∀ t : Term, Through x t → bareName t = none
+  | .name _, h => by simp [Through] at h
+  | .entry t, h => through_plain t (by simpa only [Through] using h)
+  | .lit .., _ | .flt .., _ | .field .., _ | .payload .., _ | .deref _, _ | .index .., _ | .measure .., _
+  | .row .., _ | .add .., _ | .sub .., _ | .mul .., _ => rfl
+
+private theorem deref_keeps {bs : List Binder} {whole s : Term} {u : ReadUse} (plain : bareName s = none)
+    (h : u ∈ Term.usesIn bs whole s) : u ∈ Term.usesIn bs whole (.deref s) := by
+  cases s with
+  | name y => cases plain
+  | entry t =>
+    cases t with
+    | name y => cases plain
+    | _ => simpa only [Term.usesIn] using h
+  | _ => simpa only [Term.usesIn] using h
+
+mutual
+private theorem term_used {bs : List Binder} :
+    ∀ (e : Bool) (t whole : Term), Through x t → UsedThrough x (Term.usesIn bs whole (t.normAt e))
+  | _, .lit .., _, h | _, .flt .., _, h | _, .name _, _, h => by simp [Through] at h
+  | _, .entry t, whole, h => by
+    simp only [Term.normAt]
+    exact term_used true t whole (by simpa only [Through] using h)
+  | e, .field t _, whole, h => by
+    simp only [Term.normAt, Term.usesIn]
+    exact term_used e t whole (by simpa only [Through] using h)
+  | e, .payload t _ _, whole, h => by
+    simp only [Term.normAt, Term.usesIn]
+    exact term_used e t whole (by simpa only [Through] using h)
+  | e, .measure t _, whole, h => by
+    simp only [Term.normAt, Term.usesIn]
+    exact term_used e t whole (by simpa only [Through] using h)
+  | e, .deref t, whole, h => by
+    simp only [Term.normAt]
+    simp only [Through] at h
+    rcases h with h | h
+    · rcases norm_bare t e h with eq | eq
+      · rw [eq]
+        exact ⟨⟨bs, x, whole, some false⟩, by simp [Term.usesIn], rfl, rfl⟩
+      · rw [eq]
+        exact ⟨⟨bs, x, whole, some true⟩, by simp [Term.usesIn], rfl, rfl⟩
+    · obtain ⟨u, mem, hu⟩ := term_used e t whole h
+      exact ⟨u, deref_keeps (by rw [bareName_norm]; exact through_plain t h) mem, hu⟩
+  | e, .index t i, whole, h => by
+    simp only [Term.normAt, Term.usesIn]
+    simp only [Through] at h
+    rcases h with h | h
+    · exact (term_used e t whole h).left
+    · exact (term_used false i _ h).right
+  | _, .row _ _ args, _, h => by
+    simp only [Term.normAt, Term.usesIn]
+    exact terms_used args (by simpa only [Through] using h)
+  | e, .add a b, _, h => by
+    simp only [Term.normAt, Term.usesIn]
+    simp only [Through] at h
+    rcases h with h | h
+    · exact (term_used e a _ h).left
+    · exact (term_used e b _ h).right
+  | e, .sub a b, _, h => by
+    simp only [Term.normAt, Term.usesIn]
+    simp only [Through] at h
+    rcases h with h | h
+    · exact (term_used e a _ h).left
+    · exact (term_used e b _ h).right
+  | e, .mul a b, _, h => by
+    simp only [Term.normAt, Term.usesIn]
+    simp only [Through] at h
+    rcases h with h | h
+    · exact (term_used e a _ h).left
+    · exact (term_used e b _ h).right
+
+private theorem terms_used {bs : List Binder} :
+    ∀ ts : Terms, ThroughTs x ts → UsedThrough x (Terms.usesIn bs (Terms.normAt ts))
+  | .nil, h => by simp [ThroughTs] at h
+  | .cons t r, h => by
+    simp only [Terms.normAt, Terms.usesIn]
+    simp only [ThroughTs] at h
+    rcases h with h | h
+    · exact (term_used false t _ h).left
+    · exact (terms_used r h).right
+end
+
+private theorem read_used {bs : List Binder} {t : Term} (h : Through x t) : UsedThrough x (t.readUses bs) :=
+  term_used false t _ h
+
+private theorem rel_used {bs : List Binder} : ∀ r : Rel, RelThrough x r → UsedThrough x (r.readUses bs)
+  | .truth1 _ a, h => rel_used a h
+  | .truth2 _ a b, h => h.elim (fun h => (rel_used a h).left) fun h => (rel_used b h).right
+  | .cmp _ _ _, h | .defined _ _ _, h | .paired _ _, h =>
+    h.elim (fun h => (read_used h).left) fun h => (read_used h).right
+  | .isV _ _ _, h | .bare _, h => read_used h
+  | .unchanged _, h => (read_used h).left
+
+private theorem binders_used {leaf : Prop} : ∀ (bs scope : List Binder), BindersThrough x leaf bs →
+    UsedThrough x (binderUses scope bs) ∨ leaf
+  | [], _, h => .inr h
+  | b :: bs, scope, h => by
+    simp only [binderUses]
+    rcases h with (h | h) | ⟨_, h⟩
+    · exact .inl (read_used h).left.left
+    · exact .inl (read_used h).right.left
+    · exact (binders_used bs _ h).imp .right id
+
+/-- **A clause that reads through a name makes a use through it.** -/
+theorem stated_used : ∀ s : Stated, StatedThrough x s → UsedThrough x s.readUses
+  | .rel r, h => rel_used r h
+  | .range c, h => by
+    rcases binders_used c.binders [] h with used | ⟨g, hg, h⟩
+    · exact used.left
+    · obtain ⟨u, mem, hu⟩ := rel_used (bs := c.binders) g h
+      exact UsedThrough.right ⟨u, List.mem_flatMap.2 ⟨g, hg, mem⟩, hu⟩
+
+/-! ## A substitution of other names -/
+
+private theorem bare_kept {φ : String → Term} (self : φ x = .name x) :
+    ∀ t : Term, bareName t = some x → bareName (mapT φ t) = some x
+  | .name y, h => by
+    have hy : y = x := Option.some.inj h
+    subst hy
+    simp only [mapT, self, bareName]
+  | .entry t, h => by
+    simp only [mapT, bareName]
+    exact bare_kept self t h
+  | .lit .., h | .flt .., h | .field .., h | .payload .., h | .deref _, h | .index .., h | .measure .., h
+  | .row .., h | .add .., h | .sub .., h | .mul .., h => by simp [bareName] at h
+
+mutual
+private theorem through_map {φ : String → Term} (self : φ x = .name x) :
+    ∀ t : Term, Through x t → Through x (mapT φ t)
+  | .lit .., h | .flt .., h | .name _, h => by simp [Through] at h
+  | .entry t, h | .field t _, h | .payload t _ _, h | .measure t _, h => by
+    simp only [mapT, Through] at h ⊢
+    exact through_map self t h
+  | .deref t, h => by
+    simp only [mapT, Through] at h ⊢
+    exact h.imp (bare_kept self t) (through_map self t)
+  | .index a b, h | .add a b, h | .sub a b, h | .mul a b, h => by
+    simp only [mapT, Through] at h ⊢
+    exact h.imp (through_map self a) (through_map self b)
+  | .row _ _ args, h => by
+    simp only [mapT, Through] at h ⊢
+    exact throughs_map self args h
+
+private theorem throughs_map {φ : String → Term} (self : φ x = .name x) :
+    ∀ ts : Terms, ThroughTs x ts → ThroughTs x (mapTs φ ts)
+  | .nil, h => by simp [ThroughTs] at h
+  | .cons t r, h => by
+    simp only [mapTs, ThroughTs] at h ⊢
+    exact h.imp (through_map self t) (throughs_map self r)
+end
+
+private theorem relThrough_map {φ : String → Term} (self : φ x = .name x) :
+    ∀ r : Rel, RelThrough x r → RelThrough x (mapR φ r)
+  | .truth1 _ a, h => relThrough_map self a h
+  | .truth2 _ a b, h => h.imp (relThrough_map self a) (relThrough_map self b)
+  | .cmp _ a b, h | .defined _ a b, h | .paired a b, h => h.imp (through_map self a) (through_map self b)
+  | .isV t _ _, h | .unchanged t, h | .bare t, h => through_map self t h
+
+variable {m : List (String × Term)}
+
+private theorem comp_self (other : List.lookup x m = none) {avoid U V V' : List String} {ren : List (String × Term)}
+    {used : List String} (h : Renamed avoid U V V' ren used) (free : x ∉ V) : comp m ren x = .name x := by
+  simp only [comp, h.keep x free]
+  exact img_none other
+
+private theorem binders_subst_used (other : List.lookup x m = none) (c : RangeClause) {leaf : Prop} :
+    ∀ (bs : List Binder) (V V' : List String) (ren : List (String × Term)) (used : List String)
+      (scope : List Binder), (∀ b ∈ bs, b ∈ c.binders) → BindersThrough x leaf bs →
+      Renamed (avoidOf m) (usedOf (avoidOf m) c) V V' ren used → x ∉ V →
+      UsedThrough x (binderUses scope ((renameBinders (avoidOf m) ren used bs).1.map (substB m))) ∨
+        ((∀ b ∈ bs, b.var ≠ x) ∧ leaf)
+  | [], _, _, _, _, _, _, h, _, _ => .inr ⟨fun _ hb => by cases hb, h⟩
+  | b :: bs, V, V', ren, used, scope, hsub, h, hr, free => by
+    obtain ⟨h', -⟩ := hr.step (fun w hw => used_avoid hw) (used_var (hsub b List.mem_cons_self))
+    have self := comp_self other hr free
+    simp only [renameBinders_cons, List.map_cons, binderUses]
+    rcases h with (h | h) | ⟨apart, h⟩
+    · refine .inl (UsedThrough.left (UsedThrough.left (read_used ?_)))
+      show Through x ((b.lo.substMany ren).substMany m)
+      rw [subst_subst]
+      exact through_map self b.lo h
+    · refine .inl (UsedThrough.left (UsedThrough.right (read_used ?_)))
+      show Through x ((b.hi.substMany ren).substMany m)
+      rw [subst_subst]
+      exact through_map self b.hi h
+    · have free' : x ∉ b.var :: V := fun mem => (List.mem_cons.1 mem).elim (fun eq => apart eq.symm) free
+      have later := binders_subst_used other c bs _ _ _ _ (scope ++ [_])
+        (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0)) h h' free'
+      rcases later with used | ⟨none_, here⟩
+      · exact .inl used.right
+      · refine .inr ⟨fun b0 hb0 => ?_, here⟩
+        rcases List.mem_cons.1 hb0 with rfl | hb0
+        · exact apart
+        · exact none_ b0 hb0
+
+/-- **A clause that reads through a name makes a use through it after a
+capture-avoiding substitution of other names.** -/
+theorem subst_used (other : List.lookup x m = none) :
+    ∀ s : Stated, StatedThrough x s → UsedThrough x (s.substMany m).readUses
+  | .rel r, h => by
+    show UsedThrough x ((r.substMany m).readUses [])
+    rw [substR_eq_map]
+    exact rel_used _ (relThrough_map (img_none other) r h)
+  | .range c, h => by
+    show UsedThrough x (binderUses [] (callerClause m c).binders ++
+      ((callerClause m c).guards ++ (callerClause m c).concl).flatMap (Rel.readUses (callerClause m c).binders))
+    rw [callerClause_guards, callerClause_concl, ← List.map_append]
+    have binders := binders_subst_used other c c.binders [] [] [] (usedOf (avoidOf m) c) [] (fun _ hb => hb) h
+      (Renamed.start _ _) (by simp)
+    rw [← callerClause_binders] at binders
+    rcases binders with used | ⟨apart, g, hg, h⟩
+    · exact used.left
+    · obtain ⟨_, renamed⟩ := renamed_binders c c.binders [] [] [] (usedOf (avoidOf m) c) (fun _ hb => hb)
+        (Renamed.start (avoidOf m) _)
+      have self := comp_self other renamed (by
+        rw [List.append_nil]
+        intro mem
+        obtain ⟨b, hb, eq⟩ := List.mem_map.1 mem
+        exact apart b hb eq)
+      obtain ⟨u, mem, hu⟩ := rel_used (bs := (callerClause m c).binders) _ (relThrough_map self g h)
+      exact UsedThrough.right ⟨u, List.mem_flatMap.2 ⟨_, List.mem_map.2 ⟨g, hg, rfl⟩, mem⟩, hu⟩
+
+end Used
+
+/-! ## An exit's obligations -/
+
+section Owed
+
+variable {σ : StateSetting}
+
+/-- **A read an exit's obligation of a written postcondition makes through a
+name is a contract read of the postcondition through it**, where no binder of
+the clause's route has that name. -/
+theorem owed_read_used {sig : EntrySig σ} {ex : ExitInfo} {variantOf : Route → Option Nat} {o : Obligation}
+    (owed : o ∈ owedAtExit sig.contract ex false variantOf) {t : Term} (ht : t ∈ o.rootReads) {x : String}
+    {atEntry : Bool} (through : t.throughParameter? = some (x, atEntry))
+    (apart : ∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) :
+    ∃ u ∈ clauseReads σ sig.ctx x .postcondition
+      (sig.contract.ensures.map fun e => (e.atResult sig.contract.result).1), u.root = x := by
+  obtain ⟨root, reads⟩ := parameter_through through
+  simp only [owedAtExit, Bool.false_eq_true, ite_false] at owed
+  obtain ⟨i, e, at_, form⟩ := owed_from _ _ owed
+  rw [Nat.zero_add] at form
+  have clause : StatedThrough x e.body := by
+    rcases form with ⟨r, hr, rfl⟩ | ⟨rfl, _⟩ | ⟨n, rfl⟩
+    · exact selection_through root reads hr ht
+    · exact stated_through root reads _ ht
+    · exact stated_through root reads _ ht
+  have routed : ∀ rt, e.route = some rt → exitRoute sig.contract o = some (i, rt) := by
+    intro rt route
+    rcases form with ⟨⟨binders, term⟩, hr, rfl⟩ | ⟨_, none_⟩ | ⟨n, rfl⟩
+    · cases binders <;> simp [ScopedRead.obligation, exitRoute, at_, route]
+    · rw [route] at none_
+      cases none_
+    · simp [exitRoute, at_, route]
+  have used : UsedThrough x (e.atResult sig.contract.result).1.readUses := by
+    unfold Ensures.atResult
+    cases route : e.route with
+    | none => exact stated_used _ clause
+    | some rt =>
+      refine subst_used (RelSubst.lookup_none_of fun mem => ?_) _ clause
+      rw [List.map_map] at mem
+      obtain ⟨b, hb, eq⟩ := List.mem_map.1 mem
+      exact apart i rt (routed rt route) b hb eq
+  obtain ⟨u, mem, named, selects⟩ := used
+  have listed := List.mem_map.2 ⟨e, List.mem_of_getElem? at_, rfl⟩
+  exact ⟨u, List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨_, List.mem_append_left _ listed, mem⟩, by simp [named, selects]⟩,
+    named⟩
+
+/-- A read an exit's obligation of a type invariant makes through a name is a
+use of a clause that a call's return adds. -/
+theorem owed_invariant_used {info : CallInfo σ} {o : Obligation} (owed : o ∈ invariantsOwedAtExit info) {t : Term}
+    (ht : t ∈ o.rootReads) {x : String} {atEntry : Bool} (through : t.throughParameter? = some (x, atEntry)) :
+    ∃ s, (s, none) ∈ info.returnClauses ∧ UsedThrough x s.readUses := by
+  obtain ⟨root, reads⟩ := parameter_through through
+  obtain ⟨⟨s, i⟩, mem, rfl⟩ := List.mem_map.1 owed
+  have listed := List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.1 mem)
+  exact ⟨s, List.mem_append_right _ (List.mem_map.2 ⟨s, listed, rfl⟩),
+    stated_used s (stated_through root reads s ht)⟩
+
+end Owed
+
+end ClauseRoots
+end Kernel

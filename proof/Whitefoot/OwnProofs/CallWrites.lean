@@ -960,7 +960,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
             exact now)
           rw [Machine.afterRow_strands] at strands
           have there := SharesKept.own_strand h ((congrArg Machine.strands eq').trans strands)
-            (show X.id = _ from id.trans (ExitOthers.strand_id found))
+            ((show X.id = st.id from id).trans (ExitOthers.strand_id found))
           have deep := stays _ there
           rw [empty] at deep
           exact (Nat.not_lt_zero _ deep).elim
