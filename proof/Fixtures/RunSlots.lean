@@ -18,7 +18,11 @@ ring's elements begin.
 The fourth clause says that each subscript on the path of the selected target is
 a value of `u64` (`SubscriptsCounted`), and is decided of the same roots of runs
 with a literal, a loop's binder and a header's own subscript, below a parameter
-and below a run.
+and below a run. Of the same targets it is decided that a path below a
+parameter's referent leads to one place in the version and in the store
+(`leadsAlike`), as `HeadersLedAlike` (`Whitefoot/HeaderStatements.lean`) says of
+those a header gives; `StoreWays.lean` has a state that covers an arrival where
+one does not.
 
 The fifth says that a root whose reference has only known places holds a value,
 also once its use has ended. It is decided of every such root of runs that move
@@ -144,6 +148,9 @@ structure HeldPath where
   counted : Bool
   /-- Whether the same numbers would count at another width. -/
   narrow : Bool
+  /-- Whether the target gives the place by its path. -/
+  plain : Bool
+  led : Bool
   deriving BEq, Repr
 
 /-- The paths the fourth clause of `SelectsReferences` speaks of at an arrival. -/
@@ -169,7 +176,8 @@ def heldPaths {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriv
           ofRun := match t.capture with
             | .element .. => true
             | _ => false
-          counted := counts 64, narrow := counts 32 }
+          counted := counts 64, narrow := counts 32, plain := t.capture == .plain
+          led := leadsAlike σ st v a t.root t.path }
     found.getD []
 
 def pathsAlong (text : String) : Except String (List HeldPath) := do
@@ -190,18 +198,29 @@ def ofParameter := program ("fn work(part: &Array<u64, 4>) -> made: u64 writes(p
     "  return 3_u64;\n}\n\n")
   (lines ([four, "work(part: &v);"] ++ reads))
 
+/-- The same where the loop writes the elements of two parameters, so the
+header's versions of both take them from the store. -/
+def acrossParameters := program ("fn work(part: &Array<u64, 4>, other: &Array<u64, 4>) -> made: u64 " ++
+    "writes(part), writes(other) {\n" ++
+    "".intercalate (lines (["let r = &part^[1_u64];"] ++
+      twice "i" ["set other^[i] = 8_u64;", "set r^ = 9_u64;", "set r = &part^[i];"]) |>.map (· ++ "\n")) ++
+    "  return 3_u64;\n}\n\n")
+  (lines ([four, "let w = array_filled::<u64, 4>(value: 2_u64);", "work(part: &v, other: &w);"] ++ reads))
+
 /-- An element of a run of an array that is itself an element. -/
 def belowRun := program "" (lines ([four, "let w = array_filled::<Array<u64, 4>, 2>(value: v);", "let k = 1_u64;",
   "let s = &w[k][0_u64..3_u64];", "let r = &s^[1_u64];", "set r^ = 9_u64;", "let e = w[k][1_u64];", "let g = e;"]))
 
 def expectCounted (what text : String) (seen : List (HeldPath → Bool)) : IO Unit :=
-  expectRun what (fun ps => ps.all (fun p => p.counted && (p.subscripts == 0 || !p.narrow)) &&
+  expectRun what (fun ps => ps.all (fun p => p.counted && p.led && (p.subscripts == 0 || !p.narrow)) &&
     seen.all fun f => ps.any f) (pathsAlong text)
 
 #eval expectCounted "written" written
   [fun p => p.subscripts == 1 && !p.ofHeader, fun p => p.subscripts == 1 && p.ofHeader]
 #eval expectCounted "ofParameter" ofParameter
   [fun p => p.ofParameter && p.subscripts == 1 && !p.ofHeader, fun p => p.ofParameter && p.subscripts == 1 && p.ofHeader]
+#eval expectCounted "acrossParameters" acrossParameters
+  [fun p => p.ofParameter && p.subscripts == 1 && p.ofHeader && p.plain]
 #eval expectCounted "belowRun" belowRun [fun p => p.ofRun && p.subscripts == 1, fun p => !p.ofRun && p.subscripts == 1]
 
 /-- The entry of a map under a key is no element: a type with keys has none, so
