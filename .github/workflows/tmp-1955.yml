@@ -21,6 +21,6 @@ jobs:
         run: |
           export TMP_GRAPH="$PWD/lib/std/modules.wfg"
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib probe1955 -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || true
-          grep -E '^(error|warning: unused)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true
+          grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true
           grep -E 'panicked|test result' -A3 "$RUNNER_TEMP/out.txt" | head -60 || true
           grep -oE 'PROBE .*' "$RUNNER_TEMP/out.txt" | cut -c1-1000 || true

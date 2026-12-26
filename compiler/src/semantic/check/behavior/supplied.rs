@@ -121,8 +121,6 @@ impl TypeContext<'_> {
                 .map(|parameter| parameter.name.clone())
                 .or_else(|| names.node(path))
         };
-        #[cfg(test)]
-        let location = |path: &crate::NodePath| self.declarations.tree.source_line(path).ok();
         let function = |id: FunctionId| Some(if id == SUPPLIED { actual.name.clone() } else { formal.name.clone() });
         let module = |id: crate::ModuleId| names.module(id);
         let const_generics = self.const_generic_names();
@@ -139,7 +137,7 @@ impl TypeContext<'_> {
             names: SourceNames {
                 node: &node_text,
                 #[cfg(test)]
-                location: &location,
+                location: &|_: &crate::NodePath| None,
                 taken: &|_: FunctionId| Taken::default(),
                 function: &function,
                 module: &module,
