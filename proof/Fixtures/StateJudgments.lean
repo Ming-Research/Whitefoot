@@ -110,7 +110,20 @@ def u64s : String := "pick(v: &Array<u64, 4>, i: u64) -> r: u64 reads(v)"
 def smallLeft : List (Whitefoot.Ty × String × Stated) :=
   [(.named ["Pair"], "p", .rel (.cmp .le (.field (.name "p") "left") (.lit 64 false 3)))]
 
+/-- `p.left <= most` of each `Pair`. -/
+def leftBelow (most : Term) : List (Whitefoot.Ty × String × Stated) :=
+  [(.named ["Pair"], "p", .rel (.cmp .le (.field (.name "p") "left") most))]
+
+/-- `p.left * p.left <= p.left * p.left` of each `Pair`. -/
+def leftSquared : List (Whitefoot.Ty × String × Stated) :=
+  let left : Term := .field (.name "p") "left"
+  [(.named ["Pair"], "p", .rel (.cmp .le (.mul left left) (.mul left left)))]
+
 def pairOnly : String := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n"
+
+/-- A function that makes a `Pair` of its parameter. -/
+def leftOf : String :=
+  fnProgram "left_of(a: u64) -> r: u64 pure" [] ["let p = Pair(left: a, right: 9_u64);", "let left = p.left;", "return left;"] pairOnly
 
 /-- A part, up to `hi`, of a run whose reference is bound again, which the
 code forms from the reference's value alone (`Act.slice`): the second run has
@@ -195,6 +208,14 @@ def functions : List Judged :=
   withAndWithout "a constructed value's invariant" "left_of(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]
     ["let p = Pair(left: a, right: 9_u64);", "let left = p.left;", "return left;"] { typeInvariant := 1 }
     (decls := pairOnly) (invariants := smallLeft) ++
+  -- A type invariant reads its binder and named constants alone, and has no
+  -- product of two names, though each of these is derived of the value [REL-5].
+  [{ what := "a constructed value's invariant that reads a parameter", refused := { typeInvariant := 1 },
+     invariants := leftBelow (.name "a"), text := leftOf },
+   { what := "a constructed value's invariant with a product of two reads", refused := { typeInvariant := 1 },
+     invariants := leftSquared, text := leftOf },
+   { what := "a constructed value's invariant that reads its binder", invariants := leftBelow (.field (.name "p") "left"),
+     text := leftOf }] ++
   withAndWithout "a requirement's read" u64s ["requires i <= 3_u64"] ["return 0_u64;"] { entry := 1 }
     (always := ["requires v^[i] <= 3_u64"]) ++
   -- Only a postcondition reads a parameter at entry by the former [MSR-3].
@@ -247,7 +268,10 @@ def objects : List Judged := [
   objectProgram "an object's state left by a break" ["3_u32"]
     (["loop {", "  atomic value = &cell {"] ++ bumped.map ("    " ++ ·) ++ ["    break;", "  }", "}"]) 1,
   objectProgram "an object made of a value above its bound" ["let sum = 3_u32 +wrap 3_u32;", "sum"] [] 1,
-  objectProgram "an object made of a constant" ["let sum = 3_u32;", "sum"] [] 0]
+  objectProgram "an object made of a constant" ["let sum = 3_u32;", "sum"] [] 0,
+  -- The literal is refused where it is formed and again where the object is made.
+  { objectProgram "an object made at a type whose invariant has a product of two reads" ["let sum = 3_u32;", "sum"] [] 2 with
+    invariants := [(.int .u32, "x", .rel (.cmp .le (.mul (.name "x") (.name "x")) (.mul (.name "x") (.name "x"))))] }]
 
 /-! ## A guard that divides [SHARE-3]
 
