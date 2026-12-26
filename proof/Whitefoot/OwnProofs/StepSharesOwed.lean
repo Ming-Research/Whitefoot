@@ -5,7 +5,7 @@ import Whitefoot.OwnProofs.SharesBound
 /-!
 # The shared targets across the steps a strand owes
 
-After a scope exit a strand owes releases, ends of life and the retirement of
+After a scope exit or a close a strand owes releases, ends of life and the retirement of
 its last activation, each a step of its own (`pendingHeadOrigin`). A release
 consumes a root that holds no reference and that no reference a frame reads
 selects (`ConsumeKeeps.RootUnheld`), so every frame keeps its targets

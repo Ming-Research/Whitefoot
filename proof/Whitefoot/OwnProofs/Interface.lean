@@ -21,10 +21,10 @@ its valid references from the structural ones (`WaitsHeldAt`).
 `framesAgree_of_obligations` proves the invariant from one obligation per
 kind of step a realized run takes, each a statement of its own that a block
 of the proofs proves: the start (`StartAgrees`), a step a strand owes after
-a scope exit (`OwedStepAgrees`), a row step that goes on at a node, leaves
-scopes, creates a shared object, calls, returns, starts a strand
+a scope exit or a close (`OwedStepAgrees`), a row step that goes on at a node, leaves
+scopes, creates an object, calls, returns, starts a strand
 (`StartStepAgrees`), joins (`JoinStepAgrees`), gives a further handle
-(`ShareStepAgrees`), or begins or completes an atomic statement
+(`ShareStepAgrees`), closes a handle (`CloseStepAgrees`), or begins or completes an atomic statement
 (`AtomicBeginStepAgrees`, `AtomicEndStepAgrees`), the other steps: the
 step of a strand that joins, the steps of a strand whose atomic statement has
 begun and not taken effect, and those that give no machine
@@ -3176,8 +3176,8 @@ def StartAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → R.AllAgree (Machine.start R.code)
 
-/-- Block E (#1072): a step a strand owes after a scope exit, a release or an
-end of life, keeps the invariant. -/
+/-- Block E (#1072): a step a strand owes after a scope exit or a close, a release
+or an end of life, keeps the invariant. -/
 def OwedStepAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
@@ -3395,8 +3395,8 @@ def StartShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → R.AllShare (Machine.start R.code)
 
-/-- Part 5c5: a step a strand owes after a scope exit, a release or an end
-of life, keeps the second invariant. -/
+/-- Part 5c5: a step a strand owes after a scope exit or a close, a release or an
+end of life, keeps the second invariant. -/
 def OwedStepShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),

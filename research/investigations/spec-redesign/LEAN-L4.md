@@ -12280,7 +12280,7 @@ a lemma about rows. It needed new facts, which the invariant carries:
    `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`): one lemma for each kind of
    step, a release or end of life the strand owes, a join, the guard's read or
    the statement taking effect, and each control of a row: goto, scope exit,
-   creation of a shared object, share, join, begin, end, call, return, start.
+   creation of an object, share, close, join, begin, end, call, return, start.
 
 **Premises used.** `RealizesProgram` (the formed graph, `callsTyped`, the
 entry node and the running-frame clause, which also gives the start state its
@@ -14967,7 +14967,7 @@ leave of the store, the record, the strands and the counts; that a strand
 without redirections reaches each place itself (`Strand.reached_nil`), so a
 creation's handle lands on its node's binding; at a step from a realized
 machine, its row step (`rowStep_of_stepFrom`); the machine after a `goto` and
-after a shared creation (`goto_machine`, `create_machine`) and the store the
+after a creation (`goto_machine`, `create_machine`) and the store the
 creation leaves (`create_ok_store`); the analysis's state at the running
 frame (`stateAt_running`); that a waiting frame's agreement and what it holds
 do not change when the frame above moves within its function
@@ -16303,11 +16303,11 @@ its site and its text. `stopSites` gives each with its rules, and
 | group | reasons and sites | state |
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [four statements](#the-rows-stops-in-four-parts-1934) |
-| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
+| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release, a close or an atomic statement's completion; a close of a place that holds no handle, or whose place does not admit the state's write; an end of life with a receiver whose place does not exist or names no part, or whose object's root holds no value | `HandleStopsExcluded`, proved (#1894; the close and its end of life, [#1899](LEAN-L4/1899.md)) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
-| unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
+| unadmitted | the release work of a tail control; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits neither of these controls |
 
 An item that has `controlMatches` admit one of the last group's controls owes
 the exclusion of its reasons: #1889 for the

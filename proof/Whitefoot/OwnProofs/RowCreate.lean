@@ -4,9 +4,10 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.Joins
 
 /-!
-# A shared creation keeps the frame invariant
+# A creation keeps the frame invariant
 
-EXEC-2 writes the state root and then the handle binding. REF-2 judges
+EXEC-2 writes the new object's root, of whichever kind the object is, and then
+the handle binding. REF-2 judges
 these writes against the last recorded binding, including the base of a
 range with no elements. We relate that record to the reference in the store
 and keep both away from an object that has not yet been created.

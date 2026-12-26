@@ -89,8 +89,9 @@ inductive Arg (Ty : Type) where
 - `storeRef r into`: a reference stored into an aggregate [REF-3].
 - `pop b x`: a window operation that removes the last element of `b` into
   `x` [OP-10].
-- `share x s t`: a shared object of state type `t` is created, holding `s`,
-  its handle bound to `x` [EXEC-2].
+- `share x s t`: an object is created, of the kind the type of `x` names, a
+  shared object, a frozen one or a one-word cell, with content of type `t`,
+  holding `s`, its handle bound to `x` [EXEC-2, SHARE-1, PRE-1].
 - `scopeExit scopes`: the bindings of `scopes` leave scope, innermost scope
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.

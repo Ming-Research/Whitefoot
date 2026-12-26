@@ -10,7 +10,7 @@ the accesses the node's events make, at the machine's places its static
 locations select, in order, and ends with the control the node's events give:
 the releases `edgeReleases` derives on each edge that leaves scopes, with the
 walk of each released place's type, a call that starts its callee's entry,
-and a creation that carries its state type's walk. The code the construct
+and a creation that carries its content type's walk. The code the construct
 table produces (part L2) is such code; this file defines the relation, not a
 translation into code.
 -/
@@ -493,8 +493,8 @@ def nodeReleases (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : List (Loc 
   nodeReleasesFrom c 0 st evs
 
 /-- Whether an event ends its node's step with a control of its own: a scope
-exit, a return, a call that is not a self-tail transfer, an atomic update, a
-shared object's creation, a transfer, a branch or variant test choosing
+exit, a return, a call that is not a self-tail transfer, an atomic update, an
+object's creation, a transfer, a branch or variant test choosing
 the successor, a starting call, a join, an input, a further handle, a close, or
 an atomic statement's begin or end. -/
 def Ev.endsStep : Ev Ty → Bool
@@ -1256,10 +1256,10 @@ is one of a parameter the row reaches [REF-1, EFF-1]; a selection of an owned
 operand naming a variant its type has, and a destructuring a struct, each
 binder of its field's type and each covered index a field whose type gives
 its release (`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
-binding of a handle type whose state type is the type of the value the object
-is created with, and a further handle's binding of the type of the handle it
-shares or, of a writable one, of the read-only handle type of the same state
-(`readOnlyHandleOf`) [EXEC-2, SHARE-1]; a close's handle a whole binding of a
+binding of a handle type whose object's content type is the type of the value
+the object is created with, and a further handle's binding of the type of the
+handle it shares or, of a writable one, of the read-only handle type of an
+object of the same kind and content type (`readOnlyHandleOf`) [EXEC-2, SHARE-1]; a close's handle a whole binding of a
 handle type that is not read-only, and its result another binding, of the
 option of the handle's state type (`closeResult`) [PRE-1]; and an atomic statement's binding declared with the state
 type of the handle it reads, the type of the place its path names, with its
@@ -1565,7 +1565,9 @@ place that owns nothing, which part L2's construct table owes, since
 realization does not judge which values a step overwrites: the binding a
 creation or a further handle writes its handle to, the binding an input's value goes to, the destination of a call
 that is no self-tail call, and the binding a join writes a joined strand's
-result to, is not live before the event or is of a primitive type. An update's target, which its callee's return writes,
+result to, is not live before the event or is of a primitive type; and the
+binding a close's result goes to is not live before the event, whatever its
+type. An update's target, which its callee's return writes,
 asks nothing here: its first argument consumes it unless its type has copy
 (`targetConsumed`), and what a copied target holds is checked where the
 control leaves (`pendingFit`) [OP-12]. -/
@@ -2193,7 +2195,9 @@ that type's content and its walk [EXEC-2, SHARE-1]. A further handle names
 the object the handle it reads names, and writes the handle to its binding
 [EXEC-2]. An atomic statement begins on the object the handle it reads names,
 with its binding holding the reference to that object's whole state, the path
-the binding names [SHARE-2]; and its end completes it [SHARE-3]. A host call
+the binding names [SHARE-2]; and its end completes it [SHARE-3]. A close
+consumes its event's handle binding and names its result's as the receiver of
+the state [EXEC-2, PRE-1]. A host call
 ends a call or an update of a host function of its name that waits or not as
 the call does (`hostCallee`), and writes its outcome to the call's binding or
 to the update's target, as a call's return does [HOST-2, OP-12]; what it
@@ -2208,7 +2212,7 @@ at an update is refused: an update's callee takes the target's value first
 B), a reference. Each control but a scope
 exit and a `goto` names the last event it ends; those two go on only after an
 event that goes on (`Ev.goesOn`), and a `goto` only where no binding leaves scope, so a step cannot leave out the start, join, call,
-return, creation, further handle or atomic begin or end its node ends with,
+return, creation, further handle, close or atomic begin or end its node ends with,
 or the end of a scope. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
@@ -4204,8 +4208,8 @@ def entryTakesNothing (prog : OwnProgram Ty) : Bool :=
   | none => true
 
 /-- Every creation a step of a running frame makes carries, as a function,
-the derived walk of the state type its node's sharing names [STOR-3]: the
-walk the object's end of life applies to whatever state the object then
+the derived walk of the content type its node's sharing names [STOR-3]: the
+walk the object's end of life applies to whatever value the object then
 holds. A function is no value a step can compare, so this is a premise of its
 own beside `stepRealizes`, which compares the walk at the created value. -/
 def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
