@@ -1118,14 +1118,15 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 /// alone asks for, an expansion beyond the limit [FN-12], a relation not
 /// formed [REL-5], a relation instance not derived [REL-6], a goal of the new
 /// checker's not derived [OP-17, OP-4, REF-4], a certificate rejected at its
-/// steps or as a whole [PRF-1, PRF-2], a type that carries an
-/// invariant on too many paths [INV-2] and a type that contains itself
-/// [TYPE-2].
+/// steps or as a whole [PRF-1, PRF-2], a range step a relation writes over a
+/// base with no range kind [REF-4], a type that carries an invariant on too
+/// many paths [INV-2] and a type that contains itself [TYPE-2].
 #[cfg(test)]
 pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &[
     "CarriedInvariantOverLimit",
     "ExpansionBeyondLimit",
     "NominalContainsItself",
+    "RangeStepOverNoRun",
     "RejectedCertificate",
     "RelationNotFormed",
     "UndischargedRelation",

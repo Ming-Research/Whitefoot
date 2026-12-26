@@ -1,0 +1,28 @@
+nocopy struct Inner {
+  x: u64;
+  y: u64;
+}
+
+enum Held {
+  Empty();
+  Full(value: Inner);
+}
+
+fn probe(start: Held) -> result: u64 pure {
+  doc "REF-2: The payload is moved, and the reference names a place below it.";
+  let w = move start;
+  match &w {
+    Full(value: kept) => {
+      let r = &kept^.x;
+      let gone = move w.Full.value;
+      return r^;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
