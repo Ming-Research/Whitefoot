@@ -226,7 +226,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
         (key_outlives I.judged take (by rw [hx]; simp) hq ref) fresh within fun cover => off (ov_covers_iff.mp cover).1)
     have off := E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
       (fun z hz => (J.captured z hz).2) res byte hm) (I.under mem m hm) conc
-    rcases resolve_reads res byte with ⟨z, locs, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩
+    rcases resolve_reads res byte with ⟨z, locs, _, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩
     · have whole := at_binding T.matched locs
       rw [whole]
       refine ov_overlaps_of_root ?_

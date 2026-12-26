@@ -1296,6 +1296,7 @@ import Whitefoot.OwnProofs.AccessAdmission
 import Whitefoot.OwnProofs.EntryWrites
 import Whitefoot.OwnProofs.EventAccesses
 import Whitefoot.OwnProofs.EventPlaces
+import Whitefoot.OwnProofs.EventStores
 import Whitefoot.OwnProofs.PlaceWrites
 import Whitefoot.OwnProofs.EventSelections
 import Whitefoot.OwnProofs.TakenPlaces

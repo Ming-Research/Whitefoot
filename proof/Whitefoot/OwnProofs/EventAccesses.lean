@@ -163,23 +163,9 @@ theorem since {left right : List (SAccess Ty)} {sa : SAccess Ty} (eq : accs d pr
   exact List.mem_of_getElem? at_
 
 /-- What the judgment says of the event. -/
-theorem judged : EventJudged d.context (d.after pre) e := by
-  have atNode := List.mem_of_getElem? d.atNode
-  have ins := Realized.ins_of_stateAt d.body d.state
-  have typed := callsTyped_at d.reached.1.2.2.2.1 d.body atNode I.mem
-  refine ⟨I.inv, I.good, d.clean I.split, I.typed.2, (RowPart.named_at I.named I.split).2, typed.2.1,
-    (Bool.and_eq_true_iff.mp (RowOwners.evs_check _ I.named d.body d.atNode ins I.split)).2, ?_,
-    laterArguments_of_accepted d.reached.1.1 d.body d.atNode ins I.split,
-    Bool.eq_false_iff.mpr (List.any_eq_false.mp I.ordinary _ I.mem), _, _, I.typed.1⟩
-  have args := d.reached.1.2.2.1
-  unfold programArgsApart at args
-  have af := List.all_eq_true.mp args d.fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp d.body).1)
-  simp only [d.body] at af
-  have aj := List.all_eq_true.mp af d.j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp d.atNode).1)
-  simp only [ins, d.atNode, Option.bind_some, id] at aj
-  change nodeArgsApart d.context d.input d.node.evs = true at aj
-  rw [I.split] at aj
-  exact RowShares.nodeArgs_split d.context pre d.input e _ aj
+theorem judged : EventJudged d.context (d.after pre) e :=
+  EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1 d.reached.1.2.2.2.1
+    d.reached.1.2.2.2.2.2.2.2.2.1 I.named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.ordinary I.split
 
 end Inside
 

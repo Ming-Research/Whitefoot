@@ -33,76 +33,8 @@ section Walks
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt rt' : Root → Option Ty}
   {R : Root}
 
-omit [DecidableEq Ty] in
-/-- A step from a selection under the root `R` reads the store at `R` alone. -/
-theorem projection_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : Sel} {a : StepR Ty}
-    (hx : RowTail.under R x) (h : CallReplay.Projection tc val s rt x a y) :
-    CallReplay.Projection tc val u rt' x a y ∧ RowTail.under R y := by
-  have plain : (.deref : StepR Ty) ∉ [a] := fun m => h.direct (List.mem_singleton.mp m).symm
-  have formed : [a].foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a) (some x) =
-      some y := h.formed
-  have below := RowTail.fold_under [a] x y hx plain formed
-  refine ⟨⟨?_, h.direct, ?_, ?_, ?_⟩, below⟩
-  · exact RowTail.fold_congr [a] x y plain formed (by rw [RowTail.under_anchor below]; exact root.symm)
-  · rintro q rfl slot
-    obtain ⟨t, at_⟩ := h.storage q rfl slot
-    have hq : q.root = R := hx
-    exact ⟨t, (RowTail.storageAt_congr (by rw [hq]; exact root) (by rw [hq]; exact types)).trans at_⟩
-  · intro tag i eq
-    obtain ⟨q, hp, ps, rfl, get⟩ := h.variant tag i eq
-    have hq : q.root = R := hx
-    exact ⟨q, hp, ps, rfl, (RowTail.get_congr (by rw [hq]; exact root)).trans get⟩
-  · rintro i b es ha rfl
-    obtain ⟨z, n, t, eq, storage, keyed, value⟩ := lengthPlace_iff.mp (h.length i b es ha rfl)
-    have hb : b.root = R := hx.1
-    have hz : z.root = R := (congrArg Place.root eq).symm.trans hb
-    exact lengthPlace_iff.mpr ⟨z, n, t, eq,
-      (RowTail.storageAt_congr (by rw [hz]; exact root) (by rw [hz]; exact types)).trans storage, keyed,
-      (RowTail.get_congr (p := b.below [Layout.lengths, es.length])
-        (show u.root? b.root = s.root? b.root by rw [hb]; exact root)).trans value⟩
-
-omit [DecidableEq Ty] in
-theorem walk_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : Sel} {ss : List (StepR Ty)}
-    (h : CallReplay.Walk tc val s rt x ss y) : RowTail.under R x → CallReplay.Walk tc val u rt' x ss y := by
-  induction h with
-  | nil => exact fun _ => .nil _
-  | cons head _ ih =>
-    intro hx
-    obtain ⟨head, hy⟩ := projection_congr root types hx head
-    exact .cons head (ih hy)
-
 variable {c : Ctx Ty} {entry : Store} {act : ActId} {refs : List (String × Option Sel)} {b : RPlace Ty} {sel : Sel}
   {W : Place}
-
-/-- A descriptor word a place names is a part of the one place before it, which
-has such a word, or the length of the entries selected before it. -/
-theorem word_base {w : Nat} (fresh : RowEdit.fresh c val entry s rt act refs (b.extend [.measure w]) = some sel)
-    (mem : W ∈ sel.places) : (∃ q, RowEdit.fresh c val entry s rt act refs b = some (.one q) ∧ W = q.below [w] ∧
-        RowEdit.parentFits c.tc s rt (.one q) (.measure w) = true) ∨
-      (RowEdit.lengthPlace c.tc s rt W = true ∧
-        ∃ q es, RowEdit.fresh c val entry s rt act refs b = some (.elems q es)) := by
-  unfold RowEdit.fresh at fresh
-  rw [resolve_final_step _ _ _ _ _ b (.measure w) (by simp)] at fresh
-  obtain ⟨z, hz, last⟩ := Option.bind_eq_some_iff.mp fresh
-  unfold RowEdit.freshStep at last
-  split at last
-  · rename_i parent
-    unfold formationStep at last
-    split at last
-    · cases z with
-      | one q =>
-        simp only [selStep, Option.some.injEq] at last
-        subst last
-        exact .inl ⟨q, hz, List.mem_singleton.mp mem, parent⟩
-      | elems q es =>
-        simp only [selStep] at last
-        split at last
-        · simp only [Option.some.injEq] at last
-          subst last
-          exact .inr ⟨by rw [List.mem_singleton.mp mem]; exact measure_length parent, q, es, hz⟩
-        · cases last
-    · cases last
-  · cases last
 
 /-- The last slot a place names is a slot of the storage before it, whose length
 is one more than the slot's offset. Selecting it by that offset selects the same

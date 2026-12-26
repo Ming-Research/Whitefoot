@@ -609,6 +609,38 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
 
 /-! ## A valid reference's places hold values -/
 
+/-- A part of a type, or a descriptor word, at or under a typed place that fits
+fits too, where what is above it holds values. -/
+theorem fits_under {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {a q : Place} {T : Ty}
+    (fit : holdsFitExcept tc s T a [] = true) (ta : RowEdit.addressTy tc s rt a = some T) (cover : a.covers q = true)
+    (placed : RowEdit.Placed tc s rt q)
+    (above : ∀ n, n < q.path.length → s.holds ⟨q.root, q.path.take n⟩ = true)
+    (occ : s.holds q = true ∨ slotFilled tc s rt q = true) :
+    ∃ v, RowFormedStep.PlaceAt tc s rt v q ∧ holdsFitExcept tc s v q [] = true := by
+  rcases placed with ⟨u, tq⟩ | word
+  · exact ⟨u, .inl tq, RowHeldFit.project law fit ta tq cover above occ⟩
+  -- a descriptor word is a part of the value its storage holds
+  have atWord := word
+  obtain ⟨z, ws, t, rfl, path, base⟩ := wordPos_iff.mp word
+  have cover' : a.covers z = true := by
+    rcases RowEdit.word_over path base (.inl ⟨T, ta⟩) cover with over | rfl
+    · exact over
+    · have none := RowHeldFit.word_covers_none atWord ta
+      rw [ov_covers_refl] at none
+      cases none
+  have upTo : ∀ n, n ≤ z.path.length → s.holds ⟨z.root, z.path.take n⟩ = true := by
+    intro n le
+    have held := above n (by
+      have := List.length_pos_iff.mpr (wordPath_ne path)
+      simp only [Place.below, List.length_append]
+      omega)
+    rwa [show (z.below ws).path.take n = z.path.take n from List.take_append_of_le_length le] at held
+  have here : s.holds z = true := by
+    have held := upTo z.path.length (Nat.le_refl _)
+    rwa [List.take_length] at held
+  exact ⟨_, .inr ⟨rfl, atWord⟩, RowHeldFit.word_fit law path (RowHeldFit.project law fit ta base cover'
+    (fun n lt => upTo n (Nat.le_of_lt lt)) (.inl here))⟩
+
 /-- The places a typed reference selects, and a range's base, lie outside the
 activation together: a range's elements are its base's. -/
 theorem all_outside {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
@@ -706,31 +738,8 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) a = some T → a.covers q = true →
       (d.store.holds q = true ∨ slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true) →
       ∃ v, RowFormedStep.PlaceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) v q ∧
-        holdsFitExcept d.R.tc d.store v q [] = true := by
-    intro a T fit ta cover occ
-    rcases placed with ⟨u, tq⟩ | word
-    · exact ⟨u, .inl tq, RowHeldFit.project law fit ta tq cover above occ⟩
-    -- a descriptor word is a part of the value its storage holds
-    have atWord := word
-    obtain ⟨z, ws, t, rfl, path, base⟩ := wordPos_iff.mp word
-    have cover' : a.covers z = true := by
-      rcases RowEdit.word_over path base (.inl ⟨T, ta⟩) cover with over | rfl
-      · exact over
-      · have none := RowHeldFit.word_covers_none atWord ta
-        rw [ov_covers_refl] at none
-        cases none
-    have upTo : ∀ n, n ≤ z.path.length → d.store.holds ⟨z.root, z.path.take n⟩ = true := by
-      intro n le
-      have held := above n (by
-        have := List.length_pos_iff.mpr (wordPath_ne path)
-        simp only [Place.below, List.length_append]
-        omega)
-      rwa [show (z.below ws).path.take n = z.path.take n from List.take_append_of_le_length le] at held
-    have here : d.store.holds z = true := by
-      have held := upTo z.path.length (Nat.le_refl _)
-      rwa [List.take_length] at held
-    exact ⟨_, .inr ⟨rfl, atWord⟩, RowHeldFit.word_fit law path (RowHeldFit.project law fit ta base cover'
-      (fun n lt => upTo n (Nat.le_of_lt lt)) (.inl here))⟩
+        holdsFitExcept d.R.tc d.store v q [] = true :=
+    fun fit ta cover occ => fits_under law fit ta cover placed above occ
   have whole : ∀ {r : Root} {T : Ty}, d.R.rootTy d.st.frames d.store r = some T →
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) ⟨r, []⟩ = some T := by
     intro r T ty

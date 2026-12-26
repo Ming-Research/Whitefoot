@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.EventStores
 import Whitefoot.OwnProofs.PlaceWrites
 import Whitefoot.OwnProofs.RowKeyEdits
 import Whitefoot.OwnProofs.StatesApart
@@ -21,22 +22,6 @@ namespace EventCut
 open PlaceReads FirstAccess
 
 section Geometry
-
-/-- The elements a stored range selects are slots of its base. -/
-theorem held_sibs {s : Store} (ranges : rangesWellFormed s = true) {r : Root} {held : Held} {z : Sel}
-    (stored : s.root? r = some held) (sel : held.sel? = some z) : SibsO (some z) := by
-  cases held with
-  | owned v => cases sel
-  | ref q ks => cases sel; trivial
-  | range b es ks => cases sel; exact (ov_root_range ranges stored).1
-
-theorem sibs_under {z : Sel} (sibs : SibsO (some z)) : RowTail.under (RowTail.anchor z).root z := by
-  cases z with
-  | one q => rfl
-  | elems b es =>
-    refine ⟨rfl, fun e he => ?_⟩
-    obtain ⟨k, rfl⟩ := sibs e he
-    rfl
 
 /-- A place strictly above one of the places a selection holds is strictly
 above each of them. -/

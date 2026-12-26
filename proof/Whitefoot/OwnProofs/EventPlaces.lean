@@ -300,6 +300,38 @@ structure EventJudged (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
   ordinary : e.isTransfer = false
   typed : ∃ prog fn, evTyped c.tc prog fn c.body e = true
 
+/-- The judgment says so of each event of an ordinary node of a judged
+program. -/
+theorem EventJudged.of_node {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {fn j : Nat}
+    {b : Body Ty} {node : Node Ty} {input : AState Ty} (checked : accepted tc pr prog = true)
+    (formed : programFormed tc pr prog = true) (apart : programArgsApart tc pr prog = true)
+    (calls : callsTyped tc prog = true) (names : namesFormed prog = true) (places : programPlacesNamed tc pr prog = true)
+    (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (ins : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input)) (ordinary : node.transfers = false)
+    {pre post : List (Ev Ty)} {e : Ev Ty} (split : node.evs = pre ++ e :: post) :
+    EventJudged (ctxAt tc (pr fn) b j) (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) input) e := by
+  have before : ∀ x ∈ pre, x ∈ node.evs := fun x hx => by rw [split]; exact List.mem_append_left _ hx
+  have here : e ∈ node.evs := by rw [split]; simp
+  have still : ∀ x ∈ node.evs, x.isTransfer = false := fun x hx =>
+    Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary x hx)
+  obtain ⟨inv, ok⟩ := RowOwners.state_facts checked formed calls names body atNode ins
+  have typed := callsTyped_at calls body (List.mem_of_getElem? atNode) here
+  have named := RowPart.named_of places calls body atNode ins split
+  have at_ : nodeAt? tc prog pr fn j = some (ctxAt tc (pr fn) b j, input, node) := by
+    simp [nodeAt?, body, ins, atNode, ctxAt]
+  refine ⟨inv.events (prog := prog) (fn := fn) fun x hx => ok x (before x hx) (still x (before x hx)),
+    RowBinding.good_after checked formed calls body atNode ins before, event_not_rejected checked at_ pre e post split,
+    named.1, named.2, typed.2.1, (Bool.and_eq_true_iff.mp (RowOwners.evs_check _ places body atNode ins split)).2, ?_,
+    laterArguments_of_accepted checked body atNode ins split, still e here, _, _, typed.1⟩
+  unfold programArgsApart at apart
+  have af := List.all_eq_true.mp apart fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp body).1)
+  simp only [body] at af
+  have aj := List.all_eq_true.mp af j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp atNode).1)
+  simp only [ins, atNode, Option.bind_some, id] at aj
+  change nodeArgsApart (ctxAt tc (pr fn) b j) input node.evs = true at aj
+  rw [split] at aj
+  exact RowShares.nodeArgs_split _ pre input e _ aj
+
 /-- What the judgment says of a place it judges in the state `b`, after
 operands evaluated from `a` that took the bindings `gone`. -/
 structure Judges (c : Ctx Ty) (a b : AState Ty) (gone : List String) (p : RPlace Ty) : Prop where
