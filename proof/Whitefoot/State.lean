@@ -375,11 +375,6 @@ is the root's own path. -/
 def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
   if q.isEmpty then some post else w.setAt q (post.at? q)
 
-/-- The keys of a map's stored entries. -/
-def Sparse.keys : Sparse → List Nat
-  | .nil _ => []
-  | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
-
 /-- The numbers of an aggregate's parts, or the keys of a map's stored entries. -/
 def Owned.partNumbers : Owned → List Nat
   | .agg _ _ ps => List.range ps.length
@@ -499,6 +494,36 @@ value the part is directly in. The part comes with `h`'s presence. A content
 without the part stays as it is. -/
 def takeFrom (h w : Owned) (q : Path) : Owned :=
   if (h.at? q.dropLast).isSome then (h.takePart q w).getD w else w
+
+/-- How a value is stored at its own node: an aggregate's storage kind, tag
+and number of parts, and none for a value that has no parts. -/
+def Owned.shape : Owned → Option (Bool × Nat × Nat)
+  | .agg h t ps => some (h, t, ps.length)
+  | _ => none
+
+/-- The shape of the part of a content at a path, where the content has a
+value there. -/
+def shapeAt (w : Option Owned) (q : Path) : Option (Option (Bool × Nat × Nat)) :=
+  (w.bind fun x => x.at? q).map Owned.shape
+
+/-- Whether a write of the part at `q` meets alike a root's version and what
+the store holds of the root: every value above the part is an aggregate, of
+one shape in both, and the version has the part, which may hold no value. A
+version agrees with the store only at what the state observes of the root, so
+without this the version could lack a part the store has. -/
+def writesAlike (w s : Owned) (q : Path) : Bool :=
+  ((List.range q.length).all fun i =>
+    shapeAt (some w) (q.take i) == shapeAt (some s) (q.take i) && (shapeAt (some w) (q.take i)).join.isSome) &&
+      (q.isEmpty || (w.setAt q none).isSome)
+
+/-- The version `w` with its part at `q` taken from `post`, where the two have
+aggregates of one shape above the part. One entry of a call's row can write a
+part of an element that another entry's place contains, and the call can leave
+that element absent or of another shape. The part is then no place of `post`,
+and the version stays as it is: the entry of the element gives it what `post`
+holds. In either order of the entries the element is what `post` holds. -/
+def takeShared (post w : Owned) (q : Path) : Owned :=
+  if writesAlike w post q then (post.takePart q w).getD w else w
 
 -- spec STATE-5 3d121cdac1098a25
 /-- The content `o` with the parts of it that a changed place names taken from
@@ -1037,8 +1062,8 @@ def RangeSource.selected (src : RangeSource) (base : Option Place) (parent : Opt
 
 /-- One input supplies the returned root in version coordinates. The row
 selects its places in the version `before`, and only the parts of `old` there
-take the input's. An input that is no owned value, which has no parts, is the
-root's whole content. -/
+take the input's (`takeShared`). An input that is no owned value, which has no
+parts, is the root's whole content. -/
 def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRegion)
     (args : List (String × Option Int)) (base : Option Place) (parent capture : Option Held)
     (refTy : Option σ.Ty) (before old : Option Owned) (input : Option Held) : Option Held := do
@@ -1049,7 +1074,7 @@ def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRe
   match ownedOf input with
   | none => input
   | some post =>
-    let out ← ps.foldlM (fun (acc : Owned) p => (src.versionPath base parent p).bind (post.takePart · acc)) (← old)
+    let out ← ps.foldlM (fun (acc : Owned) p => (src.versionPath base parent p).map (takeShared post acc)) (← old)
     return .owned out
 
 /-- The place a reference operand of a table row names at the arrival, and

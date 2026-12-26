@@ -343,8 +343,8 @@ theorem begins (h : Before s x a m) {o : ObjId} (ok : beginStatement m s o = .ok
     · contradiction
   · contradiction
 
-theorem reduce (h : Before s x a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m s r acts i cl = .ok n) : Before s x a n := by
+theorem reduce (h : Before s x a m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m s r acts cl = .ok n) : Before s x a n := by
   unfold reduceCell at ok
   dsimp only at ok
   split at ok
@@ -357,17 +357,10 @@ theorem reduce (h : Before s x a m) {r : StrandReach} {acts : List ActId} {i : N
       exact h.emit _
 
 theorem reduces (h : Before s x a m) {r : StrandReach} {acts : List ActId} {cells : List Cell}
-    {i : Nat} (ok : reduceCells m s r acts i cells = .ok n) : Before s x a n := by
-  induction cells generalizing m i with
-  | nil =>
-    rw [reduceCells] at ok
-    cases ok
-    exact h
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · next first => exact ih (h.reduce first) ok
-    · contradiction
+    {i : Nat} (ok : reduceCells m s r acts i cells = .ok n) : Before s x a n :=
+  reduceCells_keeps (R := Before s x a) ok (fun ks reads => h.emit ks fun k mem => by
+    obtain ⟨_, _, _, rfl⟩ := reads k mem
+    trivial) (fun _ _ _ _ g first => g.reduce first)
 
 theorem results (h : Before s x a m) {r : StrandReach} {ids : List StrandId}
     (ok : joinResults m s r ids = .ok n) : Before s x a n := by

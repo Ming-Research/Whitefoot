@@ -88,7 +88,7 @@ private def realizedAs (L : Lowered) (k l : List (Fin 256)) : Option Bool := do
   let (m, f, res) ← stepAt L (0, 5)
   let (st, _) ← rootFrame m
   let val : Valuation := fun s => if s == 5 then Sparse.index k else if s == 6 then Sparse.index l else s.own
-  return stepRealizes cells val L.prog some L.pr 0 5 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells val L.prog { node := some } L.pr 0 5 m.store f.act (stepStoreBefore L m) st.frames res
 
 -- Each key is compared with its own bytes, not with the other's.
 #eval expectEq "two keys under their own values, and exchanged"
@@ -321,7 +321,7 @@ private def guardReadsMatch (L : Lowered) (key : List (Fin 256)) : Bool × Bool 
     | [], .atomic o h seen _, f :: _ =>
       (nodeAt? cells L.prog L.pr f.point.1 f.point.2).map fun (c, a, node) =>
         (h.test (seen.map (·.1))).attemptsAll [o]
-          (guardRealizes c L.prog some st.frames (fun s => if s == 5 then Sparse.index key else s.own)
+          (guardRealizes c L.prog { node := some } st.frames (fun s => if s == 5 then Sparse.index key else s.own)
             m.store f.act a node) m.store []
     | _, _, _ => none
   (!results.isEmpty, results.all id)

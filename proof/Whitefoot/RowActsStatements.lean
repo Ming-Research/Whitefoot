@@ -226,7 +226,8 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
 
 mutual
 /-- Whether a value has every part, no part of it consumed. A map's entry that
-was consumed has a cell with no payload (`Sparse`). -/
+was consumed has a cell with no payload (`Sparse`), and a mark's copy has
+entries that hold no value from the start. -/
 def Owned.complete : Owned → Bool
   | .agg _ _ ps => Parts.complete ps
   | .keyed s => Sparse.complete s
@@ -238,7 +239,7 @@ def Parts.complete : Parts → Bool
   | .full v r => Owned.complete v && Parts.complete r
 
 def Sparse.complete : Sparse → Bool
-  | .nil _ => true
+  | .nil numbers => decide (numbers ≠ .filled .hole)
   | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
 end
 
@@ -304,8 +305,8 @@ site.
   reference, at the machine that tests the guard, where the row that found it
   is over. What it says is what `places` does.
 - `calls`: a call's arguments (`CallsTake`). -/
-structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   values : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
@@ -363,7 +364,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
-  calls : CallsTake R src env m prior
+  calls : CallsTake R src env start m prior
 
 /-! ## Writes (#2010) -/
 
@@ -450,8 +451,8 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
   arrival has the validity its records leave (`ValidOn`).
 - `follows`: the versions follow the store after each act that changes it.
   `FormsTakeActs` owes the same of the acts that do not. -/
-structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ act st a held acc, InRow R src m prior s f acc [act] st a held → act.WritesTyped st →
     ∀ p h store, (∀ v, held v → CoversUnder (R.setting src) st a v → WrittenAt st v a p h act) →
@@ -584,9 +585,9 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
   step lets it into the block took the edge into it, from the reading of the
   machine that tested the guard.
 - `ends`, `stops`: as in `FormsTake`; each speaks of one step already. -/
-structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
-  goes : R.Described src env (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
       st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
@@ -596,22 +597,22 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Mac
           let gone := names.map (Root.binding f.act)
           R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach store events gone rel) gone
         | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view []
-  enters : R.Described src env (m :: prior) → ∀ s f st callers o header seen next, m.strand? s = some st →
+  enters : R.Described src env start (m :: prior) → ∀ s f st callers o header seen next, m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
       R.EdgeTaken src m prior s f g m1 st1 m1.view []
-  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
     f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
-  stops : R.Described src env (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
+  stops : R.Described src env start (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
 /-- `FormsTake.arrives` alone: an arrival after a point that makes no call is
 reached from a run there, at the reading of the machine that ran the row
 (`Reader.Begins`). -/
-def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
