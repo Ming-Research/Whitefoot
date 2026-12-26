@@ -578,7 +578,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         ⟨show ValidAs m s f.readAct (acc' ++ []) _ _ by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_,
           fun z _ mem held at_ => ?_⟩
         fun e mem => List.mem_append_left _ mem
-      swap
+      rotate_left
       · -- The binding only the acts have holds the outcome, or the payload if it were the one bound.
         rw [List.mem_singleton.1 mem, store2] at at_
         by_cases is : Root.binding f.readAct (outcomeName pos) = .binding f.readAct (binderName x pos)
