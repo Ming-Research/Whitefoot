@@ -79,7 +79,7 @@ of the state is that binding. -/
 theorem leaving_takes {phase : Nat}
     (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
     (late : leavePhase 0 ≤ phase)
-    (own : ∀ x ∈ takenNames (R.params src) (R.source src) pi.stmt pos, ∀ y ∈ st0.roots, y.1 ≠ x)
+    (own : ∀ x ∈ takenNames (R.params src) (R.source src) name pi.stmt pos, ∀ y ∈ st0.roots, y.1 ≠ x)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store acc := by
   have late := eq_true late

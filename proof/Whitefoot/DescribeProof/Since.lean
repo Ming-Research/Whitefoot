@@ -465,6 +465,7 @@ theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandI
   unfold rowStep at raw
   rw [show ({ strand with steps := strand.steps + 1 } : Strand P).reach = strand.reach from rfl] at raw
   simp only [frames, row] at raw
+  rw [← frames] at raw
   subst sid
   exact ⟨rfl, mode, pending, callers, _, N, es, raw, rfl⟩
 
