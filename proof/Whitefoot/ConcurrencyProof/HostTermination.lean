@@ -144,10 +144,12 @@ theorem movedStep (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
     split at step
     · rename_i given
       cases step
+      have here : stepInTurn (env.terminatedAt k status) m s es = true :=
+        turn b es rfl (strandTally record raw) given
       unfold stepBy
       rw [rawMoved, raw]
       dsimp only
-      rw [ite_eq_left (turn b es rfl (strandTally record raw) given)]
+      rw [ite_eq_left here]
     · cases step
   | host s =>
     have opened := openOrdersAllowEveryStep C P c env m n (.host s) step
