@@ -31,7 +31,7 @@ def lost : Cx := (header cx never entry h).applyAll body
 
 /-- An entering state without the root of `q`'s referent, and a turn from it
 that writes the referent of `p`. -/
-def unrooted : Cx := entering.leave "q^"
+def unrooted : Cx := { entering with roots := entering.roots.filter (·.1 != "q^") }
 def unrootedTurn : Cx :=
   (header cx never unrooted h).applyAll [.lit "two" (u 2) u64, .write "p^" [] (.value "two") "w1"]
 
@@ -57,10 +57,10 @@ end HeaderInputs
 
 /-! ## The roots of the referents at a join
 
-The root of a reference parameter's referent leaves with the function's own
-scope, so each input of a join has it. An input that lost it would give a
-join whose state reads the other referents beside fewer parameters than an
-arrival by another input does. `joinFormed` alone admits it. -/
+A state that knows a reference parameter's referent has its root: the two
+leave scope together (`State.leave`). An input that lost the root alone would
+give a join whose state reads the other referents beside fewer parameters
+than an arrival by another input does. `joinFormed` alone admits it. -/
 namespace JoinInputs
 
 open HeaderInputs (entering unrooted)

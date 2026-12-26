@@ -203,8 +203,7 @@ def Held.placeBelow : Held → Path → Option Place
 are. -/
 def capturesOf {σ : StateSetting} (st : State σ) (memo : List (String × Option Held)) :
     List (String × FormalReads × Held) :=
-  st.roots.filterMap fun (r, _) =>
-    (st.formal? r).bind fun d => (contentIn memo d.capture).map fun h => (r, d, h)
+  st.roots.filterMap fun x => (st.formal? x.1).bind fun d => (contentIn memo d.capture).map fun h => (x.1, d, h)
 
 /-- What `versionsFollow` asks of one root. -/
 def rootFollows (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (memo : List (String × Option Held))
