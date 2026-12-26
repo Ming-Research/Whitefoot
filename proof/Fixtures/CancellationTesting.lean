@@ -1,4 +1,5 @@
 import Fixtures.OwnershipAtomicTesting
+import Fixtures.StopReasons
 
 /-!
 # Cancellation handles as handles of a shared object (#1896)
