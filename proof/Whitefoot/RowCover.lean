@@ -250,12 +250,12 @@ def NamedPath [ContractReads K] (prog : Prog T K) (f : Fn T K) (b : BodyView T) 
   (∃ e ∈ f.boundary.row, a = ⟨.refParam e.root, e.steps⟩) ∨
     ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧ a = x.path
 
-/-- Owed by the reading of a program (#762) [WIN-2, EFF-1]: a named path takes a
-window's part by its last step alone. -/
+/-- Owed by the reading of a program (#762) [WIN-2, EFF-1, REF-1]: a named path
+takes a window's part by its last step alone, and has no referent step. -/
 def PartsEndPaths [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop :=
   ∀ (fn : String) (f : Fn T K) (b : BodyView T) (i : Nat) (a : CodePath) (l : Loc T), prog.fn? fn = some f →
     f.body = some b → NamedPath prog f b i a → (r.states fn i).resolve a = some l →
-    ∀ s ∈ l.allSteps.dropLast, ∀ t w, s ≠ .part t w
+    .deref ∉ l.allSteps ∧ ∀ s ∈ l.allSteps.dropLast, ∀ t w, s ≠ .part t w
 
 /-- The storage at `q` selects alike in an earlier store `E` and a later one `S`
 for a step, but for the slots its `len` has passed over: its `head` and `cap`
@@ -271,7 +271,8 @@ structure StorageAlike (tc : TypeCells T) (E S : Store) (touched : Place → Pro
     ∃ v', E.get? q = some (.owned v') ∧ ∀ n, tc.segmentExtent t v' n = tc.segmentExtent t v n
 
 /-- Owed by the operations' rows (#2094) [WIN-1, OP-10, TYPE-2]: at a storage
-that a named path of a frame steps through (`NamedPath`), read before any access,
+that a named path of a frame steps through (`NamedPath`), or the known prefix of
+a loop-header summary it resolves to does, read before any access,
 an earlier store in which the frame's activation had a frame selects alike
 (`StorageAlike`), or a write since then covers the storage. So an operation that
 moves `len` over a slot has written or consumed the slot, and none writes
@@ -283,7 +284,7 @@ def CrossingSlotsTouched [DecidableEq T] [ContractReads K] [Code C P] (c : C) (e
     (b : BodyView T) (a : CodePath) (l l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
     e ≤ t → q ≤ t → t < p → (ms e).hasFrame fr.act → StoreAt c env ms t n S → RunningFrame c env (ms q) s st fr →
     AtNode prog r fr.point fn i f b → NamedPath prog f b i a → (r.states fn i).resolve a = some l →
-    (l'.extend [step]).extend ts = l →
+    ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) →
     l'.select (r.states fn i).tc (r.val (ms q) fr) (rootStore (ms q).store S fr.act a) fr.act (r.targets (ms q) fr) =
       some (.one w) →
     Touched ms e t n w ∨ StorageAlike (r.states fn i).tc (ms e).store S (Touched ms e t n) w step
