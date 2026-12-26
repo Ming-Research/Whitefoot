@@ -442,7 +442,7 @@ theorem rowsRemoved (H : CoversApart self o val now act)
   have finish : Separate o.tc val now act ⟨rp, ps⟩ ⟨rq, qs⟩ →
       (∀ k z, PlainSteps (ps.take k) → concretize o.tc val now act ((⟨rp, ps⟩ : RPlace T).take k) = some z →
         Cut o.tc val now act ((⟨rp, ps⟩ : RPlace T).take k) z → z.Outside W) ∧
-      ∀ x, PlainSteps ps → Cut o.tc val now act ⟨rp, ps⟩ x → x.beside (.one W) := by
+      ∀ x, PlainSteps ps → Cut o.tc val now act ⟨rp, ps⟩ x → x.Apart (.one W) := by
     intro sep
     obtain ⟨one, two⟩ := sep _ standsW
     refine ⟨fun k z _ hz cz => ?_, fun x _ cx => ?_⟩
@@ -451,7 +451,7 @@ theorem rowsRemoved (H : CoversApart self o val now act)
       subst same
       exact outside_of_clears (two k u su)
     · obtain ⟨u, su, eu⟩ := cut_stands cx
-      exact beside_under (one u su) eu (encloses_self _)
+      exact apart_under (one u su) eu (encloses_self _)
   have grounds : (∀ ps' qs', Separate o.tc val now act ⟨rp, ps'⟩ ⟨rq, qs'⟩) ∨
       ∃ (x y : String) (v w : Bool) (n m : Nat), rp = .refParam x ∧ rq = .refParam y ∧ x ≠ y ∧
         (v || w) = true ∧ o.CoverAt self v x (ps.take n) ∧ o.CoverAt self w y ((qs ++ [StepR.part t a]).take m) := by
@@ -469,11 +469,11 @@ theorem rowsRemoved (H : CoversApart self o val now act)
     rw [List.take_of_length_le (by rw [List.length_append]; exact lt)] at cy
     obtain ⟨first, whole⟩ := H.removed v w x y _ qs t a cx cy ne write last W standsW
     have over : ∀ {ss : List (StepR T)} {z : Sel}, ss.take n = ps.take n → PlainSteps (ps.take n) →
-        (⟨.refParam x, ss⟩ : RPlace T).Stands o.tc val now act z → z.beside (.one W) := by
+        (⟨.refParam x, ss⟩ : RPlace T).Stands o.tc val now act z → z.Apart (.one W) := by
       intro ss z same plain hz
       obtain ⟨X₀, sX, eX⟩ := take_stands (n := n) hz
       rw [same] at sX
-      exact beside_under (whole X₀ plain sX) eX (encloses_self _)
+      exact apart_under (whole X₀ plain sX) eX (encloses_self _)
     refine ⟨fun k z plain hz cz => ?_, fun X plain cX => ?_⟩
     · obtain ⟨u, su, _⟩ := cut_stands cz
       have same : u = z := Option.some.inj (su.2.symm.trans hz)
@@ -486,11 +486,11 @@ theorem rowsRemoved (H : CoversApart self o val now act)
         exact su
       · have cut : (ps.take k).take n = ps.take n := by
           rw [List.take_take, Nat.min_eq_left long]
-        exact outside_of_beside (over cut (by
+        exact outside_of_apart (over cut (by
           rw [← cut]
           exact fun b hb => plain b (List.mem_of_mem_take hb)) su)
     · obtain ⟨u, su, eu⟩ := cut_stands cX
-      exact beside_under (over rfl (fun b hb => plain b (List.mem_of_mem_take hb)) su) eu (encloses_self _)
+      exact apart_under (over rfl (fun b hb => plain b (List.mem_of_mem_take hb)) su) eu (encloses_self _)
   · -- It names the window or what the window lies in.
     rw [List.take_append_of_le_length le] at cy
     exact finish (separate_covers H cx cy ne write)
@@ -916,8 +916,8 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
     · obtain ⟨l, us, ys', Z', len, plain', _, judged, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
         go xs.length X (by rw [List.take_length]; exact plainX) (whole hX)
       rw [len, List.take_length] at plain' heldZ targetZ selZ
-      exact prefix_beside pZ (Sel.IsPrefix.refl _)
-        (removed_beside facts gone last judged plain' heldZ targetZ heldW targetW selZ selW)
+      exact prefix_apart pZ (Sel.IsPrefix.refl _)
+        (removed_apart facts gone last judged plain' heldZ targetZ heldW targetW selZ selW)
   · intro e he cat u hu
     obtain ⟨⟨paths, arg⟩, _, l, u', hl, held, target, sel, pre⟩ :=
       L.passed _ _ e.root u (row_cover he) rfl hu

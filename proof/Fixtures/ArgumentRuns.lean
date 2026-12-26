@@ -178,7 +178,7 @@ def sameSel (x y : Sel) : Bool := x.places == y.places && x.base? == y.base?
 def prefixSel (x y : Sel) : Bool :=
   match x, y with
   | .one p, .one q => p == q
-  | .elems p xs, .elems q ys => p == q && xs.isPrefixOf ys
+  | .elems p xs, .elems q ys => p == q && xs.isPrefixOf ys && (!p.keyed || xs == ys)
   | _, _ => false
 
 /-- What `ArgumentsStillSelectAt` asks at machine `m` of an activation of
@@ -269,7 +269,7 @@ def namesStorage (o : OverlapAt T) (st : Store) (act : ActId) (a : CodePath) (w 
   opened && match o.resolve a with
   | some (.path q) =>
     let selects := fun (q : RPlace T) => if q.heldAt o.tc values st act then concretize o.tc values st act q else none
-    (selects q).any (fun u => u.places.any fun z => z.covers w) ||
+    (selects q).any (fun u => u.holds w) ||
       match q.steps.getLast?, selects (q.take (q.steps.length - 1)) with
       | some (.part _ part), some (.one z) => part.holdsLast && z == w
       | _, _ => false
@@ -642,7 +642,7 @@ def pageGrows : Case where
   prog := [main [node [1], (callTo 1 [.ref [own "a" [.page "k"]], .ref [own "a"]], [2], [])],
     pairFn 1 "Paged<u64>" appendRow "Range<u64>"]
   code := [[initial (window 3 8),
-      fun a => call 1 [("x", .range (v a "a") ([0, 1, 2].map (slot (v a "a")))), ("w", .ref (v a "a"))] (0, 2),
+      fun a => call 1 [("x", .range (v a "a").run ([0, 1, 2].map (slot (v a "a")))), ("w", .ref (v a "a"))] (0, 2),
       exit], appending 1]
   roots := [[(.binding "a", "Paged<u64>")], [(.refParam "x", "Range<u64>"), (.refParam "w", "Paged<u64>")]]
 
@@ -897,10 +897,10 @@ def clauses (held : Held) : Option (Bool × Bool × Bool) := do
 /- The clauses that ask of places alone hold beside an empty range over the
 window, and the one on the window's slots does not. -/
 #eval expectEq "an empty range over a window whose last element is written"
-  (clauses (.range (v ([], 0) "a") [])) (some (true, true, false))
+  (clauses (.range (v ([], 0) "a").run [])) (some (true, true, false))
 #eval expectEq "the last element beside itself"
   ((clauses (.ref (slot (v ([], 0) "a") 3))).map fun c => (c.1, c.2.2)) (some (false, false))
-#eval expectEq "a range over another window" (clauses (.range (v ([], 0) "b") [])) (some (true, true, true))
+#eval expectEq "a range over another window" (clauses (.range (v ([], 0) "b").run [])) (some (true, true, true))
 
 /-! ## The operations' rows [OP-10, OP-17, PRE-1] -/
 

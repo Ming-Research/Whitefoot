@@ -151,24 +151,28 @@ theorem part_depth' {t : T} {p : WinPart} (hp : p.holdsLast = true) :
 /-! ## Selections outside a storage -/
 
 theorem outside_of_clears {z : Sel} {w : Place} (h : (Sel.one w).clears z) : z.Outside w := by
-  have c : w.covers z.storage = false := h w List.mem_cons_self
+  have c : w.covers z.storage = false := clears_places h w List.mem_cons_self
   refine ⟨fun yes => ?_, fun e => ?_⟩
   · rw [c] at yes
     cases yes
   · cases z with
-    | one => cases e
-    | elems b es =>
+    | one =>
+      have e : (none : Option Place) = some w := e
       cases e
-      rw [show (Sel.elems w es).storage = w from rfl, ov_covers_refl] at c
-      cases c
+    | elems b es =>
+      have e : some b.toPlace = some w := e
+      cases e
+      exact absurd ((ov_covers_refl b.toPlace).symm.trans c) (by decide)
 
-theorem outside_of_beside {z : Sel} {w : Place} (h : z.beside (.one w)) : z.Outside w :=
-  outside_of_clears (clears_of_beside (swap h))
+theorem outside_of_apart {z : Sel} {w : Place} (h : z.Apart (.one w)) : z.Outside w :=
+  outside_of_clears (clears_of_apart h.swap)
 
 theorem outside_of_le {z : Sel} {w : Place} (h : z.pathDepth ≤ w.path.length) : z.Outside w := by
   cases z with
   | one q =>
-    refine ⟨fun yes => ?_, fun e => by cases e⟩
+    refine ⟨fun yes => ?_, fun e => by
+      have e : (none : Option Place) = some w := e
+      cases e⟩
     obtain ⟨root, pre⟩ := ov_covers_iff.mp yes
     have eq : w.path = q.path := pre.eq_of_length (Nat.le_antisymm pre.length_le h)
     show q = w
@@ -180,9 +184,9 @@ theorem outside_of_le {z : Sel} {w : Place} (h : z.pathDepth ≤ w.path.length) 
   | elems b es =>
     have lt : b.path.length < w.path.length := Nat.lt_of_lt_of_le (by simp [Sel.pathDepth]) h
     refine ⟨fun yes => ?_, fun e => ?_⟩
-    · rw [show (Sel.elems b es).storage = b from rfl, ov_no_cover lt] at yes
-      cases yes
-    · cases e
+    · exact absurd ((ov_no_cover lt).symm.trans yes) (by decide)
+    · have e : some b.toPlace = some w := e
+      cases e
       exact absurd lt (Nat.lt_irrefl _)
 
 /-- Two walks from one selection, the first no deeper than the second, which
@@ -202,14 +206,14 @@ theorem outside_of_depth {s t : List (StepR T)} {u z : Sel} {w : Place} (hwf : r
 
 /-- What the rows' answer that a path is apart from one to a window's last
 elements says of a store: a plain beginning of the path selects outside the
-window, and the whole of a plain path selects beside it. -/
+window, and what the whole of a plain path selects is apart from it. -/
 def RowsRemoved (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (now : Store) (act : ActId) : Prop :=
   ∀ (p q : RPlace T) (t : T) (a : WinPart) (w : Place), a.holdsLast = true →
     (pr (.apart p (q.extend [.part t a])) = true ∨ pr (.apart (q.extend [.part t a]) p) = true) →
     concretize tc val now act q = some (.one w) → Cut tc val now act q (.one w) →
     (∀ k z, PlainSteps (p.steps.take k) → concretize tc val now act (p.take k) = some z →
       Cut tc val now act (p.take k) z → z.Outside w) ∧
-    ∀ x, PlainSteps p.steps → Cut tc val now act p x → x.beside (.one w)
+    ∀ x, PlainSteps p.steps → Cut tc val now act p x → x.Apart (.one w)
 
 /-! ## Two paths -/
 
@@ -385,15 +389,15 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
         have plain' : PlainSteps ((b.take (q.steps.length + 1)).steps.take (q.steps.length + 1)) :=
           fun x hx => known x (List.mem_of_mem_take (List.mem_of_mem_take hx))
         rcases part_judge ha plain' (.inl sep) with h | ⟨_, le, _⟩ | h
-        · exact outside_of_beside (facts.either (cz' _) cw' h)
+        · exact outside_of_apart (facts.either (cz' _) cw' h)
         · omega
-        · refine outside_of_beside ((gone _ q t a w ha h hw cw').2 z ?_ (cz' _))
+        · refine outside_of_apart ((gone _ q t a w ha h hw cw').2 z ?_ (cz' _))
           exact fun x hx => known x (List.mem_of_mem_take hx)
       · have n : min b.steps.length (q.steps.length + 1) = b.steps.length := Nat.min_eq_left (Nat.le_succ_of_le le)
         have short : (q.extend [.part t a]).take b.steps.length = q.take b.steps.length := by
           simp [RPlace.extend, RPlace.take, List.take_append_of_le_length le]
         rw [n, short] at sep
-        exact outside_of_beside (facts.disjoint (cz' _) (cw _) sep)
+        exact outside_of_apart (facts.disjoint (cz' _) (cw _) sep)
     | cover b' u' s' m' =>
       by_cases eq : u = u'
       · subst eq
@@ -427,8 +431,8 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
         simpa [judgeLoc, Loc.extend, eq, ne] using hj
 
 /-- The whole of a plain location the judgment separates from a window's last
-elements selects beside the window. -/
-theorem removed_beside (facts : RowFacts tc pr val entry st act)
+elements selects storage apart from the window. -/
+theorem removed_apart (facts : RowFacts tc pr val entry st act)
     (gone : RowsRemoved tc pr val st act) {l r : Loc T} {t : T} {a : WinPart}
     (ha : a.holdsLast = true)
     (hj : judgeLoc tc pr l (r.extend [.part t a]) = .disjoint ∨
@@ -437,13 +441,13 @@ theorem removed_beside (facts : RowFacts tc pr val entry st act)
     (hl : l.heldAt tc val st act targets = true) (tl : l.targetHeld tc val st act targets = true)
     (hr : r.heldAt tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
     {x : Sel} {w : Place} (hx : l.select tc val st act targets = some x)
-    (hw : r.select tc val st act targets = some (.one w)) : x.beside (.one w) := by
+    (hw : r.select tc val st act targets = some (.one w)) : x.Apart (.one w) := by
   have cx := ViewsProof.cut_of_held hl tl hx
   have cw := ViewsProof.cut_of_held hr tr hw
-  have direct : (judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint) → x.beside (.one w) := by
+  have direct : (judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint) → x.Apart (.one w) := by
     rintro (h | h)
     · exact ViewsProof.locationsApart facts h hl hr tl tr hx hw
-    · exact swap (ViewsProof.locationsApart facts h hr hl tr tl hw hx)
+    · exact (ViewsProof.locationsApart facts h hr hl tr tl hw hx).swap
   cases l with
   | path p =>
     cases r with

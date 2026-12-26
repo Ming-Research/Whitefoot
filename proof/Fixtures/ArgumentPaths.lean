@@ -593,7 +593,7 @@ def positionsKept : Bool :=
 /-- `Sel.Outside`: what `x` selects lies nowhere below `w`, and is no range of
 its elements. -/
 def outside (w : Place) (x : Sel) : Bool :=
-  (!w.covers x.storage || w == x.storage) && x.base?.all fun b => b != w
+  (!w.covers x.storage || w == x.storage) && x.base?.all fun b => b.toPlace != w
 
 /-- `CoversApart` of the running frame, its four clauses. -/
 def coversApart (m : Machine Pt) : Bool :=

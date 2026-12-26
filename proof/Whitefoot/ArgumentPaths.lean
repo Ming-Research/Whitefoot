@@ -112,7 +112,7 @@ def WinPart.holdsLast : WinPart → Bool
 elements, an empty one included: it keeps what it selects when elements of a
 window at `w` leave or move. It may be that storage itself. -/
 def Sel.Outside (x : Sel) (w : Place) : Prop :=
-  (w.covers x.storage = true → x.storage = w) ∧ x.base? ≠ some w
+  (w.covers x.storage = true → x.storage = w) ∧ x.base?.map RunBase.toPlace ≠ some w
 
 /-- Every step of a location, those of a loop-header summary's suffix after
 those of its known prefix. -/
@@ -200,7 +200,8 @@ exactly these across two arguments [EFF-5].
   storage it ends at (`Sel.clears`).
 - `removed`: where one of the two ends in a window's last or filled part, what
   the other selects lies nowhere below the window and is no range of its
-  elements, an empty one included (`Sel.Outside`).
+  elements, an empty one included (`Sel.Outside`), and the whole of it is apart
+  from the window.
 - `constant`: a parameter the row writes refers to no named constant. -/
 structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o : OverlapAt T) (val : Valuation)
     (now : Store) (act : ActId) : Prop where
@@ -213,7 +214,7 @@ structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o 
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
     (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
     (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
-      ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.beside (.one W)
+      ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.Apart (.one W)
   constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
     u.RootsIn fun R => ∀ k, R ≠ .constant k
 
