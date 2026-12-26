@@ -150,12 +150,13 @@ structure Twin (z : StrandId) (a v : Machine P) : Prop where
   trace : v.trace = a.trace
   origins : v.origins = a.origins
   objects : v.objects = a.objects
+  walks : v.walks = a.walks
   acts : v.store.acts = a.store.acts
   reads : ∀ p : Place, (∀ act name, p.root = .binding act name → ¬ z <+: act.1) →
     v.store.get? p = a.store.get? p
 
 theorem Twin.symm (h : Twin z a v) : Twin z v a :=
-  ⟨h.strand.symm, h.trace.symm, h.origins.symm, h.objects.symm, h.acts.symm, fun p off => (h.reads p off).symm⟩
+  ⟨h.strand.symm, h.trace.symm, h.origins.symm, h.objects.symm, h.walks.symm, h.acts.symm, fun p off => (h.reads p off).symm⟩
 
 /-- Each access of a member's run alone keeps off the cells, and stands for one
 place under a cell where it is under a copy. -/
@@ -169,7 +170,7 @@ theorem partner (sound : b.Contributions c env T) (starts : b.Starts z k) (legal
       CopyAccesses b z a := by
   obtain ⟨_, own, pairs⟩ := sound z k starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
   obtain ⟨_, v, path', strand, trace, origins, objects, acts, reads, access, _⟩ := pairs b.start.store s own legal a path
-  exact ⟨v, path', ⟨strand, trace, origins, objects, acts, reads⟩, access⟩
+  exact ⟨v, path', ⟨strand, trace, origins, objects.1, objects.2, acts, reads⟩, access⟩
 
 /-- The run from other copies that reached the record of `a` is the one
 compared with it. -/

@@ -1144,8 +1144,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
   {m n n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {later : List (Strand P)}
   {e : List Effect}
 
-theorem aside_refl (m : Machine P) : Aside m m := ⟨m.store, m.trace, m.endedBindings, rfl, rfl⟩
-
 /-- Where the running member returns from its last function, its starter's step
 below returns to the first frame of the next member, or to the starter's own
 after the site. -/
@@ -1191,21 +1189,18 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   have down := low
   rw [MemberRows.rowThen (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
     (room faithful run.pair.inside.reaches) emptyY (modeY.trans mode) framesM rowM] at down
-  have lookRow : ∀ {w : Machine P} {i : StrandId} {r : Strand P} (s : StrandId) (store : Store)
-      (evs : List RowEvent), w.strand? i = some r → (ReplaySteps.rowMachine w s store evs).strand? i = some r :=
-    fun s store evs look => (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ s store evs) _).trans look
   have lookV' : o.varied.strand? v.id = some v := by rw [idV]; exact lookV
   have lookA' : o.actual.strand? v.id = some v := by rw [idV, ← tv]; exact lookA
   -- The run `varied` returns too: its record completes as that of the run from the launch does.
   obtain ⟨resA, strandA⟩ := last_strand (t := { v with steps := v.steps + 1 }) memberT namedV ctlA
-    (lookRow v.id storeA evs lookA')
+    (row_look v.id storeA evs lookA')
   have strandA : uc.strand? v.id = _ := strandA
   have twins : wc.strand? v.id = uc.strand? v.id := by
     rw [idV]
     exact tw.strand
   obtain ⟨r', rfl⟩ : ∃ r', ctl' = .ret r' := Classical.byContradiction fun no => by
     have turnV := turned calls' (fun _ r eq => no ⟨r, eq⟩) ctlV
-    have strandV := turnV.strand (lookRow v.id alone evs' lookV')
+    have strandV := turnV.strand (row_look v.id alone evs' lookV')
     have over : v.completed = true :=
       congrArg Strand.completed (Option.some.inj (strandV.symm.trans (twins.trans strandA)))
     rw [activeV] at over
@@ -1232,7 +1227,7 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
     simp only [Strand.goto, eq] at no
     cases no) down
   have idY : y.id = o.site.starter.id := Lineage.foundId run.starter
-  have strandM := turnM.strand (lookRow y.id below (evs'.map (RowEvent.onStack o.site x.id))
+  have strandM := turnM.strand (row_look y.id below (evs'.map (RowEvent.onStack o.site x.id))
     (by rw [idY]; exact run.starter))
   obtain ⟨Y, eqM⟩ : ∃ Y, m₁ = (ReplayTurn.ended (ReplaySteps.rowMachine m y.id below
       (evs'.map (RowEvent.onStack o.site x.id))) y.id f.act).setStrand Y := by
@@ -1256,14 +1251,14 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   -- What the levels share.
   have like := SerialMemberShared.row_shared h run.listed (like_running faithful run) sites
     (claims (by rintro i eq; cases eq)) y.id x.id below above
-  have both := like_aside like (aside_ended _ y.id f.act) (aside_refl _)
+  have both := SerialRowShared.like_same like (same_ended _ y.id f.act) (.refl _)
   have shared : (commit m₁ e).LevelShared (commit n₁ e) := by
     rw [eqM, eqN]
     exact like_shared both _ _ e
   have members := both.members
   -- The member's record and the runs after the step.
   obtain ⟨res, strandN⟩ := last_strand (t := { x with steps := x.steps + 1 }) memberX namedX up
-    (lookRow x.id above evs h.look)
+    (row_look x.id above evs h.look)
   obtain ⟨_, a₁, v₁, a, v', _, goes, _, _⟩ :=
     memberRunsExtend C P Q c env J T L m n _ os o x later y faithful run step
   obtain ⟨x', B⟩ := beside_of h run.first step (a₁ := a₁) (v₁ := v₁) (a := a) (v := v')
@@ -1296,10 +1291,10 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   have gone : x'.activations = [] := by
     rw [record]
     simp only [Strand.activations, empty, List.map_nil, List.filterMap_nil, List.append_nil]
-  have frees : ∀ r, ¬ n.Frees x r := by
-    rintro r ⟨_, _, _, _, pend, _⟩
-    rw [empty] at pend
-    cases pend
+  have freed := frees_none n empty
+  have frees : ∀ r, ¬ n.Frees x r := fun r no => by
+    rw [freed] at no
+    exact no
   have stores : o.site.Beside x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations)
       (RowEvent.accesses evs') (n.Frees x)
       (ReplaySteps.rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))).store
@@ -1308,7 +1303,6 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
       funext a
       rw [gone]
       simp
-    have freed : n.Frees x = fun _ => False := funext fun r => propext ⟨fun no => frees r no, False.elim⟩
     have left : (commit wc eV).store = alone := storeV
     rw [acts, freed, left, ReplaySteps.rowMachine_store]
     exact beside
@@ -1391,14 +1385,14 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
         · exfalso
           have old := (FrameStep.strand?_setStrand_other (t := y.id) (ReplayTurn.ended (ReplaySteps.rowMachine m y.id
             below (evs'.map (RowEvent.onStack o.site x.id))) y.id f.act) (Ne.symm same)).symm.trans found
-          rw [StrandOrigins.strand?_same (aside_ended _ y.id f.act).strands,
-            lookRow y.id below _ (by rw [idY]; exact run.starter)] at old
+          rw [StrandOrigins.strand?_same (same_ended _ y.id f.act).strands,
+            row_look y.id below _ (by rw [idY]; exact run.starter)] at old
           have steps := congrArg Strand.steps (Option.some.inj old)
           have steps : y.steps = y.steps + 1 := steps
           omega
       rw [eqM]
       exact (FrameStep.strand?_setStrand_other _ fun eq => other (eq.trans (Yid.trans idY))).trans
-        ((StrandOrigins.strand?_same (aside_ended _ y.id f.act).strands s).trans
+        ((StrandOrigins.strand?_same (same_ended _ y.id f.act).strands s).trans
           (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) s)))
     (by rw [eqM, eqN]; exact members)
   exact ⟨kept, _, turn,

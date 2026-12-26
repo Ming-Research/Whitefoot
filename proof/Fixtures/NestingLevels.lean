@@ -100,11 +100,14 @@ def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : Lis
     | _ => false).foldl (fun acc l =>
       (openAt true c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
 
-/-- `Machine.LevelShared` decided. An object's walk is a function the code
-fixes: only whether there is one is compared. -/
+/-- A value of two handles, which two orders of ending them tell apart. -/
+def twoHandles : Owned := .agg false 2 (.full (.handle ([], 0)) (.full (.handle ([], 1)) .nil))
+
+/-- `Machine.LevelShared` decided. An object's walk is a function: two are
+compared at `twoHandles`. -/
 def levelSharedB (m n : Machine P) : Bool :=
   ((m.objects ++ n.objects).map (·.1)).all (fun o =>
-      m.obj? o == n.obj? o && (m.walk? o).isSome == (n.walk? o).isSome) &&
+      m.obj? o == n.obj? o && (m.walk? o).map (· twoHandles) == (n.walk? o).map (· twoHandles)) &&
     ((m.origins ++ n.origins).map (·.1)).all (fun o => Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
     (history m.trace).map Event.proj == (history n.trace).map Event.proj &&
     heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
