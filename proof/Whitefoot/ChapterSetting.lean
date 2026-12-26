@@ -370,13 +370,25 @@ def projectionTy (ty : MT) : MT :=
 
 /-! ## Values -/
 
+/-- Whether a run of segments has the boundaries of its segments [OP-13]: one
+more than its `len`, each a `u64`, the first zero, none below the one before
+it, and the last the number of its elements. -/
+def _root_.Kernel.Owned.boundaried (w : Owned) : Bool :=
+  (L3.segmentsLengths w).any fun ns =>
+    w.wordAt Layout.len == some ns.length && w.wordAt Layout.cap == some ns.sum &&
+      w.at? [Layout.bounds] ==
+        some (.agg false 0 (Parts.ofList ((L3.boundariesOf ns).map fun (b : Nat) => some (Owned.int 64 false b))))
+
 /-- Whether the words of a storage value are ones its type admits: the three
-are numbers, the head at most the capacity [WIN-1], and each measure's is
-within the bounds of its cell. -/
+are numbers, the head at most the capacity in a circular window [WIN-1] and
+zero in any other storage, each measure's is within the bounds of its cell, and
+a run of segments has their boundaries. -/
 def describes (t : Ty) (w : Owned) : Bool :=
   (w.wordAt Layout.len).isSome &&
-    ((w.wordAt Layout.head).any fun h => (w.wordAt Layout.cap).any fun c => decide (h ≤ c)) &&
-    (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) (constCapacityOf t) w)
+    ((w.wordAt Layout.head).any fun h => (w.wordAt Layout.cap).any fun c =>
+      if (I.cells.subscript t).reads then decide (h ≤ c) else h == 0) &&
+    (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) (constCapacityOf t) w) &&
+    (!I.cells.segmented t || w.boundaried)
 
 /-- What a value of a type is beyond its shape (`fitsTy`), at every level: an
 integer has its type's width and sign and lies in its range, and a float is an
