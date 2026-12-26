@@ -1,9 +1,0 @@
-fn probe(i: u64, xs: &[u64]) -> result: unit pure contract {
-  requires forall small(k in 0_u64..4096_u64 * i): xs^[k] <= 9_u64;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
