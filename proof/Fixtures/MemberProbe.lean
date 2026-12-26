@@ -115,6 +115,18 @@ def reference (p : Program) : Option (Seen × Machine SourcePt) :=
   (along (codeOf p.source) ({} : Env).unordered (fun _ _ => 0) (fun _ => true) ps fuel true
     (last ps (ps.map fun _ => none) start) start).map (·.2)
 
+/-- For messages: the values of `watch` as an execution left them, a number as
+it is and any other by what it names, each with whether it is valid. -/
+def shown (vs : Seen) : String :=
+  toString (vs.map fun
+    | some (.owned (.int _ _ n), _) => s!"{n}"
+    | some (h, ok) => s!"{reprStr h} {ok}"
+    | none => "nothing")
+
+/-- For messages: whether a machine has ended, and where its strands stand. -/
+def standing (m : Machine SourcePt) : String :=
+  s!", ended {m.ended.isSome}, stopped at {reprStr (m.strands.map fun st => (st.id, st.frames.map (·.point)))}"
+
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
   let c := p.code
@@ -128,7 +140,8 @@ def wrong (p : Program) : List String :=
     let alike := fun (seen : Seen) (m : Machine SourcePt) =>
       endsAlike (some ref) m && seen == vs && !racesE m.trace.toList
     (if c.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
-      (if ref.ended.isSome && vs.values == expected then [] else [s!"{p.name}: the source ends otherwise"]) ++
+      (if ref.ended.isSome && vs.values == expected then []
+        else [s!"{p.name}: the source ends otherwise, with {shown vs}{standing ref}"]) ++
       ([("in order", ({} : Env), false), ("taken", taking, true)].flatMap fun (what, env, takes) =>
         picks.zipIdx.flatMap fun (pick, i) =>
           match along c env.unordered pick (staysLocal c env.unordered) ps fuel true first start with
@@ -136,8 +149,7 @@ def wrong (p : Program) : List String :=
           | some (ok, vs, m) =>
             (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
               (if alike vs m && m.members.any (·.2.taken) == takes then []
-                else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
-                  (st.id, st.frames.map (·.point)))}"])) ++
+                else [s!"{p.name}, {what}, schedule {i}: ends otherwise, with {shown vs}{standing m}"])) ++
       if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 100 first start then []
       else [s!"{p.name}: some schedule ends otherwise"]
 
@@ -213,11 +225,9 @@ def programs : List Program := [
     every := true },
   exchanged false, exchanged true,
   { name := "a reference to a part of what an outer reference leads to",
-    source := programOf ["alias exit_status = std::process::exit_status;", "struct Cell {", "  part: u64;", "}",
-      "fn main() -> status: std::process::ExitStatus pure {", "  let x = 1_u64;", "  let s = Cell(part: 4_u64);",
-      "  let r = &s;", "  let q = &x;", "  set q = &r^.part;", "  let z = 3_u64;", "  let v = q^;",
-      "  return exit_status(code: 0_u8);", "}"],
-    watch := [("z", [5], u64V 3), ("v", [6], u64V 4)], every := true,
+    source := mainOf [array "a" 3, "  let x = 4_u64;", "  let r = &a;", "  let q = &x;", "  set q = &r^[1_u64];",
+      "  let z = 3_u64;", "  let v = q^;"],
+    watch := [("z", [5], u64V 3), ("v", [6], u64V 0)], every := true,
     sites := some [{ fn := "main", first := [4], count := 2 }] },
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 2)], every := true },
