@@ -46,10 +46,10 @@ fn only_whole_type_conversion_domains_need_no_operand_evidence() {
             );
             with_semantics(source.as_bytes(), |outcome| {
                 if allowed.contains(&destination_name) {
-                    let SemanticOutcome::Complete(checked) = outcome else {
-                        panic!("total {source_name} -> {destination_name}: {outcome:?}");
-                    };
-                    super::entailment::validate_derivations(&checked.data.functions[0].entailment);
+                    assert!(
+                        matches!(outcome, SemanticOutcome::Complete(_)),
+                        "total {source_name} -> {destination_name}: {outcome:?}"
+                    );
                 } else {
                     let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                         panic!("partial {source_name} -> {destination_name}: {outcome:?}");
@@ -264,7 +264,6 @@ fn rounding_conversion_admits_exactly_the_float_destination_pairs() {
                     assert_eq!(*mode, CheckedConversionMode::Nearest);
                     assert_eq!((*source, *destination), (source_type, destination_type));
                     assert_eq!(*result, destination_type.ty());
-                    super::entailment::validate_derivations(&function.entailment);
                 } else {
                     let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                         panic!(

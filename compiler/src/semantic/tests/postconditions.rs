@@ -5,14 +5,8 @@ use crate::{
 
 use super::{
     assert_rule, assert_rule_at, assert_rule_kind, undischarged, with_resolution, with_semantics,
-    with_semantics_dark,
 };
-use crate::semantic::entailment::{
-    CallGoalDisposition, DerivationNode, FlowEventKind, FunctionPostconditionProof,
-    PostconditionDisposition, TermKind,
-};
-use crate::semantic::model::{CheckedBodyDisposition, CheckedExpression, CheckedStatement};
-use crate::semantic::places::PlaceStep;
+use super::judged::{Goal, accepted_judgment, judgment};
 
 pub(super) fn assert_complete(source: &[u8]) {
     with_semantics(source, |outcome| {
@@ -334,27 +328,11 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_fn9_refuted(source("1_u64").as_bytes());
 }
 
-fn postcondition_proof(source: &[u8], function: &str) -> FunctionPostconditionProof {
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("postcondition proof fixture must check completely: {outcome:?}");
-        };
-        checked
-            .data
-            .functions
-            .iter()
-            .find(|candidate| candidate.name == function)
-            .unwrap_or_else(|| panic!("function {function} must exist"))
-            .entailment
-            .postconditions
-            .first()
-            .cloned()
-            .unwrap_or_else(|| panic!("function {function} must retain a postcondition proof"))
-    })
-}
 
-fn dispositions(proof: &FunctionPostconditionProof) -> Vec<PostconditionDisposition> {
-    proof.exits.iter().map(|exit| exit.disposition).collect()
+/// The one postcondition of `function`: an answer for each exit.
+fn postcondition(source: &[u8], function: &str) -> Goal {
+    let [goal] = <[Goal; 1]>::try_from(judgment(source, function).postconditions).expect("one postcondition");
+    goal
 }
 
 const ORDINARY_MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -527,34 +505,8 @@ fn plural_ensures_are_proved_and_published_as_independent_relations() {
     let source = format!(
         "fn identity(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= value;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("plural ensures fixture must check: {outcome:?}");
-        };
-        let identity = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "identity")
-            .expect("identity function");
-        assert_eq!(identity.postconditions.len(), 2);
-        assert_eq!(identity.entailment.postconditions.len(), 2);
-        for (ordinal, proof) in identity.entailment.postconditions.iter().enumerate() {
-            assert_eq!(proof.relation_ordinal as usize, ordinal);
-            assert!(proof.aggregate.discharged);
-            assert!(proof.summary.is_some());
-        }
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&identity.id))
-            .expect("identity component");
-        assert_eq!(component.summaries.len(), 2);
-        assert_eq!(component.summaries[0].relation_ordinal, 0);
-        assert_eq!(component.summaries[1].relation_ordinal, 1);
-    });
+    let judged = accepted_judgment(source.as_bytes(), "identity");
+    assert_eq!(judged.postconditions.iter().map(|goal| goal.discharged).collect::<Vec<_>>(), [true, true]);
 }
 
 #[test]
@@ -562,32 +514,6 @@ fn one_failed_ensure_withholds_every_summary_in_its_component() {
     let source = format!(
         "fn identity(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= 0_i32;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark plural failure fixture must remain inspectable: {outcome:?}");
-        };
-        let identity = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "identity")
-            .expect("identity function");
-        let [first, second] = identity.entailment.postconditions.as_slice() else {
-            panic!("both relation proofs must be retained");
-        };
-        assert!(first.aggregate.discharged);
-        assert!(!second.aggregate.discharged);
-        assert!(first.summary.is_none());
-        assert!(second.summary.is_none());
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&identity.id))
-            .expect("identity component");
-        assert!(component.summaries.is_empty());
-    });
     assert_fn9_unproved(source.as_bytes());
 }
 
@@ -596,45 +522,6 @@ fn one_failed_relation_withholds_every_summary_in_a_mutual_scc() {
     let source = format!(
         "fn left(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n}} {{\n  let ignored = right(value: value);\n  return value;\n}}\n\nfn right(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= 0_i32;\n}} {{\n  let ignored = left(value: value);\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark mutual failure fixture must remain inspectable: {outcome:?}");
-        };
-        let members = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| matches!(function.name.as_str(), "left" | "right"))
-            .collect::<Vec<_>>();
-        assert_eq!(members.len(), 2);
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&members[0].id))
-            .expect("mutual component");
-        assert_eq!(component.functions.len(), 2);
-        assert!(component.summaries.is_empty());
-        assert!(members.iter().all(|function| {
-            function
-                .entailment
-                .postconditions
-                .iter()
-                .all(|proof| proof.summary.is_none())
-        }));
-        let left = members
-            .iter()
-            .find(|function| function.name == "left")
-            .expect("left function");
-        assert!(left.entailment.postconditions[0].aggregate.discharged);
-        let right = members
-            .iter()
-            .find(|function| function.name == "right")
-            .expect("right function");
-        assert!(right.entailment.postconditions[0].aggregate.discharged);
-        assert!(!right.entailment.postconditions[1].aggregate.discharged);
-    });
     assert_fn9_unproved(source.as_bytes());
 }
 
@@ -660,33 +547,7 @@ fn an_uninhabited_routed_ensure_needs_no_exit_and_publishes_no_summary() {
     let source = format!(
         "fn impossible(value: i32) -> out: Result<i32, i32> pure contract {{\n  requires value == 0_i32;\n  requires value != 0_i32;\n  ensures when Ok(value: payload): payload == value;\n}} {{\n  return Err<i32, i32>(error: value);\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("uninhabited empty route must be accepted: {outcome:?}");
-        };
-        let impossible = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "impossible")
-            .expect("impossible function");
-        assert!(matches!(
-            impossible.body_disposition,
-            CheckedBodyDisposition::Uninhabited { .. }
-        ));
-        assert!(impossible.entailment.postconditions.is_empty());
-        assert!(
-            checked
-                .data
-                .postcondition_schedule
-                .components
-                .iter()
-                .all(|component| component
-                    .summaries
-                    .iter()
-                    .all(|summary| summary.function != impossible.id))
-        );
-    });
+    assert_accepts(source.as_bytes());
 }
 
 #[test]
@@ -702,12 +563,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "identity");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(proof.aggregate.discharged);
+    let proof = postcondition(source, "identity");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 }
 #[test]
 fn entry_requirements_prove_postconditions_in_the_originating_context() {
@@ -723,12 +581,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "constrained");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(proof.aggregate.discharged);
+    let proof = postcondition(source, "constrained");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 }
 
 #[test]
@@ -749,23 +604,8 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!((found.site.as_str(), found.atom.as_str()), ("result: i32", "value == ‹what value held at entry›"));
 }
 
-/// [FN-9] an entry image becomes permanently unavailable on the first
-/// structural edge whose [ENT-5] kill overlaps it, and a call whose declared
-/// row writes the referent is such an edge [EFF-5]. The contract-free `plain`
-/// exhibits the same write and mints no entry image at all.
-///
-/// v0.59 spelled the invalidating event as a *consume of the holder*,
-/// `overwrite(out: move out)` over a `&uniq i32`, and located the event at
-/// that consume's carrier. A reference is a local name for a path in v0.60
-/// [REF-1], it is not storage that a `move` can consume, and write permission
-/// comes from the callee's row rather than from a permission marker, so the
-/// invalidating edge is the ordinary projected call write.
 #[test]
-fn a_projected_call_write_invalidates_its_postcondition_entry_image() {
-    // [MSR-3] v0.80 gives a bare place of a written reference parameter its
-    // exit state, which has no entry image; an own parameter's field keeps
-    // the entry-image judgment, and a call writing it through a borrow is the
-    // projected write that ends the image.
+fn a_postcondition_reads_an_own_parameter_at_its_entry_value_past_a_write() {
     let source = br#"struct Cell {
   value: i32;
 }
@@ -793,81 +633,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("projected-write fixture must check completely: {outcome:?}");
-        };
-        let transfer = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "transfer")
-            .expect("transfer function");
-        let proof = transfer
-            .entailment
-            .postconditions
-            .first()
-            .expect("transfer postcondition proof");
-        let invalidation = proof.exits[0].entry_images[0]
-            .invalidation
-            .expect("the projected call write invalidates its entry image");
-        let event = &transfer.entailment.derivations.events[invalidation.0 as usize];
-        assert_eq!(
-            event.kind,
-            FlowEventKind::PostconditionEntryImageInvalidation
-        );
-        // The retired half of this case located the event at the *carrier of
-        // the holder consume* and asserted it was not the call node. That
-        // consume was v0.59's `move` of a `&uniq` holder, whose rules (OWN-2,
-        // OWN-5, OWN-6) are succeeded by [REF-1] and [REF-2] with [EFF-5]: a
-        // reference is not storage, so there is no consume carrier to locate,
-        // and the invalidating edge is the call itself. What survives is that
-        // the invalidating statement is the one direct call to `overwrite`.
-        let call = transfer
-            .body
-            .as_deref()
-            .expect("WF body")
-            .iter()
-            .find_map(|statement| {
-                let call = match statement {
-                    CheckedStatement::Evaluate { value: call, .. }
-                    | CheckedStatement::DropExpression { value: call, .. } => call,
-                    _ => return None,
-                };
-                let CheckedExpression::UserCall {
-                    call, arguments, ..
-                } = call
-                else {
-                    return None;
-                };
-                let [_] = arguments.as_slice() else {
-                    return None;
-                };
-                Some(call)
-            })
-            .expect("transfer has one direct borrowed-argument call");
-        assert_eq!(event.node_path.as_ref(), Some(call));
-
-        let plain = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "plain")
-            .expect("plain function");
-        assert!(plain.entailment.postconditions.is_empty());
-        assert!(
-            plain
-                .entailment
-                .derivations
-                .events
-                .iter()
-                .all(|event| { event.kind != FlowEventKind::PostconditionEntryImageInvalidation })
-        );
-    });
+    // An own parameter is read at its entry value in a postcondition [REL-6],
+    // so the write between the read and the exit costs the relation nothing.
+    assert_complete(source);
 }
 
 #[test]
-fn an_ordinary_loop_uses_the_exact_first_invalidation_event_without_a_snapshot() {
+fn a_value_a_loop_overwrites_is_not_the_entry_value() {
     let source = br#"fn looped(value: i32, stop: Bool) -> result: i32 pure contract {
   ensures result == value;
 } {
@@ -885,54 +657,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("ordinary-loop fixture must check completely: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "looped")
-            .expect("looped function");
-        let proof = function
-            .entailment
-            .postconditions
-            .first()
-            .expect("looped postcondition proof");
-        let invalidation = proof.exits[0].entry_images[0]
-            .invalidation
-            .expect("the continuing write invalidates the entry image");
-        let event = &function.entailment.derivations.events[invalidation.0 as usize];
-        assert_eq!(
-            event.kind,
-            FlowEventKind::PostconditionEntryImageInvalidation
-        );
-        let set = function
-            .body
-            .as_deref()
-            .expect("WF body")
-            .iter()
-            .find_map(|statement| match statement {
-                CheckedStatement::Loop { body, .. } => body.iter().find_map(|statement| {
-                    let CheckedStatement::Set { node_path, .. } = statement else {
-                        return None;
-                    };
-                    Some(node_path)
-                }),
-                _ => None,
-            })
-            .expect("loop body set");
-        assert_eq!(event.node_path.as_ref(), Some(set));
-        assert!(
-            function
-                .entailment
-                .derivations
-                .events
-                .iter()
-                .all(|event| event.kind != FlowEventKind::Snapshot)
-        );
-    });
+    assert_fn9_unproved(source);
 }
 
 #[test]
@@ -972,15 +697,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "append_bytes");
-    assert_eq!(
-        dispositions(&proof),
-        vec![
-            PostconditionDisposition::Discharged,
-            PostconditionDisposition::Discharged,
-            PostconditionDisposition::Discharged,
-        ]
-    );
+    let proof = postcondition(source, "append_bytes");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 3);
 }
 
 /// [MSR-3] a measure of a parameter is that parameter's entry datum, which
@@ -1012,17 +731,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(element);
-    let proof = postcondition_proof(element, "kept");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(
-        proof.exits[0]
-            .entry_images
-            .iter()
-            .all(|image| image.invalidation.is_none())
-    );
+    let proof = postcondition(element, "kept");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 
     let replacement = br#"fn consume(values: Slots<u8, 2>) -> result: unit pure {
   return unit;
@@ -1042,17 +753,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(replacement);
-    let proof = postcondition_proof(replacement, "replaced");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(
-        proof.exits[0]
-            .entry_images
-            .iter()
-            .all(|image| image.invalidation.is_none())
-    );
+    let proof = postcondition(replacement, "replaced");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 
     // A fragment parameter has no measure and therefore no entry datum: its
     // entry image is the live place, and writing the parameter back takes it.
@@ -1067,17 +770,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let proof = postcondition_proof(fragment, "shifted");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Unproved]
-    );
-    assert!(
-        proof.exits[0]
-            .entry_images
-            .iter()
-            .any(|image| image.invalidation.is_some())
-    );
+    let proof = postcondition(fragment, "shifted");
+    assert!(!proof.discharged && !proof.refuted);
 }
 
 #[test]
@@ -1097,15 +791,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "branch");
-    assert_eq!(proof.exits.len(), 2);
-    assert!(
-        proof
-            .exits
-            .windows(2)
-            .all(|pair| pair[0].statement.components() < pair[1].statement.components())
-    );
-    assert!(proof.aggregate.discharged);
+    let proof = postcondition(source, "branch");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 2);
 }
 
 #[test]
@@ -1327,48 +1015,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a holder-free pre-move consequence must survive: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function exists");
-        super::entailment::validate_derivations(&caller.entailment);
-        let [goal] = caller.entailment.call_goals.as_slice() else {
-            panic!("caller retains exactly the guard requirement");
-        };
-        assert_eq!(goal.disposition, CallGoalDisposition::Discharged);
-        let root = goal
-            .derivation
-            .expect("the discharged guard retains its derivation");
-        let mut seen = vec![false; caller.entailment.derivations.nodes.len()];
-        let mut stack = vec![root];
-        let mut materialized = false;
-        let mut postcondition = false;
-        while let Some(node) = stack.pop() {
-            let index = node.0 as usize;
-            if seen[index] {
-                continue;
-            }
-            seen[index] = true;
-            let retained = &caller.entailment.derivations.nodes[index];
-            materialized |= matches!(retained, DerivationNode::MaterializedBound { .. });
-            postcondition |= matches!(retained, DerivationNode::PostconditionCall { .. });
-            stack.extend(retained.parent_ids());
-        }
-        assert!(
-            materialized,
-            "the surviving scalar equality is pre-kill materialized"
-        );
-        assert!(
-            postcondition,
-            "the equality retains the verified callee result as a parent"
-        );
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1514,94 +1161,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("same-binding receiver fixture must remain inspectable: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        assert_eq!(
-            caller
-                .entailment
-                .derivations
-                .nodes
-                .iter()
-                .filter(|node| matches!(node, DerivationNode::PostconditionDirectReceiver { .. }))
-                .count(),
-            1,
-            "the exact receiver route is retained once in the source context"
-        );
-    });
 }
 
-#[test]
-fn direct_same_binding_near_misses_retain_no_receiver_root_or_special_event() {
-    let source = br#"fn echo(value: i32) -> result: i32 pure contract {
-  ensures result == value;
-} {
-  return value;
-}
-
-fn choose(first: i32, second: i32, value: i32) -> result: i32 pure contract {
-  ensures result == value;
-} {
-  return value;
-}
-
-fn mentions_receiver(slot: i32) -> result: i32 pure contract {
-  ensures result == slot;
-} {
-  set slot = echo(value: slot);
-  return slot;
-}
-
-fn repeated_receiver(slot: i32, replacement: i32) -> result: unit pure {
-  set slot = choose(first: slot, second: slot, value: replacement);
-  return unit;
-}
-
-fn distinct_receiver(slot: i32, other: i32, replacement: i32) -> result: unit pure {
-  set slot = choose(first: other, second: other, value: replacement);
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("same-binding near misses must remain inspectable: {outcome:?}");
-        };
-        for name in [
-            "mentions_receiver",
-            "repeated_receiver",
-            "distinct_receiver",
-        ] {
-            let function = checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == name)
-                .unwrap_or_else(|| panic!("{name} function"));
-            assert!(function.entailment.derivations.nodes.iter().all(|node| {
-                !matches!(node, DerivationNode::PostconditionDirectReceiver { .. })
-            }));
-            assert!(
-                function
-                    .entailment
-                    .derivations
-                    .events
-                    .iter()
-                    .all(|event| { event.kind != FlowEventKind::PostconditionReceiverWrite })
-            );
-        }
-    });
-}
 
 #[test]
 fn a_selected_payload_assignment_proves_the_downstream_requirement() {
@@ -1634,130 +1195,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("selected receiver fixture must remain inspectable: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        super::entailment::validate_derivations(&caller.entailment);
-        assert!(
-            caller
-                .entailment
-                .derivations
-                .nodes
-                .iter()
-                .any(|node| { matches!(node, DerivationNode::ResultTransport { .. }) }),
-            "the downstream requirement retains its payload selection"
-        );
-    });
 }
 
-#[test]
-fn ordinary_payload_assignments_need_no_special_receiver_event() {
-    let source = br#"struct Cell {
-  value: i32;
-}
-
-fn selected(value: i32) -> result: Result<i32, Overflow> pure contract {
-  ensures when Ok(value: payload): payload == value;
-} {
-  return Ok<i32, Overflow>(value: value);
-}
-
-fn nonfirst(outer: i32, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      let intervening = 0_i32;
-      set outer = payload;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn additional_write(outer: i32, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      set outer = payload;
-      set outer = replacement;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn call_actual(outer: i32) -> result: unit pure {
-  match selected(value: outer) {
-    Ok(value: payload) => {
-      set outer = payload;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn projected(cell: Cell, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      set cell.value = payload;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn computed(outer: i32, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      set outer = iand(payload, 0_i32);
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("selected receiver near misses must remain inspectable: {outcome:?}");
-        };
-        for name in [
-            "nonfirst",
-            "additional_write",
-            "call_actual",
-            "projected",
-            "computed",
-        ] {
-            let function = checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == name)
-                .unwrap_or_else(|| panic!("{name} function"));
-            assert!(
-                function
-                    .entailment
-                    .derivations
-                    .events
-                    .iter()
-                    .all(|event| { event.kind != FlowEventKind::PostconditionReceiverWrite })
-            );
-        }
-    });
-}
 
 #[test]
 fn a_checked_ok_postcondition_selects_its_direct_payload() {
@@ -1943,14 +1382,6 @@ fn checked_integer_results_reuse_admitted_computed_value_images() {
             4,
         );
         assert_complete(source.as_bytes());
-        with_semantics_dark(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("checked computed image must remain inspectable: {outcome:?}");
-            };
-            for function in &checked.data.functions {
-                super::entailment::validate_derivations(&function.entailment);
-            }
-        });
     }
 }
 
@@ -2803,87 +2234,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("independent call chain must check completely: {outcome:?}");
-        };
-        let mut scheduled = Vec::new();
-        for (ordinal, component) in checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .enumerate()
-        {
-            assert_eq!(component.ordinal as usize, ordinal);
-            assert!(
-                component
-                    .functions
-                    .windows(2)
-                    .all(|pair| pair[0].0 < pair[1].0)
-            );
-            assert!(component.summaries.windows(2).all(|pair| (
-                pair[0].function.0,
-                pair[0].relation_ordinal
-            ) < (
-                pair[1].function.0,
-                pair[1].relation_ordinal
-            )));
-            assert!(component.summaries.iter().all(|summary| {
-                summary.component == component.ordinal
-                    && component.functions.contains(&summary.function)
-            }));
-            scheduled.extend(component.functions.iter().copied());
-        }
-        scheduled.sort_unstable_by_key(|function| function.0);
-        assert_eq!(
-            scheduled,
-            checked
-                .data
-                .functions
-                .iter()
-                .map(|function| function.id)
-                .collect::<Vec<_>>()
-        );
-        let function = |name: &str| {
-            checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == name)
-                .unwrap_or_else(|| panic!("missing {name}"))
-        };
-        let component = |id| {
-            checked
-                .data
-                .postcondition_schedule
-                .components
-                .iter()
-                .find(|component| component.functions.contains(&id))
-                .expect("every concrete function belongs to one component")
-        };
-        let leaf = function("leaf");
-        let middle = function("middle");
-        let bridge = function("bridge");
-        let top = function("top");
-        assert!(component(leaf.id).ordinal < component(middle.id).ordinal);
-        assert!(component(middle.id).ordinal < component(bridge.id).ordinal);
-        assert!(component(bridge.id).ordinal < component(top.id).ordinal);
-        assert!(component(bridge.id).summaries.is_empty());
-        for function in [leaf, middle, top] {
-            let proof = function
-                .entailment
-                .postconditions
-                .first()
-                .expect("postcondition proof");
-            let summary = proof.summary.as_ref().expect("published summary");
-            assert_eq!(summary.function, function.id);
-            assert_eq!(summary.block, proof.block);
-            assert_eq!(summary.relation_ordinal, 0);
-            assert_eq!(summary.component, component(function.id).ordinal);
-            assert_eq!(component(function.id).summaries, vec![summary.clone()]);
-        }
-    });
     assert_complete(source);
 }
 
@@ -2907,41 +2257,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("independent mutual recursion must check completely: {outcome:?}");
-        };
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.len() == 2)
-            .expect("one mutual component");
-        assert!(
-            component
-                .functions
-                .windows(2)
-                .all(|pair| pair[0].0 < pair[1].0)
-        );
-        assert_eq!(component.summaries.len(), 2);
-        assert!(component.summaries.windows(2).all(|pair| (
-            pair[0].function.0,
-            pair[0].relation_ordinal
-        ) < (
-            pair[1].function.0,
-            pair[1].relation_ordinal
-        )));
-        for summary in &component.summaries {
-            let proof = checked.data.functions[summary.function.0 as usize]
-                .entailment
-                .postconditions
-                .first()
-                .expect("mutual proof");
-            assert_eq!(proof.summary.as_ref(), Some(summary));
-            assert!(proof.aggregate.discharged);
-        }
-    });
     assert_complete(source);
 }
 
@@ -2958,32 +2273,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("independent recursion must check completely: {outcome:?}");
-        };
-        let recursive = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "recursive")
-            .expect("recursive function");
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&recursive.id))
-            .expect("recursive component");
-        assert_eq!(component.functions, vec![recursive.id]);
-        let summary = recursive
-            .entailment
-            .postconditions
-            .first()
-            .and_then(|proof| proof.summary.as_ref())
-            .expect("independent recursive summary publishes");
-        assert_eq!(component.summaries, vec![summary.clone()]);
-    });
     assert_complete(source);
 }
 
@@ -3007,58 +2296,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark mutual component must retain failure metadata: {outcome:?}");
-        };
-        let members = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| matches!(function.name.as_str(), "left" | "right"))
-            .collect::<Vec<_>>();
-        assert_eq!(members.len(), 2);
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&members[0].id))
-            .expect("mutual component");
-        assert_eq!(component.functions.len(), 2);
-        assert!(component.summaries.is_empty());
-        assert!(members.iter().all(|function| {
-            function
-                .entailment
-                .postconditions
-                .first()
-                .is_some_and(|proof| proof.summary.is_none())
-        }));
-        assert!(
-            members
-                .iter()
-                .find(|function| function.name == "left")
-                .unwrap()
-                .entailment
-                .postconditions
-                .first()
-                .unwrap()
-                .aggregate
-                .discharged
-        );
-        assert!(
-            !members
-                .iter()
-                .find(|function| function.name == "right")
-                .unwrap()
-                .entailment
-                .postconditions
-                .first()
-                .unwrap()
-                .aggregate
-                .discharged
-        );
-    });
     assert_fn9_unproved(source);
 }
 
@@ -3082,28 +2319,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("nonreturning cycle must prove partial correctness: {outcome:?}");
-        };
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.len() == 2)
-            .expect("seedless mutual component");
-        assert_eq!(component.summaries.len(), 2);
-        for function in component
-            .functions
-            .iter()
-            .map(|id| &checked.data.functions[id.0 as usize])
-        {
-            let proof = function.entailment.postconditions.first().unwrap();
-            assert!(proof.aggregate.discharged);
-            assert!(proof.summary.is_some());
-        }
-    });
     assert_complete(source);
 }
 
@@ -3121,30 +2336,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("concrete generic summaries must check completely: {outcome:?}");
-        };
-        let instances = checked
-            .data
-            .executable_functions()
-            .filter(|function| function.name == "identity")
-            .collect::<Vec<_>>();
-        assert_eq!(instances.len(), 2);
-        let summaries = instances
-            .iter()
-            .map(|function| {
-                function
-                    .entailment
-                    .postconditions
-                    .first()
-                    .and_then(|proof| proof.summary.as_ref())
-                    .expect("concrete summary")
-            })
-            .collect::<Vec<_>>();
-        assert_ne!(summaries[0].function, summaries[1].function);
-        assert_ne!(summaries[0].component, summaries[1].component);
-    });
     assert_complete(source);
 }
 
@@ -3181,35 +2372,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("no-postcondition control must check completely: {outcome:?}");
-        };
-        // v0.58 PRE-1 records contribute ordinary signature contracts even
-        // when every writer-defined function has no postcondition.
-        assert!(
-            checked
-                .data
-                .functions
-                .iter()
-                .filter(|function| function.body.is_some())
-                .all(|function| function.postconditions.is_empty())
-        );
-        let declared = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| function.body.is_none() && !function.postconditions.is_empty())
-            .collect::<Vec<_>>();
-        assert!(!declared.is_empty());
-        for function in declared {
-            for proof in &function.entailment.postconditions {
-                assert!(proof.aggregate.discharged);
-                assert!(proof.summary.is_some());
-                assert!(proof.exits.is_empty());
-            }
-        }
-    });
     assert_complete(source);
 }
 

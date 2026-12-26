@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 
 use super::super::check::instance_work;
 use super::super::model::CheckedStatement;
-use super::{with_semantics, with_semantics_under};
+use super::with_semantics;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, replace_described};
-use crate::{RuleSet, SemanticOutcome};
+use crate::SemanticOutcome;
 
 const HEAD: &str = "\
 interface Work<T: copy> {
@@ -104,13 +104,13 @@ fn an_instance_over_a_plain_function_is_named_by_its_spelling() {
     assert_eq!(symbols(&source), [format!("mix$instance${suffix}")]);
 }
 
-/// [FN-3] a chain is expanded by its length under the draft's rules too.
+/// [FN-3] a chain is expanded by its length in few expansions.
 #[test]
-fn a_chain_is_expanded_by_its_length_under_the_draft_s_rules() {
+fn a_chain_is_expanded_by_its_length() {
     let expansions = [10, 40].map(|depth| {
         let _ = instance_work::take();
         let source = format!("{HEAD}{}{}", chain("B", "same", depth), main(&[format!("mix::<B{depth}, B{depth}>")]));
-        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| {
+        with_semantics(source.as_bytes(), |outcome| {
             assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}");
         });
         instance_work::take().expansions

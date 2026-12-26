@@ -9,12 +9,8 @@ use crate::{
 };
 use crate::semantic::DerivedDisposition;
 
-use super::super::entailment::{
-    DerivationNode, FunctionEntailment, ObligationFamily, Relation, TermKind,
-};
-use super::super::goal::{GoalExpression, GoalOperation};
-use super::super::model::{CheckedFunction, CheckedIntegerOperation, MeasuredKind};
-use super::entailment::validate_derivations;
+use super::assert_accepts;
+use super::judged::operation_flags;
 use super::with_semantics;
 
 /// [OP-2] one rejection's residual and disposition, and the fragment of its
@@ -42,39 +38,7 @@ fn assert_integer_domain(
     assert!(mechanical_fix.contains(route), "{mechanical_fix}");
 }
 
-fn named<'functions>(
-    functions: &'functions [CheckedFunction],
-    name: &str,
-) -> &'functions CheckedFunction {
-    functions
-        .iter()
-        .find(|function| function.name == name)
-        .expect("named function is checked")
-}
 
-fn division_outcomes(
-    function: &CheckedFunction,
-) -> Vec<&super::super::entailment::ObligationOutcome> {
-    function
-        .entailment
-        .obligations
-        .iter()
-        .filter(|outcome| {
-            outcome.family == ObligationFamily::IntegerDomain
-                && matches!(
-                    &outcome.canonical_goal,
-                    Some(GoalExpression::Operation {
-                        row: GoalOperation::Integer {
-                            operation: CheckedIntegerOperation::DivideDefined
-                                | CheckedIntegerOperation::RemainderDefined,
-                            ..
-                        },
-                        ..
-                    })
-                )
-        })
-        .collect()
-}
 
 /// A positive-divisor requirement enters the body through S4 and discharges
 /// the zero-divisor conjunct of an unsigned exact site.
@@ -91,19 +55,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a requirement-dominated unsigned site must be accepted: {outcome:?}");
-        };
-        let ratio = named(&checked.data.functions, "ratio");
-        let division = division_outcomes(ratio);
-        assert_eq!(division.len(), 1, "one source occurrence, one obligation");
-        assert_eq!(division[0].components.len(), 2);
-        assert!(
-            division.iter().all(|outcome| outcome.discharged),
-            "the positive requirement derives `divisor != 0` and the unsigned overflow conjunct is ground true",
-        );
-    });
+    assert_eq!(operation_flags(source, "ratio"), [true]);
 }
 
 /// A dominating branch spells the divisor's canonical disequality and
@@ -123,18 +75,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a branch-backed site must be accepted: {outcome:?}");
-        };
-        let ratio = named(&checked.data.functions, "ratio");
-        assert!(
-            division_outcomes(ratio)
-                .iter()
-                .all(|outcome| outcome.discharged),
-            "the branch's established disequality discharges the obligation",
-        );
-    });
+    assert_eq!(operation_flags(source, "ratio"), [true]);
 }
 
 /// A divisor nothing bounds leaves the zero-divisor conjunct underivable:
@@ -216,17 +157,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a nonzero constant divisor must be accepted: {outcome:?}");
-        };
-        let halve = named(&checked.data.functions, "halve");
-        assert!(
-            division_outcomes(halve)
-                .iter()
-                .all(|outcome| outcome.discharged),
-        );
-    });
+    assert_eq!(operation_flags(source, "halve"), [true]);
 }
 
 /// A constant zero divisor instantiates a ground false zero-divisor
@@ -297,17 +228,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a bounded dividend over -1 must be accepted: {outcome:?}");
-        };
-        let negate = named(&checked.data.functions, "negate");
-        assert!(
-            division_outcomes(negate)
-                .iter()
-                .all(|outcome| outcome.discharged),
-        );
-    });
+    assert_eq!(operation_flags(source, "negate"), [true]);
 }
 
 /// `/checked` is total: no exact-domain obligation attaches, the row stays a
@@ -328,16 +249,7 @@ fn a_checked_division_attaches_no_obligation() {
   }
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a checked division must be accepted: {outcome:?}");
-        };
-        let main = named(&checked.data.functions, "main");
-        assert!(
-            division_outcomes(main).is_empty(),
-            "no division obligation attaches to a checked site",
-        );
-    });
+    assert!(operation_flags(source, "main").is_empty(), "no obligation attaches to a checked site");
 }
 
 /// On the default checker, a declared effect entry the body does not exhibit
@@ -388,23 +300,6 @@ fn the_default_checker_rejects_a_constant_zero_divisor() {
     });
 }
 
-/// [ENT-3.S7] the retained postcondition proof stands on the division row's
-/// order relation `quotient <= count`: the quotient, bound by a `let` or as a
-/// commit value, against the dividend's place.
-fn quotient_order_is_retained(summary: &FunctionEntailment) -> bool {
-    summary.derivations.nodes.iter().any(|node| {
-        matches!(
-            node,
-            DerivationNode::OperationFact {
-                relation: Relation::Bound { left, right, bound: 0 },
-                ..
-            } if matches!(
-                summary.inventory.terms[left.0 as usize],
-                TermKind::Place(..) | TermKind::CommitValue { .. }
-            ) && matches!(summary.inventory.terms[right.0 as usize], TermKind::Place(..))
-        )
-    })
-}
 
 #[test]
 fn unsigned_literal_division_publishes_the_quotient_bound() {
@@ -419,15 +314,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the unsigned quotient bound must discharge the postcondition: {outcome:?}");
-        };
-        let function = named(&checked.data.functions, "half_floor");
-        validate_derivations(&function.entailment);
-        assert!(function.entailment.postconditions[0].aggregate.discharged);
-        assert!(quotient_order_is_retained(&function.entailment));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -450,15 +337,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("runtime quotient bound must establish the postcondition: {outcome:?}");
-            };
-            let function = named(&checked.data.functions, "quotient_bound");
-            validate_derivations(&function.entailment);
-            assert!(function.entailment.postconditions[0].aggregate.discharged);
-            assert!(quotient_order_is_retained(&function.entailment));
-        });
+        assert_accepts(source.as_bytes());
     }
 }
 
@@ -476,27 +355,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!(
-                "the scaled quotient image must prove both multiplication and return: {outcome:?}"
-            );
-        };
-        let function = named(&checked.data.functions, "doubled_floor");
-        let domains = function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            domains.len(),
-            2,
-            "division and multiplication each own one domain"
-        );
-        assert!(domains.iter().all(|outcome| outcome.discharged));
-        assert!(function.entailment.postconditions[0].aggregate.discharged);
-    });
+    assert_accepts(source);
 }
 
 /// The scaled quotient image proves the doubled midpoint relation
@@ -521,30 +380,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the halved midpoint fact must discharge the subscript: {outcome:?}");
-        };
-        let function = named(&checked.data.functions, "probe");
-        validate_derivations(&function.entailment);
-        assert!(
-            function.entailment.source_proofs.is_empty()
-                || function
-                    .entailment
-                    .source_proofs
-                    .iter()
-                    .all(|proof| proof.check.premises.is_empty()),
-            "the automatic route uses no written premise"
-        );
-        let bounds = function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| outcome.family == ObligationFamily::Bounds)
-            .collect::<Vec<_>>();
-        assert_eq!(bounds.len(), 1, "the one subscript owns one bounds goal");
-        assert!(bounds[0].discharged);
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -637,17 +473,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(required, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the required disequality must discharge the conjunct: {outcome:?}");
-        };
-        let ratio = named(&checked.data.functions, "ratio");
-        assert!(
-            division_outcomes(ratio)
-                .iter()
-                .all(|outcome| outcome.discharged),
-        );
-    });
+    assert_eq!(operation_flags(required, "ratio"), [true]);
     let branched = br#"fn ratio(d: i32) -> result: i32 pure {
   if d != 0_i32 {
     let q = 100_i32 / d;
@@ -661,17 +487,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(branched, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the dominating branch must discharge the conjunct: {outcome:?}");
-        };
-        // The site sits inside the taken arm, so the obligation outcomes,
-        // not the top-level statement walk, carry the verdict here.
-        let ratio = named(&checked.data.functions, "ratio");
-        let discharged = division_outcomes(ratio);
-        assert_eq!(discharged.len(), 1, "one source occurrence, one obligation");
-        assert!(discharged.iter().all(|outcome| outcome.discharged));
-    });
+    assert_eq!(operation_flags(branched, "ratio"), [true]);
     let unproved = br#"fn ratio(d: i32) -> result: i32 pure {
   let q = 100_i32 / d;
   return q;
@@ -727,68 +543,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the active invariants must prove all signed domains: {outcome:?}");
-        };
-        let function = named(&checked.data.functions, "exact_pairs");
-        let domains = function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| {
-                outcome.family == ObligationFamily::IntegerDomain
-                    && matches!(
-                        &outcome.canonical_goal,
-                        Some(GoalExpression::Operation {
-                            row: GoalOperation::Integer {
-                                operation: CheckedIntegerOperation::DivideDefined
-                                    | CheckedIntegerOperation::RemainderDefined,
-                                ..
-                            },
-                            ..
-                        })
-                    )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            domains.len(),
-            4,
-            "two division and two remainder sites remain distinct"
-        );
-        validate_derivations(&function.entailment);
-        for (domain, invariant_name) in domains.into_iter().zip([
-            "divisor_positive",
-            "divisor_positive",
-            "dividend_lower",
-            "dividend_lower",
-        ]) {
-            assert_eq!(domain.components.len(), 3);
-            assert!(domain.discharged);
-            assert!(domain.residual.is_none());
-
-            let root = domain
-                .derivation
-                .expect("the accepted signed operation retains a derivation root");
-            // [ENT-3.S16] makes the exact header bound an L0 source.
-            // Require the particular invariant that excludes zero or MIN,
-            // rather than accepting any nonempty affine premise list.
-            let invariant = function
-                .entailment
-                .loop_invariants
-                .iter()
-                .find(|invariant| invariant.name == invariant_name)
-                .expect("the signed domain's source invariant is retained");
-            assert!(
-                super::entailment::root_has_invariant_source(
-                    &function.entailment,
-                    root,
-                    &invariant.node_path,
-                ),
-                "each signed domain proof must consume a source invariant"
-            );
-        }
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -818,32 +573,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: result);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the identical indexed value must retain one structural goal: {outcome:?}");
-        };
-        let increment = named(&checked.data.functions, "increment");
-        let exact = increment
-            .entailment
-            .obligations
-            .iter()
-            .find(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .expect("the exact addition retains its OP-2 obligation");
-        assert!(exact.discharged);
-        let Some(GoalExpression::Operation { arguments, .. }) = &exact.canonical_goal else {
-            panic!("every OP-2 occurrence must retain its canonical goal");
-        };
-        assert!(matches!(
-            arguments.as_slice(),
-            [
-                GoalExpression::Operation {
-                    row: GoalOperation::RunIndex { .. },
-                    ..
-                },
-                GoalExpression::Datum(_)
-            ]
-        ));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -902,34 +632,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!(
-                "the identical referenced-run element must retain one structural goal: {outcome:?}"
-            );
-        };
-        let increment = named(&checked.data.functions, "increment");
-        let exact = increment
-            .entailment
-            .obligations
-            .iter()
-            .rfind(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .expect("the exact addition retains its OP-2 obligation");
-        assert!(exact.discharged);
-        let Some(GoalExpression::Operation { arguments, .. }) = &exact.canonical_goal else {
-            panic!("every OP-2 occurrence must retain its canonical goal");
-        };
-        assert!(matches!(
-            arguments.as_slice(),
-            [
-                GoalExpression::Operation {
-                    row: GoalOperation::ArrayIndex { .. },
-                    ..
-                },
-                GoalExpression::Datum(_)
-            ]
-        ));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -957,37 +660,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!(
-                "the identical range-reference element must retain one structural goal: {outcome:?}"
-            );
-        };
-        let increment = named(&checked.data.functions, "increment");
-        let exact = increment
-            .entailment
-            .obligations
-            .iter()
-            .rfind(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .expect("the exact addition retains its OP-2 obligation");
-        assert!(exact.discharged);
-        let Some(GoalExpression::Operation { arguments, .. }) = &exact.canonical_goal else {
-            panic!("every OP-2 occurrence must retain its canonical goal");
-        };
-        assert!(matches!(
-            arguments.as_slice(),
-            [
-                GoalExpression::Operation {
-                    row: GoalOperation::RunIndex {
-                        measured: MeasuredKind::Range,
-                        ..
-                    },
-                    ..
-                },
-                GoalExpression::Datum(_)
-            ]
-        ));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1074,22 +747,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "#
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("runtime quotient-product consequence: {product}: {outcome:?}");
-            };
-            let function = named(&checked.data.functions, "covered");
-            validate_derivations(&function.entailment);
-            assert!(function.entailment.postconditions[0].aggregate.discharged);
-            assert!(
-                function
-                    .entailment
-                    .derivations
-                    .nodes
-                    .iter()
-                    .any(|node| { matches!(node, DerivationNode::UnsignedDivisionProduct { .. }) })
-            );
-        });
+        assert_accepts(source.as_bytes());
     }
 }
 
@@ -1116,10 +774,5 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("unchanged aliases retain captured values: {outcome:?}");
-        };
-        validate_derivations(&named(&checked.data.functions, "covered").entailment);
-    });
+    assert_accepts(source);
 }

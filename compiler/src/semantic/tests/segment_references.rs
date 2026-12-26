@@ -84,7 +84,7 @@ fn permitted(function: &str, call: &str, after: bool) -> bool {
     let [pair] = found.as_slice() else {
         panic!("{function} has one such pair: {pairs:?}");
     };
-    pair.verdict.is_eligible()
+    pair.verdict.is_granted()
 }
 
 #[test]

@@ -13,14 +13,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use super::with_semantics_under;
+use super::with_semantics;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRootKey, IrStep};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::Step as StateStep;
 use crate::semantic::kernel::state::Point;
 use crate::semantic::model::{BindingId, CheckedStatement, CheckedValue};
-use crate::{RuleSet, SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -536,7 +536,7 @@ fn each_write_of_random_loops_names_the_places_the_drafts_rule_gives() {
         let functions = names.iter().zip(&programs).map(|(name, program)| function(name, program, Form::Aliased, None));
         let source = format!("{}{}{MAIN}", types("u64"), functions.collect::<String>());
         let recording = Recording::keeping(&names.iter().map(String::as_str).collect::<Vec<_>>());
-        with_semantics_under(source.as_bytes(), RuleSet::Active, |outcome| {
+        with_semantics(source.as_bytes(), |outcome| {
             assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{source}\n{outcome:?}");
         });
         let (_, forms) = recording.finish();
@@ -592,13 +592,13 @@ fn without_writes(statements: &[Stmt], start: &[Place]) -> Vec<Stmt> {
 /// rebound references, which is then what is refused.
 ///
 /// As many programs are checked of each kind: a run replaces the box, only
-/// the rule says a write may, none may, and only the draft's rule and not the
-/// active one says so. The last kind is accepted under the active rules.
+/// the rule says a write may, none may, and the rule says so only because a
+/// header takes one place for the several a root is entered on.
 #[test]
 fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
     const EACH: usize = 12;
-    let judged = |source: &str, rule_set| {
-        with_semantics_under(source.as_bytes(), rule_set, |outcome| match &outcome {
+    let judged = |source: &str| {
+        with_semantics(source.as_bytes(), |outcome| match &outcome {
             SemanticOutcome::Complete(_) => None,
             SemanticOutcome::SourceIssue { issue, .. } => {
                 assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
@@ -647,7 +647,7 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
         }
         kinds[kind] += 1;
         let source = format!("{}{}{MAIN}", types("Box<u64>"), function("f", &program, Form::Direct, Some(&kept)));
-        match judged(&source, RuleSet::Draft).as_deref() {
+        match judged(&source).as_deref() {
             None => {
                 assert!(!draft, "accepted, though a write may end `kept`:\n{source}");
                 accepted += 1;
@@ -660,9 +660,6 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
                 assert!(!written_last, "nothing ends {other}:\n{source}");
                 others += 1;
             }
-        }
-        if kind == 3 {
-            assert_eq!(judged(&source, RuleSet::Active), None, "the active rules keep each entering shape:\n{source}");
         }
     }
     eprintln!("{refused} refused, {accepted} accepted, {others} where another reference ends");
@@ -683,7 +680,7 @@ fn key_sets_are_followed_by_root_and_through_an_inner_loop() {
     };
     for (body, ends) in [(two_roots.to_owned(), false), (nested("c"), true), (nested("a"), false)] {
         let source = format!("const names: Array<u8, 2> =[97_u8, 98_u8];\n\nstruct Keys {{\n  a: KeySet;\n  b: KeySet;\n  c: KeySet;\n}}\n\nfn count(m: &ConcurrentHashMap<u8>, {body}  key_set_insert(keys: &keys^.c, key: &names[0_u64..1_u64]);\n  return chosen^.len;\n}}\n\n{MAIN}");
-        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| match &outcome {
+        with_semantics(source.as_bytes(), |outcome| match &outcome {
             SemanticOutcome::Complete(_) => assert!(!ends, "{source}"),
             SemanticOutcome::SourceIssue { issue, .. } => {
                 assert!(ends, "{source}\n{outcome:?}");

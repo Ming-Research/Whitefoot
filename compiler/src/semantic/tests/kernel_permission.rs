@@ -1804,12 +1804,12 @@ fn a_certificate_the_branches_do_not_separate_is_rejected() {
     assert!(passing.is_empty(), "{} certificates are not rejected:\n{}", passing.len(), passing.join("\n"));
 }
 
-/// [PAR-3, OWN-7, PAR-4] two cases the active rules reject hold under the
-/// draft's, and for no branch condition: the iterations of the first write
+/// [PAR-3, OWN-7, PAR-4] two cases hold, and for no branch
+/// condition: the iterations of the first write
 /// `rows^[0].entries[i]` and `rows^[0].entries[j]`, two places wherever i and
 /// j differ, and those of the second all write one constant, a mark.
 #[test]
-fn two_certificates_the_active_rules_reject_hold_under_the_drafts() {
+fn a_certificate_holds_for_two_places_and_for_a_mark() {
     for id in ["range5-neg-nested-access-outer-element", "range5-neg-order-changed-old-inverse"] {
         let certificates = case_certificates(id);
         assert!(!certificates.is_empty(), "{id}: no certificate is judged");

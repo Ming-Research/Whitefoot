@@ -3771,7 +3771,7 @@ pub(crate) struct CheckedProgramData {
     /// never reads it, and it is identical facts-on and facts-off. The
     /// permission ledger below is rendered from it.
     #[cfg(test)]
-    pub(crate) permission: super::permission::PermissionMetadata,
+    pub(crate) permission: super::overlap::table::PermissionTable,
     /// Each function's callable boundary, which `overlap` was formed with.
     #[cfg(test)]
     pub(crate) boundaries: Vec<super::overlap::storage::CalleeBoundary>,

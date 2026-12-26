@@ -2,7 +2,6 @@
 //! [PAR-2, SHARE-2]: the reference finds its entries through the set it was
 //! formed under, so every iteration that names it reads that set.
 
-use super::super::super::loop_permission::LoopVerdict;
 use super::{only_loop, permission_of};
 
 /// `outer_set` uses in every iteration a reference formed before the loop,
@@ -54,7 +53,7 @@ fn own_set_formed(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>, out: &[u64
 #[test]
 fn a_loop_reads_the_key_sets_of_the_references_it_uses() {
     let table = permission_of(ENTRIES_LOOPS.as_bytes());
-    let granted = |name| matches!(only_loop(&table, name).verdict, LoopVerdict::PermittedEligible);
+    let granted = |name| only_loop(&table, name).verdict.is_granted();
     let verdicts = ["outer_set", "own_set_formed"].map(|name| (name, granted(name)));
     assert_eq!(verdicts, [("outer_set", false), ("own_set_formed", false)]);
 }

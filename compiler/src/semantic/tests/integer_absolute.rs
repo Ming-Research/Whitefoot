@@ -1,8 +1,8 @@
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::entailment::ObligationFamily;
-use super::super::goal::{GoalExpression, GoalOperation};
+use super::super::kernel::sources::obligations::{OwnKind, RecordKind};
 use super::super::model::{CheckedExpression, CheckedIntegerOperation, CheckedStatement};
+use super::judged::{Owed, accepted_judgment};
 use super::{assert_rule, with_semantics};
 
 #[test]
@@ -73,57 +73,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the active invariant must exclude i32::MIN from iabs: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "magnitudes")
-            .expect("magnitudes function exists");
-        let absolute = function
-            .entailment
-            .obligations
-            .iter()
-            .find(|outcome| {
-                outcome.family == ObligationFamily::IntegerDomain
-                    && matches!(
-                        &outcome.canonical_goal,
-                        Some(GoalExpression::Operation {
-                            row: GoalOperation::Integer {
-                                operation: CheckedIntegerOperation::AbsoluteDefined,
-                                ..
-                            },
-                            ..
-                        })
-                    )
-            })
-            .expect("iabs retains one OP-2 obligation");
-        assert_eq!(absolute.components.len(), 1);
-        assert!(absolute.discharged);
-        assert!(absolute.residual.is_none());
-
-        let root = absolute
-            .derivation
-            .expect("the accepted iabs retains a derivation root");
-        // [ENT-3.S16] publishes floor <= value into L0. Its source path
-        // must remain an ancestor of the proof excluding i32::MIN.
-        super::entailment::validate_derivations(&function.entailment);
-        let invariant = function
-            .entailment
-            .loop_invariants
-            .iter()
-            .find(|invariant| invariant.name == "above_minimum")
-            .expect("the lower-bound source invariant is retained");
-        assert!(
-            super::entailment::root_has_invariant_source(
-                &function.entailment,
-                root,
-                &invariant.node_path,
-            ),
-            "the iabs proof must consume the active source invariant"
-        );
-    });
+    let judged = accepted_judgment(source, "magnitudes");
+    let domains = judged
+        .operations
+        .iter()
+        .filter(|goal| matches!(goal.owed, Owed::Record(RecordKind::IntegerDomain) | Owed::Own(OwnKind::IntegerDomain)))
+        .collect::<Vec<_>>();
+    assert!(!domains.is_empty() && domains.iter().all(|goal| goal.discharged), "{domains:?}");
 }

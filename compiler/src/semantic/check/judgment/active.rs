@@ -227,7 +227,7 @@ impl Checker<'_, '_> {
             functions,
             postcondition_schedule,
             #[cfg(test)]
-            permission,
+            permission: Default::default(),
             overlap,
             permission_ledger,
         })

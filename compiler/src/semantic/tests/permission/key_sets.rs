@@ -10,8 +10,8 @@
 //! names a reference reads each key set it depends on, and SHARE-2 which sets
 //! those are.
 
-use super::super::super::permission::{Denial, PermissionMetadata, PermissionVerdict};
-use super::{function_table, permission_of};
+use super::super::super::overlap::table::PermissionTable;
+use super::{function_table, left_overlapping, permission_of};
 
 const ITEMS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
 
@@ -427,17 +427,17 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// The active checker's verdict on the last pair of the row whose first
+/// The verdict on the last pair of the row whose first
 /// member is the row's, which is the one beside the write.
-fn active(table: &PermissionMetadata, row: &Row) -> String {
+fn verdict(table: &PermissionTable, row: &Row) -> String {
     let pairs = &function_table(table, row.name).pairs;
     let pair = pairs.iter().rfind(|pair| {
         pair.first.callee_name == row.first && pair.second.callee_name != "a return statement"
     });
-    match pair.map(|pair| &pair.verdict) {
-        Some(PermissionVerdict::PermittedEligible) => "granted".to_owned(),
-        Some(PermissionVerdict::Denied(Denial::Footprint { .. })) => "overlaps".to_owned(),
-        Some(other) => format!("{other:?}"),
+    match pair {
+        Some(pair) if pair.verdict.is_granted() => "granted".to_owned(),
+        Some(pair) if left_overlapping(pair) => "overlaps".to_owned(),
+        Some(pair) => format!("{:?}", pair.verdict),
         None => format!("no such pair in {pairs:?}"),
     }
 }
@@ -447,7 +447,7 @@ fn every_way_to_a_maps_entries_reads_the_key_sets_they_depend_on() {
     let table = permission_of(format!("{}{ENTRY}", source()).as_bytes());
     let wrong = ROWS
         .iter()
-        .map(|row| (row.name, active(&table, row), if row.overlaps { "granted" } else { "overlaps" }))
+        .map(|row| (row.name, verdict(&table, row), if row.overlaps { "granted" } else { "overlaps" }))
         .filter(|(_, verdict, expected)| verdict != expected)
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{wrong:#?}");

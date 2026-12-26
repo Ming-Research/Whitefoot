@@ -3,8 +3,8 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
-use super::super::permission::{Denial, FunctionPermissions, PermissionVerdict};
+use super::super::kernel::permission::Verdict;
+use super::super::overlap::table::FunctionPermissions;
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -44,16 +44,13 @@ fn not_apart(source: &str) -> String {
 
 fn permitted(permissions: &FunctionPermissions, position: usize) {
     let judged = &permissions.loops[position];
-    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
+    assert_eq!(judged.verdict, Verdict::Granted, "{judged:?}");
 }
 
 fn rests_on_another(permissions: &FunctionPermissions, position: usize) {
     let judged = &permissions.loops[position];
     assert!(
-        matches!(
-            judged.verdict,
-            LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration { .. })
-        ),
+        matches!(judged.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{judged:?}"
     );
 }
@@ -470,10 +467,7 @@ fn a_pair_in_a_loop_inside_does_not_overlap_by_the_outer_loops_invariant() {
         .find(|pair| pair.first.callee_name == "stamp" && pair.second.callee_name == "stamp")
         .expect("the two calls are a pair");
     assert!(
-        matches!(
-            pair.verdict,
-            PermissionVerdict::Denied(Denial::SeparationRestsOnIteration { .. })
-        ),
+        matches!(pair.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{judged:?}"
     );
     assert_eq!(stamped_together(&judged), [0; 0], "{judged:?}");

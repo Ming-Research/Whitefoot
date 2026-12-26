@@ -23,6 +23,8 @@ use crate::NodePath;
 pub(in crate::semantic) mod recognize;
 pub(in crate::semantic) mod split;
 pub(in crate::semantic) mod storage;
+#[cfg(test)]
+pub(crate) mod table;
 
 pub(crate) use recognize::{ConditionalCall, conditional_call};
 pub(crate) use storage::CallStoragePair;

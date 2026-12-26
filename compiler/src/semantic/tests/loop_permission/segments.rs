@@ -1,8 +1,8 @@
 //! [PAR-2, REF-4] a loop that forms `&s[i]` reads the length of segment i,
 //! which is part of the element iteration i writes.
 
-use super::super::segment_references::FUNCTIONS;
-use super::{LoopDenial, LoopVerdict, denial, only_loop, permission_of, permitted};
+use super::super::super::kernel::permission::Verdict;
+use super::{left_overlapping, only_loop, permission_of, permitted};
 
 #[test]
 fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
@@ -23,7 +23,7 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
     let table = permission_of(include_bytes!("all_of_segments.wf"));
     for name in ["own", "own_formed_inside"] {
         let judged = only_loop(&table, name);
-        assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{name}");
+        assert_eq!(judged.verdict, Verdict::Granted, "{name}");
     }
     for name in [
         "beside_segment",
@@ -37,8 +37,7 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
         "index_chosen",
         "histogram",
     ] {
-        let refused = denial(only_loop(&table, name), 2);
-        assert!(matches!(refused, LoopDenial::SharedWrite { .. }), "{name}: {refused:?}");
+        assert!(left_overlapping(only_loop(&table, name)));
     }
     for (name, apart) in [
         ("pair_apart", true),
@@ -48,6 +47,6 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
     ] {
         let pairs = &table.named(name).expect("a permission table").pairs;
         let calls = pairs.first().expect("the pair of the two calls");
-        assert_eq!(calls.verdict.is_eligible(), apart, "{name}: {:?}", calls.verdict);
+        assert_eq!(calls.verdict.is_granted(), apart, "{name}: {:?}", calls.verdict);
     }
 }

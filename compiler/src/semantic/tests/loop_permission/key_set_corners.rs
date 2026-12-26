@@ -2,7 +2,6 @@
 //! another iteration may write, and loops that must keep their permission
 //! beside a set no iteration writes.
 
-use super::super::super::loop_permission::LoopVerdict;
 use super::{only_loop, permission_of};
 
 /// `next_set` reads the set the next iteration writes, and `last_set` one
@@ -106,7 +105,7 @@ fn a_loop_reads_the_key_set_another_iteration_may_write() {
     ];
     let verdicts = expected.map(|(name, _)| {
         let verdict = &only_loop(&table, name).verdict;
-        (name, matches!(verdict, LoopVerdict::PermittedEligible))
+        (name, verdict.is_granted())
     });
     assert_eq!(verdicts, expected);
 }

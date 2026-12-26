@@ -4,7 +4,7 @@
 //! segment another iteration writes, and below an element a loop replaces.
 
 use super::super::permission::permission_of;
-use crate::semantic::loop_permission::LoopVerdict;
+use crate::semantic::kernel::permission::Verdict;
 
 pub(in crate::semantic::tests) const FUNCTIONS: &str = r#"const widths: Array<u64, 2> =[1_u64, 2_u64];
 
@@ -165,7 +165,7 @@ fn a_segments_length_read_is_found_wherever_the_reference_is_formed() {
             .pairs
             .iter()
             .filter(|pair| pair.first.callee_name == first && pair.second.callee_name == second)
-            .map(|pair| pair.verdict.is_eligible())
+            .map(|pair| pair.verdict.is_granted())
             .collect::<Vec<_>>();
         (name, found)
     });
@@ -178,7 +178,7 @@ fn a_loop_reads_the_length_of_the_segment_it_forms_and_of_no_other() {
     let loops = LOOPS.map(|(name, _)| {
         let found = &table.named(name).expect("the function's table").loops;
         assert_eq!(found.len(), 1, "{name} has one loop");
-        (name, matches!(found[0].verdict, LoopVerdict::PermittedEligible))
+        (name, matches!(found[0].verdict, Verdict::Granted))
     });
     assert_eq!(loops, LOOPS);
 }

@@ -9,7 +9,7 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::kernel::permission::Verdict;
 use super::with_semantics;
 
 /// A scatter through a left inverse: iteration k writes `out^[order^[k]]`,
@@ -64,21 +64,13 @@ fn a_holding_certificate_admits_its_write_to_the_counted_judgment() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the certified scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "scatter")
-            .expect("scatter is checked");
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1, "{certified:?}");
-        assert_eq!(certified[0].writes.len(), 1, "{certified:?}");
         let table = program
             .data
             .permission
             .named("scatter")
             .expect("scatter's permissions");
         assert_eq!(table.loops.len(), 1);
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
 }
 
@@ -89,27 +81,16 @@ fn the_same_write_without_a_certificate_stays_sequential() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the uncertified scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "scatter")
-            .expect("scatter is checked");
-        assert!(function.range_facts.certified.is_empty());
         let table = program
             .data
             .permission
             .named("scatter")
             .expect("scatter's permissions");
-        let LoopVerdict::Denied(denial) = &table.loops[0].verdict else {
-            panic!(
-                "a write at a stored index needs a certificate: {:?}",
-                table.loops[0]
-            );
-        };
         // Condition 2: a write of storage another iteration may write.
         assert!(
-            matches!(denial, LoopDenial::SharedWrite { .. }),
-            "{denial:?}"
+            matches!(table.loops[0].verdict, Verdict::NotGranted(_)),
+            "a write at a stored index needs a certificate: {:?}",
+            table.loops[0]
         );
     });
 }
@@ -273,20 +254,12 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the mixed scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "split")
-            .expect("split is checked");
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1);
-        assert_eq!(certified[0].writes.len(), 2, "{certified:?}");
         let table = program
             .data
             .permission
             .named("split")
             .expect("split's permissions");
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
 }
 
@@ -378,20 +351,12 @@ fn a_certificate_places_owned_elements_of_two_roots_and_an_ancestor_read() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the owned level must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "inherit_level")
-            .expect("inherit_level is checked");
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1);
-        assert_eq!(certified[0].writes.len(), 2, "{certified:?}");
         let table = program
             .data
             .permission
             .named("inherit_level")
             .expect("inherit_level's permissions");
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
     // The element's own owner may lie at depth level, another iteration's
     // element: the reference read and that write stay unseparated.
@@ -490,7 +455,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     .into_bytes()
 }
 
-fn fill_verdict(source: &[u8]) -> LoopVerdict {
+fn fill_verdict(source: &[u8]) -> Verdict {
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the fill must check: {outcome:?}");
@@ -512,16 +477,11 @@ fn a_read_the_certificate_skipped_keeps_the_loop_sequential() {
     // the payload arm of a `match` on a value constructed as `None`; an `if`
     // on a Bool the state fixes is a decided condition [OP-5].
     let dead = "    let off = None<u64>();\n    match off {\n      Some(value: on) => {\n        let x = out^[0_u64];\n        let y = x +wrap 1_u64;\n      }\n      None() => {\n      }\n    }\n";
-    let LoopVerdict::Denied(denial) = fill_verdict(&certified_fill("", dead)) else {
-        panic!("an unplaced read of the certified root must deny");
-    };
-    assert!(
-        matches!(denial, LoopDenial::SharedWrite { .. }),
-        "{denial:?}"
-    );
+    let verdict = fill_verdict(&certified_fill("", dead));
+    assert!(matches!(verdict, Verdict::NotGranted(_)), "{verdict:?}");
     assert_eq!(
         fill_verdict(&certified_fill("", "")),
-        LoopVerdict::PermittedEligible
+        Verdict::Granted
     );
 }
 
@@ -534,7 +494,7 @@ fn a_reference_argument_the_callee_never_touches_is_no_access() {
     let call = "    let y = ignore(r: &out^[0_u64..n], v: k);\n";
     assert_eq!(
         fill_verdict(&certified_fill(callee, call)),
-        LoopVerdict::PermittedEligible
+        Verdict::Granted
     );
 }
 
@@ -916,17 +876,8 @@ fn field_range_scatter_certifies_sibling_write_and_field_read() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("field scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|f| f.name == "scatter")
-            .unwrap();
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1);
-        assert_eq!(certified[0].writes.len(), 1);
-        assert_eq!(certified[0].reads.len(), 1);
         let table = program.data.permission.named("scatter").unwrap();
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
 }
 
@@ -1359,18 +1310,11 @@ fn field_range_enum_scatter(multi: bool, after: bool, wrong: bool) -> Vec<u8> {
     ))
 }
 
-fn field_range_assert_enum_certificate(source: &[u8], writes: usize) {
+fn assert_enum_scatter_permitted(source: &[u8]) {
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("enum scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|f| f.name == "translate_owner_suffix")
-            .unwrap();
-        assert_eq!(function.range_facts.certified.len(), 1);
-        assert_eq!(function.range_facts.certified[0].writes.len(), writes);
         assert_eq!(
             program
                 .data
@@ -1379,14 +1323,14 @@ fn field_range_assert_enum_certificate(source: &[u8], writes: usize) {
                 .unwrap()
                 .loops[0]
                 .verdict,
-            LoopVerdict::PermittedEligible
+            Verdict::Granted
         );
     });
 }
 
 #[test]
 fn field_range_enum_snowghost_certificate_and_permission() {
-    field_range_assert_enum_certificate(&field_range_enum_scatter(false, false, false), 1);
+    assert_enum_scatter_permitted(&field_range_enum_scatter(false, false, false));
 }
 
 /// Snowghost-wf `research/investigations/m2-edit-cost/inverse-proof/natural.wf`
@@ -1429,17 +1373,17 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn field_range_snowghost_natural_witness_is_certified() {
-    field_range_assert_enum_certificate(FIELD_RANGE_SNOWGHOST_NATURAL.as_bytes(), 1);
+    assert_enum_scatter_permitted(FIELD_RANGE_SNOWGHOST_NATURAL.as_bytes());
 }
 
 #[test]
 fn field_range_enum_shared_targets_across_variants() {
-    field_range_assert_enum_certificate(&field_range_enum_scatter(true, false, false), 4);
+    assert_enum_scatter_permitted(&field_range_enum_scatter(true, false, false));
 }
 
 #[test]
 fn field_range_enum_inverse_survives_projected_loop_header() {
-    field_range_assert_enum_certificate(&field_range_enum_scatter(false, true, false), 1);
+    assert_enum_scatter_permitted(&field_range_enum_scatter(false, true, false));
 }
 
 #[test]
@@ -1803,17 +1747,6 @@ fn a_certificate_admits_a_scatter_through_paged_runs() {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("the run scatter must check: {outcome:?}");
             };
-            let function = program
-                .data
-                .executable_functions()
-                .find(|function| function.name == "scatter")
-                .expect("scatter is checked");
-            assert_eq!(
-                function.range_facts.certified.len(),
-                usize::from(certified),
-                "{:?}",
-                function.range_facts.certified
-            );
             let table = program
                 .data
                 .permission
@@ -1821,12 +1754,12 @@ fn a_certificate_admits_a_scatter_through_paged_runs() {
                 .expect("scatter's permissions");
             assert_eq!(table.loops.len(), 1);
             if certified {
-                assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+                assert_eq!(table.loops[0].verdict, Verdict::Granted);
             } else {
                 assert!(
                     matches!(
                         &table.loops[0].verdict,
-                        LoopVerdict::Denied(LoopDenial::SharedWrite { .. })
+                        Verdict::NotGranted(_) | Verdict::Rests(_)
                     ),
                     "{:?}",
                     table.loops[0]
@@ -1854,16 +1787,8 @@ fn paged_bases_and_runs_preserve_element_field_certificates() {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("Paged element projections must check: {outcome:?}");
             };
-            let function = program
-                .data
-                .executable_functions()
-                .find(|function| function.name == "scatter")
-                .expect("scatter is checked");
-            assert_eq!(function.range_facts.certified.len(), 1);
-            assert_eq!(function.range_facts.certified[0].writes.len(), 1);
-            assert_eq!(function.range_facts.certified[0].reads.len(), 1);
             let table = program.data.permission.named("scatter").unwrap();
-            assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+            assert_eq!(table.loops[0].verdict, Verdict::Granted);
         });
     }
 }

@@ -23,7 +23,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "spread", 2);
+    overlapping(source, "spread");
 }
 
 /// [PAR-2, SHARE-2] one selection's positions name distinct entries.
@@ -66,7 +66,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "both", 2);
+    overlapping(source, "both");
 }
 
 /// [PAR-2, OWN-7, SHARE-2] the same with no read of the entries' length in
@@ -89,7 +89,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "spread", 2);
+    overlapping(source, "spread");
 }
 
 /// [PAR-2, OWN-7] each iteration's range starts elsewhere, so every
@@ -111,7 +111,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "gather", 2);
+    overlapping(source, "gather");
 }
 
 /// [PAR-2, OWN-7] the same with no read of the run's length in the body, so
@@ -134,7 +134,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "gather", 2);
+    overlapping(source, "gather");
 }
 
 /// [PAR-2, REF-4] a range formed again from one start keeps each position's
@@ -182,7 +182,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "spread", 2);
+    overlapping(source, "spread");
 }
 
 /// [PAR-2, OWN-7] the loop's own counter is a moving start: iteration `at`
@@ -205,7 +205,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "gather", 2);
+    overlapping(source, "gather");
 }
 
 /// [PAR-2, OWN-7, REF-4] a range from a fixed start below a range from a moving
@@ -230,7 +230,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "gather", 2);
+    overlapping(source, "gather");
 }
 
 /// [PAR-2, OWN-7] a call that writes its element argument is the same write.
@@ -257,7 +257,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source, "gather", 2);
+    overlapping(source, "gather");
 }
 
 /// [PAR-2, SHARE-2] a selection of entries to write notes its keys in the
@@ -281,8 +281,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let denial = denied(source.as_bytes(), "fill", 2);
-    assert!(matches!(denial, LoopDenial::EntersMap { .. }), "{denial:?}");
+    overlapping(source.as_bytes(), "fill");
     let reading = source
         .replace("    set entries^[at] = Some<u8>(value: 1_u8);\n", "    let count = beside^.len;\n")
         .replace("  return unit;\n", "  map_clear::<u8>(map: m);\n  return unit;\n");
@@ -316,8 +315,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         "    let beside = &m^[key];",
         "    if at < 3_u64 {\n      let beside = &m^[key];\n    }",
     ] {
-        let denial = denied(source("", "", selection, "").as_bytes(), "fill", 2);
-        assert!(matches!(denial, LoopDenial::EntersMap { .. }), "{selection}: {denial:?}");
+        overlapping(source("", "", selection, "").as_bytes(), "fill");
     }
     let other = source(
         "n: &ConcurrentHashMap<u8>, ",
@@ -342,6 +340,5 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let denial = denied(aliased, "fill", 2);
-    assert!(matches!(denial, LoopDenial::EntersMap { .. }), "{denial:?}");
+    overlapping(aliased, "fill");
 }

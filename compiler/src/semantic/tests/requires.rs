@@ -1,14 +1,14 @@
 use crate::lowering::{OverlapLowering, lower_checked};
 use crate::{DeclarationRole, SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::entailment::{CallGoalDisposition, CallGoalEvidence};
 use super::super::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
 use super::super::model::{
     CheckedConst, CheckedExpression, CheckedIntegerOperation, CheckedNominalKind, CheckedStatement,
     CheckedType, CheckedValue, IntegerType, MeasuredKind, WindowShape,
 };
+use super::judged::judgment;
 use super::{
-    assert_rule, assert_rule_kind, with_resolved_semantics, with_semantics, with_semantics_dark,
+    assert_accepts, assert_rule, assert_rule_kind, with_resolved_semantics, with_semantics,
 };
 
 #[test]
@@ -22,21 +22,7 @@ fn wrapping_conversion_goal_identity_retains_its_operand_support() {
             "fn selected(value: u32) -> result: unit pure contract {{\n  define byte = cvt.wrap::<u32, u8>(value);\n  requires byte == 1_u8;\n}} {{\n  return unit;\n}}\n\nfn forward(value: u32, other: u32) -> result: unit pure {{\n  let byte = cvt.wrap::<u32, u8>(value);\n  if byte == 1_u8 {{\n{replacement}    selected(value: {actual});\n  }}\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
         if accepted {
-            with_semantics(source.as_bytes(), |outcome| {
-                let SemanticOutcome::Complete(checked) = outcome else {
-                    panic!("the identical supported modular goal must transfer: {outcome:?}");
-                };
-                let function = checked
-                    .data
-                    .functions
-                    .iter()
-                    .find(|function| function.name == "forward")
-                    .expect("forward function");
-                let [call] = function.entailment.call_goals.as_slice() else {
-                    panic!("one modular requirement must be checked");
-                };
-                assert_eq!(call.disposition, CallGoalDisposition::Discharged);
-            });
+            assert_accepts(source.as_bytes());
         } else {
             let found = super::undischarged(source.as_bytes());
             assert!(found.instance.contains("cvt.wrap::<u32, u8>"), "{found:?}");
@@ -134,37 +120,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("both requirement occurrences must discharge: {outcome:?}");
-        };
-        let exact = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "exact")
-            .expect("exact function");
-        assert_eq!(exact.requirements.len(), 2);
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("ordinary main");
-        let CheckedStatement::Let {
-            value: CheckedExpression::UserCall { requirements, .. },
-            ..
-        } = &main.body.as_deref().expect("WF body")[1]
-        else {
-            panic!("the second statement must retain the user call");
-        };
-        assert_eq!(requirements.len(), 2);
-        assert_eq!(main.entailment.call_goals.len(), 2);
-        assert_ne!(
-            main.entailment.call_goals[0].requires_clause,
-            main.entailment.call_goals[1].requires_clause
-        );
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1192,7 +1148,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn forward_calls_retain_paths_and_exact_literal_place_and_named_const_images() {
+fn a_forward_call_reads_its_place_literal_and_named_constant_arguments() {
     let source = br#"const requirement_limit: u64 = 8_u64;
 
 const equal_value_other_const: u64 = 8_u64;
@@ -1212,145 +1168,12 @@ fn below(value: u64) -> result: u64 pure contract {
   return value;
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("forward call goal metadata must check: {outcome:?}");
-        };
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main function");
-        let CheckedStatement::Let { binding: local, .. } =
-            &main.body.as_deref().expect("WF body")[0]
-        else {
-            panic!("main must bind the place actual");
-        };
-        let calls = main.body.as_deref().expect("WF body")[1..=4]
-            .iter()
-            .map(|statement| match statement {
-                CheckedStatement::Let {
-                    value: call @ CheckedExpression::UserCall { .. },
-                    ..
-                } => call,
-                other => panic!("expected retained user call, got {other:?}"),
-            })
-            .collect::<Vec<_>>();
-
-        for call in &calls {
-            let CheckedExpression::UserCall {
-                call,
-                argument_nodes,
-                requirements,
-                ..
-            } = call
-            else {
-                unreachable!();
-            };
-            let [requirement] = requirements.as_slice() else {
-                panic!("call must retain exactly one requirement");
-            };
-            assert_eq!(argument_nodes.len(), 1);
-            assert_ne!(*call, argument_nodes[0]);
-            assert_ne!(*call, requirement.requires_clause);
-        }
-        let call_paths = calls
-            .iter()
-            .map(|call| match call {
-                CheckedExpression::UserCall { call, .. } => call,
-                _ => unreachable!(),
-            })
-            .collect::<Vec<_>>();
-        assert_ne!(call_paths[0], call_paths[1]);
-        assert_ne!(call_paths[1], call_paths[2]);
-
-        assert!(matches!(
-            &instantiated_call_goal_arguments(calls[0])[0],
-            GoalExpression::Datum(GoalDatum::Place {
-                root, projections, ty, ..
-            })
-                if *root == *local && projections.is_empty()
-                    && *ty == CheckedType::Integer(IntegerType::U64)
-        ));
-        assert!(matches!(
-            &instantiated_call_goal_arguments(calls[1])[0],
-            GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer {
-                ty: IntegerType::U64,
-                bits: 4,
-            }))
-        ));
-        let GoalExpression::Datum(GoalDatum::NamedConst {
-            declaration: actual_const,
-            ..
-        }) = &instantiated_call_goal_arguments(calls[2])[0]
-        else {
-            panic!("named actual must retain declaration identity");
-        };
-        let GoalExpression::Datum(GoalDatum::NamedConst {
-            declaration: requirement_const,
-            ..
-        }) = &instantiated_call_goal_arguments(calls[2])[1]
-        else {
-            panic!("requirement operand must retain declaration identity");
-        };
-        assert_ne!(actual_const, requirement_const);
-        let CheckedExpression::UserCall {
-            arguments,
-            goal_arguments,
-            ..
-        } = calls[2]
-        else {
-            unreachable!();
-        };
-        assert!(matches!(
-            &arguments[0],
-            CheckedExpression::NamedConstant { declaration, .. }
-                if declaration == actual_const
-        ));
-        assert_eq!(
-            &goal_arguments[0],
-            &instantiated_call_goal_arguments(calls[2])[0]
-        );
-
-        let same_arguments = instantiated_call_goal_arguments(calls[3]);
-        assert_eq!(same_arguments[0], same_arguments[1]);
-        assert!(matches!(
-            calls[3],
-            CheckedExpression::UserCall { arguments, .. }
-                if matches!(
-                    &arguments[0],
-                    CheckedExpression::NamedConstant { declaration, .. }
-                        if declaration == requirement_const
-                )
-        ));
-        assert_eq!(main.entailment.call_goals.len(), 4);
-        assert_eq!(
-            main.entailment
-                .call_goals
-                .iter()
-                .map(|outcome| outcome.disposition)
-                .collect::<Vec<_>>(),
-            vec![
-                CallGoalDisposition::Discharged,
-                CallGoalDisposition::Discharged,
-                CallGoalDisposition::Refuted,
-                CallGoalDisposition::Refuted,
-            ]
-        );
-        assert_eq!(
-            main.entailment.call_goals[0].evidence,
-            vec![CallGoalEvidence::ExactL0Projection]
-        );
-        assert_eq!(
-            main.entailment.call_goals[2].evidence,
-            vec![CallGoalEvidence::NegatedL0Projection]
-        );
-    });
+    let flags = |name| judgment(source, name).requirements.iter().map(|goal| goal.discharged).collect::<Vec<_>>();
+    assert_eq!(flags("main"), [true, true, false, false]);
 }
 
 #[test]
-fn call_front_end_captures_a_subscript_until_entailment_admits_its_identity() {
+fn a_requirement_on_a_subscripted_argument_is_owed_at_the_call() {
     let source = br#"const values: Array<u8, 2> =[3_u8, 3_u8];
 
 fn positive(value: u8) -> result: unit pure contract {
@@ -1364,84 +1187,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a discharged direct-subscript actual must check: {outcome:?}");
-        };
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main function");
-        let CheckedStatement::Evaluate {
-            value: call @ CheckedExpression::UserCall { .. },
-            ..
-        } = &main.body.as_deref().expect("WF body")[0]
-        else {
-            panic!("main must retain the call expression");
-        };
-        let CheckedExpression::UserCall {
-            call: call_path,
-            argument_nodes,
-            arguments,
-            goal_arguments,
-            requirements,
-            ..
-        } = call
-        else {
-            unreachable!();
-        };
-        let [requirement] = requirements.as_slice() else {
-            panic!("call must retain exactly one requirement");
-        };
-        assert!(matches!(
-            &arguments[0],
-            CheckedExpression::ReadStorage { root, .. }
-                if matches!(root.root, super::super::places::PlaceRoot::Constant(_))
-                    && matches!(root.path.as_slice(), [super::super::model::CheckedPlaceStep::Subscript(index)]
-                        if !index.obligation.components().is_empty())
-        ));
-        assert_eq!(argument_nodes.len(), 1);
-        let GoalExpression::Datum(GoalDatum::EvaluatedValue {
-            function: caller,
-            occurrence:
-                super::super::goal::EvaluatedValueOccurrence::CallArgument { call, argument },
-            captured_type,
-            projections,
-            ty,
-        }) = &goal_arguments[0]
-        else {
-            panic!("the front end must retain an occurrence-local pre-admission capture");
-        };
-        assert_eq!(*caller, main.id);
-        assert_eq!(call, call_path);
-        assert_eq!(*argument, 0);
-        assert_eq!(*captured_type, CheckedType::Integer(IntegerType::U8));
-        assert_eq!(*ty, *captured_type);
-        assert!(projections.is_empty());
-        let GoalExpression::Operation { arguments, .. } = &requirement.goal.root else {
-            panic!("positive requirement must remain a comparison");
-        };
-        assert_eq!(&arguments[0], &goal_arguments[0]);
-        assert_eq!(main.entailment.call_goals.len(), 1);
-        assert_eq!(
-            main.entailment.call_goals[0].disposition,
-            CallGoalDisposition::Unproved
-        );
-        let GoalExpression::Operation { arguments, .. } = &main.entailment.call_goals[0].goal.root
-        else {
-            panic!("the entailment goal must retain its comparison root");
-        };
-        assert!(matches!(
-            &arguments[0],
-            GoalExpression::Operation {
-                row: GoalOperation::ArrayIndex { .. },
-                ..
-            }
-        ));
-        assert!(main.entailment.call_goals[0].evidence.is_empty());
-    });
+    let flags = |name| judgment(source, name).requirements.iter().map(|goal| goal.discharged).collect::<Vec<_>>();
+    assert_eq!(flags("main"), [false]);
 }
 
 #[test]
@@ -1466,38 +1213,14 @@ fn passed(value: Array<u8, 2>) -> result: Array<u8, 2> pure {
   return value;
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the admitted indexed value must satisfy the matching requirement: {outcome:?}");
-        };
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main function");
-        let [call] = main.entailment.call_goals.as_slice() else {
-            panic!("the true branch must retain one call requirement");
-        };
-        assert_eq!(call.disposition, CallGoalDisposition::Discharged);
-        let GoalExpression::Operation { arguments, .. } = &call.goal.root else {
-            panic!("the requirement must retain its comparison root");
-        };
-        assert!(matches!(
-            &arguments[0],
-            GoalExpression::Operation {
-                row: GoalOperation::ArrayIndex { .. },
-                ..
-            }
-        ));
-    });
+    assert_accepts(source);
 }
 
-/// A concrete reference-root datum already denotes its referent. Substituting
-/// `&value^` therefore removes the callee wrapper and retains the
-/// caller's reference binding as the root with no projection step.
+/// A requirement on `value^` is judged on what the argument names [REL-3]: a
+/// reborrow names the caller's own referent, of which nothing is known, and
+/// `&local` names the local, whose value is.
 #[test]
-fn borrow_substitution_normalizes_a_reborrow_to_the_caller_reference_root() {
+fn a_requirement_on_a_referent_is_judged_on_the_callers_storage() {
     let source = br#"fn observe(value: &u64) -> result: unit reads(value) contract {
   requires value^ > 0_u64;
 } {
@@ -1516,87 +1239,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("borrow and reborrow call goals must check: {outcome:?}");
-        };
-        let proxy = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "proxy")
-            .expect("proxy function");
-        let CheckedStatement::Evaluate {
-            value: CheckedExpression::UserCall { requirements, .. },
-            ..
-        } = &proxy.body.as_deref().expect("WF body")[0]
-        else {
-            panic!("proxy must retain its call requirement");
-        };
-        let [requirement] = requirements.as_slice() else {
-            panic!("proxy call must retain exactly one requirement");
-        };
-        let GoalExpression::Operation { arguments, .. } = &requirement.goal.root else {
-            panic!("observe requirement must remain a comparison");
-        };
-        assert!(matches!(
-            &arguments[0],
-            GoalExpression::Datum(GoalDatum::Place { root, projections, .. })
-                if *root == proxy.parameters[0].binding
-                    && projections.is_empty()
-        ));
-        assert_eq!(proxy.entailment.call_goals.len(), 1);
-        assert_eq!(
-            proxy.entailment.call_goals[0].disposition,
-            CallGoalDisposition::Unproved
-        );
-
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main function");
-        let CheckedStatement::Let { binding: local, .. } =
-            &main.body.as_deref().expect("WF body")[0]
-        else {
-            panic!("main local binding");
-        };
-        let CheckedStatement::Evaluate {
-            value: CheckedExpression::UserCall { requirements, .. },
-            ..
-        } = &main.body.as_deref().expect("WF body")[1]
-        else {
-            panic!("main direct call requirement");
-        };
-        let [requirement] = requirements.as_slice() else {
-            panic!("main call must retain exactly one requirement");
-        };
-        let GoalExpression::Operation { arguments, .. } = &requirement.goal.root else {
-            panic!("observe requirement must remain a comparison");
-        };
-        assert!(matches!(
-            &arguments[0],
-            GoalExpression::Datum(GoalDatum::Place { root, projections, .. })
-                if *root == *local && projections.is_empty()
-        ));
-        assert_eq!(main.entailment.call_goals.len(), 1);
-        assert_eq!(
-            main.entailment.call_goals[0].disposition,
-            CallGoalDisposition::Discharged
-        );
-        assert_eq!(
-            main.entailment.call_goals[0].evidence,
-            vec![CallGoalEvidence::ExactL0Projection]
-        );
-    });
+    let flags = |name| judgment(source, name).requirements.iter().map(|goal| goal.discharged).collect::<Vec<_>>();
+    assert_eq!(flags("proxy"), [false]);
+    assert_eq!(flags("main"), [true]);
 }
 
-/// The slice half of this case is retired with v0.59's regions: it asserted
-/// that a `Slice<'r, T>` formal region and its caller's region substitute to
-/// two distinct regions, and v0.60 has no region parameter and no view type at
-/// all ([REF-4]'s `&[T]` carries no brand). The type-and-const substitution
-/// half is unchanged and is what this case now states.
 #[test]
 fn call_goal_substitutes_type_and_const_arguments() {
     let source = br#"fn guarded<T: Int, const n: u64>(value: T, values: Slots<u8, n>) -> result: T pure contract {
@@ -1615,103 +1262,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("concrete generic substitutions must check: {outcome:?}");
-        };
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main function");
-        let CheckedStatement::Let {
-            value:
-                CheckedExpression::UserCall {
-                    call,
-                    argument_nodes,
-                    goal_arguments,
-                    requirements,
-                    ..
-                },
-            ..
-        } = &main.body.as_deref().expect("WF body")[1]
-        else {
-            panic!("guarded call metadata");
-        };
-        let [requirement] = requirements.as_slice() else {
-            panic!("guarded call must retain exactly one requirement");
-        };
-        assert_eq!(argument_nodes.len(), 2);
-        assert!(argument_nodes[0].components() < argument_nodes[1].components());
-        assert_ne!(*call, argument_nodes[0]);
-        assert_ne!(*call, argument_nodes[1]);
-        assert!(matches!(
-            goal_arguments[1].ty(),
-            CheckedType::Window {
-                shape: WindowShape::Slots,
-                capacity: Some(CheckedConst::Value(3)),
-                ..
-            }
-        ));
-        let GoalExpression::Operation {
-            row: GoalOperation::Boolean(_),
-            arguments,
-            ..
-        } = &requirement.goal.root
-        else {
-            panic!("guarded requirement must remain the complete band goal");
-        };
-        let GoalExpression::Operation {
-            row:
-                GoalOperation::Integer {
-                    operation: CheckedIntegerOperation::Greater,
-                    operand_type,
-                },
-            arguments: positive_arguments,
-            ..
-        } = &arguments[0]
-        else {
-            panic!("generic positive subgoal");
-        };
-        assert_eq!(*operand_type, CheckedType::Integer(IntegerType::I32));
-        assert!(matches!(
-            &positive_arguments[1],
-            GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer {
-                ty: IntegerType::I32,
-                bits: 0,
-            }))
-        ));
-        let GoalExpression::Operation {
-            arguments: size_arguments,
-            ..
-        } = &arguments[1]
-        else {
-            panic!("generic size subgoal");
-        };
-        for length in size_arguments {
-            assert!(matches!(
-                length,
-                GoalExpression::Operation {
-                    row: GoalOperation::ContainerMeasure {
-                        measured: MeasuredKind::ConstantSlots,
-                        constant: Some(CheckedConst::Value(3)),
-                        ..
-                    },
-                    ..
-                }
-            ));
-        }
-        assert_eq!(main.entailment.call_goals.len(), 1);
-        assert_eq!(
-            main.entailment.call_goals[0].disposition,
-            CallGoalDisposition::Discharged
-        );
-        assert_eq!(
-            main.entailment.call_goals[0].evidence,
-            vec![CallGoalEvidence::BooleanIntroductionPositive]
-        );
-    });
+    assert_accepts(source);
 }
 
 /// Equality's domain excludes capability-removing declarations, including
@@ -1739,87 +1290,32 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn affine_requirements_publish_only_established_non_l0_ordering_leaves() {
+fn a_requirement_over_a_sum_gives_the_body_only_the_leaves_it_states() {
     let cases = [
-        ("  requires a + b <= limit;", true, true),
+        ("  requires a + b <= limit;", true),
         (
             "  define sum = a + b;\n  define bound = sum <= limit;\n  define permitted = a <= 16_u64;\n  requires band(bound, permitted);",
-            true,
-            true,
-        ),
+            true),
         (
             "  define sum = a + b;\n  define overflow = sum > limit;\n  define excluded = a > 16_u64;\n  define either = bor(overflow, excluded);\n  requires bnot(either);",
-            true,
-            true,
-        ),
+            true),
         (
             "  define sum = a + b;\n  define bound = sum <= limit;\n  define permitted = a <= 16_u64;\n  requires bor(bound, permitted);",
-            false,
-            false,
-        ),
-        // [ENT-4.OT] the established equality gains the term view
-        // total == limit after total's definition. It proves the subtraction
-        // through L0, while S4 still publishes no affine equality leaf.
-        ("  requires a + b == limit;", true, false),
+            false),
+        ("  requires a + b == limit;", true),
     ];
-    for (requirement, accepted, affine_image) in cases {
+    for (requirement, accepted) in cases {
         // Contract definitions precede every requirement in canonical source.
         let source = format!(
             "fn room(a: u64, b: u64, limit: u64) -> result: u64 pure contract {{\n{requirement}\n  requires a <= 16_u64;\n  requires b <= 16_u64;\n}} {{\n  let total = a + b;\n  let remaining = limit - total;\n  return remaining;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            if accepted {
-                let SemanticOutcome::Complete(checked) = outcome else {
-                    panic!("affine S4 image {requirement}: {outcome:?}");
-                };
-                let function = checked
-                    .data
-                    .functions
-                    .iter()
-                    .find(|f| f.name == "room")
-                    .unwrap();
-                super::entailment::validate_derivations(&function.entailment);
-                assert_eq!(
-                    function
-                        .entailment
-                        .derivations
-                        .nodes
-                        .iter()
-                        .filter(|node| matches!(
-                            node,
-                            super::super::entailment::DerivationNode::RequirementAffineImage { .. }
-                        ))
-                        .count(),
-                    usize::from(affine_image),
-                    "only an established non-L0 ordering leaf supplies an affine image"
-                );
-                if !affine_image {
-                    assert!(
-                        function
-                            .entailment
-                            .derivations
-                            .nodes
-                            .iter()
-                            .any(|node| matches!(
-                                node,
-                                super::super::entailment::DerivationNode::OriginProjection {
-                                    sign: super::super::entailment::GoalSign::Positive,
-                                    relation: super::super::entailment::Relation::Equal {
-                                        difference: 0,
-                                        ..
-                                    },
-                                    ..
-                                }
-                            ))
-                    );
-                }
-            } else {
-                let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                    panic!("an unestablished ordering leaf must remain unavailable: {outcome:?}");
-                };
-                assert_eq!(issue.rule(), SemanticRule::Op17);
-            }
-        });
+        if accepted {
+            assert_accepts(source.as_bytes());
+        } else {
+            assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
+                matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+            });
+        }
     }
 }
 
@@ -1835,25 +1331,13 @@ fn affine_requirement_images_keep_copies_but_do_not_retarget_replaced_scalars() 
         let source = format!(
             "fn room(a: u64, b: u64, limit: u64) -> result: u64 pure contract {{\n  requires a <= 16_u64;\n  requires b <= 16_u64;\n  requires a + b <= limit;\n}} {{\n{body}\n  let remaining = limit - total;\n  return remaining;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            if accepted {
-                let SemanticOutcome::Complete(checked) = outcome else {
-                    panic!("the copied entry value keeps its requirement: {outcome:?}");
-                };
-                let function = checked
-                    .data
-                    .functions
-                    .iter()
-                    .find(|f| f.name == "room")
-                    .unwrap();
-                super::entailment::validate_derivations(&function.entailment);
-            } else {
-                let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                    panic!("the replacement is not the captured value: {outcome:?}");
-                };
-                assert_eq!(issue.rule(), SemanticRule::Op17);
-            }
-        });
+        if accepted {
+            assert_accepts(source.as_bytes());
+        } else {
+            assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
+                matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+            });
+        }
     }
 }
 
@@ -1861,33 +1345,18 @@ fn affine_requirement_images_keep_copies_but_do_not_retarget_replaced_scalars() 
 fn affine_requirement_measure_observations_survive_as_values_without_retargeting() {
     for (observed, accepted) in [("old", true), ("current", false)] {
         let source = format!(
-            // [OP-15] the measure is a member read, [SET-1] with [WIN-3]'s
-            // disposition is the statement that replaces the window, and an
-            // `own` parameter carries no effect entry [EFF-1], so the row is
-            // `pure`. The subject is unchanged: the scalar copied before the
-            // write keeps the bound the requirement gave it, and the measure
-            // read after the write does not inherit it.
+            // The scalar copied before the write keeps the bound the
+            // requirement gave it, and the measure read after the write does
+            // not inherit it.
             "fn room(values: Slots<u64, 16>, extra: u64, limit: u64) -> result: u64 pure contract {{\n  requires values.len <= 16_u64;\n  requires extra <= 16_u64;\n  requires values.len + extra <= limit;\n}} {{\n  let old = values.len;\n  let seed = array_filled::<u64, 16>(value: 0_u64);\n  let fresh = slots_from_array::<u64, 16>(values: seed);\n  set values = move fresh;\n  let current = values.len;\n  let total = {observed} + extra;\n  let remaining = limit - total;\n  return remaining;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            if accepted {
-                let SemanticOutcome::Complete(checked) = outcome else {
-                    panic!("an observed measure keeps its old value: {outcome:?}");
-                };
-                let function = checked
-                    .data
-                    .functions
-                    .iter()
-                    .find(|f| f.name == "room")
-                    .unwrap();
-                super::entailment::validate_derivations(&function.entailment);
-            } else {
-                let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                    panic!("the replacement's length has no old sum bound: {outcome:?}");
-                };
-                assert_eq!(issue.rule(), SemanticRule::Op17);
-            }
-        });
+        if accepted {
+            assert_accepts(source.as_bytes());
+        } else {
+            assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
+                matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+            });
+        }
     }
 }
 

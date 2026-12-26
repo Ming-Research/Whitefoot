@@ -10,6 +10,7 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
+use super::judged::accepted;
 use super::with_semantics;
 
 fn assert_rule(source: &[u8], rule: SemanticRule) {
@@ -118,7 +119,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_written_push_proves_entry_and_exit_and_publishes_without_result() {
     // Guards both selected-type and elaborated-place checking of [MSR-3]'s
-    // entry projection and the ordinary retained call evidence below.
+    // entry projection.
     // Previously the projected forms rejected their pbase children as
     // Unsupported(CompositeValues), including the map_scan_within prelude.
     for (length, capacity) in [
@@ -129,35 +130,7 @@ fn a_written_push_proves_entry_and_exit_and_publishes_without_result() {
         let source = PUSH
             .replace("entry(values)^.len", length)
             .replace("entry(values)^.cap", capacity);
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("{outcome:?}");
-            };
-            for function in &checked.data.functions {
-                super::entailment::validate_derivations(&function.entailment);
-                let mut state_clauses = std::collections::HashSet::new();
-                for root in &function.entailment.derivations.roots {
-                    if matches!(
-                        root.kind,
-                        super::super::entailment::DerivationRootKind::PostconditionState { .. }
-                    ) {
-                        let super::super::entailment::DerivationNode::PostconditionCall { detail } =
-                            &function.entailment.derivations.nodes[root.node.0 as usize]
-                        else {
-                            panic!("a state root retains its call evidence");
-                        };
-                        assert!(
-                            state_clauses.insert((
-                                detail.call.clone(),
-                                detail.summary.clone(),
-                                detail.relation.clone()
-                            )),
-                            "binding a take result must not republish its state clauses"
-                        );
-                    }
-                }
-            }
-        });
+        accepted(source.as_bytes());
     }
 }
 

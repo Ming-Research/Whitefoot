@@ -35,7 +35,7 @@ pub(super) struct Judged {
     pub(super) functions: Vec<CheckedFunction>,
     pub(super) postcondition_schedule: PostconditionSchedule,
     #[cfg(test)]
-    pub(super) permission: crate::semantic::permission::PermissionMetadata,
+    pub(super) permission: crate::semantic::overlap::table::PermissionTable,
     pub(super) overlap: ProgramOverlap,
     pub(super) permission_ledger: Vec<LedgerLine>,
 }

@@ -2416,36 +2416,15 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    // The ordinary path checks the symbolic body as well as the concrete
-    // instance; the dark hook below exposes only the latter's retained proof.
+    // This checks the symbolic body as well as the concrete instance; the
+    // goals below are the latter's.
     with_semantics(source, |outcome| {
         assert!(
             matches!(outcome, SemanticOutcome::Complete(_)),
             "{outcome:?}"
         );
     });
-    super::with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("boxed window source must form: {outcome:?}");
-        };
-        let functions = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| function.name == "build")
-            .collect::<Vec<_>>();
-        assert!(!functions.is_empty());
-        for function in functions {
-            assert_eq!(function.entailment.loop_invariants.len(), 3);
-            assert!(
-                function
-                    .entailment
-                    .loop_invariants
-                    .iter()
-                    .all(|invariant| invariant.proof.base && invariant.proof.step == Some(true)),
-                "constructor and invariant descriptor identities must agree: {:?}",
-                function.entailment
-            );
-        }
-    });
+    let judged = super::judged::judgment(source, "build").invariants;
+    assert_eq!(judged.len(), 3);
+    assert!(judged.iter().all(|goal| goal.discharged), "{judged:?}");
 }

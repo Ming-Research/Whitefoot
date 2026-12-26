@@ -3,31 +3,20 @@
 //! value and, for a base denoting an entry image, that image's length at
 //! entry, and each caller substitutes its actual for a formal offset.
 
-use crate::{SemanticOutcome, SemanticRule};
+use crate::SemanticRule;
 
+use super::super::kernel::sources::obligations::RecordKind;
+use super::judged::{Owed, accepted_judgment};
 use super::postconditions::{assert_complete, assert_fn9_unproved};
-use super::{assert_rule_at, with_semantics_dark};
-/// The [OP-4] bounds outcomes `function` retains, after a complete check.
+use super::assert_rule_at;
+/// Whether each [OP-4] bound of `function` is derived, in an accepted program.
 fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("bounds fixture must check completely: {outcome:?}");
-        };
-        checked
-            .data
-            .functions
-            .iter()
-            .find(|candidate| candidate.name == function)
-            .unwrap_or_else(|| panic!("function {function} must exist"))
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| {
-                outcome.family == crate::semantic::entailment::ObligationFamily::Bounds
-            })
-            .map(|outcome| outcome.discharged)
-            .collect()
-    })
+    accepted_judgment(source, function)
+        .operations
+        .iter()
+        .filter(|goal| goal.owed == Owed::Record(RecordKind::Bounds))
+        .map(|goal| goal.discharged)
+        .collect()
 }
 
 /// [ENT-2, FN-9] a postcondition forms its places at every return that

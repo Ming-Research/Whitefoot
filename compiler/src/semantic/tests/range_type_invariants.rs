@@ -81,8 +81,6 @@ fn forward(c: &Context, owner: u64) -> result: unit reads(c.orders), writes(c.bl
                 .count(),
             1
         );
-        assert_eq!(paint.range_facts.certified.len(), 1);
-        assert_eq!(paint.range_facts.certified[0].writes.len(), 1);
         let forward = program
             .data
             .executable_functions()

@@ -113,6 +113,8 @@ impl Checker<'_, '_> {
             return Err(stop);
         }
         let mut permitted = vec![Permitted::default(); functions.len()];
+        #[cfg(test)]
+        let mut answered = Vec::new();
         let mut permission_ledger = Vec::new();
         if let Some(reach) = &reach {
             let judged = self.types.permissions(&functions, callees, &shared, reach, receipts.as_ref())?;
@@ -120,6 +122,8 @@ impl Checker<'_, '_> {
                 permitted[id.0 as usize] = permissions.permitted();
             }
             permission_ledger = self.types.permission_report(&judged)?;
+            #[cfg(test)]
+            answered.extend(executable.iter().copied().zip(judged));
         }
         let functions = functions.into_iter().map(|checked| checked.function).collect::<Vec<_>>();
         let mut overlap = ProgramOverlap::of(&functions, boundaries, permitted);
@@ -130,7 +134,12 @@ impl Checker<'_, '_> {
             functions,
             postcondition_schedule: PostconditionSchedule::default(),
             #[cfg(test)]
-            permission: crate::semantic::permission::PermissionMetadata::default(),
+            permission: crate::semantic::overlap::table::PermissionTable::of(
+                &functions,
+                boundaries,
+                answered.into_iter(),
+                &overlap,
+            ),
             overlap,
             permission_ledger,
         })

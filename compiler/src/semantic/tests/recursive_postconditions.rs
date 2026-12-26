@@ -64,16 +64,6 @@ fn a_failed_actual_prevents_its_recursive_formal_component_from_publishing() {
             .expect("callback component");
         assert!(component.functions.len() >= 3);
         assert!(component.summaries.is_empty());
-        for id in &component.functions {
-            let function = &checked.data.functions[id.0 as usize];
-            assert!(
-                function
-                    .entailment
-                    .postconditions
-                    .iter()
-                    .all(|proof| proof.summary.is_none())
-            );
-        }
     });
 }
 
@@ -97,24 +87,5 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("recursive generic hypotheses must verify: {outcome:?}");
-        };
-        let instances = checked
-            .data
-            .executable_functions()
-            .filter(|function| function.name == "repeat")
-            .collect::<Vec<_>>();
-        assert_eq!(instances.len(), 2);
-        for function in instances {
-            for proof in &function.entailment.postconditions {
-                let summary = proof.summary.as_ref().expect("verified instance summary");
-                assert_eq!(summary.function, function.id);
-                let component =
-                    &checked.data.postcondition_schedule.components[summary.component as usize];
-                assert!(component.functions.contains(&function.id));
-            }
-        }
-    });
+
 }

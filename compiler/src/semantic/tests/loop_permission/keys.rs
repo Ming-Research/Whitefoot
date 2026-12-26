@@ -2,7 +2,6 @@
 //! by reading the key's bytes or the key set, so the loop has no permission
 //! where another iteration may write them.
 
-use super::super::super::loop_permission::LoopVerdict;
 use super::{only_loop, permission_of};
 
 /// One counted loop for each way of naming what selects the entries, each
@@ -122,9 +121,9 @@ pub(in super::super) const KEYED_LOOP_VERDICTS: [(&str, bool); 5] = [
 fn a_loop_reads_the_keys_that_select_its_entries() {
     let table = permission_of(KEYED_LOOPS.as_bytes());
     let verdicts = KEYED_LOOP_VERDICTS.map(|(name, _)| {
-        let granted = matches!(only_loop(&table, name).verdict, LoopVerdict::PermittedEligible);
+        let granted = only_loop(&table, name).verdict.is_granted();
         (name, granted)
     });
     assert_eq!(verdicts, KEYED_LOOP_VERDICTS);
-    assert!(matches!(only_loop(&table, "own_set").verdict, LoopVerdict::Denied(_)));
+    assert!(!only_loop(&table, "own_set").verdict.is_granted());
 }

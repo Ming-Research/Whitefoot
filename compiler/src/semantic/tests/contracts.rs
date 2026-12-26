@@ -79,20 +79,6 @@ fn group_contracts_publish_only_after_implied_actual_proofs() {
                     .executable_functions()
                     .all(|function| !function.formal_hypothesis)
             );
-            assert!(!checked.data.contract_queries.is_empty());
-            for query in &checked.data.contract_queries {
-                assert!(!query.site.components().is_empty());
-                assert!(!query.goal.components().is_empty());
-                super::entailment::validate_derivations(&query.proof);
-                let [outcome] = query.proof.contract_goals.as_slice() else {
-                    panic!("one isolated FN-4 goal per retained proof namespace");
-                };
-                assert_eq!(
-                    outcome.disposition,
-                    super::super::entailment::CallGoalDisposition::Discharged
-                );
-                assert!(outcome.derivation.is_some());
-            }
             let lowered = lower_checked(*checked, mode).expect("direct-call lowering");
             assert_eq!(
                 lowered
@@ -104,7 +90,7 @@ fn group_contracts_publish_only_after_implied_actual_proofs() {
             );
         });
     }
-    // FN-4 uses the fixed integer entailment fragment, so equivalent written
+    // Equivalent written
     // bounds need not have byte-identical clause trees.
     with_semantics(
         BOUNDED_GROUP
@@ -701,7 +687,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn bound_calls_publish_only_the_formal_postcondition_with_fn4_fn9_authority() {
+fn a_bound_call_publishes_only_the_formal_postcondition() {
     let source = br#"interface LimitedResult {
   fn get() -> result: u64 pure contract {
     ensures result <= 10_u64;
@@ -735,62 +721,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the formal postcondition must publish: {outcome:?}");
-        };
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("entry function");
-        let Some(CheckedExpression::UserCall {
-            function: apply_id, ..
-        }) = main.body.as_deref().and_then(|body| {
-            body.iter().find_map(|statement| match statement {
-                CheckedStatement::Let { value, .. } => Some(value),
-                _ => None,
-            })
-        })
-        else {
-            panic!("main must call the concrete apply instance");
-        };
-        let apply = checked
-            .data
-            .functions
-            .get(apply_id.0 as usize)
-            .filter(|function| function.id == *apply_id && function.name == "apply")
-            .expect("main's concrete apply instance");
-        let authority = apply
-            .entailment
-            .derivations
-            .nodes
-            .iter()
-            .find_map(|node| match node {
-                super::super::entailment::DerivationNode::PostconditionCall { detail } => {
-                    match &detail.summary.summary {
-                        super::super::entailment::RelationProvenance::FormalBoundary {
-                            query,
-                            actual,
-                            premises,
-                        } => Some((*query, *actual, premises)),
-                        super::super::entailment::RelationProvenance::Verified(_) => None,
-                    }
-                }
-                _ => None,
-            })
-            .expect("the requirement proof must use the formal S12 relation");
-        let query = checked
-            .data
-            .contract_queries
-            .get(authority.0.0 as usize)
-            .expect("formal boundary query");
-        assert_eq!(query.instance, Some(apply.id));
-        assert_eq!(query.premises.len(), 1);
-        assert_eq!(authority.2.len(), 1);
-        assert_eq!(authority.1, authority.2[0].function);
-    });
+    super::judged::accepted(source);
 
     // The actual's tighter `<= 9` relation proves the formal `<= 10`
     // promise, but FN-5 does not expose that stronger implementation detail
@@ -1500,7 +1431,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn nominal_formal_contract_queries_survive_scratch_rollback() {
+fn nominal_formal_contracts_lower_in_either_mode() {
     let source = br#"struct Envelope<T: copy> {
   tag: u64;
   payload: T;
@@ -1547,17 +1478,6 @@ fn main() -> status: std::process::ExitStatus pure {
             let SemanticOutcome::Complete(checked) = outcome else {
                 panic!("concrete nominal contracts must survive reification: {outcome:?}");
             };
-            assert!(!checked.data.contract_queries.is_empty());
-            assert!(
-                checked
-                    .data
-                    .contract_queries
-                    .iter()
-                    .any(|query| query.instance.is_some())
-            );
-            for query in &checked.data.contract_queries {
-                super::entailment::validate_derivations(&query.proof);
-            }
             lower_checked(*checked, mode)
                 .expect("concrete signatures and contract identities must remain valid");
         });

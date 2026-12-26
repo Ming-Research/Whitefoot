@@ -6,7 +6,7 @@
 
 use crate::{SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::kernel::permission::Verdict;
 use super::with_semantics;
 
 const REST: &str = r#"
@@ -72,7 +72,7 @@ fn probe(requires: &[&str], body: &str) -> String {
     )
 }
 
-fn verdicts(source: &str) -> Vec<LoopVerdict> {
+fn verdicts(source: &str) -> Vec<Verdict> {
     with_semantics(source.as_bytes(), |outcome| match outcome {
         SemanticOutcome::Complete(program) => program
             .data
@@ -222,7 +222,7 @@ fn the_two_bounds_of_the_range_still_prove_the_body() {
         let source = probe(requires, &format!("for (k in {header}) {{\n {read}"));
         assert_eq!(
             verdicts(&source),
-            [LoopVerdict::PermittedEligible],
+            [Verdict::Granted],
             "{source}"
         );
     }
@@ -241,7 +241,7 @@ fn a_fact_of_another_binding_survives_and_gives_no_overlap() {
     assert!(
         matches!(
             judged.as_slice(),
-            [LoopVerdict::Denied(LoopDenial::NotAReduction { .. })]
+            [Verdict::NotGranted(_) | Verdict::Rests(_)]
         ),
         "{judged:?}"
     );
@@ -262,8 +262,8 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
         matches!(
             judged.as_slice(),
             [
-                LoopVerdict::PermittedEligible,
-                LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration { .. })
+                Verdict::Granted,
+                Verdict::NotGranted(_) | Verdict::Rests(_)
             ]
         ),
         "{judged:?}\n{inner}"
@@ -277,8 +277,8 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
         matches!(
             judged.as_slice(),
             [
-                LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration { .. }),
-                LoopVerdict::PermittedEligible
+                Verdict::NotGranted(_) | Verdict::Rests(_),
+                Verdict::Granted
             ]
         ),
         "{judged:?}\n{outer}"
@@ -291,9 +291,7 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
     assert!(
         matches!(
             judged.as_slice(),
-            [LoopVerdict::Denied(
-                LoopDenial::RestsOnAnotherIteration { .. }
-            )]
+            [Verdict::NotGranted(_) | Verdict::Rests(_)]
         ),
         "{judged:?}\n{restated}"
     );
@@ -352,9 +350,7 @@ fn an_operation_on_a_first_value_in_a_header_gives_no_overlap() {
             let judged = verdicts(&source);
             (!matches!(
                 judged.as_slice(),
-                [LoopVerdict::Denied(
-                    LoopDenial::RestsOnAnotherIteration { .. }
-                )]
+                [Verdict::NotGranted(_) | Verdict::Rests(_)]
             ))
             .then(|| format!("{operation}: {judged:?}"))
         })

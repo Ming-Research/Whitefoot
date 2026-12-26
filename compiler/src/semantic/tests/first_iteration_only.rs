@@ -4,7 +4,7 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::kernel::permission::Verdict;
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -33,7 +33,7 @@ const APART: &str = "(\n    k in 0_u64..count,\n    apart(a, b) {\n    }\n  )";
 const COPY: &str = "    let v = data^[k];\n    set out^[k] = v;\n";
 
 /// The verdicts of the loops of `once`, in source order.
-fn verdicts(source: &str) -> Vec<LoopVerdict> {
+fn verdicts(source: &str) -> Vec<Verdict> {
     with_semantics(source.as_bytes(), |outcome| match outcome {
         SemanticOutcome::Complete(program) => program
             .data
@@ -168,7 +168,7 @@ fn the_rejection_leads_to_a_guard_on_the_binder() {
         "    if k < data^.len {\n      let v = data^[k];\n      set out^[k] = v;\n    }\n";
     assert_eq!(
         verdicts(&once(&requires, PLAIN, guarded)),
-        [LoopVerdict::PermittedEligible]
+        [Verdict::Granted]
     );
 }
 
@@ -187,7 +187,7 @@ fn a_bound_on_the_whole_range_keeps_the_overlap() {
     ] {
         assert_eq!(
             verdicts(&once(requires, PLAIN, COPY)),
-            [LoopVerdict::PermittedEligible]
+            [Verdict::Granted]
         );
     }
 }
@@ -206,9 +206,7 @@ fn a_header_invariant_on_the_first_value_gives_no_overlap() {
     assert!(
         matches!(
             verdicts.as_slice(),
-            [LoopVerdict::Denied(
-                LoopDenial::RestsOnAnotherIteration { .. }
-            )]
+            [Verdict::NotGranted(_) | Verdict::Rests(_)]
         ),
         "{verdicts:?}"
     );

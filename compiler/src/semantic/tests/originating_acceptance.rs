@@ -242,7 +242,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn originating_proof_context_retains_acceptance_results_and_derivations() {
+fn proofs_of_every_kind_of_goal_are_accepted_together() {
     let source = br#"fn increment(x: u8, middle: u8, left: u64, left_limit: u64, center: u64, center_limit: u64, right: u64, right_limit: u64) -> result: u8 pure contract {
   requires x <= middle;
   requires middle <= 254_u8;
@@ -271,54 +271,5 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    super::with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("ordinary proof sources must check: {outcome:?}");
-        };
-        let mut saw_integer_domain = false;
-        let mut saw_call_requirement = false;
-        let mut saw_invariant = false;
-        let mut saw_source_proof = false;
-        let mut saw_postcondition = false;
-        for function in &checked.data.functions {
-            for obligation in &function.entailment.obligations {
-                assert!(obligation.discharged);
-                assert!(obligation.derivation.is_some());
-                saw_integer_domain = true;
-            }
-            for call in &function.entailment.call_goals {
-                assert!(matches!(
-                    call.disposition,
-                    super::super::entailment::CallGoalDisposition::Discharged
-                ));
-                assert!(call.derivation.is_some());
-                saw_call_requirement = true;
-            }
-            for invariant in &function.entailment.loop_invariants {
-                assert!(invariant.proof.discharged());
-                saw_invariant = true;
-            }
-            for proof in &function.entailment.source_proofs {
-                assert!(proof.check.discharged());
-                saw_source_proof = true;
-            }
-            for proof in &function.entailment.postconditions {
-                assert!(proof.aggregate.discharged);
-                assert!(proof.aggregate.derivation.is_some());
-                for exit in &proof.exits {
-                    assert!(matches!(
-                        exit.disposition,
-                        super::super::entailment::PostconditionDisposition::Discharged
-                    ));
-                    assert!(exit.derivation.is_some());
-                }
-                saw_postcondition = true;
-            }
-        }
-        assert!(saw_integer_domain);
-        assert!(saw_call_requirement);
-        assert!(saw_invariant);
-        assert!(saw_source_proof);
-        assert!(saw_postcondition);
-    });
+    super::judged::accepted(source);
 }

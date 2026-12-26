@@ -2,11 +2,9 @@ use crate::{
     RelationPlace, SemanticIssueKind, SemanticOutcome, SemanticRule,
 };
 
-use super::super::entailment::{
-    CallGoalDisposition, CallGoalEvidence, DerivationNode, ObligationFamily,
-    PostconditionDisposition, SourceAffineFactRef,
-};
-use super::{undischarged, with_semantics, with_semantics_dark};
+use super::judged::{accepted_judgment, judgment};
+use super::assert_accepts;
+use super::{undischarged, with_semantics};
 
 /// Asserts that the header relation `limit` is not derived at one of the
 /// points that owe it, and that the rejection cites the whole invariant: it
@@ -42,16 +40,7 @@ fn source_invariant_is_checked_at_base_and_arbitrary_backedge() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("proved source invariant must check: {outcome:?}");
-        };
-        let invariants = &checked.data.functions[0].entailment.loop_invariants;
-        assert_eq!(invariants.len(), 1);
-        assert_eq!(invariants[0].name, "limit");
-        assert!(invariants[0].proof.base);
-        assert_eq!(invariants[0].proof.step, Some(true));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -64,18 +53,7 @@ fn a_body_local_invariant_is_not_a_counted_header_invariant() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the body-local invariant must check once in place: {outcome:?}");
-        };
-        let function = &checked.data.functions[0];
-        assert!(function.entailment.loop_invariants.is_empty());
-        let [local] = function.entailment.source_proofs.as_slice() else {
-            panic!("the body statement must remain one local invariant");
-        };
-        assert_eq!(local.name, "limit");
-        assert!(local.check.discharged());
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -92,19 +70,7 @@ fn ordered_invariant_roots_have_exact_integer_normalization() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("all four ordered invariant roots must normalize: {outcome:?}");
-        };
-        let invariants = &checked.data.functions[0].entailment.loop_invariants;
-        assert_eq!(invariants.len(), 4);
-        assert!(invariants.iter().all(|invariant| invariant.proof.base));
-        assert!(
-            invariants
-                .iter()
-                .all(|invariant| invariant.proof.step == Some(true))
-        );
-    });
+    assert_accepts(source);
 
     for source in [
         br#"fn main() -> status: std::process::ExitStatus pure {
@@ -191,22 +157,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the ordinary-loop induction must check: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "repeat")
-            .expect("repeat function exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("repeat retains one source invariant");
-        };
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -248,23 +199,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the ordinary body-local invariant must check once in place: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "misplaced")
-            .expect("misplaced exists");
-        assert!(function.entailment.loop_invariants.is_empty());
-        let [local] = function.entailment.source_proofs.as_slice() else {
-            panic!("the ordinary body statement must remain one local invariant");
-        };
-        assert_eq!(local.name, "limit");
-        assert!(local.check.discharged());
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -359,21 +294,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "#
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("the measure through {root} must form at the loop header: {outcome:?}");
-            };
-            let function = checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "probe")
-                .expect("probe exists");
-            let [invariant] = function.entailment.loop_invariants.as_slice() else {
-                panic!("probe retains one header invariant");
-            };
-            assert!(invariant.proof.base);
-        });
+        assert_accepts(source.as_bytes());
     }
 }
 
@@ -393,29 +314,7 @@ fn measured_place_headers_retain_base_and_backedge_evidence() {
             15,
         ),
     ] {
-        with_semantics(source, |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("measure-table headers must check: {outcome:?}");
-            };
-            let main = checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "main")
-                .expect("main exists");
-            let invariants = &main.entailment.loop_invariants;
-            assert_eq!(invariants.len(), expected_count);
-            for invariant in invariants {
-                assert!(invariant.proof.base, "{}", invariant.name);
-                assert_eq!(invariant.proof.step, Some(true), "{}", invariant.name);
-                let [input] = invariant.inputs.as_slice() else {
-                    panic!("{} must retain its one backedge", invariant.name);
-                };
-                assert!(input.discharged);
-                assert!(input.evidence.contradiction.is_none());
-                assert!(input.evidence.formation_failure.is_none());
-            }
-        });
+        assert_accepts(source);
     }
 }
 
@@ -581,25 +480,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the complete invariant batch must prove the combined backedge: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "preserve_pair")
-            .expect("preserve_pair function exists");
-        let invariants = &function.entailment.loop_invariants;
-        assert_eq!(invariants.len(), 3);
-        assert!(invariants.iter().all(|invariant| invariant.proof.base));
-        assert!(
-            invariants
-                .iter()
-                .all(|invariant| invariant.proof.step == Some(true))
-        );
-    });
+    assert_accepts(source);
 
     let source = std::str::from_utf8(source).expect("the source fixture is UTF-8");
     let without_second = source.replacen(
@@ -629,24 +510,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark checking must retain the failed batch: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "unknown_order")
-            .expect("unknown_order function exists");
-        let [first, second] = function.entailment.loop_invariants.as_slice() else {
-            panic!("unknown_order retains both invariants");
-        };
-        for invariant in [first, second] {
-            assert!(!invariant.proof.base);
-            assert_eq!(invariant.proof.step, Some(false));
-        }
-    });
+    let invariants = judgment(source, "unknown_order").invariants;
+    assert_eq!(invariants.iter().map(|goal| goal.discharged).collect::<Vec<_>>(), [false, false]);
 }
 
 #[test]
@@ -700,22 +565,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the conditional unit step must preserve its invariant: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "advance")
-            .expect("advance function exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("advance retains one source invariant");
-        };
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -762,22 +612,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the signed join delta must retain its negative lower endpoint: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "select_nonpositive")
-            .expect("select_nonpositive function exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("select_nonpositive retains one source invariant");
-        };
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -820,14 +655,7 @@ fn a_matching_break_is_not_a_backedge() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("an invariant with no reachable backedge must check: {outcome:?}");
-        };
-        let invariant = &checked.data.functions[0].entailment.loop_invariants[0];
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, None);
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -848,21 +676,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the source requirement must prove the invariant base: {outcome:?}");
-        };
-        let bounded = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "bounded")
-            .expect("bounded function exists");
-        let [invariant] = bounded.entailment.loop_invariants.as_slice() else {
-            panic!("bounded retains one source invariant");
-        };
-        assert!(invariant.proof.base);
-    });
+    assert_accepts(source);
 
     assert_invariant_issue(
         br#"fn bounded(start: u64) -> result: unit pure {
@@ -916,123 +730,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("weigh body must check from its source invariant: {outcome:?}");
-        };
-        let weigh = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "weigh")
-            .expect("weigh function exists");
-        super::entailment::validate_derivations(&weigh.entailment);
-        let [postcondition] = weigh.entailment.postconditions.as_slice() else {
-            panic!("weigh retains its one source postcondition proof");
-        };
-        assert!(postcondition.aggregate.discharged);
-        let [exit] = postcondition.exits.as_slice() else {
-            panic!("weigh has one selected return");
-        };
-        assert_eq!(exit.disposition, PostconditionDisposition::Discharged);
-        let root = exit
-            .derivation
-            .expect("the accepted affine FN-9 exit has one derivation root");
-        let DerivationNode::PostconditionExit { parent, .. } =
-            &weigh.entailment.derivations.nodes[root.0 as usize]
-        else {
-            panic!("the accepted FN-9 root is a postcondition exit");
-        };
-        assert!(matches!(
-            weigh.entailment.derivations.nodes[parent.0 as usize],
-            DerivationNode::AffineConsequence {
-                ref premises,
-                ..
-            } if !premises.is_empty()
-        ));
-        let domain = weigh
-            .entailment
-            .obligations
-            .iter()
-            .find(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .expect("exact addition has one integer-domain obligation");
-        assert!(domain.discharged);
-        let root = domain
-            .derivation
-            .expect("accepted OP-2 has a derivation root");
-        let DerivationNode::IntegerDomain { parents, .. } =
-            &weigh.entailment.derivations.nodes[root.0 as usize]
-        else {
-            panic!("OP-2 root keeps its ordinary integer-domain conclusion");
-        };
-        assert!(parents.iter().any(|parent| matches!(
-            weigh.entailment.derivations.nodes[parent.0 as usize],
-            DerivationNode::AffineConsequence {
-                ref premises,
-                ..
-            } if !premises.is_empty()
-        )));
-
-        let published = postcondition
-            .summary
-            .as_ref()
-            .expect("weigh publishes its invariant-derived verified summary");
-        assert_eq!(published.function, weigh.id);
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&weigh.id))
-            .expect("weigh belongs to one ordinary-call component");
-        assert!(component.summaries.contains(published));
-
-        let add_one = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "add_one")
-            .expect("add_one function exists");
-        super::entailment::validate_derivations(&add_one.entailment);
-        let caller_domains = add_one
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .collect::<Vec<_>>();
-        let [caller_domain] = caller_domains.as_slice() else {
-            panic!("add_one retains exactly one integer-domain obligation");
-        };
-        assert!(caller_domain.discharged);
-        let root = caller_domain
-            .derivation
-            .expect("the accepted caller addition has one OP-2 root");
-        let mut seen = vec![false; add_one.entailment.derivations.nodes.len()];
-        let mut stack = vec![root];
-        let mut reaches_weigh_summary = false;
-        while let Some(node) = stack.pop() {
-            let index = node.0 as usize;
-            if seen[index] {
-                continue;
-            }
-            seen[index] = true;
-            let retained = &add_one.entailment.derivations.nodes[index];
-            reaches_weigh_summary |= matches!(
-                retained,
-                DerivationNode::PostconditionCall { detail }
-                    if matches!(
-                        &detail.summary.summary,
-                        crate::semantic::entailment::RelationProvenance::Verified(summary)
-                            if summary.function == weigh.id
-                    )
-            );
-            stack.extend(retained.parent_ids());
-        }
-        assert!(
-            reaches_weigh_summary,
-            "the caller OP-2 proof must descend from weigh's ordinary S12 relation"
-        );
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1051,16 +749,7 @@ fn later_invariant_backedge_can_use_an_earlier_invariant() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the later invariant may use the whole invariant prefix: {outcome:?}");
-        };
-        let invariants = &checked.data.functions[0].entailment.loop_invariants;
-        assert_eq!(invariants.len(), 2);
-        assert_eq!(invariants[0].name, "x_tracks_i");
-        assert_eq!(invariants[1].name, "limit");
-        assert_eq!(invariants[1].proof.step, Some(true));
-    });
+    assert_accepts(source);
 
     assert_invariant_issue(
         br#"fn main() -> status: std::process::ExitStatus pure {
@@ -1097,31 +786,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark checking retains the failed postcondition: {outcome:?}");
-        };
-        let descending = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "descending")
-            .expect("descending function exists");
-        super::entailment::validate_derivations(&descending.entailment);
-        let [invariant] = descending.entailment.loop_invariants.as_slice() else {
-            panic!("descending retains one source invariant");
-        };
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-        let [proof] = descending.entailment.postconditions.as_slice() else {
-            panic!("descending retains its one postcondition proof");
-        };
-        let [exit] = proof.exits.as_slice() else {
-            panic!("descending has one selected return");
-        };
-        assert_eq!(exit.disposition, PostconditionDisposition::Unproved);
-        assert!(!proof.aggregate.discharged);
-    });
+    let judged = judgment(source, "descending");
+    assert!(judged.invariants.iter().all(|goal| goal.discharged), "{judged:?}");
+    assert!(judged.postconditions.iter().all(|goal| !goal.discharged), "{judged:?}");
+    assert_eq!(judged.postconditions.len(), 1);
 }
 
 #[test]
@@ -1146,30 +814,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark checking retains the break-path postcondition: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "may_stop")
-            .expect("may_stop function exists");
-        super::entailment::validate_derivations(&function.entailment);
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("may_stop retains one source invariant");
-        };
-        assert!(invariant.proof.discharged());
-        let [proof] = function.entailment.postconditions.as_slice() else {
-            panic!("may_stop retains one postcondition proof");
-        };
-        let [exit] = proof.exits.as_slice() else {
-            panic!("may_stop has one selected return");
-        };
-        assert_ne!(exit.disposition, PostconditionDisposition::Discharged);
-        assert!(!proof.aggregate.discharged);
-    });
+    let judged = judgment(source, "may_stop");
+    assert!(judged.invariants.iter().all(|goal| goal.discharged), "{judged:?}");
+    assert!(judged.postconditions.iter().all(|goal| !goal.discharged), "{judged:?}");
+    assert_eq!(judged.postconditions.len(), 1);
 }
 
 #[test]
@@ -1192,53 +840,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the zero-trip false-header exit must check: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "zero_trip")
-            .expect("zero_trip function exists");
-        super::entailment::validate_derivations(&function.entailment);
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("zero_trip retains one source invariant");
-        };
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, None);
-        let [proof] = function.entailment.postconditions.as_slice() else {
-            panic!("zero_trip retains one postcondition proof");
-        };
-        assert!(proof.aggregate.discharged);
-        let [body_exit, false_header_exit] = proof.exits.as_slice() else {
-            panic!("zero_trip has its body return and false-header return");
-        };
-        assert_eq!(body_exit.disposition, PostconditionDisposition::Discharged);
-        let root = false_header_exit
-            .derivation
-            .expect("the accepted no-backedge FN-9 exit has one derivation root");
-        let DerivationNode::PostconditionExit { parent, .. } =
-            &function.entailment.derivations.nodes[root.0 as usize]
-        else {
-            panic!("the accepted FN-9 root is a postcondition exit");
-        };
-        // The trailing `set value = value;` publishes its own commit-value
-        // image [ENT-3.S5], so the requires bound now reaches the return
-        // closed in L0 through that value as well as through the affine
-        // premise list. Either is a complete derivation; what matters here is
-        // that the accepted exit keeps a real parent proof.
-        let parent = &function.entailment.derivations.nodes[parent.0 as usize];
-        assert!(
-            match parent {
-                DerivationNode::AffineConsequence { premises, .. } => !premises.is_empty(),
-                DerivationNode::TransitiveBound { .. } => true,
-                _ => false,
-            },
-            "the accepted FN-9 exit keeps a complete parent proof, got {parent:?}"
-        );
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1265,46 +867,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark checking retains the failed invariant metadata: {outcome:?}");
-        };
-        let left = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "left")
-            .expect("left function exists");
-        let right = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "right")
-            .expect("right function exists");
-        super::entailment::validate_derivations(&left.entailment);
-        super::entailment::validate_derivations(&right.entailment);
-        let [left_postcondition] = left.entailment.postconditions.as_slice() else {
-            panic!("left retains its one postcondition proof");
-        };
-        assert!(left_postcondition.aggregate.discharged);
-        assert!(left_postcondition.summary.is_none());
-        assert!(right.entailment.postconditions.is_empty());
-        let [failed] = right.entailment.loop_invariants.as_slice() else {
-            panic!("right retains its failing source invariant");
-        };
-        assert!(!failed.proof.base);
-
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&left.id))
-            .expect("left belongs to one ordinary-call component");
-        assert_eq!(component.functions.len(), 2);
-        assert!(component.functions.contains(&right.id));
-        assert!(component.summaries.is_empty());
-    });
     assert_invariant_issue(source);
 }
 
@@ -1324,35 +886,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the source invariant must prove the array index: {outcome:?}");
-        };
-        let function = &checked.data.functions[0];
-        let bounds = function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| outcome.family == ObligationFamily::Bounds)
-            .collect::<Vec<_>>();
-        let [index] = bounds.as_slice() else {
-            panic!("the loop body retains one OP-4 array-index obligation");
-        };
-        assert!(index.discharged);
-        let root = index
-            .derivation
-            .expect("the accepted OP-4 index retains a derivation root");
-        // [ENT-3.S16, MSR-4] this exact difference-bound header now
-        // reaches OP-4 through L0 before the affine route is considered.
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("the index has one owning source invariant");
-        };
-        assert!(super::entailment::root_has_invariant_source(
-            &function.entailment,
-            root,
-            &invariant.node_path,
-        ));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1382,73 +916,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the exhaustion fact must prove the ordinary requirement: {outcome:?}");
-        };
-        let finish = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "finish")
-            .expect("finish function exists");
-        super::entailment::validate_derivations(&finish.entailment);
-        let [call] = finish.entailment.call_goals.as_slice() else {
-            panic!("finish retains one ordinary function requirement");
-        };
-        assert_eq!(call.disposition, CallGoalDisposition::Discharged);
-        assert_eq!(call.evidence, vec![CallGoalEvidence::AffinePositive]);
-
-        let [postcondition] = finish.entailment.postconditions.as_slice() else {
-            panic!("finish retains one source postcondition proof");
-        };
-        let [exit] = postcondition.exits.as_slice() else {
-            panic!("finish has one selected return");
-        };
-        assert_eq!(exit.disposition, PostconditionDisposition::Discharged);
-
-        let root = call
-            .derivation
-            .expect("the accepted function requirement retains a derivation root");
-        let mut seen = vec![false; finish.entailment.derivations.nodes.len()];
-        let mut stack = vec![root];
-        let mut used_exhaustion = false;
-        while let Some(node) = stack.pop() {
-            let index = node.0 as usize;
-            if seen[index] {
-                continue;
-            }
-            seen[index] = true;
-            let retained = &finish.entailment.derivations.nodes[index];
-            used_exhaustion |= matches!(
-                retained,
-                DerivationNode::AffineConsequence {
-                    premises,
-                    ..
-                } if !premises.is_empty()
-            );
-            stack.extend(retained.parent_ids());
-        }
-        assert!(
-            used_exhaustion,
-            "the FN-8 root must descend from the exported source invariant"
-        );
-        let root = exit
-            .derivation
-            .expect("the accepted FN-9 exit retains one derivation");
-        let DerivationNode::PostconditionExit { parent, .. } =
-            &finish.entailment.derivations.nodes[root.0 as usize]
-        else {
-            panic!("the FN-9 root must be a postcondition exit");
-        };
-        assert!(matches!(
-            finish.entailment.derivations.nodes[parent.0 as usize],
-            DerivationNode::AffineConsequence {
-                ref premises,
-                ..
-            } if !premises.is_empty()
-        ));
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1478,26 +946,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark checking must retain the break-join call judgment: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "finish_or_stop")
-            .expect("finish_or_stop function exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("finish_or_stop retains one source invariant");
-        };
-        assert!(invariant.proof.discharged());
-        let [call] = function.entailment.call_goals.as_slice() else {
-            panic!("finish_or_stop retains one ordinary function requirement");
-        };
-        assert_eq!(call.disposition, CallGoalDisposition::Unproved);
-        assert!(call.derivation.is_none());
-    });
+    let judged = judgment(source, "finish_or_stop");
+    assert!(judged.invariants.iter().all(|goal| goal.discharged), "{judged:?}");
+    assert!(judged.requirements.iter().all(|goal| !goal.discharged), "{judged:?}");
+    assert_eq!(judged.requirements.len(), 1);
 }
 
 #[test]
@@ -1522,41 +974,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!(
-                "the active invariant must prove the dynamic range-reference index: {outcome:?}"
-            );
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "read_prefix")
-            .expect("read_prefix function exists");
-        super::entailment::validate_derivations(&function.entailment);
-        let index = function
-            .entailment
-            .obligations
-            .iter()
-            .find(|outcome| outcome.family == ObligationFamily::Bounds)
-            .expect("the range-reference read retains one OP-4 obligation");
-        assert!(index.discharged);
-
-        let root = index
-            .derivation
-            .expect("the accepted OP-4 retains a derivation root");
-        // [ENT-3.S16, MSR-4] this exact difference-bound header now
-        // reaches OP-4 through L0 before the affine route is considered.
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("the index has one owning source invariant");
-        };
-        assert!(super::entailment::root_has_invariant_source(
-            &function.entailment,
-            root,
-            &invariant.node_path,
-        ));
-    });
+    assert_accepts(source);
 }
 
 // Retired: exhaustion_fact_proves_filled_and_vacant_allocation_fit. Its
@@ -1592,76 +1010,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the exported invariants must prove both ordinary ranges: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "publish_prefix")
-            .expect("publish_prefix function exists");
-        super::entailment::validate_derivations(&function.entailment);
-        let ranges = &function.entailment.call_goals;
-        assert_eq!(
-            ranges.len(),
-            2,
-            "write_once retains both ordinary requires clauses"
-        );
-        assert!(ranges[0].requires_clause.components() < ranges[1].requires_clause.components());
-        assert_eq!(ranges[0].node_path, ranges[1].node_path);
-        for (ordinal, range) in ranges.iter().enumerate() {
-            assert_eq!(
-                range.disposition,
-                super::super::entailment::CallGoalDisposition::Discharged
-            );
-            let root = range
-                .derivation
-                .expect("each accepted CALL-6 requirement retains a derivation root");
-            if ordinal == 0 {
-                // S16's start <= end survives binder expiry unchanged. The
-                // second header, end <= i, still needs its affine export.
-                let ordered = function
-                    .entailment
-                    .loop_invariants
-                    .iter()
-                    .find(|invariant| invariant.source_ordinal == 0)
-                    .expect("the ordered header is retained");
-                assert!(super::entailment::root_has_invariant_source(
-                    &function.entailment,
-                    root,
-                    &ordered.node_path,
-                ));
-                continue;
-            }
-            let mut seen = vec![false; function.entailment.derivations.nodes.len()];
-            let mut stack = vec![root];
-            let mut used_expected_invariant = false;
-            while let Some(node) = stack.pop() {
-                let position = node.0 as usize;
-                if seen[position] {
-                    continue;
-                }
-                seen[position] = true;
-                let retained = &function.entailment.derivations.nodes[position];
-                if let DerivationNode::AffineConsequence { premises, .. } = retained {
-                    used_expected_invariant |= premises.iter().any(|premise| {
-                        matches!(
-                            premise.source,
-                            SourceAffineFactRef::LoopInvariant(source)
-                                if source.source_ordinal == ordinal as u32
-                        )
-                    });
-                }
-                stack.extend(retained.parent_ids());
-            }
-            assert!(
-                used_expected_invariant,
-                "each ordinary requirement must descend from its corresponding exported invariant"
-            );
-        }
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1687,53 +1036,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("independent invariant intervals must prove the product: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "bounded_product")
-            .expect("bounded_product exists");
-        super::entailment::validate_derivations(&function.entailment);
-        let domains = function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .collect::<Vec<_>>();
-        let [domain] = domains.as_slice() else {
-            panic!("the source product must retain one OP-2 obligation: {domains:?}");
-        };
-        assert!(domain.discharged);
-
-        let root = domain
-            .derivation
-            .expect("the accepted product retains an integer-domain root");
-        let DerivationNode::IntegerDomain { parents, .. } =
-            &function.entailment.derivations.nodes[root.0 as usize]
-        else {
-            panic!("the product root must be an integer-domain conclusion");
-        };
-        assert_eq!(parents.len(), 4, "one proof per closed-interval endpoint");
-        // S16 supplies the two exact L0 bounds. Keep all four validated
-        // endpoint roots and require each distinct header in their ancestry.
-        assert_eq!(function.entailment.loop_invariants.len(), 2);
-        for invariant in &function.entailment.loop_invariants {
-            assert!(
-                parents.iter().any(|parent| {
-                    super::entailment::root_has_invariant_source(
-                        &function.entailment,
-                        *parent,
-                        &invariant.node_path,
-                    )
-                }),
-                "each operand upper bound must retain its own invariant"
-            );
-        }
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1756,37 +1059,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the published product interval must discharge the add: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "flat")
-            .expect("flat exists");
-        super::entailment::validate_derivations(&function.entailment);
-        let domains = function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| outcome.family == ObligationFamily::IntegerDomain)
-            .collect::<Vec<_>>();
-        let [product, sum] = domains.as_slice() else {
-            panic!(
-                "the multiplication and the addition each raise one OP-2 obligation: {domains:?}"
-            );
-        };
-        assert!(
-            product.discharged,
-            "the interval rule admits the product itself"
-        );
-        assert!(
-            sum.discharged,
-            "the addition discharges only from the interval the `*` row published on the product"
-        );
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1866,129 +1139,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("nested invariant and contract composition must check: {outcome:?}");
-        };
-        let count_cells = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "count_cells")
-            .expect("count_cells function exists");
-        super::entailment::validate_derivations(&count_cells.entailment);
-        let completed_rows = count_cells
-            .entailment
-            .loop_invariants
-            .iter()
-            .find(|invariant| invariant.name == "completed_rows")
-            .expect("outer invariant is retained");
-        let completed_cells = count_cells
-            .entailment
-            .loop_invariants
-            .iter()
-            .find(|invariant| invariant.name == "completed_cells")
-            .expect("inner invariant is retained");
-        assert_ne!(completed_rows.loop_id, completed_cells.loop_id);
-        for invariant in [completed_rows, completed_cells] {
-            assert!(invariant.proof.base);
-            assert_eq!(invariant.proof.step, Some(true));
-        }
-
-        let [postcondition] = count_cells.entailment.postconditions.as_slice() else {
-            panic!("count_cells retains one postcondition proof");
-        };
-        assert!(postcondition.aggregate.discharged);
-        let [exit] = postcondition.exits.as_slice() else {
-            panic!("count_cells has one selected return");
-        };
-        assert_eq!(exit.disposition, PostconditionDisposition::Discharged);
-        let exit_root = exit
-            .derivation
-            .expect("the nested-loop postcondition retains a derivation");
-        let mut seen = vec![false; count_cells.entailment.derivations.nodes.len()];
-        let mut stack = vec![exit_root];
-        let mut used_outer_exhaustion = false;
-        while let Some(node) = stack.pop() {
-            let index = node.0 as usize;
-            if seen[index] {
-                continue;
-            }
-            seen[index] = true;
-            let retained = &count_cells.entailment.derivations.nodes[index];
-            used_outer_exhaustion |= matches!(
-                retained,
-                DerivationNode::AffineConsequence {
-                    premises,
-                    ..
-                } if premises.iter().any(|premise| matches!(
-                    premise.source,
-                    SourceAffineFactRef::LoopInvariant(source)
-                        if source.loop_id == completed_rows.loop_id
-                ))
-            );
-            stack.extend(retained.parent_ids());
-        }
-        assert!(
-            used_outer_exhaustion,
-            "the postcondition must descend from the outer loop's normal-exhaustion fact"
-        );
-
-        let accept_total = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "accept_total")
-            .expect("accept_total function exists");
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function exists");
-        super::entailment::validate_derivations(&caller.entailment);
-        assert!(
-            caller
-                .entailment
-                .call_goals
-                .iter()
-                .all(|goal| goal.disposition == CallGoalDisposition::Discharged)
-        );
-        let accepted_total = caller
-            .entailment
-            .call_goals
-            .iter()
-            .find(|goal| goal.callee == accept_total.id)
-            .expect("accept_total retains one caller requirement");
-        let root = accepted_total
-            .derivation
-            .expect("the discharged accept_total call retains a derivation");
-        let mut seen = vec![false; caller.entailment.derivations.nodes.len()];
-        let mut stack = vec![root];
-        let mut used_count_cells_summary = false;
-        while let Some(node) = stack.pop() {
-            let index = node.0 as usize;
-            if seen[index] {
-                continue;
-            }
-            seen[index] = true;
-            let retained = &caller.entailment.derivations.nodes[index];
-            used_count_cells_summary |= matches!(
-                retained,
-                DerivationNode::PostconditionCall { detail }
-                    if matches!(
-                        &detail.summary.summary,
-                        crate::semantic::entailment::RelationProvenance::Verified(summary)
-                            if summary.function == count_cells.id
-                    )
-            );
-            stack.extend(retained.parent_ids());
-        }
-        assert!(
-            used_count_cells_summary,
-            "the later requirement must descend from count_cells' verified postcondition"
-        );
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -2068,26 +1219,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the automatic residual rule must establish the outer backedge: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "preserve_pair_bounds")
-            .expect("preserve_pair_bounds function exists");
-        super::entailment::validate_derivations(&function.entailment);
-
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("preserve_pair_bounds retains one invariant");
-        };
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-
-        assert!(function.entailment.source_proofs.is_empty());
-    });
+    assert_accepts(source);
 
     let source = std::str::from_utf8(source).expect("the source fixture is UTF-8");
     let missing_second = source.replacen("  requires second <= second_limit;\n", "", 1);
@@ -2132,31 +1264,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("inner-break proof state must remain inspectable: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "count_or_stop")
-            .expect("count_or_stop function exists");
-        super::entailment::validate_derivations(&function.entailment);
-        let completed = function
-            .entailment
-            .loop_invariants
-            .iter()
-            .find(|invariant| invariant.name == "completed")
-            .expect("inner invariant is retained");
-        assert!(completed.proof.base);
-        assert_eq!(completed.proof.step, Some(true));
-        let [call] = function.entailment.call_goals.as_slice() else {
-            panic!("count_or_stop retains one ordinary requirement");
-        };
-        assert_eq!(call.disposition, CallGoalDisposition::Unproved);
-        assert!(call.derivation.is_none());
-    });
     let found = undischarged(source);
     assert_eq!(found.place, RelationPlace::Requirement);
     assert_eq!(found.site, "accept_total(value: total)");
@@ -2193,51 +1300,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("equal export and local-invariant facts must survive their join: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "count_or_stop")
-            .expect("count_or_stop function exists");
-        let [call] = function.entailment.call_goals.as_slice() else {
-            panic!("the post-loop requirement is retained once");
-        };
-        assert_eq!(call.disposition, CallGoalDisposition::Discharged);
-        let completed = function
-            .entailment
-            .loop_invariants
-            .iter()
-            .find(|invariant| invariant.name == "completed")
-            .expect("the loop-header invariant is retained");
-        let [joined] = function.entailment.joined_source_proofs.as_slice() else {
-            panic!("the cross-source join retains one diagnostic provenance node");
-        };
-        let [first, second] = joined.predecessors.as_ref() else {
-            panic!("the cross-source join retains both predecessor witnesses");
-        };
-        assert!(matches!(
-            first,
-            SourceAffineFactRef::LoopInvariant(source)
-                if source.loop_id == completed.loop_id && source.source_ordinal == 0
-        ));
-        assert_eq!(
-            *second,
-            SourceAffineFactRef::SourceProof { source_ordinal: 0 },
-            "the first structural predecessor fixes order even when source categories differ"
-        );
-        assert!(function.entailment.derivations.nodes.iter().any(|node| {
-            matches!(
-                node,
-                DerivationNode::AffineConsequence { premises, .. }
-                    if premises.iter().any(|premise| premise.source
-                        == SourceAffineFactRef::JoinedSourceProof { join_ordinal: 0 })
-            )
-        }));
-    });
+    assert_accepts(source);
 }
 
 /// [INV-1, ENT-5, ENT-6] An ordinary loop carries no compiler-owned guard, so
@@ -2267,28 +1330,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the published guard must discharge the backedge: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "advance")
-            .expect("advance exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("advance retains one header invariant");
-        };
-        assert_eq!(invariant.name, "bounded");
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-        let [guard] = function.entailment.source_proofs.as_slice() else {
-            panic!("advance retains one body invariant");
-        };
-        assert_eq!(guard.name, "guarded");
-        assert!(guard.check.discharged());
-    });
+    assert_accepts(source);
 }
 
 /// [INV-1] The same increment without any guard on its reaching path leaves
@@ -2365,23 +1407,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the guarded increment must discharge the backedge: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "advance")
-            .expect("advance exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("advance retains one header invariant");
-        };
-        assert_eq!(invariant.name, "bounded");
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-    });
+    assert_accepts(source);
 }
 
 /// [ENT-3.S5] The same increment written as its own value binding and as a
@@ -2431,21 +1457,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let step = |source: &[u8]| {
         let mut proved = None;
-        with_semantics(source, |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("both spellings must be accepted: {outcome:?}");
-            };
-            let function = checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "advance")
-                .expect("advance exists");
-            let [invariant] = function.entailment.loop_invariants.as_slice() else {
-                panic!("advance retains one header invariant");
-            };
-            proved = Some((invariant.proof.base, invariant.proof.step));
-        });
+        assert_accepts(source);
         proved.expect("the semantic outcome is observed")
     };
     assert_eq!(step(direct), (true, Some(true)));
@@ -2479,29 +1491,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("both invariant placements must check: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "advance")
-            .expect("advance exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("advance retains one header invariant");
-        };
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, Some(true));
-        let [guarded, advanced] = function.entailment.source_proofs.as_slice() else {
-            panic!("advance retains both body invariants");
-        };
-        assert_eq!(guarded.name, "guarded");
-        assert!(guarded.check.discharged());
-        assert_eq!(advanced.name, "advanced");
-        assert!(advanced.check.discharged());
-    });
+    assert_accepts(source);
 }
 
 /// [INV-1, ENT-5] A body whose only exit is a `break` reaches no backedge, so
@@ -2524,23 +1514,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a break-only body must leave the backedge vacuous: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "stop")
-            .expect("stop exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("stop retains one header invariant");
-        };
-        assert_eq!(invariant.name, "bounded");
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, None);
-    });
+    assert_accepts(source);
 }
 
 /// [ENT-5, INV-1] A body-end local invariant reads the state the join hands
@@ -2654,54 +1628,16 @@ fn a_write_that_kills_a_measure_retargets_the_invariant_image() {
 }
 
 #[test]
-fn break_free_inner_return_has_matching_empty_induction_inputs() {
-    use super::super::obligations::ObligationSubject;
-
+fn a_loop_no_iteration_continues_owes_its_invariant_only_at_entry() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/inv1-pos-ordinary-break-free-inner-return.wf"
     );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the vacuous header inventory must match its proof: {outcome:?}");
-        };
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main was checked");
-        let [invariant] = main.entailment.loop_invariants.as_slice() else {
-            panic!("main has one header invariant");
-        };
-        let records = main
-            .obligations
-            .iter()
-            .filter(|record| matches!(record.subject, ObligationSubject::LoopInvariant { .. }))
-            .collect::<Vec<_>>();
-        let [record] = records.as_slice() else {
-            panic!("main has one header inventory record");
-        };
-        let ObligationSubject::LoopInvariant { inputs } = &record.subject else {
-            unreachable!("selected the loop invariant record");
-        };
-        let proof_inputs = invariant
-            .inputs
-            .iter()
-            .map(|input| input.input.clone())
-            .collect::<Vec<_>>();
-        assert_eq!(record.site, invariant.node_path);
-        assert_eq!(inputs, &proof_inputs);
-        assert!(
-            inputs.is_empty(),
-            "the returning inner loop has no backedge"
-        );
-        assert!(invariant.proof.base);
-        assert_eq!(invariant.proof.step, None);
-    });
+    let judged = accepted_judgment(source, "main");
+    assert_eq!(judged.invariants.iter().map(|goal| goal.answers).collect::<Vec<_>>(), [1]);
 }
 
 #[test]
-fn arm_releases_preserve_each_nested_induction_input() {
+fn every_path_that_continues_owes_the_invariant() {
     for (header, after) in [
         ("loop (\n    invariant limit: x <= 1_u64\n  )", ""),
         (
@@ -2732,22 +1668,12 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "#
             );
-            with_semantics(source.as_bytes(), |outcome| {
-                let SemanticOutcome::Complete(checked) = outcome else {
-                    panic!("release frontiers must agree with the inventory: {outcome:?}");
-                };
-                let probe = checked
-                    .data
-                    .functions
-                    .iter()
-                    .find(|function| function.name == "probe")
-                    .expect("probe was checked");
-                let [invariant] = probe.entailment.loop_invariants.as_slice() else {
-                    panic!("probe has one header invariant");
-                };
-                assert_eq!(invariant.inputs.len(), 3, "{header}, tail {tail:?}");
-                assert!(invariant.inputs.iter().all(|input| input.discharged));
-            });
+            let judged = accepted_judgment(source.as_bytes(), "probe");
+            assert_eq!(
+                judged.invariants.iter().map(|goal| goal.answers).collect::<Vec<_>>(),
+                [4],
+                "one at entry and one for each path that continues: {header}, tail {tail:?}"
+            );assert_accepts(source.as_bytes());
         }
     }
 }

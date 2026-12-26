@@ -2,10 +2,11 @@
 
 use crate::{SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule};
 
+use super::judged::{accepted, accepted_judgment};
 use super::{assert_rule, undischarged, with_semantics, with_semantics_dark};
 
 #[test]
-fn separate_fields_retain_distinct_route_identities_and_verified_summaries() {
+fn separate_fields_retain_distinct_route_identities_and_are_proved() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/fn9-pos-enum-separate-field-clauses.wf"
     );
@@ -31,13 +32,10 @@ fn separate_fields_retain_distinct_route_identities_and_verified_summaries() {
         assert_eq!(second_route.field, 1);
         assert_eq!(first.field.as_ref().expect("first field").index, 0);
         assert_eq!(second.field.as_ref().expect("second field").index, 1);
-        assert_eq!(function.entailment.postconditions.len(), 2);
-        for proof in &function.entailment.postconditions {
-            assert!(proof.aggregate.discharged);
-            assert!(proof.summary.is_some());
-            assert!(!proof.vacuous);
-        }
     });
+    let proved = accepted_judgment(source, "pair").postconditions;
+    assert_eq!(proved.len(), 2);
+    assert!(proved.iter().all(|goal| goal.discharged && !goal.contradictory), "{proved:?}");
 }
 
 #[test]
@@ -59,14 +57,8 @@ fn explicit_enum_routes_keep_their_result_ordinals() {
             function.postconditions[0].selector.route,
             function.postconditions[1].selector.route
         );
-        assert!(
-            function
-                .entailment
-                .postconditions
-                .iter()
-                .all(|proof| proof.aggregate.discharged && proof.summary.is_some())
-        );
     });
+    accepted(source);
 }
 
 #[test]
@@ -109,7 +101,7 @@ fn a_truth_value_payload_is_a_route_datum() {
 }
 
 #[test]
-fn unread_routed_call_keeps_its_required_conditional_root() {
+fn an_unread_result_with_routed_postconditions_is_accepted() {
     let source = br#"enum Outcome {
   Some(value: u64);
   None();
@@ -129,19 +121,7 @@ fn discard(flag: Bool) -> result: unit pure {
   return unit;
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("unread call must check: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .executable_functions()
-            .find(|function| function.name == "discard")
-            .expect("discard");
-        assert_eq!(function.entailment.derivations.roots.iter().filter(|root| {
-            matches!(root.kind, crate::semantic::entailment::DerivationRootKind::PostconditionConditional { .. })
-        }).count(), 1);
-    });
+    accepted(source);
 }
 
 #[test]

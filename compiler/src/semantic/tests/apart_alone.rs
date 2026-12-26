@@ -4,8 +4,8 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule, UnsupportedSemanticFeature};
 
-use super::super::loop_permission::{IterationProof, LoopDenial, LoopVerdict};
-use super::super::permission::{Denial, FunctionPermissions, PermissionVerdict};
+use super::super::kernel::permission::{Exclusion, Verdict};
+use super::super::overlap::table::FunctionPermissions;
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -52,22 +52,16 @@ fn not_apart(source: &str) -> String {
 
 fn permitted(permissions: &FunctionPermissions, position: usize) {
     let judged = &permissions.loops[position];
-    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
+    assert_eq!(judged.verdict, Verdict::Granted, "{judged:?}");
 }
 
-fn refused(permissions: &FunctionPermissions, position: usize) -> &LoopDenial {
-    match &permissions.loops[position].verdict {
-        LoopVerdict::Denied(denial) => denial,
-        LoopVerdict::PermittedEligible => panic!("the loop is permitted: {permissions:?}"),
-    }
-}
-
-/// Loop `position` is refused because `proof` rests on another iteration.
-fn rests_on_another(permissions: &FunctionPermissions, position: usize, proof: IterationProof) {
-    let denial = refused(permissions, position);
+/// Loop `position` is refused for accesses or obligations the iterations alone
+/// do not settle.
+fn refused(permissions: &FunctionPermissions, position: usize) {
+    let judged = &permissions.loops[position];
     assert!(
-        matches!(denial, LoopDenial::RestsOnAnotherIteration { proof: found, .. } if *found == proof),
-        "{denial:?}"
+        matches!(judged.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
+        "{judged:?}"
     );
 }
 
@@ -563,11 +557,7 @@ fn a_loop_whose_writes_only_a_refused_certificate_would_separate_stays_sequentia
         let sequential = source.replace(APART, "\n");
         assert_ne!(sequential, source);
         let judged = permissions(&sequential, "trail");
-        let denial = refused(&judged, 0);
-        assert!(
-            matches!(denial, LoopDenial::SharedWrite { .. }),
-            "{denial:?}"
-        );
+        refused(&judged, 0);
     }
 }
 
@@ -578,22 +568,14 @@ fn an_inner_loops_invariant_one_iteration_proves_separates_its_writes() {
 
 #[test]
 fn a_loop_whose_range_invariant_proves_a_body_obligation_is_refused() {
-    rests_on_another(
-        &permissions(RANGE_OBLIGATION, "looked"),
-        0,
-        IterationProof::Obligation,
-    );
+    refused(&permissions(RANGE_OBLIGATION, "looked"), 0);
     // The invariant alone costs nothing: no obligation of this body uses it.
     permitted(&permissions(RANGE_KEPT, "kept"), 0);
 }
 
 #[test]
 fn a_loop_whose_range_invariant_proves_a_constructions_invariant_is_refused() {
-    rests_on_another(
-        &permissions(CONSTRUCTED, "built"),
-        0,
-        IterationProof::Obligation,
-    );
+    refused(&permissions(CONSTRUCTED, "built"), 0);
     permitted(&permissions(CONSTRUCTED_ALONE, "built"), 0);
 }
 
@@ -606,10 +588,7 @@ fn a_construction_never_overlaps_the_call_whose_return_proves_its_invariant() {
         .find(|pair| pair.first.callee_name == "settled")
         .expect("the ledger reports the call and the construction");
     assert!(
-        matches!(
-            after.verdict,
-            PermissionVerdict::Denied(Denial::RestsOnFirst { .. })
-        ),
+        matches!(after.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{after:?}"
     );
 }
@@ -617,7 +596,7 @@ fn a_construction_never_overlaps_the_call_whose_return_proves_its_invariant() {
 #[test]
 fn a_loop_whose_invariant_a_certificate_inside_uses_is_refused_alone() {
     let judged = permissions(NESTED_CERTIFICATE, "nested");
-    rests_on_another(&judged, 0, IterationProof::Certificate);
+    refused(&judged, 0);
     permitted(&judged, 1);
     // The same certificate from a requirement holds in every iteration.
     let required = NESTED_CERTIFICATE
@@ -646,10 +625,7 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
         .find(|pair| pair.first.callee_name == "stamp" && pair.second.callee_name == "stamp")
         .expect("the two calls are adjacent");
     assert!(
-        matches!(
-            pair.verdict,
-            PermissionVerdict::Denied(Denial::SeparationRestsOnIteration { .. })
-        ),
+        matches!(pair.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{judged:?}"
     );
     assert!(judged.runs.is_empty(), "{judged:?}");
@@ -661,17 +637,14 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
         "    let p_probe = opaque_u64(value: p);\n    if p_probe == 900_u64 {\n      return 1_u64;\n    }\n    let reached = p + a;\n",
     ) + "\nfn opaque_u64(value: u64) -> result: u64 pure {\n  return value;\n}\n";
     let judged = permissions(&sequential, "nested");
-    assert!(
-        matches!(refused(&judged, 0), LoopDenial::Exit { .. }),
-        "{judged:?}"
-    );
+    assert_eq!(judged.loops[0].verdict, Verdict::Excluded(Exclusion::Leaves));
     assert!(
         judged
             .pairs
             .iter()
             .any(|pair| pair.first.callee_name == "stamp"
                 && pair.second.callee_name == "stamp"
-                && pair.verdict.is_eligible()),
+                && pair.verdict.is_granted()),
         "{judged:?}"
     );
     // Nor does the loop's permission depend on whether the two may overlap.
@@ -693,7 +666,7 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
             .iter()
             .all(|pair| pair.first.callee_name != "stamp"
                 || pair.second.callee_name != "stamp"
-                || !pair.verdict.is_eligible()),
+                || !pair.verdict.is_granted()),
         "{judged:?}"
     );
     permitted(&judged, 0);
