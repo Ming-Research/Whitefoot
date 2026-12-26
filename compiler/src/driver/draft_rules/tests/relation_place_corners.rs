@@ -424,6 +424,45 @@ fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [PRF-1, PRF-2, TYPE-7] a value written after the name of a step's range
+/// fact is read as a side of a comparison is, in a local invariant and in an
+/// `apart` clause, whether the active rules form the fact or the draft alone
+/// does, as one over a constant table.
+#[test]
+fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
+    let program = |bound: &str, body: &str| {
+        format!(
+            "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\nfn probe(rows: &Array<u64, 4>, i: u64, xs: &[u64], n: &u64) -> r: unit pure contract {{\n  requires forall low(j in 0_u64..4_u64): rows^[j] <= {bound};\n  requires i < 4_u64;\n  requires n^ < 4_u64;\n}} {{\n{body}  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let local = |value: &str| format!("  invariant small: rows^[i] <= 9_u64 {{\n    use low({value});\n  }}\n");
+    let apart = |value: &str| format!("  for (\n    k in 0_u64..4_u64,\n    apart(a, b) {{\n      use low({value});\n    }}\n  ) {{\n  }}\n");
+    let mut wrong = Vec::new();
+    for bound in ["9_u64", "table[j]"] {
+        for (place, body) in [("local", &local as &dyn Fn(&str) -> String), ("apart", &apart)] {
+            for (value, repair) in [
+                ("n", "write `n^`"),
+                ("xs^", "such as `xs^[i]`, or its length `xs^.len`"),
+                ("xs", "such as `xs^[i]`, or its length `xs^.len`"),
+            ] {
+                let found = text(&program(bound, &body(value)));
+                if !found.contains("[TYPE-7]") || !found.contains(repair) {
+                    wrong.push(format!("{bound}, {place}, {value}: {found}"));
+                }
+            }
+            // What the repair names is a value there; the certificate may
+            // still be redundant or fall short.
+            for value in ["n^", "xs^.len"] {
+                let found = text(&program(bound, &body(value)));
+                if found != "accepted" && !found.contains("[PRF-1]") && !found.contains("[REL-6]") {
+                    wrong.push(format!("{bound}, {place}, {value}: {found}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [REL-5] conditions 3 and 7: a route's name is fresh among the names its
 /// clause can read, which a binding of the body is not [TYPE-6]; and a type's
 /// invariant no exit selects is refused at its own place.
