@@ -260,9 +260,9 @@ structure ArgumentsPassed (R : Reader) (src : SourceProgram) (st : State (R.sett
       ∀ q ∈ heldPlaces h, a1.store.get? q = store.get? q
 
 /-- Each row that enters a function passes it what `ArgumentsPassed` says. -/
-def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
-  R.Described src env (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ st before info inputs, R.stateAt src (SPt.of f.point) = some st →
       (SPt.of f.point, before, info) ∈ (R.symbolic src).owedCalls →
       R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -287,8 +287,8 @@ EFF-5's judgment of the call says it of chapter 9's places
 effect chapter 9 compares chooses each of them (`chosen`). That is left to #2165,
 with a range whose end is past the window's length: chapter 9's path does not
 stand there, and the states still select the elements the window has. -/
-def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
+def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   prior ≠ [] → ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
     ∀ g ∈ (R.source src).fns, f.point = entryOf g → ∀ sig, (R.stateParams src).entry g = some sig →
       comparedApart (R.setting src) sig (R.reading src m prior s f).entry

@@ -209,7 +209,8 @@ end States
 
 /-! ## The way -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
+  {received : entryStart.Formed}
 
 /-- A machine's reading of an arrival agrees with the machine at every point. -/
 theorem valid_newest (validity : ReadsTrace (R.setting src) (R.history src)) (m : Machine SourcePt)
@@ -257,7 +258,7 @@ theorem valid_newest (validity : ReadsTrace (R.setting src) (R.history src)) (m 
 
 /-- The moment of an activation's first arrival is the machine it arrives in. -/
 theorem moment_first {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (first : R.lastPoint src prior s f = none) : R.Moment src m prior s f m.view [] :=
   .inl ⟨fun _ _ sub _ own ready => arrived_before ex sub ready own first, rfl, rfl⟩
 
@@ -355,7 +356,8 @@ into itself, the versions follow the store, and no hidden slot is filled. -/
 theorem entry_way (laws : StateLaws (R.setting src)) (validity : ReadsTrace (R.setting src) (R.history src))
     (accepts : R.Accepts src) (reads : R.Reads src) {g : SourceFn} (hg : g ∈ (R.source src).fns)
     {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig) (formed : sig.formed = true)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} (first : R.lastPoint src prior s f = none) (point : f.point = entryOf g)
     (same : (R.reading src m prior s f).entry = m.store)
     (empty : m.store.get? (Place.binding f.readAct (hiddenName "result" f.point.pos)) = none) :

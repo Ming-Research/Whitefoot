@@ -1367,7 +1367,7 @@ structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
       c.evaluatesArguments = true →
       (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
         ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c
-  starts : R.Described src env (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+  starts : R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ before info st inputs,
       (SPt.of f.point, before, info) ∈ (R.symbolic src).starts →
       R.stateAt src (SPt.of f.point) = some st →
