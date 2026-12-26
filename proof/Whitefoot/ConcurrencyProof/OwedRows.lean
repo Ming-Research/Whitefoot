@@ -177,7 +177,7 @@ structure Stands (src : Source) (scope : List (String × String)) (pt0 pt : Sour
   phase : pt0.phase = pt.phase ∨ pt.phase = 0 ∧ pt0.phase = afterPartMove
   ten : pt.phase ≠ memberReturnPhase
   at' : stmtAt f.body pt.pos = some t
-  carried : Carries scope t.stmt s
+  carried : SourceStarts.Carries scope t.stmt s
   fits : Fits f.body pt.pos pt.phase
 
 namespace Stands
@@ -367,8 +367,9 @@ theorem of_apply {op : ObjectOp} {h : Held} {dest : Place} (hn : Next src pt0 n)
 
 theorem of_edge {est own : List String} {target : Option Arrival} {first : List (Place × (Owned → List ObjId))}
     {pos : SPos} {ph : Nat}
-    (h : ∀ a, target = some a → Next src pt0 { fn := f.name, pos := (throughCompletion f.body pos ph a).1.1,
-      phase := (throughCompletion f.body pos ph a).1.2 }) :
+    (h : ∀ a, target = some a → Next src pt0
+      { fn := f.name, pos := (throughCompletion f.body pos ph a).1.1,
+        phase := (throughCompletion f.body pos ph a).1.2 }) :
     RowFinishes (Onward src pt0 act) (edge (fun q _ => q) prm info f act pos ph est target first own) := by
   unfold edge
   cases target with
@@ -407,7 +408,7 @@ theorem map_whole {A : Type} {q : A → SourcePt} {o : Option A} {r : SourcePt} 
 /-! ## The row of a statement that binds no starting call -/
 
 /-- A statement whose rows evaluate no expression moves no part. -/
-theorem still (h : Carries scope t.stmt s) (none_ : rowExprs t.stmt = []) : s = t.stmt := by
+theorem still (h : SourceStarts.Carries scope t.stmt s) (none_ : rowExprs t.stmt = []) : s = t.stmt := by
   rcases h with rfl | ⟨m, moved, _⟩
   · rfl
   · exact absurd none_ (moved_rows moved)
@@ -453,8 +454,9 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     · exact goes_own others (own_quiet (.inl rfl))
   have goes : ∀ {p : SPos × Nat}, Goes f.body pt.pos p → Next src pt0 { fn := pt.fn, pos := p.1, phase := p.2 } :=
     fun h => C.next five six C.fn rfl h
-  have resumed : ∀ a, pi.next = some a → Next src pt0 { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
-      phase := (stmtContinuation info f pt.pos a).1.2 } := fun a h => goes (continues (after h).1)
+  have resumed : ∀ a, pi.next = some a → Next src pt0
+      { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
+        phase := (stmtContinuation info f pt.pos a).1.2 } := fun a h => goes (continues (after h).1)
   have given : pi.stmt.prod = "give_stmt" → ∀ {q : SPos} {x : String}, enclosingInit f.body pt.pos = some (q, x) →
       ∀ {a}, followingWith f.body q = some a → Goes f.body pt.pos a.1 := fun prod init h =>
     goes_give C.at' (C.prod.symm.trans prod) init h
@@ -572,10 +574,12 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     cases this
   have wholeStart : pi.stmt.prod = "expr_stmt" → ∀ {c rest r}, pi.stmt.kids = c :: rest →
       spawnOf prm src (.node "expr" [c]) = some r → ∀ a, pi.next = some a →
-        Next src pt0 { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
-          phase := (stmtContinuation info f pt.pos a).1.2 } ∧
-        (sourceOwing src).whole { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
-          phase := (stmtContinuation info f pt.pos a).1.2 } := fun prod kids start a h =>
+        Next src pt0
+          { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
+            phase := (stmtContinuation info f pt.pos a).1.2 } ∧
+        (sourceOwing src).whole
+          { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
+            phase := (stmtContinuation info f pt.pos a).1.2 } := fun prod kids start a h =>
     ⟨resumed a h, C.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids start)⟩
   clear edge_ tests completing next_
   simp only [stmtRow]
@@ -647,10 +651,12 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
 theorem no_callee {e : Tree} {ck : List Tree} {k : Held → Row SourcePt} (kids : e.kids = [.node "call" ck])
     (none_ : ck.find? (·.prod == "callee") = none) :
     withExpr prm src act scope fuel e k = .outside "a call with no callee" := by
-  simp [withExpr, kids, resolveCall, Tree.kids, none_]
+  have unnamed : resolveCall prm src (.node "call" ck) = .unresolved "a call with no callee" := by
+    simp only [resolveCall, (rfl : (Tree.node "call" ck).kids = ck), none_]
+  simp only [withExpr, kids, unnamed]
 
 /-- A binding statement's row starts the call the statement binds. -/
-theorem carried_binding {x : String} {ck0 : List Tree} (h : Carries scope t.stmt s)
+theorem carried_binding {x : String} {ck0 : List Tree} (h : SourceStarts.Carries scope t.stmt s)
     (start : spawnBinding? t = some (x, ck0)) : ∃ a y b c ck, s = letCall a y b ck c ∧ y.text = x ∧ formOf s = none ∧
       SameCall ck ck0 ∧ hasLeaf ck "spawn" = true := by
   rcases h with rfl | ⟨m, moved, rfl⟩
@@ -903,8 +909,8 @@ theorem listStage_return {ph : Nat} {r : List Tree × Nat × Bool} (h : listStag
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | exact ⟨by assumption, .inl (by assumption)⟩
-    | exact ⟨by assumption, .inr (by assumption)⟩
+    | exact ⟨eq_of_beq (by assumption), .inl (by assumption)⟩
+    | exact ⟨eq_of_beq (by assumption), .inr (by assumption)⟩
 
 /-- Every row of an accepted source, at a point whose phase fits its
 statement, changes what is owed as its control says, and goes on at such
@@ -956,7 +962,7 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (steady : 
           · exact owed_plain (phase := afterPartMove) (by decide) (by decide)
           · show afterPartMove ≠ 4 ∧ afterPartMove ≠ 9 ∧ afterPartMove ≠ 10
             decide
-        · have moved : Carries pi.scope t.stmt m.stmt := .inr ⟨m, by rw [← stmt]; exact moves, rfl⟩
+        · have moved : SourceStarts.Carries pi.scope t.stmt m.stmt := .inr ⟨m, by rw [← stmt]; exact moves, rfl⟩
           have there : Stands src pi.scope pt { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } f t
               m.stmt := by
             refine ⟨hf, plain, rfl, rfl, plain, ?_, ?_, at', moved, ?_⟩
