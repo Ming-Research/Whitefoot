@@ -235,10 +235,11 @@ theorem pairStandsFor : ∃ m₀ f, LaunchingAt pairCode takeAll m₀ f ∧
   have ok := pair_launch start site
   simp only [launchOk, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨⟨point, _⟩, _⟩, append⟩, read⟩, free⟩ := ok
-  have launching : LaunchingAt pairCode takeAll m₀ f :=
-    ⟨start, fun race => by
-      rw [racesE_of_races race] at free
-      cases free, st, members, cells, next, site⟩
+  have raceFree : ¬Race m₀.trace := by
+    intro race
+    rw [racesE_of_races race] at free
+    cases free
+  have launching : LaunchingAt pairCode takeAll m₀ f := ⟨start, raceFree, st, members, cells, next, site⟩
   have view : pairReading.views f.point = twoMembers [wNext, wLen] wAt := by
     rw [beq_iff_eq.mp point]
     rfl
