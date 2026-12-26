@@ -205,7 +205,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} (h : DescribePre
     rw [split, State.applyAll_append]
     exact (leaves_perm perm all _).symm
   have basis : basisContradictory (R.setting src) ((st0.applyAll first).applyAll gone') = false :=
-    basis_kept known.laws (leaves_wellFormed all wf) (leaves_covers all cv0) (constantsInStore_stores fold rfl rfl)
+    StateProof.JoinCovered.basis_kept known.laws (leaves_wellFormed all wf) (leaves_covers all cv0) (constantsInStore_stores fold rfl rfl)
   obtain ⟨_, entryA, tookA, _⟩ := acts_back taken ⟨v0, hv0, cv0⟩
   -- The root the edge opens.
   obtain ⟨f0, hf0, named0, s0, stands, _⟩ := point_edge h.accepts h.reads plainG state
@@ -238,11 +238,11 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} (h : DescribePre
       rw [← whole] at mem
       rw [← readAct] at ended
       obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (endsKept T stateT x mem ended)
-      exact ⟨ver, StateProof.mem_of_lookup eq⟩)
+      exact ⟨ver, StateProof.mem_of_lookup _ eq⟩)
     (fun v hv cover => by
       have follows := (after v hv cover).1
       rw [whole] at follows
-      refine (versionsFollow_same (Z := ReadUnder (st0.applyAll e.acts) a)
+      refine (versionsFollow_same (Z := ReadUnder (st0.applyAll e.acts) a) (a := a)
         (a' := { a with store := m1.store.emptied st1.owedPlaces }) rfl rfl same (leaves_covers all cover)
         fun r mem p at_ => ?_).symm.trans follows
       rw [whole]
