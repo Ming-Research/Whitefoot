@@ -1885,7 +1885,8 @@ def NoLinearSelfHandle : Prop :=
 /-- The piece of SAFE-3 that chapter 12 gives (part L14 composes it): under a
 permitted choice, a sound derivation and starts that pass only values, an
 execution whose own steps are faithful (`StepsFaithful`: views that cover
-its members' accesses, the code's sites, steps that name only their frames'
+its members' accesses and write no word another member finds a place through,
+the code's sites, steps that name only their frames'
 places and no member's copy, counted handles, and tail transfers of members'
 first frames only where their views may leave) has no race. -/
 def ChapterTwelveRaceFree : Prop :=
