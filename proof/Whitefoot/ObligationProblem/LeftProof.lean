@@ -35,7 +35,7 @@ theorem partsFrom_spec (J : Interp) : ∀ {place q : List Der.Step}, partsFrom p
   | .sel a :: place, .sel b :: q, h => by
     simp only [partsFrom] at h
     by_cases hab : a = b
-    · rw [if_pos hab] at h
+    · simp only [hab, ↓reduceIte] at h
       obtain ⟨h1, h2⟩ := partsFrom_spec J h
       simp only [List.map_cons, Der.isPrefix, h1, h2, Bool.and_false, and_self]
     · have n1 : (PathVal.sel a == PathVal.sel b) = false :=
@@ -200,13 +200,13 @@ theorem Base.joined_one (B : Base E v entry now hist) {name j : String} {ins : L
       cases htook : v.took j with
       | none =>
         rw [htook] at h1
-        exact Option.noConfusion (show (none : Option Held) = some (.owned w) from h1)
+        exact nomatch (show (none : Option Held) = some (.owned w) from h1)
       | some i =>
         rw [htook] at h1 hb
         have hb' : (y :: rest)[i]? = none := hb
         dsimp only at h1
         rw [hb'] at h1
-        exact Option.noConfusion (show (none : Option Held) = some (.owned w) from h1)
+        exact nomatch (show (none : Option Held) = some (.owned w) from h1)
 
 theorem fieldsTr_writes {x : String} : ∀ (fields : List (SStep × String)) (k : Nat) {ds : List (Nat × Der.VerDef)},
     fieldsTr E x k fields = .ok ds → ∀ {self a : Nat} {vs : List (Option Nat)}, (self, Der.VerDef.joined a vs) ∈ ds → False
@@ -338,8 +338,8 @@ theorem Base.vers_one (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
         obtain ⟨ds', hds, h⟩ := bind_ok h
         cases pure_ok h
         rcases List.mem_cons.1 hd with hd | hd
-        · cases hd
-          have hval : J.val b = (E.selectVal v (evalAll σ v E.st) name : Int) := B.key_val hJ hb
+        · have hval : J.val b = (E.selectVal v (evalAll σ v E.st) name : Int) := B.key_val hJ hb
+          cases hd
           obtain ⟨c', h2, _⟩ := B.select_case (x := name) fun he => hce (by simp [he])
           have hlt := (List.getElem?_eq_some_iff.1 h2).1
           have hs : (E.selectCases name).length = reads.length := by
