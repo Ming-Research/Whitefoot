@@ -11,6 +11,7 @@ the earlier ones took. The judgment leaves each reference variable a later
 operand goes through valid in the state after those (`Operands`). This file
 proves that the trace does too, at each cut of the row before the operand is
 used up (`operand_valid`, `bare_valid`).
+`UpdateKept.lean` proves it of the arguments of an in-place update.
 
 The boundary before the event has the reference valid in the trace
 (`RowPart.Boundary`). What the accesses since took lies in the bindings
@@ -238,6 +239,27 @@ theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Oper
   ⟨fun l hl root => (O.dead y hy).2 (O.inv.targets g mem valid l hl y root),
     fun k hk root => (O.dead y hy).2 (live g mem valid k hk y root)⟩
 
+/-- Each reference that an operand after others goes through is one the state
+before them holds valid, and nothing of it lies in the bindings they take. -/
+theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nodup : a.live.Nodup)
+    (live : LiveSelectors.SelectorsLive a) {l r : List (Arg Ty)} {x : Arg Ty} (rooted : ∀ y ∈ l, Rooted y)
+    (clean : (RowEditEvents.argsFrom c (l ++ x :: r) a []).2 = []) {p : RPlace Ty}
+    (hp : FirstEvent.argPlace x = some p) {y : String} (through : Through c p y) :
+    ∃ g ∈ a.holders, g.name = y ∧ g.invalid = none ∧ ApartFrom g (l.flatMap (takes c)) := by
+  rw [argsFrom_append] at clean
+  have accepted := first_accepted clean
+  obtain ⟨O, _⟩ := operands_all l (.start inv nodup) rooted (rs := []) (RowEditEvents.argsFrom_rs c _ _ _ clean)
+  rw [List.nil_append] at O
+  obtain ⟨keys, same⟩ := args_keep (c := c) l a [] live
+  have ready := (operand_ready accepted hp).1
+  have valid : FirstEvent.Valid (RowEditEvents.argsFrom c l a []).1.holders y := by
+    rcases through with holder | key
+    · exact ready.1 y holder
+    · exact operand_keys accepted hp y key
+  obtain ⟨g, found, ok⟩ := valid
+  have mem := List.mem_of_find?_eq_some found
+  exact ⟨g, same g mem ok, by simpa using List.find?_some found, ok, apart_from O keys mem ok⟩
+
 /-! ## The trace since a boundary -/
 
 /-- The accesses between two cuts of a row that keep the reference in root `r`
@@ -407,22 +429,10 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
   have rooted : ∀ y ∈ xs, Rooted y := by
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
-  have within : ∀ y ∈ l, y ∈ xs := fun y hy => by rw [hx]; exact List.mem_append_left _ hy
-  rw [hx, argsFrom_append] at clean
-  have accepted := first_accepted clean
-  obtain ⟨O, _⟩ := operands_all l (.start I.inv I.good.liveNodup) (fun y hy => rooted y (within y hy))
-    (rs := []) (RowEditEvents.argsFrom_rs d.context _ _ _ clean)
-  rw [List.nil_append] at O
-  obtain ⟨keys, same⟩ := args_keep (c := d.context) l (d.after pre) [] (selectors_live d I.ordinary I.inside)
-  have ready := (operand_ready accepted hp).1
-  have valid : FirstEvent.Valid (RowEditEvents.argsFrom d.context l (d.after pre) []).1.holders y := by
-    rcases through with holder | key
-    · exact ready.1 y holder
-    · exact operand_keys accepted hp y key
-  obtain ⟨g, found, ok⟩ := valid
-  obtain rfl : g.name = y := by simpa using List.find?_some found
-  have mem := List.mem_of_find?_eq_some found
-  refine valid_since I (same g mem ok) ok (apart_from O keys mem ok) strikes ?_
+  rw [hx] at clean
+  obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.inv I.good.liveNodup (selectors_live d I.ordinary I.inside)
+    (fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)) clean hp through
+  refine valid_since I mem ok apart strikes ?_
   rw [I.count₁, count]
   exact Nat.le_add_right _ _
 

@@ -225,7 +225,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   have mem₂ : itsAccess d pre .consume (b.extend [.part t .last]) ∈ accs d pre (.pop b x) := by rw [shape]; simp
   have valid : ∀ y, holderOf d.context b = some y → FirstEvent.Valid (d.after pre).holders y := ready.1
   -- the store the element was taken from
-  obtain ⟨row₂, s₂, acc₂, path₂, a, same, _, held₂, ⟨E⟩⟩ := emptied_at I (gone := []) shape reads (by omega) (by simp)
+  obtain ⟨row₂, s₂, acc₂, path₂, a, _, same, _, held₂, ⟨E⟩⟩ := emptied_at I (gone := []) shape reads (by omega) (by simp)
     (fun i s low high _ _ => absurd high (by omega)) (fun path a size _ matched held =>
       (last_itself (I.recut path) (bare_usable (I.recut path) shape size reads ready parts named) (I.under mem₂) matched
         held).2)

@@ -369,19 +369,27 @@ theorem args_apart (I : Inside d pre post e) : argumentsApart d.context (d.after
   rw [I.split] at aj
   exact RowShares.nodeArgs_split d.context pre d.input e _ aj
 
-/-- What the judgment answers of two locations holds of what they select. -/
-theorem chosen_compared (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
-    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
-    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y) :
+/-- What the judgment answers of two locations holds of what they select, under
+the valuation of a key set too. -/
+theorem compared_under (I : Inside d pre post e) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) {G : TargetMap}
+    {l r : Loc Ty} {x y : Sel} (hx : RowComparison.Selected d.R.tc v I.S.store d.f.act G l x)
+    (hy : RowComparison.Selected d.R.tc v I.S.store d.f.act G r y) :
     RowComparison.Compares d.R.tc d.context.proves l r x y := by
   have cells : LawfulCells d.R.tc := law d
-  have answers := RowKeyEdits.answers_under I.S.row (KeyVals.refl _)
-  have compared := (RowKeyEdits.compare_under I.S.row (KeyVals.refl _) (standing_ranges I).1 (standing_ranges I).2
+  have answers := RowKeyEdits.answers_under I.S.row vals
+  have compared := (RowKeyEdits.compare_under I.S.row vals (standing_ranges I).1 (standing_ranges I).2
     (StatesApart.at_boundary I.S.row I.S.row.finalBoundary)).1
-  have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.S.store d.f.act :=
+  have facts : RowComparison.Facts d.R.tc d.context.proves v d.m.store I.S.store d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩
   exact RowComparison.compare facts hx hy
+
+/-- The same under the frame's own valuation. -/
+theorem chosen_compared (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
+    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
+    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y) :
+    RowComparison.Compares d.R.tc d.context.proves l r x y :=
+  compared_under I (KeyVals.refl _) hx hy
 
 theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
     (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
