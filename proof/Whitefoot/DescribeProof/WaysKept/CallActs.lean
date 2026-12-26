@@ -12,7 +12,7 @@ has.
 
 namespace Kernel.WaysKept
 
-open DescribeProof DescribeProof.Formed
+open DescribeProof DescribeProof.Formed DescribeProof.RootsLive
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
   {pt : SourcePt} {rd : ActReads σ} {acts : List (Act σ)} {info : CallInfo σ} {result site : String}
@@ -231,8 +231,6 @@ theorem symEdges_read : CallsRead (symEdgesOf prm sp src f pt) := by
             obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
             cases at_ : e0.call with
             | none =>
-              rw [at_] at called
-              dsimp only at called
               rw [at_] at called
               cases called
             | some c0 =>
