@@ -586,64 +586,73 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
   clear edge_ tests completing next_
   simp only [stmtRow]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
+  -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first
-    | exact .outside _
+    | with_reducible exact .outside _
     | exact absurd (by assumption) five
     | exact absurd (by assumption) six
     | exact (noStart (by assumption) (by assumption) (by assumption) (by assumption)).elim
-    | exact jumpNext
-    | exact jumpEnter
-    | exact jumpGive (by assumption) (by assumption)
-    | exact jumpBreak (by assumption) (by assumption)
-    | exact jumpContinue (by assumption) (by assumption) fun _ eq => .inl eq
-    | exact jumpContinue (by assumption) (by assumption) fun _ eq => .inr (by cases eq; rfl)
-    | exact toTwelve (leaves (.inl (by assumption)))
-    | exact toTwelve (leaves (.inr ⟨by assumption, _, by assumption⟩))
-    | (refine fromThirteen (by assumption) (by first | exact .inl (by assumption) | exact .inr (by assumption)) ?_
-       by_cases starts : startsWhole f.body = true
-       · exact .inl ⟨ite_eq_left starts, starts⟩
-       · exact .inr ⟨ite_eq_right starts, starts⟩)
-    | exact .finish _ (own (by omega))
-    | exact .finish _ (chosen (by assumption))
-    | exact .finish _ (goes (goes_enter C.at' (by assumption)))
-    | exact .finish _ (afterEnd (by assumption))
-    | exact .finish _ (C.returns five six (atEnd (.inl (by assumption))) (.inl (by assumption)))
-    | exact .finish _ (C.returns five six (atEnd (.inr (.inl (by assumption)))) (.inr (.inl (by assumption))))
-    | exact .finish _ (C.returns five six (leaves (.inl (by assumption))) (.inr (.inr (by assumption))))
-    | exact .finish _ (C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩))
-        (.inr (.inr (by assumption))))
-    | exact .finish _ (C.joined other (atEnd (.inr (.inr (by assumption)))))
-    | exact .finish _ (C.joined other (leaves (.inl (by assumption))))
-    | exact .finish _ (C.joined other (leaves (.inr ⟨by assumption, _, by assumption⟩)))
-    | exact .finish _ (ended (atEnd (.inr (.inl (by assumption)))) (.inl ⟨.inl rfl, .inr (.inl (by assumption))⟩))
-    | exact .finish _ (ended (leaves (.inl (by assumption))) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩))
-    | exact .finish _ (ended (leaves (.inr ⟨by assumption, _, by assumption⟩))
-        (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩))
-    | exact .finish _ (started (spawnOf_fn (by assumption)) (by first | assumption | rfl)
-        (map_whole (by assumption) (wholeStart (by assumption) (by assumption) (by assumption))))
-    | exact of_callRow (callOf_fn (by assumption)) fun _ eq => some_next eq (own (by omega))
-    | exact of_callRow (callOf_fn (by assumption)) fun _ eq => map_next eq resumed
-    | exact of_callRow (callOf_fn (by assumption)) fun _ eq => map_next eq fun _ _ => own (ph := 3) (by omega)
-    | exact of_callRow (callOf_fn (by assumption)) fun _ eq => map_next eq fun _ h =>
-        goes (continues (given (by assumption) (by assumption) h))
-    | exact of_updateRow (updateOf_fn (by assumption)) fun _ eq => map_next eq resumed
-    | exact of_apply (own (by omega))
-    | exact of_apply (some_next (by assumption) (own (by omega)))
-    | exact of_apply (map_next (by assumption) resumed)
-    | exact of_apply (map_next (by assumption) fun _ h => goes (continues (given (by assumption) (by assumption) h)))
-    | (apply RowFinishes.of_propagateCont <;> intro)
-    | (apply RowFinishes.of_takeHeld; intro)
-    | (apply RowFinishes.of_takeOne; intro)
-    | apply RowFinishes.of_writeAll
-    | apply RowFinishes.write
-    | (apply RowFinishes.consume; intro)
-    | (apply RowFinishes.read; intro)
-    | (apply RowFinishes.of_withArgs; intro)
-    | (apply RowFinishes.of_withPlace; intro)
-    | (apply RowFinishes.of_withAtom; intro)
-    | (apply RowFinishes.of_withExpr; intro)
-    | (apply RowFinishes.of_withExprs; intro)
-    | (apply RowFinishes.of_takeList; intro)
+    | with_reducible apply RowFinishes.write
+    | with_reducible apply RowFinishes.of_writeAll
+    | (with_reducible apply RowFinishes.consume; intro)
+    | (with_reducible apply RowFinishes.read; intro)
+    | (with_reducible apply RowFinishes.of_withArgs; intro)
+    | (with_reducible apply RowFinishes.of_withPlace; intro)
+    | (with_reducible apply RowFinishes.of_withAtom; intro)
+    | (with_reducible apply RowFinishes.of_withExpr; intro)
+    | (with_reducible apply RowFinishes.of_withExprs; intro)
+    | (with_reducible apply RowFinishes.of_takeHeld; intro)
+    | (with_reducible apply RowFinishes.of_takeOne; intro)
+    | (with_reducible apply RowFinishes.of_takeList; intro)
+    | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
+    | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
+       first
+         | exact jumpNext
+         | exact jumpEnter
+         | exact jumpGive (by assumption) (by assumption)
+         | exact jumpBreak (by assumption) (by assumption)
+         | exact jumpContinue (by assumption) (by assumption) fun _ eq => .inl eq
+         | exact jumpContinue (by assumption) (by assumption) fun _ eq => .inr (by cases eq; rfl)
+         | exact toTwelve (leaves (.inl (by assumption)))
+         | exact toTwelve (leaves (.inr ⟨by assumption, _, by assumption⟩))
+         | (refine fromThirteen (by assumption) (by first | exact .inl (by assumption) | exact .inr (by assumption)) ?_
+            by_cases starts : startsWhole f.body = true
+            · exact .inl ⟨ite_eq_left starts, starts⟩
+            · exact .inr ⟨ite_eq_right starts, starts⟩))
+    | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
+       refine of_callRow (callOf_fn (by assumption)) fun _ eq => ?_
+       first
+         | exact some_next eq (own (by omega))
+         | exact map_next eq resumed
+         | exact map_next eq fun _ _ => own (ph := 3) (by omega)
+         | exact map_next eq fun _ h => goes (continues (given (by assumption) (by assumption) h)))
+    | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
+       exact of_updateRow (updateOf_fn (by assumption)) fun _ eq => map_next eq resumed)
+    | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
+       first
+         | exact of_apply (own (by omega))
+         | exact of_apply (some_next (by assumption) (own (by omega)))
+         | exact of_apply (map_next (by assumption) resumed)
+         | exact of_apply (map_next (by assumption) fun _ h =>
+             goes (continues (given (by assumption) (by assumption) h))))
+    | (with_reducible refine .finish _ ?_
+       first
+         | exact own (by omega)
+         | exact chosen (by assumption)
+         | exact goes (goes_enter C.at' (by assumption))
+         | exact afterEnd (by assumption)
+         | exact C.returns five six (atEnd (.inl (by assumption))) (.inl (by assumption))
+         | exact C.returns five six (atEnd (.inr (.inl (by assumption)))) (.inr (.inl (by assumption)))
+         | exact C.returns five six (leaves (.inl (by assumption))) (.inr (.inr (by assumption)))
+         | exact C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr (.inr (by assumption)))
+         | exact C.joined other (atEnd (.inr (.inr (by assumption))))
+         | exact C.joined other (leaves (.inl (by assumption)))
+         | exact C.joined other (leaves (.inr ⟨by assumption, _, by assumption⟩))
+         | exact ended (atEnd (.inr (.inl (by assumption)))) (.inl ⟨.inl rfl, .inr (.inl (by assumption))⟩)
+         | exact ended (leaves (.inl (by assumption))) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
+         | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
+         | exact started (spawnOf_fn (by assumption)) (by first | assumption | rfl)
+             (map_whole (by assumption) (wholeStart (by assumption) (by assumption) (by assumption))))
     | dsimp only
     | split
 
