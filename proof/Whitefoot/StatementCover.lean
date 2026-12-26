@@ -236,7 +236,7 @@ structure StatementsCovered (c : SiteCode) (env : Env)
 /-- What a test reads a view's places by: each stands for the place `stands`
 gives, and is found through no word. -/
 def testReading (stands : SitePlace → Option Place) : Denotes SitePlace := fun _ _ =>
-  { place := fun _ q x => stands q = some x, words := fun _ _ _ => False }
+  { place := fun _ q x => stands q = some x, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 
 /-- Whether an access is of the member's own storage or told of the statement at
 a point, where a place of the view stands for the place `stands` gives. -/
