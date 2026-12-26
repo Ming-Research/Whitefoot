@@ -181,15 +181,15 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     have size := (start_before row).length_le
     simp only [List.length_cons] at size
     omega
-  rcases kept n later g args acts info row reach with kept | ⟨q, b, here, step, valid, goes, kept⟩
-  · exact kept_way known reads joins ready arrives moment row.given near reached way rfl traced settles came kept
+  rcases kept n later g args acts info row reach with held | ⟨q, b, here, step, valid, goes, held⟩
+  · exact kept_way known reads joins ready arrives moment row.given near reached way rfl traced settles came held
   · rcases goes with ⟨rfl, rfl, rfl⟩ | ⟨tag, rest⟩
-    · exact kept
+    · exact held
     · have run := step_run reads joins ready arrives step
         ⟨traced, t, ends, moment, valid, last, to_, way_of_step rest, settles⟩
       exact kept_way known reads joins ready arrives moment row.given near reached rest rfl
         (.along _ start q a0 b from0 here traced step run) settles
-        (.inr ⟨.inl tag, leads_on came (edge_of_step step)⟩) kept
+        (.inr ⟨.inl tag, leads_on came (edge_of_step step)⟩) held
 
 /-! ## The newest machine -/
 
