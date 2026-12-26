@@ -611,7 +611,8 @@ def mayAccumulate (w : SitePlace) : Bool :=
 
 /-- Whether an iteration has at a statement a fact that the comparison of a
 place of it has not (`pairState`): one that holds neither where the iteration
-begins nor where an offset of the place is evaluated. The condition of a branch
+begins nor where an offset of the place is evaluated, one of a value's type
+aside, which contradicts nothing by itself. The condition of a branch
 the access lies in is one, where the offsets are literals or were evaluated for
 a reference formed before the branch. Two iterations that take the branch may
 then be told apart by it [PAR-1]. -/
@@ -619,7 +620,8 @@ def knowsMore (states : List (SPt × State (siteStateSetting src))) (p : SPos) (
   let s : SitePair := { f := l.f, first := l.path, second := l.path }
   let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ x.points
   let ids := (compared.filterMap fun q => states.lookup q).flatMap fun st => st.facts.map (·.id)
-  (states.lookup { fn := l.f.name, pos := p }).all fun here => here.facts.any fun f => !ids.contains f.id
+  (states.lookup { fn := l.f.name, pos := p }).all fun here => here.facts.any fun f =>
+    f.source != .type && !ids.contains f.id
 
 /-- Whether what two iterations are compared with contradicts itself, as where
 the range leaves the binder one value. The draft then separates any two places
