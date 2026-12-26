@@ -2747,7 +2747,7 @@ impl<'unit> TypeContext<'unit> {
                     GoalProjection::Page(index.captured.goal_identity())
                 }
                 super::super::model::CheckedSegmentSelect::All(range) => {
-                    GoalProjection::Range(*range)
+                    GoalProjection::Range(range.goal_identity())
                 }
             });
             place.ty = root.element_type;

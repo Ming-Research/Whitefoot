@@ -1,0 +1,26 @@
+struct Part {
+  x: u64;
+  y: u64;
+}
+
+struct Whole {
+  p: Part;
+  xs: Array<u64, 4>;
+  opt: Option<u64>;
+}
+
+fn probe(start: Whole) -> result: u64 pure {
+  doc "REF-2: The owner is replaced and the ended reference is then used as an endpoint of a counted loop.";
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  set w = start;
+  for (i in 0_u64..r^.x) {
+    set n = 1_u64;
+  }
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

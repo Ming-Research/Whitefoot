@@ -230,7 +230,8 @@ read premise of `DerivesSound`.
   (`rowExecuted`) and that the row gives at the versions' operands what it
   gives at the store's (`rowAgrees`). At every call it also
   gives that each written place is apart from what the other roots read after
-  the call, as before it (`PlaceApart` at both arrivals). Why these hold along
+  the call, as before it (`PlaceApart` at both arrivals), and that each element
+  looked up is found as it was (`lookupsKept`). Why these hold along
   a run is argued, not proved, in "The writes of a call (item 1680)".
 - **Part L9: the problem of an obligation.** `toProblem` and the
   normalization are not written by part L8.
@@ -1437,9 +1438,9 @@ element reads (`ComparedPart.descriptor`) are not compared, of one argument
 or of two, since each entry is evaluated before any of them writes [EFF-5]
 and a measure overlaps no slot [WIN-2]. The places the entries declare are
 compared, those of a measure included, so a row that writes an element and a
-length inside the same element is refused. `PlaceApart` still compares such a
-word with what a call writes; [1912.md](LEAN-L8/1912.md) gives the limit this
-leaves. Widening grants no new symbolic read.
+length inside the same element is refused. With what a call writes,
+`PlaceApart` compares such a word where it is not the length of an element's
+lookup; [1997.md](LEAN-L8/1997.md) gives the limit this leaves. Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
 arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
@@ -1455,7 +1456,9 @@ and the L3 layout laws. Internal slot distinctness gives no separation
 between arguments.
 
 `PlaceApart` checks the actual write against other placed roots and
-other formals' protected observations. `physicalObservation` maps the
+other formals' protected observations. At a call it passes over the length an
+element is looked up by, and `lookupsKept` says that the element is found as it
+was. `physicalObservation` maps the
 logical slot to its captured place before descending to the field.
 A traversal prefix forbids an ancestor replacement. The terminal
 observation excludes any overlap. `get?_put_apart`,
@@ -2385,7 +2388,8 @@ formal, a length or a value with another tag.
   that slot or below it. Another argument can still name the whole window and
   write the slot as `next`. That entry's lookup reads the length the call
   writes. `callCompared` does not refuse the pair for that word, so here the
-  limit `LookupLengthsRead` is needed until #1997: it asks that the other
+  limit `LookupLengthsRead` is needed until #2070 where the part is a window
+  part, a page or a segment. The limit asks that the other
   argument's row or contract read the length openly, and `callCompared` then
   compares the two declared places and refuses the pair.
 - After a new tag, the part lies below a value the row writes through the
