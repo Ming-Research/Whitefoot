@@ -429,11 +429,15 @@ impl<'unit> Checker<'_, 'unit> {
         let mut fields = Vec::with_capacity(expressions.len());
         let mut effects = super::super::EffectSet::NONE;
         for (expression_node, declared) in expressions.iter().zip(&function.results) {
-            self.types.declarations.check_return_implicit_read(
-                context,
-                *expression_node,
-                bindings,
-            )?;
+            // The active rules cite FN-1 for a reference written here.
+            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
+                self.check_return_implicit_read(
+                    context,
+                    *expression_node,
+                    declared.ty,
+                    bindings,
+                )?;
+            }
             let value =
                 self.check_expression(context, *expression_node, bindings, scope.loops.len())?;
             if value.expression.ty() != declared.ty || value.mode != CheckedMode::Own {
@@ -1026,32 +1030,36 @@ impl<'unit> DeclarationInventory<'unit> {
     /// content type is declared is not an implicit read at all: it is the
     /// ordinary [FN-1] return type mismatch, whose fix names the content's
     /// own field step `move holder.inner` [TYPE-9].
-    pub(super) fn check_return_implicit_read(
+    ///
+    /// Gives the returned atom where it is one for a result of type
+    /// `required`.
+    pub(super) fn return_implicit_read(
         &self,
         context: FunctionContext<'_, '_>,
         expression_node: NodeId,
+        required: CheckedType,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
+    ) -> Result<Option<NodeId>, CheckStop> {
         let FunctionContext {
             check_context,
             function,
         } = context;
         if function.result_mode != CheckedMode::Own {
-            return Ok(());
+            return Ok(None);
         }
         // An infix expression reads its operands as operands, not as the
         // returned value, so it has no implicit read at return position.
         let Some(atom) = self.tree.sole_expression_child(expression_node)? else {
-            return Ok(());
+            return Ok(None);
         };
         if self.tree.production(atom)? != Production::Atom {
-            return Ok(());
+            return Ok(None);
         }
         let Some(place) = self.tree.first_child_with(atom, Production::Place)? else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(pbase) = self.tree.first_child_with(place, Production::Pbase)? else {
-            return Ok(());
+            return Ok(None);
         };
         if !self.tree.children(pbase)?.is_empty()
             || !self
@@ -1059,7 +1067,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 .children_with(place, Production::Psuffix)?
                 .is_empty()
         {
-            return Ok(());
+            return Ok(None);
         }
         let usage = self.use_at(check_context, pbase, LexicalUseRole::PlaceBase)?;
         let ResolvedTarget::Source {
@@ -1067,28 +1075,15 @@ impl<'unit> DeclarationInventory<'unit> {
             class: DeclarationClass::Value,
         } = usage.target()
         else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(local) = bindings.get(&declaration) else {
-            return Ok(());
+            return Ok(None);
         };
         if !local.live {
-            return Ok(());
+            return Ok(None);
         }
-        let referent = if local.mode == CheckedMode::Own {
-            None
-        } else {
-            Some(local.ty)
-        };
-        if referent == Some(function.result) {
-            return self.issue_node(
-                SemanticRule::Type7,
-                expression_node,
-                SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "write `holder^`".to_owned(),
-                },
-            );
-        }
-        Ok(())
+        let implicit = local.mode != CheckedMode::Own && local.ty == required;
+        Ok(implicit.then_some(atom))
     }
 }

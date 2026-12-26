@@ -994,13 +994,7 @@ impl<'unit> Checker<'_, 'unit> {
             bindings,
             required,
         )? {
-            return self.types.declarations.issue_node(
-                SemanticRule::Type7,
-                node,
-                SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "write `holder^`".to_owned(),
-                },
-            );
+            return self.reject_implicit_read(check_context, node, node, required);
         }
         // TYPE-7 precedes the endpoint's TYPE-5 exact-value judgment. Use the
         // referent-inspection path so a reference holder reaches that

@@ -3,13 +3,20 @@
 //! `move p` is [TYPE-7]'s implicit read where its position requires a value of
 //! the referent type, and [OWN-1]'s rejection everywhere else; both name `p`
 //! [DIAG-4]. Only the position's own judgment knows which it is, so the use is
-//! checked as the bare `p`, and the enclosing statement rejects it.
+//! checked as the bare `p`, and the enclosing statement rejects it. A returned
+//! value and a loop's endpoint are judged before their operand is checked, and
+//! reject it themselves.
 
-use super::super::{CheckStop, Checker};
-use crate::semantic::check::CheckContext;
+use std::collections::HashMap;
+
+use super::super::{CheckStop, Checker, LocalBinding};
+use crate::semantic::check::{CheckContext, FunctionContext};
 use crate::semantic::model::CheckedType;
 use crate::syntax::NodeId;
-use crate::{RuleSet, SemanticIssueKind, SemanticLocation, SemanticRule};
+use crate::{
+    DeclarationId, FixedTerminal, Production, RuleSet, SemanticCompilerFailure, SemanticIssueKind,
+    SemanticLocation, SemanticRule,
+};
 
 /// The first consumption of a bare reference variable a statement met.
 pub(in crate::semantic::check) struct MovedReference {
@@ -75,6 +82,53 @@ impl Checker<'_, '_> {
                 "`{name}` is a reference and owns nothing to consume; write an owned value of type `{ty}` in place of `move {name}`"
             )
         })
+    }
+
+    /// [TYPE-7] Rejects a returned reference where a result of its referent
+    /// type `required` is, before the operand's own judgments.
+    pub(super) fn check_return_implicit_read(
+        &self,
+        context: FunctionContext<'_, '_>,
+        expression: NodeId,
+        required: CheckedType,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let declarations = &self.types.declarations;
+        match declarations.return_implicit_read(context, expression, required, bindings)? {
+            Some(atom) => {
+                self.reject_implicit_read(context.check_context, expression, atom, required)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Rejects a reference variable written as `atom` where a value of its
+    /// referent type `ty` is required, and found before `atom` is checked: at
+    /// `node`, or at the variable where the draft's source consumes it.
+    pub(super) fn reject_implicit_read<Checked>(
+        &self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        atom: NodeId,
+        ty: CheckedType,
+    ) -> Result<Checked, CheckStop> {
+        let declarations = &self.types.declarations;
+        let tree = &declarations.tree;
+        let (at, mechanical_fix) = if declarations.rule_set() == RuleSet::Draft
+            && tree.has_fixed(atom, FixedTerminal::Move)?
+        {
+            let place = tree
+                .first_child_with(atom, Production::Place)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            (place, self.moved_reference_repair(check_context, place, ty)?)
+        } else {
+            (node, "write `holder^`".to_owned())
+        };
+        declarations.issue_node(
+            SemanticRule::Type7,
+            at,
+            SemanticIssueKind::MissingDereference { mechanical_fix },
+        )
     }
 
     /// Checks one statement by `check` and rejects the consumption of a

@@ -314,9 +314,10 @@ impl<'unit> Checker<'_, 'unit> {
                         },
                     );
                 }
-                self.types.declarations.check_return_implicit_read(
+                self.check_return_implicit_read(
                     context,
                     expression_node,
+                    function.result,
                     bindings,
                 )?;
                 let mut value =

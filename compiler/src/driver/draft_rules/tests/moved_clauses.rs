@@ -858,8 +858,8 @@ fn a_failed_name_and_a_wrong_list_are_cited_by_the_role_they_are_written_in() {
 
 /// [TYPE-7] Condition 1 where no operation reads the operand: a reference
 /// written as a call's argument, a field's value, a target's new value, a
-/// condition, a scrutinee, a loop's endpoint and a destructuring's operand
-/// written as a consumption.
+/// condition, a scrutinee, a loop's endpoint, a returned value and a
+/// destructuring's operand written as a consumption.
 #[test]
 fn a_reference_in_a_value_s_place_is_an_implicit_read() {
     const PAIR: &str = "nocopy struct Pair {\n  left: u64;\n}\n\n";
@@ -874,6 +874,8 @@ fn a_reference_in_a_value_s_place_is_an_implicit_read() {
         ("a scrutinee", probe("Option<u64>", "  match p {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }\n")),
         ("an endpoint", probe("u64", "  for (i in 0_u64..p) {\n  }\n")),
         ("a consumed destructuring", probe("Pair", "  let Pair(left: kept) = move p;\n")),
+        ("a returned value", ("fn probe(p: &u64) -> r: u64 pure {\n  return p;\n}\n".to_owned(), Some(("TYPE-7", "p")))),
+        ("a result of a list", ("fn probe(p: &u64) -> (one: u64, other: u64) pure {\n  return 1_u64, p;\n}\n".to_owned(), Some(("TYPE-7", "p")))),
     ]
     .map(|(name, (items, expected))| (name, items, expected));
     hold(&cases);
@@ -882,7 +884,7 @@ fn a_reference_in_a_value_s_place_is_an_implicit_read() {
 /// [TYPE-7, OWN-1, DIAG-4] A consumption written on a reference variable is
 /// TYPE-7's implicit read where a value of its referent type is required, and
 /// OWN-1's rejection where none is, each at the variable; the active rules
-/// give OWN-1 at the complete use.
+/// give OWN-1 at the complete use, or TYPE-7 there in two positions.
 #[test]
 fn a_consumed_reference_is_cited_by_what_its_position_requires() {
     const ITEMS: &str = "struct Copied {\n  left: u64;\n}\n\nnocopy struct Pair {\n  left: u64;\n}\n\nfn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\nfn keep(value: Pair) -> r: unit pure {\n  return unit;\n}\n\nfn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
@@ -897,6 +899,7 @@ fn a_consumed_reference_is_cited_by_what_its_position_requires() {
         ("an operand", "p: &u64", "let kept = move p +wrap 1_u64;", "TYPE-7", "move p"),
         ("a new value", "p: &u64", "let kept = 1_u64;\n  set kept = move p;", "TYPE-7", "move p"),
         ("a condition", "p: &Bool", "if move p {\n  }", "TYPE-7", "move p"),
+        ("a scrutinee", "p: &Option<u64>", "match move p {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }", "TYPE-7", "move p"),
         ("a destructuring", "p: &Copied", whole, "TYPE-7", whole),
         ("an initializer", "p: &u64", "let kept = move p;", "OWN-1", "move p"),
         ("a reference argument", "p: &u64", "look(value: move p);", "OWN-1", "move p"),
@@ -908,6 +911,27 @@ fn a_consumed_reference_is_cited_by_what_its_position_requires() {
         let (failure, _) = rejected(&source, RuleSet::Active);
         assert_eq!((failure.rule_id(), &source[super::span(&failure)]), (Some("OWN-1"), at), "{name}: {failure}");
     }
+    // Judged before the operand is checked: under the active rules an endpoint
+    // and a single result are TYPE-7 there, and a result of a list is OWN-1.
+    let read = "write `p^` in place of `move p`";
+    let returned = |results: &str, row: &str, value: &str| format!("fn probe(p: &u64) -> {results} {row} {{\n  return {value};\n}}\n");
+    let list = "(one: u64, other: u64)";
+    let endpoint = "for (i in 0_u64..move p) {\n  }";
+    let early = [
+        ("an endpoint", probe("p: &u64", endpoint), "TYPE-7"),
+        ("a returned value", returned("r: u64", "pure", "move p"), "TYPE-7"),
+        ("a result of a list", returned(list, "pure", "1_u64, move p"), "OWN-1"),
+    ];
+    hold(&early.clone().map(|(name, items, _)| (name, items, Some(("TYPE-7", "p")))));
+    for (name, items, active) in early {
+        let (failure, _) = rejected(&program(&items), RuleSet::Draft);
+        assert!(failure.to_string().contains(read), "{name}: {failure}");
+        let source = program(&items);
+        let (failure, at) = rejected(&source, RuleSet::Active);
+        assert_eq!((failure.rule_id(), at), (Some(active), "move p"), "{name}: {failure}");
+    }
+    assert_accepted(&program(&returned("r: u64", "reads(p)", "p^")), RuleSet::Draft);
+    assert_accepted(&program(&returned(list, "reads(p)", "1_u64, p^")), RuleSet::Draft);
     // Each repair, as the rejection words it and written out.
     let fixed = |parameter: &str, statements: &str, from: &str, to: &str, repair: &str| {
         let (failure, _) = rejected(&program(&probe(parameter, statements)), RuleSet::Draft);
@@ -920,8 +944,8 @@ fn a_consumed_reference_is_cited_by_what_its_position_requires() {
         assert!(reads.contains(&format!("{head}{row}")), "{reads}");
         assert_accepted(&program(&reads), RuleSet::Draft);
     };
-    let read = "write `p^` in place of `move p`";
     fixed("p: &u64", "take(value: move p);", "move p", "p^", read);
+    fixed("p: &u64", endpoint, "move p", "p^", read);
     fixed("p: &Copied", whole, "move p", "p^", read);
     fixed("p: &Pair, q: Pair", "keep(value: move p);", "move p", "move q", "write an owned value of type `Pair` in place of `move p`");
     let named = "write `p` without `move`";
