@@ -62,7 +62,8 @@ def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (throu
 def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (here later : String → Bool) (x : String) (through : Bool)
     (mode : Option BindMode) : Bool :=
   declared prog at_ x through mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
-    ((n.evs.all (fun | .scopeExit _ => false | _ => true) && r.after == n.evs.length && r.left == 0) ||
+    ((n.evs.all (fun | .scopeExit _ => false | .transfer _ _ => false | _ => true) && r.after == n.evs.length &&
+        r.left == 0) ||
       match n.evs[r.after]? with
       | some (.scopeExit scopes) => (scopes.drop r.left).all (·.all here) && scopes.all (·.all fun y => !later y)
       | _ => false)

@@ -401,11 +401,12 @@ private theorem atomic_quiet (reach : R.Reached m) {n : Machine P} {e : List Eff
   simp only [stepStrand, live, hs, running, unspent, hp, hm, Bool.false_eq_true, ↓reduceIte] at step
   exact (OtherStrands.Quiet.refl (ExitHistory.recording reach)).guarded step
 
-/-- A step of a strand whose atomic statement has begun and not taken
-effect. -/
-private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o : ObjId} {hd : Atomic}
+/-- A step of a strand whose atomic statement has begun and not taken effect
+keeps the invariant; the strand waits at the statement still, or leaves its node. -/
+theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} (hfr : st.frames = g :: rest) (hm : st.mode = .atomic o hd seen next)
-    (free : st.holding = []) (waits : Strands.AtomicWait R.prog R.nodeOf g next) : R.AllAgree m' := by
+    (free : st.holding = []) (waits : Strands.AtomicWait R.prog R.nodeOf g next) :
+    R.AllAgree m' ∧ (m'.ended = none → R.LeftOrWaits m' s g) := by
   have reached := hfrom.next_reached
   have reach := hfrom.1
   have hs := hfrom.2.2.1
@@ -424,9 +425,11 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
   have before := hfrom.2.1.2 live s st hs
   rw [hp] at before
-  refine allAgree_replaced hfrom strands (xid.trans sid) fun ended => ?_
-  rcases kind with ⟨_, stack, _⟩ | ⟨holding, _, stack⟩
-  · obtain ⟨new, grows, apart⟩ := (quiet (StrandLocal.Readable s st.holding)).events
+  rcases kind with ⟨_, stack, _, still⟩ | ⟨holding, _, stack⟩
+  · refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun ended => ?_,
+      fun _ => .inr ⟨X, g, rest, own, by obtain ⟨_, mode⟩ := still; rw [mode]; exact fun no => by cases no,
+        stack.trans hfr, rfl, rfl⟩⟩
+    obtain ⟨new, grows, apart⟩ := (quiet (StrandLocal.Readable s st.holding)).events
     have ranges : rangesWellFormed m.store = true := by
       rw [hfr] at before
       obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := before
@@ -439,7 +442,12 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
     · show n.trace = _
       rw [grows]
       simp
-  · obtain ⟨new, grows, apart⟩ := (quiet fun _ => True).events
+  · suffices both : (commit n e).ended = none →
+        R.StackAgrees (commit n e) [] X.frames ∧ R.LeftWith (commit n e) g from
+      ⟨allAgree_replaced hfrom strands (xid.trans sid) fun ended => (both ended).1,
+        fun ended => .inl (both ended).2⟩
+    intro ended
+    obtain ⟨new, grows, apart⟩ := (quiet fun _ => True).events
     have carried : ∀ r, refValid m.trace r = true → refValid (commit n e).trace r = true := by
       intro r valid
       obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
@@ -483,10 +491,13 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
       rw [only]
       rfl
     rw [output] at left
-    refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
-    · rw [stored]
+    have top : frameAgrees R.tc (R.val m g) (commit n e).store (commit n e).trace
+        (R.rootTy st.frames (commit n e).store) b g.act [] [] (a.bindRef x [.path ⟨.state x, []⟩]) = true := by
+      rw [stored]
       exact bound_object agree carried (PlaceFrame.reached reach.2.2.1).2.1 saved
         (atomicBindingValid reach run mem hm hfr begins) decl stateTy fit
+    refine ⟨?_, fn, j, b, _, _, _, _, point, body, left, top⟩
+    refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left top ?_
     · rw [hfr]
       exact ConsumeKeeps.suspendedAgree_valid stored carried rest [] g below
 
@@ -511,10 +522,11 @@ private theorem dropped_acts : ∀ (acts : List ActId) (u : Store) {a : ActId}, 
     refine (dropped_acts acts (u.dropActivation act) fun mem => no (List.mem_cons_of_mem _ mem)).trans ?_
     simp [Store.dropActivation, ne]
 
-/-- A step of a strand that joins. -/
-private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {ids : List StrandId}
+/-- A step of a strand that joins keeps the invariant and leaves its node. -/
+theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {ids : List StrandId}
     {next : P} (hfr : st.frames = g :: rest) (hm : st.mode = .joining ids [] next)
-    (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) : R.AllAgree m' := by
+    (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) :
+    R.AllAgree m' ∧ R.LeftWith m' g := by
   have reach := hfrom.1
   have hs := hfrom.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -595,7 +607,6 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     rw [hfr]
     exact below
   obtain ⟨left, formed⟩ := out_of reach body atNode state
-  refine allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_
   rcases kind with ⟨last, noResult⟩ | ⟨name, i, y, last, rfl, hy, to⟩
   · -- a join of every strand writes nothing
     have untouched := joinResults_none ids results (fun i hi => by rw [Machine.emit_strands]; exact noResult i hi)
@@ -605,9 +616,13 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     have still : w.store = m.store := by rw [untouched, Machine.emit_store]
     have stored : (commit n e).store = x.store := stored.trans (congrArg (dropped _) still)
     have traced : (commit n e).trace = (m.trace ++ J.toArray) ++ E.toArray := by rw [traced, untouched, joined]
-    refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
-    · rw [stored, traced]
+    have top : frameAgrees R.tc (R.val m g) (commit n e).store (commit n e).trace
+        (R.rootTy st.frames (commit n e).store) b g.act [] [] a = true := by
+      rw [stored, traced]
       exact agree
+    refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_,
+      fn, j, b, a, _, _, _, point, body, left, top⟩
+    refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left top ?_
     · exact ConsumeKeeps.suspendedAgree_valid stored (fun r valid => by rw [traced]; exact valid) rest [] g below
   · -- a join of one binding puts the strand's result there
     have only := single_of formed last rfl
@@ -729,10 +744,14 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     have refs : ∀ r z ts, (r, z) ∈ x.store.roots → z.targets = some ts →
         ∃ a y, r = .binding a y ∧ ExitFacts.rootsOf ts z.support (ExitFacts.accessible a) :=
       fun _ _ _ hz targets => StackOrder.refsIn reach (dropped_mem _ _ _ hz) targets
-    refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
-    · rw [types]
+    have top : frameAgrees R.tc (R.val m g) (commit n e).store (commit n e).trace
+        (R.rootTy st.frames (commit n e).store) b g.act [] []
+        ((writeEffect (ctxAt R.tc (R.pr fn) b j) a (wholeOf name)).bind name) = true := by
+      rw [types]
       exact ConsumeKeeps.frameAgrees_valid (fun _ hq => hq) reorder
         (install.agrees receives fit (wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
+    refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_, fn, j, b, _, _, _, _, point, body, left, top⟩
+    refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left top ?_
     · refine ConsumeKeeps.suspendedAgree_valid (x := y) (y := commit n e) rfl reorder rest [] g ?_
       refine localWriteBelow (R := R) (x := x) (s := s) (a := W.origin) (name := name) (v := v)
         (d := Place.binding g.act name) (extra := []) (fun _ no => by cases no) rfl receives.user set rfl
@@ -760,8 +779,8 @@ theorem otherStepsAgree : OtherStepsAgree := by
   rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ |
       ⟨g, rest, o, hd, seen, next, hfr, hm, free, waits⟩
   · exact (hrow ⟨hm, row_of_stepFrom hfrom hp hm⟩).elim
-  · exact joining_agrees hfrom hp hfr hm joins
-  · exact atomic_agrees hfrom hp hfr hm free waits
+  · exact (joining_agrees hfrom hp hfr hm joins).1
+  · exact (atomic_agrees hfrom hp hfr hm free waits).1
 
 /-! ## The rows that end at a wait or start one -/
 

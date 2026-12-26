@@ -324,7 +324,7 @@ theorem start_machine (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fra
 theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers)
-    (ctl : d.ctl = .start entry args dest n walk) : d.R.AllAgree m' := by
+    (ctl : d.ctl = .start entry args dest n walk) : d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   have pend := d.running.2.2.2.1
   have live := d.running.2.1
   have next := h.next_reached
@@ -447,12 +447,14 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have top : d.f ∈ d.st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  refine allAgree_of_others others h found (fun _ => ?_) (fun live' t x old now => ?_)
+  have left : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+      [] [] d.output = true := by
+    rw [reads.types (R := d.R)]
+    exact reads.agrees top (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)
+  refine ⟨allAgree_of_others others h found (fun _ => ?_) (fun live' t x old now => ?_), left_with d left⟩
   · -- the starting strand
     rw [xpend, pend]
-    refine advance d h frames goes.2.2 found xframes ?_ ?_
-    · rw [reads.types (R := d.R)]
-      exact reads.agrees top (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)
+    refine advance d h frames goes.2.2 found xframes left ?_
     · have between : (d.R.valuedAt d.m).SuspendedAgree
           ({ rowMachine d with trace := m'.trace } : Machine P) d.st.frames [] d.f callers :=
         waits_inert d (n := rowMachine d) rfl events below
@@ -503,7 +505,7 @@ open RowControl
 theorem startStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     StartStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args dest n walk h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
-    start_agrees d row others h frames waits ctl
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+    (start_agrees d row others h frames waits ctl).1
 
 end Kernel
