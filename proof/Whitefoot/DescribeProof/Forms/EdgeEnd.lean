@@ -112,7 +112,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     (started : R.StartedHold src (m :: prior) s f inputs)
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out)
     {owed : List RowEvent} (owes : leftOwed strand.reach (st0.applyAll e.acts) f.readAct c = owed)
-    (closes : Closes R src m s f st0 e t events made own extra roots aside a out m1 owed)
+    (closes : Closes R src m s f st0 out e t events made own extra roots aside a m1 owed)
     (dst : g.point = e.dst) (same : g.act = f.act) (near : g.readAct = f.readAct)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) :
     R.EdgeTakenBy src m prior s f g m1 st1 { trace := rowTrace m s t events owed, store := rowStore t owed }
@@ -215,7 +215,7 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
     (noCall : e.call = none) (noExit : e.exit = none) (noState : e.opens = [])
     (started : R.StartedHold src (m :: prior) s f inputs)
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out)
-    (closes : Closes R src m s f st0 e t events made own extra roots aside a out m1
+    (closes : Closes R src m s f st0 out e t events made own extra roots aside a m1
       (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c))
     (near : ({ f with point := e.dst } : Frame SourcePt).readAct = f.readAct)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
@@ -225,7 +225,7 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
       R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach t events gone rel) gone
     | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨st2, callers, found', mode, frames, _⟩ := end_step recording ready running plain row step unjoined going
-  obtain rfl := Option.some.inj (found'.symm.trans found)
+  obtain rfl : st1 = st2 := Option.some.inj (found.symm.trans found')
   have is : g = { f with point := e.dst } := by
     unfold Strand.goesOn at on
     rw [mode, frames] at on
