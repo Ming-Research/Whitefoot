@@ -117,13 +117,16 @@ prefix, and keeps it across a write of the contents.
   - `slot` and `measure` read a measure's value in a value. L3 gives a
     measure only as its row's cell, `slotOf` only from the `head` and `cap`
     values, and an `Array<T, N>`'s length as its const argument
-    (`constCapacityOf`). The measures of a runtime-sized value are read from
-    its storage, which no part defines on `Owned` yet.
+    (`constCapacityOf`). `MeasureCell.read` (`ChapterSetting.lean`) reads a
+    runtime-sized value's measure from the word its layout keeps it in.
   - L3's prelude declares `Bool`'s variants `True` then `False`, as
-    appendix A does, while L1's machine gives `true` the tag 1
-    (`Owned.bool`). L7 reads a `Bool` value through `Owned.bool`, and its
-    fixtures' settings list `False` first to match L1, so a setting built
-    from L3 agrees with the machine once L1 numbers `true` 0.
+    appendix A does, and L1's machine gives `true` the tag 1 (`Owned.bool`).
+    `Decl.variantsByTag` lists a declaration's variants by their tags, `False`
+    first for `Bool`, so a setting built from L3 agrees with the machine
+    (`ChapterInput.truth_variants`).
+  - `ChapterInput.relSetting` is that setting
+    ([LEAN-L8/1880.md](LEAN-L8/1880.md)). It compares types and reference
+    modes exactly (`MT.same`).
 - **Part L5.** L7 merged first, so L5 (item 493) filled the four operation
   fields in `OpTable.lean`: `opRowType`, `opRowTotal`, `opRowQuery` and
   `opRowValue`. `rowValue` now takes the operands'
