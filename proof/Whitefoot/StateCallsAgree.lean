@@ -40,9 +40,10 @@ namespace Boundary
 variable {T K : Type}
 
 /-- The entries of one category of a boundary's row, in order, each its
-parameter and the tokens after it, as `writtenEffects` reads a declaration. -/
+parameter and the tokens after it (`Entry.spell`), as `writtenEffects` reads a
+declaration. -/
 def rowEntries (b : Boundary T K) (cat : Cat) : List (String × List String) :=
-  (b.row.filter (·.cat == cat)).map fun e => (e.root, stepTokens e.steps)
+  (b.row.filter (·.cat == cat)).map fun e => (e.root, e.spell.suffixes.flatMap EffStep.rowTokens)
 
 /-- The same entries, each its parameter and its steps. -/
 def entriesOf (b : Boundary T K) (cat : Cat) : List (String × List RStep) :=

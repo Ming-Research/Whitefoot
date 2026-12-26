@@ -33,10 +33,10 @@ a body [FN-1], so none is given. -/
 def functions : Prog MT RelClause := [
   { name := "fill", body := none
     boundary := { params := [⟨"values", .ref, .owned cells⟩, ⟨"count", .owned, .owned u64⟩, ⟨"base", .owned, .owned u64⟩],
-                  results := [.owned .unit], row := [⟨.writes, "values", []⟩], waits := false, requires := [bounded],
+                  results := [.owned .unit], row := [{ cat := .writes, root := "values", steps := [] }], waits := false, requires := [bounded],
                   ensures := [], supplied := false } },
   { name := "total", body := none
-    boundary := { params := [⟨"values", .ref, .owned cells⟩], results := [.owned u64], row := [⟨.reads, "values", []⟩],
+    boundary := { params := [⟨"values", .ref, .owned cells⟩], results := [.owned u64], row := [{ cat := .reads, root := "values", steps := [] }],
                   waits := false, requires := [], ensures := [], supplied := false } },
   { name := "main", body := none
     boundary := { params := [], results := [.owned exitStatusTy], row := [], waits := false, requires := [],
@@ -173,7 +173,7 @@ def below (i : Term) : Stated := .rel (.cmp .le (.index (.deref (.name "a")) i) 
 /-- `lower`'s boundary, with the clauses given and `a` passed as `mode`. -/
 def lower (reqs posts : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
   { params := [⟨"a", mode, .array .u64 4⟩, ⟨"g", .ref, gauge⟩, ⟨"i", .owned, .int .u64⟩], results := [.int .u64],
-    row := [⟨.reads, "a", []⟩, ⟨.writes, "g", [.field "level"]⟩], waits := false,
+    row := [{ cat := .reads, root := "a", steps := [] }, { cat := .writes, root := "g", steps := [.field "level"] }], waits := false,
     requires := reqs, ensures := posts, supplied := false }
 
 /-- What the declaration writes, and what the type of `g` carries. -/
@@ -207,7 +207,7 @@ def parted (reads : List (String × List RStep)) (writes : List (String × List 
     Boundary Whitefoot.Ty RelClause :=
   { params := [⟨"a", .ref, .array .u64 4⟩, ⟨"b", .ref, .array .u64 4⟩, ⟨"i", .owned, .int .u64⟩, ⟨"j", .owned, .int .u64⟩],
     results := [.int .u64],
-    row := (reads.map fun (x, steps) => ⟨.reads, x, steps⟩) ++ writes.map fun (x, steps) => ⟨.writes, x, steps⟩,
+    row := (reads.map fun (x, steps) => { cat := .reads, root := x, steps }) ++ writes.map fun (x, steps) => { cat := .writes, root := x, steps },
     waits := false, requires := [], ensures := [], supplied := false }
 
 /-- The region `sel` of a referent. -/

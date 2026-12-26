@@ -305,52 +305,88 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 
 /-! ### Entries no function performs
 
-A part of a window and a page lie by the length, so a function that touches one
-reads the length too [EFF-2], and no operation writes a measure but the length
-of a window [WIN-2]. -/
+A part of a window and a page lie by the window's length, so a row names both,
+and a write entry names no measure but a window's length [EFF-1]. No
+conformance case states these; the draft's rows are those of
+`compiler/src/driver/draft_rules/tests/row_lengths.rs`. -/
 
 /-- `Segments<u8>` and `Paged<u8>`, and a window of windows. -/
 def segmentsU8 : Kernel.Ty := .named (.prelude "Segments") [Ty.u8] [] []
 def pagedU8 : Kernel.Ty := .named (.prelude "Paged") [Ty.u8] [] []
+def ringU8x4 : Kernel.Ty := .named (.prelude "Ring") [Ty.u8] [.lit 4] []
 def slotsOfSlots : Kernel.Ty := .named (.prelude "Slots") [slotsU8x4] [.lit 4] []
 
-def readsOf (t : Kernel.Ty) (paths : List (List RStep)) : Option Eff1Fail :=
-  eff1Check [l3Param "w" t, l3Param "i" Ty.u64 .owned] (paths.map (ent .reads "w" ·))
-def writesOf (t : Kernel.Ty) (paths : List (List RStep)) : Option Eff1Fail :=
-  eff1Check [l3Param "w" t, l3Param "i" Ty.u64 .owned] (paths.map (ent .writes "w" ·))
+/-- An entry that writes the page count `pages.len` of the place `steps`. -/
+def pageCountOf (cat : Cat) (root : String) (steps : List RStep := []) : Entry :=
+  { cat, root, steps := steps ++ [.measure "len"], pageCount := true }
+
+/-- EFF-1 of a row over the reference parameter `w` of type `t` and the value
+parameter `i`. -/
+def rowOver (t : Kernel.Ty) (row : EffRow) : Option Eff1Fail :=
+  eff1Check [l3Param "w" t, l3Param "i" Ty.u64 .owned] row
 
 def windowParts : List RStep := [.part .filled, .part .last, .part .next, .part .free]
 
--- Each without a length, read or written.
-#guard windowParts.all fun s => readsOf slotsU8x4 [[s]] == some ⟨0, .lengthMissing 0⟩ &&
-  writesOf slotsU8x4 [[s]] == some ⟨0, .lengthMissing 0⟩
-#guard readsOf pagedU8 [[.page "i"]] == some ⟨0, .lengthMissing 0⟩
--- Beside the length, read or written, and an entry that covers the window.
-#guard windowParts.all fun s => eff1Check [l3Param "w" slotsU8x4]
-  [ent .reads "w" [.measure "len"], ent .writes "w" [s]] == none
-#guard eff1Check [l3Param "w" pagedU8, l3Param "i" Ty.u64 .owned]
-  [ent .reads "w" [.measure "len"], ent .writes "w" [.page "i"]] == none
-#guard writesOf slotsU8x4 [[.measure "len"], [.part .next]] == none
-#guard eff1Check [l3Param "w" slotsU8x4] [ent .reads "w" [], ent .writes "w" [.part .last]] == none
--- The length of another parameter is another window's.
+-- Condition 8: each part, and a page, without the length, read or written.
+#guard windowParts.all fun s => rowOver slotsU8x4 [ent .reads "w" [s]] == some ⟨0, .lengthMissing 0⟩ &&
+  rowOver slotsU8x4 [ent .writes "w" [s]] == some ⟨0, .lengthMissing 0⟩
+#guard [Cat.reads, .writes].all fun c => rowOver pagedU8 [ent c "w" [.page "i"]] == some ⟨0, .lengthMissing 0⟩
+-- Beside the length read, beside the length written, and beside an entry whose
+-- path is the window's.
+#guard windowParts.all fun s => rowOver slotsU8x4 [ent .reads "w" [.measure "len"], ent .writes "w" [s]] == none
+#guard rowOver pagedU8 [ent .reads "w" [.measure "len"], ent .writes "w" [.page "i"]] == none
+#guard rowOver slotsU8x4 [ent .writes "w" [.part .filled], ent .writes "w" [.measure "len"]] == none
+#guard rowOver slotsU8x4 [ent .reads "w" [], ent .writes "w" [.part .last]] == none
+-- The capacity is no length, and the length of another parameter is another
+-- window's.
+#guard rowOver slotsU8x4 [ent .reads "w" [.measure "cap"], ent .writes "w" [.part .next]] ==
+  some ⟨1, .lengthMissing 0⟩
 #guard eff1Check [l3Param "w" slotsU8x4, l3Param "v" slotsU8x4]
   [ent .reads "v" [.measure "len"], ent .writes "w" [.part .last]] == some ⟨1, .lengthMissing 0⟩
--- A part inside a part lies by two lengths, and each is asked for.
-#guard readsOf slotsOfSlots [[.part .last, .part .last], [.part .last, .measure "len"]] == some ⟨0, .lengthMissing 0⟩
-#guard readsOf slotsOfSlots [[.part .last, .part .last], [.measure "len"]] == some ⟨0, .lengthMissing 1⟩
-#guard readsOf slotsOfSlots [[.part .last, .part .last], [.part .last, .measure "len"], [.measure "len"]] == none
+-- A part inside a part lies by two lengths, and the row names both, or the
+-- place that holds the inner window and the outer length.
+#guard rowOver slotsOfSlots [ent .writes "w" [.part .last, .part .last], ent .writes "w" [.part .last, .measure "len"]] ==
+  some ⟨0, .lengthMissing 0⟩
+#guard rowOver slotsOfSlots [ent .writes "w" [.part .last, .part .last], ent .writes "w" [.measure "len"]] ==
+  some ⟨0, .lengthMissing 1⟩
+#guard rowOver slotsOfSlots [ent .writes "w" [.part .last, .part .last], ent .writes "w" [.part .last, .measure "len"],
+  ent .writes "w" [.measure "len"]] == none
 -- An element is found by its position, and a run of them by its ends.
-#guard readsOf slotsU8x4 [[.index "i"]] == none && readsOf slotsU8x4 [[.range "i" "i"]] == none
+#guard rowOver slotsU8x4 [ent .writes "w" [.index "i"]] == none && rowOver slotsU8x4 [ent .reads "w" [.range "i" "i"]] == none
 
--- A window's length is written, and no other measure of any type.
-#guard writesOf slotsU8x4 [[.measure "len"]] == none && writesOf pagedU8 [[.measure "len"]] == none
-#guard writesOf slotsU8x4 [[.measure "cap"]] == some ⟨0, .measureNotWritable⟩
-#guard writesOf (.named (.prelude "Ring") [Ty.u8] [.lit 4] []) [[.measure "head"]] == some ⟨0, .measureNotWritable⟩
-#guard [arrayU8x4, segmentsU8].all fun t => writesOf t [[.measure "len"]] == some ⟨0, .measureNotWritable⟩
+-- Condition 5: a window's length is written, and no other measure.
+#guard [slotsU8x4, ringU8x4, pagedU8].all fun t => rowOver t [ent .writes "w" [.measure "len"]] == none
+#guard rowOver slotsU8x4 [ent .writes "w" [.measure "cap"]] == some ⟨0, .measureNotWritable⟩
+#guard rowOver ringU8x4 [ent .writes "w" [.measure "head"], ent .writes "w" [.measure "len"]] ==
+  some ⟨0, .measureNotWritable⟩
+#guard [arrayU8x4, segmentsU8].all fun t => rowOver t [ent .writes "w" [.measure "len"]] == some ⟨0, .measureNotWritable⟩
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .writes "r" [.measure "len"]] ==
   some ⟨0, .measureNotWritable⟩
--- Reading each of them is an entry.
-#guard readsOf segmentsU8 [[.measure "len"]] == none && readsOf slotsU8x4 [[.measure "cap"]] == none
+-- Each of them is read.
+#guard rowOver segmentsU8 [ent .reads "w" [.measure "len"]] == none && rowOver slotsU8x4 [ent .reads "w" [.measure "cap"]] == none
+
+-- The page count names the length that bounds a page [OP-15]. It is supplied
+-- where pages are, and no entry writes it.
+#guard rowOver pagedU8 [pageCountOf .reads "w", ent .writes "w" [.page "i"]] == none
+#guard rowOver slotsU8x4 [pageCountOf .reads "w"] == some ⟨0, .stepNotSupplied 0⟩
+#guard rowOver pagedU8 [ent .reads "w" [.measure "pages.len"]] == some ⟨0, .stepNotSupplied 0⟩
+#guard rowOver pagedU8 [pageCountOf .writes "w"] == some ⟨0, .measureNotWritable⟩
+#guard (pageCountOf .reads "w").text == "w.pages.len" && (pageCountOf .reads "w" [.field "kept"]).text == "w.kept.pages.len"
+-- It and the length are one path in two spellings, so one repeats the other
+-- and a written length covers it.
+#guard rowOver pagedU8 [ent .reads "w" [.measure "len"], pageCountOf .reads "w"] == some ⟨1, .repeated⟩
+#guard rowOver pagedU8 [pageCountOf .reads "w", ent .writes "w" [.measure "len"]] == some ⟨0, .covered 1⟩
+
+-- The conditions' order: the canonical order before a measure that is not
+-- writable, that before a repeated path, and a covered entry before a length
+-- that is missing at an earlier one.
+#guard rowOver slotsU8x4 [ent .writes "w" [.measure "len"], ent .writes "w" [.measure "cap"]] == some ⟨1, .notCanonical⟩
+#guard rowOver arrayU8x4 [ent .writes "w" [.measure "len"], ent .writes "w" [.measure "len"]] ==
+  some ⟨0, .measureNotWritable⟩
+#guard rowOver slotsU8x4 [ent .reads "w" [.part .last], ent .writes "w" [.index "i"], ent .writes "w" [.index "i"]] ==
+  some ⟨2, .repeated⟩
+#guard rowOver slotsU8x4 [ent .reads "w" [.part .last], ent .reads "w" [.index "i"], ent .writes "w" [.index "i"]] ==
+  some ⟨1, .covered 2⟩
 
 -- EFF-2: eff2-pos-read-exhibited-by-write, one write exhibits writes(p.left)
 -- and the covering reads(p).

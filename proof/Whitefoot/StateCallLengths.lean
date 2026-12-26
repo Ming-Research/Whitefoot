@@ -7,9 +7,9 @@ import Whitefoot.Judge
 A part of a window and a page lie by the length of what they are taken from,
 and the store after a call that writes that length through another reference
 has them elsewhere. EFF-1 refuses a row that names such a place and no length
-of it, and a row that writes a measure no function writes. `rowLengths` gives
-both of the regions the setting has for the function, so that EFF-5 compared
-the length a region lies by with every write of the call.
+of it, and a write entry of any measure but the length of a window.
+`rowLengths` gives both of the regions the setting has for the function, so
+that EFF-5 compared the length a region lies by with every write of the call.
 -/
 
 namespace Kernel
@@ -21,17 +21,25 @@ section Row
 variable {T K : Type} [TypeSys T]
 
 /-- An entry of a row EFF-1 accepts: it is rooted at a reference parameter,
-writes no measure that is fixed, and misses no length. -/
+writes no measure but the length of a window, and misses no length. -/
 theorem eff1Check_entry {params : List (BoundaryParam T)} {row : EffRow} (h : eff1Check params row = none)
     {e : Entry} (he : e ∈ row) :
     e.root ∈ (params.filter fun p => p.mode != .owned).map (·.name) ∧
-      (∀ p, params.find? (·.name == e.root) = some p → e.writesFixedMeasure p.type = false) ∧
+      (∀ p, params.find? (·.name == e.root) = some p → e.writesOtherMeasure p.type = false) ∧
       missingLength row e = none := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  have hr : i ∈ List.range row.length := List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1
   unfold eff1Check at h
   dsimp only at h
-  have at_ := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.head?_eq_none_iff.mp h)).1 i
-    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
+  obtain ⟨judged, lengths⟩ := List.append_eq_nil_iff.mp (List.head?_eq_none_iff.mp h)
+  have at_ := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp judged).1 i hr
+  have named := List.filterMap_eq_nil_iff.mp lengths i hr
+  have last : missingLength row e = none := by
+    cases hl : missingLength row e with
+    | none => rfl
+    | some k =>
+      simp only [hi, Option.bind_some, hl, Option.map_some] at named
+      cases named
   simp only [hi] at at_
   split at at_
   · cases at_
@@ -42,21 +50,17 @@ theorem eff1Check_entry {params : List (BoundaryParam T)} {row : EffRow} (h : ef
       · cases at_
       · split at at_
         · cases at_
-        · rename_i fixed
-          split at at_
+        · split at at_
           · cases at_
-          · rename_i covered
-            refine ⟨?_, fun p hp => ?_, ?_⟩
+          · rename_i fixed
+            refine ⟨?_, fun p hp => ?_, last⟩
             · cases hc : ((params.filter fun p => p.mode != .owned).map (·.name)).contains e.root with
               | true => exact List.contains_iff_mem.mp hc
               | false => exact absurd (by rw [hc]; rfl) root
             · rw [hp] at fixed
-              cases hw : e.writesFixedMeasure p.type with
+              cases hw : e.writesOtherMeasure p.type with
               | false => rfl
               | true => exact absurd hw fixed
-            · cases hl : missingLength row e with
-              | none => rfl
-              | some k => exact (covered k hl).elim
 
 /-- EFF-1 accepts the row of every function of an accepted program, whether or
 not it has a body. -/
@@ -221,6 +225,7 @@ section Regions
 variable {σ : StateSetting} {T K : Type} [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty}
   {b : Boundary T K}
 
+omit [ContractReads K] in
 private theorem of_entriesOf {cat : Cat} {x : String} {p : List RStep} (h : (x, p) ∈ b.entriesOf cat) :
     ∃ e ∈ b.row, e.cat = cat ∧ e.root = x ∧ e.steps = p := by
   obtain ⟨e, he, same⟩ := List.mem_map.mp h
@@ -300,13 +305,13 @@ private theorem length_beside (agrees : CallViewsAgree name sig tyOf b) (form : 
   have here : e.steps[before.length]? = some step := by rw [hp]; simp
   have taken : e.steps.take before.length = before := by rw [hp]; simp
   simp only [here, taken] at at_
-  have at_ : ¬ (step.byLength && !b.row.any (·.coversLength e.root before)) = true := at_
-  have found : b.row.any (·.coversLength e.root before) = true := by
-    cases hf : b.row.any (·.coversLength e.root before) with
+  have at_ : ¬ (step.byLength && !b.row.any (·.namesLength e.root before)) = true := at_
+  have found : b.row.any (·.namesLength e.root before) = true := by
+    cases hf : b.row.any (·.namesLength e.root before) with
     | true => rfl
     | false => exact absurd (by rw [step_byLength hstep hs, hf]; rfl) at_
   obtain ⟨o, ho, covers⟩ := List.any_eq_true.mp found
-  unfold Entry.coversLength at covers
+  unfold Entry.namesLength at covers
   obtain ⟨sameRoot, covers⟩ := Bool.and_eq_true_iff.mp covers
   obtain ⟨r', hr', hw'⟩ := entry_region agrees form ho
   rw [(eq_of_beq sameRoot).trans root] at hr'
@@ -344,7 +349,7 @@ private theorem length_written (agrees : CallViewsAgree name sig tyOf b) (form :
     have fixed := fixed q found
     by_cases hm : m = "len"
     · exact hm
-    · simp [Entry.writesFixedMeasure, kind, ends, hm] at fixed
+    · simp [Entry.writesOtherMeasure, kind, ends, hm] at fixed
 
 end Regions
 
@@ -432,7 +437,7 @@ theorem rowLengths {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys T] 
       exact ⟨back, all.symm⟩
     · exfalso
       rw [segment] at h
-      have h : (r'.path ++ [.index i]).map Sum.inl ++ (r'.suffix.map Sum.inl ++ rest) = r.path.map Sum.inl := by
+      have h : (r'.path ++ [SStep.index i]).map Sum.inl ++ (r'.suffix.map Sum.inl ++ rest) = r.path.map Sum.inl := by
         rw [← h, List.map_append]
         simp [SRowSelection.declared]
       obtain ⟨front, back, all, hfront, _⟩ := List.map_eq_append_iff.mp h.symm

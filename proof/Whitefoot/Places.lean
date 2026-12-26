@@ -177,6 +177,11 @@ inductive Query (Ty : Type) where
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
 
+/-- Whether a question is whether two places are apart. -/
+def Query.isApart {Ty : Type} : Query Ty → Bool
+  | .apart .. => true
+  | _ => false
+
 /-- What the judgment says of two places: one place, disjoint, equal or
 disjoint [OWN-7, line 11], or overlapping. -/
 inductive PathVerdict where
@@ -261,7 +266,7 @@ empty. -/
 def indexApart (pr : Query Ty → Bool) (i lo hi : Sym) : Bool :=
   pr (.lt i lo) || pr (.le hi i) || pr (.le hi lo)
 
--- spec WIN-2 b23458f7e6b57ec7
+-- spec WIN-2 82abe75799d4a20a
 /-- Two named parts of one window: `next` is contained in `free` and `last` in
 `filled`, and `filled` and `free` do not overlap, so every other pair of
 distinct parts is separated. -/
@@ -347,7 +352,7 @@ def RPlace.elemsDistinct (tc : TypeCells Ty) (p : RPlace Ty) : Bool :=
 
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OWN-7 ce6ae9bf7178ddf2
--- spec OWN-7 a69d9d94e47beae4
+-- spec OWN-7 976ee5051ac7b5bd
 -- spec WIN-2 eb711f57bdc99c4e
 /-- One position of two paths whose predecessors are all transparent; `base`
 is the place the position's steps step from. Two field steps of different
@@ -355,8 +360,8 @@ fields separate; two payload steps of one variant separate by field, and of
 different variants select the same storage and overlap; two index steps follow
 `indexPair`; two page steps separate where their indices are proved distinct;
 ranges and an index beside a range separate where proved apart. A window's
-named parts and a measure, a word of the descriptor that overlaps no slot,
-answer by [WIN-2]'s fixed data, a page step being contained in `filled`.
+named parts answer by [WIN-2]'s fixed data, a page step being contained in
+`filled`, and a measure, a word of the descriptor, overlaps no slot [OWN-7].
 Every other pair overlaps. Two steps that select slots and carry different
 base types overlap (`typesDiffer`): the machine selects each step's slots by
 its own type's subscript cell, and two steps of one storage carry its one
