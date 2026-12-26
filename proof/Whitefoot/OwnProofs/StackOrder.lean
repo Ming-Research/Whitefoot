@@ -1051,12 +1051,9 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
           exact entries hm.2 (args_of post keys (Le.refl act) hm.1)
       · simp only [Bool.and_eq_true, beq_iff_eq] at hh
         rw [hh.1.2]
-        cases d with
-        | none => simp
-        | some x =>
-          intro p hp
-          rw [List.mem_singleton.mp hp]
-          exact Le.refl act
+        intro p hp
+        obtain ⟨x, _, rfl⟩ := List.mem_map.mp hp
+        exact Le.refl act
     · rename_i p f as ws he
       constructor
       · cases hb : prog[f]? with

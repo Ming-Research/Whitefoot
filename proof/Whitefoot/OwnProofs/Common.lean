@@ -386,7 +386,7 @@ theorem controlMatches_end {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
     {store : Store} {act : ActId} {name : String} {args : List Owned} {status : Held} {dest : Option Place}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.endExecution name args status dest) = true) :
     ∃ f eargs ws d, evs.getLast? = some (.call f eargs ws d false) ∧ hostCallee prog f name true = true ∧
-      dest = d.map (Place.binding act) := by
+      dest.toList = d.map (Place.binding act) := by
   unfold controlMatches at h
   generalize nodeReleases c st0 evs = r at h
   obtain ⟨rels, ends⟩ := r
@@ -406,7 +406,7 @@ theorem controlMatches_host {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgra
     {writes : List Place} {n : P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.host name args waits dest writes n) = true) :
     GoesOnAt c fn nodeOf n ∧
-    ((∃ f eargs ws x, evs.getLast? = some (.call f eargs ws (some x) false) ∧
+    ((∃ f eargs ws x, evs.getLast? = some (.call f eargs ws [x] false) ∧
         hostCallee prog f name waits = true ∧ dest = Place.binding act x) ∨
       ∃ p f eargs ws, evs.getLast? = some (.update p f eargs ws) ∧ hostCallee prog f name waits = true ∧
         (resolve (stateBeforeLast c st0 evs) p).any (fun l =>
@@ -425,6 +425,52 @@ theorem controlMatches_host {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgra
     have h4 := Bool.and_eq_true_iff.mp h3.1
     exact ⟨.of_next h4.2, .inr ⟨p, f, eargs, ws, hl, h4.1, h3.2⟩⟩
   · cases h2
+
+omit [DecidableEq Ty] in
+theorem mem_zip_map {α β : Type} (g : α → β) {xs : List α} {x : α} (h : x ∈ xs) : (x, g x) ∈ xs.zip (xs.map g) := by
+  induction xs with
+  | nil => cases h
+  | cons y ys ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih h)
+
+/-- The places a control leaves to a later step, at a node that ends with a
+call that is no self-tail call, are the call's bindings in order. -/
+theorem pendingDest_of_call {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {ctl : Control P}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {f : Nat} {args : List (Arg Ty)}
+    {ws : List (RPlace Ty)} {ds : List String} (hl : evs.getLast? = some (.call f args ws ds false)) :
+    ctl.pendingDest = ds.map (Place.binding act) := by
+  cases ctl
+  case input dest n =>
+    obtain ⟨x, t, hl', _⟩ := controlMatches_input h
+    rw [hl] at hl'
+    cases hl'
+  case host name args waits dest writes n =>
+    obtain ⟨_, last⟩ := controlMatches_host h
+    rcases last with ⟨g, actual, ws', x, hl', _, eq⟩ | ⟨p, g, actual, ws', hl', _, _⟩
+    · rw [hl] at hl'
+      cases hl'
+      rw [eq]
+      rfl
+    · rw [hl] at hl'
+      cases hl'
+  case endExecution name args status dest =>
+    obtain ⟨g, actual, ws', d, hl', _, eq⟩ := controlMatches_end h
+    rw [hl] at hl'
+    cases hl'
+    exact eq
+  all_goals
+    unfold controlMatches at h
+    generalize nodeReleases c st0 evs = r at h
+    obtain ⟨rels, ends⟩ := r
+  case call entry args dests resume =>
+    simp only [hl, Bool.and_eq_true, beq_iff_eq] at h
+    exact h.2.1.2
+  case create k w v dest n => cases k <;> simp [hl] at h
+  all_goals simp [hl, Ev.goesOn, Ev.endsStep] at h
 
 /-- A defined step that realizes its node, in a program that starts and joins
 no strand, ends with a control a realized step of such a program ends with. -/
@@ -539,6 +585,15 @@ theorem lifecycleWrite_strands {m m' : Machine P} {s : StrandId} {holding : List
   · cases h
     exact Machine.emit_strands _ _ _
   · cases h
+
+/-- What holds of any two of the places holds of any two of the writes there. -/
+theorem pairwise_zip {α β : Type} {rel : α → α → Prop} : ∀ (xs : List α) (ys : List β), xs.Pairwise rel →
+    (xs.zip ys).Pairwise fun w z => rel w.1 z.1
+  | [], _, _ => by simp
+  | _ :: _, [], _ => by simp
+  | x :: xs, y :: ys, h => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp h
+    exact List.pairwise_cons.mpr ⟨fun z hz => first z.1 (List.of_mem_zip hz).1, pairwise_zip xs ys later⟩
 
 /-- Writing a return's results to their destinations changes no strand. -/
 theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
@@ -1087,5 +1142,59 @@ theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act :
   rw [hs, hb]
 
 end
+
+section Results
+
+variable {Ty : Type} [DecidableEq Ty] {b : Body Ty} {ds : List String} {ts : List Ty}
+
+theorem resultsTyped_nodup (h : resultsTyped b ds ts = true) : ds.Nodup :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+
+theorem resultsTyped_map (h : resultsTyped b ds ts = true) :
+    ds.map b.decl? = ts.map fun t => some (t, BindMode.own) :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp h).2
+
+theorem resultsTyped_length (h : resultsTyped b ds ts = true) : ds.length = ts.length := by
+  simpa using congrArg List.length (resultsTyped_map h)
+
+/-- The binding a result goes to is an own binding of the result's type. -/
+theorem resultsTyped_at (h : resultsTyped b ds ts = true) {i : Nat} {x : String} (hx : ds[i]? = some x) :
+    ∃ t, ts[i]? = some t ∧ b.decl? x = some (t, .own) := by
+  have same := congrArg (fun l => l[i]?) (resultsTyped_map h)
+  simp only [List.getElem?_map, hx, Option.map_some] at same
+  cases ht : ts[i]? with
+  | none => rw [ht] at same; cases same
+  | some t =>
+    rw [ht] at same
+    exact ⟨t, rfl, Option.some.inj same⟩
+
+/-- One destination receives the only result. -/
+theorem resultsTyped_one {x : String} (h : resultsTyped b [x] ts = true) :
+    ∃ t, ts = [t] ∧ b.decl? x = some (t, .own) := by
+  obtain ⟨t, ht, decl⟩ := resultsTyped_at h (i := 0) rfl
+  have len := resultsTyped_length h
+  match ts, len, ht with
+  | [_], _, rfl => exact ⟨_, rfl, decl⟩
+
+/-- A call with destinations binds its callee's results in order. -/
+theorem evTyped_dests {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn f : Nat} {cb : Body Ty} {args : List (Arg Ty)}
+    {ws : List (RPlace Ty)} {tail : Bool} (h : evTyped tc prog fn b (.call f args ws ds tail) = true)
+    (callee : prog[f]? = some cb) (some_ : ds ≠ []) : resultsTyped b ds cb.results = true := by
+  simp only [evTyped, callee, Bool.and_eq_true] at h
+  have typed := h.2
+  cases ds with
+  | nil => exact absurd rfl some_
+  | cons x xs =>
+    simp only [List.isEmpty_cons, Bool.false_or, Bool.and_eq_true] at typed
+    exact typed.1
+
+/-- The binding a call's result goes to is an own binding of its type. -/
+theorem evTyped_dest_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn f : Nat} {cb : Body Ty}
+    {args : List (Arg Ty)} {ws : List (RPlace Ty)} {tail : Bool}
+    (h : evTyped tc prog fn b (.call f args ws ds tail) = true) (callee : prog[f]? = some cb) {i : Nat} {x : String}
+    (hx : ds[i]? = some x) : ∃ t, cb.results[i]? = some t ∧ b.decl? x = some (t, .own) :=
+  resultsTyped_at (evTyped_dests h callee fun none_ => by rw [none_] at hx; cases hx) hx
+
+end Results
 
 end Kernel

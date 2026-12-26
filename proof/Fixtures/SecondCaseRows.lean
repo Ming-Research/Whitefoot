@@ -36,23 +36,23 @@ def scopes (xs : List String) : Ev String := .scopeExit (xs.map fun x => [x])
 def bodies : OwnProgram String := [
   { locals := [(valuesM, "Array<u64>", .own), (filled, "unit", .own), (sumM, "u64", .own),
       (statusThen, "Status", .own), (statusElse, "Status", .own)],
-    result := some "Status",
+    results := ["Status"],
     nodes := [
       cNode [.init valuesM (.leaf (.lit cZeros))] [1],
-      cNode [.call 1 [.ref (cWhole valuesM), .own (.lit (cU64 4)), .own (.lit (cU64 3))] [cWhole valuesM] (some filled)
+      cNode [.call 1 [.ref (cWhole valuesM), .own (.lit (cU64 4)), .own (.lit (cU64 3))] [cWhole valuesM] [filled]
         false] [2],
       cNode [scopes [filled]] [3],
-      cNode [.call 2 [.ref (cWhole valuesM)] [] (some sumM) false] [4],
+      cNode [.call 2 [.ref (cWhole valuesM)] [] [sumM] false] [4],
       cNode [.branch (cWhole sumM)] [5, 7],
       cNode [.init statusThen (.leaf (.lit (exitStatusValue 0))), scopes [sumM, valuesM]] [6],
-      cNode [.ret (some (.leaf (cUse statusThen))) none] [],
+      cNode [.ret [.leaf (cUse statusThen)] none] [],
       cNode [.init statusElse (.leaf (.lit (exitStatusValue 1))), scopes [sumM, valuesM]] [8],
-      cNode [.ret (some (.leaf (cUse statusElse))) none] []] },
+      cNode [.ret [.leaf (cUse statusElse)] none] []] },
   { params := [("values", "Array<u64>", .ref), ("count", "u64", .own), ("base", "u64", .own)],
     locals := [(lowerF, "u64", .own), (upperF, "u64", .own), (iF, "u64", .own), (vF, "u64", .own),
       (fillResult, "unit", .own)],
     syms := [(iSymF, iF)],
-    result := some "unit",
+    results := ["unit"],
     row := [⟨.writes, ⟨"values", []⟩⟩],
     nodes := [
       cNode [.init lowerF (.leaf (.lit (cU64 0))), .init upperF (.leaf (cUse "count")), .init iF (.leaf (cUse lowerF))]
@@ -63,12 +63,12 @@ def bodies : OwnProgram String := [
       cNode [.assign (cWhole iF) (.op "u64" [cUse iF]), scopes []] [] (some 1),
       cNode [scopes [iF, upperF, lowerF]] [6],
       cNode [.init fillResult (.leaf (.lit .unit)), scopes ["base", "count", "values"]] [7],
-      cNode [.ret (some (.leaf (cUse fillResult))) none] []] },
+      cNode [.ret [.leaf (cUse fillResult)] none] []] },
   { params := [("values", "Array<u64>", .ref)],
     locals := [(sumT, "u64", .own), (lowerT, "u64", .own), (upperT, "u64", .own), (iT, "u64", .own),
       (vT, "u64", .own), (totalResult, "u64", .own)],
     syms := [(iSymT, iT)],
-    result := some "u64",
+    results := ["u64"],
     row := [⟨.reads, ⟨"values", []⟩⟩],
     nodes := [
       cNode [.init sumT (.leaf (.lit (cU64 0)))] [1],
@@ -80,7 +80,7 @@ def bodies : OwnProgram String := [
       cNode [.assign (cWhole iT) (.op "u64" [cUse iT]), scopes []] [] (some 2),
       cNode [scopes [iT, upperT, lowerT]] [7],
       cNode [.init totalResult (.leaf (cUse sumT)), scopes [sumT, "values"]] [8],
-      cNode [.ret (some (.leaf (cUse totalResult))) none] []] }]
+      cNode [.ret [.leaf (cUse totalResult)] none] []] }]
 
 /-- The node each point of the table's code stands for. -/
 def nodes : List (SourcePt × (Nat × Nat)) :=

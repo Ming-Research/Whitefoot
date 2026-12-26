@@ -304,20 +304,12 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
       (free_of reach S w here (old.names _ _ _ here)) ?_ ?_
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root
       obtain ⟨rfl, rfl⟩ := node point' body' state'
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-      · exact site.clear z hz valid held root
-      · have none_ := idle n held root
-        cases held with
-        | owned _ => rfl
-        | ref _ => cases none_
-        | range _ _ => cases none_
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact site.clear z hz valid held root
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root k hk _
       obtain ⟨rfl, rfl⟩ := node point' body' state'
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-      · exact site.keys z hz valid held root k hk
-      · obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
-        rw [idle n held root] at targets
-        cases targets
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact site.keys z hz valid held root k hk
   · rw [types, low suf]
     exact old.roots above g rest suf p hp
   · rw [types]

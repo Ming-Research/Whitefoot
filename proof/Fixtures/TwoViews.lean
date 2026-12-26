@@ -1,5 +1,6 @@
 import Fixtures.Calls
 import Fixtures.OwnershipCases
+import Whitefoot.ViewsAgree
 
 /-!
 # Chapter 7's and chapter 9's judgments of one call
@@ -25,7 +26,7 @@ def positions : Lowered := { prog := [{
     locals := [("a", "Array<u64>", .own)],
     nodes := [
       nd [.init "a" (.leaf (lit (full [u 1, u 2, u 3, u 4])))] [1],
-      nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [2],
+      nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [2],
       nd [.scopeExit [["a"]]] [3],
       nd [retStatus 0] []] },
   { params := [("v", "Array<u64>", .ref), ("w", "Array<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
@@ -135,5 +136,21 @@ def rowOfCover : Option Eff1Fail :=
 -- An access below a target contributes the known prefix [EFF-2].
 #guard project [] ⟨true, ⟨.refParam "a", [.field "value", .below 0 "p", .field "count"]⟩⟩ ==
   some ⟨true, ⟨.refParam "a", [.field "value"]⟩⟩
+
+/-! ## The invariants a parameter's type carries
+
+`helper(part: &w^[0_u64..2_u64], other: &w^[1_u64])`, where `helper` writes
+`other.value` and the element type's invariant bounds `value`: chapter 9
+counts the invariant among the contract's reads and refuses the call. The
+comparison with the row cut (`cutCallOk`) stands for chapter 7's, which reads
+no contract. -/
+
+/-- `cutCallOk` of the call, `part` a run of a type that carries an invariant
+or of one that carries none. -/
+def cutBeside (first : Probe.Calls.FTy) (second : CodePath) : Bool :=
+  cutCallOk (Probe.Calls.besideInvariant first .mark) (Probe.Calls.overlapAt []) []
+    { callee := "helper", args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]], .ref [second]] }
+
+#guard cutBeside .marks (Probe.Calls.loc "x" [.index "c"]) && cutBeside .record (Probe.Calls.loc "x" [.index "c"])
 
 end TwoViews

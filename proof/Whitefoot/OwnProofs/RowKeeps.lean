@@ -817,7 +817,7 @@ theorem args_keep (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (a : AState Ty) (rs 
     · exact .inl h
     · exact .inr ⟨p, by simp only [ownOperands, List.filterMap_cons] at hp ⊢; exact hp, ho⟩
 
-theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
+theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String}
     (H : Here d pre (.call fn args writes dest true) post s prior) (next : InnerBoundary d (pre ++ [.call fn args writes dest true])) {u : Store}
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.call fn args writes dest true]) u prior') :
     BoundaryShaped d (pre ++ [.call fn args writes dest true]) u := by
@@ -829,15 +829,13 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
   obtain ⟨u1, M1, at1⟩ := H.args_step args H.mid (left := []) (rs := []) (fun l hl p m eq => by
       subst eq
       exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hl, rfl⟩)) inside (by simpa using H.start) clean
-  have noDest : dest = none := by
+  have noDest : dest = [] := by
     have h := H.typed
     simp only [evTyped] at h
-    cases dest with
-    | none => rfl
-    | some x =>
-      split at h
-      · simp at h
-      · cases h
+    split at h
+    · have h := (Bool.and_eq_true_iff.mp h).2
+      simpa using h
+    · cases h
   subst noDest
   obtain rfl := finish cut' (inside.trans (List.append_nil _)) (by simpa using at1)
   refine H.shaped_binds next cut' M1 [] (fun _ _ => rfl) (fun n hn => ?_) (fun n hn => by cases hn)

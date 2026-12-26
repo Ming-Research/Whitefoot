@@ -217,8 +217,8 @@ def keptItemRead (k : PosFacts) : Boundary FTy Clause :=
   bnd [refP "v", refP "w", valP "i"] [ent .writes "w" []]
     (reqs := [⟨[⟨"v", [.plain (.field "items"), .position (.index "i") k]⟩]⟩])
 
-def keptPos : PosFacts := ⟨["i"], false, true, false⟩
-def boundPos : PosFacts := ⟨["k"], true, false, false⟩
+def keptPos : PosFacts := ⟨[[.value "i"]], false, true, false⟩
+def boundPos : PosFacts := ⟨[[.value "k"]], true, false, false⟩
 
 -- Every caller compared `w` (written) with `v.items[i]` at the value `i`
 -- had at the call, so `helper(p: w, q: v.items[i])` is admitted.
@@ -282,6 +282,7 @@ instance : TypeSys SignedTy where
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- One arm for each value of `i8`. -/
 def allI8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int ((k : Int) - 128)]

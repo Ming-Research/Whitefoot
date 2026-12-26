@@ -133,10 +133,10 @@ def skippedEnd : Body T :=
       nd [.atomicEnd "z"] [2],
       nd [.scopeExit [["z"]]] [4],
       nd [] [] (some 1),
-      nd [.ret none none] []] }
+      nd [.ret [] none] []] }
 
 def writer (whole : Bool) : Body T :=
-  { params := [("c", "Shared", .own)], locals := [("w", "Status", .ref)], result := some "unit",
+  { params := [("c", "Shared", .own)], locals := [("w", "Status", .ref)], results := ["unit"],
     nodes := [
       nd [.atomicBegin "w" (B "c") []] [1],
       nd [if whole then .assign (via "w") (.leaf (lit (status 1)))
@@ -153,7 +153,7 @@ def interference (whole : Bool) : Lowered := { prog := [
       nd [.handle "g" (B "h")] [2],
       nd [.atomicBegin "x" (B "h") []] [3],
       nd [.formRef "r" (via "x" [.field 0])] [4],
-      nd [.call 2 [] [] none false] [5],
+      nd [.call 2 [] [] [] false] [5],
       nd [.start 1 [mv (B "g")] none] [6],
       nd [.join] [7],
       nd [.atomicEnd "x"] [8],
@@ -214,7 +214,7 @@ def outsideBlock (whole : Bool) (callee : Body T) : Lowered :=
           nd [.atomicBegin "x" (B "h") []] [4],
           nd [.assign (via "x" [.field 0]) (.leaf (lit (.int 8 false 2))), .scopeExit []] [5],
           nd [.formRef "r" (via "x" [.field 0])] [6],
-          nd [.call 2 [] [] none false] [7],
+          nd [.call 2 [] [] [] false] [7],
           nd [.atomicEnd "x"] [8],
           nd [.scopeExit [["x"]]] [9],
           nd [.join] [10],

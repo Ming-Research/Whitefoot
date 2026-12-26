@@ -311,7 +311,7 @@ of `releasing`, whose release the strand owes; and whether no place of
 `holes` in the activation, which a control writes later, holds one. A binding
 the analysis holds dead thus owns nothing: the program's form keeps that
 across edges (`scopesClosed`) and where a control's result lands
-(`resultsLandDead`), and the owner chose to state it here, for the blocks
+(`resultsLandDead`; for a copied update target, `pendingFit`), and the owner chose to state it here, for the blocks
 that prove the invariant to keep it step by step. -/
 def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty) :
     Bool :=
@@ -1025,17 +1025,33 @@ def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop
 /-- Frame `g` of `m`, with the frames `rest` below it, waits below frames
 that write the places `holes` on their return: no reference its state holds
 valid selects anything strictly inside one of them (`Held.selectsInside`), and
-each place the frame `above` it writes has that function's result type and,
-for a slot, belongs to its current window. The check uses the declarations
+each place the frame `above` it writes has the type of that function's result
+at its position [FN-1] and, for a slot, belongs to its current window. The check uses the declarations
 of `g` and the frames below it (`pendingPosition`) [OP-12, FN-3, WIN-1].
-The call that saves a place gives both facts and the return uses both. -/
+The places are at distinct roots, so a value written at one leaves the others
+ready. The call that saves the places gives these facts and the return uses
+them. -/
 def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List (Frame P))
     (holes : List Place) (above : Frame P) : Prop :=
   (∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     ∀ z ∈ a.holders, z.invalid = none → ∀ x, m.store.root? (.binding g.act z.name) = some x →
       holes.all (fun d => !x.selectsInside d) = true) ∧
-  ∀ d ∈ above.dests, ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧
-    b.result = some t ∧ pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true
+  (∀ (i : Nat) d, above.dests[i]? = some d → ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧
+      R.prog[fa]? = some b ∧ b.results[i]? = some t ∧
+        pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true) ∧
+  above.dests.Pairwise fun p q => p.root ≠ q.root
+
+omit [Code C P] in
+/-- Each place the frame above writes on its return is ready for one of its
+function's results. -/
+theorem PendingHeld.ready {R : Realized C P Ty} {m : Machine P} {g above : Frame P} {rest : List (Frame P)}
+    {holes : List Place} (h : R.PendingHeld m g rest holes above) : ∀ q ∈ above.dests,
+      ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
+        pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t q = true := by
+  intro q hq
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hq
+  obtain ⟨fa, ja, b, t, point, body, result, position⟩ := h.2.1 i q hi
+  exact ⟨fa, ja, b, t, point, body, List.mem_of_getElem? result, position⟩
 
 /-- The frames of the stack `frames` below `above` wait on calls and agree,
 each but at the places `holes` the frames above it write on their return, and

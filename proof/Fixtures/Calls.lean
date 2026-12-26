@@ -93,7 +93,8 @@ theorem returnsHeld_retAll {P : Type} (rs : List Held) : ReturnsHeld rs (retAll 
 
 /-- The fixture's types. `record` is a record that supplies every step but
 an unknown descendant, each of which selects another such record, the type of
-the probes' reference parameters, whose rows name steps of every kind. -/
+the probes' reference parameters, whose rows name steps of every kind. The
+last six carry invariants (`FTy.invariants`). -/
 inductive FTy where
   | u8
   | u64
@@ -102,7 +103,31 @@ inductive FTy where
   | errB
   | result (ok err : FTy)
   | record
+  | mark
+  | marks
+  | holder
+  | headed
+  | cursor
+  | capped
   deriving DecidableEq, Repr
+
+/-- The invariants the fixture's types carry: `mark` declares
+`m.value == 0` of its value `m`; `marks`, a run of `mark`, carries it of each
+element, and `holder` of its field `first`; `headed` declares `m.items[0].value == 0`; `cursor` declares
+`m.items[m.at].value == 0`; and `capped` declares `m.items[limit].value == 0`,
+`limit` a constant. -/
+def FTy.invariants : FTy → List (Lifted FTy)
+  | .mark => [⟨[], .mark, 0, declared (.name "m")⟩]
+  | .marks => [⟨[(0, .index .mark)], .mark, 0, declared (.name "m")⟩]
+  | .holder => [⟨[(0, .field "first" .mark)], .mark, 0, declared (.name "m")⟩]
+  | .headed => [⟨[], .headed, 0, declared (.index (.field (.name "m") "items") (.lit 64 false 0))⟩]
+  | .cursor => [⟨[], .cursor, 0, declared (.index (.field (.name "m") "items") (.field (.name "m") "at"))⟩]
+  | .capped => [⟨[], .capped, 0, declared (.index (.field (.name "m") "items") (.name "limit"))⟩]
+  | _ => []
+where
+  /-- The invariant `value == 0` of a part of `m`. -/
+  declared (part : Term) : TypeInvariant :=
+    .rel "zero" "m" (.cmp .eq (.field part "value") (.lit 64 false 0))
 
 instance : TypeSys FTy where
   values t v :=
@@ -128,6 +153,7 @@ instance : TypeSys FTy where
     | _, .below _ _ => none
     | .record, _ => some .record
     | _, _ => none
+  invariantReads t param requirement := t.invariants.flatMap (Lifted.reads ["limit"] param requirement)
 
 /-- A fixture contract clause: the places it reads through reference
 parameters. -/
@@ -161,7 +187,8 @@ position values, each resolved to its place in this list: distinct names
 resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
-    "c", "i", "j", "k", "marker", "len", "lo", "hi"]
+    "c", "i", "j", "k", "marker", "len", "lo", "hi", "at", "c^.at", "x.at", "y.at", "0u64",
+    "(k + 1u64)", "limit"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -267,6 +294,7 @@ instance l3Types : TypeSys Kernel.Ty where
   variants _ := none
   resultParts _ := none
   step := l3Step (Inventory.of [])
+  invariantReads _ _ _ := []
 
 /-- A parameter of part L3's type `t`, a reference unless `mode` says
 otherwise. -/
@@ -392,11 +420,11 @@ private def writesOwn (set : CodePath) : Option Eff5Fail :=
   { callee := "h", args := [.ref [loc "m"], .ref [loc "ks"]], selectors := [(0, loc "ks")] }).isNone
 -- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
 -- to its run.
-#guard keepOrWiden [.plain (.field "items"),
-    .position (.index "k") ⟨["k"], true, false, false⟩] == [.field "items"]
+#guard keepOrWiden KeyPart.own [.plain (.field "items"),
+    .position (.index "k") ⟨[[.value "k"]], true, false, false⟩] == [.field "items"]
 -- EFF-5: eff5-pos-contract-requires-field-position-kept.
-#guard keepOrWiden [.plain (.field "items"),
-    .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
+#guard keepOrWiden KeyPart.own [.plain (.field "items"),
+    .position (.index "i") ⟨[[.value "c"]], false, true, false⟩] == [.field "items", .index "c"]
 
 /-! ### Two places of different roots, judged by the caller's row and contract
 
@@ -586,7 +614,7 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- a requirement is a footprint read through `b`, its position kept and
 -- standing for the value `k` the call supplies for `i`.
 #guard relReq.reads ==
-  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨["i"], false, true, true⟩]⟩, ⟨"i", []⟩]
+  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨[[.value "i"]], false, true, true⟩]⟩, ⟨"i", []⟩]
 #guard (footprint (relCallee [relReq] []) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items", .index "k"]]
 -- EFF-5: eff5-neg-contract-field-alias and eff5-pos-contract-field-separate
@@ -601,6 +629,148 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- widens.
 #guard (footprint (relCallee [] [relEns]) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items"]]
+
+/-- `requires c^.items[c^.at].value == 0`: a position whose value is read
+through the reference parameter `c`. -/
+def relOwnIndex : RelClause :=
+  RelClause.ofRequires emptyBlock []
+    (.rel (.cmp .eq
+      (.field (.index (.field (.deref (.name "c")) "items") (.field (.deref (.name "c")) "at")) "value")
+      (.lit 64 false 0)))
+
+/-- `h(c: &x, other: &x.items[j])`, where `h` requires `relOwnIndex` and
+writes `other.value`, at a caller that has proved the pairs `facts`
+distinct. `held` are the paths of the first argument. -/
+def ownIndexCall (facts : List (String × String)) (held : List CodePath := [loc "x"]) : Option Eff5Fail :=
+  eff5Check (overlapAt facts)
+    (⟨[refP "c", refP "other"], [], [ent .writes "other" [.field "value"]], false, [relOwnIndex], [], false⟩ :
+      Boundary FTy RelClause)
+    { callee := "h", args := [.ref held, .ref [loc "x" [.field "items", .index "j"]]] }
+
+-- EFF-5: a kept position stands for its value at the call. The callee's
+-- `c^.at` is the caller's `x.at`, whatever the caller calls `c`.
+#guard (ownIndexCall []).isSome
+#guard (ownIndexCall [("j", "c^.at"), ("c^.at", "j")]).isSome
+#guard (ownIndexCall [("j", "x.at"), ("x.at", "j")]).isNone
+-- An argument of two paths reads each at that path's own value.
+#guard (ownIndexCall [("j", "x.at"), ("x.at", "j")] [loc "y", loc "x"]).isNone
+#guard (ownIndexCall [("j", "y.at"), ("y.at", "j")] [loc "y", loc "x"]).isSome
+
+/-- `ensures b.items[i + 1] == 0`, whose position is formed by arithmetic
+from a by-value parameter and a literal. -/
+def relNext : RelClause :=
+  RelClause.ofEnsures emptyBlock ["i"] ["r"]
+    { route := none, body := .rel (.cmp .eq (itemAt (.add (.name "i") (.lit 64 false 1))) (.lit 64 false 0)) }
+
+-- The names inside a kept position's arithmetic take the call's values too.
+#guard (footprint (relCallee [] [relNext]) (relArgs "x" "y")).map (·.access.path) ==
+  [loc "y" [.field "items", .index "(k + 1u64)"]]
+
+/-! ### The invariants a parameter's type carries [EFF-5, INV-2, REL-3] -/
+
+/-- A callee with no written contract that writes `value` through its second
+parameter. -/
+def besideInvariant (first second : FTy) (writes : EffRow := [ent .writes "other" [.field "value"]])
+    (supplied : Bool := false) (results : List FTy := []) : Boundary FTy Clause :=
+  { bnd [refP "part" first, refP "other" second] writes (results := results) with supplied }
+
+/-- EFF-5's judgment of a call of it with one path for each argument, at a
+caller that has proved the pairs `facts` distinct. -/
+def besideCall (callee : Boundary FTy Clause) (first second : CodePath) (facts : List (String × String) := []) :
+    Bool :=
+  (eff5Check (overlapAt facts) callee { callee := "helper", args := [.ref [first], .ref [second]] }).isNone
+
+-- `helper(part: &w^[0_u64..2_u64], other: &w^[1_u64])`: each element of
+-- `part` carries an invariant that reads its `value`. The bound position
+-- widens, so the call is refused, and accepted for an element of another
+-- array or a `part` whose elements carry none.
+#guard !besideCall (besideInvariant .marks .mark) (loc "x" [.range "a" "b"]) (loc "x" [.index "c"])
+#guard besideCall (besideInvariant .marks .mark) (loc "x" [.range "a" "b"]) (loc "y" [.index "c"])
+#guard besideCall (besideInvariant .record .mark) (loc "x" [.range "a" "b"]) (loc "x" [.index "c"])
+-- The invariant a parameter's own type declares, which reads `value` alone.
+#guard !besideCall (besideInvariant .mark .mark) (loc "x") (loc "x")
+#guard besideCall (besideInvariant .mark .record [ent .writes "other" [.field "count"]]) (loc "x") (loc "x")
+-- The invariant of a part of the referent reads `first.value`, and nothing
+-- of another part.
+#guard !besideCall (besideInvariant .holder .mark) (loc "x") (loc "x" [.field "first"])
+#guard besideCall (besideInvariant .holder .mark) (loc "x") (loc "x" [.field "left"])
+-- What a result's type carries is read through no reference parameter.
+#guard besideCall (besideInvariant .record .record (results := [.mark])) (loc "x") (loc "x")
+#guard (footprint (besideInvariant .record .record (results := [.mark, .marks])) [par "a", par "b"]).isEmpty
+
+-- A literal position is kept, so an element at another position is apart.
+#guard !besideCall (besideInvariant .headed .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+#guard besideCall (besideInvariant .headed .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+  [("0u64", "j"), ("j", "0u64")]
+-- A position that reads a field, `items[at].value`, is kept as a
+-- requirement's. Where the callee writes the parameter its return leaves
+-- another `at`, and the postcondition's position widens, unless the build
+-- supplies the callee and it gives no such postcondition.
+private def cursorWrites : EffRow := [ent .writes "part" [.field "at"], ent .writes "other" [.field "value"]]
+#guard besideCall (besideInvariant .cursor .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+  [("x.at", "j"), ("j", "x.at")]
+#guard !besideCall (besideInvariant .cursor .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+#guard !besideCall (besideInvariant .cursor .mark cursorWrites) (loc "x") (loc "x" [.field "items", .index "j"])
+  [("x.at", "j"), ("j", "x.at")]
+#guard besideCall (besideInvariant .cursor .mark cursorWrites (supplied := true)) (loc "x")
+  (loc "x" [.field "items", .index "j"]) [("x.at", "j"), ("j", "x.at")]
+
+-- What the reads of a carried invariant are: the element's subscript is a
+-- bound variable, and the field's a value read through the parameter.
+#guard FTy.marks.invariants.flatMap (Lifted.reads [] "part" true) ==
+  [⟨"part", [.position (.index "#0") ⟨[[.text "#0"]], true, true, false⟩, .plain (.field "value")]⟩]
+#guard FTy.cursor.invariants.flatMap (Lifted.reads [] "part" false) ==
+  [⟨"part", [.plain (.field "items"),
+      .position (.index "part^.at") ⟨[[.referent "part", .text ".at"]], false, false, false⟩,
+      .plain (.field "value")]⟩,
+    ⟨"part", [.plain (.field "at")]⟩]
+
+/-- `helper(part: &capped, limit, other)`, which writes `other.value` and
+names its second parameter as the type of `part` names a constant. -/
+def besideConstant (mode : PassMode) : Boundary FTy Clause :=
+  bnd [refP "part" .capped, { name := "limit", mode, type := .record }, refP "other"]
+    [ent .writes "other" [.field "value"]]
+
+-- The constant is the declaring type's, so a call replaces it by no argument.
+-- The value `k` passed for `limit` is not the invariant's position: `j` apart
+-- from `k` alone leaves the call refused, and `j` apart from the constant
+-- lets it pass.
+#guard (footprint (besideConstant .owned) [.ref [loc "x"], .byValue false none [] "k", .ref [loc "y"]]).map
+    (·.access.path) ==
+  [loc "x" [.field "items", .index "limit", .field "value"]]
+private def constantCall (facts : List (String × String)) : Bool :=
+  (eff5Check (overlapAt facts) (besideConstant .owned)
+    { callee := "helper",
+      args := [.ref [loc "x"], .byValue false none [] "k", .ref [loc "x" [.field "items", .index "j"]]] }).isNone
+#guard !constantCall [("j", "k"), ("k", "j")]
+#guard constantCall [("j", "limit"), ("limit", "j")]
+-- A reference parameter of that name is not read through either, nor is the
+-- carrying parameter itself where it has the constant's name.
+#guard (footprint (besideConstant .ref) [par "a", par "b", par "c"]).map (·.arg) == [0]
+#guard (footprint (bnd [refP "limit" .capped] []) [.ref [loc "x"]]).map (·.access.path) ==
+  [loc "x" [.field "items", .index "limit", .field "value"]]
+
+/-- `outer(part, other)`, which writes `other.value`, names `part` in neither
+its row nor a contract, and passes both on to `helper`. -/
+def outer : Boundary FTy Clause := besideInvariant .marks .mark
+
+-- STATE-6 and FN-4: `outer`'s callers compared what `part`'s type invariant
+-- reads with `other.value`, so `helper`'s own reads are apart from its write.
+#guard (callCheck (calleesOf [("helper", outer)]) outer (overlapAt []) 0
+  { callee := "helper", args := [par "part", par "other"] }).isNone
+#guard (callCheck (calleesOf [("helper", outer)]) outer (overlapAt []) 0
+  { callee := "helper", args := [par "other", par "other"] }).isSome
+-- An `outer` whose `part` carries no invariant gives its callers nothing to
+-- compare there.
+#guard (callCheck (calleesOf [("helper", outer)]) (besideInvariant .record .mark) (overlapAt []) 0
+  { callee := "helper", args := [par "part", par "other"] }).isSome
+-- `outer`'s row alone does not hold the two apart, so it is outside
+-- `RowAloneSeparates`.
+#guard rowApart outer (overlapAt []) ⟨.refParam "part", [.index .u64 (symIx "i"), .field (nameIx "value")]⟩
+  ⟨.refParam "other", [.field (nameIx "value")]⟩
+#guard !coversApart outer.rowCovers outer (overlapAt [])
+  ⟨.refParam "part", [.index .u64 (symIx "i"), .field (nameIx "value")]⟩
+  ⟨.refParam "other", [.field (nameIx "value")]⟩
 
 /-- `requires b.len <= 4`. -/
 def relLen : RelClause :=

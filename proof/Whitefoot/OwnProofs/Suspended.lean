@@ -30,6 +30,7 @@ theorem level (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
     (suffix : (above :: g :: rest) <:+ d.st.frames)
     (apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p)
     (structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p)
+    (writes : ∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c)
     (old : d.R.SuspendedAgree d.m d.st.frames holes above (g :: rest)) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
       (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
@@ -37,7 +38,7 @@ theorem level (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
   simp only [Realized.SuspendedAgree] at old
   obtain ⟨agree, waiting, _, _⟩ := old
   obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
-  refine ⟨fn, r, b, a, ⟨stack, suffix, waits, apart, structural⟩, ?_, ?_⟩
+  refine ⟨fn, r, b, a, ⟨stack, suffix, waits, apart, structural, writes⟩, ?_, ?_⟩
   · obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
       (d.history.share d.running.2.1 d.strand d.st d.running.2.2.1 g
         (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self)))
@@ -63,13 +64,14 @@ theorem here_at (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fr
     ∀ (low : List (Frame P)) (holes : List Place) (top : Frame P), (top :: low) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id top low p) →
       (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) top low p) →
+      (∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c) →
       d.R.SuspendedAgree d.m d.st.frames holes top low → (above :: g :: rest) <:+ (top :: low) →
       ∃ fn r b a, Here d callers above g rest fn r b a ∧
         (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
         ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true
-  | [], _, _, _, _, _, _, sub => absurd sub.length_le (by simp)
-  | z :: low, holes, top, suffix, apart, structural, old, sub => by
-    obtain ⟨fn, r, b, a, here, share, agree⟩ := level d stack suffix apart structural old
+  | [], _, _, _, _, _, _, _, sub => absurd sub.length_le (by simp)
+  | z :: low, holes, top, suffix, apart, structural, writes, old, sub => by
+    obtain ⟨fn, r, b, a, here, share, agree⟩ := level d stack suffix apart structural writes old
     rcases List.suffix_cons_iff.mp sub with eq | sub
     · obtain ⟨rfl, rest⟩ := List.cons.inj eq
       obtain ⟨rfl, rfl⟩ := List.cons.inj rest
@@ -78,7 +80,7 @@ theorem here_at (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fr
       exact here_at d stack low (holes ++ top.dests) z ((List.suffix_cons top _).trans suffix)
         (fun p entry => (apart p entry).down here.waits (fun w hw => (here.waits.allows w hw).1) here.order)
         (fun p entry => (structural p entry).down here.waits (fun w hw => (here.waits.structural w hw).1) here.order)
-        old.2.2.2 sub
+        writes old.2.2.2 sub
 
 /-- The frames below `above` keep their agreement across a row,
 where each place an entry of the row covers is under one `above` may write or
@@ -88,13 +90,14 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above rest p) →
       (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above rest p) →
+      (∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c) →
       (∀ q ∈ holes, Left d q) →
       d.R.SuspendedAgree d.m d.st.frames holes above rest →
       (d.R.valuedAt d.m).SuspendedAgree (d.m.afterRow d.strand d.store d.events) d.st.frames
         (d.ctl.pendingDest ++ holes) above rest
-  | [], _, _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
-  | g :: rest, holes, above, suffix, apart, structural, left, old => by
-    obtain ⟨fn, r, b, a, here, share, held⟩ := level d stack suffix apart structural old
+  | [], _, _, _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | g :: rest, holes, above, suffix, apart, structural, writes, left, old => by
+    obtain ⟨fn, r, b, a, here, share, held⟩ := level d stack suffix apart structural writes old
     have waits := here.waits
     have targets := share.imp fun _ held => held.1
     simp only [Realized.SuspendedAgree] at old ⊢
@@ -103,7 +106,7 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
       intro q hq
       rcases List.mem_append.mp hq with hole | saved
       · exact left q hole
-      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.2 q saved
+      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready q saved
         exact here.dest_left saved (Bool.and_eq_true_iff.mp position).1
     refine ⟨?_, ?_, here.pending targets pending, ?_⟩
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
@@ -125,7 +128,7 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
       exact ordinary d stack nd rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
         (fun p entry => (apart p entry).down waits (fun w hw => (waits.allows w hw).1) here.order)
         (fun p entry => (structural p entry).down waits (fun w hw => (waits.structural w hw).1) here.order)
-        left' below
+        writes left' below
 
 end Suspended
 
@@ -162,7 +165,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
       agrees, shared := Realized.shares_of_running history.share run point body state, history }
   have all := Suspended.ordinary d stack nd' callers [] f ⟨[], stack.symm⟩
     (fun _ entry => .inl (entry_writes (view := id) entry))
-    (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (by simp) old
+    (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (WaitingWrites.entry_not_constant d stack old) (by simp) old
   rw [List.append_nil] at all
   exact all
 

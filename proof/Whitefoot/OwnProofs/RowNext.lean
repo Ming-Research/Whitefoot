@@ -401,13 +401,13 @@ theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} 
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
   unfold Realized.PendingHeld
-  refine and_congr Iff.rfl ⟨fun h d hd => ?_, fun h d hd => ?_⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+  refine and_congr Iff.rfl (and_congr ⟨fun h i d hd => ?_, fun h i d hd => ?_⟩ Iff.rfl)
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
     have h1' : R.nodeOf n = some (fa, ja) := h1
     rw [hk] at h1'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
     exact ⟨fn, j, b, t, hj, h2, h3, h4⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
     rw [hj] at h1
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1)
     exact ⟨fn, k, b, t, hk, h2, h3, h4⟩

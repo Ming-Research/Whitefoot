@@ -77,11 +77,10 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
   have away : ∀ r, Named R m.store g r → r ≠ d := by
     rintro r ⟨x, held, ts, root, targets, sel, fn, j, b, a, point, body, state, reads⟩ same
     obtain ⟨_, _, here⟩ := unread.unread t o ho g mem
-    obtain ⟨_, _, temps, holders, _⟩ := here fn j b a point body state
+    obtain ⟨_, _, holders, _⟩ := here fn j b a point body state
     have avoids : ConsumeKeeps.HeldAvoids d held := by
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨i, y, t, param, rfl⟩
-      · exact holders z hz valid held root
-      · exact temps i y t param held root
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact holders z hz valid held root
     obtain ⟨one, base⟩ := ConsumeKeeps.heldAvoids_roots avoids targets
     exact of_points (Z := fun r => r ≠ d) ⟨one, base⟩ sel same
   have types : R.rootTy o'.frames m'.store = R.rootTy o.frames m.store := by

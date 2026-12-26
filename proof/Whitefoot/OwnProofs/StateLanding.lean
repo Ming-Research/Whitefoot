@@ -153,16 +153,21 @@ theorem openAfter_from : ∀ (evs : List (Ev Ty)) (o : Option String) {x : Strin
       case ret s r =>
         simp only [Ev.openAfter] at h1
         split at h1 <;> simp at h1
-      case transfer f k =>
-        simp only [Ev.openAfter] at h1
-        split at h1 <;> simp at h1
+      case call f as w d tail =>
+        cases tail with
+        | true =>
+          simp only [Ev.openAfter] at h1
+          split at h1 <;> simp at h1
+        | false =>
+          simp only [Ev.openAfter, Option.some.injEq] at h1
+          exact .inl h1
       all_goals
         simp only [Ev.openAfter, Option.some.injEq] at h1
         exact .inl h1
     · exact .inr ⟨p, g, List.mem_cons_of_mem _ mem⟩
 
 /-- Events that neither begin nor end a statement keep an open statement
-open, and a return or a transfer cannot stand where one is open. -/
+open, and a return or a self-tail call cannot stand where one is open. -/
 theorem openAfter_stays : ∀ (evs : List (Ev Ty)) {x : String} {out : Option String},
     (∀ e ∈ evs, (∀ y p g, e ≠ .atomicBegin y p g) ∧ (∀ y, e ≠ .atomicEnd y)) →
     evs.foldlM (fun o e => Ev.openAfter o e) (some x) = some out → out = some x
@@ -180,7 +185,12 @@ theorem openAfter_stays : ∀ (evs : List (Ev Ty)) {x : String} {out : Option St
       case atomicBegin y p g => exact absurd rfl (nb y p g)
       case atomicEnd y => exact absurd rfl (ne y)
       case ret s r => simp [Ev.openAfter] at h1
-      case transfer f k => simp [Ev.openAfter] at h1
+      case call f as w d tail =>
+        cases tail with
+        | true => simp [Ev.openAfter] at h1
+        | false =>
+          simp only [Ev.openAfter, Option.some.injEq] at h1
+          exact h1.symm
       all_goals
         simp only [Ev.openAfter, Option.some.injEq] at h1
         exact h1.symm
@@ -1991,7 +2001,7 @@ theorem OutKept.frame (d : RowWhole C P Ty) {trace : History} {held : List ObjId
 /-! ### A node's argument references -/
 
 theorem call_clean (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {ws : List (RPlace Ty)} {dest : Option String} {tl : Bool}
+    {ws : List (RPlace Ty)} {dest : List String} {tl : Bool}
     (he : d.node.evs = pre ++ .call fn args ws dest tl :: post) :
     (RowEditEvents.argsFrom d.context args (d.captures pre).input []).2 = [] := by
   rw [(d.capturePositions pre).2.2.1]
@@ -2001,8 +2011,8 @@ theorem call_clean (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {a
   have rs : (callStep d.context st args ws dest).2 =
       (RowEditEvents.argsFrom d.context args st []).2 ++
         (countedRejection d.context d.context.counted
-          ((ws.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList := by
-    cases dest <;> rfl
+          ((ws.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList :=
+    rfl
   rw [rs] at clean
   exact (List.append_eq_nil_iff.mp clean).1
 
@@ -2014,21 +2024,21 @@ theorem update_clean (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {q : RPlace
   let st := pre.foldl (fun s e => (evStep d.context s e).1) d.input
   have clean : (evStep d.context st (.update q fn args ws)).2 = [] :=
     event_not_rejected d.reached.1.1 d.nodeAtRow pre _ _ (d.whole_split he)
-  have call : (callStep d.context st args ws none).2 = [] := by
+  have call : (callStep d.context st args ws []).2 = [] := by
     simp only [evStep] at clean
     cases ha : accessRejection d.context st q with
     | some r => rw [ha] at clean; simp at clean
     | none =>
       rw [ha] at clean
       revert clean
-      cases callStep d.context st args ws none with
+      cases callStep d.context st args ws [] with
       | mk s2 rs =>
         intro clean
         show rs = []
         cases hb : accessRejection d.context s2 q with
         | some r => simp [hb] at clean
         | none => simpa [hb] using clean
-  have rs : (callStep d.context st args ws none).2 =
+  have rs : (callStep d.context st args ws []).2 =
       (RowEditEvents.argsFrom d.context args st []).2 ++
         (countedRejection d.context d.context.counted
           ((ws.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList :=

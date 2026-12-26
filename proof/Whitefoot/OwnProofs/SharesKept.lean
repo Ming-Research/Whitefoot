@@ -937,20 +937,21 @@ theorem below (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above rest p) →
       (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (WaitingWrites.parts d.R) above rest p) →
+      (∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c) →
       d.R.SuspendedAgree d.m d.st.frames holes above rest → ∀ g ∈ rest, Below d g
-  | [], _, _, _, _, _, _ => fun g mem => by cases mem
-  | g :: rest, holes, above, suffix, apart, structural, old => by
+  | [], _, _, _, _, _, _, _ => fun g mem => by cases mem
+  | g :: rest, holes, above, suffix, apart, structural, writes, old => by
     simp only [Realized.SuspendedAgree] at old
     obtain ⟨_, waiting, _, older⟩ := old
     obtain ⟨fn, r, b, a, waits⟩ := WaitingWrites.waits_of d.reached waiting
-    have here : WaitingKept.Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart, structural⟩
+    have here : WaitingKept.Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart, structural, writes⟩
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
     · exact here_below here shares begins
     · exact below d stack shares begins rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
         (fun p entry => (apart p entry).down waits (fun w hw => (waits.allows w hw).1) here.order)
         (fun p entry => (structural p entry).down waits (fun w hw => (waits.structural w hw).1) here.order)
-        older x hx
+        writes older x hx
 
 /-- Each key set a reference depends on at a row's end is an argument's or is
 selected by a dependency the node leaves, where the node begins no statement
@@ -1132,7 +1133,8 @@ theorem after_row (reach : R.Reached m) (history : R.AgreedRun m)
   have all : ∀ g ∈ callers, Below d g :=
     below d hfr history.share begins callers [] f ⟨[], hfr.symm⟩
       (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
-      (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) old
+      (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry))
+      (WaitingWrites.entry_not_constant d hfr old) old
   obtain ⟨G, shared⟩ := d.shared
   exact ⟨ranges_after d, ⟨G, rowKeepsSharing C P Ty d G shared.1, keys_after d shared⟩,
     apart_same (KeySetCalls.entries_same d) shared.2.2, fun g mem => (all g mem).keeps,

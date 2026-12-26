@@ -11,8 +11,8 @@ chapter 7 states (`cutCallOk`) gives `refArgsApart`.
 namespace Kernel
 namespace ViewsProof
 
-variable {T K : Type} [DecidableEq T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
-  {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {tc : TypeCells T}
+  {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
 /-- The clauses of `viewsAgree`. -/
 structure Clauses (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (prog : Prog T K)
@@ -27,7 +27,7 @@ structure Clauses (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bo
   writes : writesFromRows bodies = true
   formations : formationsAgree tc pr bodies prog states vm = true
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 theorem clauses (h : viewsAgree tc pr bodies prog states vm = true) : Clauses tc pr bodies prog states vm := by
   unfold viewsAgree at h
   simp only [Bool.and_eq_true] at h
@@ -76,7 +76,7 @@ structure CallAt (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K) (s
   effects : ∀ sub ws, e.calledRow bodies = some (sub, ws) →
     o.sameEffects st off (callee.cut.substRow site.args) sub = true
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
     (h : argumentsAt tc bodies prog states vm fn c st e = true) {g off : Nat} {args : List (Arg T)}
     (hm : e.madeCall c = some (g, args, off)) :
@@ -138,7 +138,7 @@ theorem coarse_at (h : coarseCallsOk prog states = true) {f : Fn T K} (hf : f �
 
 /-! ## What each argument names -/
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- The paths of a reference argument that gives a reference argument of
 chapter 7's, and its locations. -/
 theorem ref_arg {o : OverlapAt T} {st : AState T} {p : RPlace T} {x : CallArg} (h : o.sameArg st (.ref p) x = true) :
@@ -155,7 +155,7 @@ theorem ref_arg {o : OverlapAt T} {st : AState T} {p : RPlace T} {x : CallArg} (
     · obtain ⟨l, hl, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp two a ha)
       exact ⟨l, hl, beq_iff_eq.mp eq⟩
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- A moved argument consumes, in chapter 9's view, the place each of its
 locations is. -/
 theorem moved_arg {o : OverlapAt T} {st : AState T} {p : RPlace T} {sp : Spell} {x : CallArg}
@@ -175,7 +175,7 @@ theorem moved_arg {o : OverlapAt T} {st : AState T} {p : RPlace T} {sp : Spell} 
     refine ⟨a, ?_, beq_iff_eq.mp eq⟩
     simpa using ha
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- Each key set a reference argument depends on is one of the call's. -/
 theorem selector_of {o : OverlapAt T} {st : AState T} {args : List (Arg T)} {site : CallSite}
     (h : o.sameSelectors st args site = true) {i : Nat} {q : RPlace T} (hq : args[i]? = some (.ref q))
@@ -190,7 +190,7 @@ theorem selector_of {o : OverlapAt T} {st : AState T} {args : List (Arg T)} {sit
   obtain ⟨index, same⟩ := Bool.and_eq_true_iff.mp eq
   exact ⟨s, hs, beq_iff_eq.mp index, beq_iff_eq.mp same⟩
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- Each entry of the substituted row is an effect of the cut callee. -/
 theorem effect_of {o : OverlapAt T} {st : AState T} {off : Nat} {effects : List CallEffect}
     {sub : List (Nat × RowCat × RPlace T)} (h : o.sameEffects st off effects sub = true) {i : Nat} {k : RowCat}
@@ -204,28 +204,28 @@ theorem effect_of {o : OverlapAt T} {st : AState T} {off : Nat} {effects : List 
   obtain ⟨arg, write⟩ := Bool.and_eq_true_iff.mp eq
   exact ⟨x, hx, beq_iff_eq.mp arg, beq_iff_eq.mp write, beq_iff_eq.mp same⟩
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem row_path {callee : Boundary T K} {site : CallSite} {x : CallEffect} (h : x ∈ callee.cut.substRow site.args) :
     x.access.path ∈ callPaths callee site :=
   List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨x, h, rfl⟩))
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem selector_path {callee : Boundary T K} {site : CallSite} {s : Nat × CodePath} (h : s ∈ site.selectors) :
     s.2 ∈ callPaths callee site :=
   List.mem_append_right _ (List.mem_map.mpr ⟨s, h, rfl⟩)
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem value_path {callee : Boundary T K} {site : CallSite} {i : Nat} {mv : Bool} {place : Option CodePath}
     {offsets : List CodePath} {val : String} (h : site.args[i]? = some (.byValue mv place offsets val)) {a : CodePath}
     (ha : a ∈ place.toList ++ offsets) : a ∈ callPaths callee site :=
   List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? h, ha⟩))
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem ref_path {callee : Boundary T K} {site : CallSite} {i : Nat} {paths : List CodePath}
     (h : site.args[i]? = some (.ref paths)) {a : CodePath} (ha : a ∈ paths) : a ∈ callPaths callee site :=
   List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? h, ha⟩))
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 /-- The reference arguments of a call and the ones its event lists. -/
 theorem listed_ref {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
     (hm : e.madeCall c = some (g, args, off)) {q : RPlace T} (hq : q ∈ e.refArgs) : ∃ i : Nat, args[i]? = some (.ref q) := by
@@ -242,7 +242,7 @@ theorem listed_ref {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
     | (cases hm; exact List.mem_iff_getElem?.mp (pick hq))
     | (cases hm; exact List.mem_iff_getElem?.mp (List.mem_cons_of_mem _ (pick hq)))
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 /-- The consumed places of a call and the arguments that consume them. -/
 theorem consumed_arg {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
     (hm : e.madeCall c = some (g, args, off)) {p : RPlace T} (hp : (true, p) ∈ e.argPlaces c) :
@@ -288,7 +288,7 @@ theorem consumed_arg {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
 
 /-! ## A tail call's reference arguments -/
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- FN-10's second condition at an accepted transfer: each reference argument
 and each key set it depends on is rooted at a reference parameter. -/
 theorem rooted_args {self : Boundary T K} {site : CallSite} {facts : TailFacts} (h : fn10Check self site facts = none)
@@ -328,14 +328,14 @@ theorem rooted_args {self : Boundary T K} {site : CallSite} {facts : TailFacts} 
         | false => exact absurd rfl h
       exact root (flip one)
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 theorem stepwise_root {o : OverlapAt T} {a : CodePath} (h : o.stepwise a = true) {l : Loc T}
     (hl : o.resolve a = some l) : l.root = a.root := by
   unfold OverlapAt.stepwise at h
   rw [hl] at h
   exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem from_refParam {l : Loc T} {r : String} (h : l.root = .refParam r) : l.fromRefParam = true := by
   cases l with
   | path p =>
@@ -349,7 +349,7 @@ theorem from_refParam {l : Loc T} {r : String} (h : l.root = .refParam r) : l.fr
     subst this
     rfl
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Each event stands at the node it is one of. -/
 theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T}
     (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) (he : e ∈ node.evs) {f : Fn T K} {v : BodyView T}
@@ -363,8 +363,6 @@ theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body 
   try dsimp only at two
   rw [hn] at two
   exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp two e he)).1
-
-variable [TypeSys T]
 
 /-- FN-10's judgment of chapter 9's view gives chapter 7's premise that a
 self-tail call's reference arguments name storage under the function's
@@ -414,7 +412,6 @@ theorem tailArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (accepts
 
 /-! ## A call's reference arguments apart -/
 
-omit [TypeSys T] in
 /-- EFF-5's judgment of chapter 9's view, with the callee's row cut to what
 chapter 7 states, gives chapter 7's premise on a call's reference arguments,
 its key sets and an update's copied target. -/
@@ -440,7 +437,7 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
     have at' := node_at va hb hn ca.view
     have cut := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).1
     rw [← at'.answers] at cut
-    unfold cutCallOk at cut
+    unfold cutCallOk accessesApart at cut
     have eff := ca.effects sub ws hr
     have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by
       intro a ha

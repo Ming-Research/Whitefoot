@@ -27,17 +27,107 @@ either lies in a requirement or is formed by arithmetic from literals, named
 constants, const generics and whole by-value parameters; otherwise it is
 widened, standing for the whole run at that position, so the path ends
 before it: a path through element `k` of a field, with `k` bound by the
-clause, contributes the whole field. -/
-def keepOrWiden : List FootStep → List RStep
+clause, contributes the whole field. `σ` spells each piece of a kept value. -/
+def keepOrWiden (σ : KeyPart → String) : List FootStep → List RStep
   | [] => []
-  | .plain s :: rest => s :: keepOrWiden rest
+  | .plain s :: rest => s :: keepOrWiden σ rest
   | .position s f :: rest =>
     if !f.boundOrResult && (f.inRequirement || f.closedArithmetic) then
+      let value := fun i => KeyPart.join σ (f.values.getD i [])
       (match s with
-       | .index _ => RStep.index (f.values.getD 0 "")
-       | .range _ _ => RStep.range (f.values.getD 0 "") (f.values.getD 1 "")
-       | .page _ => RStep.page (f.values.getD 0 "")
-       | other => other) :: keepOrWiden rest
+       | .index _ => RStep.index (value 0)
+       | .range _ _ => RStep.range (value 0) (value 1)
+       | .page _ => RStep.page (value 0)
+       | other => other) :: keepOrWiden σ rest
+    else []
+
+/-- A step as a term spells it (`termParts`). An unknown descendant and a
+window part, which no term names, have texts no term has. -/
+def RStep.spelling : RStep → String
+  | .field f => s!".{f}"
+  | .payload v f => s!".{v}.{f}"
+  | .measure m => s!"#{m}"
+  | .part .next => "[next]"
+  | .part .last => "[last]"
+  | .part .filled => "[filled]"
+  | .part .free => "[free]"
+  | .page p => s!"[page {p}]"
+  | .index p => s!"[{p}]"
+  | .range lo hi => s!"[{lo}..{hi}]"
+  | .below head x => s!"[**{head} {x}]"
+
+/-- A path as a term of its function spells the place: a reference
+parameter's referent and an opened state through the name that holds it. -/
+def CodePath.spelling (p : CodePath) : String :=
+  (match p.root with
+   | .refParam x | .state x => s!"{x}^"
+   | .binding x | .constant x => x) ++ String.join (p.steps.map RStep.spelling)
+
+/-- The text a call gives a piece of a value the callee names: a by-value
+parameter the value its argument supplies, and a reference parameter the path
+of its argument that `taken` lists. A name of no parameter is a constant's
+and keeps its text. -/
+def KeyPart.at (callee : Boundary T K) (args : List CallArg) (taken : List (String × CodePath)) :
+    KeyPart → String
+  | .text s => s
+  | .value x =>
+    match taken.lookup x with
+    | some p => s!"&{p.spelling}"
+    | none => substName callee args x
+  | .referent x =>
+    match taken.lookup x with
+    | some p => p.spelling
+    | none => s!"{substName callee args x}^"
+
+/-- The names a value's text reads. -/
+def FootStep.valueNames : FootStep → List String
+  | .plain _ => []
+  | .position _ f => f.values.flatten.filterMap fun
+    | .text _ => none
+    | .value x | .referent x => some x
+
+/-- The ways to take one path of its argument for each reference parameter
+among `names`. -/
+def pathChoices (callee : Boundary T K) (args : List CallArg) : List String → List (List (String × CodePath))
+  | [] => [[]]
+  | x :: rest =>
+    match (callee.params.findIdx? (·.name == x)).bind (args[·]?) with
+    | some (.ref (p :: ps)) => (p :: ps).flatMap fun q => (pathChoices callee args rest).map ((x, q) :: ·)
+    | _ => pathChoices callee args rest
+
+/-- The effects a call's contract reads contribute, each rooted at parameter
+`i` taking actual argument `i`'s path, as a read supplied by argument `i`,
+each kept position standing for its value at the call. The value of a
+position is spelled in the caller's names, so that one the callee reads
+through a reference parameter is the value under that parameter's argument,
+and an argument of several paths gives a read for each. -/
+def readEffects (callee : Boundary T K) (args : List CallArg) (reads : List FootRead) : List CallEffect :=
+  reads.flatMap fun r =>
+    match callee.params.findIdx? (·.name == r.param) with
+    | none => []
+    | some i =>
+      match (args[i]? : Option CallArg) with
+      | some (.ref paths) =>
+        let others := ((r.steps.flatMap FootStep.valueNames).filter (· != r.param)).eraseDups
+        paths.flatMap fun p =>
+          (pathChoices callee args others).map fun taken =>
+            let kept := keepOrWiden (KeyPart.at callee args ((r.param, p) :: taken)) r.steps
+            ({ arg := i, declared := none,
+               access := { write := false, path := { p with steps := p.steps ++ kept } } }
+              : CallEffect)
+      | _ => []
+
+-- spec EFF-5 ab17dd8755b9880a
+/-- What the invariants the types of a boundary's reference parameters carry
+read [INV-2]: as requirements, those of every reference parameter; as
+postconditions, those of each reference parameter the row writes, unless the
+build supplies the definition [REL-3]. A by-value parameter's and a result's
+are read through no reference parameter. -/
+def Boundary.invariantReads [TypeSys T] (b : Boundary T K) (requirement : Bool) : List FootRead :=
+  b.params.flatMap fun p =>
+    if p.mode != .owned &&
+        (requirement || (!b.supplied && b.row.any fun e => e.cat == .writes && e.root == p.name)) then
+      TypeSys.invariantReads p.type p.name requirement
     else []
 
 -- spec EFF-5 9e341efd0a0e24fe
@@ -47,29 +137,23 @@ that no write changes it and the read is of no place. -/
 def FootRead.isCapturedLength (params : List (BoundaryParam T)) (r : FootRead) : Bool :=
   r.steps == [.plain (.measure "len")] && params.any fun p => p.name == r.param && p.mode == .rangeRef
 
+/-- What a boundary's requirements and postconditions read through its
+reference parameters, the written ones and the invariants its parameters'
+types carry. -/
+def Boundary.contractReads [TypeSys T] [ContractReads K] (b : Boundary T K) : List FootRead :=
+  b.requires.flatMap ContractReads.reads ++ b.invariantReads true ++
+    (b.ensures.flatMap ContractReads.reads ++ b.invariantReads false)
+
 -- spec EFF-5 ab17dd8755b9880a
 -- spec EFF-5 50e0fbafbfe29966
 /-- The callee's contract-read footprint at a call: every place its
 requirements and postconditions read through a reference parameter [REL-1],
-each rooted at parameter `i` taking actual argument `i`'s path, as a read
-supplied by argument `i`, each kept position standing for its value at the
-call. It serves only the comparison of the call's pairs; the row, its
+the invariants its parameters' types carry among them and captured lengths
+left out, as `readEffects` gives them. It serves only the comparison of the call's pairs; the row, its
 exactness, reference invalidation, the caller's facts and scheduling use the
 call's accesses (`callAccesses`). -/
-def footprint [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
-  (callee.requires ++ callee.ensures).flatMap fun k =>
-    ((ContractReads.reads k).filter fun r => !r.isCapturedLength callee.params).flatMap fun r =>
-      match callee.params.findIdx? (·.name == r.param) with
-      | none => []
-      | some i =>
-        match (args[i]? : Option CallArg) with
-        | some (.ref paths) =>
-          let kept := keepOrWiden (r.steps.map (FootStep.rename (substName callee args)))
-          paths.map fun p =>
-            ({ arg := i, declared := none,
-               access := { write := false, path := { p with steps := p.steps ++ kept } } }
-              : CallEffect)
-        | _ => []
+def footprint [TypeSys T] [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
+  readEffects callee args (callee.contractReads.filter fun r => !r.isCapturedLength callee.params)
 
 /-- Whether two steps that differ are fixed as overlapping whatever values
 their positions take [OWN-7, WIN-2]: payload steps naming different
@@ -156,6 +240,14 @@ structure Eff5Fail where
   second : PathAccess
   deriving DecidableEq, Repr
 
+/-- The first of a list of compared pairs with a write whose paths the state
+does not prove disjoint. -/
+def firstOverlap [DecidableEq T] (st : OverlapAt T) (pairs : List (CallEffect × CallEffect)) : Option Eff5Fail :=
+  match pairs.find? (fun (a, b) =>
+      (a.access.write || b.access.write) && !st.disjoint a.access.path b.access.path) with
+  | some (a, b) => some ⟨a.access, b.access⟩
+  | none => none
+
 -- spec EFF-5 d9a9027a5a09622f
 -- spec EFF-5 ef20ed75fd602de5
 -- spec EFF-5 6976b8d963d284c0
@@ -167,13 +259,10 @@ positions proved distinct, or by a position proved apart from a window's
 next or free part; a read/read pair is admitted. The built-in swap [OP-11]
 is the one operation whose two arguments may name the same place: it is an
 operation and no call, so it never meets this judgment. -/
-def eff5Check [DecidableEq T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K) (site : CallSite) :
-    Option Eff5Fail :=
-  let pairs := comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site)
-  match pairs.find? (fun (a, b) =>
-      (a.access.write || b.access.write) && !st.disjoint a.access.path b.access.path) with
-  | some (a, b) => some ⟨a.access, b.access⟩
-  | none => none
+def eff5Check [DecidableEq T] [TypeSys T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K)
+    (site : CallSite) : Option Eff5Fail :=
+  firstOverlap st
+    (comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
 
 /-- `self`'s parameters as the arguments of a call: each reference parameter
 passed as its own root and each value parameter as its own value. -/
@@ -183,22 +272,27 @@ def selfArgs (self : Boundary T K) : List CallArg :=
     else CallArg.ref [{ root := .refParam p.name, steps := [] }]
 
 /-- What `self`'s own contract reads through each of its reference
-parameters: the `footprint` of `self`, called with its own parameters
-(`selfArgs`), so that a kept position names `self`'s own by-value parameter,
-a constant or a literal. Each read is a read by the argument at that parameter's index.
-Its postconditions count beside its requirements: a caller by name compares
-both, and a call through a function parameter or a member compares the
-formal's row and footprint, which name every place an actual's requirements
-and postconditions read [FN-4] (`Generics.lean`, `refines`). -/
-def selfFootprint [ContractReads K] (self : Boundary T K) : List CallEffect :=
+parameters, the invariants their types carry among it: the `footprint` of
+`self`, called with its own parameters (`selfArgs`), so that a kept position
+names `self`'s own by-value parameter, a constant or a literal. Each read is a
+read by the argument at that parameter's index. Its postconditions count
+beside its requirements: a caller by name compares both, and a call through a
+function parameter or a member compares the formal's row and footprint, which
+name every place an actual's requirements and postconditions read [FN-4]
+(`Generics.lean`, `refines`); the invariants are the same for both, since the
+parameter types are. -/
+def selfFootprint [TypeSys T] [ContractReads K] (self : Boundary T K) : List CallEffect :=
   footprint self (selfArgs self)
+
+/-- The paths of `self`'s row, each with whether it is a write. -/
+def Boundary.rowCovers (self : Boundary T K) : List (Bool × CodePath) :=
+  self.row.map fun e => (e.cat == .writes, { root := .refParam e.root, steps := e.steps })
 
 /-- The paths at `self`'s reference parameters that a caller of `self`
 compares across two arguments, each with whether it is a write: the entries
 of `self`'s row, and the reads of its own contract (`selfFootprint`). -/
-def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × CodePath) :=
-  self.row.map (fun e => (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : CodePath))) ++
-    (selfFootprint self).map fun f => (false, f.access.path)
+def comparedCovers [TypeSys T] [ContractReads K] (self : Boundary T K) : List (Bool × CodePath) :=
+  self.rowCovers ++ (selfFootprint self).map fun f => (false, f.access.path)
 
 /-- Whether a path `c` of a function's code covers a resolved place at the
 point: it resolves to a path, that path is at most as long, and OWN-7's judgment, with the
@@ -220,6 +314,22 @@ def besideOpened [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (p q : 
     match p.root, q.root with
     | .refParam x, .state s => self.refParams.contains x && o.opened.contains s
     | _, _ => false
+
+/-- Whether two places at a point of `self`'s body are apart given that every
+caller compared the paths `covers`, a write among each two, across two
+arguments. `rowApart` asks it of the paths a caller does compare. -/
+def coversApart [DecidableEq T] (covers : List (Bool × CodePath)) (self : Boundary T K) (o : OverlapAt T)
+    (p q : RPlace T) : Bool :=
+  let under := fun (r : RPlace T) (write : Bool) => covers.any fun (w, c) => (!write || w) && o.covers c r
+  !p.hasDeref && !q.hasDeref &&
+  match p.root, q.root with
+  | .refParam x, .refParam y =>
+    x != y && ((under p true && under q false) || (under p false && under q true))
+  | .refParam _, .constant _ => under p true
+  | .constant _, .refParam _ => under q true
+  | .refParam _, .state _ => besideOpened self o p q
+  | .state _, .refParam _ => besideOpened self o q p
+  | _, _ => false
 
 -- spec EFF-5 ef20ed75fd602de5
 /-- The answer of a node of `self`'s body to OWN-7's question whether two
@@ -263,24 +373,14 @@ statement `RowApartSound` says this answer is true where each cover selects
 within the places its caller compared for it (`CoversSelectCallPlaces`), with
 that premise's limit: it says nothing of a program that reaches an activation
 writing what a cover's step reads. -/
-def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
+def rowApart [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (p q : RPlace T) : Bool :=
-  let covers := comparedCovers self
-  let under := fun (r : RPlace T) (write : Bool) => covers.any fun (w, c) => (!write || w) && o.covers c r
-  !p.hasDeref && !q.hasDeref &&
-  match p.root, q.root with
-  | .refParam x, .refParam y =>
-    x != y && ((under p true && under q false) || (under p false && under q true))
-  | .refParam _, .constant _ => under p true
-  | .constant _, .refParam _ => under q true
-  | .refParam _, .state _ => besideOpened self o p q
-  | .state _, .refParam _ => besideOpened self o q p
-  | _, _ => false
+  coversApart (comparedCovers self) self o p q
 
 /-- The state at a node of `self`'s body with its answer to `Query.apart` the
 row's (`rowApart`), and every other question answered by the state's own
 answers (parts L8 and L9). -/
-def OverlapAt.withRow [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) :
+def OverlapAt.withRow [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) :
     OverlapAt T :=
   { o with pr := fun x =>
       match x with

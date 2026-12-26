@@ -52,7 +52,7 @@ the step passes.
   element, so the element's path need not stand.
 - `positions`: a position of a compared path that is a by-value argument is
   the integer passed for it. -/
-structure ArgumentsApart [DecidableEq T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P)
+structure ArgumentsApart [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P)
     (fn : String) (i : Nat) (site : CallSite) (callee : Boundary T K) (args : List (String × Held)) : Prop where
   apart : ∀ x y, (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) →
     (x.access.write || y.access.write) = true →

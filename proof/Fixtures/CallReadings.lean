@@ -27,6 +27,15 @@ def cells : Ty := arrayTy u64 4
 def bounded : RelClause :=
   { requirement := true, stated := .rel (.cmp .le (.name "count") (.lit 64 false 4)), closed := ["count", "base"] }
 
+/-- What chapter 9 reads of the program's types: none carries an invariant. -/
+local instance : TypeSys MT where
+  values _ _ := True
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
+
 /-- The program's functions with their boundaries. No judgment of a call reads
 a body [FN-1], so none is given. -/
 def functions : Prog MT RelClause := [
@@ -69,7 +78,7 @@ section Altered
 open Fixture
 
 /-- The clauses of `BoundaryRead` a boundary does not meet, by name. -/
-def unmet {σ : StateSetting} {T K : Type} [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ)
+def unmet {σ : StateSetting} {T K : Type} [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ)
     (tyOf : T → σ.Ty) (b : Boundary T K) : List String :=
   (if b.params.map (·.name) = (readFn d).params then [] else ["params"]) ++
   (if ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
@@ -88,7 +97,7 @@ local instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty :=
 whether `callReading` refuses the program with the boundary: none where the
 text does not read. `carried` gives the types' invariants, which the fixture's
 reading of a tree leaves out. -/
-def judged {T K : Type} [ContractReads K] (text name : String) (tyOf : T → Whitefoot.Ty) (b : Boundary T K)
+def judged {T K : Type} [TypeSys T] [ContractReads K] (text name : String) (tyOf : T → Whitefoot.Ty) (b : Boundary T K)
     (carried : List (Whitefoot.Ty × String × Stated) := []) : Option (List String × Bool) :=
   (DeclaredPlaces.treeOf text).bind fun tree =>
     let decls := { typeDeclsOf tree with invariants := carried }
@@ -133,30 +142,44 @@ def under (x : Term) : Stated := .rel (.cmp .le (.field x "level") (.field x "to
 def carried : List (Whitefoot.Ty × String × Stated) := [(gauge, "g", under (.name "g"))]
 
 def requirement (s : Stated) : RelClause := { requirement := true, stated := s, closed := ["i"] }
-def promise (s : Stated) : RelClause := { requirement := false, stated := s, results := ["made"], closed := ["i"] }
+
+/-- What chapter 9 reads of the types: `Gauge`'s invariant reads both fields,
+or, where `carries` is false, none is known. -/
+@[instance_reducible]
+def types (carries : Bool) : TypeSys Whitefoot.Ty where
+  values _ _ := True
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads t x isRequirement :=
+    if carries && t == gauge then
+      ({ requirement := isRequirement, stated := under (.deref (.name x)) } : RelClause).reads
+    else []
+
+local instance : TypeSys Whitefoot.Ty := types true
 
 /-- The clause `a^[i] <= 9`, or one of another element. -/
 def below (i : Term) : Stated := .rel (.cmp .le (.index (.deref (.name "a")) i) (.lit 64 false 9))
 
-/-- `lower`'s boundary, with the clauses given and `a` passed as `mode`. -/
-def lower (reqs posts : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
+/-- `lower`'s boundary, with the requirements given and `a` passed as `mode`. -/
+def lower (reqs : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
   { params := [⟨"a", mode, .array .u64 4⟩, ⟨"g", .ref, gauge⟩, ⟨"i", .owned, .int .u64⟩], results := [.int .u64],
     row := [⟨.reads, "a", []⟩, ⟨.writes, "g", [.field "level"]⟩], waits := false,
-    requires := reqs, ensures := posts, supplied := false }
+    requires := reqs, ensures := [], supplied := false }
 
-/-- What the declaration writes, and what the type of `g` carries. -/
-def owed : List RelClause := [requirement (below (.name "i")), requirement (under (.deref (.name "g")))]
-def given : List RelClause := [promise (under (.deref (.name "g")))]
+/-- What the declaration writes. The type of `g` gives the rest. -/
+def owed : List RelClause := [requirement (below (.name "i"))]
 
-#guard judged text "lower" id (lower owed given) carried == some ([], true)
-#guard judged text "lower" id (lower owed given .rangeRef) carried == some (["modes"], false)
-#guard judged text "lower" id (lower owed given .owned) carried == some (["modes"], false)
+#guard judged text "lower" id (lower owed) carried == some ([], true)
+#guard judged text "lower" id (lower owed .rangeRef) carried == some (["modes"], false)
+#guard judged text "lower" id (lower owed .owned) carried == some (["modes"], false)
 -- The clause's read at another element.
-#guard judged text "lower" id
-  (lower [requirement (below (.lit 64 false 0)), requirement (under (.deref (.name "g")))] given) carried ==
-    some (["contract"], false)
+#guard judged text "lower" id (lower [requirement (below (.lit 64 false 0))]) carried == some (["contract"], false)
 -- The clauses the declaration writes alone: no invariant's read is there.
-#guard judged text "lower" id (lower [requirement (below (.name "i"))] []) carried == some (["contract"], false)
+#guard
+  letI := types false
+  judged text "lower" id (lower owed) carried == some (["contract"], false)
 
 end Altered
 

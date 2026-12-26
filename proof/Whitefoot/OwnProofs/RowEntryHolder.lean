@@ -91,7 +91,7 @@ private theorem Earlier.leaves (ha : Earlier h input a) (c : Ctx Ty) (ls : List 
   exact Earlier.leaf hs c l
 
 private theorem Earlier.call (ha : Earlier h input a) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (dest : Option String) : Earlier h input (callStep c a args ws dest).1 := by
+    (ws : List (RPlace Ty)) (dest : List String) : Earlier h input (callStep c a args ws dest).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : Earlier h input z.1 := by
@@ -104,11 +104,9 @@ private theorem Earlier.call (ha : Earlier h input a) (c : Ctx Ty) (args : List 
   obtain ⟨s, rs⟩ := z
   have hw : Earlier h input (ws.foldl (writeEffect c) s) :=
     fold_inv (Earlier h input) (show Earlier h input s from hz) (fun _ hs _ _ => hs.write _ _)
-  cases dest <;> simp only
-  · exact fold_inv (Earlier h input) hw (fun _ hs _ _ => hs.window _ _ _ _)
-  · apply Earlier.bind
-    apply Earlier.write
-    exact fold_inv (Earlier h input) hw (fun _ hs _ _ => hs.window _ _ _ _)
+  simp only
+  exact fold_inv (Earlier h input) (fold_inv (Earlier h input) hw (fun _ hs _ _ => hs.window _ _ _ _))
+    (fun _ hs _ _ => (hs.write _ _).bind _)
 
 private theorem Earlier.form (ha : Earlier h input a) (c : Ctx Ty) {x : String}
     (ne : h.name ≠ x) (p : RPlace Ty) : Earlier h input (formRef c a x p).1 := by
@@ -127,7 +125,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     split <;> first | exact hs | skip
     split <;> first | exact hs | exact hs.write _ _ | exact (hs.bind _).write _ _
   | update p f args ws =>
-    have hs := ha.call c args ws none
+    have hs := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -165,7 +163,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     apply fold_inv (Earlier h input) (ha.leaf c _)
     exact fun _ hs _ _ => (hs.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop base x =>
     simp only [evStep, popStep]
     split

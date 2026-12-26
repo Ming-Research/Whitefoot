@@ -133,7 +133,7 @@ activation it began with runs a function whose result type is `t`, and once
 it has, a result it holds is an owned value of `t`'s shape [WAIT-3]. -/
 def ResultFits (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (y : Strand P) (t : Ty) : Prop :=
-  (y.completed = false → ∃ fn b, lastFn nodeOf y.frames = some fn ∧ prog[fn]? = some b ∧ b.result = some t) ∧
+  (y.completed = false → ∃ fn b, lastFn nodeOf y.frames = some fn ∧ prog[fn]? = some b ∧ b.results = [t]) ∧
   ∀ h, y.result = some h → ∃ v, h = .owned v ∧ fitsTy tc t v = true
 
 /-- Strand `i`, which frame `g` started, is a strand of the machine, and where
@@ -702,41 +702,21 @@ theorem controlMatches_joinOne {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 :
       exact ⟨x, rfl, h2.1⟩
     all_goals simp [hl] at h2
 
-/-- A return `controlMatches` admits carries as many values as its node's
-return event, so at most one. -/
-theorem controlMatches_ret_length {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty}
-    {evs : List (Ev Ty)} {store : Store} {act : ActId} {r : List Owned}
-    (h : controlMatches cx fn prog nodeOf val st0 evs store act (Control.ret r : Control P) = true) :
-    r.length ≤ 1 := by
-  unfold controlMatches at h
-  generalize nodeReleases cx st0 evs = rr at h
-  obtain ⟨rels, ends⟩ := rr
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨_, h2⟩ := h
-  cases hl : evs.getLast? with
-  | none => simp [hl] at h2
-  | some e =>
-    cases e
-    case ret s _ =>
-      simp only [hl, beq_iff_eq] at h2
-      rw [h2]
-      cases s <;> simp
-    all_goals simp [hl] at h2
-
 /-- A start's event that binds `name` starts a function whose result type is
 the type `name` is declared with, own-mode [WAIT-3]. -/
 theorem start_typed {fn f : Nat} {b : Body Ty} {eargs : List (Leaf Ty)} {name : String}
     (hty : evTyped tc prog fn b (.start f eargs (some name)) = true) :
-    ∃ cb t, prog[f]? = some cb ∧ cb.result = some t ∧ b.decl? name = some (t, .own) := by
+    ∃ cb t, prog[f]? = some cb ∧ cb.results = [t] ∧ b.decl? name = some (t, .own) := by
   simp only [evTyped] at hty
   cases hcb : prog[f]? with
   | none => simp [hcb] at hty
   | some cb =>
     simp only [hcb, Bool.and_eq_true] at hty
     obtain ⟨_, h3⟩ := hty
-    cases hr : cb.result with
-    | none => simp [hr] at h3
-    | some r =>
+    match hr : cb.results with
+    | [] => simp [hr] at h3
+    | _ :: _ :: _ => simp [hr] at h3
+    | [r] =>
       simp only [hr] at h3
       cases hd : b.decl? name with
       | none => simp [hd] at h3
@@ -1371,7 +1351,6 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               · exact a3 g hg i hi
           | ret r =>
             have hrf := retFits_of_leaves hleaves
-            have hlen := controlMatches_ret_length hcm
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · unfold StrandsShape; rw [h2, hM1s]; exact hsh'
             · subst hcn
@@ -1387,18 +1366,13 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               cases hb'
               obtain ⟨v, rfl, hhd⟩ := hres hv hhv
               refine ⟨v, rfl, ?_⟩
-              have hr : r = [v] := by
-                cases r with
-                | nil => cases hhd
-                | cons a as =>
-                  cases hhd
-                  cases as with
-                  | nil => rfl
-                  | cons _ _ => simp at hlen
-              subst hr
-              unfold retFits at hrf
-              simp only [hbr] at hrf
-              exact hrf
+              cases r with
+              | nil => cases hhd
+              | cons a as =>
+                cases hhd
+                unfold retFits at hrf
+                simp only [hbr, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hrf
+                exact hrf.1
             · unfold StrandsShape; rw [h2, hM1s]
               refine hsh'.finish hst hmem rfl rfl rfl rfl rfl rfl hmode ?_
               intro d _ bound _

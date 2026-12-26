@@ -21,13 +21,13 @@ verdict, whatever the callees' definitions; so strengthening a requirement
 or a postcondition, a change of the boundary, is a change every caller
 sees. -/
 def CallReadsBoundaryOnly : Prop :=
-  ∀ (T K : Type) [DecidableEq T] [ContractReads K] (p q : Prog T K) (self : Boundary T K)
+  ∀ (T K : Type) [DecidableEq T] [TypeSys T] [ContractReads K] (p q : Prog T K) (self : Boundary T K)
     (st : OverlapAt T) (i : Nat) (site : CallSite),
     boundaryOf p site.callee = boundaryOf q site.callee →
     callCheck p self st i site = callCheck q self st i site
 
 theorem callReadsBoundaryOnly : CallReadsBoundaryOnly := by
-  intro T K _ _ p q self st i site h
+  intro T K _ _ _ p q self st i site h
   unfold callCheck
   rw [h]
 
@@ -90,7 +90,8 @@ def CallRowComposes : Prop :=
 every running frame there: two resolved places `rowApart` holds apart at the
 node of the frame's function select no overlapping places, where their
 subscripts, ranges and shapes are within bounds (`Realization.placeHeld`). -/
-def RowApartHolds {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def RowApartHolds {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K)
     (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (p q : RPlace T),

@@ -65,40 +65,40 @@ def heldN (L : Lowered) (j : Nat) : Option Nat :=
 /-- `fn(m, ks) { let picked = &m^[ks^]; let n = picked^.len; return n; }` -/
 def counting : Body T :=
   { params := [("m", "Map<u8>", .ref), ("ks", "KeySet", .ref)], row := [rowReads "m", rowReads "ks"],
-    locals := [("picked", "Entries<u8>", .ref), ("n", "u64", .own)], syms := [(9, "ks")], result := some "u64",
+    locals := [("picked", "Entries<u8>", .ref), ("n", "u64", .own)], syms := [(9, "ks")], results := ["u64"],
     nodes := [
       nd [.formEntries "picked" (via "m") (via "ks") 9] [1],
       nd [store count] [2],
       nd [.scopeExit [["picked"]]] [3],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] }
+      nd [.ret [.leaf (bare (B "n"))] none] []] }
 
 /-- `es^.len` of an entries parameter. -/
 def paramCount : RPlace T := via "es" [.measure Layout.len]
 
 /-- `fn(es) { let n = es^.len; return n; }`, with the effect row `row`. -/
 def size (row : List RowEntry := [rowReads "es" [.measure Layout.len]]) : Body T :=
-  { params := [("es", "Entries<u8>", .ref)], row, locals := [("n", "u64", .own)], result := some "u64",
-    nodes := [nd [store paramCount] [1], nd [.ret (some (.leaf (bare (B "n")))) none] []] }
+  { params := [("es", "Entries<u8>", .ref)], row, locals := [("n", "u64", .own)], results := ["u64"],
+    nodes := [nd [store paramCount] [1], nd [.ret [.leaf (bare (B "n"))] none] []] }
 
 /-- `fn(es) { let n = same(es^.len); return n; }`, where function 2 is `same`. -/
 def sizePassed : Body T :=
-  { size with nodes := [nd [.call 2 [.own (bare paramCount)] [] (some "n") false] [1],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] }
+  { size with nodes := [nd [.call 2 [.own (bare paramCount)] [] ["n"] false] [1],
+      nd [.ret [.leaf (bare (B "n"))] none] []] }
 
 /-- `fn(es) { let r = &es^.len; let n = r^; return n; }` -/
 def sizeBorrowed : Body T :=
   { size with
     locals := [("n", "u64", .own), ("r", "u64", .ref)],
     nodes := [nd [borrow paramCount] [1], nd [store (via "r")] [2], nd [.scopeExit [["r"]]] [3],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] }
+      nd [.ret [.leaf (bare (B "n"))] none] []] }
 
 /-- `fn(p: &u64) { return p^; }` -/
 def fetch : Body T :=
-  { params := [("p", "u64", .ref)], row := [rowReads "p"], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (bare (via "p")))) none] []] }
+  { params := [("p", "u64", .ref)], row := [rowReads "p"], results := ["u64"],
+    nodes := [nd [.ret [.leaf (bare (via "p"))] none] []] }
 
 /-- A call of function 1 whose result `n` holds. -/
-def ask (args : List (Arg T)) : Ev T := .call 1 args [] (some "n") false
+def ask (args : List (Arg T)) : Ev T := .call 1 args [] ["n"] false
 
 /-- The programs with the statements that lead to `n`, the functions they
 call and the number `n` then holds, by the key set `keys`. -/
@@ -242,7 +242,7 @@ REF-2]. A reference to the run itself stays valid. -/
 def writesRun (t : T) : Body T :=
   { params := [("es", t, .ref)], row := [rowWrites "es"], nodes := [nd [.scopeExit []] [1], nd [retUnit] []] }
 
-def fill (x : String) : Ev T := .call 1 [.ref (via x)] [via x] none false
+def fill (x : String) : Ev T := .call 1 [.ref (via x)] [via x] [] false
 
 /-- Through `view = &bytes[lo..hi]`: `one = &view^[0]`, or `one = &bytes[0]`
 beside it, then a call that writes `view`, then a read of `p`. -/

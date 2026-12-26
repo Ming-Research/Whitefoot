@@ -207,15 +207,20 @@ start and makes no shared access gives no step taken there one.
     prefixes are formed reads but name no place beyond it), each position
     spelled in the callee's names, depending on a clause-bound variable or
     a result binder, in a requirement or not, and formed from literals and
-    the names fixed at the call or not. A call substitutes the callee's
-    parameter names in a kept position as it does in its row
-    (`FootStep.rename`, in `RelLink.lean`, applied by `footprint`).
+    the names fixed at the call or not. The value of a position is recorded
+    in pieces (`KeyPart`), and a call spells each in the caller's names
+    (`KeyPart.at`, applied by `readEffects` in `Calls.lean`): a by-value
+    parameter becomes the value its argument supplies, and a value read
+    through a reference parameter is read at that argument's path, so
+    `c^.at` becomes `x.at` where `c` is passed `&x`.
   - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
     types, the reference parameters whose row writes the referent, the
     result binders and whether the build supplies the definition.
   L6 needs no derivation of its own: whether two positions are proved apart
   is asked of the state by OWN-7's judgment. The invariants a parameter's
-  type carries are part L11's, which L7's setting gives.
+  type carries are part L11's. `TypeSys.invariantReads` gives L6 what they
+  read through a parameter [EFF-5], and `carriedReads` is its meaning over
+  L7's setting ([LEAN-L4/1891.md](LEAN-L4/1891.md)).
 - **L12, concurrency and overlap permission (item 500).** The owner decided
   that whichever of L6 and item 500 merges later aligns the machine. L12
   merged first, and this part aligned at the places `LEAN-L12.md` lists:
@@ -288,8 +293,8 @@ start and makes no shared access gives no step taken there one.
   L6's view for the same reason. The machine's return and call now carry
   result lists: a return carries one value per declared result, a value and
   never a reference as L4's correction made it [REF-3] (`Control.ret` of
-  owned values), which L4's `RealizesProgram`, `retFits` and its lowering
-  fixture read as one result or none, and `Control.pendingDest` gives a
+  owned values), which L4's `RealizesProgram` and `retFits` compare with the
+  results a body declares, in order, and `Control.pendingDest` gives a
   call's destinations. L4 also keeps each reference parameter's entry target
   (`entryName`), through which `rootSel` selects a path rooted at the
   parameter; L6's `RefArgsRealized` asks that a call bind each reference

@@ -700,13 +700,13 @@ theorem carriedDutyPasses :
   intro a b action edge
   simp only [carriedDuty, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at edge
   rcases edge with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
-  · refine ⟨by simp [Carries, carriedDuty], ?_⟩
+  · refine ⟨by simp [Kernel.WaitRestoration.Carries, carriedDuty], ?_⟩
     intro n test _ declared
     by_cases h : n = ready
     · subst n
       exact Or.inr (by simp [carriedDuty])
     · simp [carriedDuty, conditions, h] at declared
-  · simp [Action.Passes, Carries, carriedDuty]
+  · simp [Action.Passes, Kernel.WaitRestoration.Carries, carriedDuty]
   · simp [Action.Passes, carriedDuty]
 
 /-- A waiting host call's row that consumes the place of a duty its point

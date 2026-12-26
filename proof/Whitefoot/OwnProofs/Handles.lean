@@ -790,6 +790,7 @@ def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 def ScopeAndReturn : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
+  ReturnedCopiesOwnNothing R →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
 /-- The independent count for `StepsFaithful.counted`. Part L2 owes the
@@ -807,7 +808,7 @@ handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
-  programReleasesOwners R.tc R.pr R.prog = true →
+  programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
     (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m

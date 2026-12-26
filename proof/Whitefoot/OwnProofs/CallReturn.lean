@@ -70,11 +70,11 @@ theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowView n x.
     {g above : Frame P} {rest : List (Frame P)} {holes : List Place}
     (hs : ∀ w ∈ g :: rest, w.act.2 < n)
     (old : R.PendingHeld x g rest holes above) : R.PendingHeld y g rest holes above := by
-  obtain ⟨⟨fn, j, b, a, hn, hb, hu, apart⟩, typed⟩ := old
-  refine ⟨⟨fn, j, b, a, hn, hb, hu, fun w hw hvalid q hq => ?_⟩, fun d hd => ?_⟩
+  obtain ⟨⟨fn, j, b, a, hn, hb, hu, apart⟩, typed, distinct⟩ := old
+  refine ⟨⟨fn, j, b, a, hn, hb, hu, fun w hw hvalid q hq => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [view.root _ (show RootBelow n (.binding g.act w.name) from hs g List.mem_cons_self)] at hq
     exact apart w hw hvalid q hq
-  · obtain ⟨fa, ja, b', t, h1, h2, h3, h4⟩ := typed d hd
+  · obtain ⟨fa, ja, b', t, h1, h2, h3, h4⟩ := typed i d hd
     exact ⟨fa, ja, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) hs d t).trans h4⟩
 
 omit [Code C P] in
@@ -102,9 +102,9 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
     rw [hd]
     rw [List.append_assoc] at old
     obtain ⟨⟨fn, j, b, a, hn, hb, hu, hf⟩, ⟨fg, k, fa, ja, hg, hab, hwait⟩,
-      ⟨⟨fn', j', b', a', hn', hb', hu', apart⟩, typed⟩, tail⟩ := old
+      ⟨⟨fn', j', b', a', hn', hb', hu', apart⟩, typed, distinct⟩, tail⟩ := old
     have hz := hs z List.mem_cons_self
-    refine ⟨⟨fn, j, b, a, hn, hb, hu, ?_⟩, ?_, ⟨⟨fn', j', b', a', hn', hb', hu', ?_⟩, ?_⟩, ?_⟩
+    refine ⟨⟨fn, j, b, a, hn, hb, hu, ?_⟩, ?_, ⟨⟨fn', j', b', a', hn', hb', hu', ?_⟩, ?_, by rw [hd]; exact distinct⟩, ?_⟩
     · exact view.frame hz hr ht hk outside hv hw hf
     · change R.nodeOf above.point = some (fa, ja) at hab
       rw [hab, Option.map_some] at hfn
@@ -119,9 +119,9 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
       have c := apart w hw hvalid q hq
       simp only [List.all_append, Bool.and_eq_true] at c ⊢
       exact c.2
-    · intro d hdm
+    · intro i d hdm
       rw [hd] at hdm
-      obtain ⟨fa2, ja2, b2, t2, h1, h2, h3, h4⟩ := typed d hdm
+      obtain ⟨fa2, ja2, b2, t2, h1, h2, h3, h4⟩ := typed i d hdm
       change R.nodeOf above.point = some (fa2, ja2) at h1
       rw [h1, Option.map_some] at hfn
       obtain ⟨⟨fa', ja'⟩, hn2, eq⟩ := Option.map_eq_some_iff.mp hfn
@@ -247,7 +247,7 @@ type. The fitting value of parameter zero is the one recorded by the
 marked consumption, or the one still present after a copying update. -/
 theorem UpdatePush.oldValue (u : UpdatePush R) :
     ∃ t name old, u.ctx.body.placeTy u.ctx.tc u.target = some t ∧
-      argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.result = some t ∧
+      argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.results = [t] ∧
       (u.body.params[0]?).map (·.2.1) = some t ∧ u.args[0]? = some (name, Held.owned old) ∧
       fitsTy u.ctx.tc t old = true ∧
       updateMatches u.ctx (R.val u.before u.caller) u.store u.caller.act u.input
@@ -266,7 +266,7 @@ theorem UpdatePush.oldValue (u : UpdatePush R) :
   rw [List.getElem?_take_of_lt positive] at arg
   rw [List.getElem?_map] at param
   have types : u.ctx.body.placeTy u.ctx.tc u.target = some t ∧
-      argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.result = some t := by
+      argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.results = [t] := by
     obtain ⟨b, hb, _, hn, ctx⟩ := nodeAt?_some u.lookup
     have h := typed_last_event u.step.1.1.2.2.2.1 hb hn u.last
     rw [ctx]
@@ -649,26 +649,29 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
 
 omit [Code C P] in
 private theorem resultOutput {c : Ctx Ty} {input : AState Ty} {events : List (Ev Ty)}
-    {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {name : String}
-    (he : events.getLast? = some (.call fn args ws (some name) false)) :
-    ∃ u, (passEvents c input events).1 = (writeEffect c u (wholeOf name)).bind name := by
-  have binds (a : AState Ty) :
-      ∃ u, (callStep c a args ws (some name)).1 = (writeEffect c u (wholeOf name)).bind name := by
+    {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {names : List String} {name : String}
+    (he : events.getLast? = some (.call fn args ws names false)) (mem : name ∈ names) :
+    ∃ u, name ∈ (passEvents c input events).1.live ∧ ∀ z ∈ (passEvents c input events).1.holders,
+      z.invalid = none → z ∈ (writeEffect c u (wholeOf name)).holders := by
+  have binds (a : AState Ty) : ∃ u, name ∈ (callStep c a args ws names).1.live ∧
+      ∀ z ∈ (callStep c a args ws names).1.holders, z.invalid = none →
+        z ∈ (writeEffect c u (wholeOf name)).holders := by
     unfold callStep
     generalize args.foldl _ (a, ([] : List OwnRejection)) = z
     cases z
-    exact ⟨_, rfl⟩
+    exact Creation.results_bound c mem _
   rw [split_last he]
   unfold passEvents
   rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
   exact binds _
 
-/-- The binding a call returns to is live where its caller resumes: the call
-binds the name last, and the settled pass preserves its liveness. -/
+/-- A binding a call returns to is live where its caller resumes: the call
+binds its names last, and the settled pass preserves their liveness. -/
 theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
-    {name : String} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {K : Machine P → Prop} (h : R.ReachedWith K m) (hb : R.prog[fi]? = some b)
+    {names : List String} {name : String} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {K : Machine P → Prop}
+    (h : R.ReachedWith K m) (hb : R.prog[fi]? = some b)
     (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
-    (he : node.evs.getLast? = some (.call fn args ws (some name) false)) (ha : R.stateAt fi k = some a) :
+    (he : node.evs.getLast? = some (.call fn args ws names false)) (mem : name ∈ names) (ha : R.stateAt fi k = some a) :
     name ∈ a.live := by
   have real := h.1
   have hj := (List.getElem?_eq_some_iff.mp hn).1
@@ -680,24 +683,19 @@ theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b :
     rfl
   have tr := Joins.edge_transfer pass real.2.1 hb hn hed ho (Realized.ins_of_stateAt hb ha)
   apply (tr.live name).mp
-  obtain ⟨u, hu⟩ : ∃ u, o = (writeEffect (ctxAt R.tc (R.pr fi) b j) u (wholeOf name)).bind name := by
+  obtain ⟨_, live, _⟩ : ∃ u, name ∈ o.live ∧ ∀ z ∈ o.holders, z.invalid = none →
+      z ∈ (writeEffect (ctxAt R.tc (R.pr fi) b j) u (wholeOf name)).holders := by
     simp only [o, Joins.output, hn, Option.getD_some]
-    exact resultOutput he
-  show name ∈ o.live
-  rw [hu]
-  simp only [AState.bind]
-  split
-  · rename_i yes
-    simpa using yes
-  · simp
+    exact resultOutput he mem
+  exact live
 
 /-- Read the destination at the actual successor, including a backedge. -/
 theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
-    {a : AState Ty} {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+    {a : AState Ty} {names : List String} {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     {K : Machine P → Prop} (h : R.ReachedWith K m) (point : R.nodeOf g.point = some (fi, k))
     (hb : R.prog[fi]? = some b) (hn : b.nodes[j]? = some node)
     (hed : k ∈ node.succ ∨ node.back = some k)
-    (he : node.evs.getLast? = some (.call fn args ws (some name) false))
+    (he : node.evs.getLast? = some (.call fn args ws names false)) (mem : name ∈ names)
     (hd : b.decl? name = some (t, .own)) (ha : R.stateAt fi k = some a) {rs : Store} :
     Creation.Receiver (R.rootTy (g :: fs) rs) b a g.act name t ∧ Joins.Good (· ≠ SRoot.state name) a ∧
     ∃ o, R.outAt fi j = some o ∧ Joins.Carries k (o.atHeader k (reboundAt b k)).holders a.holders ∧
@@ -719,15 +717,16 @@ theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Bo
     rw [output]
     rfl
   have tr := Joins.edge_transfer pass real.2.1 hb hn hed ho input
-  obtain ⟨u, hu⟩ : ∃ u, o = (writeEffect (ctxAt R.tc (R.pr fi) b j) u (wholeOf name)).bind name := by
+  obtain ⟨u, _, hu⟩ : ∃ u, name ∈ o.live ∧ ∀ z ∈ o.holders, z.invalid = none →
+      z ∈ (writeEffect (ctxAt R.tc (R.pr fi) b j) u (wholeOf name)).holders := by
     simp only [o, Joins.output, hn, Option.getD_some]
-    exact resultOutput he
+    exact resultOutput he mem
   refine ⟨⟨hd, ?_, Creation.declared_name real.2.2.2.2.2.2.2.2.1 hb hd, ?_⟩,
     settled, o, Realized.outAt_of (R := R) hb output, tr.refs, ?_⟩
   · simp [Realized.rootTy, stackRootTy, point, hb, hd]
-  · exact h.result_live hb hn hed he ha
+  · exact h.result_live hb hn hed he mem ha
   · intro np z hz valid l hl resolved root
-    rw [hu] at hz
+    have hz := hu z hz valid
     apply Creation.survives (c := ctxAt R.tc (R.pr fi) b j) resolved root
     exact Creation.valid_after_write (c := ctxAt R.tc (R.pr fi) b j) (st := u) hd np hz valid hl
 

@@ -273,7 +273,8 @@ def ReleaseStopsExcluded : Prop :=
     R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     readOnlyStatesKept R.tc R.pr R.prog = true → resultsReceived R.tc R.prog = true → RowsKeepHandles R →
     HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
-    programReleasesOwners R.tc R.pr R.prog = true → ¬ StopsAt R.code R.env m s why .releases
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
+    ¬ StopsAt R.code R.env m s why .releases
 
 /-- EXEC-2: in an execution of any code, an owed end of life is of an object
 that was created, whose creation gave its walk, and whose life has not
@@ -331,7 +332,7 @@ def OwnershipStepsProgress : Prop :=
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → HostValuesHoldNoHandle R →
     ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
-    programReleasesOwners R.tc R.pr R.prog = true →
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
     StopsExcluded R.code R.env .ownership
 

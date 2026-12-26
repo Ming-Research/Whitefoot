@@ -80,7 +80,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 handles as the states hold of it, and each state still there belongs to an
 object with a handle. -/
 theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : StartsWalkTheirType R)
-    (graph : programReleasesOwners R.tc R.pr R.prog = true) (reach : R.Reached m)
+    (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    (reach : R.Reached m)
     (count : Count R (fun _ => 0) m) (done : m.ended.isSome = true)
     (status : ∀ v, m.ended = some (.owned v) → v.handles = []) :
     (∀ o, m.outstanding o = (stateHandles m.store).count o) ∧
@@ -127,7 +128,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
         rw [← act]
         intro x v root
         cases v with
-        | owned v => exact (rowReleases row frames graph before running facts.point result).2 r rfl x v root
+        | owned v => exact (rowReleases row frames graph copies before running facts.point result).2 r rfl x v root
         | _ => rfl
       · rw [(over y hy (rest y hy root)).2.2.2.2] at hg
         cases hg
@@ -165,10 +166,10 @@ end HandlesAtEnd
 whose reached machines agree with the analysis. -/
 theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.TerminalHandles := by
-  intro wf row _ frames keeps bare exits starts graph _ m premises trace _ done status noHost
+  intro wf row _ frames keeps bare exits starts graph copies _ m premises trace _ done status noHost
   have reach := Realized.reached_of_premises premises
   rcases CountSteps.counted keeps bare exits starts reach (hRun m reach) with count | ⟨_, _, host⟩
-  · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph reach count done status
+  · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies reach count done status
     have balance := trace.2.1
     refine ⟨fun o => ?_, fun o v mem _ => ?_⟩
     · have := balance o
@@ -189,21 +190,21 @@ theorem releasedExactlyOnce_of_obligations
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P) :
     R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
-    programReleasesOwners R.tc R.pr R.prog = true →
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧
     R.OwnersReleasedAtRows m := by
-  intro hm rows bare exits starts graph
+  intro hm rows bare exits starts graph copies
   have hp := Realized.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
   have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
-  have owners := scopeAndReturn R hWF hRow hEdge frames rows exits graph
+  have owners := scopeAndReturn R hWF hRow hEdge frames rows exits graph copies
   have counted := countHandles R hRun hWF hRow hEdge frames rows bare exits starts m hp
   exact ⟨trace.ended_le,
-    terminalHandles R hRun hWF hRow hEdge frames rows bare exits starts graph owners m hm trace counted,
+    terminalHandles R hRun hWF hRow hEdge frames rows bare exits starts graph copies owners m hm trace counted,
     trace.free, owners m hm⟩
 
 /-! ## Executions that end every handle -/
@@ -267,11 +268,12 @@ theorem allHandlesEnded_of_sequential
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
     (hm : R.premises m) (rows : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
-    (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true) :
-    AllHandlesEnded m := by
+    (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true)
+    (copies : ReturnedCopiesOwnNothing R) : AllHandlesEnded m := by
   have hp := Realized.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
-  exact Terminal.allHandlesEnded hseq hWF hRun rows bare (scopeAndReturn R hWF hRow hEdge frames rows exits graph) hm
+  exact Terminal.allHandlesEnded hseq hWF hRun rows bare
+    (scopeAndReturn R hWF hRow hEdge frames rows exits graph copies) hm
     (ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1)
     (countHandles R hRun hWF hRow hEdge frames rows bare exits starts m hp m ⟨hp.2.2.1, .refl m⟩)
 

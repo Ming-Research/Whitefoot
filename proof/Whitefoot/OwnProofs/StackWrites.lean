@@ -495,7 +495,9 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
     have suf : (g :: rest) <:+ full := (List.suffix_cons above _).trans suffix
     simp only [Realized.SuspendedAgree] at old ⊢
     obtain ⟨⟨fn₁, r₁, b₁, a₁, point₁, body₁, state₁, held⟩, waiting,
-      ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, inner⟩, ready⟩, older⟩ := old
+      pending, older⟩ := old
+    have some_ := pending.ready
+    obtain ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, inner⟩, ready, distinct⟩ := pending
     rw [point] at point₁ point₂
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₁)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₂)
@@ -524,9 +526,9 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       intro p hp
       rcases List.mem_append.mp hp with hole | dest
       · exact settled p hole
-      · obtain ⟨_, _, _, u, _, _, _, position⟩ := ready p dest
+      · obtain ⟨_, _, _, u, _, _, _, position⟩ := some_ p dest
         exact (saved p dest u (Bool.and_eq_true_iff.mp position).1).1
-    refine ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_⟩, ?_⟩
+    refine ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, distinct⟩, ?_⟩
     · rw [types, vals]
       exact w.frame facts site sub' sup' settled' held
     · obtain ⟨fn₃, r₃, fa, ja, point₃, pointA, waits⟩ := waiting
@@ -546,13 +548,13 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       rw [kept z.name (facts.holder_dead mem valid)] at root
       have all := List.all_eq_true.mp (inner z mem valid x root)
       exact List.all_eq_true.mpr fun p hp => all p (sup' p hp)
-    · intro p hp
-      obtain ⟨fa, ja, ba, u, pointA, bodyA, result, position⟩ := ready p hp
+    · intro i p hp
+      obtain ⟨fa, ja, ba, u, pointA, bodyA, result, position⟩ := ready i p hp
       refine ⟨fa, ja, ba, u, pointA, bodyA, result, ?_⟩
       rw [low above g rest suffix]
       obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
       obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
-      obtain ⟨⟨safe, _⟩, eq⟩ := saved p hp u typed
+      obtain ⟨⟨safe, _⟩, eq⟩ := saved p (List.mem_of_getElem? hp) u typed
       refine Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed,
         Bool.and_eq_true_iff.mpr ⟨?_, (w.chain.last safe).trans last⟩⟩
       rw [← filled_root eq, w.chain.filled safe, filled_root eq]

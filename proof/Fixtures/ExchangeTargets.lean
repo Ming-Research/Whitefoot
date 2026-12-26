@@ -64,7 +64,7 @@ private def Operand.atom (o : Operand) (s : Site) : AtomW :=
   if o.steps.isEmpty then rd o.param s else
     .borrow (place o.param s (.referent :: o.steps.map fun
       | .field i => .field (fieldName i)
-      | .slot x => .index (.name x s)))
+      | .slot x => .index (.read { base := x, site := s })))
 
 /-- The exchange as the source writes it. -/
 def Description.call (d : Description) : CallW :=
@@ -154,6 +154,16 @@ def fieldEnding (j : String) : Description := {
 end
 
 local instance : DecidableEq Ty := Ty.decEq
+/-- Of the types, `rowApart` reads the invariants they carry; the descriptions
+declare none. -/
+local instance : TypeSys Ty where
+  values _ _ := True
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
+
 local instance : ContractReads Unit where
   reads _ := []
 
@@ -174,7 +184,7 @@ def Description.body (d : Description) : Body Ty :=
     syms := (List.range d.indices.length).map fun i => (.at (100 + i), d.indices.getD i "")
     row := d.row.map fun (x, path) => ⟨.writes, ⟨x, path.map .field⟩⟩
     nodes := [{ evs := [.swap (d.place d.first) (d.place d.second), .scopeExit []], succ := [1] },
-      { evs := [.ret (some (.leaf (.lit .unit))) none] }] }
+      { evs := [.ret [.leaf (.lit .unit)] none] }] }
 
 /-- The answers at `f`'s nodes: an index is below its window's length, two
 parameters are apart where `f`'s row says so (`rowApart`), and nothing else is

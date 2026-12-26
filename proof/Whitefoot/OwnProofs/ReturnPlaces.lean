@@ -235,14 +235,14 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
       rw [eq]
       exact hz
     have value : d.store.get? z = some v := value
-    rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+    rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
     · rw [own] at root
       cases root
     · rw [empty] at value
       cases value
     · cases v with
       | ref | range => rfl
-      | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value)
+      | owned v => exact (copied.value v value).2
 
 /-- A place in a state that a frame writes on its return is in a state its
 strand holds. -/

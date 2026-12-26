@@ -156,7 +156,7 @@ theorem ordered_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   cases e with
   | init | share | start => exact flat _ _ leaf
   | call _ xs _ _ _ | update _ _ xs _ => exact args xs rfl
-  | ret src _ => cases src <;> first | exact .empty | exact flat _ _ leaf
+  | ret => exact flat _ _ leaf
   | assign p s =>
     simp only [evTempReleases]
     split
@@ -479,8 +479,8 @@ private theorem return_last {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : P → 
     exact ⟨pre, _, _, he⟩
 
 private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hr : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     {h : List Owned} (hres : R.result m st f = .ok store evs (.ret h))
     (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs store
@@ -500,7 +500,11 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
       have ht := check_at (R := R) _ hg' hb hj ha (pre := pre) (e := .ret src ref) (post := []) he
       simp only [afterEvents, he, List.foldl_append, List.foldl_cons, List.foldl_nil] at hl
       have hp := List.all_eq_true.mp ht x hl
-      simp only [hd] at hp
+      simp only [hd, Bool.or_eq_true] at hp
+      rcases hp with hp | copy
+      case inr =>
+        have quiet := copies _ _ _ _ _ _ _ _ _ _ run hn hb hres x t v hd hv
+        simp [copyOwnsNothing, copy, hw] at quiet
       have law : LawfulCells R.tc := by
         obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
         exact hlaw
@@ -785,7 +789,7 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
       intro act y eq
       obtain ⟨_, rfl⟩ := Root.binding.inj eq
       exact event_names names (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj)
-        (.call g eargs ws (some x) false) (by simp [he]) x (by simp [Ev.names])
+        (.call g eargs ws [x] false) (by simp [he]) x (by simp [Ev.names])
     · obtain ⟨pre, he⟩ := last_split hl
       exact update_dest hr hb hj ha entries ht he hd
   obtain ⟨e, g, ws, cb, eargs, lead, vs, hl, called, body, _, _, all⟩ := HostCalls.host_passes hc passed
@@ -1209,7 +1213,7 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
     simp only [evAccesses, targets_append, h, true_and]
     split <;> simp
   | ret s r =>
-    simpa only [evAccesses] using leaves ((s.map Src.leaves).getD []) (fun y hy => List.mem_append.mpr (.inl hy))
+    simpa only [evAccesses] using leaves (s.flatMap Src.leaves) (fun y hy => List.mem_append.mpr (.inl hy))
   | select l _ _ _ | destructure l _ _ =>
     have h := consumes_leaf (kw := kw) (c := c) good l fun x hx => names x (by simp [Ev.names, hx])
     simp only [evAccesses, targets_append, h, true_and]
@@ -1747,10 +1751,7 @@ private theorem route (hr : R.Reached m)
       refine ⟨next resume h.2, callee_names names h.1.1.1 h.1.1.2, ?_⟩
       intro q hq
       rw [h.1.2] at hq
-      obtain ⟨x, hx, rfl⟩ : ∃ x, d = some x ∧ Place.binding f.act x = q := by
-        cases d with
-        | none => cases hq
-        | some x => exact ⟨x, rfl, (List.mem_singleton.mp hq).symm⟩
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hq
       have hw := hs (.call g actual ws d false) (by simp [he]) x (by simp [Ev.names, hx])
       intro act y eq
       exact (Root.binding.inj eq).2 ▸ hw
@@ -2792,7 +2793,8 @@ including at an entry return or when the input order does not let the control
 commit. -/
 theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (graph : programReleasesOwners R.tc R.pr R.prog = true) {m : Machine P} (hr : R.Reached m)
+    (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    {m : Machine P} (hr : R.Reached m)
     {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (result : R.result m st f = .ok store evs ctl) :
@@ -2809,12 +2811,12 @@ theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
     exact exit_releases row frames hr run hn facts.body facts.atNode facts.state result facts.control
   · intro h he
     subst ctl
-    exact return_quiet row frames graph hr run hn facts.body facts.atNode facts.state result facts.control
+    exact return_quiet row frames graph copies hr run hn facts.body facts.atNode facts.state result facts.control
 
 /-- The scope and return part of release exactly once. -/
 theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.ScopeAndReturn :=
-  fun _ row _ frames _ _ graph _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>
-    rowReleases row frames graph (Realized.reached_of_premises premises) run hn result
+  fun _ row _ frames _ _ graph copies _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>
+    rowReleases row frames graph copies (Realized.reached_of_premises premises) run hn result
 
 end Kernel
