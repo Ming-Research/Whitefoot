@@ -13,12 +13,13 @@ use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::check::analysis_inputs::Shared;
 use crate::semantic::check::{CheckStop, CheckedFunctionInventory, Checker, PermissionLedgerSource, TypeContext};
 use crate::semantic::entailment::PostconditionSchedule;
-use crate::semantic::kernel::permission::accumulate::{Answers, Summaries};
+use crate::semantic::check::receipts::{DraftReceipts, KeptPermissions, PermissionRecords, Reach};
+use crate::semantic::kernel::permission::accumulate::{AnswerRecords, Answers, Summaries};
 use crate::semantic::kernel::permission::{Bodies, Boundary, Permissions, Program, Read, judge, report};
 use crate::semantic::kernel::sources::Names;
 use crate::semantic::kernel::state::StateFailure;
-use crate::semantic::model::{CheckedBodyDisposition, CheckedFunction, FunctionId};
-use crate::semantic::overlap::storage::{CalleeBoundary, LedgerSource, prepare_storage_ledger};
+use crate::semantic::model::{CheckedBodyDisposition, CheckedFunction};
+use crate::semantic::overlap::storage::{LedgerSource, prepare_storage_ledger};
 use crate::semantic::overlap::{Permitted, ProgramOverlap};
 use crate::semantic::permission_ledger::LedgerLine;
 use crate::NodePath;
@@ -42,7 +43,35 @@ impl Checker<'_, '_> {
             .map(|checked| !self.types.is_generic_instance(&checked.function))
             .collect();
         let judged = |index: usize| ordinary[index];
-        let shared = self.judge_forms(&mut functions, callees, judge_conditions, judged)?;
+        let shared = self.types.shared_inputs(judge_conditions)?;
+        // Nothing reads the overlap of a unit that is not lowered.
+        let reach = if self.types.verdict_scope.lowers() {
+            Some(Reach {
+                boundaries: functions
+                    .iter()
+                    .map(|checked| Ok(Boundary { one_word: self.types.one_word_boundary(checked.function.id)? }))
+                    .collect::<Result<_, CheckStop>>()?,
+                handles: self.types.nominals_holding_handles(),
+                rows: boundaries,
+                executable,
+            })
+        } else {
+            None
+        };
+        // A record says a function was accepted, so a check that reports no
+        // rejection reads and writes none.
+        let receipts = self
+            .receipts
+            .filter(|_| self.reject_entailment)
+            .map(|store| self.draft_receipts(store, &functions, callees, (&shared, reach.as_ref()), judged))
+            .transpose()?;
+        let settled = |index: usize| receipts.as_ref().and_then(|receipts| receipts.settled(index));
+        for (index, checked) in functions.iter_mut().enumerate() {
+            if settled(index) == Some(true) {
+                checked.function.body_disposition = CheckedBodyDisposition::Uninhabited { contradiction: None };
+            }
+        }
+        self.judge_forms(&mut functions, callees, &shared, |index| judged(index) && settled(index).is_none())?;
         #[cfg(test)]
         {
             // The active checker has no verdict of this inventory.
@@ -51,10 +80,18 @@ impl Checker<'_, '_> {
         }
         if self.reject_entailment {
             let mut rejections = Vec::new();
-            for checked in functions.iter().enumerate().filter_map(|(index, checked)| ordinary[index].then_some(checked)) {
+            for (index, checked) in functions.iter().enumerate() {
+                if !judged(index) || settled(index).is_some() {
+                    continue;
+                }
                 let function = &checked.function;
                 match self.types.draft_verdict(function).map_err(|stop| self.types.attribute_to_request(function.id, stop)) {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        if let Some(receipts) = &receipts {
+                            let uninhabited = matches!(function.body_disposition, CheckedBodyDisposition::Uninhabited { .. });
+                            receipts.accepted(index, uninhabited);
+                        }
+                    }
                     Err(CheckStop::Issue(issue)) => {
                         let path = Checker::source_issue_path(&issue)?.clone();
                         rejections.push((path, self.types.concrete_instance_rank(function)?, issue));
@@ -77,9 +114,8 @@ impl Checker<'_, '_> {
         }
         let mut permitted = vec![Permitted::default(); functions.len()];
         let mut permission_ledger = Vec::new();
-        // Nothing reads the overlap of a unit that is not lowered.
-        if self.types.verdict_scope.lowers() {
-            let judged = self.types.permissions(&functions, callees, &shared, boundaries, executable)?;
+        if let Some(reach) = &reach {
+            let judged = self.types.permissions(&functions, callees, &shared, reach, receipts.as_ref())?;
             for (id, permissions) in executable.iter().zip(&judged) {
                 permitted[id.0 as usize] = permissions.permitted();
             }
@@ -112,7 +148,8 @@ impl Checker<'_, '_> {
         for (index, _) in canonical {
             *judged.get_mut(*index).ok_or(SemanticCompilerFailure::InvalidResolution)? = true;
         }
-        self.judge_forms(functions, callees, judged.clone(), |index| judged[index])?;
+        let shared = self.types.shared_inputs(judged.clone())?;
+        self.judge_forms(functions, callees, &shared, |index| judged[index])?;
         if !self.reject_entailment {
             return Ok(None);
         }
@@ -132,18 +169,17 @@ impl Checker<'_, '_> {
         &mut self,
         functions: &mut [CheckedFunctionInventory],
         callees: &[EntailmentCallee],
-        judge_conditions: Vec<bool>,
+        shared: &Shared,
         judged: impl Fn(usize) -> bool,
-    ) -> Result<Shared, CheckStop> {
+    ) -> Result<(), CheckStop> {
         #[cfg(test)]
         self.types.open_permission_group(functions, callees);
-        let shared = self.types.shared_inputs(judge_conditions)?;
         let bodies = (0..functions.len())
             .filter(|index| judged(*index) && functions[*index].function.body.is_some())
             .collect::<Vec<_>>();
         let runs = {
             let functions = &*functions;
-            self.types.with_inputs(functions, callees, &shared, |inputs| {
+            self.types.with_inputs(functions, callees, shared, |inputs| {
                 crate::in_parallel(&bodies, |index| judge_form(&functions[*index].function, inputs))
             })
         };
@@ -156,40 +192,43 @@ impl Checker<'_, '_> {
             }
             self.types.draft_runs.insert(function.id, run);
         }
-        self.types.judge_contracts(functions, callees, &shared.contracts, &shared.supplied, judged)?;
-        Ok(shared)
+        self.types.judge_contracts(functions, callees, &shared.contracts, &shared.supplied, judged)
     }
 }
 
 impl TypeContext<'_> {
-    /// The permissions of each of `executable`, all of them accepted.
+    /// The permissions of each function `reach` lowers, all of them accepted:
+    /// those an earlier check kept where the answers they stand on are the
+    /// present ones, and else judged here.
     fn permissions(
         &self,
         functions: &[CheckedFunctionInventory],
         callees: &[EntailmentCallee],
         shared: &Shared,
-        rows: &[CalleeBoundary],
-        executable: &[FunctionId],
+        reach: &Reach<'_>,
+        receipts: Option<&DraftReceipts<'_>>,
     ) -> Result<Vec<Permissions>, CheckStop> {
-        let boundaries = functions
-            .iter()
-            .map(|checked| Ok(Boundary { one_word: self.one_word_boundary(checked.function.id)? }))
-            .collect::<Result<Vec<_>, CheckStop>>()?;
-        let handles = self.nominals_holding_handles();
+        let records = receipts.map(|receipts| PermissionRecords::new(receipts, self, functions));
         let judged = self.with_inputs(functions, callees, shared, |inputs| {
             let program = Program {
                 callees,
                 types: self.state_types(),
                 bodies: &Formed { functions, inputs },
-                boundaries: &boundaries,
-                handles: &handles,
-                rows,
+                boundaries: &reach.boundaries,
+                handles: &reach.handles,
+                rows: reach.rows,
             };
-            let answers = Answers::default();
-            crate::in_parallel(executable, |id| {
-                let function = &functions[id.0 as usize].function;
+            let answers = Answers::kept_in(records.as_ref().map(|records| records as &dyn AnswerRecords));
+            crate::in_parallel(reach.executable, |id| -> Result<Permissions, SemanticCompilerFailure> {
+                let index = id.0 as usize;
+                let function = &functions[index].function;
                 if function.body.is_none() {
                     return Ok(Permissions::default());
+                }
+                if let Some(kept) = records.as_ref().and_then(|records| records.permissions(index))
+                    && Summaries::new(&program, &answers).stand(&kept.asked)
+                {
+                    return Ok(kept.permissions);
                 }
                 let form = build(function, inputs)?;
                 let read = Read {
@@ -200,8 +239,15 @@ impl TypeContext<'_> {
                     callees,
                     types: program.types,
                 };
-                judge::permissions(&program, read, &mut Summaries::new(&program, &answers))
-                    .map_err(|why| SemanticCompilerFailure::state(*id, why))
+                let mut summaries = Summaries::new(&program, &answers);
+                let permissions = judge::permissions(&program, read, &mut summaries)
+                    .map_err(|why| SemanticCompilerFailure::state(*id, why))?;
+                let Some(records) = &records else {
+                    return Ok(permissions);
+                };
+                let kept = KeptPermissions { permissions, asked: summaries.asked() };
+                records.judged(index, &kept);
+                Ok(kept.permissions)
             })
         });
         judged.into_iter().map(|judged| judged.map_err(CheckStop::from)).collect()

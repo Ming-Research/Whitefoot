@@ -3531,7 +3531,7 @@ fn a_library_module_verdict_key_ignores_the_programs_modules() {
         let io = graph
             .module_named("std::io")
             .expect("std::io is selectable");
-        super::ModuleCheck::new(&graph, &inputs, io, false).material
+        super::ModuleCheck::new(crate::RuleSet::Active, &graph, &inputs, io, false).material
     };
     let alone = material(b"pkg: [std::io];\n");
     let beside = material(b"pkg::io: [];\npkg::io::x: [];\npkg: [pkg::io, pkg::io::x, std::io];\n");

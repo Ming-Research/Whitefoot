@@ -29,7 +29,7 @@ use crate::semantic::kernel::invariant::of_parameter;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Bound, Formed as FormedRelation, Linear, Meaning, PayloadRead, RangeClause, Read, Relation, Root,
-    Selection, Step as ReadStep, Subscript, Sum, Version, Written, compare, selections,
+    Selection, Step as ReadStep, Subscript, Sum, Version, Written, compare, selections, written_whole,
 };
 use crate::semantic::kernel::state::facts::{
     ClauseName, ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
@@ -476,6 +476,63 @@ impl ContractTable {
             ContractOf::Function(function) => self.ensures.get(&function).map_or(&[], Vec::as_slice),
             ContractOf::Formal(formal) => self.formals.get(formal.0 as usize).map_or(&[], |formal| formal.ensures.as_slice()),
         }
+    }
+
+    /// The text of what the table holds of `function` for the judgment of
+    /// its own body, for the key of what that judgment gave [MOD-8].
+    pub(crate) fn body_text(&self, function: FunctionId) -> String {
+        let Self {
+            requires,
+            ensures,
+            headers,
+            locals,
+            inactive,
+            certificates,
+            of_type,
+            entry_reads_elsewhere,
+            // Another entry of the table, whose text is asked for where the
+            // body's own names it.
+            formals: _,
+            invariants: _,
+            invariant_names: _,
+            // Formed from the types' invariants.
+            declaring: _,
+            carried: _,
+        } = self;
+        written_whole(&(
+            [requires, ensures, headers, locals].map(|clauses| clauses.get(&function)),
+            inactive.get(&function),
+            certificates.get(&function),
+            of_type,
+            entry_reads_elsewhere,
+        ))
+    }
+
+    /// The text of what a call of `of` reads of its contract.
+    pub(crate) fn declared_text(&self, of: impl Into<ContractOf>) -> String {
+        let of = of.into();
+        let inactive = match of {
+            ContractOf::Function(function) => self.inactive.get(&function),
+            ContractOf::Formal(_) => None,
+        };
+        written_whole(&(self.requirements(of), self.postconditions(of), inactive))
+    }
+
+    /// The formal's contract numbered `index`, where the table holds it.
+    pub(crate) fn formal(&self, index: usize) -> Option<FormalContractId> {
+        self.formals.get(index)?;
+        u32::try_from(index).ok().map(FormalContractId)
+    }
+
+    /// The text of the invariants the type `nominal` declares.
+    pub(crate) fn invariants_text(&self, nominal: NominalId) -> String {
+        written_whole(&self.invariants(nominal))
+    }
+
+    /// The text of the invariant names the struct `declaration` declares.
+    pub(crate) fn invariant_names_text(&self, declaration: DeclarationId) -> String {
+        let named = |name: &&TypeInvariantName| name.declaration == declaration;
+        written_whole(&self.invariant_names.iter().filter(named).collect::<Vec<_>>())
     }
 
     /// The requirement of `of` its `requires` clause `clause` writes.

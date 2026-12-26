@@ -125,7 +125,7 @@ impl ReceiptCapture {
 }
 
 impl ProofReceipt {
-    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 7\n";
+    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 8\n";
 
     /// Every node path the receipt names.
     fn paths(&self) -> impl Iterator<Item = &ReceiptNodePath> {

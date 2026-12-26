@@ -26,6 +26,7 @@ impl Checker<'_, '_> {
     /// the summaries its callers read, so one that renames an instance of the
     /// same declaration already analyzed in an earlier component takes that
     /// analysis's summary instead of analyzing the same body again [FN-2].
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn analyze_function_inventory(
         &mut self,
         active: ActiveRules,

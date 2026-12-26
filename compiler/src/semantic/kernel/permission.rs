@@ -29,9 +29,9 @@
 //! - [`report`] writes the permissions a function was given.
 //!
 //! Under the draft's rules the verdict of each separation certificate
-//! ([`layers::certificates`]) decides acceptance. The permissions run beside
-//! the active ones, which lowering reads; until the new checker becomes
-//! active the compiler's tests are their only consumer.
+//! ([`layers::certificates`]) decides acceptance, and lowering reads the
+//! permissions of the accepted functions. Under the active rules only the
+//! compiler's tests run them, beside the active checker's.
 
 pub(crate) mod accumulate;
 pub(crate) mod alone;
@@ -229,7 +229,7 @@ pub(crate) enum Verdict {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Resting {
     /// An obligation of a member: where it is owed or written, and what it is.
-    Obligation { at: NodePath, what: &'static str },
+    Obligation { at: NodePath, what: Cow<'static, str> },
     /// The separation of two paths an instruction of a member at `at` takes
     /// [OWN-7], each as the active checker's refusal spells it.
     Paths {

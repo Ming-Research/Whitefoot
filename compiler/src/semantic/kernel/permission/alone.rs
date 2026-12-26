@@ -477,7 +477,7 @@ impl<'f> Alone<'_, 'f> {
                 Slot::Exits(_) => false,
             };
             if !proved {
-                return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind) }));
+                return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind).into() }));
             }
         }
         for drafted in walk.sources.drafted() {
@@ -502,7 +502,7 @@ impl<'f> Alone<'_, 'f> {
                     }
                     _ => self.tree.origin(drafted.point),
                 };
-                return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind) }));
+                return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind).into() }));
             }
         }
         // One the walk went over and did not answer is not derived either. A
@@ -516,12 +516,12 @@ impl<'f> Alone<'_, 'f> {
                 && record.key.carried.as_ref().is_none_or(|(_, atomic)| atomic.is_none())
         });
         if let Some((record, _)) = unanswered {
-            return Ok(Some(Resting::Obligation { at: self.tree.origin(record.key.point), what: draft_name(record.kind) }));
+            return Ok(Some(Resting::Obligation { at: self.tree.origin(record.key.point), what: draft_name(record.kind).into() }));
         }
         if let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
             return Ok(Some(Resting::Obligation {
                 at: site.clone(),
-                what: record_name(RecordKind::HeaderInvariant),
+                what: record_name(RecordKind::HeaderInvariant).into(),
             }));
         }
         let unjudged = walk.sources.unjudged.iter().find(|(point, _)| extent.holds(*point));

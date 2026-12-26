@@ -3,8 +3,8 @@
 //! draft's formation forms: the new checker owes both subscripts defined, each
 //! below its own base's length.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use super::requirement_subscripts::{decided, decided_of, field};
 use super::{MAIN, judge, span};
@@ -271,28 +271,33 @@ fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_per
 /// Proof receipts kept in memory.
 #[derive(Default)]
 pub(super) struct Kept {
-    receipts: RefCell<HashMap<Vec<u8>, Vec<u8>>>,
-    reused: RefCell<usize>,
+    pub(super) receipts: Mutex<HashMap<Vec<u8>, Vec<u8>>>,
+    pub(super) reused: Mutex<usize>,
+    /// Each analysis worked out since the last check began, and whether it
+    /// had a key.
+    pub(super) missed: Mutex<Vec<bool>>,
 }
 
 impl ProofReceipts for Kept {
     fn load(&self, key: &[u8]) -> Option<Vec<u8>> {
-        let receipt = self.receipts.borrow().get(key).cloned();
-        *self.reused.borrow_mut() += usize::from(receipt.is_some());
+        let receipt = self.receipts.lock().expect("receipts").get(key).cloned();
+        *self.reused.lock().expect("count") += usize::from(receipt.is_some());
         receipt
     }
     fn store(&self, key: &[u8], receipt: &[u8]) {
-        self.receipts.borrow_mut().insert(key.to_vec(), receipt.to_vec());
+        self.receipts.lock().expect("receipts").insert(key.to_vec(), receipt.to_vec());
     }
-    fn missed(&self, _: bool) {}
+    fn missed(&self, keyed: bool) {
+        self.missed.lock().expect("misses").push(keyed);
+    }
 }
 
 impl Kept {
     /// The draft's verdict on `source` with these receipts, and how many of
-    /// them it reused. No entry of the driver takes receipts under the
-    /// draft's rules, so a test gives the check a store of its own.
+    /// them it reused.
     pub(super) fn check(&self, source: &str) -> (Result<(), CompilationFailure>, usize) {
-        *self.reused.borrow_mut() = 0;
+        *self.reused.lock().expect("count") = 0;
+        self.missed.lock().expect("misses").clear();
         let verdict = crate::driver::with_program_receipts(
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
@@ -301,7 +306,7 @@ impl Kept {
             Some(self),
             |_, _| Ok(()),
         );
-        (verdict, *self.reused.borrow())
+        (verdict, *self.reused.lock().expect("count"))
     }
 }
 

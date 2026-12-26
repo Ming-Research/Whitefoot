@@ -28,12 +28,15 @@ fn deepest(tally: &Tally) -> Vec<String> {
 }
 
 /// The parity of each `bxor` [DER-1] decides the goal with no case tried,
-/// however many `Bool`s it combines.
+/// however many `Bool`s it combines. The one problem left open in a function
+/// asks whether its entry is contradictory [STATE-1], which it is not.
 #[test]
 fn exclusive_or_goals_need_no_level() {
     for n in [3, 4] {
         let tally = counted(shapes::exclusive_ors(n));
-        assert_eq!(deepest(&tally), ["0"], "{n}: {:?}", tally.rows("test"));
+        assert_eq!(deepest(&tally), ["0", "open"], "{n}: {:?}", tally.rows("test"));
+        let open = &tally.listed["open"];
+        assert_eq!(open.iter().collect::<BTreeSet<_>>().len(), open.len(), "{n}: {open:?}");
     }
 }
 

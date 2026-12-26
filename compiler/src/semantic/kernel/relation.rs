@@ -50,7 +50,7 @@ pub(crate) use form::{
     Arguments, CallForm, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
     Unanswered, Untyped, WrittenText, form_atoms, form_with_text, selections, value_failure, written_comparison,
 };
-pub(crate) use shared::Shared;
+pub(crate) use shared::{Shared, written_whole};
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]

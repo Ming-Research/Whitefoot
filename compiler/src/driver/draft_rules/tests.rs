@@ -50,6 +50,7 @@ mod postcondition_subscripts;
 mod products;
 mod range_clauses;
 mod range_disequalities;
+mod receipts;
 mod refusals;
 mod relation_shape_corners;
 mod relation_subscripts;

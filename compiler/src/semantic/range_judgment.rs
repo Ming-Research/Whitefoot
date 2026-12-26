@@ -143,6 +143,7 @@ pub(crate) fn takes_part(
 }
 
 /// Judges every selected function of a checked program, dense by function.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn judge_program(
     _: ActiveRules,
     functions: &[&CheckedFunction],
