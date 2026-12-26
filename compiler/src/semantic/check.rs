@@ -527,6 +527,17 @@ impl PlaceAccess {
     }
 }
 
+/// The places an expression with `accesses` selects, without those its
+/// offsets and other operands read.
+fn selected_places(accesses: &[PlaceAccess]) -> Places {
+    Places::join(
+        accesses
+            .iter()
+            .filter(|access| access.role == AccessRole::Selected)
+            .map(|access| access.place.clone()),
+    )
+}
+
 impl TypedExpression {
     fn owned(expression: CheckedExpression, effects: EffectSet) -> Self {
         Self {

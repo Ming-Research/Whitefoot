@@ -35,7 +35,7 @@ use super::super::repairs::REBIND_BEFORE_REUSE;
 use super::super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::super::{
     AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PlaceAccess,
-    TypedExpression,
+    TypedExpression, selected_places,
 };
 use super::{ControlScope, StatementResult};
 
@@ -208,12 +208,7 @@ impl<'unit> Checker<'_, 'unit> {
         if !target.read_out || target.taken.is_some() || target.call.as_ref() != Some(call) {
             return Ok(());
         }
-        let taken = Places::join(
-            accesses
-                .iter()
-                .filter(|access| access.role == AccessRole::Selected)
-                .map(|access| access.place.clone()),
-        );
+        let taken = selected_places(accesses);
         let mut after = bindings.clone();
         self.types.invalidate_references_with_separation(
             &mut after,

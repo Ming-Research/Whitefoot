@@ -1,0 +1,33 @@
+fn renewed(old: u64, holder: &Array<u64, 2>) -> result: u64 writes(holder) {
+  set holder^ = array_filled::<u64, 2>(value: 0_u64);
+  return old;
+}
+
+fn turn(c: Bool, i: u64) -> result: u64 pure contract {
+  requires i < 2_u64;
+} {
+  doc "The callee writes an array the target cannot be in, so the update of either array's element is admitted.";
+  let x = array_filled::<u64, 2>(value: 1_u64);
+  let w = array_filled::<u64, 2>(value: 2_u64);
+  let z = array_filled::<u64, 2>(value: 3_u64);
+  let r = &x;
+  if c {
+    set r = &w;
+  }
+  set r^[i] = renewed(old: r^[i], holder: &z);
+  return r^[i];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let first = turn(c: False(), i: 0_u64);
+  let second = turn(c: True(), i: 1_u64);
+  if first == 1_u64 {
+  } else {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if second == 2_u64 {
+  } else {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

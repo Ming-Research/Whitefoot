@@ -20,7 +20,8 @@ use super::super::super::places::{PlaceRoot, PlaceStep, Places};
 use super::super::super::tree::ConditionalAlternative;
 use super::super::references::{ReferenceInfo, RequiredReferent};
 use super::super::{
-    AccessRole, CheckStop, Checker, EffectSet, LocalBinding, RefinementWitness, TypedExpression,
+    CheckStop, Checker, EffectSet, LocalBinding, RefinementWitness, TypedExpression,
+    selected_places,
 };
 use super::{BlockResult, ControlCounters, ControlScope, GiveContext, LoopTransferState};
 use crate::syntax::views::MatchArmHeader;
@@ -35,17 +36,6 @@ struct VariantDescriptor {
 struct MatchDescriptor {
     enum_type: CheckedEnumType,
     variants: Vec<VariantDescriptor>,
-}
-
-/// The places a scrutinee selects, without those its operands read.
-fn selected_places(scrutinee: &TypedExpression) -> Places {
-    Places::join(
-        scrutinee
-            .accesses
-            .iter()
-            .filter(|access| access.role == AccessRole::Selected)
-            .map(|access| access.place.clone()),
-    )
 }
 
 struct ArmDescriptor {
@@ -159,7 +149,7 @@ impl<'unit> Checker<'_, 'unit> {
             // place read to evaluate their operands. Only the selected set is
             // the borrowed-match referent; an index loaded from another place
             // must not become another enum root [REF-1, OWN-13].
-            let places = selected_places(&scrutinee);
+            let places = selected_places(&scrutinee.accesses);
             if places.is_empty() {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
@@ -263,7 +253,7 @@ impl<'unit> Checker<'_, 'unit> {
                     let places = if let Some(reference) = &scrutinee.reference {
                         reference.paths.clone()
                     } else if spelling == ScrutineeSpelling::OwnedPlace {
-                        selected_places(&scrutinee)
+                        selected_places(&scrutinee.accesses)
                     } else {
                         Places::default()
                     };

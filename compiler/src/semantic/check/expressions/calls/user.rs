@@ -36,7 +36,7 @@ use super::super::super::references::InvalidationEvent;
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
     AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
-    TypedExpression,
+    TypedExpression, selected_places,
 };
 use super::super::super::super::SemanticUnsupported;
 
@@ -343,6 +343,8 @@ impl<'unit> Checker<'_, 'unit> {
         // control-flow join gave more than one path [REF-1]; every check must
         // then hold for every member.
         let mut actual_paths: Vec<Places> = Vec::with_capacity(fields.len());
+        // [OP-12] the places the first argument selects, where it is a value.
+        let mut first_value = Places::default();
         // [SHARE-2] the key sets each actual reference depends on, in
         // parameter order.
         let mut actual_anchors: Vec<Places> = Vec::with_capacity(fields.len());
@@ -529,6 +531,9 @@ impl<'unit> Checker<'_, 'unit> {
                     .map(|access| access.place.clone()),
             ));
             if ordinal == 0 {
+                if parameter.mode == CheckedMode::Own {
+                    first_value = selected_places(&argument.accesses);
+                }
                 self.note_update_take(&call, &argument.accesses, bindings)?;
             } else {
                 self.note_update_formed_references(parameter_position(ordinal)?, atom, &argument)?;
@@ -627,7 +632,7 @@ impl<'unit> Checker<'_, 'unit> {
         // about the callee's row reaching the updated place, and the target
         // argument's own by-value contribution is exactly the overlap
         // [EFF-5] would otherwise report against that row.
-        self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
+        self.check_atomic_update_row(node, &first_value, &substituted, bindings)?;
         let after_take = self.judge_update_reference_uses(&call, bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
@@ -1031,7 +1036,7 @@ impl<'unit> Checker<'_, 'unit> {
     fn check_atomic_update_row(
         &self,
         node: NodeId,
-        actual_paths: &[Places],
+        first_value: &Places,
         entries: &[SubstitutedEntry],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
@@ -1041,16 +1046,11 @@ impl<'unit> Checker<'_, 'unit> {
         };
         // "where the first argument of the call is the target place itself":
         // it took the target out, or it copies the places the target may be,
-        // several where a joined reference names the target. One place is
-        // compared as it is spelled: both are resolved before any effect of
-        // the call, so equal offset terms denote one value.
-        let copies = |first: &Places| {
-            *first == target.members
-                || first
-                    .single()
-                    .is_some_and(|first| first.term_identity() == target.identity.clone().term_identity())
-        };
-        if !self.body.takes_update_target(call) && !actual_paths.first().is_some_and(copies) {
+        // several where a joined reference names the target. Both are
+        // resolved before any effect of the call, so a subscript read in each
+        // from one source holds one value.
+        let copies = !first_value.is_empty() && first_value.provably_same_while(&target.members, true);
+        if !self.body.takes_update_target(call) && !copies {
             return Ok(());
         }
         let updated = &target.members;
