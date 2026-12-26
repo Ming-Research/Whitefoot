@@ -98,7 +98,7 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
             (.binding (Code.entryStart (P := P) R.code).act (entryName e.path.param)) = some u := root
         rw [root] at hc
         exact ⟨e, inRow, beq_iff_eq.mp cat, u, copy, hc⟩
-      · obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+      · obtain ⟨i, _, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hx)
         rw [store, bound.temporary i, heldRowPlaces_none] at hc
         cases hc
     · cases hc

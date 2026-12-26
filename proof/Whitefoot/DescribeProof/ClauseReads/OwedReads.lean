@@ -500,7 +500,7 @@ private theorem binders_subst_used (other : List.lookup x m = none) (c : RangeCl
       Renamed (avoidOf m) (usedOf (avoidOf m) c) V V' ren used → x ∉ V →
       UsedThrough x (binderUses scope ((renameBinders (avoidOf m) ren used bs).1.map (substB m))) ∨
         ((∀ b ∈ bs, b.var ≠ x) ∧ leaf)
-  | [], _, _, _, _, _, _, h, _, _ => .inr ⟨fun _ hb => by cases hb, h⟩
+  | [], _, _, _, _, _, _, h, _, _ => .inr ⟨fun _ hb => (by cases hb), h⟩
   | b :: bs, V, V', ren, used, scope, hsub, h, hr, free => by
     obtain ⟨h', -⟩ := hr.step (fun w hw => used_avoid hw) (used_var (hsub b List.mem_cons_self))
     have self := comp_self other hr free
@@ -594,7 +594,9 @@ theorem owed_read_used {sig : EntrySig σ} {ex : ExitInfo} {variantOf : Route �
       obtain ⟨b, hb, eq⟩ := List.mem_map.1 mem
       exact apart i rt (routed rt route) b hb eq
   obtain ⟨u, mem, named, selects⟩ := used
-  have listed := List.mem_map.2 ⟨e, List.mem_of_getElem? at_, rfl⟩
+  have listed : (e.atResult sig.contract.result).1 ∈
+      sig.contract.ensures.map fun e => (e.atResult sig.contract.result).1 :=
+    List.mem_map.2 ⟨e, List.mem_of_getElem? at_, rfl⟩
   exact ⟨u, List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨_, List.mem_append_left _ listed, mem⟩, by simp [named, selects]⟩,
     named⟩
 

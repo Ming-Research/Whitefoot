@@ -188,6 +188,7 @@ structure Checked (w : Ongoing R) (before : Store) (args : List (String × Held)
   writes : ∀ c, w.chosen c → ∃ e ∈ w.body.row, e.cat = .writes ∧ ∃ h, (entryName e.path.param, h) ∈ args ∧
     c ∈ heldRowPlaces e.path (some h)
 
+omit [Code C P] in
 /-- No place the activation writes at lies strictly above a target of a
 reference whose parameter its row writes. -/
 theorem Checked.written_apart {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
