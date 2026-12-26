@@ -188,7 +188,7 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
             rw [Bool.and_eq_true, Bool.and_eq_true] at inside
             exact ⟨⟨h1, below par way sourceTy _ q ks hc hrt hg rfl h2⟩,
               runs b es sourceTy q mem (covers_through inside.1.1 over) h3, h4⟩
-          simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at now ⊢
+          simp [hv, hty, hb, hg, hrt] at now ⊢
           exact now
       | _ => simp [hp, hr, hv, hty, hb, hc, Capture.isSaved] at at_
   | range b es ks =>
@@ -202,7 +202,7 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
       exact at_
     have now := Bool.and_eq_true_iff.1 was
     have now := Bool.and_eq_true_iff.2 ⟨now.1, runs b es target b.toPlace List.mem_cons_self (covers_self _) now.2⟩
-    simp [hp, hr, hv, hty, hb] at now ⊢
+    simp [hv, hty, hb] at now ⊢
     exact now
 
 end HeldReferences

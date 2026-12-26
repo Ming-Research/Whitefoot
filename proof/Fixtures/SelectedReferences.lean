@@ -149,37 +149,6 @@ def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d)))
         | none =>
           let act := match (e.acts.take n).getLast? with
             | some (.read _ root _) => s!"the read of {root}"
-            | some (.slice name len ref mode lo hi ty x) =>
-              match takeActsWith recorded (r.value k' g) st (e.acts.take (n - 1)) (r.read k f) (r.value k f) with
-              | some (b, w) =>
-                let now := st.applyAll (e.acts.take (n - 1))
-                let act : Act (tracedOf r.d) := .slice name len ref mode lo hi ty x
-                let u := w.supply (supplied now act (r.value k' g))
-                let memo := evalAll _ u now
-                let memo' := evalAll _ u (now.perform act)
-                let run := (tracedOf r.d).rangeCells.bind fun tc =>
-                  runPartOf tc b.store ((now.tyOf (now.canon ref)).bind (tracedOf r.d).referent) mode (contentIn memo)
-                    (now.canon ref) (now.canon lo) (now.canon hi)
-                let new := ((now.perform act).nodes.map fun (n : SNode (tracedOf r.d)) => n.name).filter fun (x : String) => !now.has x
-                s!"the slice {name} of {ref}, {now.canon ref}: nodes {newNodesB now u act}, valid {referenceValid now b u ref}, " ++
-                s!"content {isRun (contentIn memo (now.canon ref))}, run {isRun run}, own {isRun (u.own name)}, same {sameHeld (u.own name) run}, " ++
-                s!"later {isRun ((r.value k' g).own name)}, has {now.has name}, " ++
-                s!"lo {(contentIn memo (now.canon lo)).isSome}, hi {(contentIn memo (now.canon hi)).isSome}, " ++
-                s!"new {new.map fun x => (x, (contentIn memo' x).isSome)}, " ++
-                s!"at {sliceAt _ now u b name ref mode lo hi ty (now.canonTerm x)}"
-              | none => "a slice after an act not taken"
-            | some (.formRange name len root path ty sel x) =>
-              match takeActsWith recorded (r.value k' g) st (e.acts.take (n - 1)) (r.read k f) (r.value k f) with
-              | some (b, w) =>
-                let now := st.applyAll (e.acts.take (n - 1))
-                let act : Act (tracedOf r.d) := .formRange name len root path ty sel x
-                let u := w.supply (supplied now act (r.value k' g))
-                let memo := evalAll _ u now
-                s!"the run {name} of {root}, {repr path}, {repr sel}: nodes {newNodesB now u act}, " ++
-                s!"run {isRun (u.own name)}, at {rangeAt _ now u b name root path ty sel (now.canonTerm x)}, " ++
-                s!"slots {takesSlotsB (now.versionType root path) (some ty) (u.own name)}, " ++
-                s!"parent {(sel.canonical now.canon).parent?.map fun (y : String) => isRun (contentIn memo y)}"
-              | none => "a run after an act not taken"
             | _ => "an act of another kind"
           Except.error s!"{edge}: {act} is not taken, act {n} of {e.acts.length}"
         | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
