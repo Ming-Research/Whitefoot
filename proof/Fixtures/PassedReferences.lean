@@ -44,10 +44,9 @@ def takeAll {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (la
     let (steps, last) ← takeAll history later (st.perform act) acts b w
     return (⟨st, a, v, act⟩ :: steps, last)
 
-/-- The reference an act starts from: that of a run, or of a part. -/
-def startsFrom {σ : StateSetting} : Act σ → Option String
-  | .refPart _ ref .. => some ref
-  | act => act.parentRun?
+/-- Whether a valid binding of the state holds the reference value. -/
+def heldB {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref : String) : Bool :=
+  heldReferenceValid st a v ref && !(st.holdersOf ref).isEmpty
 
 /-- `LiveReference.made`, of a value that holds `h`: one of the acts gave it its
 name and none since ends it. What that act starts from is live there, held or
@@ -58,7 +57,7 @@ def madeB {σ : StateSetting} [DecidableEq σ.Ty] : Nat → List (Taken σ) → 
     (List.range steps.length).any fun i => (steps[i]?).any fun s =>
       !s.st.has x && (s.st.perform s.act).has x && s.act.givesReference &&
         ((steps.drop (i + 1)).all fun later => !(later.act.ends later.st later.v later.a).any h.endedBy) &&
-        (startsFrom s.act).all fun parent => heldReferenceValid s.st s.a s.v parent ||
+        s.act.parent?.all fun parent => heldB s.st s.a s.v parent ||
           (contentIn (evalAll σ s.v s.st) (s.st.canon parent)).any (madeB n (steps.take i) (s.st.canon parent))
 
 /-- What is found of a reference a call passes. -/
@@ -112,7 +111,7 @@ def passed (prm : RowParams) (text : String) (change : Change := {}) : Except St
         | .owned _ => none
       return {
         param := x
-        held := heldReferenceValid now b w ref
+        held := heldB now b w ref
         made := madeB 8 steps name h
         typed := base.any fun q => captureTyped (tracedOf r.d) rty (change.mode (ranges.lookup x)) store q h
         same := (heldPlaces h).all fun q => sameHeld (b.store.get? q) (change.store (store.get? q))

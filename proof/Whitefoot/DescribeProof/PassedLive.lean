@@ -48,7 +48,7 @@ theorem move_taken {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {root v
     (taken : ActTaken σ st v a b (.write root [] .consumed ver)) (same : v.place = a.place) :
     ∃ p, a.place root = some p ∧ a.store.put p none = some b.store ∧ b.place = a.place ∧
       historyAfter st a b p none (.consume p) = true := by
-  obtain ⟨p, h, _, at_, gives, put, keeps, _, _, _, after⟩ := taken
+  obtain ⟨p, h, _, at_, gives, put, keeps, _, _, _, after, _⟩ := taken
   obtain rfl : h = none := gives
   have plain : st.projectionOf root = none := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -138,7 +138,7 @@ theorem live_made (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     (rest : ActsTaken σ ((st.applyAll before).perform act) since c a after out)
     (gives : act.givesReference = true) (new : (st.applyAll before).has name = false)
     (now : ((st.applyAll before).perform act).has name = true)
-    (parent : ∀ ref, act.parentRun? = some ref → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
+    (parent : ∀ ref, act.parent? = some ref → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
       LiveReference st a0 inputs before b there u ref)
     (content : contentIn (evalAll σ v (st.applyAll (before ++ act :: since))) name = some h)
     (evals : OperandActs since)
@@ -410,35 +410,37 @@ theorem read_heldBy (laws : StateLaws σ) {st : State σ} (w : WF st) {name r ve
     rw [performed, ← is]
     exact ⟨n, mem, rfl, holds.whole_cases rfl⟩
 
-/-- A reference value is held where the version of a binding holds it, the
-binding is valid and its place has the value's content. -/
-theorem heldBy_valid {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation}
-    {ref r ver : String} {q : Place} {h : Held} (held : HeldBy st ver (st.canon ref)) (mem : (r, ver) ∈ st.roots)
-    (at_ : a.place r = some q) (valid : σ.refValid a.history q.root = true) (stored : a.store.get? q = some h)
-    (value : contentIn (evalAll σ v st) (st.canon ref) = some h) : heldReferenceValid st a v ref = true := by
+/-- A root whose version holds a value is one of the value's holders. -/
+theorem heldBy_holder {st : State σ} (wf : st.WellFormed = true) {ref r ver : String}
+    (held : HeldBy st ver (st.canon ref)) (mem : (r, ver) ∈ st.roots) : (r, ver) ∈ st.holdersOf ref := by
+  unfold State.holdersOf
+  refine List.mem_filter.2 ⟨mem, ?_⟩
+  obtain ⟨n, memn, called, kind⟩ := held
+  have found := node?_of_mem (wf_parts wf).1 memn
+  rw [called] at found
+  rcases kind with kind | ⟨m, memm, named, kind⟩
+  · obtain ⟨nm, k, ty⟩ := n
+    cases kind
+    simp [found]
+  · have foundm := node?_of_mem (wf_parts wf).1 memm
+    rw [named] at foundm
+    obtain ⟨nm, k, ty⟩ := m
+    cases kind
+    simp [foundm]
+
+/-- A reference value is held, valid, where the version of a binding holds it,
+the binding is valid and its place has the value's content. -/
+theorem holder_valid {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref r ver : String} {q : Place} {h : Held}
+    (holder : (r, ver) ∈ st.holdersOf ref) (at_ : a.place r = some q) (valid : σ.refValid a.history q.root = true)
+    (stored : a.store.get? q = some h) (value : contentIn (evalAll σ v st) (st.canon ref) = some h) :
+    heldReferenceValid st a v ref = true := by
   unfold heldReferenceValid validReferenceSource
   dsimp only
-  generalize eq : List.filter _ st.roots = sources
-  have source : (r, ver) ∈ sources := by
-    rw [← eq]
-    refine List.mem_filter.2 ⟨mem, ?_⟩
-    obtain ⟨n, memn, called, kind⟩ := held
-    have found := node?_of_mem (wf_parts wf).1 memn
-    rw [called] at found
-    rcases kind with kind | ⟨m, memm, named, kind⟩
-    · obtain ⟨nm, k, ty⟩ := n
-      cases kind
-      simp [found]
-    · have foundm := node?_of_mem (wf_parts wf).1 memm
-      rw [named] at foundm
-      obtain ⟨nm, k, ty⟩ := m
-      cases kind
-      simp [foundm]
   split
   · next empty =>
-    rw [List.isEmpty_iff.1 empty] at source
-    cases source
-  · refine List.any_eq_true.2 ⟨(r, ver), source, ?_⟩
+    rw [List.isEmpty_iff.1 empty] at holder
+    cases holder
+  · refine List.any_eq_true.2 ⟨(r, ver), holder, ?_⟩
     simp [at_, valid, stored, value, sameHeld, held_same_refl]
 
 /-- The reference a variable holds, read whole, is live after later acts of the
@@ -455,7 +457,8 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : Spared h b since)
     (own : ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p → p.root ≠ q.root) :
     LiveReference st a0 inputs (before ++ .read name r [] :: since) a out v name := by
-  refine .held _ _ _ _ _ ?_
+  suffices both : heldReferenceValid (st.applyAll (before ++ .read name r [] :: since)) a v name = true ∧
+      (st.applyAll (before ++ .read name r [] :: since)).holdersOf name ≠ [] from .held _ _ _ _ _ both.1 both.2
   obtain ⟨first, tail⟩ := formed_append formed
   obtain ⟨one, later⟩ := formed_cons tail
   have wb : WF (st.applyAll before) := applyAll_wf laws w first
@@ -463,7 +466,8 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
   change contentIn (evalAll σ v (((st.applyAll before).perform (.read name r [])).applyAll since))
     ((((st.applyAll before).perform (.read name r [])).applyAll since).canon name) = some h at content
   change CoversUnder σ (((st.applyAll before).perform (.read name r [])).applyAll since) a v at covers
-  show heldReferenceValid (((st.applyAll before).perform (.read name r [])).applyAll since) a v name = true
+  show heldReferenceValid (((st.applyAll before).perform (.read name r [])).applyAll since) a v name = true ∧
+    (((st.applyAll before).perform (.read name r [])).applyAll since).holdersOf name ≠ []
   generalize st.applyAll before = s at *
   have ws := RootTypes.perform_wf laws wb one
   have wf := applyAll_wf laws ws later
@@ -488,7 +492,7 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     obtain ⟨rfl, _, _, valid, _, some_⟩ := took
     obtain ⟨h', content'⟩ := Option.isSome_iff_exists.1 some_
     have quiet := (perform_quiet laws wb _ one rfl).1
-    have there_ : b.store.get? q = some h' := by
+    have there_ : c.store.get? q = some h' := by
       obtain ⟨p, atp, agrees⟩ := (coversUnder_supply batch fresh covers0).2.2.2.1 (r, ver)
         (StateProof.mem_of_lookup _ isVer)
       rw [at_] at atp
@@ -510,12 +514,12 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
       rw [agrees.1, ← called, ← content_sub (u0.supply batch) wb.wellFormed ws.wellFormed quiet.adds.nodes k memk, called]
       exact inside
     -- every valuation gives the name that value, there and at the call
-    have named := (named_after (a := b) (prior := there) fun v' _ covers' =>
+    have named := (named_after (a := c) (prior := there) fun v' _ covers' =>
       whole_named laws wb.wellFormed one plain isVer covers' at_ there_ valid).2
     have kept := FormsProof.value_kept laws rest ws.wellFormed later (fun act mem => operand_naming (evals act mem))
       (fun w' from_ _ => named w' from_) v holds covers
     obtain rfl : h' = h := Option.some.inj (kept.symm.trans content)
-    have isValid : σ.refValid b.history q.root = true := by
+    have isValid : σ.refValid c.history q.root = true := by
       unfold holderValid at valid
       rw [at_] at valid
       simp only [Option.all_some, there_, Bool.or_eq_true] at valid
@@ -534,9 +538,11 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
         obtain ⟨n, mem, called, _⟩ := held
         rw [canon_unaliased alias_] at called
         exact .inl (by rw [← called]; exact has_of_mem mem)
-    refine heldBy_valid wf.wellFormed (by rw [canon name known]; exact held.later nodes)
-      (StateProof.mem_of_lookup _ (version.trans ((quiet.rootVer r).trans isVer))) (by rw [places]; exact at_) still
-      stored content
+    have holder := heldBy_holder wf.wellFormed (ref := name) (by rw [canon name known]; exact held.later nodes)
+      (StateProof.mem_of_lookup _ (version.trans ((quiet.rootVer r).trans isVer)))
+    exact ⟨holder_valid holder (by rw [places]; exact at_) still stored content, fun none_ => by
+      rw [none_] at holder
+      cases holder⟩
 
 end Read
 
