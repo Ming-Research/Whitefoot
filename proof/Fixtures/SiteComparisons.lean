@@ -82,7 +82,8 @@ def statesFormed (src : Source) : Bool :=
   (certifiedOf src).all fun l => (l.view secondCaseParams src).any fun v =>
     let places := v.iteration.accesses.filterMap fun a => if a.own then none else a.place.map (a.use.writes, ·)
     places.all fun (w, p) => places.all fun (w', q) => !(w || w') ||
-      (pairMerged secondCaseParams src true p q).any fun m => [false, true].all fun o => (m.ordered o).WellFormed
+      (pairMerged (memberReads secondCaseParams src) true p q).any fun m =>
+        [false, true].all fun o => (m.ordered o).WellFormed
 
 #eval show IO Unit from do
   let unformed := expected.filterMap fun (what, src, _) =>

@@ -5,7 +5,7 @@ import Whitefoot.SourceSites
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
-#2148, #2149, #2167 or #2190 is a limit of the model, not the draft's answer:
+#2149, #2167 or #2190 is a limit of the model, not the draft's answer:
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites

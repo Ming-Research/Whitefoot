@@ -263,7 +263,8 @@ def SiteCode.launchView (c : SiteCode) (pt : SourcePt) : SiteView SitePlace :=
 
 /-- Two places' offsets that are one value, as the judges take them
 (`sameOffsets`). -/
-def SiteCode.same (c : SiteCode) (p q : SitePlace) : List (Option Nat) := sameOffsets c.base.params c.base.source p q
+def SiteCode.same (c : SiteCode) (p q : SitePlace) : List (Option Nat) :=
+  sameOffsets (memberReads c.base.params c.base.source) p q
 
 /-- One valuation of the symbols of two sides (`siteSide`). -/
 def joinSides (v v' : Valuation) : Valuation
@@ -302,8 +303,8 @@ theorem joinSides_second {same : List (Option Nat)} {v v' : Valuation}
 def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
   views := c.launchView
   cells _ := siteCells
-  answers _ ask p q := siteAnswers c.base.params c.base.source ask p q
-  never _ ask p q := siteNever c.base.params c.base.source ask p q
+  answers _ ask p q := siteAnswers (memberReads c.base.params c.base.source) ask p q
+  never _ ask p q := siteNever (memberReads c.base.params c.base.source) ask p q
   loc _ q := some q.loc
   value := SiteValue c env
   side p q := siteSide (c.same p q)
@@ -329,7 +330,7 @@ theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c 
   rintro pt _ _ k k' p q ask l l' ⟨_, _, _, asked, el, el'⟩
   cases el
   cases el'
-  have says : siteSeparate c.base.params c.base.source ask p q = .proved := by
+  have says : siteSeparate (memberReads c.base.params c.base.source) ask p q = .proved := by
     cases ask with
     | none => exact asked
     | some rels =>
@@ -347,8 +348,8 @@ theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c 
 
 /-- This reading answers that two places are apart where the row keeps them
 so. -/
-theorem siteAnswers_apart (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace)
-    (a b : RPlace String) : siteAnswers prm src ask p q (.apart a b) = rowSeparates src p q := rfl
+theorem siteAnswers_apart {src : Source} (R : Reading src) (ask : Option (List Stated)) (p q : SitePlace)
+    (a b : RPlace String) : siteAnswers R ask p q (.apart a b) = rowSeparates src p q := rfl
 
 theorem rowSeparates_plain {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
     p.place.steps.all isPlain = true ∧ q.place.steps.all isPlain = true := by
@@ -401,10 +402,11 @@ of an offset the launch itself gives. -/
 def SiteAnswersHold (c : SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
     (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' →
-      (∀ x : Query String, x.isApart = false → siteAnswers c.base.params c.base.source ask p q x = true →
+      (∀ x : Query String, x.isApart = false → siteAnswers (memberReads c.base.params c.base.source) ask p q x =
+          true →
         (siteReading c env).Holds m₀ f (joinSides v v') x) ∧
       (∀ i j, (c.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)) ∧
-      siteNever c.base.params c.base.source ask p q = false
+      siteNever (memberReads c.base.params c.base.source) ask p q = false
 
 /-- An offset that two places both have, a literal or one a reference captured,
 has one number for two members of one launch. -/

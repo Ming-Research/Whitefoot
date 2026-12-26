@@ -25,9 +25,9 @@ namespace Kernel
 /-- The judgment never separates a binding from itself where two members begin
 with their accesses of it, whatever a certificate adds. Two members may write one
 binding each under a condition the other's excludes, further in. -/
-theorem siteSeparate_binding (prm : RowParams) (src : Source) (ask : Option (List Stated)) {p q : SitePlace}
+theorem siteSeparate_binding {src : Source} (R : Reading src) (ask : Option (List Stated)) {p q : SitePlace}
     {r : String} (dp : p.direct = true) (dq : q.direct = true) (hp : p.place = ⟨.binding r, []⟩)
-    (hq : q.place = ⟨.binding r, []⟩) : siteSeparate prm src ask p q = .unproved := by
+    (hq : q.place = ⟨.binding r, []⟩) : siteSeparate R ask p q = .unproved := by
   have same : ∀ shared answers, separatedBy shared answers p q = false := by
     intro shared answers
     unfold separatedBy SitePlace.loc
@@ -55,11 +55,11 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
   · subst hr
     exfalso
     rcases hsep with h | ⟨_, _, _, rels, _, _, h⟩
-    · have h : siteSeparate c.base.params c.base.source none p q = .proved := h
-      rw [siteSeparate_binding _ _ _ dp dq hp hq] at h
+    · have h : siteSeparate (memberReads c.base.params c.base.source) none p q = .proved := h
+      rw [siteSeparate_binding _ _ dp dq hp hq] at h
       cases h
-    · have h : siteSeparate c.base.params c.base.source (some rels) p q = .proved := h
-      rw [siteSeparate_binding _ _ _ dp dq hp hq] at h
+    · have h : siteSeparate (memberReads c.base.params c.base.source) (some rels) p q = .proved := h
+      rw [siteSeparate_binding _ _ dp dq hp hq] at h
       cases h
   · have hr' : r' ≠ r := fun h => hr h.symm
     simp [Place.overlaps, Place.covers, Place.binding, hr, hr']
