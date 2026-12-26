@@ -1207,7 +1207,9 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') 
 theorem openReadOnly (headers : R.HeadersMatchTheirStatements) (run : R.AgreedRun m)
     {st : Strand P} (mem : st ∈ m.strands) (set : st.readOnly = true) {g : Frame P} (hg : g ∈ st.frames)
     {b : Body Ty} {x : String} (opened : OpenIn R g b x) : b.readsOnly R.tc x = true :=
-  (run.fits st mem).2 headers.readOnly set g hg b x opened
+  (run.fits st mem).2 (fun m s st f callers o hd seen next fn j c a node path live found due mode words free
+    frames point at' => (headers m s st f callers o hd seen next fn j c a node path live found due mode words
+      free frames point at').1) set g hg b x opened
 
 end OpenStates
 
