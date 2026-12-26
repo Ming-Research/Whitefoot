@@ -278,7 +278,7 @@ the symbolic code does.**
 - `outer`: no reference a parameter was given does. -/
 theorem gives_back (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : StateLaws (R.setting src))
     (accepts : R.Accepts src) (reads : R.Reads src) (history : ReadsTrace (R.setting src) (R.history src))
-    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ []) {pi : PosInfo}
+    {pi : PosInfo}
     {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (some_ : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point ≠ [])
@@ -325,7 +325,7 @@ theorem gives_back (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : 
     -- The end its edge gives the code.
     obtain ⟨e, mem⟩ := List.exists_mem_of_ne_nil _ some_
     obtain ⟨x, exit, call, acts⟩ := back_edges four (by rw [← read.edges]; exact mem)
-    obtain ⟨y, there, at_, _, into⟩ := exit_end h accepts reads arms mem exit call
+    obtain ⟨y, there, at_, _, into⟩ := exit_end h accepts reads mem exit call
     rw [acts] at into
     have name : y.point.fn = f.point.fn := congrArg SPt.fn at_
     have pos : y.point.pos = f.point.pos := congrArg SPt.pos at_

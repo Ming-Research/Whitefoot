@@ -198,7 +198,6 @@ structure Returns : Prop where
   history : ReadsTrace (R.setting src) (R.history src)
   stands : stmtAt fn.body pos = some s0
   kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt"
-  arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ []
   each : ReleasesEach (R.params src)
   listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
     stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel
@@ -288,7 +287,7 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc := by
   have edge : OnEdge R src f st0 done :=
     returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
-  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each h.listed row.listed
+  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind low h.each h.listed row.listed
     (fun e mem => by rw [edges]; exact mem) (by rw [← edges]; exact row.some_)
     (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
     (fun x mem => wide x (List.mem_append_left _ mem)) h.apart

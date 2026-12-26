@@ -35,7 +35,7 @@ theorem untagged {p : SPt} (none_ : p.tag = "") (tag : String) : { { p with tag 
 which names the value the edge returns and has the state the edge's acts
 make. -/
 theorem exit_end (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src) (reads : R.Reads src)
-    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ []) {e : SymEdge (R.setting src)}
+    {e : SymEdge (R.setting src)}
     {x : SymExit} (mem : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (leaves : e.exit = some x) (noCall : e.call = none) :
     ∃ y ∈ (R.symbolic src).exits, { y.point with tag := "" } = SPt.of f.point ∧ y.value = x.value ∧
@@ -45,7 +45,7 @@ theorem exit_end (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts :
   subst same
   have same : t0 = s0 := Option.some.inj (stands.symm.trans h.stands)
   subst same
-  obtain ⟨e0, he0, at_⟩ := edge arms
+  obtain ⟨e0, he0, at_⟩ := edge
   have from_ : e.src = f.point := ((Formed.symEdges_fine _ _ _).2.1 e mem).1
   have reached : (reachable (entryOf g)
         (fnEdges (R.params src) (R.stateParams src) (R.source src) g).2).contains e0.src = true ∧

@@ -13,7 +13,8 @@ scope at its later points.
 
 namespace ReturnScopes
 
-open Kernel Fixture RootTypes
+open Kernel Fixture
+open RootTypes hiding params
 
 /-- The phases at which a return or a propagation has a row of its own. -/
 def phases : List Nat := [0, 1, 4, 9, 11, 12, 13, 14, 17]
@@ -24,7 +25,7 @@ for. -/
 def points (text : String) : List ((SPos × Nat) × List String × List String) :=
   ((DeclaredPlaces.treeOf text).bind fun tree => do
     let src := readSource tree
-    let c := DeclaredPlaces.symOf tree none params
+    let c := DeclaredPlaces.symOf tree none RootTypes.params
     let f ← src.fn? "go"
     return (bodyPositions f.body).flatMap fun pos =>
       match posInfo f pos with
@@ -84,7 +85,7 @@ def b (x : String) (pos : SPos) : String := binderName x pos
 /-- A binding of a branch that has ended is no root where the branches meet. -/
 def ended : Option Bool :=
   (DeclaredPlaces.treeOf branched).bind fun tree =>
-    (stateAt (DeclaredPlaces.symOf tree none params) srcDerives { fn := "go", pos := [2], phase := 0 }).map fun st =>
+    (stateAt (DeclaredPlaces.symOf tree none RootTypes.params) srcDerives { fn := "go", pos := [2], phase := 0 }).map fun st =>
       (st.rootVer (b "b" [1, 0, 0])).isNone
 
 #guard ended == some true

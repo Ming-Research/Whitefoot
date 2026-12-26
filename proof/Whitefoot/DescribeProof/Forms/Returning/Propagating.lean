@@ -639,7 +639,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       · exact kept_own (List.mem_append_right (slotNames fn pos) mem)
     refine returning_does (k := 1) (aside := outcomeName pos ::
         (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
-      h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each
+      h.here row h.accepts h.reads h.history h.stands h.kind low h.each
       (by rw [h.listed, edges, failure, exits]) listed (fun e mem => List.mem_append_right _ mem) returningEdges_some
       ⟨edge5, fun root mem fn' _ pos' => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
         fun start sig begins same z param => ?_⟩

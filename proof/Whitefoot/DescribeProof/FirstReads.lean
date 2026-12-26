@@ -778,7 +778,7 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, none_, moves]
-        exact stmt _ rfl _ _
+        exact stmt { fn := pt.fn, pos := pt.pos, phase := pt.phase } rfl _ _
       | some m =>
         simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
         exact stmt { fn := pt.fn, pos := pt.pos, phase := pt.phase } rfl _ _

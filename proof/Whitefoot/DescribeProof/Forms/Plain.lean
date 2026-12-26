@@ -102,9 +102,9 @@ theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.
   refine ⟨{ pi with stmt := pm.stmt, scope := pm.names pt.pos ++ pi.scope },
     { actReads prm sp src fn pt with
       names := pm.names pt.pos ++ scopeAt fn pt.pos
-      exprTy := fun e => sp.exprTy fn pt.pos (pm.written (s0.stmt.tokens.length * 4 + 8) e) },
+      exprTy := fun e => sp.exprTy fn pt.pos (pm.written e) },
     s0.stmt.tokens.length * 4 + 8,
-    pm.written (s0.stmt.tokens.length * 4 + 8), {
+    pm.written, {
     row := fun act => ?_
     edges := ?_
     scope := by rw [scope]

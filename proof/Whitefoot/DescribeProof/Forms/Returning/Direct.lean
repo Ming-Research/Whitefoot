@@ -301,7 +301,6 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (accepts : R.Accepts src) (reads : R.Reads src) (history : ReadsTrace (R.setting src) (R.history src))
     (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt")
-    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) (each : ReleasesEach (R.params src))
     {exit : Option SymExit} {k : Nat} {es : List (SymEdge (R.setting src))}
     (listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point = es)
@@ -490,7 +489,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
           rw [ite_eq_right atomic, ite_eq_right joins, ← named, isSlots, split_,
             owes_same each ⟨name, pos, phase, none⟩ ([], 0) f.readAct, ite_eq_left owes, gives]
           exact mem
-        obtain ⟨y, there, at_, val, into⟩ := exit_end (x := x) h accepts reads arms mem' (by rw [isE]) (by rw [isE])
+        obtain ⟨y, there, at_, val, into⟩ := exit_end (x := x) h accepts reads mem' (by rw [isE]) (by rw [isE])
         rw [isE] at into
         refine ended_along h row.laws accepts reads history there at_ into along formed made beside outer entries
           fun v holds covers => ?_
