@@ -1,0 +1,417 @@
+import Whitefoot.Realize
+
+/-!
+# What an activation keeps of the paths it was passed [EFF-5, REF-1]
+
+EFF-5 judges the arguments of a call on the paths of the caller's code. The
+places the callee's row and contract name are read in the store of the machine
+in question, where a window part may have moved since the call. So the call's
+verdict is applied to that store: the argument's path, under the caller's
+values at the call, still selects there what was passed
+(`ArgumentsStillSelectAt`), and the callee's steps go on from it as the steps
+the call substituted do (`PathsResolveByStep`, `CoverPositionsKeptAt`).
+
+`CoversApart` is what then holds of an activation: two of its covers at
+different reference parameters, one a write, select storage apart in the
+present store. `RowApartOn` is what the answer of a node of its function
+(`rowApart`) says of it.
+
+The caller may have gone on, or ended, since the call. Its references are read
+as they were at the call and every other root in the present store
+(`Store.recall`).
+-/
+
+namespace Kernel
+
+variable {T K C P : Type}
+
+/-- Whether a footprint step is an unknown descendant. -/
+def FootStep.isBelow : FootStep → Bool
+  | .plain s | .position s _ => s.isBelow
+
+/-- Whether no path of a boundary's row or contract names an unknown
+descendant, which no source writes [EFF-1]. The reading of a program (#762)
+proves it of the boundaries it reads. -/
+def Boundary.NamesNoSummary [ContractReads K] (b : Boundary T K) : Prop :=
+  (∀ e ∈ b.row, e.steps.any RStep.isBelow = false) ∧
+    ∀ k ∈ b.requires ++ b.ensures, ∀ x ∈ ContractReads.reads k, x.steps.any FootStep.isBelow = false
+
+/-! ## Two lists of steps read alike -/
+
+/-- A step with the symbols its positions captured left out: its kind, its
+field, payload, part or measure, and its base type. -/
+def StepR.shape : StepR T → StepR T
+  | .index t _ => .index t 0
+  | .key _ => .key 0
+  | .keys _ => .keys 0
+  | .segment t _ => .segment t 0
+  | .range t _ _ => .range t 0 0
+  | .page t _ => .page t 0
+  | s => s
+
+/-- The steps have one shape, each as the step at its place. -/
+def SameShapes (ts us : List (StepR T)) : Prop := ts.map StepR.shape = us.map StepR.shape
+
+/-- Whether a step selects a range of elements or a set of entries. -/
+def StepR.many : StepR T → Bool
+  | .keys _ | .segment .. | .range .. | .segAll _ | .page .. | .part .. => true
+  | _ => false
+
+/-- Both steps subscript, or both take a part by its ends. From a range's
+elements neither reads the base type it names (`selStep`). -/
+def StepR.bothSlice : StepR T → StepR T → Bool
+  | .index .., .index .. | .range .., .range .. => true
+  | _, _ => false
+
+/-- The steps have one shape, each as the step at its place, but that a
+subscript or a part taken of a range (`many`) may name another base type: a
+callee that takes a range names the range's own type [TYPE-8, REF-4], where the path of
+its argument goes on from the storage the range was taken of. -/
+def SameFrom : Bool → List (StepR T) → List (StepR T) → Prop
+  | _, [], [] => True
+  | many, a :: ts, b :: us => (a.shape = b.shape ∨ many = true ∧ a.bothSlice b = true) ∧ SameFrom a.many ts us
+  | _, _, _ => False
+
+/-- Whether a location ends in a step that selects a range or a set. -/
+def Loc.endsMany : Loc T → Bool
+  | .path p => p.steps.getLast?.any StepR.many
+  | .cover _ _ suffix _ => suffix.getLast?.any StepR.many
+
+/-- Each position of the first steps under the first valuation has the value of
+the position at its place in the second steps under the second. -/
+def SamePositions (v w : Valuation) (ts us : List (StepR T)) : Prop :=
+  ts.map (fun s => s.syms.map v) = us.map (fun s => s.syms.map w)
+
+/-- A resolved place meets its bounds and shapes in a store (`RPlace.heldAt`)
+and selects `x` there. -/
+def RPlace.Stands [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (p : RPlace T)
+    (x : Sel) : Prop :=
+  p.heldAt tc val st act = true ∧ concretize tc val st act p = some x
+
+/-- Every place a selection holds, and the base of its range, has a root of
+which `ok` holds. -/
+def Sel.RootsIn (x : Sel) (ok : Root → Prop) : Prop :=
+  (∀ p ∈ x.places, ok p.root) ∧ ∀ b ∈ x.base?, ok b.root
+
+/-! ## The references of an activation as they were -/
+
+/-- Whether a root holds a reference. -/
+def Store.holdsReference (s : Store) (r : Root) : Bool := (s.root? r).any (·.targets.isSome)
+
+/-- Whether `Store.recall` reads root `r` in the earlier store: a binding of
+the activation that holds a reference in one of the two. -/
+def Store.recalls (before now : Store) (act : ActId) : Root → Bool
+  | .binding a x => a == act &&
+      (before.holdsReference (.binding a x) || now.holdsReference (.binding a x))
+  | _ => false
+
+/-- The store `now` with the references of activation `act` as they were in
+`before`: each binding of it that holds a reference in either holds what it
+held in `before`. Every other root, the activation's own storage included,
+holds what it does now. -/
+def Store.recall (before now : Store) (act : ActId) : Store :=
+  { now with
+    roots := (now.roots.filter fun e => !before.recalls now act e.1) ++
+      before.roots.filter fun e => before.recalls now act e.1 }
+
+/-! ## A cover and the paths a call substitutes for it -/
+
+/-- The reference parameters that the kept positions of a contract read name
+beside the one it reads through (`footprintAt`). -/
+def FootRead.others (rd : FootRead) : List String :=
+  (((keptValues rd.steps).flatMap Term.names).filter (· != rd.param)).eraseDups
+
+/-- The steps of a contract read, its kept positions standing for the values
+the arguments give them (`footprintAt`). -/
+def FootRead.stepsAt (rd : FootRead) (entry : Bool) (callee : Boundary T K) (args : List CallArg)
+    (chosen : List (String × CodePath)) : List RStep :=
+  keepOrWiden (rd.steps.map (FootStep.rename (positionAtCall entry callee args chosen)))
+
+/-- The path `ch` gives each parameter of `xs` a reference argument supplies. -/
+def Boundary.chosenPaths (callee : Boundary T K) (args : List CallArg) (ch : String → CodePath) (xs : List String) :
+    List (String × CodePath) :=
+  xs.filterMap fun x =>
+    match callee.argument args x with
+    | some (.ref _) => some (x, ch x)
+    | _ => none
+
+/-- `ComparedAs callee args ch w c q`: the call compares path `q` for the
+callee's cover `c`, a write where `w` says so (`comparedCovers`), where `ch`
+gives the path of each reference argument: an entry of the row substituted
+(`Boundary.substRow`), or a read of the contract (`footprint`). -/
+inductive ComparedAs [ContractReads K] (callee : Boundary T K) (args : List CallArg) (ch : String → CodePath) :
+    Bool → CodePath → CodePath → Prop
+  | row (e : Entry) : e ∈ callee.row →
+      ComparedAs callee args ch (e.cat == .writes) { root := .refParam e.root, steps := e.steps }
+        { ch e.root with steps := (ch e.root).steps ++ e.steps.map (substStep callee args) }
+  | read (k : K) (rd : FootRead) (own : List (String × CodePath)) : k ∈ callee.requires ++ callee.ensures →
+      rd ∈ ContractReads.reads k → rd.isCapturedLength callee.params = false →
+      own ∈ pathChoices callee (selfArgs callee) rd.others →
+      ComparedAs callee args ch false
+        { root := .refParam rd.param,
+          steps := rd.stepsAt true callee (selfArgs callee) ((rd.param, ⟨.refParam rd.param, []⟩) :: own) }
+        { ch rd.param with
+          steps := (ch rd.param).steps ++
+            rd.stepsAt false callee args ((rd.param, ch rd.param) :: callee.chosenPaths args ch rd.others) }
+
+/-! ## What holds of an activation -/
+
+/-- A cover of the function's own paths at parameter `x`, with the steps it
+resolves to at the point. -/
+def OverlapAt.CoverAt [ContractReads K] (o : OverlapAt T) (self : Boundary T K) (w : Bool) (x : String)
+    (ts : List (StepR T)) : Prop :=
+  ∃ c, (w, c) ∈ comparedCovers self ∧ c.root = .refParam x ∧ o.resolve c = some (.path ⟨.refParam x, ts⟩)
+
+/-- The covers a caller of `bnd` compares keep apart in a store, for
+activation `act`, as they resolve at a point (`o`): the caller compared
+exactly these across two arguments [EFF-5].
+
+- `apart`: two covers at different reference parameters, one a write, that
+  meet their bounds and shapes select storage apart, bases of ranges included
+  (`Sel.beside`).
+- `around`: where one of the two ends sooner, what the other selects clears the
+  storage it ends at (`Sel.clears`).
+- `constant`: a parameter the row writes refers to no named constant. -/
+structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o : OverlapAt T) (val : Valuation)
+    (now : Store) (act : ActId) : Prop where
+  apart : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ X Y,
+    (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X →
+    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → X.beside Y
+  around : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ k Z Y,
+    (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z →
+    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → Y.clears Z
+  constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
+    u.RootsIn fun R => ∀ k, R ≠ .constant k
+
+/-- What a node's answer that two places of different roots are apart
+(`rowApart`) says of a store: a place that meets its bounds and shapes is
+beside the other where that one does too, and clears the storage of every
+part of the other's path that does. -/
+def RowApartOn [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (val : Valuation)
+    (now : Store) (act : ActId) : Prop :=
+  ∀ (p q : RPlace T) (y : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    q.Stands o.tc val now act y →
+    (∀ x, p.Stands o.tc val now act x → x.beside y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
+
+/-! ## The premises -/
+
+/-- Point `pt` is at node `k` of function `gn`, which has body `b`. -/
+structure AtNode (prog : Prog T K) (r : Realization T P) (pt : P) (gn : String) (k : Nat) (g : Fn T K)
+    (b : BodyView T) : Prop where
+  site : r.site pt = some (gn, k)
+  fn : prog.fn? gn = some g
+  body : g.body = some b
+
+/-- The step of strand `s` at machine `m₀` runs a row of frame `g` and gives
+machine `m₁`, in which activation `act` has begun: no frame of `m₀` is of it
+and one of `m₁` is. -/
+structure BeginsAt [Code C P] (c : C) (env : Env) (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P)
+    (m₁ : Machine P) (act : ActId) : Prop where
+  running : RunningFrame c env m₀ s st g
+  step : stepBy c env m₀ s = some m₁
+  fresh : ∀ y ∈ m₀.strands, ∀ h ∈ y.frames, h.act ≠ act
+  begun : ∃ y ∈ m₁.strands, ∃ h ∈ y.frames, h.act = act
+
+/-- The frame an execution begins with. -/
+def startFrame [Code C P] (c : C) : Frame P := { point := Code.entry c, act := ([], 0), origin := [] }
+
+/-- Owed by the reading of a program (#762): what place resolution [REF-1] and
+the reading's names give of the paths chapter 9 compares, at the points of a
+function's body its entry reaches.
+
+- `cells`: the points read one table of the types' cells.
+- `rooted`: a resolved path keeps its root.
+- `resolved`: a location's known prefix holds no referent step.
+- `appended`: steps appended to a path, none an unknown descendant, are
+  appended to its location, one for each.
+- `cut`: a path that ends sooner resolves to its location cut short.
+- `own`: a cover resolves to a path from its reference parameter, with steps
+  of the same shapes at every point of the function.
+- `call`: the path a call compares for a cover of its callee resolves to the
+  argument's location with steps of the shapes the cover has in the callee, the
+  base type of a step from a range apart (`SameFrom`).
+- `selfTail`: a self-tail transfer names its own function. -/
+structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
+  cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
+  rooted : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.root = a.root
+  resolved : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.hasDeref = false
+  appended : ∀ fn i (a : CodePath) (ss : List RStep) l, ss.any RStep.isBelow = false →
+    (r.states fn i).resolve { a with steps := a.steps ++ ss } = some l →
+    ∃ l' ts, (r.states fn i).resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length
+  cut : ∀ fn i (a : CodePath) n l l', (r.states fn i).resolve a = some l →
+    (r.states fn i).resolve { a with steps := a.steps.take n } = some l' → l'.CutOf l
+  own : ∀ fn f b i w c x l, prog.fn? fn = some f → f.body = some b → i ∈ reachableVertices b →
+    (w, c) ∈ comparedCovers f.boundary → c.root = .refParam x → (r.states fn i).resolve c = some l →
+    ∃ ts, l = .path ⟨.refParam x, ts⟩ ∧ ∀ j ∈ reachableVertices b,
+      ∃ us, (r.states fn j).resolve c = some (.path ⟨.refParam x, us⟩) ∧ SameShapes ts us
+  call : ∀ gn g gb k site f b i ch w c q x ts l, prog.fn? gn = some g → g.body = some gb →
+    k ∈ reachableVertices gb → (gb.node k).callSite? = some site → prog.fn? site.callee = some f →
+    f.body = some b → i ∈ reachableVertices b → ComparedAs f.boundary site.args ch w c q →
+    c.root = .refParam x → (∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths) →
+    (r.states site.callee i).resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states gn k).resolve q = some l →
+    ∃ l' us, (r.states gn k).resolve (ch x) = some l' ∧ l = l'.extend us ∧ SameFrom l'.endsMany ts us
+  selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
+    facts.directSelf = true → site.callee = gn
+
+/-- `ch` names, for each reference argument of a call, the path of its set that
+the reference passed was formed from: what the parameter's referent is in the
+store after the call begins what the path selected at the call [REF-1]. A
+reference to a page holds the elements the page had when it was formed, and its
+path selects those placed since as well [REF-4]. -/
+def PassedPaths [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String) (k : Nat)
+    (callee : Boundary T K) (args : List CallArg) (m₁ : Machine P) (act : ActId) (ch : String → CodePath) : Prop :=
+  ∀ x paths, callee.argument args x = some (.ref paths) → ch x ∈ paths ∧
+    ∃ u u', r.selectedAt m₀ g gn k (ch x) = some u' ∧ rootSel m₁.store act (.refParam x) = some u ∧ u.IsPrefix u'
+
+/-- Owed by part L4 [REF-1, OP-4]: where a step before machine `m` began an
+activation at a call node, each reference passed was formed from a path of its
+argument's set (`PassedPaths`) that meets its bounds and shapes there
+(`Realization.standsAt`). A reference is formed within its bounds and ends when
+an operation takes its storage away, and chapter 9 judges neither. -/
+def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (m₁ : Machine P) (act : ActId) (gn : String)
+    (k : Nat) (gf : Fn T K) (gb : BodyView T) (site : CallSite) (callee : Boundary T K),
+    BeginsAt c env m₀ s st g m₁ act → Reaches c env m₁ m → AtNode prog r g.point gn k gf gb →
+    (gb.node k).callSite? = some site → boundaryOf prog site.callee = some callee →
+    ∃ ch, PassedPaths r m₀ g gn k callee site.args m₁ act ch ∧
+      ∀ x paths, callee.argument site.args x = some (.ref paths) → r.standsAt m₀ g gn k (ch x) = true
+
+/-- Owed by part L4's frame invariant (#814): at each frame of machine `m`, one
+that waits or owes releases included, the references the store holds are well
+formed for its activation (`heldWellFormed`). -/
+def FramesHoldReferencesAt (m : Machine P) : Prop :=
+  ∀ y ∈ m.strands, ∀ h ∈ y.frames, heldWellFormed m.store h.act = true
+/-- Owed by the reading's valuation (#762) and part L4's of a frame's captured
+symbols [EFF-1, STATE-6]: at each running frame of machine `n`, each position
+of a cover of its function, whatever term it is, has the value it had where the
+frame's activation began. Where a step at a call node began it, that is the
+value the caller gave the position the call put for it; where another step did,
+an overlapped run's start of its members [WAIT-2], the value for the starter;
+and in the entry's first activation, the value at the body's entry node.
+Where the body assigns a value parameter that a position names, the reading
+names the assigned value apart. -/
+def CoverPositionsKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (n : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
+    RunningFrame c env n s st fr → AtNode prog r fr.point fn i f b →
+    (∀ m₀ s₀ st₀ g m₁ gn k gf gb site ch w cv q x ts l us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act →
+      Reaches c env m₁ n → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+      site.callee = fn → PassedPaths r m₀ g gn k f.boundary site.args m₁ fr.act ch →
+      ComparedAs f.boundary site.args ch w cv q → cv.root = .refParam x →
+      (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
+      (r.states gn k).resolve (ch x) = some l → (r.states gn k).resolve q = some (l.extend us) →
+      SamePositions (r.val n fr) (r.val m₀ g) ts us) ∧
+    (∀ m₀ s₀ st₀ g m₁ k w cv x ts us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
+      AtNode prog r g.point fn k f b → (b.node k).callSite? = none → (w, cv) ∈ comparedCovers f.boundary →
+      (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
+      (r.states fn k).resolve cv = some (.path ⟨.refParam x, us⟩) →
+      SamePositions (r.val n fr) (r.val m₀ g) ts us) ∧
+    (fr.act = ([], 0) → ∀ w cv x ts us, (w, cv) ∈ comparedCovers f.boundary →
+      (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
+      (r.states fn b.entry).resolve cv = some (.path ⟨.refParam x, us⟩) →
+      SamePositions (r.val n fr) (r.val (Machine.start c) (startFrame c)) ts us)
+
+/-- Whether the covers' parameters refer, in activation `act` of store
+`later`, to what they did in activation `first` of store `before`, and what
+they refer to holds no reference of either activation. -/
+def SameReferents [ContractReads K] (self : Boundary T K) (now later : Store) (act : ActId) (before : Store)
+    (first : ActId) : Prop :=
+  ∀ w cv x u, (w, cv) ∈ comparedCovers self → cv.root = .refParam x → rootSel later act (.refParam x) = some u →
+    rootSel before first (.refParam x) = some u ∧
+      u.RootsIn fun R => later.recalls now act R = false ∧ before.recalls now first R = false
+
+/-- An activation that a chain of steps begun in activation `act`, none of
+them after machine `m`, ends in: `act` itself, or one that a step of a frame
+of such an activation began. -/
+inductive BegunFrom [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) : ActId → Prop
+  | self : BegunFrom c env m act act
+  | step {m₀ m₁ : Machine P} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId} :
+      BegunFrom c env m act g.act → BeginsAt c env m₀ s st g m₁ next → Reaches c env m₁ m →
+      BegunFrom c env m act next
+
+/-- Activation `act` has not ended for good at machine `m`: it, or an
+activation begun from it, has a frame there. An activation that called or
+started one with a frame waits for it or has yet to join it [WAIT-3], and one
+that ended by a self-tail transfer left its reference arguments to the
+activation the transfer began [FN-10]. Once `act` and all it began have ended,
+its caller may write what it lent. -/
+def InUse [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) : Prop :=
+  ∃ y ∈ m.strands, ∃ h ∈ y.frames, BegunFrom c env m act h.act
+
+/-- What the references activation `act` was passed select in the store of
+machine `m`: at each running frame of the activation at a machine before it,
+they are what the paths that named them still select in that store.
+
+Where a step at a call node began the activation, the path of each argument
+that a cover names selects, under the caller's values at the step and with its
+references as they were then (`Store.recall`), a selection the parameter's
+referent begins (`Sel.IsPrefix`), within its bounds and shapes: a page's path
+selects the elements placed at the window's end since [REF-4, OP-10]. The
+references of that store are well formed for the caller. An overlapped run's
+member has its starter's referents [WAIT-2], and the entry's first activation
+those it began with. -/
+def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) (act : ActId) : Prop :=
+  ∀ (n : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (b : BodyView T), Reaches c env n m → RunningFrame c env n s st fr → fr.act = act →
+    AtNode prog r fr.point fn i f b →
+    (∀ m₀ s₀ st₀ g m₁ gn k gf gb site, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
+      AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → site.callee = fn →
+      heldWellFormed (m₀.store.recall m.store g.act) g.act = true ∧
+      ∃ ch, PassedPaths r m₀ g gn k f.boundary site.args m₁ fr.act ch ∧
+        ∀ w cv x u, (w, cv) ∈ comparedCovers f.boundary → cv.root = .refParam x →
+          rootSel n.store fr.act (.refParam x) = some u →
+          (∃ paths, f.boundary.argument site.args x = some (.ref paths)) ∧
+          (u.RootsIn fun R => n.store.recalls m.store fr.act R = false ∧ m₀.store.recalls m.store g.act R = false) ∧
+          ∃ l u', (r.states gn k).resolve (ch x) = some l ∧
+            l.heldAt (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m.store g.act) g.act (r.targets m₀ g) = true ∧
+            l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m.store g.act) g.act (r.targets m₀ g)
+              = true ∧
+            l.select (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m.store g.act) g.act (r.targets m₀ g)
+              = some u' ∧
+            u.IsPrefix u') ∧
+    (∀ m₀ s₀ st₀ g m₁ k, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
+      AtNode prog r g.point fn k f b → (b.node k).callSite? = none →
+      SameReferents f.boundary m.store n.store fr.act m₀.store g.act) ∧
+    (fr.act = ([], 0) →
+      SameReferents f.boundary m.store n.store fr.act (Machine.start c : Machine P).store ([], 0))
+
+/-- An open statement's content (`ArgumentsStillSelect`), of the store of one
+machine `m`: each activation in use there (`InUse`) keeps its arguments
+(`ActivationKeepsArguments`). -/
+def ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ act, InUse c env m act → ActivationKeepsArguments c env prog r m act
+
+/-- A condition on the trusted base that starts the entry with its invocation
+inputs [PROG-3], as chapter 9's proofs read it; part L14 states that condition
+of the arguments themselves (`EntryMeets`, `Safety.lean`). What the entry was
+passed keeps its covers apart (`CoversApart`) in the store of machine `m`, as
+the caller of every other activation proves of its arguments [EFF-5]: the
+places its row and contract name at its body's entry node, bases of ranges and
+the storage a path cut short ends at included. It is the base of
+`RowApartSound`'s induction over activations. -/
+def EntryReferentsApartAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+    CoversApart f.boundary (r.states fn b.entry) (r.val (Machine.start c) (startFrame c))
+      ((Machine.start c : Machine P).store.recall m.store ([], 0)) ([], 0)
+
+/-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-2,
+WAIT-1]: at a running frame of machine `m`, what a reference parameter of its
+function refers to has other roots than the state an atomic statement of the
+function opens. It speaks of no other state root: a parameter may name a state
+its caller opened. Part L4's `ParameterStateApart` proves it of the steps of
+chapter 7's view of the same program. `RowApartSound` takes it for the case of
+a reference parameter beside an opened state (`besideOpened`), which no call
+compared. -/
+def ParametersMissOpenedStatesAt [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (x a : String) (u v : Sel),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    f.boundary.refParams.contains x = true → (r.states fn i).opened.contains a = true →
+    rootSel m.store fr.act (.refParam x) = some u → rootSel m.store fr.act (.state a) = some v →
+    u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
+
+end Kernel

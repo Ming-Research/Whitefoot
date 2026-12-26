@@ -24,6 +24,8 @@ import Fixtures.CallPlaces
 import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
+import Fixtures.CallConditions
+import Fixtures.ArgumentPaths
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
@@ -289,3 +291,5 @@ import Fixtures.ViewsAgree
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.ReadCover
+import Fixtures.CallRowCover

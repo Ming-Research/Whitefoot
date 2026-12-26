@@ -35,8 +35,8 @@ def HeadPaid (prog : Prog T K) (r : Realization T P) (to : Option Place) (md : M
   | [] => True
   | f :: fs => (∀ n, next? md = some n → Paid prog r (dueOf to fs f) n) ∧ AllPaid prog r to (f :: fs)
 
-/-- What the entry of a started context owes: the function a start with a
-destination enters returns one value. -/
+/-- The function a start with a destination enters returns one value, which
+`Laid.starts_paid` (`Progress.lean`) reads from `sourceCallEnds`. -/
 def StartsPaid [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
   ∀ (f : Frame P) (fn : String) (e : P) (args : List (String × Held)) (dest : Option Place) (next : P)
     (walk : Option (Owned → List ObjId)), At prog r f.point fn → Ends c f (.start e args dest next walk) →
@@ -126,7 +126,7 @@ theorem Laid.paid_call (h : Laid prog c r env) {f : Frame P} {fn : String} {e : 
         · cases eq
     · cases eq
     · cases eq
-    · exact False.elim other
+    · exact False.elim other.1
   | ended end_ =>
     rw [(h.members.1 f.point fn end_).2.2.2 f.act] at ran
     have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs _ := ran
@@ -153,7 +153,7 @@ theorem Laid.paid_tail (h : Laid prog c r env) {ds : List Place} {f : Frame P} {
       rw [fn_name hf'] at entry
       exact ⟨(h.members.2.2.1 fn e entry).1, (h.members.2.2.1 fn e entry).2, fn, fd, to, hf, count⟩
     · cases eq
-    · exact False.elim other
+    · exact False.elim other.1
   | ended e' =>
     rw [end_] at e'
     cases e'
@@ -178,7 +178,7 @@ theorem Laid.paid_return (h : Laid prog c r env) {ds : List Place} {f : Frame P}
     · cases eq
     · cases eq
       exact len
-    · exact False.elim other
+    · exact False.elim other.1
   | ended e =>
     rw [end_] at e
     cases e
@@ -190,7 +190,8 @@ theorem Laid.paid_return (h : Laid prog c r env) {ds : List Place} {f : Frame P}
       exact len
 
 theorem Laid.paid_move (h : Laid prog c r env) {to : Option Place} {fs gs : List (Frame P)} {md md' : Mode P}
-    (move : Move c fs md gs md') (points : Chained prog r md fs) (old : HeadPaid prog r to md fs) :
+    {new : ActId → Prop}
+    (move : Move c new fs md gs md') (points : Chained prog r md fs) (old : HeadPaid prog r to md fs) :
     HeadPaid prog r to md' gs := by
   cases move with
   | still next _ _ =>
@@ -204,20 +205,20 @@ theorem Laid.paid_move (h : Laid prog c r env) {to : Option Place} {fs gs : List
     refine ⟨fun n e => ?_, old.2⟩
     obtain rfl := Option.some.inj (next.symm.trans e)
     exact h.paid_on ends old.2.1 mem
-  | call ends =>
+  | call ends _ =>
     obtain ⟨fn, at_, _⟩ := points
     exact headPaid_run ⟨h.paid_call at_ ends, h.paid_on ends old.2.1 (List.mem_singleton.mpr rfl), old.2.2⟩
   | inOrder ends members =>
-    exact headPaid_run (paid_members (fun g hg => (members g hg).2)
+    exact headPaid_run (paid_members (fun g hg => (members g hg).2.1)
       ⟨h.paid_on ends old.2.1 (List.mem_singleton.mpr rfl), old.2.2⟩)
   | ret _ => exact headPaid_run old.2.2
-  | tail ends => exact headPaid_run ⟨h.paid_tail ends old.2.1, old.2.2⟩
+  | tail ends _ => exact headPaid_run ⟨h.paid_tail ends old.2.1, old.2.2⟩
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem paid_born (starts : StartsPaid c prog r) {fs : List (Frame P)} {md : Mode P}
-    {y : Strand P} (born : Born c fs y) (points : Chained prog r md fs) :
+    {y : Strand P} {new : ActId → Prop} (born : Born c new fs y) (points : Chained prog r md fs) :
     HeadPaid prog r y.resultTo y.mode y.frames := by
-  obtain ⟨mode, f, rest, g, rfl, frames, _, how⟩ := born
+  obtain ⟨mode, f, rest, g, rfl, frames, _, _, how⟩ := born
   obtain ⟨fn, at_, _⟩ := points
   rw [mode, frames]
   rcases how with ⟨e, args, dest, next, walk, ends, rfl, to⟩ | ⟨_, _, _, _, _, to⟩

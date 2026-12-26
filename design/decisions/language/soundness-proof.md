@@ -858,16 +858,3 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
-
-### decision l6-guard-stops-are-judged-with-the-row-that-begins-the-statement
-In the Lean model, the relation between a node and its row bounds why an atomic guard's test may stop, in the clause for the row that begins the statement, for placed and supplied points alike.
-- rejected: an agent proposed a separate premise for it; the architect rejected it for the owner, because it adds a field to the safety composition and still needs a condition on supplied definitions, while the relation already bounds every other stop reason of the same row.
-
-### decision l6-member-entries-are-reachable-nodes
-The Lean model asks that the first point of an overlapped run's member is at a node the body's entry reaches, or where a member ends.
-- rejected: an agent proposed asking that it is at a statement of the body; the architect rejected it for the owner, because every iteration's entry would have to be numbered as a statement, while block entries may be numbered apart from statements.
-
-### decision l6-frame-facts-rest-on-one-classification-of-moves
-The Lean proofs of chapter 9's facts about frames are inductions over one lemma that says what a step does to each strand's frames and mode, and that names no program, layout or body.
-- rejected: an agent proposed one invariant that also holds the counts of results; the architect rejected it for the owner, because it could not be proved before the correction of starts and would hold up the two statements that need no counts.
-- rejected: an agent proposed one induction on the machine for each statement; the architect rejected it for the owner, because each would repeat the split over every control and be edited at each change of a machine step.

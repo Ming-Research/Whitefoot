@@ -687,6 +687,7 @@ import Whitefoot.OwnProofs.KeySetHeads
 import Whitefoot.OwnProofs.RowKeyEdits
 import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.RowCuts
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
@@ -891,8 +892,15 @@ import Whitefoot.Match
 import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
+import Whitefoot.ArgumentPaths
+import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
+import Whitefoot.CallProof.ExecutionEnd
+import Whitefoot.CallProof.HostHistory
+import Whitefoot.CallProof.HostWrites
+import Whitefoot.CallProof.MatchArms
+import Whitefoot.CallProof.Transfers
 import Whitefoot.CallProof.Graph
 import Whitefoot.CallProof.FrameMoves
 import Whitefoot.CallProof.NodeEnds
@@ -903,6 +911,11 @@ import Whitefoot.CallProof.ResultCounts
 import Whitefoot.CallProof.Handoff
 import Whitefoot.CallProof.Progress
 import Whitefoot.CallProof.Forwarding
+import Whitefoot.CallProof.Walks
+import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.Beginnings
+import Whitefoot.CallProof.RowApart
+import Whitefoot.CallProof.Arguments
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -1255,6 +1268,7 @@ import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows

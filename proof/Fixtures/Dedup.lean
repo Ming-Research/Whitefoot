@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Covers
 import Whitefoot.CallStatements
 import Fixtures.Calls
 
@@ -151,15 +152,40 @@ def realOf (layout : List (Pt × String × Nat)) (entries : String → Option Pt
   { site := siteIn layout, entry := entries, states := fun _ _ => overlapAt [], val := fun _ _ _ => 0,
     variantOf := fun _ _ => none, okTag := 0, errTag := 1 }
 
+def isRef : CallArg → Bool
+  | .ref _ => true
+  | .byValue .. => false
+
+def passesRefs (site : CallSite) : Bool := site.args.all isRef
+
+/-- Whether each call of a program passes references only. -/
+def refsOnly {T K : Type} (prog : Prog T K) : Bool :=
+  prog.all fun f => f.body.all fun b => b.nodes.all fun n => n.callSite?.all passesRefs
+
+/-- Such a program passes no integer by value. -/
+theorem valueArgs_none {T K C : Type} [Code C Pt] {c : C} {env : Env} {prog : Prog T K} {r : Realization T Pt}
+    (refs : refsOnly prog = true) : ValueArgsRealized c env prog r := by
+  intro m s st fr fn i f b site store evs ctl args _ _ hf hb call _ _ k move place offsets v bits signed z arg
+  exfalso
+  have body : (f.body.all fun b => b.nodes.all fun n => n.callSite?.all passesRefs) = true :=
+    List.all_eq_true.mp refs f (List.mem_of_find?_eq_some hf)
+  rw [hb] at body
+  have node : (b.node i).callSite?.all passesRefs = true :=
+    List.all_eq_true.mp body _ (CallProof.call_node_mem call)
+  rw [call] at node
+  have ref : isRef (.byValue move place offsets v) = true := List.all_eq_true.mp node _ (List.mem_of_getElem? arg)
+  cases ref
+
 /-- Code realizes a program's calls when the node at each point its layout
-lists is realized and its calls name their nodes' places. -/
+lists is realized, its calls name their nodes' places and pass references
+only. -/
 theorem realizesCalls_of {T K C : Type} [DecidableEq T] [Code C Pt] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T Pt) (l : List (Pt × String × Nat)) (hsite : ∀ pt, r.site pt = siteIn l pt)
     (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn T K) (b : BodyView T),
       prog.fn? fn = some f → f.body = some b → NodeRealized c prog r f b pt act i) l)
-    (hd : DestinationsRealized c env prog r) :
+    (hd : DestinationsRealized c env prog r) (refs : refsOnly prog = true := by first | rfl | decide +kernel) :
     RealizesCalls c env prog r := by
-  refine ⟨?_, hd⟩
+  refine ⟨?_, hd, valueArgs_none refs⟩
   intro pt act fn i f b hs hf hb
   rw [hsite] at hs
   exact eachSite_mem _ pt fn i l h (siteIn_mem l pt (fn, i) hs) act f b hf hb
@@ -1328,7 +1354,7 @@ example (env : Env) : RealizesCalls overlapCode env progO realO := by
       (RowEnds.finish _ (by exact trivial))
   · exact site_at fnO_main rfl fun act => node_source (by decide) (by decide) rfl fnO_w rfl
       (RowEnds.finish _ ⟨(2, 0), [], entryO_w,
-        Or.inr ⟨rfl, some (v act "c"), (0, 4), none, rfl, by first | rfl | simp⟩⟩)
+        Or.inr ⟨rfl, some (v act "c"), (0, 4), none, rfl, fun _ => rfl, by first | rfl | simp⟩⟩)
   · exact site_at fnO_main rfl fun _ => node_other (by decide) (by decide) rfl
       (RowEnds.finish _ (by exact trivial))
   · exact site_at fnO_main rfl fun act => node_host (by decide) (by decide) rfl fnO_exit rfl

@@ -132,7 +132,7 @@ def NodeCtl (prog : Prog T K) (r : Realization T P) (f : Fn T K) (node : NodeVie
   (∃ site x callee, node = .call site x ∧ prog.fn? site.callee = some callee ∧
       ((callee.host = true ∧ hostCallEnds callee ctl) ∨ (callee.host = false ∧ sourceCallEnds r callee site ctl))) ∨
     (∃ site x e args rel, node = .tail site x ∧ ctl = .tail e args rel ∧ r.entry f.name = some e) ∨
-    Returns f.boundary.results.length ctl ∨ ownedByNoKind ctl
+    Returns f.boundary.results.length ctl ∨ (ownedByNoKind ctl ∧ node.callSite? = none)
 
 /-- What the row at a node may be not defined for: a match and a forwarding
 construct for the reason of their own rule, no other node for a reason of
@@ -147,14 +147,15 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
   have calm : ∀ {A : Control P → Prop} {row : Row P}, (∀ k, A k → NodeCtl prog r f (b.node i) k) → Calm A row →
       RowEnds (NodeCtl prog r f (b.node i)) (NodeOut (b.node i)) row :=
     fun hc h => ends_mono hc (fun _ h => .inl h) h
-  have back : ∀ k : Control P, (Returns f.boundary.results.length k ∨ ownedByNoKind k) →
-      NodeCtl prog r f (b.node i) k := fun _ h => .inr (.inr h)
+  have back : (b.node i).callSite? = none → ∀ k : Control P,
+      (Returns f.boundary.results.length k ∨ ownedByNoKind k) → NodeCtl prog r f (b.node i) k :=
+    fun none_ _ h => .inr (.inr (h.imp id fun h => ⟨h, none_⟩))
   unfold NodeRealized at h
   simp only [ite_eq_right ni] at h
   by_cases sink : i = b.returnSink
   · rw [ite_eq_left sink] at h
     obtain ⟨qs, len, takes⟩ := h
-    refine calm (fun k h => back k (.inl ?_)) (takes_ends _ _ _ _ takes)
+    refine calm (fun k h => .inr (.inr (.inl ?_))) (takes_ends _ _ _ _ takes)
     obtain ⟨vs, e, n⟩ := h
     refine ⟨vs, e, n.trans ?_⟩
     simp [List.length_zip, len]
@@ -175,7 +176,7 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
       rw [node] at h calm back
       obtain ⟨ev, ret, row, evaluates, returns⟩ := h
       rw [row]
-      exact calm back (reaches_ends (evaluates ret) (fun _ h => h) fun rs len => returnsWith_ends returns len)
+      exact calm (back rfl) (reaches_ends (evaluates ret) (fun _ h => h) fun rs len => returnsWith_ends returns len)
     | tail site x =>
       rw [node] at h calm
       exact calm (fun k ⟨e, args, rel, eq, entry⟩ => .inr (.inl ⟨site, x, e, args, rel, rfl, eq, entry⟩)) h
@@ -187,10 +188,10 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
       refine reaches_ends (evaluates _) (fun _ h => .inl h) fun x _ => propagate_ends ?_ ?_ ?_ ?_ x
       · intro y
         rw [writes]
-        exact .write _ _ _ (ends_mono (fun k h => back k (.inr h)) (fun _ h => .inl h) ends)
+        exact .write _ _ _ (ends_mono (fun k h => back rfl k (.inr h)) (fun _ h => .inl h) ends)
       · intro y
         rw [same]
-        exact ends_mono back (fun _ h => .inl h) (returnsWith_ends returns (by rw [len]; rfl))
+        exact ends_mono (back rfl) (fun _ h => .inl h) (returnsWith_ends returns (by rw [len]; rfl))
       · intro v w e
         exact .inr (.inr ⟨outcome_error e, mode, t, rfl⟩)
       · exact .inr (.inr ⟨rfl, mode, t, rfl⟩)
@@ -199,13 +200,13 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
       obtain ⟨ev, sel, row, evaluates, ends⟩ := h
       rw [row]
       refine reaches_ends (evaluates _) (fun _ h => .inl h) fun x _ => ?_
-      refine ends_mono (fun k h => back k (.inr h)) (fun why h => ?_) (ends x)
+      refine ends_mono (fun k h => back rfl k (.inr h)) (fun why h => ?_) (ends x)
       rcases h with ⟨e, _⟩ | other
       · exact .inr (.inl ⟨e, t, arms, hasElse, rfl⟩)
       · exact .inl other
     | other =>
       rw [node] at h calm back
-      exact calm (fun k h => back k (.inr h)) h
+      exact calm (fun k h => back rfl k (.inr h)) h
 
 /-- The row at a match: the return sink's, or an evaluation and a selection. -/
 theorem node_match {t : T} {arms : List (List Label)} {hasElse : Bool} (h : NodeRealized c prog r f b pt act i)

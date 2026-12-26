@@ -1,78 +1,33 @@
-import Whitefoot.CallProof.Graph
-import Whitefoot.Realize
+import Whitefoot.CallProof.MatchArms
 
 /-!
 # A covered match has an arm for every value of its scrutinee's type (ERR-2)
 
 An enum's values are its variants, each of which the check finds among the
 labels. An integer type's are the integers of its range: the check finds as
-many distinct labels in the range as it has integers, so each is one of them.
+many distinct labels in the range as it has integers, so each is one of them
+(`MatchArms.full`). `matchSelectsExactlyOne` says more, that one arm alone
+selects, and for that takes that the labels are of the type's kind; that some
+arm selects needs no such premise.
 -/
 
 namespace Kernel
 namespace CallProof
-
-theorem repeat_nodup : ∀ {ls : List Label}, firstRepeat ls = none → ls.Nodup
-  | [], _ => .nil
-  | l :: rest, h => by
-    unfold firstRepeat at h
-    split at h
-    · cases h
-    · rename_i fresh
-      rw [List.nodup_cons]
-      exact ⟨by simpa using fresh, repeat_nodup h⟩
-
-/-- The integers labels name, distinct where the labels are. -/
-theorem named_ints {g : Label → Option Int} {lo hi : Int}
-    (names : ∀ l k, g l = some k → l = .int k ∧ lo ≤ k ∧ k ≤ hi) : ∀ {ls : List Label}, ls.Nodup →
-      (ls.filterMap g).Nodup ∧ ∀ k ∈ ls.filterMap g, Label.int k ∈ ls ∧ lo ≤ k ∧ k ≤ hi
-  | [], _ => ⟨.nil, fun _ h => by cases h⟩
-  | l :: ls, nd => by
-    obtain ⟨fresh, nd⟩ := List.nodup_cons.mp nd
-    obtain ⟨tail, mem⟩ := named_ints names nd
-    cases e : g l with
-    | none =>
-      rw [List.filterMap_cons_none e]
-      exact ⟨tail, fun k h => ⟨List.mem_cons_of_mem _ (mem k h).1, (mem k h).2⟩⟩
-    | some i =>
-      obtain ⟨rfl, bounds⟩ := names l i e
-      rw [List.filterMap_cons_some e]
-      refine ⟨List.nodup_cons.mpr ⟨fun h => fresh (mem i h).1, tail⟩, fun k h => ?_⟩
-      rcases List.mem_cons.mp h with rfl | h
-      · exact ⟨List.mem_cons_self, bounds⟩
-      · exact ⟨List.mem_cons_of_mem _ (mem k h).1, (mem k h).2⟩
-
-/-- Distinct integers of a range, as many as it has, are all of them. -/
-theorem ints_all {is : List Int} {lo hi i : Int} (nd : is.Nodup) (range : ∀ k ∈ is, lo ≤ k ∧ k ≤ hi)
-    (count : (is.length : Int) = hi - lo + 1) (low : lo ≤ i) (high : i ≤ hi) : i ∈ is := by
-  refine Classical.byContradiction fun out => ?_
-  have all : ∀ k ∈ i :: is, lo ≤ k ∧ k ≤ hi := by
-    intro k h
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨low, high⟩
-    · exact range k h
-  have nd' : (i :: is).Nodup := List.nodup_cons.mpr ⟨out, nd⟩
-  have mapped : ((i :: is).map fun k => (k - lo).toNat).Nodup := by
-    refine List.pairwise_map.mpr (List.Pairwise.imp_of_mem ?_ nd')
-    intro a b ha hb ne e
-    have := all a ha
-    have := all b hb
-    omega
-  have short := length_le_of_below (hi - lo + 1).toNat _ mapped (by
-    intro v hv
-    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hv
-    have := all k hk
-    omega)
-  rw [List.length_map, List.length_cons] at short
-  omega
 
 /-- Distinct labels that name as many integers of a range as it has name
 each. -/
 theorem named_all {g : Label → Option Int} {lo hi i : Int} {ls : List Label}
     (names : ∀ l k, g l = some k → l = .int k ∧ lo ≤ k ∧ k ≤ hi) (nd : ls.Nodup)
     (count : ((ls.filterMap g).length : Int) = hi - lo + 1) (low : lo ≤ i) (high : i ≤ hi) : Label.int i ∈ ls := by
-  obtain ⟨distinct, named⟩ := named_ints names nd
-  exact (named i (ints_all distinct (fun k h => (named k h).2) count low high)).1
+  have distinct := MatchArms.filterMap_nodup
+    (fun a b k ha hb => (names a k ha).1.trans (names b k hb).1.symm) nd
+  have range : ∀ k ∈ ls.filterMap g, lo ≤ k ∧ k ≤ hi := by
+    intro k hk
+    obtain ⟨l, _, e⟩ := List.mem_filterMap.mp hk
+    exact (names l k e).2
+  obtain ⟨l, mem, e⟩ := List.mem_filterMap.mp (MatchArms.full distinct range count low high)
+  obtain ⟨rfl, _⟩ := names l i e
+  exact mem
 
 variable {T P : Type} [TypeSys T] {r : Realization T P}
 
@@ -122,7 +77,7 @@ theorem arms_cover {t : T} {arms : List (List Label)} {hasElse : Bool} {v : Owne
         · rename_i count
           have count := beq_iff_eq.mp count
           refine arm_selects (l := .int i) ?_ (by cases r.variantOf t v <;> simp [Label.selects])
-          refine named_all (lo := lo) (hi := hi) ?_ (repeat_nodup once) count low high
+          refine named_all (lo := lo) (hi := hi) ?_ (MatchArms.distinct once) count low high
           intro l k e
           split at e
           · split at e

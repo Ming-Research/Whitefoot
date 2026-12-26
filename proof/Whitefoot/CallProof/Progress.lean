@@ -10,7 +10,8 @@ the test of a guard, and a return. A row gives such a reason only at a match
 or a forwarding construct (`Laid.ends`), whose operand is a value of its type,
 so an arm selects it and the dispatch reads its variant; a guard gives none
 (`Laid.chained`); and a return gives one result for each destination
-(`Laid.paid`).
+(`Laid.paid`), a started context's too, since a start that names a destination
+is of a function with one result (`Laid.starts_paid`): `CallStepsProgress`.
 -/
 
 namespace Kernel
@@ -96,8 +97,8 @@ theorem Laid.row_defined (h : Laid prog c r env) (values : ValuesWellTyped c pro
   | @supplied fd hf hb host hs =>
     exact (row_reason ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs) stuck).elim id id
 
-/-- `CallStepsProgress` of code whose starts give the entry of a context whose
-result has a destination that returns one value. -/
+/-- No strand is stuck for a reason of chapter 9, where each start with a
+destination enters a function that returns one value. -/
 theorem Laid.progress (h : Laid prog c r env) (starts : StartsPaid c prog r) (values : ValuesWellTyped c prog r env)
     (exact_ : TypeValuesExact r) {m : Machine P} {s : StrandId} {why : String}
     (reach : Reaches c env (Machine.start c) m) (stop : stepStrand c env m s = .stop (.stuck why)) :
@@ -123,6 +124,44 @@ theorem Laid.progress (h : Laid prog c r env) (starts : StartsPaid c prog r) (va
       rw [frames] at chain
       obtain ⟨_, _, _, _, guard, _⟩ := chain
       exact (test_reason (guard a rfl vs) test).elim id id
+
+/-- A start with a destination enters a function that returns one value: the
+clause of `sourceCallEnds` for a start. -/
+theorem Laid.starts_paid (h : Laid prog c r env) : StartsPaid c prog r := by
+  intro f fn e args dest next walk at_ ends
+  cases dest with
+  | none => exact fun due => (due rfl).elim
+  | some d =>
+    obtain ⟨reach, s, s', evs, ran⟩ := ends
+    cases at_ with
+    | @node fd b i hf hb hs hi =>
+      rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, _, found, calls⟩ |
+          ⟨_, _, _, _, _, _, eq, _⟩ | ⟨_, eq, _⟩ | other
+      · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩ | ⟨host, e', args', entry, calls⟩
+        · cases eq
+        · cases eq
+        · rcases calls with ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, one, _⟩
+          · cases eq
+          · cases eq
+            exact h.paid_entry found host entry (one rfl).symm
+      · cases eq
+      · cases eq
+      · exact False.elim other.1
+    | ended end_ =>
+      rw [(h.members.1 f.point fn end_).2.2.2 f.act] at ran
+      have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs _ := ran
+      cases ran
+    | @supplied fd hf hb host hs =>
+      rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, _⟩ | ⟨_, eq, _⟩
+      · exact False.elim kind
+      · cases eq
+
+/-- ERR-2, ERR-3, FN-1: `CallStepsProgress`. -/
+theorem callStepsProgress : CallStepsProgress := by
+  intro T K C P _ _ _ _ prog c r env m s why accepted realized structural members supplied values exact_ _ _ _ reach
+    stop
+  have h : Laid prog c r env := ⟨accepted, realized, structural, members, supplied⟩
+  exact h.progress h.starts_paid values exact_ reach stop
 
 end CallProof
 end Kernel

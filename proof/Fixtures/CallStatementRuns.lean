@@ -160,6 +160,6 @@ def forwarded : Option (Option Held × Option Held) := do
 #print axioms CallProof.completesByReturn
 #print axioms CallProof.waitingOnlyUnderWaiting
 #print axioms CallProof.forwardedFailureReturned
-#print axioms CallProof.Laid.progress
+#print axioms CallProof.callStepsProgress
 
 end Probe.CallStatementRuns

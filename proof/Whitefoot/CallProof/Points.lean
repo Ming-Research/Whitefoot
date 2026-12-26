@@ -194,7 +194,7 @@ theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Con
       · exact .ended ended
     obtain ⟨_, ok⟩ := h.node hf hb hi
     rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, node, found, calls⟩ |
-        ⟨site, x, e, args, rel, node, rfl, entry⟩ | ⟨vs, rfl, _⟩ | other
+        ⟨site, x, e, args, rel, node, rfl, entry⟩ | ⟨vs, rfl, _⟩ | ⟨other, _⟩
     · rw [node] at ok
       rcases calls with ⟨host, calls⟩ | ⟨host, e, args, entry, calls⟩
       · rcases calls with ⟨args, dest, writes, n, rfl⟩ | ⟨_, args, status, rfl⟩
@@ -242,8 +242,8 @@ theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Con
     · exact .quiet (fun n hn => .supplied hf hb host (on n hn)) (fun n hn => by rw [none_] at hn; cases hn) (.inl kind)
     · exact .quiet (fun _ hn => by cases hn) (fun _ hn => by cases hn) (.inr ⟨_, rfl⟩)
 
-theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mode P} (move : Move c fs md gs md')
-    (old : Chained prog r md fs) : Chained prog r md' gs := by
+theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mode P} {new : ActId → Prop}
+    (move : Move c new fs md gs md') (old : Chained prog r md fs) : Chained prog r md' gs := by
   cases move with
   | still next host head =>
     cases fs with
@@ -268,7 +268,7 @@ theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mod
       exact goes.host _ _ _ _ _ eq
     · obtain ⟨o, n, eq⟩ := head a e
       exact goes.guard _ _ _ eq
-  | call ends =>
+  | call ends _ =>
     obtain ⟨fn, at_, _, _, _, rest⟩ := old
     have goes := h.goes at_ ends
     obtain ⟨gn, entry, waits⟩ := goes.call _ _ _ _ rfl
@@ -281,13 +281,13 @@ theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mod
   | ret ends =>
     obtain ⟨fn, _, _, _, _, rest⟩ := old
     exact below_run rest
-  | tail ends =>
+  | tail ends _ =>
     obtain ⟨fn, at_, _, _, _, rest⟩ := old
     exact chained_run ((h.goes at_ ends).tail _ _ _ rfl) rest
 
-theorem Laid.born (h : Laid prog c r env) {fs : List (Frame P)} {md : Mode P} {y : Strand P}
-    (born : Born c fs y) (old : Chained prog r md fs) : Chained prog r y.mode y.frames := by
-  obtain ⟨mode, f, rest, g, rfl, frames, _, how⟩ := born
+theorem Laid.born (h : Laid prog c r env) {fs : List (Frame P)} {md : Mode P} {y : Strand P} {new : ActId → Prop}
+    (born : Born c new fs y) (old : Chained prog r md fs) : Chained prog r y.mode y.frames := by
+  obtain ⟨mode, f, rest, g, rfl, frames, _, _, how⟩ := born
   obtain ⟨fn, at_, _⟩ := old
   rw [mode, frames]
   rcases how with ⟨e, args, dest, next, walk, ends, rfl, _⟩ | ⟨members, cells, next, ends, mem, _⟩
