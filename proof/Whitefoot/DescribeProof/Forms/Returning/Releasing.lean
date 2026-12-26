@@ -282,7 +282,7 @@ theorem releases_taken (writes : WritesTake R src env m prior) (ready : Ready m 
         cases refers
       · rw [Store.root?_setRoot_other _ _ fun is => same (Root.binding.inj is).2, ← eq]
         exact keeps z old h (by rw [eq]; exact there) refers
-    have valid' := (left [consumed f.readAct r] t (.inr ⟨releases, rfl, events, _, ran⟩) kept).2 valid
+    have valid' := (left [consumed f.readAct r] t (.inr ⟨releases, rfl, events, _, ran⟩) kept).2.1 valid
     have state : (st0.applyAll done).perform act = st0.applyAll (done ++ [act]) := by
       rw [State.applyAll_append]
       rfl

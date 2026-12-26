@@ -274,7 +274,7 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
               have e := beside.root (.binding f.readAct r.1) fun same => unnamed' r mem (Root.binding.inj same).2
               rw [eqs] at e
               exact e.symm.trans there)
-            have valid := valid.2 kept
+            have valid := valid.2.1 kept
             have far := unreferred_emit (s := s) spare.trace (spare.records _ _ _ (path.step move))
             have rest := rest b out t2 _ (along.step taken) fun walk => by
               rw [owed_one row.plain]

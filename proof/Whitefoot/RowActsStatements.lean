@@ -191,15 +191,28 @@ def ValidAs {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act :
   ∀ r ∈ st.roots, σ.refValid a.history (.binding act r.1) =
     Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act r.1)
 
+/-- The same of the references the state's roots were passed on entry
+(`entryName`), where they are reference parameters. Such a binding is no root of
+a state, and a function's end reads whether it is valid (`Reader.EndReads`),
+also where the function has rebound the parameter [REF-1]. -/
+def EntriesValidAs {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc : List RowEvent)
+    (st : State σ) (a : ArrivalAt σ) : Prop :=
+  ∀ r ∈ st.roots, σ.refValid a.history (.binding act (entryName r.1)) =
+    Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act (entryName r.1))
+
 /-- What a part of the row with the events `events`, begun after the records
 `acc`, leaves of validity. Its acts lead from the arrival `a` in the state `st`
 to `a1` in `st1`. The references valid with its events too are valid at `a1`,
 as `InRow` asks of the next part. Where `a` had exactly the references valid
 then, so has `a1`: with the first alone, a reference that the part ends could
-stay valid, and the moment of the next arrival (`Moment`) would not follow. -/
+stay valid, and the moment of the next arrival (`Moment`) would not follow. So
+it is with the references passed on entry (`EntriesValidAs`), which the end of
+the function reads. -/
 def ValidOn {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc events : List RowEvent)
     (st : State σ) (a : ArrivalAt σ) (st1 : State σ) (a1 : ArrivalAt σ) : Prop :=
-  ValidWith m s act (acc ++ events) st1 a1 ∧ (ValidAs m s act acc st a → ValidAs m s act (acc ++ events) st1 a1)
+  ValidWith m s act (acc ++ events) st1 a1 ∧
+    (ValidAs m s act acc st a → ValidAs m s act (acc ++ events) st1 a1) ∧
+      (EntriesValidAs m s act acc st a → EntriesValidAs m s act (acc ++ events) st1 a1)
 
 /-- The strand's row, which made the records `acc` so far, stands at the
 arrival `a` on an edge from the point of its frame (`OnEdge`): each reference

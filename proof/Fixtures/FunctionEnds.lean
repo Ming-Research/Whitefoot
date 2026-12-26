@@ -31,14 +31,17 @@ open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments
 
 /-- What an end comes to: its position and phase; how many parameters were given a reference; whether
 the parameters' places and entry contents, the store where the references lead
-and their validity are the machine's; whether the state at the end covers the
-arrival; and whether it names the value returned. -/
+and their validity are the machine's; whether what each root of the state was
+passed on entry, where it is a parameter, is as valid as it is in the machine
+(`EntriesValidAs`); whether the state at the end covers the arrival; and whether
+it names the value returned. -/
 structure Ended where
   at_ : SPos × Nat
   refs : Nat
   places : Bool
   store : Bool
   valid : Bool
+  entries : Bool
   covered : Bool
   value : Bool
   deriving BEq, Repr
@@ -95,6 +98,8 @@ def endsOf (text fn : String) (change : Change := {}) (prm : RowParams := Declar
           store := !led.isEmpty && led.all fun p => sameHeld (last.store.get? p) (there.get? p)
           valid := refs.all fun x => σ.refValid history (.binding f.act (entryName x)) &&
             σ.refValid atEnd.trace (.binding f.act (entryName x))
+          entries := st.roots.all fun r => σ.refValid history (.binding f.act (entryName r.1)) ==
+            σ.refValid atEnd.trace (.binding f.act (entryName r.1))
           covered := coversB st last w
           value := sameHeld (contentIn (evalAll σ w st) (st.canon x.value))
             (some (.owned (packResults (change.result rs)))) } : Except String Ended)
@@ -116,7 +121,8 @@ def expect (what : String) (ends : List (Except String Ended)) (want : Ended) : 
   | [.ok got] => unless got == want do throw (IO.userError s!"{what}: found {repr got}")
   | _ => throw (IO.userError s!"{what}: found {shown ends}")
 
-def fillEnd : Ended := { at_ := ([1], 0), refs := 1, places := true, store := true, valid := true, covered := true, value := true }
+def fillEnd : Ended := { at_ := ([1], 0), refs := 1, places := true, store := true, valid := true, entries := true
+    covered := true, value := true }
 
 #eval expect "fill's end" (endsOf filled "fill") fillEnd
 
@@ -132,7 +138,7 @@ def endedAfter (ps : List Place) (t : History) : History :=
 #eval expect "another store" (endsOf filled "fill" { store := overwritten }) { fillEnd with store := false }
 -- A history in which what `values` refers to has left its scope.
 #eval expect "a history that ends the reference" (endsOf filled "fill" { history := endedAfter })
-  { fillEnd with valid := false }
+  { fillEnd with valid := false, entries := false }
 -- Another value returned.
 #eval expect "another result" (endsOf filled "fill" { result := fun _ => [.int 64 false 9] })
   { fillEnd with value := false }
@@ -168,7 +174,7 @@ def releasedText : String := going "" "slot: &u64) -> made: u64 reads(slot)" ["l
   (endsOf releasedText "go" { result := fun _ => [.int 64 false 9] } (prm := releasing ["b"]))
   { endAt [1] 4 with value := false }
 #eval expect "a reference ended by a release's return"
-  (endsOf releasedText "go" { history := endedAfter } (prm := releasing ["b"])) { endAt [1] 4 with valid := false }
+  (endsOf releasedText "go" { history := endedAfter } (prm := releasing ["b"])) { endAt [1] 4 with valid := false, entries := false }
 
 /-- `go` returns two values, which `main` takes apart. -/
 def severalText : String := program ("fn go(slot: &u64) -> (one: u64, two: u64) reads(slot) {\n  let b = 7_u64;\n" ++
@@ -187,6 +193,17 @@ def lastChanged (rs : List Owned) : List Owned := rs.dropLast ++ [.int 64 false 
 def partText : String := program (purseDecl ++ "fn go(slot: &u64) -> made: Token reads(slot) {\n" ++
     "  let s = make_purse(first: slot^);\n  return move s.token;\n}\n\n")
   ["  let k = 1_u64;", "  let t = go(slot: &k);", "  let Token(number: n, mark: m) = move t;"]
+
+/-- `go` rebinds the reference it is given, and its end consumes what it
+returns. The postcondition reads through what `slot` was passed. -/
+def reboundText : String := program (purseDecl ++ "fn go(slot: &u64) -> made: Purse reads(slot) contract {\n" ++
+    "  requires slot^ == 1_u64;\n  ensures slot^ == 1_u64;\n} {\n  let s = make_purse(first: slot^);\n" ++
+    "  let other = 1_u64;\n  set slot = &other;\n  return move s;\n}\n\n")
+  ["  let k = 1_u64;", "  let p = go(slot: &k);"]
+
+#eval expect "a return that consumes after a parameter was rebound" (endsOf reboundText "go") (endAt [3] 0)
+#eval expect "what the rebound parameter was passed, ended" (endsOf reboundText "go" { history := endedAfter })
+  { endAt [3] 0 with valid := false, entries := false }
 
 #eval expect "a return that moves a part" (endsOf partText "go") (endAt [1] 11)
 #eval expect "a return that moves a part and releases" (endsOf partText "go" (prm := releasing ["k", "slot"])) (endAt [1] 4)
