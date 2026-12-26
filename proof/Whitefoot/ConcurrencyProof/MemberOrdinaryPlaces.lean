@@ -185,6 +185,48 @@ private theorem ownAncestor {z y : StrandId} {r : Root} (above : z <+: y)
   cases r <;> simp only [OwnRoot, ownRootB, List.isPrefixOf_iff_prefix] at * <;>
     first | exact ov_prefix_trans above own | contradiction
 
+/-- Two uses of one accumulated cell each stand for the cell's place alone,
+where the site lists the cells its view accumulates. -/
+theorem sharedCell {acc : Nat → Option AccBy} {cells : List Cell} {u v : FootAccess Q} {A D : Q → Place → Prop}
+    (listed : ∀ i, (acc i).isSome = decide (i < cells.length))
+    (useU : ∀ (i : Nat) (cl : Cell), cells[i]? = some cl → u.use.cell? = some i →
+      ∃ q, u.place = some q ∧ ∀ x, A q x → x = cl.cell)
+    (useV : ∀ (i : Nat) (cl : Cell), cells[i]? = some cl → v.use.cell? = some i →
+      ∃ q, v.place = some q ∧ ∀ x, D q x → x = cl.cell)
+    (both : accumulatingPair acc u.use v.use = true) :
+    ∃ cl ∈ cells, u.use.cell? ≠ none ∧ v.use.cell? ≠ none ∧
+      (∃ q, u.place = some q ∧ ∀ x, A q x → x = cl.cell) ∧
+      ∃ q, v.place = some q ∧ ∀ x, D q x → x = cl.cell := by
+  unfold accumulatingPair at both
+  split at both <;> try contradiction
+  rename_i i j hi hj
+  have parts := Bool.and_eq_true_iff.mp both
+  have same : i = j := by simpa using parts.1
+  subst same
+  have hd : i < cells.length := of_decide_eq_true ((listed i).symm.trans parts.2)
+  have look := List.getElem?_eq_getElem hd
+  exact ⟨_, List.getElem_mem hd, by simp [hi], by simp [hj], useU i _ look hi, useV i _ look hj⟩
+
+/-- Of a pair the judgment permits, one of which writes, both places are
+resolved. -/
+theorem placesNamed {sep : Q → Q → Derived} {acc : Nat → Option AccBy} {u v : FootAccess Q}
+    {cells : List Cell} {A D : Q → Cell → Prop} (un : u.own = false) (vn : v.own = false)
+    (writes : (u.use.writes || v.use.writes) = true)
+    (shared : accumulatingPair acc u.use v.use = true → ∃ cl ∈ cells, u.use.cell? ≠ none ∧
+      v.use.cell? ≠ none ∧ (∃ q, u.place = some q ∧ A q cl) ∧ ∃ q, v.place = some q ∧ D q cl)
+    (pair : pairOk sep acc u v = true) : (∃ q, u.place = some q) ∧ ∃ r, v.place = some r := by
+  cases both : accumulatingPair acc u.use v.use with
+  | true =>
+    obtain ⟨_, _, _, _, ⟨q, hq, _⟩, r, hr, _⟩ := shared both
+    exact ⟨⟨q, hq⟩, r, hr⟩
+  | false =>
+    cases hq : u.place with
+    | none => simp [pairOk, un, vn, writes, both, hq] at pair
+    | some q =>
+      cases hr : v.place with
+      | none => simp [pairOk, un, vn, writes, both, hq, hr] at pair
+      | some r => exact ⟨⟨q, rfl⟩, r, rfl⟩
+
 /-- The left access comes from an isolated extension or from the starter
 at a launch. Only the write on the right must occur on the actual path. -/
 private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
@@ -207,19 +249,36 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
   case inr => exact (notLeft (ownAncestor above own)).elim
   obtain ⟨_, u, hu, un, _, uc⟩ := prospect.resolve_left notLeft
   rw [← root] at notRight
-  obtain ⟨_, v, hv, vn, vw, vc⟩ := actual.resolve_left notRight
+  obtain ⟨_, v, hv, vn, vw, vc⟩ := (actual.ofWrite writing).resolve_left notRight
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := site
-  have fits := (facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries
+  obtain ⟨fits, accSome, cellsDen⟩ := facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries
     b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
-    mode pending frames row).1
+    mode pending frames row
   rw [taken] at fits
   have ok := facts.permitted _ _ taken
-  rw [← left.1, ← left.2.1] at fits ok
+  rw [← left.1, ← left.2.1] at fits ok accSome cellsDen
   obtain ⟨sep, valid, pairs, backs⟩ := permittedPairs _ fits ok left.2.2.2.1 right.2.2.2.1 ne
   obtain ⟨origin, index⟩ := sameView left right
   rw [origin, index] at hv vc
   have pair := pairs u hu v hv
   have back := backs u hu v hv
+  have hw := vw writing
+  have shared := sharedCell accSome (fun i cl look => (cellsDen i cl look).2 k.index u hu)
+    (fun i cl look => (cellsDen i cl look).2 l.index v hv)
+  rcases or_assoc.mpr uc with uc | ⟨_, q, x, ua, hx, ca, stands⟩
+  case inr =>
+    -- The left access reads a word that says where a place of its view is.
+    obtain ⟨_, r, hr⟩ := placesNamed un vn (by rw [hw, Bool.or_true]) shared pair
+    obtain ⟨r', t, hr', ht, cd⟩ := vc.resolve_left (by simp [hr])
+    cases Option.some.inj (hr'.symm.trans hr)
+    have h := word_of_pair facts.faithful.positions valid ne hv un vn ua hr hw hx ht (fun both => by
+      obtain ⟨_, _, use, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
+      cases Option.some.inj (e.symm.trans ua)
+      cases Option.some.inj (e'.symm.trans hr)
+      obtain ⟨x, there⟩ := stands.resolve_left use
+      exact ⟨x, there, (chosenD t ht).trans (chosenA x there).symm⟩) pair back
+    have h := ov_apart_of_covers h ca cd
+    simpa only [Place.overlaps, Bool.or_comm] using h
   by_cases both : accumulatingPair ((V k.origin k.site).acc J) u.use v.use = true
   · unfold accumulatingPair at both
     split at both <;> try contradiction
@@ -232,7 +291,6 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
       exact (exclude x hx (ov_covers_trans cover reached)).elim
   have ordinary : accumulatingPair ((V k.origin k.site).acc J) u.use v.use = false := by
     simpa using both
-  have hw := vw writing
   rcases uc with ua | ⟨q, x, ua, hx, ca⟩ <;>
     rcases vc with vb | ⟨r, t, vb, ht, cd⟩ <;>
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair

@@ -264,7 +264,7 @@ theorem late_stands (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     refine ⟨{ pi with stmt := mv.stmt, scope := mv.names pt.pos ++ pi.scope },
       { actReads prm sp src fn pt with
         names := mv.names pt.pos ++ scopeAt fn pt.pos
-        exprTy := fun e => sp.exprTy fn pt.pos (mv.written (s0.stmt.tokens.length * 4 + 8) e) },
+        exprTy := fun e => sp.exprTy fn pt.pos (mv.written e) },
       s0.stmt.tokens.length * 4 + 8, fun atomic => ?_, ?_, fun act => ?_⟩
     · rw [Opening.whole_atomic atomic] at moved
       cases moved

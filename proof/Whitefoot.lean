@@ -1353,6 +1353,7 @@ import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Consumed
 import Whitefoot.ViewsProof.Constants
 import Whitefoot.ViewsProof.Positions
+import Whitefoot.ViewsProof.PositionWords
 import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
 import Whitefoot.ViewsProof.Formed
@@ -1447,10 +1448,12 @@ import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.Shared
 import Whitefoot.DescribeProof.Forms.Entering
 import Whitefoot.DescribeProof.Forms.EdgeEnd
+import Whitefoot.DescribeProof.Forms.EdgeRoots
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.PlainTrees
+import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.PlainRows
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments

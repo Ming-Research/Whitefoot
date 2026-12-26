@@ -28,10 +28,10 @@ variable {σ : StateSetting}
 /-! ## Lists of acts that open no state -/
 
 /-- Whether an act gives the state a root that is another place's: the state an
-atomic statement opens, or a root declared by a name that stands for a
-referent. -/
+atomic statement opens, a root declared by a name that stands for a referent, or
+a named constant's. -/
 def opening : Act σ → Bool
-  | .atomic .. => true
+  | .atomic .. | .constant .. => true
   | .declare _ root _ _ => (referentBinding root).isSome
   | _ => false
 

@@ -177,6 +177,11 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
         exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (place_rootless found) value w holds covers
 
+variable (R src f st0) in
+/-- What each act on an edge of the point writes has the type of its place
+[TYPE-5]. -/
+def WritesFit : Prop := ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done)
+
 variable (R src m f) in
 /-- The temporary in which an assignment's row keeps the value it displaces is
 no other's: the row assigns no place of it, and no reference the trace holds or
@@ -322,25 +327,14 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
 
 /-! ## An assignment of an expression's value -/
 
-theorem constant_named (c : String) : State.constRootName c ≠ displacedName := by
-  intro same
-  have same := congrArg String.toList same
-  unfold State.constRootName displacedName at same
-  have one : "const ".toList = 'c' :: "onst ".toList := by decide +kernel
-  have two : "$old0".toList = '$' :: "old0".toList := by decide +kernel
-  rw [String.toList_append, one, two, List.cons_append] at same
-  exact absurd (List.cons.inj same).1 (by decide)
-
 /-- Acts that place no root give none the temporary's name. -/
 theorem unnamed_after {σ : StateSetting} {st : State σ} {acts : List (Act σ)}
     (rootless : DescribeProof.Formed.Rootless acts) (unnamed : ∀ r ∈ st.roots, r.1 ≠ displacedName) :
     ∀ r ∈ (st.applyAll acts).roots, r.1 ≠ displacedName := by
   intro r mem
-  rcases rootless_roots rootless st r mem with ⟨r', mem', same⟩ | ⟨c, same⟩
-  · rw [← same]
-    exact unnamed r' mem'
-  · rw [same]
-    exact constant_named c
+  obtain ⟨r', mem', same⟩ := rootless_roots rootless st r mem
+  rw [← same]
+  exact unnamed r' mem'
 
 theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "set_stmt") {p e : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
@@ -350,8 +344,8 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (spare : Spare R src m f strand)
-    (fits : ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done))
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
+    (fits : WritesFit R src f st0)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
