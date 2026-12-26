@@ -30,6 +30,7 @@ structure Case (σ : StateSetting) where
   passed : Held
   run : Held
   before : Owned
+  history : σ.History
 
 variable {σ : StateSetting}
 
@@ -43,7 +44,7 @@ def Case.input (c : Case σ) : State σ := c.atHeader.applyAll c.body
 def Case.arrival (c : Case σ) (held : Held) (now : Owned) : ArrivalAt σ :=
   { store := storeOf [("cell", .owned now), ("w", c.passed), ("p", held)]
     entry := storeOf [("cell", .owned c.before), ("w", c.passed)]
-    history := ["cell", "w", "p"].map rootOf, took := fun _ => none
+    history := c.history, took := fun _ => none
     place := fun r => some (pl (if r == "w^" then "cell" else r)) }
 
 /-- What the cell's reference gives where the cell holds `now`. -/
@@ -75,6 +76,7 @@ def Case.follows (c : Case σ) (held : Held) (now : Owned) : Bool × Bool :=
     versionsFollow σ c.atHeader w a)
 
 def cell : Place := pl "cell"
+def made : List Root := ["cell", "w", "p"].map rootOf
 def reference (p : Place) : Held := .ref p
 
 /-! ## Below a run -/
@@ -84,7 +86,8 @@ def below (first second deep : Int) : Owned := node 1 [node first [], node secon
 def item (k : Nat) (p : Place) : Place := p.below [1, Layout.slots, k]
 
 def inNode (steps : List ShapeStep) (cover : Bool) (mode : Option RangeMode) (path : SPath) : Case nodes :=
-  { entering := HeaderPartsSaved.entering, loc := { root := "w^", steps, cover, mode }, path
+  { entering := if mode.isSome then HeaderPartsSaved.Prefix.entering else HeaderPartsSaved.entering
+    loc := { root := "w^", steps, cover, mode }, path, history := made
     passed := .ref cell, run := .range (cell.below [1]).run [item 0 cell], before := below 2 3 4 }
 
 def kids : ShapeStep := .place (.field "kids")
@@ -139,7 +142,8 @@ def payload (variant : Nat) : Case trees :=
          (.interval .contiguous "i0" "i1" none) (lit 1),
        .refPart "e" "run" [.index "i0"] (T.ref T.pair), .declare "p" "p" "e" "p0"]
     loc := { root := "w^", steps := [.place (.payload "Branch" "t"), .run .range, any] }
-    path := [.field "f"], passed := .ref cell, run := .range (cell.below [0]).run [leaf], before := tree variant 2 }
+    path := [.field "f"], passed := .ref cell, run := .range (cell.below [0]).run [leaf], before := tree variant 2
+    history := made }
 
 #guard (payload 1).formed
 #guard (payload 1).follows (reference leaf) (tree 1 9) == (true, true)
@@ -187,7 +191,8 @@ def anywhere : Case records :=
          (.interval .contiguous "i0" "i1" none) (lit 1),
        .refPart "e" "run" [.index "i0"] (T.ref T.pair), .declare "p" "p" "e" "p0"]
     loc := { root := "w^", steps := [], cover := true }
-    path := [.field "f"], passed := .ref cell, run := .range (cell.below [1]).run [item 0 cell], before := both 2 3 }
+    path := [.field "f"], passed := .ref cell, run := .range (cell.below [1]).run [item 0 cell], before := both 2 3
+    history := made }
 
 #guard anywhere.formed
 #guard anywhere.follows (reference (item 0 cell)) (both 9 3) == (true, true)
@@ -224,7 +229,8 @@ def ofRun (whole : Bool) : Case runs :=
     loc := { root := "w^", steps := [.run .range] ++ if whole then [] else [any]
              mode := if whole then some .contiguous else none }
     path := (if whole then [.index "i0"] else []) ++ [.field "f"]
-    passed := passed [first], run := passed [first], before := .fullArray [node 2 [node 3 []]] }
+    passed := passed [first], run := passed [first], before := .fullArray [node 2 [node 3 []]]
+    history := made }
 
 #guard (ofRun true).formed && (ofRun false).formed
 #guard (ofRun true).follows (passed [first]) (.fullArray [node 9 [node 3 []]]) == (true, true)
