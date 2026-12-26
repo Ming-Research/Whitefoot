@@ -574,7 +574,7 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
   refine ⟨typed, placed_of_attributed K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
-    hty typed ?_⟩
+    hty ?_⟩
   rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
   exact attributed
 

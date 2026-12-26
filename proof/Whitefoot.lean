@@ -213,6 +213,7 @@ import Whitefoot.StateProof.UnderRow
 import Whitefoot.StateProof.AwayMidRow
 import Whitefoot.StateProof.RowPlaces
 import Whitefoot.StateProof.OwnEntry
+import Whitefoot.StateProof.Reached
 import Whitefoot.StateProof.RowTrail
 import Whitefoot.CoverCheck
 import Whitefoot.Carried

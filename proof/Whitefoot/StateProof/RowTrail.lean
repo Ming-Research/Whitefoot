@@ -1,6 +1,7 @@
 import Whitefoot.CallProof.Covers
 import Whitefoot.StateProof.AwayMidRow
 import Whitefoot.StateProof.Extend.Acts
+import Whitefoot.StateProof.Reached
 import Whitefoot.StateProof.RowPlaces
 
 /-!
@@ -199,13 +200,14 @@ theorem goes_from {idx : String → Option Int} {r : ObservationPath} {ts : List
       exact ⟨⟨seen, fun c l h e => keyed b es ks rfl (view c l h e)⟩, typed⟩
 
 /-- A write the state attributes to the row lies under what a written entry of the
-parameter selects in the store the row began from. -/
+parameter selects in the store the row began from: the entry as it is where the
+write is of the row's own `step`, and as a call reaches it where it is a call's. -/
 theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {root ver : String} (hd : S.formal? root = some d)
     (hver : S.rootVer root = some ver) (hty : S.tyOf ver = some ty) {p : Place}
-    (typed : (RowEdit.addressTy tc a.store rt p).isSome = true) (attributed : attributedWrite S a root p true = true) :
+    {step : Bool} (attributed : attributedWrite S a root p step = true) :
     Placed self o val s act d.parameter p := by
   subst cells
   unfold attributedWrite at attributed
@@ -214,12 +216,25 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
   obtain ⟨_, found⟩ := Bool.and_eq_true_iff.1 found
   obtain ⟨ps, places, found⟩ := (Option.any_eq_true _ _).1 found
   obtain ⟨z, hz, cov⟩ := List.any_eq_true.1 found
-  obtain ⟨y, hy, plain, ht, at_⟩ : ∃ y ∈ observePath σ (fun n => frozenIndex S a.entry (a.inputs d) d (.name n))
-      (row.region (frozenIndex S a.entry (a.inputs d) d)) [] ty (captureContents a.store h) (heldRange h),
-      y.support = false ∧ y.typed = true ∧ physicalObservation h y = some z := by
-    have opened : ((guard ((row.parts σ (fun n => frozenIndex S a.entry (a.inputs d) d (.name n)) ty
+  obtain ⟨c, ts0, hc, res, goes⟩ := F.listed.written _ val F.read row mem
+  have nd : .deref ∉ ts0 := fun hm => Bool.false_ne_true ((goes_from goes F.sel F.mode F.elem F.keyed).2.plain _ hm)
+  have way : ∃ ts, StepsReached ts0 ts ∧ Goes σ o.tc d (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) val ty t
+      ((if step then row else row.reached).region (frozenIndex S a.entry (a.inputs d) d)) ts := by
+    cases step with
+    | true => exact ⟨ts0, Or.inl rfl, goes⟩
+    | false =>
+      refine ⟨_, Or.inr rfl, ?_⟩
+      show Goes σ o.tc d _ val ty t (row.reached.region _) _
+      rw [region_reached]
+      exact goes_during goes
+  obtain ⟨ts, reached, goes⟩ := way
+  generalize (if step then row else row.reached) = row' at places goes
+  obtain ⟨y, hy, plain, word_, ht, at_⟩ : ∃ y ∈ observePath σ (fun n => frozenIndex S a.entry (a.inputs d) d (.name n))
+      (row'.region (frozenIndex S a.entry (a.inputs d) d)) [] ty (captureContents a.store h) (heldRange h),
+      y.support = false ∧ y.descriptor = false ∧ y.typed = true ∧ physicalObservation h y = some z := by
+    have opened : ((guard ((row'.parts σ (fun n => frozenIndex S a.entry (a.inputs d) d (.name n)) ty
         (captureContents a.store h) (heldRange h)).all (fun x => x.typed && x.backed) = true) : Option Unit).bind
-        fun _ => ((row.parts σ (fun n => frozenIndex S a.entry (a.inputs d) d (.name n)) ty
+        fun _ => ((row'.parts σ (fun n => frozenIndex S a.entry (a.inputs d) d (.name n)) ty
           (captureContents a.store h) (heldRange h)).filter fun x => !x.support).mapM (physicalObservation h)) =
         some ps := by
       rw [← places]
@@ -228,37 +243,27 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
     obtain ⟨y, hy, at_⟩ := Extend.mapM_mem _ map z hz
     obtain ⟨hy, plain⟩ := List.mem_filter.1 hy
     have ok := Bool.and_eq_true_iff.1 (List.all_eq_true.1 (of_guard_some all) y hy)
-    exact ⟨y, hy, by simpa using plain, ok.1, at_⟩
-  obtain ⟨c, ts, hc, res, goes⟩ := F.listed.written _ val F.read row mem
+    have plain : y.support = false := by simpa using plain
+    refine ⟨y, hy, plain, Bool.eq_false_iff.2 fun hd => ?_, ok.1, at_⟩
+    rw [descriptor_support _ _ _ _ _ _ y hy hd] at plain
+    cases plain
   obtain ⟨seen, path⟩ := goes_from goes F.sel F.mode F.elem F.keyed
-  have nd : .deref ∉ ts := fun hm => Bool.false_ne_true (path.plain _ hm)
   have done : FoundBefore o.tc rt val s a.store D x ts y z → Placed self o val s act d.parameter p := by
-    rintro ((lies | ⟨e, ⟨he, k, w, hw, at_⟩, cov'⟩) | ⟨_, word⟩)
+    rintro ((lies | ⟨e, ⟨he, k, w, hw, at_⟩, cov'⟩) | ⟨bad, _⟩)
     · rcases lies with ⟨hs, _⟩ | ⟨Y, now, e, he, cov'⟩
       · unfold ObservedPart.prefixOnly at hs
         rw [plain] at hs
         exact absurd hs Bool.false_ne_true
-      · exact ⟨e, ⟨c, ts, ts, x, Y, hc, res, nd, Or.inl rfl, F.root, now, he⟩, ov_covers_trans cov' cov⟩
+      · exact ⟨e, ⟨c, ts0, ts, x, Y, hc, res, nd, reached, F.root, now, he⟩, ov_covers_trans cov' cov⟩
     · obtain ⟨y', q, entered, under⟩ := since e he
       · by_cases same : y' = d.parameter
         · rw [same] at entered
           exact ⟨q, entered, ov_covers_trans under (ov_covers_trans cov' cov)⟩
-        · have no := (entered.away whole below same hc res nd (Or.inl rfl) F.root).2 k w hw
+        · have no := (entered.away whole below same hc res nd reached F.root).2 k w hw
           rw [ov_covers_trans under at_] at no
           cases no
-    · exfalso
-      obtain ⟨k, c', b, e, i, rest, _, addr, elem, hi, rfl⟩ := word
-      obtain ⟨U, tp⟩ := Option.isSome_iff_exists.1 typed
-      have down : c'.covers p = true := ov_covers_trans (ov_covers_below c' _) cov
-      have free : p.covers c' = false := Bool.eq_false_iff.2 fun hp => by
-        have one := (ov_covers_iff.1 (ov_covers_trans cov hp)).2.length_le
-        simp only [Place.below, List.length_append, List.length_cons] at one
-        omega
-      rcases under_window addr tp elem free with apart | ⟨j, more, rfl⟩
-      · rw [(Bool.or_eq_false_iff.1 apart).2] at down
-        cases down
-      · have h : c'.path ++ i :: rest <+: c'.path ++ Layout.slots :: j :: more := (ov_covers_iff.1 cov).2
-        exact hi (List.cons_prefix_cons.1 ((List.prefix_append_right_inj _).1 h)).1
+    · rw [word_] at bad
+      cases bad
   cases h with
   | owned => cases F.sel
   | ref b ks =>
