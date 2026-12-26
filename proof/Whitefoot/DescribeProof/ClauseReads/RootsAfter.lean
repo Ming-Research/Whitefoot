@@ -381,7 +381,8 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
       by_cases same : from_ = .strand s
       · subst same
         exact step
-      · exact absurd (record_kept (R := w.realized src env) owned row.running same step live1) changed
+      · have away := not_supplied (R := w.realized src env) row.running (ready_away row.ready row.running) step
+        exact absurd (record_kept (R := w.realized src env) owned row.running same away step live1) changed
     obtain ⟨_, _, _, _, _, _, stored, _⟩ := exit_step (ExitHistory.recording owned) row.ready row.running row.row mine
     refine emptied_counted (fun held' there' => ?_) there
     rw [← stored] at there'
@@ -406,7 +407,8 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
       by_cases same : from_ = .strand s
       · subst same
         exact step
-      · exact absurd (record_kept (R := w.realized src env) owned row.running same step live1) changed
+      · have away := not_supplied (R := w.realized src env) row.running (ready_away row.ready row.running) step
+        exact absurd (record_kept (R := w.realized src env) owned row.running same away step live1) changed
     have exy := execution_suffix (m :: prior) y later ex sub
     have reachy := newest_reached exy
     have livey : y.ended = none := runs_before ex ready.1 sub

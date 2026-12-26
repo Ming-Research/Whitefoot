@@ -9,7 +9,9 @@ import Whitefoot.OwnProofs.LeftNode
 A row that ends no scope, makes no call and does not return leaves its node in
 its own step, or its strand waits at the node and leaves it in a later step of
 its own (`OwnProofs/LeftNode.lean`). The other strands' steps between leave the
-strand's record alone. So at the first machine at which the strand runs in the
+strand's record alone. Where the row makes a host call that waits, the frame
+agrees with the state its node left, but at the place of the outcome, until the
+strand takes the outcome (`OwnProofs/HostLeft.lean`). So at the first machine at which the strand runs in the
 activation again its frame agrees with the state the node's events leave
 (`left_since`, `left_first`).
 
@@ -35,15 +37,36 @@ theorem step_from (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n �
   obtain ⟨owned, run⟩ := good m reach
   exact ⟨owned, run.agree, found, step, run.share, run, (good m' (Reaches.tail (s := .strand s) reach step)).1.2.2.2.2⟩
 
-/-! ## A strand that waits at the node it executed -/
+/-! ## A strand that waits at the node it executed, or for the host -/
 
-/-- From a machine at which the strand left a node or waits there, to a later
-one before which it did not run in the activation. -/
+/-- A strand that waits for the host after it left a node waits for it still
+after a step, or runs in the activation again and has left the node. -/
+theorem host_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) {from_ : StepSource}
+    (step : stepAt R.code R.env m from_ = some m') (live : m'.ended = none) (left : R.LeftAtHost m s f) :
+    R.LeftOrWaits m' s f ∨ R.LeftAtHost m' s f := by
+  obtain ⟨owned, run⟩ := good m reach
+  obtain ⟨after, run'⟩ := good m' (Reaches.tail reach step)
+  obtain ⟨x, _, _, _, _, _, _, _, _, _, _, found, _⟩ := id left
+  by_cases mine : from_ = .strand s
+  · subst mine
+    exact .inl (left.resumed (step_from good reach found step))
+  by_cases supplied : from_ = .host s
+  · subst supplied
+    exact .inr (left.produced owned run step (Others.production_unbinding owned step))
+  · refine .inr (left.others owned run after run' (running_of_stepAt step) live
+      (record_kept owned found mine supplied step live) (fun x found busy => ?_) fun x found busy => ?_)
+    · exact Others.source_keeps owned run after step mine supplied found busy
+    · exact Others.source_apart owned run after step live mine supplied found busy
+
+/-- From a machine at which the strand left a node, or waits there or for the
+host, to a later one before which it did not run in the activation. -/
 theorem left_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} (first : R.LeftOrWaits x s f) :
+    {x : Machine P} {later : List (Machine P)} (first : R.LeftOrWaits x s f ∨ R.LeftAtHost x s f) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) → y.ended = none →
-      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Acts n s f.act) → R.LeftOrWaits y s f := by
+      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Acts n s f.act) →
+      R.LeftOrWaits y s f ∨ R.LeftAtHost y s f := by
   intro before
   induction before with
   | nil =>
@@ -60,23 +83,25 @@ theorem left_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
       rw [← same]
       exact first
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
-    obtain ⟨X, g, rest, found, stack, own, what⟩ :=
-      ih y0 earlier shorter (running_of_stepAt step) fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+    have reach := newest_reached earlier
+    rcases ih y0 earlier shorter (running_of_stepAt step)
+      (fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))) with ⟨X, g, rest, found, stack, own, what⟩ | left
+    rotate_left
+    · exact host_since good reach step live left
     have far : later.length ≤ before.length := by
       have := shorter.length_le
       simp only [List.length_cons] at this
       omega
-    rcases what with ⟨run, _⟩ | ⟨waits, point⟩
+    rcases what with ⟨run, _⟩ | ⟨waits, away, point⟩
     · exact absurd ⟨X, g, rest, found, run, stack, own⟩ (none_ y0 before (List.suffix_refl _) far)
-    have reach := newest_reached earlier
     by_cases mine : from_ = .strand s
     · subst mine
       obtain ⟨X', g', rest', found', stack', own', what'⟩ :=
-        LeftNode.wait_leaves (step_from good reach found step) waits stack live
-      exact ⟨X', g', rest', found', stack', own'.trans own,
-        what'.imp (fun h => ⟨h.1, h.2.same point own⟩) fun h => ⟨h.1, h.2.trans point⟩⟩
-    · have same := record_kept (good y0 reach).1 found mine step live
-      exact ⟨X, g, rest, same.trans found, stack, own, .inr ⟨waits, point⟩⟩
+        LeftNode.wait_leaves (step_from good reach found step) waits away stack live
+      exact .inl ⟨X', g', rest', found', stack', own'.trans own,
+        what'.imp (fun h => ⟨h.1, h.2.same point own⟩) fun h => ⟨h.1, h.2.1, h.2.2.trans point⟩⟩
+    · have same := record_kept (good y0 reach).1 found mine (not_supplied (R := R) found away step) step live
+      exact .inl ⟨X, g, rest, same.trans found, stack, own, .inr ⟨waits, away, point⟩⟩
 
 /-! ## An activation that has returned -/
 
@@ -110,7 +135,12 @@ theorem Retired.step (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
   · by_cases mine : from_ = .strand s
     · subst mine
       exact .inl (LeftNode.empty_stays (step_from good reach found step) none_)
-    · exact .inl ⟨X, (record_kept (good m reach).1 found mine step live).trans found, none_⟩
+    · have away : ¬ X.atHost := fun ⟨_, _, _, _, _, mode⟩ => by
+        obtain ⟨_, _, frames, _⟩ := StackOrder.waitingPlaces (good m reach).1 (List.mem_of_find?_eq_some found) mode
+        rw [none_] at frames
+        cases frames
+      exact .inl ⟨X, (record_kept (good m reach).1 found mine (not_supplied (R := R) found away step) step live).trans
+        found, none_⟩
   · have rel := stepAt_rel (inv_reaches reach (inv_start R.code)) step
     refine .inr ⟨fun mem => ?_, allocated_step reach step numbered⟩
     exact (rel.numbered act mem).elim gone fun fresh => fresh numbered
@@ -179,10 +209,15 @@ theorem left_first (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     refine (LeftNode.row_returns from_ pend mode frames res changed).imp_right fun gone => ⟨gone, ?_⟩
     refine allocated_step (from_ := .strand s) reach step ((inv_reaches reach (inv_start R.code)).acts _ ?_)
     exact frameActivationsExist C P R.code R.env x s st reach found f (by rw [frames]; exact List.mem_cons_self)
-  · have started := LeftNode.row_leaves from_ pend mode frames res plain exits calls fun r eq => returns ⟨r, eq⟩
-    obtain ⟨X, g, rest, found', stack, own, what⟩ := left_since good started before y ex sub live
+  · have started := LeftNode.row_leaves from_ pend mode frames res plain exits calls (fun r eq => returns ⟨r, eq⟩)
+      (runs_before ex live sub)
+    have later := left_since good started before y ex sub live
       fun n rest sub' size => first n rest sub' (by simp only [List.length_cons] at size; omega)
     obtain ⟨Y, _, _, there, run, _, _⟩ := acts
+    rcases later with ⟨X, g, rest, found', stack, own, what⟩ | ⟨X, _, _, _, _, _, _, _, _, _, _, found', mode, _⟩
+    rotate_left
+    · obtain rfl := Option.some.inj (there.symm.trans found')
+      cases run.symm.trans mode
     obtain rfl := Option.some.inj (there.symm.trans found')
     exact (what.resolve_right fun h => h.1 run).2
 
