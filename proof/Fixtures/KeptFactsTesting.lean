@@ -211,7 +211,7 @@ def word (m : String) : ChangedPlace := { path := [], word := some m }
 #guard derived (inWindow .ring (loop .ring (word "head") true) false) element
 #guard !derived (inWindow .ring (loop .ring (word "head") true)) element
 -- The reference is not followed past a change of any measure of the container. A
--- plain window's lookup reads no capacity.
+-- plain window's lookup reads no capacity (#2093).
 #guard limit (inWindow .plain (loop .plain (word "cap") false)) element
 #guard limit (inWindow .plain (loop .plain (word "cap") false)) length
 -- It reads the length only to refuse a subscript (#2074).
