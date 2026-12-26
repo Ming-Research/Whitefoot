@@ -173,7 +173,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} (h : DescribePre
       ∃ o, st1.holding = [o] ∧ referredPlace m.store f.readAct u.2 = some ⟨.state o, []⟩) :
     R.ReachedFrom src m prior s f (SPt.of g.point) := by
   obtain ⟨fn, e, st0, first, gone, a, out, found, among, dst, call, exit_, state, standing, started, gives, split,
-    taken, scoped, _, holds, leaves, endsKept, placeKept, opened, same, after⟩ := edge
+    taken, scopes, _, holds, leaves, endsKept, placeKept, opened, same, after⟩ := edge
   have own : g.readAct = f.readAct := left.2.2.1
   have reachm := newest_reached ex
   have plainF := ready_plain h free reachm ready
@@ -193,7 +193,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} (h : DescribePre
     exact eq.symm
   have route := edge_route h.accepts h.reads hf live call
   rw [source, dst, point] at route
-  obtain ⟨gone', perm, legs⟩ := route_legs route first gone split scoped
+  obtain ⟨gone', perm, legs⟩ := route_legs route first gone split scopes
   obtain ⟨b, leftIn⟩ := leaves gone' perm
   rw [readAct] at leftIn
   have all := leavesIn_all leftIn
