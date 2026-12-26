@@ -1321,11 +1321,12 @@ mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
 -- spec TABLE.construct ebcf12c817770310
--- spec TABLE.construct 9d5f372873c92e09
+-- spec TABLE.construct 70fd2a77dcdd3123
 /-- Go on from the value of an atom: a literal's value; a `move`, which
 consumes its place; a place, which reads it; a borrow, a reference naming
-its place, which reads or writes nothing of the referent [GRAM-13], or, of a
-run of elements, naming those its endpoints select (`withRunOf`). A place that
+its place, for which this step reads only the words that select it, or, of a
+run of elements, naming those its endpoints select (`withRunOf`), the reads
+its formation makes being REF-1's and REF-4's [GRAM-13]. A place that
 ends in a measure reads only the storage that holds the measure: none for a
 constant, its word for a stored one, and for a run's length the reference to
 the run [OP-15]. -/

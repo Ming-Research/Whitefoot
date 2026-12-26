@@ -913,15 +913,14 @@ fn a_multiplicity_is_unsigned() {
 }
 
 /// [PRF-1] a multiplied step comparing values that are not integers, such
-/// as two Bools' `==`, writes one of the five operators, and fails at its
-/// fold: no exact multiplication takes the multiplicity and a value of
-/// another type. So a redundant certificate with such a step rejects as
-/// redundant, and otherwise the step rejects at the fold, after its own
-/// derivation, with the repair that deletes it, since no binding gives such
-/// a product. Today's front end refuses `==` in any step before an analysis
+/// as two Bools' `==`, fails among the conditions of its multiplicity as it
+/// forms: before the certificate's redundancy, before another step's
+/// repeat and before the step's own derivation, whose comparison here is
+/// refuted. The repair deletes it, since no binding gives a product of its
+/// sides. Today's front end refuses `==` in any step before an analysis
 /// phase, so the comparison's sides are set on a recorded step.
 #[test]
-fn a_multiplied_comparison_of_non_integers_fails_at_its_fold() {
+fn a_multiplied_comparison_of_non_integers_fails_at_its_multiplicity() {
     let non_integers = |steps: &mut Vec<Step>| {
         if let Premise::Comparison { shape, .. } = &mut steps[0].premise {
             *shape = Some(WrittenComparison {
@@ -930,20 +929,28 @@ fn a_multiplied_comparison_of_non_integers_fails_at_its_fold() {
             });
         }
     };
-    let redundant = fixture(SCALED_REDUNDANT, "inner");
-    let (outcome, _) = redundant.judge("fits", non_integers);
-    assert_eq!(prf1(&outcome).condition, Condition::Redundant, "{outcome:?}");
-    let open = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
-    let (outcome, _) = open.judge("fits", non_integers);
-    let payload = prf1(&outcome);
-    assert_eq!(payload.condition, Condition::Fold { term: 1, iteration: false }, "{outcome:?}");
-    assert_eq!(payload.step.as_deref(), Some("use n times (p < k);"));
-    assert_eq!(
-        payload.repair,
-        vec![Alternative::DeleteStep {
-            step: "use n times (p < k);".to_owned()
-        }]
-    );
+    let repeated = scaled("    use n times (k < p);\n    use (j < n);\n    use (n > j);\n");
+    for (items, spelling) in [
+        (SCALED_REDUNDANT, "use n times (j < n);"),
+        (repeated.as_str(), "use n times (k < p);"),
+    ] {
+        let (outcome, _) = fixture(items, "inner").judge("fits", non_integers);
+        let payload = prf1(&outcome);
+        assert_eq!(
+            payload.condition,
+            Condition::Multiplicity {
+                reason: "a multiplied step's comparison is not between two integers"
+            },
+            "{outcome:?}"
+        );
+        assert_eq!(payload.step.as_deref(), Some(spelling));
+        assert_eq!(
+            payload.repair,
+            vec![Alternative::DeleteStep {
+                step: spelling.to_owned()
+            }]
+        );
+    }
 }
 
 /// A certificate with one multiplied step whose target the requirement

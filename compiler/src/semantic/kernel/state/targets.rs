@@ -42,7 +42,7 @@ pub(super) enum Offset {
     Ir(IrValueId),
     /// A subscript that is a value already: the one a loop-carried reference
     /// names in one iteration, a [`TargetPart::Offset`] of its header, or one
-    /// given as its class ([`State::settled`]).
+    /// given as the value it captures ([`State::settled`]).
     Value(ValueId),
 }
 
@@ -749,9 +749,10 @@ impl State<'_> {
     }
 
     /// `naming` followed back to the first value that selects among several
-    /// places, or to its one place, every subscript given as its class: two
-    /// namings of one place through one selection are then alike. `None`
-    /// where its place is not known.
+    /// places, or to its one place, every subscript given as the value it
+    /// captures: two namings of one place through one selection are then
+    /// alike, by two keys over one content too. `None` where its place is not
+    /// known.
     pub(super) fn settled(&mut self, naming: &Naming) -> Result<Option<Naming>, StateFailure> {
         let mut from = naming.from;
         let mut below = self.by_classes(&naming.below)?;
@@ -775,10 +776,10 @@ impl State<'_> {
         }
     }
 
-    /// `steps` with each subscript its class.
+    /// `steps` with each subscript the value it captures.
     fn by_classes(&mut self, steps: &[Raw]) -> Result<RawPath, StateFailure> {
         let mut class = |offset| match offset {
-            Offset::Ir(value) => self.class(value).map(Offset::Value),
+            Offset::Ir(value) => self.subscript_value(value).map(Offset::Value),
             Offset::Value(_) => Ok(offset),
         };
         steps
@@ -1167,7 +1168,12 @@ impl State<'_> {
             for raw in &naming.below {
                 match raw {
                     Raw::Index(Offset::Ir(key)) => keys.push(*key),
-                    Raw::Index(Offset::Value(key)) if matches!(self.values.ty(*key), None | Some(CheckedType::KeySet)) => {
+                    // A subscript given as a value names no set the function
+                    // defines. The content of a key's bytes is a run, and
+                    // selects by none.
+                    Raw::Index(Offset::Value(key))
+                        if matches!(self.values.named(*key), None | Some(Named::Value(CheckedType::KeySet))) =>
+                    {
                         return Ok(None);
                     }
                     _ => {}
