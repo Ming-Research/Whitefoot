@@ -90,9 +90,12 @@ abbrev Views (Q : Type) := StrandId → Nat → SiteView Q
 
 /-- Which concrete places a view's place stands for, at a site and for one
 of its members by its place among them. `den o n k p x` holds of the places
-`x` that member `k` reaches at the view place `p` when it runs alone from its
-launch, which is what its own facts up to that access describe [PAR-1]; of a
-place on a path the member does not take it holds of none. -/
+`x` that member `k` may reach at the view place `p` when it runs alone from
+its launch [PAR-1]. For a member that is a call, `p` is a path of the call's
+row, read in the launch's store with a last `next` or `last` as every slot
+the call's steps may reach there (`launchDenotes`), since those steps move
+what `p` names; read in the store before each access instead, what the
+judgment separates may be one slot (`Fixtures/LaunchPlaces.lean`). -/
 abbrev Denotes (Q : Type) := StrandId → Nat → Nat → Q → Place → Prop
 
 /-- Machine `m₀` is one that an execution under `env` reaching `m` passes
@@ -121,9 +124,8 @@ its places stand for, at any two distinct members of a site; one it proves
 with the relations of a certificate's steps holds where the first place is
 the lower iteration's, since the certificate's first name stands for that
 iteration [PAR-3]. Those are the
-places each of the two reaches when run alone from the launch (`Denotes`), so
-the facts a member itself establishes on the way to its access, and the
-conditions of its branches, hold of them [PAR-1]. Where one member executed
+places each of the two may reach when run alone from the launch (`Denotes`),
+all the places of a call member read in the launch's store. Where one member executed
 overlapped lies inside another, both sites are taken: the inner one is
 launched where the members before the enclosing one may not have run, and the
 enclosing one's accesses include those its inner members make where the
