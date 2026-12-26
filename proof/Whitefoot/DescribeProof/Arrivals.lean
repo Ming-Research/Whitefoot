@@ -22,7 +22,7 @@ no reference the strand can read is ended (`join_since`).
 namespace Kernel
 namespace DescribeProof.Arrivals
 
-open ReadyArrivalsProof StrandLocal Others OtherSteps Formed StepShares
+open ReadyArrivalsProof StrandLocal Others OtherSteps FormsProof StepShares
 
 /-! ## The store with the owed releases made -/
 
@@ -308,7 +308,7 @@ theorem join_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     (frames : st.frames = g :: callers) (all : JoinsAll R g) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) → y.ended = none →
-      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ FrameStep.Acts n s g.act) →
+      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ RootsLive.Acts n s g.act) →
       (∃ st', y.strand? s = some st' ∧ (st' = st ∨ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
         st'.pending = [] ∧ st'.holding = st.holding)) ∧ SameOn (Readable s st.holding) x.store y.store ∧
         ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
