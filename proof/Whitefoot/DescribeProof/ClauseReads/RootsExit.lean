@@ -87,7 +87,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 location, the base of an empty range included. -/
 theorem located_root {tc : TypeCells Ty} {v : Valuation} {s : Store} {act : ActId} {l : Loc Ty} {ts : List Place}
     {base : Option RunBase} (outside : passedRefsOutside s act = true) (resolved : Joins.Resolved l)
-    (holds : locHolds tc v s act l ts base = true) {r : Root} (sel : Selects ts base r) : RootOK act l.root r := by
+    (holds : locHolds tc v s act l ts base = true) {r : Root} (sel : ExitHistory.Selects ts base r) : RootOK act l.root r := by
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
@@ -201,7 +201,7 @@ theorem spares_ends {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
     rw [← hev]
     simp [invEvOf, kind]
   cases eq
-  obtain ⟨places, support⟩ := scopeEnd_misses away
+  obtain ⟨places, support⟩ := ScopeExit.scopeEnd_misses away
   exact ⟨places, support, by simpa using self⟩
 
 /-! ## The moment of a row that ends scopes -/
