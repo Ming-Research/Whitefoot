@@ -764,7 +764,7 @@ pub fn compile(
 /// executable-caller construction, so a later target or backend failure cannot
 /// become a source rejection or erase successful source acceptance [STOR-6].
 pub fn check(inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Result<(), CompilationFailure> {
-    check_under(inputs, limits, crate::RuleSet::Active)
+    check_under(inputs, limits, crate::RuleSet::Draft)
 }
 
 /// [`compile`] with the [PAR-1 candidate] overlap lowering named explicitly.
@@ -807,7 +807,7 @@ fn check_with_proof_receipts(
         inputs,
         None,
         limits,
-        (crate::RuleSet::Active, crate::VerdictScope::BUNDLE),
+        (crate::RuleSet::Draft, crate::VerdictScope::BUNDLE),
         Some(receipts),
         |_, _| Ok(()),
     )
@@ -971,7 +971,7 @@ fn with_library_records<'input>(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'input>],
 ) -> Vec<SourceInput<'input>> {
-    with_library_records_under(graph, inputs, crate::RuleSet::Active)
+    with_library_records_under(graph, inputs, crate::RuleSet::Draft)
 }
 
 /// [`with_library_records`] with the records `rule_set` states.
@@ -1007,7 +1007,7 @@ pub fn check_module_program(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    check_module_program_under(graph, inputs, limits, crate::RuleSet::Active)
+    check_module_program_under(graph, inputs, limits, crate::RuleSet::Draft)
 }
 
 /// Checks a module program through the same DIAG-1 program-wide syntax gate
@@ -1049,7 +1049,7 @@ pub fn check_module(
         inputs,
         (module, interface_only),
         limits,
-        crate::RuleSet::Active,
+        crate::RuleSet::Draft,
     )
 }
 
@@ -2798,7 +2798,7 @@ pub fn check_module_entry(
     entry: ModuleEntry<'_>,
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    check_module_entry_under(graph, inputs, entry, limits, crate::RuleSet::Active)
+    check_module_entry_under(graph, inputs, entry, limits, crate::RuleSet::Draft)
 }
 
 /// The function a module program entry names [MOD-9].

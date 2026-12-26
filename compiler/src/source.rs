@@ -801,7 +801,7 @@ impl SourceBundle {
         inputs: &[SourceInput<'_>],
         limits: SourceLimits,
     ) -> Result<Self, SourceBundleError> {
-        Self::with_prelude_under(inputs, limits, crate::RuleSet::Active)
+        Self::with_prelude_under(inputs, limits, crate::RuleSet::Draft)
     }
 
     /// [`Self::with_prelude`] formed under `rule_set`, whose prelude and
@@ -855,7 +855,7 @@ impl SourceBundle {
         inputs: &[SourceInput<'_>],
         limits: SourceLimits,
     ) -> Result<Self, SourceBundleError> {
-        Self::with_limits_under(inputs, limits, crate::RuleSet::Active)
+        Self::with_limits_under(inputs, limits, crate::RuleSet::Draft)
     }
 
     /// [`Self::with_limits`] formed under `rule_set`.
@@ -1025,7 +1025,7 @@ impl SourceBundle {
         modules: Vec<ModuleRecord>,
         limits: SourceLimits,
     ) -> Result<Self, SourceBundleError> {
-        Self::with_prelude_and_modules_under(inputs, modules, limits, crate::RuleSet::Active)
+        Self::with_prelude_and_modules_under(inputs, modules, limits, crate::RuleSet::Draft)
     }
 
     /// [`Self::with_prelude_and_modules`] formed under `rule_set`, whose

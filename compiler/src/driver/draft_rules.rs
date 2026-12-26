@@ -39,8 +39,7 @@ impl<'cache> FrontEnd<'cache> {
     /// The rules the run forms and judges its unit under.
     pub(super) const fn rule_set(self) -> RuleSet {
         match self {
-            Self::Active(_) => RuleSet::Active,
-            Self::Draft => RuleSet::Draft,
+            Self::Active(_) | Self::Draft => RuleSet::Draft,
         }
     }
 }

@@ -775,7 +775,7 @@ impl Sources<'_, '_, '_> {
 /// the sources do not resolve as one program. A `let` is told apart from
 /// another of its spelling by its declaration, not by its name.
 fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLimits) -> Option<Vec<String>> {
-    let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Active).ok()?;
+    let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Draft).ok()?;
     let canonical = canonical_syntax(&bundle, limits, false).ok()?;
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         return None;
