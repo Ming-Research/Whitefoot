@@ -176,7 +176,7 @@
 {"cell": "path/run/shrink/range/index", "refuse": ["ref2-neg-element-reference-after-range-frame-pop"], "accept": ["ref2-pos-before-run-shrink-through-range"]}
 {"cell": "path/run/write/range/range", "refuse": ["ref2-neg-run-element-through-range-after-a-write-through-range"], "accept": ["ref2-pos-before-run-write-through-range"]}
 {"cell": "path/run/removal/range/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-take-through-range"], "accept": ["ref2-pos-before-run-take-through-range"]}
-{"cell": "path/run/shrink/range/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-user-pop-through-range", "ref2-neg-slot-below-a-range-past-the-promised-length"], "accept": ["ref2-pos-before-run-shrink-through-range", "ref2-pos-selection-below-a-range-within-the-promised-length"]}
+{"cell": "path/run/shrink/range/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-user-pop-through-range", "ref2-neg-slot-below-a-range-past-the-promised-length", "ref2-neg-slot-at-a-variable-index-past-the-promised-length", "ref2-neg-slot-below-an-index-variable-written-before-the-promise"], "accept": ["ref2-pos-before-run-shrink-through-range", "ref2-pos-selection-below-a-range-within-the-promised-length", "ref2-pos-slot-at-a-variable-index-within-the-promised-length"]}
 {"cell": "path/run/write/range/subrange", "refuse": ["ref2-neg-run-element-through-subrange-after-a-write-through-range"], "accept": ["ref2-pos-before-run-write-through-range"]}
 {"cell": "path/run/removal/range/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-take-through-range"], "accept": ["ref2-pos-before-run-take-through-range"]}
 {"cell": "path/run/shrink/range/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-user-pop-through-range"], "accept": ["ref2-pos-before-run-shrink-through-range"]}
@@ -216,7 +216,7 @@
 {"cell": "path/paged/shrink/page/run", "refuse": ["ref2-neg-paged-slot-through-run-after-a-user-pop-through-page"], "accept": ["ref2-pos-before-paged-shrink-through-page"]}
 {"cell": "path/paged/write/page/page", "refuse": ["ref2-neg-paged-element-through-page-after-a-write-through-page"], "accept": ["ref2-pos-before-paged-write-through-page"]}
 {"cell": "path/paged/removal/page/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-take-through-page"], "accept": ["ref2-pos-before-paged-take-through-page"]}
-{"cell": "path/paged/shrink/page/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-user-pop-through-page"], "accept": ["ref2-pos-before-paged-shrink-through-page"]}
+{"cell": "path/paged/shrink/page/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-user-pop-through-page"], "accept": ["ref2-pos-before-paged-shrink-through-page", "ref2-pos-slot-at-a-variable-index-within-the-promised-length"]}
 
 {"cell": "path/ring/write/index/index", "refuse": ["ref2-neg-ring-element-through-index-after-a-write-through-index"], "accept": ["ref2-pos-before-ring-write-through-index"]}
 {"cell": "path/ring/removal/index/index", "refuse": ["ref2-neg-ring-slot-through-index-after-a-take-through-index"], "accept": ["ref2-pos-before-ring-take-through-index"]}
@@ -224,7 +224,7 @@
 
 {"cell": "path/segments/write/segment/segment", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-segment"], "accept": ["ref2-pos-before-segments-write-through-segment"]}
 {"cell": "path/segments/removal/segment/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-take-through-segment"], "accept": ["ref2-pos-before-segments-take-through-segment"]}
-{"cell": "path/segments/shrink/segment/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-segment"], "accept": ["ref2-pos-before-segments-shrink-through-segment"]}
+{"cell": "path/segments/shrink/segment/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-segment"], "accept": ["ref2-pos-before-segments-shrink-through-segment", "ref2-pos-slot-at-a-variable-index-within-the-promised-length"]}
 {"cell": "path/segments/write/segment/segment-range", "refuse": ["ref2-neg-segments-element-through-segment-range-after-a-write-through-segment"], "accept": ["ref2-pos-before-segments-write-through-segment"]}
 {"cell": "path/segments/removal/segment/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-take-through-segment"], "accept": ["ref2-pos-before-segments-take-through-segment"]}
 {"cell": "path/segments/shrink/segment/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-user-pop-through-segment"], "accept": ["ref2-pos-before-segments-shrink-through-segment"]}
@@ -278,7 +278,7 @@
 {"cell": "path/segments/removal/all-range/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-take-through-all-range"], "accept": ["ref2-pos-before-segments-take-through-all-range"]}
 {"cell": "path/segments/shrink/all/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
 {"cell": "path/segments/shrink/all/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
-{"cell": "path/segments/shrink/all/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
+{"cell": "path/segments/shrink/all/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all", "ref2-pos-slot-at-a-variable-index-within-the-promised-length"]}
 {"cell": "path/segments/shrink/all/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
 {"cell": "path/segments/shrink/all-range/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-all-range"], "accept": ["ref2-pos-before-segments-shrink-through-all-range"]}
 {"cell": "path/segments/shrink/all-range/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-user-pop-through-all-range"], "accept": ["ref2-pos-before-segments-shrink-through-all-range"]}
