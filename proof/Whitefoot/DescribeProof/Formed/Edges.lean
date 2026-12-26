@@ -516,7 +516,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     exact fine_arms (blocksOf s).length _ _ (fun _ _ => one_mk (hOnEdge _ _)) (fun _ k => to_mk (hOnto _ k))
   have short : returned.length ≤ 1 := by
     simp only [returned, List.length_map]
-    cases leavesVia prm f s pt (takenAt prm src f.body s pt.pos pt.phase) <;> simp
+    cases leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) <;> simp
   have hReturned : ∀ x ∈ returned, Goes f pt (some x.1) := by
     intro x hx
     simp only [returned, List.mem_map, Option.mem_toList] at hx

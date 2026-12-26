@@ -319,7 +319,7 @@ impl<'a> Held<'a> {
             exclusion.because = because;
         }
         for (index, included) in self.included.iter().enumerate() {
-            if index < first_included && !rewritten {
+            if index < first_included && !rewritten && !excluded {
                 continue;
             }
             let (literal, tags) = included.as_ref();
@@ -329,6 +329,13 @@ impl<'a> Held<'a> {
             let (lin, mut because) = self.solved.substituted(&literal.lin);
             if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
                 because.union(tags);
+                return Some(because);
+            }
+            // The exclusion of the same set from the same expression.
+            let denied = |exclusion: &&Rc<Excluded>| exclusion.literal.rel == Rel::Excluded(set.clone()) && exclusion.solved == lin;
+            if let Some(exclusion) = self.exclusions.iter().find(denied) {
+                because.union(tags);
+                because.union(&exclusion.because);
                 return Some(because);
             }
         }

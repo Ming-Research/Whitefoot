@@ -56,10 +56,6 @@ theorem all_false_of {α : Type} {l : List α} {p : α → Bool} {x : α} (hx : 
     (hp : p x = false) : l.all p = false :=
   List.all_eq_false.2 ⟨x, hx, by rw [hp]; exact Bool.false_ne_true⟩
 
-theorem any_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
-    l.any p = false :=
-  List.any_eq_false.2 (fun x hx => by rw [h x hx]; exact Bool.false_ne_true)
-
 /-- What `below` gives is its first argument. -/
 theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < f b}}
     (h : below f a b = some x) : x.1 = a := by
@@ -333,11 +329,7 @@ theorem clash_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c 
 theorem contra_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
     {ls w : List Lit} (hls : ∀ l ∈ ls, l.holds I) (hw : ∀ l ∈ w, l.holds I) : c.contra ls w = false := by
   unfold Ctx.contra
-  rw [clash_false hT hc (all_append hls hw), Bool.or_false]
-  apply any_false_of
-  intro l hl
-  refine Bool.eq_false_iff.2 (fun h => ?_)
-  exact (Lit.holds_neg I l).1 (hls _ (List.contains_iff_mem.1 h)) (hw l hl)
+  exact clash_false hT hc (all_append hls hw)
 
 /-- Some case of a premise that does not hold holds. -/
 theorem failing_cover {I : Interp} {l : Lit} (h : ¬ l.holds I) : Has I (failing l) := by
@@ -1287,7 +1279,7 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
             · obtain ⟨m, hm, hw⟩ := List.mem_flatMap.1 hw
               exact hside m (hns m hm) w hw
           unfold Ctx.contra
-          rw [hcw, Bool.or_true]
+          rw [hcw]
           exact Bool.false_ne_true
 
 /-! ## One choice for each join -/
