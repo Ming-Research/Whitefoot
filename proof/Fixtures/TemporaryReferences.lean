@@ -50,7 +50,8 @@ def usesOn {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (lat
 run of a program's `main` takes, and the edges with an act it does not take. -/
 def temporaryUses (text : String) : Except String (List String × List String) := do
   let r ← followRun DeclaredPlaces.params text
-  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
+      show Except String (List (List String × List String)) from do
     let some f := atPoint k.prev | return []
     let st ← r.stateOf f
     let some fn := r.src.fn? f.point.fn | .error s!"no function {f.point.fn}"
@@ -59,7 +60,7 @@ def temporaryUses (text : String) : Except String (List String × List String) :
     let edges := (symEdgesOf r.prm r.params r.src fn f.point).filter fun (e : SymEdge (tracedOf r.d)) => e.dst == g.point
     return edges.map fun (e : SymEdge (tracedOf r.d)) =>
       let (uses, stop) := usesOn recorded (r.value k' g) 0 st e.acts (r.read k f) (r.value k f)
-      ((uses.filter fun u => u.2.endsWith " run").map (·.1),
+      ((uses.filter fun (u : String × String) => u.2.endsWith " run").map (·.1),
         (stop.map fun n => s!"{f.point.pos} {f.point.phase}, act {n} of {e.acts.length}").toList)
   return (found.flatten.flatMap (·.1), found.flatten.flatMap (·.2))
 
@@ -90,9 +91,11 @@ private def two := ["  let a = 1_u64;", "  let c = 2_u64;", "  let r = &a;"]
 -- The first of the two is what `r` held before.
 #eval expectRun "a variable bound again" (· == (2, 1))
   (formedAtEnd (program "" (two ++ ["  let d = r^;", "  set r = &c;", "  let e = r^;"])))
--- After the conditional the variable has a version of the join.
+-- The condition is of a call's result, so the state keeps both ways and the variable
+-- has a version of the join.
 #eval expectRun "a variable bound again on one arm" (· == (2, 0))
-  (formedAtEnd (program "" (two ++ ["  if a == 1_u64 {", "    set r = &c;", "  }", "  let e = r^;"])))
+  (formedAtEnd (program "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n"
+    (two ++ ["  let z = four();", "  if z == 4_u64 {", "    set r = &c;", "  }", "  let e = r^;"])))
 #eval expectRun "a variable whose reference a move ended" (· == (1, 0))
   (formedAtEnd (program pairDecl
     ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let r = &s.left;", "  let q = move s;", "  let e = 1_u64;"]))
