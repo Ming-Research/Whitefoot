@@ -93,6 +93,33 @@ which `ok` holds. -/
 def Sel.RootsIn (x : Sel) (ok : Root → Prop) : Prop :=
   (∀ p ∈ x.places, ok p.root) ∧ ∀ b ∈ x.base?, ok b.root
 
+/-- Whether a step names a window's part or a measure. A row names both, and a
+reference is formed of neither [WIN-2, TYPE-10, REF-1]. -/
+def StepR.isNamed : StepR T → Bool
+  | .part .. | .measure _ => true
+  | _ => false
+
+/-- Steps a reference is formed by: none names a window's part or a measure. -/
+def PlainSteps (ss : List (StepR T)) : Prop := ∀ a ∈ ss, a.isNamed = false
+
+/-- Whether a window's part holds its last element, so that a write of it
+stands for every removal from the window's end [WIN-2]. -/
+def WinPart.holdsLast : WinPart → Bool
+  | .last | .filled => true
+  | _ => false
+
+/-- A selection lies nowhere below the storage at `w` and is no range of its
+elements, an empty one included: it keeps what it selects when elements of a
+window at `w` leave or move. It may be that storage itself. -/
+def Sel.Outside (x : Sel) (w : Place) : Prop :=
+  (w.covers x.storage = true → x.storage = w) ∧ x.base? ≠ some w
+
+/-- Every step of a location, those of a loop-header summary's suffix after
+those of its known prefix. -/
+def Loc.allSteps : Loc T → List (StepR T)
+  | .path p => p.steps
+  | .cover a _ suffix _ => a.steps ++ suffix
+
 /-! ## The references of an activation as they were -/
 
 /-- Whether a root holds a reference. -/

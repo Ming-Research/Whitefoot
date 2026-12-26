@@ -895,6 +895,7 @@ import Whitefoot.CallProof.FrameMoves
 import Whitefoot.CallProof.NodeEnds
 import Whitefoot.CallProof.Points
 import Whitefoot.CallProof.Walks
+import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
