@@ -1,4 +1,4 @@
-//! Recursive summaries remain component-scoped through proof receipt reuse.
+//! Receipts of the members of a recursive component.
 
 use super::{CacheDirectory, CompilerLimits, SourceInput};
 
@@ -35,10 +35,11 @@ fn right(depth: u64) -> result: u64 pure contract {{
     )
 }
 
-/// An accepted member of a failed component must not leave a receipt that
-/// claims an acceptance founded on an unverified induction hypothesis.
+/// [MOD-8, FN-9] a receipt of one member of a recursive component says that
+/// its body is accepted under the other's contract, so a failing member is
+/// rejected in every check, whatever receipts the component left.
 #[test]
-fn a_failed_recursive_component_records_no_member_receipts() {
+fn a_failing_recursive_member_is_never_recorded() {
     assert_component_receipts(
         &recursive_program(1),
         &recursive_program(0),
@@ -62,7 +63,10 @@ fn assert_component_receipts(valid: &str, invalid: &str, rule: &str, name: &str)
         (cached, (after.0 - before.0, after.1 - before.1))
     };
     assert_eq!(analyze(MAIN).0, Ok(()));
-    for _ in 0..2 {
+    // The failing member never gets a receipt. The accepted one gets one, for
+    // its judgment reads only the other's contract, and no program holding the
+    // failing member is accepted on it.
+    for expected in [1, 0] {
         let (verdict, (_, stored)) = analyze(invalid);
         assert!(
             verdict
@@ -70,11 +74,14 @@ fn assert_component_receipts(valid: &str, invalid: &str, rule: &str, name: &str)
                 .is_err_and(|failure| failure.contains(rule)),
             "{verdict:?}"
         );
-        assert_eq!(stored, 0, "neither recursive member may publish a receipt");
+        assert_eq!(stored, expected, "only the accepted member's judgment is recorded, once");
     }
     let (verdict, (_, stored)) = analyze(valid);
     assert_eq!(verdict, Ok(()));
-    assert_eq!(stored, 2, "both recursive members now verify together");
+    assert_eq!(
+        stored, 3,
+        "the repaired member's judgment and the permissions of both are new"
+    );
     let (verdict, (reused, stored)) = analyze(valid);
     assert_eq!(verdict, Ok(()));
     assert!(reused >= 3, "the warm check reuses both members and main");
@@ -121,10 +128,9 @@ fn right(out: &[u64], depth: u64) -> done: unit writes(out) contract {{
     )
 }
 
-/// A component with only range clauses still owns one atomic receipt
-/// boundary; ordinary entailment success cannot cache its unverified peer.
+/// The same for a component whose contracts hold only range clauses.
 #[test]
-fn a_failed_range_only_recursive_component_records_no_member_receipts() {
+fn a_failing_member_of_a_range_only_component_is_never_recorded() {
     assert_component_receipts(
         &recursive_range_program(0),
         &recursive_range_program(1),
