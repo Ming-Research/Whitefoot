@@ -15,7 +15,13 @@ namespace Kernel
 
 namespace FormsProof
 
-open DescribeProof
+open DescribeProof DescribeProof.Formed
+
+private theorem node_prod (p : String) (ks : List Tree) : (Tree.node p ks).prod = p := rfl
+
+private theorem node_kids (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
+
+private theorem leaf_prod (t : Tok) : (Tree.leaf t).prod = "" := rfl
 
 section First
 
@@ -152,23 +158,23 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
     · obtain ⟨e, u, rfl⟩ := right_kids shapes
       have noValue : valueForm? pi.stmt = none := by simp [valueForm?, kind, kids, Tree.prod]
       obtain ⟨call, declared, spawn, object⟩ := calls (.node "expr" e)
-        (by simp [rowExprs, kind, kids, letRights, Tree.prod, Tree.kids])
+        (by simp [rowExprs, kind, kids, letRights, node_prod, node_kids, leaf_prod])
       exact let_takes row kind form noValue passed kids (rhs := .node "ordinary_let_rhs" [.node "expr" e, .leaf u])
         (by simp [Tree.prod]) (by simp [Tree.prod, Tree.kids])
         (inner_typed here stands whole there live (by rw [kind0]; simp [Listed.nestedIn, Tree.prod])
           List.mem_cons_self (by simp [Listed.erased, Tree.prod]) rfl)
         call declared spawn object begun
     · obtain ⟨u, e, w, rfl⟩ := propagated_kids shapes
-      exact absurd passed (by simp [propagated?, kids, Tree.prod, Tree.kids])
-    · have is := value (.node "value_match" cs) (by simp [valueForm?, kind, kids, Tree.prod])
+      exact absurd passed (by simp [propagated?, kids, node_prod, node_kids, leaf_prod])
+    · have is := value (.node "value_match" cs) (by simp [valueForm?, kind, kids, node_prod, leaf_prod])
       exact absurd is (by simp [Tree.prod])
     · obtain ⟨u, e, rest, rfl⟩ := tested_kids (.inr rfl) shapes
       have tests : valueForm? pi.stmt = some (.node "value_if" (.leaf u :: .node "expr" e :: rest)) := by
-        simp [valueForm?, kind, kids, Tree.prod]
+        simp [valueForm?, kind, kids, node_prod, leaf_prod]
       have expr : (Tree.node "value_if" (.leaf u :: .node "expr" e :: rest)).kids.find? (·.prod == "expr") =
           some (.node "expr" e) := by simp [Tree.prod, Tree.kids]
       obtain ⟨call, declared, _, object⟩ := calls (.node "expr" e)
-        (by simp [rowExprs, kind, kids, letRights, Tree.prod, Tree.kids])
+        (by simp [rowExprs, kind, kids, letRights, node_prod, node_kids, leaf_prod])
       have test : testKind? s0.stmt = some "if_stmt" := by
         rw [← stmt]
         simp [testKind?, tests, Tree.prod]
