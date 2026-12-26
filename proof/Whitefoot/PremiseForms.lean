@@ -58,8 +58,10 @@ structure SitesOf (Q : Type) where
   place : StrandId → Nat → Nat → Q → Option Place
 
 /-- Which concrete place each place of a view stands for, as `Denotes`
-reads it: the one `place` gives. -/
-def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n k q x => S.place o n k q = some x
+reads it: the one `place` gives. The forms read no position words, so what
+they decide covered is covered by a place. -/
+def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n =>
+  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False }
 
 /-! ## The effect cover -/
 

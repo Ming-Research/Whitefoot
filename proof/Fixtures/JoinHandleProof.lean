@@ -585,7 +585,8 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   inexhaustible := fun _ _ => rfl
   reached := ready_reached
   faithful :=
-    ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel), sitesHold, stayLocal,
+    ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel),
+      views.positionsApart judges, sitesHold, stayLocal,
       fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1,
       FirstFrameTailsIn.of_noTail rows_noTail, by
         intro n y took

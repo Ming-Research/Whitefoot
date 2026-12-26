@@ -367,8 +367,14 @@ structure StatePremises : Prop where
   different roots the state answers apart are apart as the calls reach them
   (`WidenedApartHolds`, #2018). `launchesSeparate` proves from the three that
   what the judges separate is apart.
-- `covered`: the views list what their members access (#1920), each view's
-  place read by `launchDenotes`, as in `launchesSeparate`.
+- `spared`: no place a view writes is a word that says where a place of the
+  view is, a `head`, `cap` or boundary, which no program writes [TYPE-2]
+  (`WritesSpareWords`, #762). `launchWordsApart` proves from it and the three
+  above that no member writes what another reads to find a place.
+- `covered`: the views cover what their members access: an access lies under a
+  listed place, or reads a word that says where one is (`FootAccess.Covers`),
+  both read by `launchDenotes`, as in `launchesSeparate`. It is unproved here;
+  `S5-PREMISES/1920.md` has what remains.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
@@ -406,6 +412,7 @@ structure ContextPremises : Prop where
   own7 : SeparatesAsOwn7 (R.code src) (R.judges src) (w.launchReading src)
   facts : LaunchFactsHold (R.code src) env (R.judges src) (w.launchReading src)
   apart : WidenedApartHolds (R.code src) env (R.judges src) (w.launchReading src)
+  spared : WritesSpareWords (R.code src) env (w.launchReading src)
   covered : MemberAccessesCovered (R.code src) env (R.views src) (launchDenotes (w.launchReading src))
   places : RowsNameTheirPlaces (P := SourcePt) (R.code src) env
   waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)
