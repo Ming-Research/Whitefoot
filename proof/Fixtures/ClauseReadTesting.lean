@@ -107,7 +107,7 @@ def written (f : SourceFn) (pos : SPos) : Option LocalInvariant :=
   (stmtAt f.body pos).bind fun s =>
     if s.stmt.prod == "invariant_stmt" then RelRead.localInvariant s.stmt else none
 
-def codeOf (tree : Tree) : SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+def codeOf (tree : Tree) : SrcCode (Fixture.sourceStateSettingOf (Fixture.typeDeclsOf tree)) :=
   Kernel.srcCode DeclaredPlaces.params { DeclaredPlaces.declaredParams tree none with localInvariant := written }
     (readSource tree)
 
@@ -387,16 +387,17 @@ def restored : Lowered := {
 #guard rules (listing restored 2 [{ place := B "b" }]) == [("OWN-17", 2)]
 #guard ok (listing restored 3 [{ place := B "b" }])
 
-/-- An arm that moves `b` and one that does not. -/
+/-- An arm that moves `b` and assigns it anew, and one that does neither, so
+that `b` is live on both edges of the join [LIV-1]. -/
 def oneArm : Lowered := {
   prog := [{
       locals := [("b", "Box<u64>", .own), ("c", "bool", .own)],
       nodes := [
         nd [.init "b" (.leaf (lit (boxed (u 1)))), .init "c" (.leaf (lit (bool true)))] [1],
-        nd [.branch (B "c")] [2, 3],
-        nd [.call 1 [.own (mv (B "b"))] [] none false] [4],
-        nd [] [4],
+        nd [.branch (B "c")] [2, 4],
+        nd [.call 1 [.own (mv (B "b"))] [] none false] [3],
         nd [.assign (B "b") (.leaf (lit (boxed (u 2))))] [5],
+        nd [] [5],
         nd [.scopeExit [["b", "c"]]] [6],
         nd [retStatus 0] []] },
     releaseFn "Box<u64>"] }
@@ -416,11 +417,11 @@ def carried : Lowered := {
     releaseFn "Box<u64>"] }
 
 #guard [restored, oneArm, carried].all ok
--- The arm that keeps `b` may read it at its own end, the other may not, and
--- neither may the statement after both [OWN-17].
-#guard ok (listing oneArm 3 [{ place := B "b" }])
-#guard rules (listing oneArm 2 [{ place := B "b", after := 1 }]) == [("OWN-17", 2)]
-#guard (rules (listing oneArm 4 [{ place := B "b" }])).contains ("OWN-17", 4)
+-- The arm that keeps `b` may read it, the other not between the move and the
+-- assignment, and the statement after both may [OWN-17].
+#guard ok (listing oneArm 4 [{ place := B "b" }])
+#guard rules (listing oneArm 3 [{ place := B "b" }]) == [("OWN-17", 3)]
+#guard ok (listing oneArm 5 [{ place := B "b" }])
 -- At the loop's header `b` is live on every input.
 #guard ok (listing carried 1 [{ place := B "b" }])
 #guard rules (listing carried 3 [{ place := B "b" }]) == [("OWN-17", 3)]
