@@ -341,7 +341,7 @@ theorem resume_owed (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
     generalize (if (i == 0 && isLoopBody body b) = true then [Passed.header b.dropLast] else []) = header at h
     generalize header ++ (leadingInvariants (ss.drop i) i).map (fun j => Passed.invariant (b ++ [j])) = passed at h
     -- The index the walk arrives at on this level.
-    have valid : ∀ n, firstRunnable (ss.drop i) i = some n → n < ss.length := fun n first => by
+    have valid : ∀ n, firstRunnable (ss.drop i) i = some n → n < ss.length := fun _ first => by
       obtain ⟨_, _, at', _⟩ := first_at first
       exact index_lt at'
     have from' : i ≤ (firstRunnable (ss.drop i) i).getD ss.length := by
@@ -638,7 +638,7 @@ theorem joined_owed {pos : SPos} {s : Tree} {x' : String} {ck : List Tree} {ss :
   have own : JoinedAt body pos.dropLast (pos.getLast?.getD 0)
       ((siteKey ss (joinSiteOf body pos.dropLast ss (pos.getLast?.getD 0) x')).getD ss.length) :=
     ⟨ss, s, x', ck, block, there.symm, start, rfl⟩
-  have members := fun {j : Nat} => joins_iff (body := body) (j := j) block (fun n h => siteKey_at h)
+  have members := fun {j : Nat} => joins_iff (body := body) (j := j) block (fun _ h => siteKey_at h)
     (key := siteKey ss (joinSiteOf body pos.dropLast ss (pos.getLast?.getD 0) x'))
   have sorted := joins_sorted body pos.dropLast ss
     (siteKey ss (joinSiteOf body pos.dropLast ss (pos.getLast?.getD 0) x'))

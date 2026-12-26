@@ -220,7 +220,7 @@ theorem loop_owed {q : SPos} (at' : stmtAt body pos = some s)
     (prod : s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt")
     (loop : enclosingLoop body pos (labelOf s.stmt.kids) = some q) : Owed body pos 0 x ↔ Owed body q 0 x := by
   obtain ⟨around, t, outer, _⟩ := enclosingLoop_mem loop
-  refine owed_up at' (by rcases prod with prod | prod <;> rw [prod] <;> decide) around outer fun a le p mem =>
+  refine owed_up at' (by rcases prod with prod | prod <;> rw [prod] <;> decide) around outer fun _ le _ mem =>
     List.any_eq_true.2 ⟨pos, mem, ?_⟩
   rcases prod with prod | prod <;> simp [at', prod, loop, not_inBlock le]
 
@@ -228,7 +228,7 @@ theorem loop_owed {q : SPos} (at' : stmtAt body pos = some s)
 theorem init_owed {q : SPos} {y : String} (at' : stmtAt body pos = some s) (prod : s.stmt.prod = "give_stmt")
     (init : enclosingInit body pos = some (q, y)) : Owed body pos 0 x ↔ Owed body q 0 x := by
   obtain ⟨around, t, _, outer, _⟩ := enclosingInit_mem init
-  refine owed_up at' (by rw [prod]; decide) around outer fun a le p mem =>
+  refine owed_up at' (by rw [prod]; decide) around outer fun _ le _ mem =>
     List.any_eq_true.2 ⟨pos, mem, ?_⟩
   simp [at', prod, init, not_inBlock le]
 
