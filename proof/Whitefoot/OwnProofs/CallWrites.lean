@@ -20,7 +20,9 @@ At every machine of the call, each event since the call (`Ongoing.Spares`)
 * binds no reference in an old root and ends none of them;
 * writes or consumes in an old root only under a place the call's written
   paths select in the store the calling row leaves, and strictly under it where
-  it takes the value away (`At.steps`, `At.row`).
+  it takes the value away (`At.steps`, `At.row`). Only those the callee's row
+  writes count: a path may also select a length of a map, which no row writes
+  (`CallScope.CallWritten`).
 
 The call's written paths are chapter 7's, each ended before its first position
 or window part (`RowStep`). The places they select are thus the ones the
@@ -981,13 +983,13 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
     exact (List.mem_append.mp he).elim (all e) (also e)
 
 /-- The call a step makes, as `Ongoing` states it: its selected places are the
-ones the call's written paths select in the store its calling row leaves. -/
+ones it writes at (`CallScope.CallWritten`). -/
 def calling (R : Realized C P Ty) (m₀ : Machine P) (s : StrandId) (st₀ : Strand P) (g₀ : Frame P)
-    (callers : List (Frame P)) (store₀ : Store) (resume : P) (writes : List (RPlace Ty)) (callee : Nat)
-    (b : Body Ty) (pos : 0 < (m₀.counts g₀.origin).acts) : Ongoing R where
+    (callers : List (Frame P)) (store₀ : Store) (resume : P) (args : List (String × Held)) (writes : List (RPlace Ty))
+    (callee : Nat) (b : Body Ty) (pos : 0 < (m₀.counts g₀.origin).acts) : Ongoing R where
   call := ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, pos⟩
   body := b
-  chosen p := ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
+  chosen := CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b
   held := st₀.holding
   below := { g₀ with point := resume } :: callers
 
@@ -1001,7 +1003,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
     (called : e.callee = some (callee, writes)) (step : stepBy R.code R.env m₀ s = some m₁)
     (after : R.Reached m₁) (stack : st₀.frames = g₀ :: callers) :
     ∃ (b : Body Ty) (pos : 0 < (m₀.counts g₀.origin).acts), R.prog[callee]? = some b ∧
-      (calling R m₀ s st₀ g₀ callers store₀ resume writes callee b pos).At m₁ := by
+      (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).At m₁ := by
   obtain ⟨st₁, f₁, b, pos, there, head, body, act, live⟩ :=
     CallScope.begun run₀ point₀ row hb' hn' last called step after
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step

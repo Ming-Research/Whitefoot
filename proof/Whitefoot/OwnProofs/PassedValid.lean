@@ -99,9 +99,9 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (path : ReachesAbove R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
-    (targets : ∀ p ∈ writes, ∀ c ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act p, ∀ q ∈ ts,
+    (targets : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ ts,
       machineRel.properPrefix c q = false)
-    (support : ∀ p ∈ writes, ∀ c ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act p, ∀ q ∈ v.support.places,
+    (support : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ v.support.places,
       c.covers q = false) :
     (∃ i, lastBind (n.afterRow s store evs).trace
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧
@@ -128,7 +128,7 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
       ((Machine.afterRow_record _ _ _ _).trans (ExitHistory.recording made.1)) (.inr ⟨_, v, ts, passed, ht, rfl⟩)
   obtain ⟨atEnd, new, grows, spares⟩ := at₁.steps after.2.2.1 path reach
   obtain ⟨more, longer, rows⟩ := ExitSeparate.afterRow_new n s store evs (ExitHistory.recording reach)
-  have spared : ∀ e ∈ new ++ more, (calling R m₀ s st₀ g₀ callers store₀ resume writes callee b pos).Spares e := by
+  have spared : ∀ e ∈ new ++ more, (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).Spares e := by
     intro e he
     rcases List.mem_append.mp he with he | he
     · exact spares e he
@@ -137,9 +137,8 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
   have whole : (n.afterRow s store evs).trace = m₁.trace ++ (new ++ more).toArray := by
     rw [longer, grows, Array.append_assoc]
     simp
-  have through := Ongoing.valid_through (w := calling R m₀ s st₀ g₀ callers store₀ resume writes callee b pos)
-    (.inr ⟨plain, x, rfl⟩) roots places (fun c ⟨p, hp, hc⟩ => targets p hp c hc)
-    (fun c ⟨p, hp, hc⟩ => support p hp c hc) (new ++ more) bound valid spared
+  have through := Ongoing.valid_through (w := calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos)
+    (.inr ⟨plain, x, rfl⟩) roots places targets support (new ++ more) bound valid spared
   rw [whole]
   exact ⟨⟨i, through.1⟩, through.2⟩
 

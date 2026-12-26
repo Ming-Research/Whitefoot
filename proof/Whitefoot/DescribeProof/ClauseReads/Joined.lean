@@ -43,13 +43,11 @@ theorem joinOne_phase (c : SiteCode) (pt : SourcePt) (act : ActId) :
         | exact .finish _ True.intro
         | (unfold callRow; apply RowFinishes.of_withArgs; intro)
         | split
-    · split
-      · exact .finish _ True.intro
-      · unfold siteRow
-        repeat' first
-          | exact .outside _
-          | exact .finish _ True.intro
-          | split
+    · unfold siteRow
+      repeat' first
+        | exact .outside _
+        | exact .finish _ True.intro
+        | split
 
 /-! ## The edges that join -/
 
@@ -332,7 +330,13 @@ theorem joined_passes_none (reads : R.Reads src) {q : SPt} {g : Frame SourcePt} 
     info.refs = [] := by
   have phase : g.point.phase = 5 := own_execRow_finishes r (joinOne_phase (R.code src) g.point g.act) row
   obtain ⟨f, _, e, c, here, called, rfl, at_⟩ := continuation_edge reads into
-  have same : e.src.phase = 5 := (congrArg SPt.phase at_).trans phase
+  have joined : (SPt.of g.point).phase = 5 := by
+    simp [SPt.of, SourcePt.returnsMember, memberReturnPhase, phase]
+  have same : e.src.phase = 5 := by
+    have read : (if e.src.returnsMember then 0 else e.src.phase) = 5 := (congrArg SPt.phase at_).trans joined
+    split at read
+    · omega
+    · exact read
   exact symEdges_join _ _ _ f same e here c called
 
 end ClauseReads

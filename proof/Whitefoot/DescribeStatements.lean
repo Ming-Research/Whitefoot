@@ -930,7 +930,8 @@ or a contract names an unknown descendant. With them EFF-5's judgment of a
 contract's read says what no write of the call lies above (`ReturnsReadThere`).
 `tails` is a limit, as `RowPremises.modeled` is: the construct table has no row
 for `return musttail f(..)`, so the bodies hand over to no activation in place.
-#1848 writes the row and removes it.
+#1848 writes the row; #1889 makes chapter 7 accept the calls and removes the
+limit.
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The

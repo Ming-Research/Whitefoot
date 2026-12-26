@@ -65,12 +65,12 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
     (stacks : m.strands = setL m₀.strands st)
     (older : ∀ rest, st.frames = f :: rest → ∀ g ∈ rest, g.act ≠ f.act)
     (selected : ∀ r ∈ b.row, r.cat = .writes →
-      ∀ q ∈ selPlaces R.tc (R.val m₀ g₀) m.store w.act r.path.place, chosen q) :
+      ∀ q ∈ heldRowPlaces r.path (m.store.root? (.binding w.act (entryName r.path.param))), chosen q) :
     Live w R chosen b m := by
   constructor
   · intro e he hw x slot h root q hq
     rcases slot with rfl | ⟨i, _, _, rfl⟩
-    · refine ⟨q, selected e he hw q (selPlaces_entry ?_), ov_covers_refl q⟩
+    · refine ⟨q, selected e he hw q ?_, ov_covers_refl q⟩
       rw [root]
       exact held_places hq
     · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
@@ -105,8 +105,18 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
         rw [eq, fresh] at lt
         exact Nat.lt_irrefl _ lt
 
+/-- A place a call writes at: one of its written paths selects it in the store
+`store` its calling row leaves, and a `writes` entry of the callee `b` writes it
+below the reference the call passes. A path that takes the length of selected
+entries of a map selects a word that no row writes [TYPE-2], and the second
+part leaves it out. -/
+abbrev CallWritten (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId) (args : List (String × Held))
+    (writes : List (RPlace Ty)) (b : Body Ty) (p : Place) : Prop :=
+  ∃ path ∈ writes, p ∈ selPlaces tc val store act path ∧ ∃ r ∈ b.row, r.cat = .writes ∧
+    ∃ h, (entryName r.path.param, h) ∈ args ∧ p ∈ heldRowPlaces r.path (some h)
+
 /-- A call that begins is live at the machine its step leaves, with the places
-its written paths select in the store its calling row leaves. -/
+it writes at (`CallWritten`). -/
 theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P} {fn' j' : Nat} {store₀ : Store}
     {evs₀ : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' : Body Ty}
     {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
@@ -119,7 +129,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
       st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
       Live ⟨s, st₀.frames.length, f₁.act, callee, pos⟩ R
-        (fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path) b m₁ := by
+        (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
     entry_places_selected after.1 run₀ point₀ row hb' hn' last called step
   have pos : 0 < f₁.act.2 := by
@@ -137,8 +147,17 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     exact Nat.lt_irrefl _ lt
   · intro r he wr q hq
     obtain ⟨p, hp, eq⟩ := selected r he wr
-    rw [eq] at hq
-    exact ⟨p, hp, hq⟩
+    have mem : q ∈ selPlaces R.tc (R.val m₀ g₀) m₁.store f₁.act r.path.place := selPlaces_entry hq
+    rw [eq] at mem
+    obtain ⟨cb, hcb, _, _, distinct, passes⟩ := call_selects after.1 run₀ point₀ row hb' hn' last called
+    obtain rfl := Option.some.inj (hb.symm.trans hcb)
+    obtain ⟨h, _, given, _⟩ := passes r he wr
+    have root : m₁.store.root? (.binding f₁.act (entryName r.path.param)) = some h := by
+      rw [bound]
+      exact bindArgs_root distinct given
+    refine ⟨p, hp, mem, r, he, wr, h, given, ?_⟩
+    rw [← root]
+    exact hq
 
 omit [DecidableEq Ty] in
 private theorem finish {j : Nat} (live : Live w R chosen b m)
@@ -176,7 +195,7 @@ theorem callAliasing : CallAliasing := by
   have body : R.prog[fn]? = some b := by rw [same]; exact hb
   refine writes_under_call hr body ?_ res ha hw ho
   intro r he wr q hq
-  obtain ⟨p, ⟨written, mem, hp⟩, covers⟩ := within.entry he wr hq
+  obtain ⟨p, ⟨written, mem, hp, _⟩, covers⟩ := within.entry he wr hq
   exact ⟨written, mem, p, hp, covers⟩
 
 end Kernel

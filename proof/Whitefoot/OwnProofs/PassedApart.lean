@@ -35,29 +35,6 @@ structure ReadApart (c : Ctx Ty) (sa : AState Ty) (cb : Body Ty) (args : List (A
     ∀ l ∈ resolve sa p, ∀ r ∈ resolve sa a, ∃ extra, judgeLoc c.tc c.proves (r.extend extra) l = .disjoint
 
 omit [DecidableEq Ty] in
-/-- A substituted entry comes from an entry of the callee's row and the
-argument its parameter takes. -/
-private theorem row_source {cb : Body Ty} {args : List (Arg Ty)} {off k : Nat} {cat : RowCat} {p : RPlace Ty}
-    (h : (k, cat, p) ∈ substRow cb args off) :
-    ∃ a x t mode f, f ∈ cb.row ∧ args[k]? = some (.ref a) ∧ cb.params[k + off]? = some (x, t, mode) ∧
-      f.path.param = x ∧ f.cat = cat ∧ p = f.path.subst a := by
-  obtain ⟨j, _, h⟩ := List.mem_flatMap.mp h
-  cases hj : args[j]? with
-  | none => simp [hj] at h
-  | some arg =>
-    cases arg with
-    | own => simp [hj] at h
-    | ref q =>
-      cases hb : cb.params[j + off]? with
-      | none => simp [hj, hb] at h
-      | some par =>
-        obtain ⟨x, t, m⟩ := par
-        simp only [hj, hb, List.mem_map, Prod.mk.injEq] at h
-        obtain ⟨f, hf, rfl, rfl, rfl⟩ := h
-        obtain ⟨hf, name⟩ := List.mem_filter.mp hf
-        exact ⟨q, x, t, m, f, hf, hj, hb, by simpa using name, rfl, rfl⟩
-
-omit [DecidableEq Ty] in
 /-- A call's written paths go with its callee's row, substituted with its
 arguments. -/
 theorem called_row {prog : OwnProgram Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
@@ -122,10 +99,10 @@ private theorem below_passed {v : Held} {path : RowPath} {c : Place} {ts : List 
 
 variable [Code C P]
 
-/-- No place the call's written paths select in the store its row leaves lies
-strictly above a place a passed reference selects, or at or above its range's
-base or a key set it depends on, where the callee's contract reads through the
-reference (`ReadApart`). -/
+/-- No place the call writes at (`CallScope.CallWritten`) lies strictly above a
+place a passed reference selects, or at or above its range's base or a key set
+it depends on, where the callee's contract reads through the reference
+(`ReadApart`). -/
 theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry bindings dests resume) {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
@@ -134,7 +111,7 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     {ts : List Place} (param : cb.params[j + callOffset e]? = some (x, t, .ref))
     (passed : (entryName x, v) ∈ bindings) (ht : v.targets = some ts)
     (read : ReadApart d.context (stateBeforeLast d.context d.input d.node.evs) cb (callActuals e) (callOffset e) j) :
-    ∀ p ∈ ws, ∀ c ∈ selPlaces d.R.tc (d.R.val d.m d.f) d.store d.f.act p,
+    ∀ c, CallScope.CallWritten d.R.tc (d.R.val d.m d.f) d.store d.f.act bindings ws cb c →
       (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -166,31 +143,13 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     | ref => cases hz; cases ht; exact ⟨rfl, rfl⟩
     | range => cases hz; cases ht; exact ⟨rfl, rfl⟩
   have keys := d.calleeKeysApart ctl enter body fresh outside
-  obtain ⟨_, _, _, _, _, _, recorded, _⟩ := d.reached.1
-  intro p hp c hc
-  obtain ⟨k, written⟩ := FirstEvent.writes_at recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode)
-    (Ev.mem_of_getLast? last) _ _ (called_row callee body) p hp
-  obtain ⟨a', y, t', mode, f, inRow, actual', param', name, cat, rfl⟩ := row_source written
-  subst name
-  obtain ⟨i', b, w, row, copy, _⟩ :=
+  rintro c ⟨_, _, _, f, inRow, cat, w₀, copied, hc⟩
+  obtain ⟨k, a', w, row, copy, _⟩ :=
     call.rowActual (e := f) bind (rowParameter (reached_rows d.reached) (List.mem_of_getElem? body) inRow)
+  obtain rfl : w₀ = w := Option.some.inj ((bind.lookup copied).symm.trans copy)
+  have written := row.substituted inRow
+  rw [cat] at written
   obtain ⟨t₂, param₂, typed₂⟩ := row.param
-  have index : k = i' := by
-    have distinct : (cb.params.map Prod.fst).Nodup := (List.nodup_append.mp bind.distinct).1
-    have left : (cb.params.map Prod.fst)[k + callOffset e]? = some f.path.param := by
-      rw [List.getElem?_map, param']
-      rfl
-    have right : (cb.params.map Prod.fst)[i' + callOffset e]? = some f.path.param := by
-      rw [List.getElem?_map, param₂]
-      rfl
-    have eq := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp left).1 distinct).mp (left.trans right.symm)
-    omega
-  subst index
-  obtain rfl : a' = b := Arg.ref.inj (Option.some.inj (actual'.symm.trans row.actual))
-  have selects : concretize d.R.tc (d.R.val d.m d.f) d.store d.f.act a' = w.sel? := by
-    obtain ⟨s, hs, conc⟩ := row.selection.walk.concrete
-    exact conc.trans hs.symm
-  rw [selPlaces_subst f.path a' selects] at hc
   suffices both : (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧
       ∀ b, v.base = some b → c.covers b = false by
     refine ⟨both.1, fun q hq => ?_⟩
@@ -203,11 +162,11 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
   · subst eq
     have name := (Prod.mk.inj (Option.some.inj (param₂.symm.trans param))).1
     rw [name] at copy
-    have same : w = v := Option.some.inj (copy.symm.trans (bind.lookup passed))
+    have same : w₀ = v := Option.some.inj (copy.symm.trans (bind.lookup passed))
     rw [same] at hc
     exact below_passed (fun r => whole _ passed r) ht hc
   · obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared
-      (call.rowBefore (d := d) last callee body cut f k a' w row) hc
+      (call.rowBefore (d := d) last callee body cut f k a' w₀ row) hc
     obtain ⟨nd', _⟩ := (call.origin row.actual typed₂ row.selection).ready good
     have dl := RowComparison.extendSuffix (RowComparison.argumentSuffix (c := d.context) good nd' hl) f.path.steps
     obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
@@ -264,7 +223,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     simp at no
   have apart := passed_apart d rfl last called body free outside param passed ht (read a at'.state)
   exact passed_valid made pending mode stack row point caller node last called body plain path reach run res passed
-    ht (fun p hp c hc => (apart p hp c hc).1) (fun p hp c hc => (apart p hp c hc).2)
+    ht (fun c hc => (apart c hc).1) fun c hc => (apart c hc).2
 
 end CallWrites
 end Kernel

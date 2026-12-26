@@ -448,7 +448,7 @@ def mapCells : TypeCells T :=
 /-- A map of the given capacity that holds a handle at key 3. -/
 def handleMap (cap : Owned) : Owned :=
   .agg true 0 (.full .unit (.full cap (.full .unit
-    (.full (.keyed (.cell 3 (.full aHandle .nil) .nil)) .nil))))
+    (.full (.keyed (.cell 3 (.full aHandle .nil) (.nil false))) (.full (.keyed (.nil true)) .nil)))))
 
 #guard judged mapCells .shared "u64" "Map" (handleMap (u 8))
 #guard !judged mapCells .shared "u8" "Map" (handleMap (u 8))
