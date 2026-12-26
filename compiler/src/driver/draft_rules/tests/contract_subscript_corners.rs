@@ -5,7 +5,7 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{KEPT, LOOSE, MAIN, judge, span};
+use super::{KEPT, LOOSE, MAIN, judge, span, stays_active};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -578,7 +578,7 @@ fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
             ("read again after a write", source(kept, wide, &across(write)), false),
         ] {
             let loose = if kept { LOOSE } else { "" };
-            let verdict = judge(&format!("{loose}{items}{MAIN}"), RuleSet::Draft);
+            let (verdict, made) = decisions(|| judge(&format!("{loose}{items}{MAIN}"), RuleSet::Draft));
             let right = match &verdict {
                 Ok(()) => accepted,
                 // A function the active verdict stands for may stop.
@@ -587,8 +587,8 @@ fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
                         || !accepted && matches!(failure.rule_id(), Some("REL-6" | "INV-1" | "OP-4"))
                 }
             };
-            if !right {
-                found.push(format!("== {name}, kept {kept}: {}\n{items}", verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())));
+            if !right || kept != stays_active(&made, "probe") {
+                found.push(format!("== {name}, kept {kept}, {made:?}: {}\n{items}", verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())));
             }
         }
     }
