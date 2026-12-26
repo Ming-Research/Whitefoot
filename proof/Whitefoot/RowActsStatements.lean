@@ -560,6 +560,7 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
   entered : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d h, st.formal? r = some d →
     a.capture d = some h → m.store.root? (.binding f.act (entryName d.parameter)) = some h
   positions : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →
+    letI := R.bodyTypes src
     RegionReads.CoversRead fn.boundary o (RegionReads.positionTerms (R.setting src) d)
       (frozenIndex st a.entry (a.inputs d) d) (w.callVal m f)
   evaluated : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →

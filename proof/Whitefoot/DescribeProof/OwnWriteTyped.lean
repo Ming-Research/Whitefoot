@@ -508,6 +508,7 @@ theorem change_typed (K : RowFacts R w permits src env m prior s f i j body fn b
     (cover : CoversUnder (R.setting src) st a v) {p : Place} {h : Option Held} (at_ : WrittenAt st v a p h act)
     (stands : WriteStands st v a act) {a1 : ArrivalAt (R.setting src)} (put : a.store.put p h = some a1.store)
     (entry : a1.entry = a.entry) (place : a1.place = a.place) : StoreTyped (R.setting src) (st.perform act) a1 := by
+  letI := R.bodyTypes src
   have laws := K.premises.laws
   obtain ⟨wf, formed, sep, _⟩ := trail_on K outside on ⟨v, hv⟩
   simp only [State.actsFormed, Bool.and_true] at formed
