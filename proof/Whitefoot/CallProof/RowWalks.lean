@@ -446,12 +446,111 @@ structure LocAlike (tc : TypeCells T) (val : Valuation) (E S : Store) (Tch : Pla
   known : StepsAlike tc val E S Tch (rootSel S act l.known.root) l.known.steps
   suffix : ∀ a t suffix measured, l = .cover a t suffix measured → StepsAlike tc val E S Tch (targets t) suffix
 
+/-! ## Steps read as a call reaches them -/
+
+omit [DecidableEq T] in
+theorem during_append {bs : List (StepR T)} (ne : bs ≠ []) : ∀ as : List (StepR T),
+    stepsDuringCall (as ++ bs) = as ++ stepsDuringCall bs
+  | [] => rfl
+  | a :: as => by
+    have ih := during_append ne as
+    cases e : as ++ bs with
+    | nil => exact absurd (List.append_eq_nil_iff.mp e).2 ne
+    | cons b rest =>
+      rw [e] at ih
+      show stepsDuringCall (a :: (as ++ bs)) = a :: (as ++ stepsDuringCall bs)
+      rw [e, ← ih]
+      rfl
+
+omit [DecidableEq T] in
+theorem duringCall_twice (a : StepR T) : a.duringCall.duringCall = a.duringCall := by
+  cases a with
+  | part t w => cases w <;> rfl
+  | _ => rfl
+
+omit [DecidableEq T] in
+/-- A list of steps is empty, or it has a last step, which alone a call reads
+apart. -/
+theorem during_cases (ss : List (StepR T)) : (ss = [] ∧ stepsDuringCall ss = []) ∨
+    ∃ as a, ss = as ++ [a] ∧ stepsDuringCall ss = as ++ [a.duringCall] := by
+  rcases List.eq_nil_or_concat ss with rfl | ⟨as, a, eq⟩
+  · exact .inl ⟨rfl, rfl⟩
+  · obtain rfl : ss = as ++ [a] := eq.trans (by simp)
+    exact .inr ⟨as, a, rfl, during_append (List.cons_ne_nil a []) as⟩
+
+omit [DecidableEq T] in
+theorem during_twice (ss : List (StepR T)) : stepsDuringCall (stepsDuringCall ss) = stepsDuringCall ss := by
+  rcases during_cases ss with ⟨rfl, _⟩ | ⟨as, a, rfl, eq⟩
+  · rfl
+  · rw [eq, during_append (List.cons_ne_nil _ [])]
+    show as ++ [a.duringCall.duringCall] = _
+    rw [duringCall_twice]
+
+omit [DecidableEq T] in
+theorem alike_during {q : Place} {a : StepR T} (h : StorageAlike tc E S Tch q a) :
+    StorageAlike tc E S Tch q a.duringCall := by
+  cases a with
+  | part t w => exact ⟨h.words, h.parts, fun _ _ _ e => nomatch e⟩
+  | _ => exact h
+
+omit [DecidableEq T] in
+theorem StepsAlike.during {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss) :
+    StepsAlike tc val E S Tch start (stepsDuringCall ss) := by
+  rcases during_cases ss with ⟨rfl, _⟩ | ⟨as, a, rfl, eq⟩
+  · exact h
+  rw [eq]
+  refine ⟨fun mem => ?_, fun s hs => ?_, fun k step w hk hw => ?_⟩
+  · rcases List.mem_append.mp mem with mem | mem
+    · exact h.plain (List.mem_append_left _ mem)
+    · refine h.plain (List.mem_append_right _ (List.mem_singleton.mpr ?_))
+      have mem := List.mem_singleton.mp mem
+      cases a <;> first
+        | rfl
+        | cases mem
+  · rw [List.dropLast_concat] at hs
+    exact h.part s (by rw [List.dropLast_concat]; exact hs)
+  · rcases Nat.lt_or_ge k as.length with small | large
+    · rw [List.getElem?_append_left small] at hk
+      rw [List.take_append_of_le_length (Nat.le_of_lt small)] at hw
+      refine h.alike k step w ?_ ?_
+      · rw [List.getElem?_append_left small]
+        exact hk
+      · rw [List.take_append_of_le_length (Nat.le_of_lt small)]
+        exact hw
+    · have last : k = as.length := by
+        have := (List.getElem?_eq_some_iff.mp hk).1
+        rw [List.length_append, List.length_singleton] at this
+        omega
+      subst last
+      rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at hk
+      obtain rfl := Option.some.inj hk
+      rw [List.take_append_of_le_length (Nat.le_refl _)] at hw
+      refine (h.alike as.length a w ?_ ?_).imp id alike_during
+      · rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+        rfl
+      · rw [List.take_append_of_le_length (Nat.le_refl _)]
+        exact hw
+
+/-- `StepsAlike.back` of steps read as written or as a call reaches them. -/
+theorem StepsAlike.back_either {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
+    (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} {y : Sel} (during : Bool)
+    (sel : (if during then stepsDuringCall ss else ss).foldl (ovStep tc val S) start = some y)
+    (hy : ∃ z ∈ y.accessed write, z.covers d = true) :
+    ∃ y', (stepsDuringCall ss).foldl (ovStep tc val E) start = some y' ∧
+      ∃ z ∈ y'.accessed write, z.covers d = true := by
+  cases during with
+  | false => exact h.back nt sel hy
+  | true =>
+    have back := h.during.back nt sel hy
+    rwa [during_twice] at back
+
 /-- What a path selects in the later store over `d`, or a word its positions read
 there, it reaches over `d` in the earlier one as a call does. -/
 theorem reached_back {o : OverlapAt T} {act : ActId} {targets : Nat × String → Option Sel} {write : Bool} {a : CodePath}
     {l l₀ : Loc T} (res : o.resolve a = some l) (alike : LocAlike o.tc val E S Tch act targets l)
-    (nt : ∀ z, Tch z → z.covers d = false) (mem : l₀ ∈ o.reached write a) {y : Sel}
-    (sel : l₀.select o.tc val S act targets = some y) (hy : ∃ z ∈ y.accessed write, z.covers d = true) :
+    (nt : ∀ z, Tch z → z.covers d = false) (mem : l₀ ∈ o.reached write a) {y : Sel} (during : Bool)
+    (sel : (if during then l₀.duringCall else l₀).select o.tc val S act targets = some y)
+    (hy : ∃ z ∈ y.accessed write, z.covers d = true) :
     ∃ l₁ ∈ o.reached write a, ∃ y', l₁.duringCall.select o.tc val E act targets = some y' ∧
       ∃ z ∈ y'.accessed write, z.covers d = true := by
   refine ⟨l₀, mem, ?_⟩
@@ -459,7 +558,7 @@ theorem reached_back {o : OverlapAt T} {act : ActId} {targets : Nat × String �
       StepsAlike o.tc val E S Tch (rootSel S act l.known.root) s →
       ∃ y', l₀.duringCall.select o.tc val E act targets = some y' ∧ ∃ z ∈ y'.accessed write, z.covers d = true := by
     rintro s rfl h
-    obtain ⟨y', hy', hit⟩ := h.back nt sel hy
+    obtain ⟨y', hy', hit⟩ := h.back_either nt during (by cases during <;> exact sel) hy
     refine ⟨y', ?_, hit⟩
     show (stepsDuringCall s).foldl (ovStep o.tc val E) (rootSel E act l.known.root) = some y'
     rw [alike.root]
@@ -468,7 +567,7 @@ theorem reached_back {o : OverlapAt T} {act : ActId} {targets : Nat × String �
       StepsAlike o.tc val E S Tch (targets t) s →
       ∃ y', l₀.duringCall.select o.tc val E act targets = some y' ∧ ∃ z ∈ y'.accessed write, z.covers d = true := by
     rintro k t s m rfl h
-    exact h.back nt sel hy
+    exact h.back_either nt during (by cases during <;> exact sel) hy
   unfold OverlapAt.reached at mem
   rw [res] at mem
   rcases List.mem_cons.mp mem with rfl | mem
