@@ -50,8 +50,8 @@ def boundTo {σ : StateSetting} (st : State σ) (name v : String) : State σ :=
 
 /-- A state with what a member has at one of its points: each integer value the
 launch does not have, a row's result with its operands where those are there,
-and each unconditioned relation whose reads are all there and which the launch does not have. `shared` says which names are the
-launch's. -/
+and each unconditioned relation whose reads are all there and which the launch
+does not have. `shared` says which names are the launch's. -/
 def addSide {σ : StateSetting} (shared : String → Bool) (tag : String) (st here : State σ) : State σ :=
   let named := fun (x : String) => let x := here.canon x; if shared x then x else tag ++ x
   let st := here.nodes.reverse.foldl (init := st) fun st n =>
