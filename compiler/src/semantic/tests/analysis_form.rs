@@ -832,3 +832,92 @@ fn an_element_read_through_a_rebound_reference_reads_only_its_current_path() {
         assert_eq!(reads, vec![vec![second]]);
     });
 }
+
+/// Every form that writes or empties a place, each once.
+const WRITTEN: &[u8] = br#"struct Two {
+  left: Box<u64>;
+  right: Box<u64>;
+}
+
+struct Cells {
+  row: Array<u64, 4>;
+  sum: u64;
+}
+
+fn eat(value: Box<u64>) -> result: u64 pure {
+  return value.inner;
+}
+
+fn total(cells: &Cells) -> result: unit writes(cells.sum) {
+  set cells^.sum = 1_u64;
+  return unit;
+}
+
+fn entry(cells: &Cells, at: u64) -> result: unit writes(cells.row[at]) contract {
+  requires at < 4_u64;
+} {
+  set cells^.row[at] = 1_u64;
+  return unit;
+}
+
+fn stores(cells: &Cells) -> result: unit writes(cells) {
+  set cells^.row[2_u64] = 5_u64;
+  let one = 1_u64;
+  set one = 3_u64;
+  total(cells: cells);
+  entry(cells: cells, at: one);
+  return unit;
+}
+
+fn moves(two: Two, cell: Box<Two>) -> result: u64 pure {
+  let left = move two.left;
+  let seen = eat(value: move left);
+  let both = move cell.inner;
+  let again = eat(value: move both.right);
+  return seen +wrap again;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// The instructions record what a `set` writes, what a move empties and what
+/// a call writes through a reference actual, as the source names each, with
+/// its literal indices and with a position the callee's row names by a
+/// parameter left unknown. The initialization of a `let` records nothing.
+#[test]
+fn instructions_record_the_places_they_write() {
+    use crate::semantic::places::sets::Listing;
+    use crate::semantic::places::{CapturedTerm, PlaceStep};
+    with_forms_of(WRITTEN, |forms, _| {
+        let recorded = |name| {
+            let (function, form) = named(forms, name);
+            let mut texts = Vec::new();
+            for places in analysis_instructions(form).flat_map(IrAnalysisInstruction::written_places) {
+                for place in places.list(Listing::Rejection) {
+                    let parameter = function
+                        .parameters
+                        .iter()
+                        .find(|parameter| place.root == CheckedPlaceRoot::Binding(parameter.binding));
+                    let mut text = parameter.map_or("local", |parameter| parameter.name.as_str()).to_owned();
+                    for step in &place.path {
+                        text += &match step {
+                            PlaceStep::Field(field) => format!(".{field}"),
+                            PlaceStep::Deref => ".inner".to_owned(),
+                            PlaceStep::Index(index) => match index.term {
+                                CapturedTerm::Literal(value) => format!("[{value}]"),
+                                _ => "[?]".to_owned(),
+                            },
+                            other => format!("{other:?}"),
+                        };
+                    }
+                    texts.push(text);
+                }
+            }
+            texts
+        };
+        assert_eq!(recorded("stores"), ["cells.0[2]", "local", "cells.1", "cells.0[?]"]);
+        assert_eq!(recorded("moves"), ["two.0", "local", "cell.inner", "local.1"]);
+    });
+}

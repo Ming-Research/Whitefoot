@@ -96,7 +96,7 @@ mod reinterpret;
 mod requires;
 mod returned_values;
 mod segment_references;
-mod shared_references;
+pub(crate) mod shared_references;
 mod source_proofs;
 mod struct_equality;
 mod suggested_rows;

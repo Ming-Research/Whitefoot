@@ -755,6 +755,103 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     assert!(whole > 0, "a depth in whole levels is told apart");
 }
 
+/// Whether each place of a set below some root overlaps a place of another
+/// is what comparing the listed places gives, also where the other set holds
+/// some of the places, places above them or places below them.
+#[test]
+fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
+    let mut random = Lcg(2079);
+    let mut told = [[0; 2]; 4];
+    for case in 0..8000 {
+        let sets = Arc::new(PlaceSets::default());
+        let [(left, _), (right, _)] = references(&mut random, &sets);
+        let unknown = || PlaceStep::Index(CapturedValue::unknown());
+        let rights = [
+            right.clone(),
+            joined(&[right.clone(), left.extended(unknown(), false)]),
+            Reference {
+                set: left.lacking.or(&right.set),
+                lacking: right.set.clone(),
+                list: [left.lacking.list(Listing::Rejection), right.list.clone()].concat(),
+            },
+            Reference {
+                set: left.set.above_last(|_| true),
+                lacking: right.set.clone(),
+                list: left.set.above_last(|_| true).list(Listing::Rejection),
+            },
+        ];
+        for (told, right) in told.iter_mut().zip(&rights) {
+            for root in 0..3 {
+                let root = PlaceRoot::Binding(BindingId(root));
+                let expected = left.list.iter().filter(|place| place.root == root).all(|place| {
+                    let reached = |other: &ResolvedPlace| places_overlap(&UnprovedSeparations, place, other);
+                    right.list.iter().any(reached)
+                });
+                let each = left.set.each_overlaps(&right.set, &|one| one == root);
+                assert_eq!(each, expected, "case {case}: {:?} beside {:?}", left.list, right.list);
+                if left.list.iter().any(|place| place.root == root) {
+                    told[usize::from(each)] += 1;
+                }
+            }
+        }
+    }
+    eprintln!("not each, each: {told:?}");
+    for [some, each] in &told[..3] {
+        assert!(*some >= 100 && *each >= 100, "{told:?}");
+    }
+    assert!(told[3][1] >= 100, "{told:?}");
+}
+
+/// A place beside one that differs in a literal index alone is another
+/// storage, and beside the same entry read again it is not. Without a place
+/// on the other side none is reached, and no place is asked of another root.
+#[test]
+fn a_place_is_reached_by_what_its_indices_hold() {
+    let sets = Arc::new(PlaceSets::default());
+    let root = sets.one(&ResolvedPlace::binding(BindingId(0)));
+    let entry = |at, term| root.below([PlaceStep::Index(CapturedValue::new(CaptureId::source(at), term))]);
+    let (first, second) = (entry(1, CapturedTerm::Literal(0)), entry(2, CapturedTerm::Literal(1)));
+    let here = |root: PlaceRoot| root == PlaceRoot::Binding(BindingId(0));
+    assert!(!first.each_overlaps(&second, &here));
+    assert!(first.each_overlaps(&entry(3, CapturedTerm::Literal(0)), &here));
+    let named = entry(4, CapturedTerm::Binding(BindingId(8)));
+    assert!(named.each_overlaps(&entry(5, CapturedTerm::Binding(BindingId(8))), &here));
+    assert!(!first.or(&second).each_overlaps(&second, &here));
+    assert!(first.or(&second).each_overlaps(&second.or(&first), &here));
+    assert!(!first.each_overlaps(&Places::default(), &here));
+    assert!(first.each_overlaps(&Places::default(), &|_| false));
+    assert!(Places::default().each_overlaps(&first, &here));
+}
+
+/// The work of that question grows with the levels at which references
+/// joined, not with the paths, whether the other set holds the places, holds
+/// others beside them, or was formed by a descent of its own.
+#[test]
+fn each_place_of_a_joined_set_is_asked_about_once() {
+    let descent = |sets: &Arc<PlaceSets>, levels: usize, fields: [u32; 2]| {
+        (0..levels).fold(sets.one(&ResolvedPlace::binding(BindingId(0))), |above, _| {
+            let [one, other] = fields.map(|field| above.below([PlaceStep::Field(field)]));
+            one.or(&other)
+        })
+    };
+    let mut most = 0;
+    for levels in [5, 10, 20, 40] {
+        let sets = Arc::new(PlaceSets::default());
+        let named = descent(&sets, levels, [0, 1]);
+        let leaf = |field| named.below([PlaceStep::Field(field)]);
+        for (other, each) in [(leaf(0), true), (leaf(1), false), (descent(&sets, levels, [1, 0]), true)] {
+            counted::take();
+            assert_eq!(leaf(0).each_overlaps(&other, &|_| true), each, "{levels} levels");
+            let work = counted::take();
+            eprintln!("{levels} levels, each {each}: {work:?}");
+            assert!(0 < work.pairs, "{levels} levels: the comparison is counted");
+            most = most.max(work.pairs / levels);
+            assert_eq!(work.handed_over + work.own, 0, "{levels} levels: no place is listed");
+        }
+    }
+    assert!(most <= 24, "{most} comparisons for each level");
+}
+
 /// Whether two sets are the same is read off their nodes. Here each of many
 /// references has another history, so the places that share a path so far are
 /// another set of them for each path.
