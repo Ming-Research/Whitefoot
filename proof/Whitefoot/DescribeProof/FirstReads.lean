@@ -566,7 +566,8 @@ private def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
 /-- Close a branch of `stmtRow` whose phase is none of `Evaluates`. -/
 local macro "elsewhere " h:term : tactic => `(tactic|
   (exfalso
-   rcases $h with fine | ⟨fine, fine' | fine'⟩ | ⟨fine, fine'⟩ <;> first | omega | (simp_all; done)))
+   have here := $h
+   rcases here with fine | ⟨fine, fine' | fine'⟩ | ⟨fine, fine'⟩ <;> first | omega | (simp_all; done)))
 
 section Statement
 
