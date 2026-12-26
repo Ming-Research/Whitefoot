@@ -582,7 +582,7 @@ theorem does_ahead_moved (row : AtReads R src env m prior s f st0 strand fn stmt
           (by rw [same]; exact ⟨r, mem, at_⟩)
         have still := ahead'.still (more := [.read name' root q.path]) (by
           rw [State.applyAll_append]
-          exact (Extend.perform_quietWF row.laws (Extend.wellFormed_iff.1 well) _ one rfl).1.roots)
+          exact (Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 well) _ one rfl).1.roots)
         have goes := rest u b _ s2 _ _ (along.step taken_) still (by rw [same, ← named]; exact at_) same_ fun w from_ _ => by
           rw [State.applyAll_append]
           exact read_value row.laws well one plain placedAt got from_

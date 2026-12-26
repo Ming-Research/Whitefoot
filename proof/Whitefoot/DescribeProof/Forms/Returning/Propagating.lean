@@ -163,7 +163,7 @@ theorem failed_roots (laws : StateLaws σ) (wf : st.WellFormed = true) {o v ver 
     obtain ⟨facts, shape⟩ := (arm_addsFacts st v pats i site).shape
     show (st.arm v pats i site).roots = _
     rw [shape]
-  have three := (Extend.perform_quietWF laws (Extend.wellFormed_iff.1 wf2) _ reads rfl).1.roots
+  have three := (Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf2) _ reads rfl).1.roots
   have five : ∀ S : State σ, (S.perform (.construct failed k fields ty)).roots = S.roots := fun S =>
     StateProof.addValue_roots _ _ _ _
   have four : ∀ S : State σ, (S.perform (.leave o)).roots = S.roots.filter (·.1 != o) := fun _ => rfl

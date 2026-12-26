@@ -413,7 +413,7 @@ theorem outcome_read (row : AtReads R src env m prior s f st0 strand fn stmt rd 
       ⟨[], fun _ _ => rfl, (read_taken row.laws wf reads covers plain (place w holds covers) got).1⟩
   refine ⟨b, _, along2.step taken3, placed, store, past, ?_, fun w from_ _ => ?_⟩
   · intro r mem
-    rw [same, (Extend.perform_quietWF row.laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1.roots] at mem
+    rw [same, (Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1.roots] at mem
     exact spares2 r mem
   · rw [same]
     exact read_value row.laws wf reads plain place got from_

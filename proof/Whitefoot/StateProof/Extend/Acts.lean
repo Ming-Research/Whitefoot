@@ -1038,7 +1038,8 @@ theorem branch_wf {st : State σ} (w : WF st) {c : String} (truth : Bool) (site 
   | false => exact .truth1 hr
 
 theorem arm_wf {st : State σ} (w : WF st) {s : String} {arms : List ArmPattern} (k : Nat) (site : String)
-    (h : st.readsVal s = true) (ha : ∀ t, .literal t ∈ arms → ValueTerm st t) : QuietWF st (st.arm s arms k site) := by
+    (h : st.readsVal s = true) (ha : ∀ t, .literal t ∈ arms → ValueTerm st t) :
+    QuietWF st (st.arm s arms k site) := by
   have hx : ValueTerm st (.name (st.canon s)) := name_ok h
   unfold State.arm
   dsimp only
@@ -1103,20 +1104,20 @@ theorem atomicEntry_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {root ver
 /-! ## A counted loop's binder -/
 
 theorem binderEdge_wf (hl : StateLaws σ) {st : State σ} (w : WF st) (x upper : String) (inside : Bool)
-    (site : String) : AddsWF st (st.binderEdge x upper inside site) := by
+    (site : String) : QuietWF st (st.binderEdge x upper inside site) := by
   unfold State.binderEdge
   have h := valuesFor_inv hl w [x, upper] (fun _ => none) (some [])
   have hv := valuesFor_name_isVal hl w [x, upper] (fun _ => none) (some [])
   generalize st.valuesFor [x, upper] (fun _ => none) (some []) = r at h hv ⊢
   obtain ⟨T, m⟩ := r
   have wT : WF T := h.wf
-  have h1 : AddsWF st T := ⟨h.quiet.adds, wT⟩
+  have h1 : QuietWF st T := ⟨h.quiet, wT⟩
   dsimp only
   split
   · next b u hb hu =>
     have tb := termOf_value_ok wT (hv x b hb)
     have tu := termOf_value_ok wT (hv upper u hu)
-    refine h1.trans (addRel_wf wT site .header ?_).quiet.addsWF
+    refine h1.trans (addRel_wf wT site .header ?_).quiet
     cases inside with
     | true => exact .cmp tb tu
     | false => exact .cmp tb tu
@@ -1124,15 +1125,14 @@ theorem binderEdge_wf (hl : StateLaws σ) {st : State σ} (w : WF st) (x upper :
 
 /-! ## The statement -/
 
-/-- Whether an act gives the state values and facts alone. A named constant's
-first read gives it a root. -/
-def valuesOnly : Act σ → Bool
-  | .constant .. | .declare .. | .write .. | .through .. | .atomic .. | .binder .. | .leave _ => false
+/-- Whether an act gives no root a version and takes none. -/
+def _root_.Kernel.Act.quiet : Act σ → Bool
+  | .constant .. | .declare .. | .write .. | .through .. | .atomic .. | .leave _ => false
   | _ => true
 
-/-- Such an act leaves the state its roots, its names and its formals. -/
-theorem perform_quietWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Act σ) (hf : act.formedIn st = true)
-    (only : valuesOnly act = true) : QuietWF st (st.perform act) := by
+/-- An act that gives no root a version only adds values and facts. -/
+theorem perform_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Act σ) (hf : act.formedIn st = true)
+    (hq : act.quiet = true) : QuietWF st (st.perform act) := by
   cases act with
   | lit name v ty =>
     exact addValue_wf w fun _ => (fresh_name hf).node (fun y hy => by cases hy) rfl
@@ -1230,62 +1230,59 @@ theorem perform_quietWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : A
   | arm s arms k site =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     exact arm_wf w k site hf.1 fun t ht => termReads_ok (List.all_eq_true.1 hf.2 _ ht)
-  | constant => cases only
-  | declare => cases only
-  | write => cases only
-  | through => cases only
-  | atomic => cases only
-  | binder => cases only
-  | leave => cases only
+  | binder x upper inside site => exact binderEdge_wf hl w x upper inside site
+  | constant | declare | write | through | atomic | leave => simp [Act.quiet] at hq
 
 theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Act σ) (hf : act.formedIn st = true) :
     AddsWF st (st.perform act) := by
-  cases act with
-  | constant name k =>
-    simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact constRead_wf hl w hf.1 hf.2
-  | declare x root v ver =>
-    simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact declare_wf hl w (fresh_name hf.1.1) hf.1.2 hf.2
-  | write root place wk ver =>
-    simp only [Act.formedIn, Bool.and_eq_true] at hf
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, _⟩, _⟩ := hf
-    refine write_act_wf w (fresh_name h1) (capturePath_subscripts h2) h3 fun x hp hw => ?_
-    subst hp
-    subst hw
-    exact h4
-  | through ref place wk ver =>
-    simp only [Act.formedIn, Bool.and_eq_true] at hf
-    obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩ := hf
-    have hsub : place.subscripts.all st.readsVal = true := by
-      cases hts : st.targetsOf st.nodes.length ref with
-      | nil =>
-        rw [hts] at h2
-        cases h2
-      | cons t ts =>
-        have h6 := List.all_eq_true.1 h4 t (by rw [hts]; exact List.mem_cons_self)
-        rw [Bool.and_eq_true] at h6
-        have h7 := h6.1
-        split at h7
-        · have h8 := capturePath_subscripts h7
-          rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
-          exact h8.2
-        · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
-          exact h7.1.2.2
-    have h := writeThrough_wf w (ref := ref) (targets := st.targetsOf st.nodes.length ref)
-      (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := none)
-      (targetsOf_ok w _ ref) (fun i hi => by
-        have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
-        rw [Bool.and_eq_true] at h6
-        exact ⟨fresh_name h6.1, fresh_name h6.2⟩) (fun _ => has_of_isVal h1)
-      ⟨subscripts_has hsub, fun x hx => has_of_isVal (canonWrite_reads h3 x hx)⟩ (fun row hr => by cases hr)
-    exact ⟨h.1.adds, h.2⟩
-  | atomic root ver ty site =>
-    simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact atomicEntry_wf hl w ty site (fresh_name hf.1.1.1.1) (lookup_none_of_isNone hf.1.2)
-  | binder x upper inside site => exact binderEdge_wf hl w x upper inside site
-  | leave root => exact leave_wf w root
-  | _ => exact (perform_quietWF hl w _ hf rfl).addsWF
+  cases hq : act.quiet with
+  | true => exact (perform_quiet hl w act hf hq).addsWF
+  | false =>
+    cases act with
+    | constant name k =>
+      simp only [Act.formedIn, Bool.and_eq_true] at hf
+      exact constRead_wf hl w hf.1 hf.2
+    | declare x root v ver =>
+      simp only [Act.formedIn, Bool.and_eq_true] at hf
+      exact declare_wf hl w (fresh_name hf.1.1) hf.1.2 hf.2
+    | write root place wk ver =>
+      simp only [Act.formedIn, Bool.and_eq_true] at hf
+      obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, _⟩, _⟩ := hf
+      refine write_act_wf w (fresh_name h1) (capturePath_subscripts h2) h3 fun x hp hw => ?_
+      subst hp
+      subst hw
+      exact h4
+    | through ref place wk ver =>
+      simp only [Act.formedIn, Bool.and_eq_true] at hf
+      obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩ := hf
+      have hsub : place.subscripts.all st.readsVal = true := by
+        cases hts : st.targetsOf st.nodes.length ref with
+        | nil =>
+          rw [hts] at h2
+          cases h2
+        | cons t ts =>
+          have h6 := List.all_eq_true.1 h4 t (by rw [hts]; exact List.mem_cons_self)
+          rw [Bool.and_eq_true] at h6
+          have h7 := h6.1
+          split at h7
+          · have h8 := capturePath_subscripts h7
+            rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
+            exact h8.2
+          · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
+            exact h7.1.2.2
+      have h := writeThrough_wf w (ref := ref) (targets := st.targetsOf st.nodes.length ref)
+        (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := none)
+        (targetsOf_ok w _ ref) (fun i hi => by
+          have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
+          rw [Bool.and_eq_true] at h6
+          exact ⟨fresh_name h6.1, fresh_name h6.2⟩) (fun _ => has_of_isVal h1)
+        ⟨subscripts_has hsub, fun x hx => has_of_isVal (canonWrite_reads h3 x hx)⟩ (fun row hr => by cases hr)
+      exact ⟨h.1.adds, h.2⟩
+    | atomic root ver ty site =>
+      simp only [Act.formedIn, Bool.and_eq_true] at hf
+      exact atomicEntry_wf hl w ty site (fresh_name hf.1.1.1.1) (lookup_none_of_isNone hf.1.2)
+    | leave root => exact leave_wf w root
+    | _ => simp [Act.quiet] at hq
 
 end Extend
 end StateProof
