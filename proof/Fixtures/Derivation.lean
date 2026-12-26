@@ -373,6 +373,20 @@ def putKeeps (hi : Int) (facts : List Lit) : Bool :=
 #guard !putKeeps 5 []
 #guard !putKeeps 1 [ofCmp .eq (v 2) 3]
 
+-- Another integer of that place is the old one, 5 beside the read, so the place
+-- holds what it held, and not the 1 put.
+def putWhole (depth : Nat) : Problem :=
+  let p := headerRead [] [.sub (v 2)]
+  { p with
+    facts := p.facts ++ [([], .eq (v 4 - 1)), ([], .eq (v 5 - 1)), ([], .eq (v 6 - 5))]
+    reads := p.reads ++ [⟨4, 2, []⟩, ⟨5, 2, [.sel 0]⟩, ⟨6, 1, [.sub (v 2), .sel 0]⟩]
+    vers := [(1, .kept 0 [changedIn 2 (some 5)] (some ⟨2, [], depth⟩))]
+    goal := .rel (.eq (v 1 - 6))
+    next := 7 }
+#guard outcome (putWhole 1) == some .proved
+-- Where the value is put a step lower the other integer is of another place.
+#guard outcome (putWhole 2) != some .proved
+
 /-! ## Computed truth values -/
 
 /-- The truth value with the tag `t` is `True`, whose number is 0. -/

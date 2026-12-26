@@ -152,6 +152,23 @@ input: a case probing later drops still counts toward its nearness. -/
 def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
   ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
 
+/-- What the reads `ms`, along paths into one place of a version kept from
+`old` with the value `w` put there, equal where the place holds what it held,
+and where it holds the value. -/
+def openMates (old : Nat) (w : PutValue) : List Read → St → (List Lit × List Lit) × St
+  | [], st => (([], []), st)
+  | m :: ms, st =>
+    let o := st.register old m.path
+    let b := o.2.register w.ver (w.path ++ m.path.drop w.depth)
+    let rest := openMates old w ms b.2
+    ((.eq (Affine.var m.atom - Affine.var o.1) :: rest.1.1,
+      .eq (Affine.var m.atom - Affine.var b.1) :: rest.1.2), rest.2)
+
+/-- The reads beside `r`, itself first, of the same version along paths that
+share its first `depth` steps. -/
+def St.mates (st : St) (r : Read) (depth : Nat) : List Read :=
+  r :: st.reads.filter fun s => s.ver == r.ver && s.path.take depth == r.path.take depth && s.atom != r.atom
+
 -- spec DER-1 83e95701dff776aa
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
@@ -159,8 +176,8 @@ written place, a joined version as a choice among the version each case of its
 join passes, and a kept version, along a path no changed place covers, as the
 version it is kept from. Where the places that cover the path bound its
 subscripts, either the read is the kept version's or its subscripts lie in the
-ranges of one of them; and where one value is put at each, the read is then
-that value's. -/
+ranges of one of them; and where one value is put at each, the read and the
+others into its place are all the kept version's or all that value's. -/
 def openRead (p : Problem) (st : St) (r : Read) : St :=
   match p.vers.find? (fun d => d.1 == r.ver) with
   | none => st
@@ -202,14 +219,13 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
     let reached := (changed.filter (·.covers (r.path.map Step.shape))).map (·.reach r.path)
     if put.isNone && reached.any (·.isEmpty) then st
     else
-      let (o, st) := st.register old r.path
-      let same := [Lit.eq (Affine.var r.atom - Affine.var o)]
       match put with
-      | none => { st with defs := st.defs ++ [⟨r.atom, same :: reached⟩] }
+      | none =>
+        let (o, st) := st.register old r.path
+        { st with defs := st.defs ++ [⟨r.atom, [Lit.eq (Affine.var r.atom - Affine.var o)] :: reached⟩] }
       | some w =>
-        let (b, st) := st.register w.ver (w.path ++ r.path.drop w.depth)
-        { st with defs := st.defs ++
-          [⟨r.atom, same :: reached.map (· ++ [Lit.eq (Affine.var r.atom - Affine.var b)])⟩] }
+        let m := openMates old w (st.mates r w.depth) st
+        { m.2 with defs := m.2.defs ++ [⟨r.atom, m.1.1 :: reached.map (· ++ m.1.2)⟩] }
 
 -- spec DER-1 83e95701dff776aa
 /-- The choice a joined value opens: one case for each case of its join,

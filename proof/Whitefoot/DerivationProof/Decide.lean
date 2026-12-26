@@ -707,6 +707,11 @@ theorem atValue_grows {base st : St} (h : Grows base st) (r : Read) (place : Lis
       exact grows_of_eq (register_grows h v' (p' ++ r.path.drop place.length)) rfl rfl rfl
     | own => exact h
 
+theorem openMates_grows (old : Nat) (w : PutValue) {base : St} : ∀ (ms : List Read) (st : St), Grows base st →
+    Grows base (openMates old w ms st).2
+  | [], _, h => h
+  | m :: ms, _, h => openMates_grows old w ms _ (register_grows (register_grows h old m.path) w.ver _)
+
 theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base st) :
     Grows base (openRead p st r) := by
   unfold openRead
@@ -749,14 +754,9 @@ theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base s
       try dsimp only
       split
       · exact h
-      · rcases hreg : st.register old r.path with ⟨o, st1⟩
-        have h1 : Grows base st1 := by
-          have h2 := register_grows h old r.path
-          rw [hreg] at h2
-          exact h2
-        cases put with
-        | none => exact grows_of_eq h1 rfl rfl rfl
-        | some w => exact grows_of_eq (register_grows h1 w.ver (w.path ++ r.path.drop w.depth)) rfl rfl rfl
+      · cases put with
+        | none => exact grows_of_eq (register_grows h old r.path) rfl rfl rfl
+        | some w => exact grows_of_eq (openMates_grows old w (st.mates r w.depth) st h) rfl rfl rfl
 
 theorem openPass_grows (p : Problem) {base st : St} (h : Grows base st) :
     Grows base (openPass p st) := by

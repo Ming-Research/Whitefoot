@@ -354,7 +354,7 @@ at `place`; joined by the join `join` from the version each of its cases
 passes (`none` for a case that bypasses it); or kept from `old` but at the
 places `changed`, as a loop header's version is and one a write or a call
 through a range leaves. Of those places it says nothing, or, with `put`, that
-each integer there is the old one or the one put. -/
+each holds what it held or the value put. -/
 inductive VerDef where
   | write (old : Nat) (place : List Step) (val : WVal)
   | joined (join : Nat) (vers : List (Option Nat))
@@ -540,12 +540,19 @@ def isPrefix : List PathVal → List PathVal → Bool
   | _ :: _, [] => false
   | a :: as, b :: bs => a == b && isPrefix as bs
 
+/-- Whether two concrete paths lead into one place at which a step puts its
+value: they are one path, or share the steps to the place. -/
+def Together (put : Option PutValue) (q r : List PathVal) : Prop :=
+  r = q ∨ ∃ w, put = some w ∧ r.take w.depth = q.take w.depth
+
 /-- What a version's definition says of its content [STATE-3, STATE-4,
 STATE-5]: along a path disjoint from the written place, the old version's
 content; at the place, the written value; below it, the written aggregate's
 content; a joined version's content is that of the version the taken case
 passes; and a kept version's is the old version's, but along a path that leads
-to or below a changed place, where it is the value put there, if one is said. -/
+to or below a changed place, where it is the value put there, if one is said.
+A place holds the one or the other whole, so all paths into it agree on
+which. -/
 def VerDef.holds (I : Interp) (v : Nat) (joins : List Join) : VerDef → Prop
   | .write old place w =>
     ∀ q : List PathVal,
@@ -558,8 +565,9 @@ def VerDef.holds (I : Interp) (v : Nat) (joins : List Join) : VerDef → Prop
     ∀ jn ∈ joins, jn.id = j → ∀ (i : Nat) (v' : Nat), I.val jn.sel = (i : Int) →
       vers[i]? = some (some v') → ∀ q, I.mem v q = I.mem v' q
   | .kept old changed put =>
-    ∀ q : List PathVal, I.mem v q = I.mem old q ∨ ∃ c ∈ changed, c.touches I.val q = true ∧
-      ∀ w, put = some w → I.mem v q = I.mem w.ver (w.path.map (Step.val I.val) ++ q.drop w.depth)
+    ∀ q : List PathVal, (∀ r, Together put q r → I.mem v r = I.mem old r) ∨
+      ∃ c ∈ changed, c.touches I.val q = true ∧ ∀ w, put = some w → ∀ r, Together put q r →
+        I.mem v r = I.mem w.ver (w.path.map (Step.val I.val) ++ r.drop w.depth)
 
 /-- A join took one of its cases: its selector is that case's number, that
 case's conditions hold, and each joined value is the one that case passes. -/

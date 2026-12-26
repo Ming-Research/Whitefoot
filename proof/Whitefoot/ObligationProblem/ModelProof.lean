@@ -2435,7 +2435,11 @@ theorem kept_holds {J : Interp} {self old : Nat} {js : List Der.Join} {cs : List
     Der.VerDef.holds J self js (.kept old cs) := by
   intro q
   cases hq : cs.any (·.touches J.val q) with
-  | false => exact .inl (h q hq)
+  | false =>
+    refine .inl fun r hr => ?_
+    rcases hr with rfl | ⟨_, h1, _⟩
+    · exact h r hq
+    · cases h1
   | true =>
     obtain ⟨c, hc, ht⟩ := List.any_eq_true.1 hq
     exact .inr ⟨c, hc, ht, fun _ h => by cases h⟩
@@ -3124,14 +3128,49 @@ theorem Base.holds_value (B : Base E v entry now hist) {y : String} (h : E.holds
       exact ⟨w, Growing.contentValue_of hh0⟩
   · cases h
 
-/-- Along each path a version a write through a range makes holds the older
-one's integer or that of the value written. -/
+/-- A write through a range that puts a value changes places no deeper than the
+value lies. -/
+theorem runPut_zones {n : SNode σ} {k : String × List Zone} (hk : E.runZones n = some k) {y : String} {d : Nat}
+    (hput : E.runPut n = some (y, d)) : ∀ z ∈ k.2, z.word = none ∧ z.steps.length ≤ d := by
+  obtain ⟨name, kind, ty⟩ := n
+  unfold Env.runPut at hput
+  dsimp only at hput
+  split at hput
+  · next old src x rest y' =>
+    obtain ⟨us, hus, hput⟩ := Option.bind_eq_some_iff.1 hput
+    obtain ⟨u0, _, hput⟩ := Option.bind_eq_some_iff.1 hput
+    split at hput
+    · next hc =>
+      cases hput
+      rw [Bool.and_eq_true] at hc
+      unfold Env.runZones runWrite at hk
+      simp only [Option.bind_some] at hk
+      split at hk
+      · rw [hus, Option.bind_some] at hk
+        split at hk
+        · cases hk
+          intro z hz
+          obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hz
+          have h1 := List.all_eq_true.1 hc.2 u hu
+          simp only [Bool.and_eq_true, beq_iff_eq] at h1
+          refine ⟨rfl, Nat.le_trans (zone_length u ty _ _ rest) ?_⟩
+          omega
+        · cases hk
+      · cases hk
+    · cases hput
+  · cases hput
+
+/-- Along a path, and each that shares the steps to the place written, a
+version a write through a range makes holds the older one's integers, or along
+each those of the value written. -/
 theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {k : String × List Zone}
     (hk : E.runZones n = some k) (hs : SlotsBeside σ n.ty) (hty : E.st.tyOf k.1 = some n.ty) {y : String} {d : Nat}
     (hput : E.runPut n = some (y, d)) {w : Owned} (hw : contentValue (evalAll σ v E.st) n.name = some w)
     (q : List PathVal) :
-    E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) k.1 q ∨
-      E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) y (q.drop d) := by
+    (∀ r : List PathVal, r.take d = q.take d →
+        E.mem v (evalAll σ v E.st) n.name r = E.mem v (evalAll σ v E.st) k.1 r) ∨
+      ∀ r : List PathVal, r.take d = q.take d →
+        E.mem v (evalAll σ v E.st) n.name r = E.mem v (evalAll σ v E.st) y (r.drop d) := by
   obtain ⟨name, kind, ty⟩ := n
   unfold Env.runPut at hput
   dsimp only at hput
@@ -3222,8 +3261,14 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
           rw [hyv] at hout
           rw [hold] at hty ⊢
           have hd : u0.path.length + 1 + rest.length = u.path.length + (rest.length + 1) := by omega
-          rw [B.mem_content hn hw, B.mem_named ho hty, B.mem_named hyv hyt, hd]
-          exact below_or B.laws hs h12 hne hout q
+          rw [hd]
+          rcases below_or (L := E.labels) B.laws hs h12 hne hout q with h15 | h15
+          · refine .inl fun s hs' => ?_
+            rw [B.mem_content hn hw, B.mem_named ho hty]
+            exact h15 s hs'
+          · refine .inr fun s hs' => ?_
+            rw [B.mem_content hn hw, B.mem_named hyv hyt]
+            exact h15 s hs'
     · cases hput
   · cases hput
 
@@ -3266,9 +3311,33 @@ theorem Base.run_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
     unfold runWrite at hw0
     dsimp only at hw0
     split at hw0 <;> cases hw0 <;> simp only [fallback, Env.copyOf, Option.filter_none] <;> rw [← he]
+  -- a path that shares the steps to the value's place touches what this one does
+  have hsame : ∀ q r, Der.Together put q r → ∀ z ∈ k.2,
+      z.hits σ E.labels (ZBound.val E.labels (E.mem v (evalAll σ v E.st))) n.ty r =
+        z.hits σ E.labels (ZBound.val E.labels (E.mem v (evalAll σ v E.st))) n.ty q := by
+    intro q r hr z hz
+    rcases hr with rfl | ⟨x, hx, hr⟩
+    · rfl
+    · subst hx
+      cases hp : E.runPut n with
+      | none =>
+        rw [hp] at hput
+        cases (show (Except.ok none : Tr σ (Option Der.PutValue)) = .ok (some x) from hput)
+      | some y =>
+        rw [hp] at hput
+        obtain ⟨m, _, hput⟩ := bind_ok (show (E.ver (.node y.1) >>= fun v =>
+          pure (some { ver := v, path := [], depth := y.2 } : Option Der.PutValue)) = .ok (some x) from hput)
+        cases pure_ok hput
+        obtain ⟨h1, h2⟩ := runPut_zones hk hp z hz
+        unfold Zone.hits
+        rw [h1, meets_take z.steps y.2 q r h2 hr]
   intro q
-  rw [ver_mem hJ hself, ver_mem hJ hold]
-  show E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) k.1 q ∨ _
+  cases hv : contentValue (evalAll σ v E.st) n.name with
+  | none =>
+    refine .inl fun r _ => ?_
+    rw [ver_mem hJ hself, ver_mem hJ hold]
+    exact hnone hv r
+  | some w =>
   cases hq : cs.flatten.any (·.touches J.val q) with
   | true =>
     obtain ⟨c, hc, ht⟩ := List.any_eq_true.1 hq
@@ -3282,27 +3351,32 @@ theorem Base.run_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
       obtain ⟨m, hm, hput⟩ := bind_ok (show (E.ver (.node y.1) >>= fun v =>
         pure (some { ver := v, path := [], depth := y.2 } : Option Der.PutValue)) = .ok put from hput)
       cases pure_ok hput
-      cases hv : contentValue (evalAll σ v E.st) n.name with
-      | none => exact .inl (hnone hv q)
-      | some w =>
-        rcases B.run_put hn hk hs hty hr hv q with h | h
-        · exact .inl h
-        · refine .inr ⟨c, hc, ht, fun x hx => ?_⟩
-          cases hx
-          rw [ver_mem hJ hm]
-          exact h
+      have hmate : ∀ {r}, Der.Together (some { ver := m, path := [], depth := y.2 }) q r → r.take y.2 = q.take y.2 := by
+        intro r hr
+        rcases hr with rfl | ⟨x, hx, hr⟩
+        · rfl
+        · cases hx
+          exact hr
+      rcases B.run_put hn hk hs hty hr hv q with h | h
+      · refine .inl fun r hr' => ?_
+        rw [ver_mem hJ hself, ver_mem hJ hold]
+        exact h r (hmate hr')
+      · refine .inr ⟨c, hc, ht, fun x hx r hr' => ?_⟩
+        cases hx
+        rw [ver_mem hJ hself, ver_mem hJ hm]
+        exact h r (hmate hr')
   | false =>
-  refine .inl ?_
-  have hz : ∀ z ∈ k.2, z.hits σ E.labels (ZBound.val E.labels (E.mem v (evalAll σ v E.st))) n.ty q = false := by
-    intro z hz
-    refine Bool.eq_false_iff.2 fun h => ?_
-    obtain ⟨c, hc, h1⟩ := tr_mapM_of hcs hz
-    obtain ⟨x, hx, h2⟩ := List.any_eq_true.1 (B.zone_touches hJ h1 h)
-    exact Bool.noConfusion (hq.symm.trans (List.any_eq_true.2 ⟨x, List.mem_flatten.2 ⟨c, hc, hx⟩, h2⟩))
-  cases hv : contentValue (evalAll σ v E.st) n.name with
-  | none => exact hnone hv q
-  | some w =>
+    refine .inl fun r hr => ?_
+    have hz : ∀ z ∈ k.2, z.hits σ E.labels (ZBound.val E.labels (E.mem v (evalAll σ v E.st))) n.ty r = false := by
+      intro z hz
+      rw [hsame q r hr z hz]
+      refine Bool.eq_false_iff.2 fun h => ?_
+      obtain ⟨c, hc, h1⟩ := tr_mapM_of hcs hz
+      obtain ⟨x, hx, h2⟩ := List.any_eq_true.1 (B.zone_touches hJ h1 h)
+      exact Bool.noConfusion (hq.symm.trans (List.any_eq_true.2 ⟨x, List.mem_flatten.2 ⟨c, hc, hx⟩, h2⟩))
     obtain ⟨u, hu, hch⟩ := B.run_changed hn hk hv
+    rw [ver_mem hJ hself, ver_mem hJ hold]
+    show E.mem v (evalAll σ v E.st) n.name r = E.mem v (evalAll σ v E.st) k.1 r
     rw [B.mem_content hn hv, B.mem_named hu hty]
     exact zone_leaf B.laws B.labels hs hch hz
 
