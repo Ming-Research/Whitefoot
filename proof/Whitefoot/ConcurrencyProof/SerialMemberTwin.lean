@@ -574,10 +574,11 @@ theorem row_touches (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : L
     rw [reached, counts]
     intro p mem
     rcases shown p mem with ⟨_, seen⟩ | ⟨seen, _⟩ <;> exact seen
-  have log := MemberTakes.control_log (W := MemberTakes.Seen (ReplaySteps.rowMachine n x.id above evs) n')
+  have log := MemberTakes.control_log (s := { t with steps := t.steps + 1 })
+    (W := MemberTakes.Seen (ReplaySteps.rowMachine n x.id above evs) n')
     (fun _ _ => rfl) now notEnd memberT toT named fits ctlA
-  obtain ⟨ys, eq, _⟩ := MemberTakes.control_log (W := fun _ => True) (fun _ _ => rfl) now notEnd memberX toX
-    namedX (fun _ _ => trivial) up
+  obtain ⟨ys, eq, _⟩ := MemberTakes.control_log (s := { x with steps := x.steps + 1 }) (W := fun _ => True)
+    (fun _ _ => rfl) now notEnd memberX toX namedX (fun _ _ => trivial) up
   have follows := MemberTakes.one_follows (e := eA) (e₂ := e) recordA recordN log ⟨ys, eq.symm⟩
   intro ev he a kind
   obtain ⟨ev', he', a', kind', same, _⟩ := follows ev he a kind
