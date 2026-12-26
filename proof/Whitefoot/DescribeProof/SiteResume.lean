@@ -91,10 +91,6 @@ theorem reached_point {p : SourcePt} (h : p = entryOf f ∨ ∃ e ∈ liveEdges 
     unfold reachable reachableVia at from_ ⊢
     exact go_closed _ _ _ (Nat.lt_succ_of_le (List.length_filter_le _ _)) _ pair from_
 
-theorem entry_phase : (entryOf f).phase = 0 := by
-  unfold entryOf entryWith
-  split <;> rfl
-
 /-- A call statement's third phase that the function reaches is of one of its
 positions. -/
 theorem released_position {pos : SPos} (kind : prodAt f.body pos = some "expr_stmt")

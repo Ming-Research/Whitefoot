@@ -348,10 +348,6 @@ theorem entry_into (reads : R.Reads src) {g : SourceFn} (hg : g ∈ (R.source sr
   rw [table, buildFn_table _ _ _ g settled entry]
   simp [entryPt]
 
-theorem entry_phase (g : SourceFn) : (entryOf g).phase = 0 := by
-  unfold entryOf entryWith
-  split <;> rfl
-
 /-- The way from a function's entry to its first point, for an activation that
 arrives there first: the arrival is the machine's throughout, so it settles
 into itself, the versions follow the store, and no hidden slot is filled. -/

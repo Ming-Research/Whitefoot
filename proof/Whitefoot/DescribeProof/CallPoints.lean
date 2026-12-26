@@ -127,9 +127,10 @@ theorem row_passes (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     exact (placed_given accepts reads caller state hf named stands names (placed.imp id (⟨rfl, ·⟩))).passes
   | joinOne dest next =>
     obtain ⟨g, hg, _, s1, stands', e0, he0, at0⟩ := point_edge accepts reads caller state
-    show PassesCall (R.symbolic src) (SPt.of p)
-    rw [← at0] at stands' fired ⊢
-    exact edge_continues accepts reads hg he0 (symEdges_joined stands' fired _ (edge_from he0).1)
+    rw [← at0] at stands' fired
+    have passes := edge_continues accepts reads hg he0 (symEdges_joined stands' fired _ (edge_from he0).1)
+    rw [at0] at passes
+    exact passes
   | _ => exact True.intro
 
 end Source
