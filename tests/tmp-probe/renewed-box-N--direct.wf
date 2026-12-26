@@ -1,0 +1,26 @@
+fn renew(window: &Slots<Box<u64>, 4>, value: Box<u64>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  let old = take_back(window: window);
+  release::<Box<u64>>(value: move old);
+  place_back(window: window, value: move value);
+  return unit;
+}
+
+fn probe(outer: &Slots<Slots<Box<u64>, 4>, 4>) -> result: u64 writes(outer) {
+  if outer^.len < 2_u64 {
+    return 0_u64;
+  }
+  if outer^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let made = box_new::<u64>(value: 9_u64);
+  let kept = &outer^[0_u64][0_u64].inner;
+  renew(window: &outer^[0_u64], value: move made);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

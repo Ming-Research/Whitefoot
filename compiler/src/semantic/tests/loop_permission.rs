@@ -35,6 +35,7 @@ pub(super) mod keys;
 mod segments;
 mod split_advice;
 mod split_advice_corners;
+mod tmp_probe;
 
 /// A loop that only reads its handle still changes the shared control verdict.
 /// Without the boundary judgment its empty write footprint permits a split.
