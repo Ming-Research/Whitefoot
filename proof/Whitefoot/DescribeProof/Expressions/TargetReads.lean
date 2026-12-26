@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.StateProof.Selections
+import Whitefoot.StateProof.Writes
 
 /-!
 # What a version holds where a reference leads (part L8, #2181)

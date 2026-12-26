@@ -17,7 +17,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open StateProof
+open StateProof StateProof.Growing StateProof.ReadKey StateProof.CallReads
 
 variable {σ : StateSetting}
 
@@ -44,7 +44,9 @@ theorem follow_none (took : String → Option Nat) : ∀ l : List (String × Ref
 theorem follow_other {took : String → Option Nat} {x : String} {e : String × RefJoin} (other : x ≠ e.1) :
     RefJoin.follow took (some x) e = some x := by
   have ne : (x == e.1) = false := by simpa using other
-  simp [RefJoin.follow, ne]
+  show (if (x == e.1) = true then _ else some x) = some x
+  rw [ne]
+  rfl
 
 theorem follow_past {took : String → Option Nat} {x : String} : ∀ {l : List (String × RefJoin)},
     (∀ e ∈ l, x ≠ e.1) → l.foldl (RefJoin.follow took) (some x) = some x
@@ -617,8 +619,8 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
           ((n.name, { source := n.name,
               conditions := liveConditions j (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))) }) :: acc.1,
             (n.name, { choice := j,
-              inputs := (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))).map
-                fun (i, input) => (i, input.source) }) :: acc.2) := by
+                       inputs := (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))).map
+                         fun (i, input) => (i, input.source) }) :: acc.2) := by
       unfold originStep
       rw [kind]
     rw [step]
@@ -666,7 +668,8 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
 
 theorem entries_all (well : st.WellFormed = true) : ∀ (l before : List (SNode σ)), st.nodes = before ++ l →
     Entries st v memo l (l.foldr (originStep st) ([], []))
-  | [], _, _ => ⟨fun _ _ found => by simp at found, fun _ inside => by cases inside, fun _ inside => by cases inside⟩
+  | [], _, _ => ⟨fun _ _ found => by simp at found, fun _ inside => (List.not_mem_nil inside).elim,
+      fun _ inside => (List.not_mem_nil inside).elim⟩
   | n :: l, before, eq => by
     have ih := entries_all well l (before ++ [n]) (by rw [eq, List.append_assoc]; rfl)
     have once := (wf_parts well).1
