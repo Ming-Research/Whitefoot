@@ -69,13 +69,14 @@ def entered (ring : Bool) (params : List (String × T × Bool)) (reqs : List Sta
   (stateAtEntry (windows ring)
     { fn := "f", ctx := {}, params
       contract := { params := params.map (·.1), result := "result", ensures := [], requires := reqs } }).applyAll acts
-/-- A call of a row's record. -/
+/-- A call of a row's record, whose parameters stand in the record's order. -/
 def step {ring : Bool} (st : State (windows ring)) (f site : String) (refs values : List (String × String))
     (post : List Rel) : State (windows ring) :=
+  let declared := (paramsOf f).map (·.1)
   callContinuation (windows ring) st
     { callee := f, values, refs, result := site ++ " got", resultTy := u64, site
-      ctx := { params := refs.map (fun r => (r.1, T.ref list)) ++ values.map fun v => (v.1, u64), written := refs.map (·.1) }
-      contract := { params := refs.map (·.1) ++ values.map (·.1), result := "result", requires := []
+      ctx := { params := (paramsOf f).map fun (x, isRef) => (x, if isRef then T.ref list else u64), written := refs.map (·.1) }
+      contract := { params := declared, result := "result", requires := []
                     ensures := post.map fun p => { route := none, body := .rel p } } }
 /-- `place_back(w: ref, v: x);`. -/
 def push {ring : Bool} (ref : String) (st : State (windows ring)) (site : String := "push") : State (windows ring) :=
@@ -156,7 +157,8 @@ def logs : List Stated := [filled log (len log) 7, .rel (eq (len log) (n "m"))]
 between the two windows. -/
 def split (ring : Bool) : State (windows ring) := step (before ring) "split_off" "split" [("src", "rl"), ("dst", "ri")] [("i", "one")]
   [eq (len (deref "src")) (n "i"), .cmp .ge (len (deref "dst")) (.entry (len (deref "dst")))]
-#guard onBoth split (filled inner (n "n") 5) && onBoth split (is (len log) 1)
+#guard onBoth split (filled inner (n "n") 5)
+#guard onBoth split (is (len log) 1)
 #guard refused split (filled inner (len inner) 5)
 #guard refused split (filled log (n "m") 7 [lt (n "a") (len log)])
 

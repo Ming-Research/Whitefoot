@@ -4158,23 +4158,6 @@ def outsideAct (act : ActId) (q : Place) : Bool :=
   | .binding a _ => a != act
   | _ => true
 
-/-- What a row step selects from a selection: a part of one place. A row
-step projects nothing from elements: nothing writes the length of a view
-[TYPE-2], so no entry's written place is one (`Loc.stored`). -/
-def rowSel (o : Option Sel) (s : RowStep) : Option Sel :=
-  match o with
-  | some (.one q) => some (.one (q.below [s.part]))
-  | _ => none
-
-/-- What a row path's steps select from a selection. -/
-def rowSels (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowSel o
-
-/-- The storage selected by an effect path [EFF-1]. The empty path
-keeps all the elements of a range in order. Its captured length is
-not stored inside any element. -/
-def heldRowPlaces (path : RowPath) (held : Option Held) : List Place :=
-  ((rowSels path.steps (held.bind Held.sel?)).map Sel.places).getD []
-
 /-- A concrete write must miss the other entry's selection. Even if a
 projection has no place, the reached parameter still needs typed targets.
 Do not allow replacing a proper ancestor of any such target [REF-2]. -/
@@ -4317,7 +4300,7 @@ structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Opti
 
 /-- What the call of the entry passes body `b` in store `s`, which holds the
 arguments: they are named as a call names them, with the reference each
-reference parameter takes kept a second time (`entryArgsMatch`), have the
+reference parameter takes kept a second time (`entriesPaired`), have the
 parameters' types, and meet what a call checks of them: a place one of them
 writes is apart from what another reaches (`rowsApartHeld`) and from the key
 sets the arguments depend on (`entryKeysApart`), and is no named
@@ -4325,7 +4308,7 @@ constant's [EFF-5, CONST-2]. -/
 structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
     (args : List (String × Held)) : Prop where
   names : args.map Prod.fst = b.boundNames
-  copies : entryArgsMatch b args = true
+  copies : entriesPaired b args = true
   selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
     ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
   values : ArgumentValues tc s rt b args
@@ -4427,7 +4410,7 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
     rw [start]
     refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
     · simp [Body.boundNames, none]
-    · simp [entryArgsMatch, none]
+    · simp [entriesPaired, none]
     · intro x t h; rw [none] at h; cases h
     · intro x t h; rw [none] at h; cases h
     · intro x t h; rw [none] at h; cases h

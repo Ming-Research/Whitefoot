@@ -1498,7 +1498,9 @@ theorem caller_unrecorded (reach : R.ReachedWith K m) {a : ActId} (caller : Call
     fun name => ?_⟩
   have before := k name
   cases src with
-  | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | host sid =>
+    exact (production_silent step (fun x k d w n hx mode =>
+      (HostCalls.supplied_waiting reach.1 path (List.mem_of_find?_eq_some hx) mode).1) _).trans before
   | terminate =>
     obtain ⟨_, _, _, _, _, _, _, trace⟩ := stepAt_terminate step
     rw [trace inv.record, last_push]

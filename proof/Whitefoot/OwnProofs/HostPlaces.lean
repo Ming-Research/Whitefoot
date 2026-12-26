@@ -551,6 +551,12 @@ theorem backed (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .co
     have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
     exact (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)).backed live
 
+/-- The writes begin and end no activation. -/
+theorem acts (h : Written ps s t) : t.acts = s.acts := by
+  induction h with
+  | refl => rfl
+  | put _ _ wrote _ ih => exact ih.trans (FrameStep.put_acts wrote)
+
 end Written
 
 section Steps

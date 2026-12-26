@@ -193,7 +193,21 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       rw [shape, List.length_append, List.length_cons]
       omega
     cases src with
-    | host t => exact (Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
+    | host t =>
+      obtain ⟨z, _, _, _, _, _, here, _, _, _, _, strands⟩ := HostCalls.produced_strands step
+      have now : Strands.strandAt n.strands s = some x := found
+      rw [strands, Strands.strandAt_setL] at now
+      obtain ⟨y, there, eq⟩ := Option.map_eq_some_iff.mp now
+      split at eq
+      · rename_i same
+        subst eq
+        have id : t = s := by
+          rw [← ExitOthers.strand_id here, ← ExitOthers.strand_id there]
+          exact (beq_iff_eq.mp same).symm
+        rw [id] at here
+        exact still here shape rfl
+      · subst eq
+        exact still there shape rfl
     | terminate =>
       have e := terminate_ended step
       rw [live] at e
