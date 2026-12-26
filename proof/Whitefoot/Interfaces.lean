@@ -178,6 +178,15 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
 
+/-- The locations a path reaches at the point: what it resolves to, and, for a
+read, the descriptor words that say which places those are
+(`Loc.positionReads`), which an access through the path reads first and no row
+names. A write reaches the path's own location alone. -/
+def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath) : List (Loc T) :=
+  match o.resolve a with
+  | some l => l :: if write then [] else l.positionReads o.tc
+  | none => []
+
 /-- The places a read through path `a` may lie under: those it selects, and
 for selected entries of a map the map's lengths, where the number of them is
 (`Sel.reach`). No program writes a length [TYPE-2]. -/
@@ -207,7 +216,8 @@ declarations being those of `inv`, read from L3's cells only; none where `t`
 does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4]. A field is
 one of its struct's declared fields, and a payload field one of its
 variant's, each at the type's arguments; a measure is one the type's Measures
-cell names; an index selects the element type where the Subscript cell gives
+cell names, the page count apart, whose path names the length's word [EFF-1,
+OP-15]; an index selects the element type where the Subscript cell gives
 a subscript, and a range the range reference the type forms; a page, where
 the Subscript cell gives pages, selects a run of the elements; and a window
 part, where the Measures cell gives both `len` and `cap` [WIN-1], selects an
@@ -225,7 +235,7 @@ loop-header summary, so no row names one [EFF-1]. -/
 def l3Step (inv : Inventory) : Ty → RStep → Option Ty
   | .param _, _ => none
   | _, .below _ _ => none
-  -- spec EFF-1 f9aab5ae9061f59f
+  -- spec EFF-1 716df975ff366d8c
   | .run p e, s =>
     match s with
     | .measure "len" => some Ty.u64
@@ -242,7 +252,7 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
       ((d.variants.find? (·.name == v)).bind fun x => x.fields.find? (·.name == n)).map
         (·.ty.subst ts cs fs)
     | _, _ => none
-  | t, .measure n => if (measuresOf inv t).any (·.name == n) then some Ty.u64 else none
+  | t, .measure n => if (measuresOf inv t).any (fun m => m.name == n && m != .pageCount) then some Ty.u64 else none
   | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none
   | t, .range _ _ => rangeReference inv t
   | t, .page _ =>
@@ -340,7 +350,10 @@ the Control cells of the construct table give [GRAM-13] (a statement's
 normal successor is the entry of its next sibling statement, or its block's
 normal exit when none follows; a block's entry reaches its first statement,
 or its normal exit when it holds none; the body's normal exit has none); and
-each node's contribution by the Declared effect cells. The edges are
+each node's contribution by the Declared effect cells. A node that forms a
+reference through a subscript of a ring contributes a read of the place it names
+[REF-1], and one that forms `&s^.all` or a segment's reference the read of the
+length it captures [REF-4]. The edges are
 structural: no constant evaluation, proof or backend reachability removes
 one, and a call with a normal result edge keeps it, so a call never proves
 divergence or stands for a return. The graph, its nodes and their identities
