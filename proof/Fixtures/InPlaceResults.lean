@@ -40,21 +40,22 @@ def params : RowParams :=
       | _ => DeclaredPlaces.params.arm src arm }
 
 /-- The reading of a tree, with a declaration for each row of `rows`: two
-`u64`, or one that the call converts to the type it writes, a result of the type `ty`, and the postcondition that a word is at least
-0. -/
+`u64`, or one that the call converts to the type it writes, a result, and for
+`+wrap` the postcondition that the word is at least 0. -/
 def reading (tree : Tree) : SourceStateParams (sourceStateSettingOf (typeDeclsOf tree)) :=
   let sp := declaredParams tree none
   let word := Whitefoot.Ty.int .u64
-  let made := fun (ty : Whitefoot.Ty) (ensures : List Ensures) (params : List String := ["a", "b"]) =>
+  let taking := fun (params : List String) (ty : Whitefoot.Ty) (ensures : List Ensures) =>
     ({ params, contract := { params, result := "r", requires := [], ensures },
        resultTy := ty, ctx := { params := params.map (·, word), results := [("r", ty)] } } :
       DeclaredFn (sourceStateSettingOf (typeDeclsOf tree)))
+  let made := taking ["a", "b"]
   { sp with declared := fun name =>
       if name == "+checked" then some (made (.named ["Sum"]) [])
       else if name == "+wrap" then
         some (made word [{ route := none, body := .rel (.cmp .le (.lit 64 false 0) (.name "r")) }])
       else if name == "<" then some (made .bool [])
-      else if name == "cvt.wrap" then some (made (.int .u32) [] ["a"])
+      else if name == "cvt.wrap" then some (taking ["a"] (.int .u32) [])
       else sp.declared name }
 
 /-- Another operation for each that the programs call in place, by its name with

@@ -8,17 +8,18 @@ import Whitefoot.DescribeProof.StartedCalls
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
-take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`, `EntryArgumentsApart`,
-`ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival of an
-activation reads the machine it arrives in (`first_reading`). An activation
-that arrives again after a point that makes a call left that point by a row
-(`left_from`, `left_row`), and the row's control says which part speaks of the
-call: a call of a body, a join of a started call, or a call made in place. The
-state before the call describes the machine at which it was made, so the
-arguments are taken there (`CallsTake`), and a part gives the arrival after
-the call. The transfers from it end at an arrival with the places the caller
-had at the call, and the machine reads each root of the caller at that place
-still (`places_kept`), so the last arrival settles into the machine's.
+take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
+`EntryArgumentsApart`, `ReturnedReferencesValid` and `StartedCallsPrecede`. The
+first arrival of an activation reads the machine it arrives in
+(`first_reading`). An activation that arrives again after a point that makes a
+call left that point by a row (`left_from`, `left_row`), and the row's control
+says which part speaks of the call: a call of a body, a join of a started call,
+or a call made in place. The state before the call describes the machine at
+which it was made, so the arguments are taken there (`CallsTake`), and a part
+gives the arrival after the call. The transfers from it end at an arrival with
+the places the caller had at the call, and the machine reads each root of the
+caller at that place still (`places_kept`), so the last arrival settles into
+the machine's.
 -/
 
 namespace Kernel
@@ -268,9 +269,13 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
         h.accepts.headers (formed R src h.accepts h.reads) run
       exact ⟨st, state⟩)
     (fun n later sub => (rows covered formed typed others R w permits src env h free n later (soFar_before so sub)).calls)
-    (entries passed apart covered formed typed others rows ways references reads R w permits src env h free m prior so)
-    (store writes covered formed typed others rows ways references reads R w permits src env h free m prior so)
-    (guarantees returned writes covered formed typed others rows ways references reads R w permits src env h free m prior so)
-    (inPlace writes covered formed typed others rows ways references reads R w permits src env h free m prior so)
+    (entries passed apart covered formed typed others rows ways references reads R w permits src env h free m prior
+      so)
+    (store writes covered formed typed others rows ways references reads R w permits src env h free m prior
+      so)
+    (guarantees returned writes covered formed typed others rows ways references reads R w permits src env h free m
+      prior so)
+    (inPlace writes covered formed typed others rows ways references reads R w permits src env h free m prior
+      so)
 
 end Kernel
