@@ -57,7 +57,7 @@ theorem begin_holder (c : Ctx Ty) (a : AState Ty) (n : String) (p : RPlace Ty) (
 /-- The control of a begin names, for each binding the begin names, the state
 it waits for, and the binding holds a reference to it. -/
 theorem control_waits {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 node.evs store act ctl = true) {x : String}
     {h : RPlace Ty} {g : AtomicHead Ty} (hl : node.evs = [.atomicBegin x h g]) :

@@ -147,9 +147,10 @@ theorem cancelled_walk :
 /-- The program with a cancellation beside its target realizes its program under
 every environment. -/
 theorem cancelled_realizes (env : Env) :
-    RealizesProgram cancelled env cells cancelled.pr cancelled.prog (fun p => some p) (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType cancelled rfl) cells_lawful
-    (by decide +kernel) (insOf_eq cancelled (by decide +kernel)) cancelled_walk (realizedTest_parts cancelled) ?_ env
+    RealizesProgram cancelled env cells cancelled.pr cancelled.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (by decide +kernel) rfl (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
+    (lowering_creationsWalkTheirType cancelled rfl) cells_lawful (by decide +kernel)
+    (insOf_eq cancelled (by decide +kernel)) cancelled_walk (realizedTest_parts cancelled) ?_ env
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
   contradiction
@@ -158,7 +159,7 @@ theorem cancelled_realizes (env : Env) :
 runs, so each of them holds of the program. -/
 theorem cancelled_premises (env : Env) (m : Machine Pt)
     (hr : Reaches cancelled env (Machine.start cancelled) m) :
-    RunPremises cancelled env cells cancelled.pr cancelled.prog (fun p => some p) (fun _ _ => Sym.own) m :=
+    RunPremises cancelled env cells cancelled.pr cancelled.prog { node := fun p => some p } (fun _ _ => Sym.own) m :=
   runPremises_of_walk cancelled_realizes (insOf_eq cancelled (by decide +kernel)) cancelled_walk
     (realizedTest_parts cancelled) (realizedTest_live cancelled) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
     (by decide +kernel) env m hr
@@ -194,7 +195,7 @@ def writesBelow : Lowered :=
 def beginMatches (L : Lowered) (j : Nat) (change : Control Pt → Control Pt := id) : Option Bool := do
   let (_, f, .ok store _ ctl) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
-  return controlMatches c 0 L.prog some Sym.own a node.evs store f.act (change ctl)
+  return controlMatches c 0 L.prog { node := some } Sym.own a node.evs store f.act (change ctl)
 
 /-- A begin with `target` in place of its target and the objects beside it
 changed. -/
@@ -256,7 +257,7 @@ def misfit (o : ObjId) (s : Store) : Store := s.setRoot (.state o) (some (.owned
 /-- The machines at which the guard is about to be tested, and whether the fit
 of every state there fails once object `o`'s has another shape. -/
 def guardRefuses (L : Lowered) (o : ObjId) : Bool :=
-  let fit := fun (m : Machine Pt) => m.strands.all (guardStateFit cells L.prog some m)
+  let fit := fun (m : Machine Pt) => m.strands.all (guardStateFit cells L.prog { node := some } m)
   let bad := (run L).filter fun m => !fit { m with store := misfit o m.store }
   (run L).all fit && !bad.isEmpty
 

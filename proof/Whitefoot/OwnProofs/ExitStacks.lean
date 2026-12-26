@@ -44,7 +44,7 @@ structure NamesAll (store : Store) (act : ActId) (x : String) (ys : List String)
 /-- A begin the control `controlMatches` admits ends a node whose last event begins the
 statement, whose target's binding references the target and whose bindings name the
 objects the statement holds. -/
-theorem begin_ctl {P Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem begin_ctl {P Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
     {o : ObjId} {hd : Atomic} {n : P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) :

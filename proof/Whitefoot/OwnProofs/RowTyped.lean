@@ -336,7 +336,7 @@ theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : Atomic
 /-- Each binding of a begun statement references the state of an object its
 control names, which the statement was handed at the state type of the handle
 the binding was read from. -/
-theorem begin_pairs {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem begin_pairs {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {o : ObjId} {hd : Atomic}
     {n : P} (hc : controlMatches c fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) {x : String}
     {h : RPlace Ty} {g : AtomicHead Ty} (last : evs.getLast? = some (.atomicBegin x h g)) {y : String}
