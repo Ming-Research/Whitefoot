@@ -425,24 +425,24 @@ fn a_generic_declaration_s_malformed_clause_is_reported_once() {
 #[test]
 fn a_relation_a_concrete_instance_does_not_admit_states_nothing_there() {
     let keep = |clauses: &str, body: &str| {
-        format!("fn keep<T: copy>(a: T, b: T) -> r: unit pure contract {{\n{clauses}  requires a <= b;\n}} {{\n{body}  return unit;\n}}\n\n")
+        format!("fn keep<T: copy>(a: T, b: T) -> r: unit pure contract {{\n{}}} {{\n{body}  return unit;\n}}\n\n", clauses.replace("ORDERED", "  requires a <= b;\n"))
     };
     let looped = |invariant: &str| {
-        keep("", &format!("  for (\n    i in 0_u64..3_u64,\n    invariant {invariant}\n  ) {{\n    invariant still: a <= b;\n  }}\n"))
+        keep("ORDERED", &format!("  for (\n    i in 0_u64..3_u64,\n    invariant {invariant}\n  ) {{\n    invariant still: a <= b;\n  }}\n"))
     };
     let sum = "  define sum = a + b;\n";
     let bools = unit_fn("probe", "yes: Bool, no: Bool", "", "  keep::<Bool>(a: yes, b: no);\n");
     let words = |a: u8, b: u8| unit_fn("probe", "", "", &format!("  keep::<u64>(a: {a}_u64, b: {b}_u64);\n"));
     let mut cases = Vec::new();
     for (name, kept) in [
-        ("local invariant", keep("", "  invariant still: a <= b;\n")),
+        ("local invariant", keep("ORDERED", "  invariant still: a <= b;\n")),
         ("header invariant", looped("still_so: a <= b")),
         ("header range invariant", looped("forall low(j in 0_u64..1_u64): a <= b")),
-        ("definition", keep(&format!("{sum}  requires sum <= a;\n"), "")),
-        ("definition of a definition", keep(&format!("{sum}  define more = sum + a;\n  requires more <= a;\n"), "")),
-        ("definition in a range clause", keep(&format!("{sum}  requires forall low(j in 0_u64..1_u64): sum <= a;\n"), "")),
-        ("definition in a postcondition", keep(&format!("{sum}  ensures sum <= sum;\n"), "")),
-        ("definition no clause reads", keep(sum, "")),
+        ("definition", keep(&format!("{sum}ORDERED  requires sum <= a;\n"), "")),
+        ("definition of a definition", keep(&format!("{sum}  define more = sum + a;\nORDERED  requires more <= a;\n"), "")),
+        ("definition in a range clause", keep(&format!("{sum}ORDERED  requires forall low(j in 0_u64..1_u64): sum <= a;\n"), "")),
+        ("definition in a postcondition", keep(&format!("{sum}ORDERED  ensures sum <= sum;\n"), "")),
+        ("definition no clause reads", keep(&format!("{sum}ORDERED"), "")),
     ] {
         cases.push((name, format!("{kept}{bools}"), None));
         cases.push((name, format!("{kept}{}", words(0, 0)), None));
@@ -478,7 +478,7 @@ fn a_step_naming_a_moved_range_clause_reads_only_what_it_may() {
             unit_fn("probe", &format!("{parameters}, rows: &Array<u64, 4>, i: u64"), &format!("{clauses}  requires i < 4_u64;\n"), &format!("{before}{body}"))
         };
         let required = format!("  requires {below};\n");
-        let headed = format!("  for (\n    k in 0_u64..4_u64,\n    invariant {below}\n  ) {{\n  {}  }}\n", small(value));
+        let headed = format!("  for (\n    k in 0_u64..4_u64,\n    invariant {below}\n  ) {{\n{}  }}\n", small(value).lines().map(|line| format!("  {line}\n")).collect::<String>());
         [
             ("requirement", one(&required, &small(value))),
             ("header invariant", one("  requires forall given(j in 0_u64..4_u64): rows^[j] <= table[j];\n", &headed)),
@@ -491,7 +491,8 @@ fn a_step_naming_a_moved_range_clause_reads_only_what_it_may() {
         let cited = verdict.as_ref().err().and_then(CompilationFailure::rule_id);
         let right = match rule {
             Some(rule) => cited == Some(rule),
-            None => !matches!(cited, Some("MOD-5" | "OWN-1" | "REF-2")),
+            // The certificate may still be redundant or fall short.
+            None => verdict.is_ok() || matches!(cited, Some("PRF-1" | "REL-6")),
         };
         if !right {
             wrong.push(format!("== {site}: {value}: {:?}", verdict.map_err(|failure| failure.to_string())));
@@ -509,7 +510,7 @@ fn a_step_naming_a_moved_range_clause_reads_only_what_it_may() {
             expect(site, value, rule, verdict);
         }
     }
-    let ended = "  let held = slots_new::<u64, 4>();\n  place_back(window: &held, value: 1_u64);\n  let at = &held[0_u64];\n  clear(window: &held);\n";
+    let ended = "  let spare = slots_new::<u64, 4>();\n  place_back(window: &spare, value: 1_u64);\n  let at = &spare[0_u64];\n  clear(window: &spare);\n";
     for (parameters, before, value, rule) in [
         ("b: Box<u64>", "  let c = move b;\n", "b.inner", Some("OWN-1")),
         ("n: u64", ended, "at^", Some("REF-2")),
