@@ -1421,7 +1421,11 @@ references select, since the machine did it in another activation.
   (`ReferentThere`). An event that changes a word above such a place ends the
   reference: the rows that move a window's start or remove an element write
   the whole window or consume the slot, and those that keep the references into
-  it lower no length below a slot that stays [OP-10].
+  it lower no length below a slot that stays [OP-10]. An in-place update's
+  target holds its old value at both arrivals: the acts read it and take
+  nothing out, and the callee's row writes no prefix of the target [OP-12]. So a
+  reference to a value the target is part of refers to a whole value before the
+  call and after it, until the act that writes the result.
 
 Between a strand's own rows the state's reads say it: `Untouched` compares the
 whole content of each root and of each formal's referent. -/

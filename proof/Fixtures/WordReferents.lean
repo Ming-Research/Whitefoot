@@ -129,6 +129,7 @@ theorem through_slot {idx : String → Option Int} {path : SPath} {w : Owned} {q
           have shown : ObservationStep.part σ w (T.arr u64) (.index z) =
               some (σ.toRelSetting.slotPath (T.arr u64) k, u64) := by
             simp only [ObservationStep.part, elem, at_]
+            rfl
           exact ⟨k, (congrArg Prod.fst (Option.some.inj (shown.symm.trans part))).symm⟩
     obtain ⟨k, rfl⟩ := slot
     rcases ends with ⟨_, r, _, _, eq⟩ | ⟨_, eq, _⟩
