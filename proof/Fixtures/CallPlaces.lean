@@ -411,16 +411,16 @@ theorem fnU_upd : progU.fn? "upd" = some updU := by
 theorem fnU_g : progU.fn? "g" = some gU := by
   first | rfl | (simp [Prog.fn?, List.find?, progU, mainU, updU, gU, srcFn, exitFn, hostFn]; done)
 
-/-- The places of `p^.count` are the `count` field of `p`'s referent. -/
+/-- The places of a field of `p^` are that field of `p`'s referent. -/
 theorem places_field (val : Valuation) (st : Store) (act : ActId) (q : Place)
-    {ks : List Place} (h : st.get? (v act (entryName "p")) = some (.ref q ks)) :
-    (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field "count"]⟩ = [q.below [nameIx "count"]] := by
+    {ks : List Place} (h : st.get? (v act (entryName "p")) = some (.ref q ks)) {f : String} :
+    (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field f]⟩ = [q.below [nameIx f]] := by
   have hr : rootSel st act (.refParam "p") = some (.one q) := by
     have h' : st.root? (.binding act (entryName "p")) = some (.ref q ks) := h
     simp only [rootSel, h']
-  have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field "count"]⟩ =
+  have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field f]⟩ =
       (((rootSel st act (.refParam "p")).bind fun sel =>
-        selStep callCells val st sel (.field (nameIx "count"))).map Sel.places).getD [] :=
+        selStep callCells val st sel (.field (nameIx f))).map Sel.places).getD [] :=
     rfl
   rw [e, hr]
   rfl
@@ -449,29 +449,38 @@ theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
   rw [places_field _ _ _ _ hg]
   exact List.mem_singleton_self _
 
-/-- `main`'s call passes `x`'s place to `p`. -/
-theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
-    RefArgsRealized progU (realU.placesAt m fr "main" 1) updSite
-      [("p", .ref (v fr.act "x")), (entryName "p", .ref (v fr.act "x"))] := by
-  refine ⟨by show updSite.args.length ≤ 2; decide, ?_⟩
-  intro k paths h hk hh
+/-- A call with one reference argument, of one path, binds its value to the
+callee's parameter and to the parameter's entry target. -/
+theorem refArgs_one {prog : Prog FTy Clause} {places : CodePath → List Place} {site : CallSite} {a : CodePath}
+    {h : Held} {p : String} {g : Fn FTy Clause} (args : site.args = [.ref [a]])
+    (found : prog.fn? site.callee = some g) (params : g.boundary.params = [refP p])
+    (named : h.targets = some (places a)) : RefArgsRealized prog places site [(p, h), (entryName p, h)] := by
+  refine ⟨by rw [args]; exact Nat.le_succ 1, ?_⟩
+  intro k paths x hk hh
+  rw [args] at hk
   cases k with
   | zero =>
-    have e1 : (some (CallArg.ref [loc "x"]) : Option CallArg) = some (.ref paths) := hk
-    have e2 : (some (Held.ref (v fr.act "x")) : Option Held) = some h := hh
+    have e1 : (some (CallArg.ref [a]) : Option CallArg) = some (.ref paths) := hk
+    have e2 : (some h : Option Held) = some x := hh
     cases e1
     cases e2
-    refine ⟨⟨loc "x", List.mem_singleton_self _, rfl⟩, ?_⟩
-    intro g p hg hp
-    have hg' : progU.fn? "upd" = some g := hg
-    rw [fnU_upd] at hg'
-    cases hg'
-    have e3 : (some (refP "p") : Option (BoundaryParam FTy)) = some p := hp
+    refine ⟨⟨a, List.mem_singleton_self _, named⟩, ?_⟩
+    intro g' q hg hp
+    rw [found] at hg
+    cases hg
+    rw [params] at hp
+    have e3 : (some (refP p) : Option (BoundaryParam FTy)) = some q := hp
     cases e3
     exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
   | succ k =>
     have e1 : (none : Option CallArg) = some (.ref paths) := hk
     cases e1
+
+/-- `main`'s call passes `x`'s place to `p`. -/
+theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
+    RefArgsRealized progU (realU.placesAt m fr "main" 1) updSite
+      [("p", .ref (v fr.act "x")), (entryName "p", .ref (v fr.act "x"))] :=
+  refArgs_one rfl fnU_upd rfl rfl
 
 example : DestinationsRealized updCode {} progU realU := by
   refine destinations_by_site updCode {} progU realU layoutU (fun _ => rfl)

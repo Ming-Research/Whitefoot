@@ -123,13 +123,32 @@ def ringElement : Both where
       [step 1 [rd (par "r" [.index "i"])], step 2, done]]
   nodes := [[0, 1, 2, 3], [0, 1, 2]]
 
+/-- The places an access through path `p` of `f1` may lie under in the store
+`now`, at its node `j` in frame `f` of machine `m` (`Realization.reachedAt`);
+`gives` says which places of a selection count. A loop's summary names the
+target its reference variable holds, which no node of these programs changes
+between the loop's head and the step. -/
+def reachedIn (x : ViewsFixture.Both) (m : Machine Pt) (f : Frame Pt) (j : Nat) (write : Bool) (now : Store)
+    (p : CodePath) (gives : Sel → List Place := Sel.accessed write) : List Place :=
+  let o := x.states (ViewsFixture.fnName 1) (x.map.node 1 j)
+  let targets : Nat × String → Option Sel := fun t => (m.store.root? (.binding f.act t.2)).bind Held.sel?
+  (o.reached write p).flatMap fun l =>
+    ((l.select o.tc (valOf (stepVals x.low m [] x.tc) f.act) (formationStore m.store now f.act l.root) f.act
+      targets).map gives).getD []
+
+/-- Whether place `q` is one `f1` was passed (`PassedIn`). -/
+def passedTo (x : ViewsFixture.Both) (f : Frame Pt) (j : Nat) (now : Store) (q : Place) : Bool :=
+  match q.root with
+  | .binding act _ => act != f.act
+  | .state s => !(x.states (ViewsFixture.fnName 1) (x.map.node 1 j)).opened.any fun v =>
+      (now.root? (.binding f.act v)).bind Held.targets == some [⟨.state s, []⟩]
+  | _ => false
+
 /-- Of the reads, or the writes, the function `f1` makes at places it was passed
 (`PassedIn`) in the step at its node `j`: how many there are, how many lie under
 a place a path the body exhibits names (`OverlapAt.places`), a write's a written
 one, and how many under one such a path reaches in the store the access is made
-in (`Realization.reachedAt`). A loop's summary names the target its reference
-variable holds, which no node of these programs changes between the loop's head
-and the step. -/
+in (`reachedIn`). -/
 def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false) : Option (Nat × Nat × Nat) := do
   let m := (checkFrom x.tc {} x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
   let (st, f) ← rootFrame m
@@ -141,20 +160,14 @@ def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false)
   let o := x.states (ViewsFixture.fnName 1) (x.map.node 1 j)
   let targets : Nat × String → Option Sel := fun t => (m.store.root? (.binding f.act t.2)).bind Held.sel?
   let paths : List CodePath := ((exhibited x.prog g.boundary b).filter fun e => !write || e.write).map (·.path)
-  let reached : Store → CodePath → List Place := fun now p => (o.reached write p).flatMap fun l =>
-    ((l.select o.tc val (formationStore m.store now f.act l.root) f.act targets).map (Sel.accessed write)).getD []
   let accs := RowEvent.accesses evs
-  let passed : Store → Place → Bool := fun now q => match q.root with
-    | .binding act _ => act != f.act
-    | .state s => !o.opened.any fun x => (now.root? (.binding f.act x)).bind Held.targets == some [⟨.state s, []⟩]
-    | _ => false
   let reads : List (Nat × Place) := (List.range accs.length).filterMap fun n =>
     (accs[n]?).bind fun a => (rowStoreBefore x.low m st f n).bind fun now =>
-      if a.writes == write && passed now a.place then some (n, a.place) else none
+      if a.writes == write && passedTo x f j now a.place then some (n, a.place) else none
   let named := reads.filter fun (_, q) => paths.any fun p => (o.places val m.store f.act targets p).any (·.covers q)
   let under := reads.filter fun (n, q) =>
     match rowStoreBefore x.low m st f n with
-    | some now => paths.any fun p => (reached now p).any (·.covers q)
+    | some now => paths.any fun p => (reachedIn x m f j write now p).any (·.covers q)
     | none => false
   return (reads.length, named.length, under.length)
 
@@ -506,7 +519,7 @@ end Guards
 #print axioms viewsCoverWrites
 #print axioms viewsCoverReads
 #print axioms guardReadsCovered
-#print axioms ViewsProof.rowDeclared_of_views
+#print axioms guardReadsDeclared
 #print axioms ViewsProof.resolveAccesses_position
 #print axioms ViewsProof.formation_typed
 #print axioms ViewsProof.range_typed

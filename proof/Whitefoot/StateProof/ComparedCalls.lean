@@ -156,13 +156,14 @@ variable {T K P : Type}
 /-- A contract read writes nothing. -/
 theorem footprint_reads [ContractReads K] {callee : Boundary T K} {args : List CallArg} {e : CallEffect}
     (h : e ∈ footprint callee args) : e.access.write = false := by
-  unfold footprint at h
+  unfold footprint footprintAt at h
   obtain ⟨k, _, h⟩ := List.mem_flatMap.mp h
   obtain ⟨rd, _, h⟩ := List.mem_flatMap.mp h
   split at h
   · cases h
   · split at h
-    · obtain ⟨p, _, rfl⟩ := List.mem_map.mp h
+    · obtain ⟨p, _, h⟩ := List.mem_flatMap.mp h
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
       rfl
     · cases h
 
@@ -177,7 +178,8 @@ variable [DecidableEq T] [ContractReads K] (r : Realization T P) (m : Machine P)
 is of the same argument, a contract read or an entry of the row by the same
 declared path, and a write where `x` is one; and its path stands and selects
 `x`'s place or one around it, or, for the value a lookup was made in, a part of
-its path does and selects that value's place. -/
+its path does and ends at that value: its one place, or the base of its
+range. -/
 def chosenBy (x : ComparedPart) (e : CallEffect) : Bool :=
   callee.params.findIdx? (·.name == x.argument) == some e.arg &&
   (!x.writes || (!x.support && e.access.write)) &&
@@ -185,7 +187,7 @@ def chosenBy (x : ComparedPart) (e : CallEffect) : Bool :=
     else decide (e ∈ callAccesses callee site.args) && x.declared.any fun d => e.declared.any fun p => writtenAs d p) &&
   (if x.support then (List.range (e.access.path.steps.length + 1)).any fun n =>
       r.standsAt m fr fn i (e.access.path.upTo n) &&
-        decide (x.place ∈ r.placesAt m fr fn i (e.access.path.upTo n))
+        (r.selectedAt m fr fn i (e.access.path.upTo n)).any fun z => decide (z.storage = x.place)
     else r.standsAt m fr fn i e.access.path &&
       (r.placesAt m fr fn i e.access.path).any (·.covers x.place))
 
@@ -204,8 +206,8 @@ private structure Chosen (r : Realization T P) (m : Machine P) (fr : Frame P) (f
   contract : x.contractRead = true → e ∈ footprint callee site.args
   row : x.contractRead = false → e ∈ callAccesses callee site.args ∧
     ∃ d p, x.declared = some d ∧ e.declared = some p ∧ writtenAs d p = true
-  support : x.support = true → ∃ n, r.standsAt m fr fn i (e.access.path.upTo n) = true ∧
-    x.place ∈ r.placesAt m fr fn i (e.access.path.upTo n)
+  support : x.support = true → ∃ n z, r.standsAt m fr fn i (e.access.path.upTo n) = true ∧
+    r.selectedAt m fr fn i (e.access.path.upTo n) = some z ∧ z.storage = x.place
   place : x.support = false → r.standsAt m fr fn i e.access.path = true ∧
     ∃ q ∈ r.placesAt m fr fn i e.access.path, q.covers x.place = true
 
@@ -237,8 +239,9 @@ private theorem chosen_of {x : ComparedPart} {e : CallEffect} (h : chosenBy r m 
   · rw [s] at placed
     simp only [↓reduceIte] at placed
     obtain ⟨n, _, at_⟩ := List.any_eq_true.mp placed
-    obtain ⟨stands, mem⟩ := Bool.and_eq_true_iff.mp at_
-    exact ⟨n, stands, of_decide_eq_true mem⟩
+    obtain ⟨stands, ends⟩ := Bool.and_eq_true_iff.mp at_
+    obtain ⟨z, hz, ends⟩ := of_any ends
+    exact ⟨n, z, stands, hz, of_decide_eq_true ends⟩
   · rw [s] at placed
     simp only [Bool.false_eq_true, ↓reduceIte] at placed
     obtain ⟨stands, some_⟩ := Bool.and_eq_true_iff.mp placed
@@ -335,9 +338,10 @@ private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) 
       | true => rw [(ha.writes w).1] at sa; cases sa
     have wb : b.writes = true := oneWrites.resolve_left (by simp [wa])
     obtain ⟨sb, web⟩ := hb.writes wb
-    obtain ⟨n, stands, mem⟩ := ha.support sa
+    obtain ⟨n, z, stands, hz, ends⟩ := ha.support sa
     obtain ⟨standsB, q, hq, cov⟩ := hb.place sb
-    have no := h.around ea eb pair web standsB n stands _ mem q hq
+    have no := h.around ea eb pair web standsB n z stands hz q hq
+    rw [ends] at no
     cases c : b.place.covers a.place with
     | false => rfl
     | true => rw [ov_covers_trans cov c] at no; cases no
@@ -350,8 +354,9 @@ private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) 
         | false => rfl
         | true => rw [(hb.writes w).1] at sb; cases sb
       have wa : a.writes = true := oneWrites.resolve_right (by simp [wb])
-      obtain ⟨n, stands, mem⟩ := hb.support sb
-      have no := h.around eb ea pair.symm (ha.writes wa).2 standsA n stands _ mem p hp
+      obtain ⟨n, z, stands, hz, ends⟩ := hb.support sb
+      have no := h.around eb ea pair.symm (ha.writes wa).2 standsA n z stands hz p hp
+      rw [ends] at no
       cases c : a.place.covers b.place with
       | false => rfl
       | true => rw [ov_covers_trans covA c] at no; cases no

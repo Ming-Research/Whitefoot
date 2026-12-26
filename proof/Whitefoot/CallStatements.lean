@@ -1,4 +1,4 @@
-import Whitefoot.Realize
+import Whitefoot.ArgumentPaths
 import Whitefoot.Renaming
 import Whitefoot.Statements
 import Whitefoot.Concurrency
@@ -56,121 +56,116 @@ def CompletesByReturn : Prop :=
     Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
     prog.fn? fn = some f → f.body = some b → r.site fr.point ≠ some (fn, b.normalExit)
 
-/-- EFF-2, EFF-5 and HOST-3: rows compose. Given part L4's effect-cover
-lemma (`RowCoverHyp`), every access the row of a running frame of an
-accepted program's function makes at a place of another activation
-(`OutsideActivation`), through a callee's reference parameter included, lies
-under a machine place of an entry of the function's declared row, a write
-under a write entry. A return writes its results into the destinations its
-call named, which may be in another activation: an update's target [OP-12]
-under a reference parameter of the caller. Such a write lies under a write
-entry of the caller's row, since the caller's node contributes the target's
-path, which its body exhibits, and the destination is a place of that path
-(`DestinationsRealized`). A host's writes are `HostCallWithinRow`'s. -/
+/-- EFF-2, EFF-5 and HOST-3: rows compose. What a step of an accepted
+program's function does at the places its activation was passed (`PassedIn`),
+one of another activation or of the state of an object its caller opened,
+lies under the function's declared row:
+
+- every access of the step's row, under a machine place an entry reaches in the
+  store the access is made in (`Realization.reachedAt`): a write under a write
+  entry's, a read under an entry's, at the number of the map's entries the path
+  selects or at a word that says which place a position of the path selects;
+- every place the step's call writes after its row (`Control.callWrites`), the
+  destination of each result and what a host writes through the arguments,
+  under a place a write entry names at the calling step. An update's target
+  [OP-12] and an argument's referent may be under the caller's own reference
+  parameters.
+
+The two covers of what the body exhibits are premises, each proved of every
+program that meets its own (`rowCover_of_views`, `writtenBackCovered`). They
+speak of each cut of an exhibited path, and an entry that states the path is one
+of these.
+
+The cells an overlap site's join writes are not spoken of [PAR-4] (#1890). The
+reads of a waiting guard are not a step of a running frame:
+`GuardReadsDeclared` speaks of them. -/
 def CallRowComposes : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
     (f : Fn T K) (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
-    Accepted prog r.states → RealizesCalls c env prog r → RowCoverHyp c env prog r →
-    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
-    prog.fn? fn = some f → f.body = some b →
+    Accepted prog r.states → RowCoverHyp c env prog r → WrittenBackCoveredAt c env prog r m →
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    (∀ a ∈ RowEvent.accesses evs, OutsideActivation fr.act a.place →
+    (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
+      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
-        ∃ q ∈ r.accessPlaces a.writes m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
-    ∀ (rs : List Owned) (g : Frame P) (rest : List (Frame P)) (gn : String) (k : Nat) (gf : Fn T K),
-      ctl = .ret rs → st.frames = fr :: g :: rest → r.site g.point = some (gn, k) →
-      prog.fn? gn = some gf →
-      ∀ d ∈ fr.dests, OutsideActivation g.act d →
-        ∃ e ∈ gf.boundary.row, e.cat = .writes ∧
-          ∃ q ∈ r.placesAt m g gn k ⟨.refParam e.root, e.steps⟩, q.covers d = true
+        ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).opened m.store fr.act d →
+      ∃ e ∈ f.boundary.row, e.cat = .writes ∧
+        ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
 
 /-- What a function's row and contract say of two places at a node holds at
-every running frame there: two resolved places `rowApart` holds apart at the
-node of the frame's function select no overlapping places, where their
-subscripts, ranges and shapes are within bounds (`Realization.placeHeld`). -/
-def RowApartHolds {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
-    (p q : RPlace T),
+machine `m`: at every running frame there, two resolved places `rowApart`
+holds apart at the node are apart in the machine's store (`RowApartOn`). -/
+def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    rowApart f.boundary (r.states fn i) p q = true →
-    r.placeHeld m fr fn i p = true → r.placeHeld m fr fn i q = true →
-    ∀ x ∈ r.selAt m fr fn i p, ∀ y ∈ r.selAt m fr fn i q, x.overlaps y = false
+    RowApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
 
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
-function's row and contract hold apart (`rowApart`) do not overlap at any
-running frame of it, in an execution of code that realizes an accepted
-program. The proof is an induction over activations. A call, a start and a
-self-tail transfer each pass reference arguments whose pairs EFF-5 compared
-at its node over the state with the row's answer (`OverlapAt.withRow`): two
-row effects, and a footprint read of one argument against a row effect of
-another (`comparedPairs`). The callee's parameters select the places the
-arguments named there (`RefArgsRealized`), so two of the callee's paths
-covered at different parameters, one by a `writes` entry and the other by an
-entry or a read of its contract (`selfFootprint`), lie inside a pair the caller
-proved disjoint: by `ResolvedOverlapSound` for the state's answers, by this
-statement at the caller for the caller's own row. A kept position of a
-footprint read is `.same` at the node only where the state proves it equal
-to its value at the call. A reference parameter written beside a named
-constant is apart since no call passes a constant to a parameter its callee
-writes (`ConstArgsUnwritten`, CONST-2). One beside the state an atomic
-statement of the function opens is apart since the statement begins only
-where its strand holds no state (`ParametersMissOpenedStates`). Each cover selects, at every frame
-of an activation, within the places its caller compared for it
-(`CoversSelectCallPlaces`). The entry's first activation is the base: at its
-entry node by `EntryReferentsApart`, at its other nodes by the second clause
-of `CoversSelectCallPlaces`. That clause excludes a reading whose valuation
-moves a cover after the entry node: an entry `g(v, w, i, j)` whose row is
-`reads(w[j]), writes(v[i])`, started with one array for both and `i` and `j`
-apart, with both positions 0 at a later node, where `v[i]` selects a place it
-did not select at the entry node. Every other activation is begun by a
-step: at a call node by a call, a start or a self-tail transfer, as above;
-at another node by an overlapped run's start of its members [WAIT-2], each a
-new activation that runs at nodes of the starter's function and at its
-member's end, which is at no node (`ControlCellsStructural`,
-`MembersRealized`), with the starter's reference arguments, whose
-covers select within what the same covers selected at the starter's frame at
-that step (the third clause of `CoversSelectCallPlaces`), where this
-statement at the starter holds two covers apart, each covering itself. The
-third clause excludes a reading that passes a member another reference than
-the starter's for one parameter, as `Fixtures/CallsTesting.lean`'s
-overlapped run shows. The statement does not yet speak of an
-activation that writes what a cover's step reads, the limit
-`CoversSelectCallPlaces` states with its example. Where a member ends no row
-reads a path, and its return passes nothing to a destination
-(`MembersRealized`). -/
+function's row and contract hold apart (`rowApart`) are apart at any running
+frame of it, in an execution of code that realizes an accepted program. The
+premises speak of the program's reading, of machine `m` and of those passed on
+the way to it, so an induction over an execution can take it for the answers
+at `m`.
+
+The proof (`rowApartSound`) is an induction over the steps that began each
+activation, back to the entry, with every place read in the store of `m`. A
+call, a start and a self-tail transfer pass reference arguments whose pairs
+EFF-5 compared at the node over the state with the row's answer
+(`OverlapAt.withRow`). In the store of `m` those paths still select what was
+passed (`ArgumentsStillSelectAt`), and a cover of the callee goes on from it as
+the compared path does (`PathsResolveByStep`, `CoverPositionsKeptAt`), a window
+part that moved since the call included. So the call's judgment, applied to
+that store, keeps the covers apart (`CoversApart`), with the hypothesis at the
+caller for the answers of the caller's own row. An overlapped run's member has
+its starter's covers [WAIT-2], and the entry's first activation those the call
+that started it compared [PROG-3] (`EntryReferentsApartAt`). A parameter written beside a named constant is apart
+since no call passes a constant to a parameter its callee writes
+(`ConstArgsUnwritten`, CONST-2), and one beside the state an atomic statement
+of the function opens by `ParametersMissOpenedStatesAt`. -/
 def RowApartSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env),
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m : Machine P),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    MembersRealized c prog r → SuppliedCodeConfined c prog r → ResolvedOverlapSound c env r →
-    ConstArgsUnwritten prog → CoversSelectCallPlaces c env prog r → EntryReferentsApart c env prog r →
-    ParametersMissOpenedStates c env prog r → RowApartHolds c env prog r
+    MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
+    PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →
+    (∀ n, Reaches c env n m → CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
+    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' m → AnswersHoldAt c env r n) →
+    ArgumentsStillSelectAt c env prog r m → EntryReferentsApartAt c prog r m → RowApartHoldsAt c env prog r m
 
-/-- EFF-5: the arguments of a call of an accepted program do not interfere.
-Given that OWN-7's `disjoint` verdicts over the state's answers are true
-(part L4, `ResolvedOverlapSound`) and that what the function's row and
-contract hold apart is (`RowApartHolds`, which `RowApartSound` gives), at
-every step of a call or of a self-tail transfer, which is judged as every call
-is [FN-10], two compared effects of which one writes name places that do not
-overlap, where the paths meet the conditions OWN-7's judgment speaks under
-(`Realization.standsAt`). -/
+/-- EFF-5: the arguments of a call of an accepted program do not interfere, at
+one machine. Where the state's own answers and the row's are true there
+(`AnswersHoldAt`, `RowApartHoldsAt`), at every step of a call or of a self-tail
+transfer, which is judged as every call is [FN-10], of two compared effects of
+which one writes:
+
+- what the two select is apart, the bases of ranges and the numbers of
+  selected entries included (`Sel.Apart`), where both paths meet the conditions OWN-7's judgment speaks
+  under (`Realization.standsAt`);
+- what one selects clears the storage at which a part of the other's path ends
+  (`Sel.clears`), where the one path and that part meet them. -/
 def ArgumentsDoNotInterfere : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (site : CallSite) (callee : Boundary T K) (x y : CallEffect),
-    Accepted prog r.states → RealizesCalls c env prog r → ResolvedOverlapSound c env r →
-    RowApartHolds c env prog r →
+    Accepted prog r.states → PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →
+    (∀ f ∈ prog, f.boundary.NamesNoSummary) →
+    AnswersHoldAt c env r m → ReferencesHeldAt c env m → CoverTargetsHeldAt c env prog r m →
+    RowApartHoldsAt c env prog r m →
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → (b.node i).callSite? = some site → boundaryOf prog site.callee = some callee →
-    (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) →
-    (x.access.write || y.access.write) = true →
-    r.standsAt m fr fn i x.access.path = true → r.standsAt m fr fn i y.access.path = true →
-    ∀ p ∈ r.placesAt m fr fn i x.access.path, ∀ q ∈ r.placesAt m fr fn i y.access.path,
-      p.overlaps q = false
+    ((x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
+      (y, x) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site)) →
+    (x.access.write || y.access.write) = true → r.standsAt m fr fn i y.access.path = true →
+    ∀ Y, r.selectedAt m fr fn i y.access.path = some Y →
+      (∀ X, r.standsAt m fr fn i x.access.path = true → r.selectedAt m fr fn i x.access.path = some X →
+        X.Apart Y) ∧
+      ∀ n Z, r.standsAt m fr fn i (x.access.path.upTo n) = true →
+        r.selectedAt m fr fn i (x.access.path.upTo n) = some Z → Y.clears Z
 
 -- spec FN-10 1e51c8f184a719cf
 /-- FN-10: a guaranteed self-tail transfer keeps the stack: the step that
@@ -191,13 +186,14 @@ the caller returns at once, after the remaining releases: the new
 activation starts at the entry with its parameters holding the captured
 arguments, it returns to the replaced activation's destinations in the
 replaced activation's caller, and the releases and then the end of the
-replaced activation are owed before its first row. -/
+replaced activation are owed before its first row. The arguments' names are
+the function's parameters', which are distinct [FN-1]. -/
 def TailTransferAsCall : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (e : P)
     (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
     m.strand? s = some st → st.frames = f :: callers → st.pending = [] → st.mode = .run →
-    Code.rowAt c f.point f.act = .finish (.tail e args rel) →
+    Code.rowAt c f.point f.act = .finish (.tail e args rel) → (args.map (·.1)).Nodup →
     stepBy c env m s = some m' →
     ∃ (st' : Strand P) (f' : Frame P), m'.strand? s = some st' ∧ st'.frames = f' :: callers ∧ f'.point = e ∧
       f'.dests = f.dests ∧ (∀ a ∈ args, m'.store.get? (Place.binding f'.act a.1) = some a.2) ∧
@@ -226,13 +222,23 @@ def armsSelecting (variant : Option String) (int : Option Int) (arms : List (Lis
   let labeled := (arms.filter fun ls => ls.any fun l => l.selects variant int).length
   labeled + (if hasElse && labeled == 0 then 1 else 0)
 
+/-- Owed by the reading of a program (#762) from GRAM-12's arm judgments: a
+label of a match names a value of its scrutinee's type, a variant where the
+type is an enum and an integer where it is an integer type. -/
+def LabelsOfType {T : Type} [TypeSys T] (t : T) (arms : List (List Label)) : Prop :=
+  ∀ l ∈ arms.flatten,
+    match l with
+    | .variant _ => (TypeSys.variants t).isSome = true
+    | .int _ => TypeSys.variants t = none ∧ (TypeSys.intRange t).isSome = true
+
 /-- ERR-2: a match that passes the coverage judgment selects each value of
 its scrutinee's type by exactly one arm, given that the types' values are
-what part L3 says they are. -/
+what part L3 says they are and that the labels are of the type's kind
+(`LabelsOfType`). -/
 def MatchSelectsExactlyOne : Prop :=
   ∀ (T P : Type) [TypeSys T] (r : Realization T P) (t : T) (arms : List (List Label))
     (hasElse : Bool) (v : Owned),
-    TypeValuesExact r → err2Check t arms hasElse = none → TypeSys.values t v →
+    TypeValuesExact r → LabelsOfType t arms → err2Check t arms hasElse = none → TypeSys.values t v →
     armsSelecting (r.variantOf t v) v.intValue arms hasElse = 1
 
 /-- ERR-3: the forwarding construct dispatches its operand's variant. Read by
@@ -388,7 +394,9 @@ def EndKeepsProducedEffects : Prop :=
 places its `Control.host` names, which a realization takes from the write
 entries of the host function's substituted row (`DestinationsRealized`): every
 access of a host step, a production or a termination, is a write, by a
-context whose outstanding call names the place among its write places. A
+context whose outstanding call names a write place that the context reaches
+as the place written (`Strand.reached`): in a member that accumulates a cell,
+the cell's place is its copy's. A
 host call that does not wait writes the same places in its own step
 (`applyControl`). It holds for every input. -/
 def HostCallWithinRow : Prop :=
@@ -397,7 +405,7 @@ def HostCallWithinRow : Prop :=
     ∀ e ∈ m'.trace.toList.drop m.trace.size, ∀ a : Access, e.kind = .access a →
       a.kind = .write ∧ ∃ st ∈ m.strands, st.id = e.strand ∧
         ∃ (k : Nat) (dest : Place) (writes : List Place) (next : P),
-          st.mode = .host k dest writes next none ∧ a.place ∈ writes
+          st.mode = .host k dest writes next none ∧ ∃ w ∈ writes, a.place = st.reached w
 
 /-- The rows of a step that copies the values of `src` to `dst`, in order,
 and goes on at `next`. -/
