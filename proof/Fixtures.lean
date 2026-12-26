@@ -81,6 +81,7 @@ import Fixtures.SiteComparisons
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.FormedReferences
+import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents

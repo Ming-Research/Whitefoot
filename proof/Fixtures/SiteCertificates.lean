@@ -168,6 +168,9 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element of a run each iteration forms alike",
     fill [] ["let m = 1_u64 + 1_u64;", "let q = &c[m..64_u64];", "if i < 62_u64 {", "  set q^[i] = i;", "}"]
       (first := outer), [("holds", true)]),
+  ("the same from a value the launch gives",
+    fill [] ["if words < 3_u64 {", "  let m = words + 1_u64;", "  let q = &c[m..64_u64];", "  if i < 60_u64 {",
+      "    set q^[i] = i;", "  }", "}"] (first := outer), [("holds", true)]),
   ("one element of runs that start apart",
     fill [] ["if i < 60_u64 {", "  let m = i + 1_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]
       (first := outer), [("PAR-3: write c[m][64][0], write c[m][64][0]", false)]),
@@ -179,7 +182,7 @@ def expected : List (String × Source × List (String × Bool)) := [
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
     fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
-  ("one element for each two iterations, by a quotient, a limit of the model (#2138)",
+  ("one element for each two iterations, by a quotient, a limit of the model (#2148)",
     fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
   ("one element, where a quotient of the binder is not used",
     fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
