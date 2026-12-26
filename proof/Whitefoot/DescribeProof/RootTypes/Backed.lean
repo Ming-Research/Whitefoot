@@ -24,11 +24,6 @@ theorem stmt_same {s : Tree} (h : s.prod ≠ "stmt") : s.stmt = s := by
   · exact absurd rfl h
   · rfl
 
-theorem kid_node {s k : Tree} (h : k ∈ s.kids) : ∃ p ks, s = .node p ks := by
-  cases s with
-  | leaf _ => cases h
-  | node p ks => exact ⟨p, ks, rfl⟩
-
 theorem borrow_place {a p : Tree} (h : Derived (.node "borrow_expr" [a, p])) : p.prod = "place" := by
   obtain ⟨pr, hp, shape⟩ := h
   have rhs : pr.rhs = .seq [.k "&", .r "place"] := DeliveryProof.rhs_of (n := "borrow_expr") (by decide +kernel) hp

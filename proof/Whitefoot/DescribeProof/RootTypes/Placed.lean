@@ -53,10 +53,6 @@ theorem headerOf_counts {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
       · cases h
   · cases h
 
-theorem header_counts {f : SourceFn} {q : SPos} {o : OpenHeader σ} (h : Counts f q o.info)
-    (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))) :
-    Counts f q (o.header resolve) := h
-
 /-- The headers of a function's code count what the source does. -/
 theorem headers_count (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) :

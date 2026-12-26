@@ -373,9 +373,4 @@ theorem value_slice {st : State σ} {name len ref lo hi : String} {mode : RangeM
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hf
   exact valueTy_formed (fresh_name h1) (bne_iff_ne.1 h3) _ _ _ _ _ _ _ _
 
-/-- A write leaves each value its type. -/
-theorem Keeps.act_value (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (hf : act.formedIn st = true)
-    {x : String} {ty : σ.Ty} (h : valueTy st x = some ty) : valueTy (st.perform act) x = some ty :=
-  (keeps_act hl w hf).value h
-
 end Kernel.DescribeProof.RootTypes

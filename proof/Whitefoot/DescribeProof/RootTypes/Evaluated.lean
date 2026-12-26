@@ -499,8 +499,6 @@ theorem run_below {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorr
               rfl
       · cases h
 
-theorem pathTy_nil (t : σ.Ty) : pathTy σ t [] = some t := rfl
-
 theorem pathTy_append : ∀ (t : σ.Ty) (a b : SPath), pathTy σ t (a ++ b) = (pathTy σ t a).bind fun u => pathTy σ u b
   | _, [], _ => rfl
   | t, s :: a, b => by
