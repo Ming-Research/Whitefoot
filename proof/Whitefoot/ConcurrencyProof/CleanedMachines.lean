@@ -640,6 +640,7 @@ theorem soleWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h
+  note := fun h => h.same rfl
   finish := fun h t ht o d mem => .inl (h t ht o d mem)
 
 /-- An object that exists keeps its kind. -/

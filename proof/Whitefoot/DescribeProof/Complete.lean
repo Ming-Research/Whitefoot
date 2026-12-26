@@ -48,6 +48,10 @@ theorem entries_incomplete (qs : Parts) (hole : (qs.length != 0 && qs.complete) 
       · simp only [Sparse.complete, hole, Bool.false_and]
       · simp only [Sparse.complete, entries_incomplete qs hole tail (i - (k + 1)), Bool.and_false]
 
+/-- What an index with no cell holds is complete. -/
+theorem absent_complete (numbers : Bool) (i : Nat) : (Sparse.absent numbers i).complete = true := by
+  cases numbers <;> simp [Sparse.absent, Owned.complete, Parts.complete]
+
 theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (h : s.set? i x = some w)
     (hole : ∀ v, x = some v → v.complete = false) : w.complete = false := by
   unfold Sparse.set? at h
@@ -63,13 +67,11 @@ theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (
     exact entries_incomplete _ (by rw [part, Bool.and_false]) s i
   · cases packed
     exact entries_incomplete _ (by simp [Parts.complete]) s i
-  · -- the value at an index with no cell has no hole
-    split at packed
+  · split at packed
     · rename_i eq
-      have none_ := hole _ rfl
-      rw [eq] at none_
-      unfold Sparse.absent at none_
-      split at none_ <;> simp [Owned.complete, Parts.complete] at none_
+      have part := hole _ rfl
+      rw [eq, absent_complete] at part
+      cases part
     · cases packed
 
 /-- A value a part of which was consumed is not complete. -/

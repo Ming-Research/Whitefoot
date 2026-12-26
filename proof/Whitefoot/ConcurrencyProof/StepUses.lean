@@ -145,6 +145,9 @@ theorem lastReturn (h : Adds R m n) (idle : ∀ k, Kept hs k → R k) (s : Stran
   · exact h
   · exact (h.emit fun k hk => idle k (end_idle _ _ k hk)).dropOne _
 
+theorem note (h : Adds R m n) (o : StrandId) (site : Nat) (pt : P) : Adds R m (n.noteLaunch o site pt) :=
+  Adds.same h rfl
+
 theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
     {entries : List (P × List (String × Held))} {i : Nat} (h : Adds R m n)
     (idle : ∀ k, Kept hs k → R k) : Adds R m (startMembers n y o site cells r i entries).1 := by
@@ -351,9 +354,9 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     simp only [applyControl] at ok
     split at ok
     · cases ok
-      exact (launch (h.counts _ _) idle).set _
+      exact (note (launch (h.counts _ _) idle) _ _ _).set _
     · cases ok
-      refine Adds.set (Adds.emit ?_ ?_) _
+      refine Adds.set (note (Adds.emit ?_ ?_) _ _ _) _
       · refine Adds.same h ?_
         exact (inOrderTrace _ _ _ _ _).trans rfl
       · intro k hk

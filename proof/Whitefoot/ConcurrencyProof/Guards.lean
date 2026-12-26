@@ -781,11 +781,13 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
   case overlap members cells next =>
     split at h
     · cases h
-      exact Log.trans (Log.trans (.same (n := m.setCounts _ _) rfl rfl rfl rfl) (.launch _ _ _ _ _ _ _ _))
+      exact Log.trans (Log.trans (Log.trans (.same (n := m.setCounts _ _) rfl rfl rfl rfl)
+        (.launch _ _ _ _ _ _ _ _)) (.same (n := Machine.noteLaunch _ _ _ _) rfl rfl rfl rfl))
         (.set (.of short fun _ _ _ _ e => by cases e))
     · cases h
-      refine Log.trans (Log.trans (Log.trans (.same (n := m.setCounts _ _) rfl rfl rfl rfl)
-        (.inOrder _ _ _ _ _)) (.emit _ _ fun k hk => ?_)) (.set (run_fine run short))
+      refine Log.trans (Log.trans (Log.trans (Log.trans (.same (n := m.setCounts _ _) rfl rfl rfl rfl)
+        (.inOrder _ _ _ _ _)) (.emit _ _ fun k hk => ?_))
+        (.same (n := Machine.noteLaunch _ _ _ _) rfl rfl rfl rfl)) (.set (run_fine run short))
       obtain ⟨⟨g, _, given⟩, _, mem⟩ := List.mem_flatMap.mp hk
       exact Log.args _ _ k mem
   case create kind walk value dest next =>

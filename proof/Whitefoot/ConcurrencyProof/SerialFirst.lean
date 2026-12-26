@@ -180,11 +180,12 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
             · simp only [applyControl] at raw
               split at raw
               · cases raw
-                exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (HeldLive.launch_keeps _ _ _ _ _ _ _ _ (by
-                    unfold Machine.strand?
-                    rw [Strands.setCounts_strands]
-                    exact here)) hid rfl
+                refine quiet _ _ (Strands.setStrand_strands _ _) ?_ hid rfl
+                rw [Machine.noteLaunch_strands]
+                exact HeldLive.launch_keeps _ _ _ _ _ _ _ _ (by
+                  unfold Machine.strand?
+                  rw [Strands.setCounts_strands]
+                  exact here)
               · contradiction
             · exact quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid
                 ((bottom_under _ _ _).trans (goto _ rfl))

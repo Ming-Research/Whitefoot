@@ -249,12 +249,13 @@ theorem overlap {out : List Effect} {accs : List Access}
   · cases run : startMembers before a.id f.origin site cells a.reach 0 entries with
     | mk state ids =>
       change (let (x, ys) := startMembers before a.id f.origin site cells a.reach 0 entries;
-        StrandStep.next (x.setStrand { a with steps := a.steps + 1, mode := .joining ys cells next })
+        StrandStep.next ((x.noteLaunch f.origin site f.point).setStrand { a with steps := a.steps + 1, mode := .joining ys cells next })
           eff) = _ at step
       rw [run] at step
       cases step
       obtain ⟨final, children, new⟩ := (r.cur.taken r.pending r.origin cells next site run).2
         compat stage pass
+      have final := final.noteLaunch f.origin site f.point
       refine r.cur.finish final (r.waiting (r.cur.stack final) ?_ ids cells next
         (fun x hx => (children x hx).1) ?_ (fun _ x hx => (children x hx).2)) ?_
       · change a.origin = f.origin
@@ -274,7 +275,7 @@ theorem overlap {out : List Effect} {accs : List Access}
       let ks := bindings gs
       change (let (x, ys) := inOrderMembers before f.origin site 0 entries;
         let y := x.emit a.id (bindings ys);
-        StrandStep.next (y.setStrand { a with
+        StrandStep.next ((y.noteLaunch f.origin site f.point).setStrand { a with
           steps := a.steps + 1
           frames := ys ++ { f with point := next } :: fs }) eff) = _ at step
       rw [run] at step
@@ -289,15 +290,17 @@ theorem overlap {out : List Effect} {accs : List Access}
         intro k hk
         obtain ⟨⟨g, _, args⟩, _, event⟩ := List.mem_flatMap.mp hk
         exact bindChecks _ g.act args k event)
+      have logged := logged.noteLaunch f.origin site f.point
       refine r.cur.finish logged (r.resume ?_) (.none ?_)
       · intro g hg
         rcases List.mem_append.mp hg with born | old
         · obtain ⟨known, frame⟩ := frames g born
           refine ⟨?_, frame⟩
+          change Known (state.emit a.id ks) g.origin
           unfold Machine.emit
           split <;> exact known
         · exact (r.stack logged).here next _ old
-      · rw [Machine.emit_strands, strands]
+      · rw [Machine.noteLaunch_strands, Machine.emit_strands, strands]
         exact data.strands
 
 private theorem pop {g : Frame P} {gs : List (Frame P)}
