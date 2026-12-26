@@ -69,8 +69,8 @@ def Contract.measures (σ : RelSetting) (params : List (String × σ.Ty)) (resul
       let routed := match e.route with
         | some rt => rt.names σ result
         | none => []
-      { e with body := e.body.measures σ
-          (namesTy σ (routed ++ params ++ (result.map fun ty => (c.result, ty)).toList)) } }
+      let names := routed ++ params ++ (result.map fun ty => (c.result, ty)).toList
+      { e with body := e.body.measures σ (namesTy σ names) } }
 
 section Types
 
