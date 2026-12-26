@@ -745,7 +745,7 @@ private theorem placed_source {pt : SourcePt} (h : pt.caller = none) : c.Placed 
 
 /-- A point of the source, or the launch of a counted loop outside any member:
 what the rows of a member are made from. -/
-private def Bare (c : SiteCode) (pt : SourcePt) : Prop :=
+def Bare (c : SiteCode) (pt : SourcePt) : Prop :=
   pt.caller = none ∨ ∃ lower upper, pt.caller = some (.launch lower upper none) ∧ (c.siteAt pt).isSome = true
 
 private theorem Bare.placed {pt : SourcePt} (h : Bare c pt) : c.Placed pt := by
@@ -820,7 +820,7 @@ private theorem isLoop_site {fn : String} {q : SPos} (h : c.isLoop fn q = true) 
   | run => exact absurd kind form
   | loop | certified => simp [fnEq, first]
 
-private theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
     (plain : pt.caller = none) (act : ActId) :
     RowEnds (Control.Settled (Bare c)) Fine (c.plainRow pt act) := by
   have source : RowEnds (Control.Settled (Bare c)) Fine
@@ -1007,12 +1007,14 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
         rw [site] at placed
         exact absurd placed.1 (by simp)
 
-theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := by
-  refine placed_source ?_
+theorem SiteCode.entry_caller (c : SiteCode) : (Code.entry c : SourcePt).caller = none := by
   show c.base.source.entryPt.caller = none
   unfold Source.entryPt
   split
   · exact entryWith_caller _
   · rfl
+
+theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) :=
+  placed_source c.entry_caller
 
 end Kernel

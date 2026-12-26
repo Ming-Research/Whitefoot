@@ -1,3 +1,4 @@
++Whitefoot.DescribeProof.Others
 +Fixtures.DerivedSites
 +Fixtures.SiteLaunches
 +Fixtures.MemberProbe
