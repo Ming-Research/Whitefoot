@@ -20,7 +20,7 @@ only event that writes it whole is the begin of its statement.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace BinderSet
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}

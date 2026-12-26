@@ -16,7 +16,7 @@ of the invariant, the shape of what a holder selects among them
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 /-- The bindings an event writes a reference to: the reference variables it
 binds and an atomic statement's binding, which its begin binds to the

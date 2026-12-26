@@ -211,6 +211,10 @@ theorem lookupOf_same (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : Layo
     unfold lookupOf
     dsimp only
     rw [laws.len_path ty a b, h]
+  | segment z =>
+    unfold lookupOf
+    dsimp only
+    rw [laws.len_path ty a b, h]
   | measure _ => rfl
   | rowSlots _ => rfl
 
@@ -219,7 +223,7 @@ theorem listedValue_same (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : L
   unfold listedValue
   rw [lookupOf_same laws ty a b q p h, h]
 
-/-- Of the length an element is looked up by, a content that admits the
+/-- Of the length an element or a segment is looked up by, a content that admits the
 position where the other does lists the same. -/
 theorem lookupOf_admits (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) (p : Path) {z : Int}
     {y : Bool} (hl : lookupOf σ ty a q p = some (z, y)) (h : lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) :
@@ -241,6 +245,22 @@ theorem lookupOf_admits (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : La
     unfold listedValue
     rw [e1, e2]
     rfl
+  | segment k =>
+    have hk : σ.measurePath ty a "len" = some p ∧ k = z := by
+      by_cases hm : σ.measurePath ty a "len" = some p
+      · have e1 : lookupOf σ ty a (.segment k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+        rw [e1] at hl
+        exact ⟨hm, congrArg Prod.fst (Option.some.inj hl)⟩
+      · rw [show lookupOf σ ty a (.segment k) p = none from ite_eq_right hm] at hl
+        cases hl
+    obtain ⟨hm, rfl⟩ := hk
+    have e1 : lookupOf σ ty a (.segment k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+    have e2 : lookupOf σ ty b (.segment k) p = some (k, lengthAdmits (b.at? p) k) :=
+      ite_eq_left ((laws.len_path ty b a).trans hm)
+    refine ⟨by rw [e1, e2, h], ?_⟩
+    unfold listedValue
+    rw [e1, e2]
+    rfl
   | measure _ => cases hl
   | rowSlots _ => cases hl
 
@@ -256,6 +276,14 @@ theorem lookupOf_bit {ty : σ.Ty} {a : Owned} {q : LayoutQuery} {p : Path} {z : 
       cases hl
       rfl
     · rw [show lookupOf σ ty a (.slot k) p = none from ite_eq_right hm] at hl
+      cases hl
+  | segment k =>
+    by_cases hm : σ.measurePath ty a "len" = some p
+    · have e1 : lookupOf σ ty a (.segment k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+      rw [e1] at hl
+      cases hl
+      rfl
+    · rw [show lookupOf σ ty a (.segment k) p = none from ite_eq_right hm] at hl
       cases hl
   | measure _ => cases hl
   | rowSlots _ => cases hl
@@ -291,6 +319,26 @@ theorem layout_listed (laws : StateLaws σ) {ty : σ.Ty} {a b : Owned} {q : Layo
         exact (congrArg Prod.snd (Option.some.inj h1)).symm
       · have e1 : lookupOf σ ty a (.slot z) p = none := ite_eq_right hl
         have e2 : lookupOf σ ty b (.slot z) p = none :=
+          ite_eq_right fun e => hl ((laws.len_path ty a b).trans e)
+        have h2 := (h p hp).2
+        unfold listedValue at h2
+        rw [e1, e2] at h2
+        exact h2.symm
+    | segment z =>
+      refine laws.segment_admitted ty a b z ht hc (fun p hl => ?_) fun p hp hl => ?_
+      · have hp : p ∈ layoutPaths σ ty a (.segment z) := by
+          unfold layoutPaths
+          dsimp only
+          rw [hl]
+          exact List.mem_append_left _ List.mem_cons_self
+        have e1 : lookupOf σ ty a (.segment z) p = some (z, lengthAdmits (a.at? p) z) := ite_eq_left hl
+        have e2 : lookupOf σ ty b (.segment z) p = some (z, lengthAdmits (b.at? p) z) :=
+          ite_eq_left ((laws.len_path ty b a).trans hl)
+        have h1 := (h p hp).1
+        rw [e1, e2] at h1
+        exact (congrArg Prod.snd (Option.some.inj h1)).symm
+      · have e1 : lookupOf σ ty a (.segment z) p = none := ite_eq_right hl
+        have e2 : lookupOf σ ty b (.segment z) p = none :=
           ite_eq_right fun e => hl ((laws.len_path ty a b).trans e)
         have h2 := (h p hp).2
         unfold listedValue at h2
@@ -333,12 +381,29 @@ def positionsOf (σ : StateSetting) (idx : String → Option Int) (projected : B
       if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
     | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
 
+/-- Two contents that answer a selector's query alike have the same slots of
+it. -/
+theorem group_slots {idx : String → Option Int} {sel : SRowSelection} {ty : σ.Ty} {a b : Owned}
+    (h : SameLayout σ ty a b (.group idx sel)) : σ.rowSlots ty a sel idx = σ.rowSlots ty b sel idx := by
+  cases sel with
+  | segment x =>
+    cases hx : idx x with
+    | none =>
+      have e : LayoutQuery.group idx (.segment x) = .rowSlots (.segment x) := by simp only [LayoutQuery.group, hx]
+      rw [e] at h
+      exact h.2 idx
+    | some z =>
+      have e : LayoutQuery.group idx (.segment x) = .segment z := by simp only [LayoutQuery.group, hx]
+      rw [e] at h
+      exact h.2 x idx hx
+  | _ => exact h.2 idx
+
 /-- The layout words a selector reads: an interval's positions read none. -/
-def positionWords (σ : StateSetting) (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : List ObservedPart :=
+def positionWords (σ : StateSetting) (idx : String → Option Int) (projected : Bool) (base : Path) (ty : σ.Ty)
+    (w : Option Owned) (sel : SRowSelection) : List ObservedPart :=
   match sel with
   | .interval .. => []
-  | _ => layoutWords σ projected base ty w (.rowSlots sel)
+  | _ => layoutWords σ projected base ty w (.group idx sel)
 
 /-- What follows the layout words of an index: the slot's mark and what lies
 below it, or the mark of no slot. -/
@@ -445,7 +510,7 @@ theorem step_every (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option 
 theorem step_group (sel : SRowSelection) (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned)
     (projected : Bool) :
     observePath σ idx (.group sel :: o) base ty w projected =
-      positionWords σ projected base ty w sel ++
+      positionWords σ idx projected base ty w sel ++
         (match positionsOf σ idx projected ty w sel with
           | none => [{ absentPart base with typed := false }]
           | some ks => absentPart base :: ks.flatMap fun k => selectedParts σ idx o base ty w projected sel k) := by

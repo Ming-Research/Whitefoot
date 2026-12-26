@@ -31,11 +31,6 @@ arguments are evaluated at (`ArgumentsAt`), the machine in which the call
 ended (`CallEnds`) and the arrival after the call: the second and the fourth
 part give one, and the third speaks of any that is `StoreKept`, so neither
 proof needs the other's.
-
-Only the proof of `CallWritesApart` may use the limit
-`DescribePremises.lengths`, until #2070 removes it. The three parts that take
-the statement rest on the limit through it alone, `ReturnsGiveGuarantees` for
-the join of a started call.
 -/
 
 namespace Kernel
@@ -180,13 +175,11 @@ of the caller reads, in the store before the call and in the one after it, and
 each element another root looks up is found after the call where it was before
 it (`lookupsKept`), since a length the call writes takes no element from view
 or into it that EFF-5 was shown lies below it. It is EFF-5's judgment of the
-caller's own arguments and of this call. A window part, a page or a segment
-that another root reads beside a length the call writes, and an element beside
-another measure the call writes, are what the limit
-`DescribePremises.lengths` is for: `PlaceApart` compares the words they are
-looked up by, and EFF-5 does not [WIN-2]. It is one statement for a call that
-ran a body, a started call at its join and a call made in place, so that #2070
-changes one place. -/
+caller's own arguments and of this call. `PlaceApart` compares the length a
+window part or a page of another root lies by, and so does EFF-5, since an
+accepted row names that length, and the measures a row writes are lengths alone
+(`rowLengths`). It is one statement for a call that ran a body, a started call
+at its join and a call made in place. -/
 def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →

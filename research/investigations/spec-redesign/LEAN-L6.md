@@ -236,8 +236,8 @@ start and makes no shared access gives no step taken there one.
     [PAR-1, PAR-2], so it is not among the reasons `CallStepsProgress`
     excludes (`l6Reasons`), and that statement takes no premise for it. L12's
     `MembersNeverWait` proves that no member of a permitted execution comes to
-    such a control. L14 is to compose it beside `CallStepsProgress` once a row
-    makes such a control (#1848); until then the rows alone exclude the reason.
+    such a control, and L14 composes it beside `CallStepsProgress`
+    (`noMemberWaits`).
   - `Control.start` keeps L12's binding destination; the last return of a
     context a binding statement started hands its results to that binding
     under FN-1's count (`whyResults`), and a self-tail transfer's releases

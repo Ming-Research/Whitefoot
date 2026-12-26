@@ -31,7 +31,7 @@ location.
 
 namespace Kernel.RowInvalidation
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 open RowShares
 

@@ -22,7 +22,7 @@ use crate::NodePath;
 use crate::semantic::{
     CheckedEffectStep, CheckedExpression, CheckedMode, CheckedNominalKind, CheckedParameter,
     CheckedProgramData, CheckedProjectedDrop, CheckedShared, CheckedStatement, CheckedValue,
-    FunctionPermissions,
+    ConditionalCall, FunctionOverlap, ProgramOverlap, Site, conditional_call,
 };
 
 use super::*;
@@ -30,7 +30,7 @@ use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
     accumulator_decline_detail, chunk_symbol, frame_decline_detail, frame_estimate, identity,
     keep_captures, operation, payload_family_decline_detail, split_detail, split_line, splitter,
-    used_captures,
+    undescribed_split_decline_detail, used_captures,
 };
 pub(super) use atomic::{Below, Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
@@ -85,27 +85,24 @@ pub(super) fn guarded_call<'s>(
     statement: &'s CheckedStatement,
     overlap: OverlapLowering,
     in_atomic: bool,
-    permissions: Option<&FunctionPermissions>,
-) -> Option<crate::semantic::permission::ConditionalCall<'s>> {
+    permissions: Option<&FunctionOverlap>,
+) -> Option<ConditionalCall<'s>> {
     if overlap != OverlapLowering::On || in_atomic {
         return None;
     }
-    let conditional = crate::semantic::permission::conditional_call(statement)?;
+    let conditional = conditional_call(statement)?;
     let permissions = permissions?;
-    let member =
-        |site: &crate::semantic::permission::PermissionSite| site.call.as_ref() == Some(conditional.site);
-    let adjacent_calls = |first: &crate::semantic::permission::PermissionSite,
-                          second: &crate::semantic::permission::PermissionSite| {
+    let member = |site: &Site| site.call.as_ref() == Some(conditional.site);
+    let adjacent_calls = |first: &Site, second: &Site| {
         first.call.is_some() && second.call.is_some() && (member(first) || member(second))
     };
     let permitted = permissions.runs.iter().any(|run| {
-        run.sites
-            .windows(2)
+        run.windows(2)
             .any(|sites| adjacent_calls(&sites[0], &sites[1]))
     }) || permissions
         .pairs
         .iter()
-        .any(|pair| pair.verdict.is_eligible() && adjacent_calls(&pair.first, &pair.second));
+        .any(|[first, second]| adjacent_calls(first, second));
     permitted.then_some(conditional)
 }
 
@@ -176,7 +173,7 @@ pub(super) struct ProgramSetup<'program> {
     pub(super) data: &'program CheckedProgramData,
     pub(super) variants: &'program [specialize::PhysicalVariant],
     pub(super) symbols: &'program [String],
-    permission: Option<&'program crate::semantic::permission::PermissionMetadata>,
+    permitted: Option<&'program ProgramOverlap>,
     pub(super) overlap: OverlapLowering,
     context: LoweringContext<'program>,
 }
@@ -209,13 +206,13 @@ impl<'program> ProgramSetup<'program> {
             .ok_or(LoweringFailure::InvalidCheckedProgram)
     }
 
-    /// The permission table of the checked function `function`, when this
+    /// What may overlap in the checked function `function`, when this
     /// lowering actualizes overlap.
     pub(super) fn permissions(
         &self,
         function: &crate::semantic::CheckedFunction,
-    ) -> Option<&'program FunctionPermissions> {
-        self.permission.and_then(|table| table.of(function.id))
+    ) -> Option<&'program FunctionOverlap> {
+        self.permitted.and_then(|table| table.function(function.id))
     }
 
     /// Physical function `index`, whose body has no statement to rewrite:
@@ -335,16 +332,15 @@ pub(super) fn lower_program_with(
                 .collect()
         })
         .collect::<Vec<Vec<bool>>>();
-    // The [PAR-1 candidate] permission table, read exactly as the checker
-    // produced it. Lowering selects which permitted groups it can actualize
+    // The [PAR-1] table, read exactly as the checker produced it. Lowering selects which permitted groups it can actualize
     // and never widens one — and reads the table at all only when this
     // compilation asked for overlap lowering, so the default emits the same
     // module a compiler with no such lowering emits.
-    let permission = match overlap {
+    let permitted = match overlap {
         OverlapLowering::On
         | OverlapLowering::OnWithCallGrain
         | OverlapLowering::OnWithSequentialRefusal { .. }
-        | OverlapLowering::OnWithRecursionBudget { .. } => Some(&checked.data.permission),
+        | OverlapLowering::OnWithRecursionBudget { .. } => Some(&checked.data.overlap),
         OverlapLowering::Off => None,
     };
     // Where a synthesized function's ordinal starts. A [PAR-2] split appends
@@ -381,7 +377,7 @@ pub(super) fn lower_program_with(
         data: &checked.data,
         variants: &physical.variants,
         symbols: &symbols,
-        permission,
+        permitted,
         overlap,
         context: LoweringContext {
             target,

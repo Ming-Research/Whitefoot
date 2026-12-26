@@ -649,14 +649,17 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
       withExpr prm src act pi.scope pi.fuel e
         (assign prm src pt act pi (fun rel => edge mk prm info fn act pt.pos 0 [] pi.next rel)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
+  have target : instanceOf? prm src pt.fn none e = none := by simp only [instanceOf?, kids]
   have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
-  have stage : listStage? prm src pi.stmt pt.phase = none := by
+  have targetUpdate : targetUpdateOf? prm src pt.fn pi.stmt = none := by
+    simp only [targetUpdateOf?, he, Option.bind_some, target]
+  have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by
     unfold listStage?
     rw [kind]
     rfl
   simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
-  simp only [stmtRow, phase, kind, update, he, call, object, beq_self_eq_true, ↓reduceIte,
+  simp only [stmtRow, phase, kind, update, targetUpdate, he, call, object, target, beq_self_eq_true, ↓reduceIte,
     show ¬ leavePhase 0 ≤ 0 from by decide, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
   rfl
 

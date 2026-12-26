@@ -74,7 +74,7 @@ def Ctx.tries (c : Ctx) : Nat → List Lit → Bool
 
 namespace Evaluate
 
-open Decide (close_step next_some any_false_of)
+open Decide (close_step next_some)
 
 variable {c : Ctx} {M w : List Lit}
 
@@ -86,27 +86,14 @@ theorem holdsCase_sub (h : holdsCase M w = true) : ∀ l ∈ w, l ∈ M := by
 
 /-- A case a set holds is not contradictory with it. -/
 theorem holdsCase_contra (hcl : c.clash M = false) (h : holdsCase M w = true) : c.contra M w = false := by
-  have h1 : (w.any fun l => M.contains l.neg) = false := by
-    apply any_false_of
-    intro l hl
-    have h2 : (M.contains l && !M.contains l.neg) = true := List.all_eq_true.1 h l hl
-    rw [Bool.and_eq_true] at h2
-    cases h3 : M.contains l.neg with
-    | false => rfl
-    | true =>
-      rw [h3] at h2
-      exact absurd h2.2 (by decide)
-  have h2 : c.clash (M ++ w) = false := by
-    cases h3 : c.clash (M ++ w) with
-    | false => rfl
-    | true =>
-      have h4 : c.clash M = true := Order.clash_mono (c := c) (s := c.strat) (s' := c.strat)
-        derTheorySetMonotone (Decide.sub_append (fun _ hl => hl) (holdsCase_sub h)) h3
-      rw [hcl] at h4
-      cases h4
   unfold Ctx.contra
-  rw [h1, h2]
-  rfl
+  cases h3 : c.clash (M ++ w) with
+  | false => rfl
+  | true =>
+    have h4 : c.clash M = true := Order.clash_mono (c := c) (s := c.strat) (s' := c.strat)
+      derTheorySetMonotone (Decide.sub_append (fun _ hl => hl) (holdsCase_sub h)) h3
+    rw [hcl] at h4
+    cases h4
 
 /-- Cases left that include one the set holds change nothing. -/
 theorem changes_false {left : List (List Lit)} (hw : w ∈ left) (h : ∀ l ∈ w, l ∈ M) :

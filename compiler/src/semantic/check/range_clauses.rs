@@ -65,9 +65,6 @@ struct RangeNames {
     binders: HashMap<DeclarationId, u32>,
     /// A certificate's two iterations.
     iterations: HashMap<DeclarationId, u32>,
-    /// Whether the term is formed in a clause's guard or conclusion, and not
-    /// in its ranges or as an argument of a `use` step.
-    in_relation: bool,
     generic: RangeGeneric,
     /// Set when a term's type leaves the clause stating nothing at this
     /// concrete instance.
@@ -162,7 +159,6 @@ impl Checker<'_, '_> {
         }
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
-        names.in_relation = true;
         for (relation, is_guard) in relations {
             if is_guard
                 && self
@@ -368,14 +364,6 @@ impl Checker<'_, '_> {
             contract_reads: names.contract_reads.into_inner(),
             carried: false,
         }))
-    }
-
-    /// [REF-2] whether a range term may read only through a valid reference.
-    /// The draft's [REL-4] says that a guard's or a conclusion's read owes
-    /// nothing, and its [REF-2] refuses every use of an invalid reference;
-    /// until #2036 settles which holds there, the draft's rules let it pass.
-    pub(super) fn range_read_needs_valid_reference(&self, in_relation: bool) -> bool {
-        !in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// How the function's type parameters stand in its range clauses.
@@ -1306,7 +1294,6 @@ impl Checker<'_, '_> {
                 self.types.declarations.tree.place_suffix(*first)?,
                 PlaceSuffix::Dereference
             )
-            && self.range_read_needs_valid_reference(names.in_relation)
         {
             self.check_reference_valid(local, place)?;
         }

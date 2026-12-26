@@ -4263,9 +4263,9 @@ that excludes a waiting step from a member.
 The source-derived code has no member whose first frame is a function body: a
 member's entry is its call statement's row (`memberCallRow`, which gives a
 call), so a callee's transfer is from the callee's frame, ending that frame's
-activation and not the member's. The source rows give no transfer at all yet
-(`Rows.lean`: a `musttail` call waits for the machine's transfer), so the
-hand-written `tailMarkNested` is the positive control: the member calls a
+activation and not the member's. The source rows give that transfer for
+`return musttail f(..)` (`tailRow`, `Rows.lean`). The hand-written
+`tailMarkNested` is the positive control: the member calls a
 function that transfers, the premise holds, and the two choices end alike.
 `tailMark`, `tailNoTouch` and `tailMembers` fail it (`firstFramesHold`) while
 every other premise holds (`proof` run

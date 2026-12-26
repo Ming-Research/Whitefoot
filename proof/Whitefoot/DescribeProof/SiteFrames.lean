@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceArguments
 
@@ -509,6 +510,36 @@ private theorem Stands.above (h : Stands c O st) (fr : st.frames = f :: callers)
   stack := by rw [frames]; exact stack
   mode := mode
 
+/-- A record whose running activation a self-tail transfer replaces with
+another of its origin, and owes the drop of. -/
+private theorem Stands.replaced (h : Stands c O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
+    (frames : st'.frames = g :: callers) (act : g.act.1 = f.origin) (org : g.origin = f.origin)
+    (plain : g.point.caller = none) (drops : dropsOf st'.pending = dropsOf st.pending ++ [f.act])
+    (mode : st'.mode.Settled fun q => q.caller = none) : Stands c O st' where
+  owned := by
+    intro a ha
+    rw [id]
+    rw [heldOf, frames, drops] at ha
+    rcases List.mem_append.mp ha with ha | ha
+    · obtain ⟨x, hx, eq⟩ := List.mem_map.mp ha
+      rcases List.mem_cons.mp hx with here | hx
+      · rw [← eq, here, act]
+        exact h.home fr
+      · refine h.owned a ?_
+        rw [heldOf, fr]
+        exact List.mem_append_left _ (List.mem_map.mpr ⟨x, List.mem_cons_of_mem _ hx, eq⟩)
+    · rcases List.mem_append.mp ha with ha | ha
+      · exact h.owned a (List.mem_append_right _ ha)
+      · rw [List.mem_singleton.mp ha]
+        exact h.owned f.act (by rw [heldOf, fr]; exact List.mem_cons_self)
+  homed := by
+    have homed := h.homed
+    rw [fr] at homed
+    rw [frames]
+    exact homed_cons (act.trans org.symm) fun x hx => homed x (List.mem_cons_of_mem _ hx)
+  stack := by rw [frames]; exact .plain plain (h.rest fr)
+  mode := mode
+
 private theorem Stands.goto {next : SourcePt} (h : Stands c O st) (plain : next.caller = none) :
     Stands c O (st.goto next) := by
   unfold Strand.goto
@@ -619,7 +650,15 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     exact set hm (hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hst.mode)
   | call entry args dests resume => exact called h hm hst fr hk.1 (.plain hk.2 rest)
   | ret results => exact returned h hm hst fr
-  | tail entry args rel => exact hk.elim
+  | tail entry args rel =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         refine set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)))
+           (hst.replaced fr rfl rfl rfl rfl hk ?_ hst.mode)
+         exact (dropsOf_append _ _).trans (congrArg (· ++ [f.act]) (released _ _)))
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
@@ -683,9 +722,29 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
       exact set (keep hm (OwnStep.complete_strands _ (by assumption)))
         (hst.top fr rfl rfl rfl rfl (.plain hk rest) (before (calm_complete ended).2) hst.mode)
     · cases h
-  | host => exact hk.elim
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        exact set (keep hm ((Machine.emit_strands _ _ _).trans rfl)) (hst.fewer rfl all (old_drops rfl) hk)
+    · split at h
+      · cases h
+      · rename_i wrote
+        split at h
+        · rename_i stored
+          cases h
+          exact set (keep hm ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
+            ((Machine.emit_strands _ _ _).trans rfl)))) (hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hst.mode)
+        · cases h
   | input => exact hk.elim
-  | endExecution => exact hk.elim
+  | endExecution fn args status =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      exact keep hm ((OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans rfl))
 
 private theorem owed {p : Pending} (h : pendingStep m st p = .next n e) (hm : AllStand c O m)
     (hst : Stands c O st) : AllStand c O n := by
@@ -926,11 +985,24 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
                 ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
         · cases h
-    · rename_i eq
-      have mode := hst.mode
-      have eq : st.mode = .host _ _ _ _ _ := eq
-      rw [eq] at mode
-      exact mode.elim
+    · rename_i k dest writes next made eq
+      have mode : next.caller = none := by
+        have mode := hst.mode
+        have eq : st.mode = .host k dest writes next made := eq
+        rw [eq] at mode
+        exact mode
+      cases made with
+      | none => cases h
+      | some v =>
+        try dsimp only at h
+        split at h
+        · rename_i stored
+          cases h
+          refine .same (Machine.members_of_kept ?_) (set (keep ha ?_) (Stands.goto (hst.fewer rfl same (old_drops rfl)
+            True.intro) mode))
+          · (rw [setStrand_kept, lifecycleWrite_kept stored, emit_kept]) <;> kept_close
+          · exact (lifecycleWrite_strands stored).trans (Machine.emit_strands _ _ _)
+        · cases h
     · rename_i o hd seen next eq
       have mode : hd.Settled ∧ next.caller = none := by
         have mode := hst.mode
@@ -962,15 +1034,16 @@ private theorem present_mem {st : Strand SourcePt} (h : st ∈ m.strands) : Pres
   present_ids.mpr (List.mem_map.mpr ⟨st, h, rfl⟩)
 
 /-- The strands own the origins they run after a step too. -/
-private theorem Leaves.good {env : Env} {a : Machine SourcePt} {s : StrandId}
-    (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a (.strand s) = some n) (good : Good c a)
-    (leaves : Leaves c s a n) : Good c n := by
+private theorem Leaves.good {env : Env} {a : Machine SourcePt} {s : StrandId} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a src = some n) (who : src.concerns = s)
+    (acts : src ≠ .terminate) (good : Good c a) (leaves : Leaves c s a n) : Good c n := by
   obtain ⟨members, stands⟩ := leaves
   have inv : Inv a := inv_reaches reach (inv_start c)
   have all := everyone reach
   have all' := everyone (reach.tail step)
-  have rel : FrameStep.Rel s a n := stepAt_rel inv step
-  obtain ⟨x, y, hs, mv⟩ := (moved inv all step).resolve_left (by intro no; cases no)
+  have rel : FrameStep.Rel s a n := who ▸ stepAt_rel inv step
+  obtain ⟨x, y, hs, mv⟩ := (moved inv all step).resolve_left acts
+  rw [who] at hs mv
   have hs : a.strand? s = some x := hs
   have mv : Moved a n s x y := mv
   have growth := mv.growth rel hs
@@ -1037,6 +1110,39 @@ private theorem start_good (c : SiteCode) : Good c (Machine.start c) := by
     subst id
     exact ⟨reservedNil _, self [], fun _ _ h => h⟩
 
+/-- The host's production of an outcome changes the mode of the strand that
+waits for it, and no other record. -/
+theorem produced_record {env : Env} {a : Machine SourcePt} {t : StrandId} (step : produceStep env a t = some n) :
+    ∃ z k dest writes next v, a.strand? t = some z ∧ z.mode = .host k dest writes next none ∧
+      ∃ u : Machine SourcePt, u.strands = a.strands ∧
+        n.strands = (u.setStrand { z with mode := .host k dest writes next (some v) }).strands := by
+  unfold produceStep at step
+  split at step
+  · cases step
+  · rename_i z hz
+    split at step
+    · rename_i k dest writes next eq
+      split at step
+      · dsimp only at step
+        split at step
+        · rename_i made
+          cases step
+          obtain ⟨u, wrote, rfl⟩ := produce_writes made
+          exact ⟨z, k, dest, writes, next, _, hz, eq, u.markHost a.trace.size,
+            (writePairs_strands wrote).trans (Machine.emit_strands _ _ _), rfl⟩
+        · cases step
+      · cases step
+    · cases step
+
+/-- A step of the host for a strand is its production of the strand's
+outcome. -/
+theorem host_produces {env : Env} {a : Machine SourcePt} {t : StrandId}
+    (step : stepAt c env a (.host t) = some n) : produceStep env a t = some n := by
+  simp only [stepAt] at step
+  split at step
+  · exact step
+  · cases step
+
 /-- Every machine an execution reaches without a site's permission taken is
 `Good`. -/
 theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
@@ -1055,20 +1161,14 @@ theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
          exact ⟨was.stands, fun t ht o ho => ⟨(was.owns t ht o ho).used, (was.owns t ht o ho).under,
            (was.owns t ht o ho).longest⟩, was.known⟩)
   | host s =>
-    exfalso
-    simp only [stepAt] at step
-    split at step
-    · unfold produceStep at step
-      split at step
-      · cases step
-      · rename_i st hs
-        have mode := (was.stands st (List.mem_of_find?_eq_some hs)).mode
-        split at step
-        · rename_i eq
-          rw [eq] at mode
-          exact mode.elim
-        · cases step
-    · cases step
+    have made := host_produces step
+    obtain ⟨z, k, dest, writes, next, v, hz, eq, u, strands, same⟩ := produced_record made
+    have stands := was.stands z (List.mem_of_find?_eq_some hz)
+    have mode := stands.mode
+    rw [eq] at mode
+    refine Leaves.good before_ step rfl (by intro no; cases no) was
+      (.same (Machine.members_of_kept (produce_kept made)) ?_)
+    exact keep (set (keep was.stands strands) (stands.fewer rfl (List.suffix_refl _) (old_drops rfl) mode)) same
   | strand s =>
     have by_ : stepBy c env a s = some n := step
     obtain ⟨n', e, next⟩ := stepBy_next by_
@@ -1076,7 +1176,7 @@ theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
     split at by_
     · cases by_
       have leaves : Leaves c s a n' := own texts next none_ was.stands
-      exact Leaves.good before_ step was leaves
+      exact Leaves.good before_ step rfl (by intro no; cases no) was leaves
     · cases by_
 
 private theorem drops_eq : ∀ ps : List Pending,
