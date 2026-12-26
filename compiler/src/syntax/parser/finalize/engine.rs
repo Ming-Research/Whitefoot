@@ -10,7 +10,8 @@ use super::outcome::{
     FinalizeResourceFailure, FinalizeStorage, FinalizedBundle,
 };
 use super::shape::{
-    Completed, CompletedKind, FinalizeWork, ShapeResult, ShapeTask, verify_production_shape,
+    Completed, CompletedKind, ExpectedShape, FinalizeWork, ShapeResult, ShapeTask,
+    verify_production_shape,
 };
 use super::topology::{FinalizedExtent, FinalizedTopology, NodeId, NodeRecord, TerminalRecord};
 
@@ -495,8 +496,11 @@ impl<'parsed> Finalizer<'parsed> {
                 }
             } else {
                 verify_production_shape(
-                    production,
-                    prelude_record && production == Production::FnSig,
+                    ExpectedShape {
+                        rules: self.parsed.classified.source_bundle().rule_set(),
+                        production,
+                        prelude_signature: prelude_record && production == Production::FnSig,
+                    },
                     &self.roots[root_start..],
                     source_tokens,
                     &mut self.shape_tasks,

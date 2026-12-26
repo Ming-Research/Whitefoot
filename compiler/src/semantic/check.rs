@@ -68,6 +68,7 @@ pub(crate) use relation_shadow::take_reads_met;
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
 pub(super) use nominal_instances::judged as object_judgments;
+pub(in crate::semantic) use expressions::calls::named_float_operation;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
     executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
@@ -151,7 +152,7 @@ struct CheckContext<'scope> {
     writing_module: Option<crate::ModuleId>,
     template_spelling_authority: bool,
     active_postcondition: Option<PostconditionCheckContext>,
-    active_result_datums: &'scope [(String, u32, CheckedType)],
+    active_result_datums: &'scope [ensures::ResultDatum],
     pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
