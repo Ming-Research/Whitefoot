@@ -40,10 +40,16 @@ def Off (st : State σ) (a : ArrivalAt σ) (r : String) : Prop :=
     p.root ≠ q.root
 
 /-- Each root the state observes no referent at is apart from every observed
-referent, and so is the place of every name that stands for no referent. -/
+referent (`roots`), and so is the place of every name that stands for no referent
+(`values`). The state observes a parameter's referent at the root of its name (`named`),
+and any two states of objects that atomic statements opened are apart (`opened`). -/
 structure Separate (st : State σ) (a : ArrivalAt σ) : Prop where
   roots : ∀ r, HasRoot st r → st.known.lookup r = none → Off st a r
   values : ∀ r, referentBinding r = none → Off st a r
+  named : ∀ x d, st.known.lookup x = some d → x = referentName d.parameter
+  opened : ∀ r r', HasRoot st r → HasRoot st r' → st.known.lookup r = none → st.known.lookup r' = none →
+    referentBinding r ≠ none → referentBinding r' ≠ none → r ≠ r' → ∀ p q, a.place r = some p → a.place r' = some q →
+      p.root ≠ q.root
 
 theorem apart_of_root {p q : Place} (ne : p.root ≠ q.root) : p.overlaps q = false := by
   cases over : p.overlaps q with
@@ -73,10 +79,19 @@ theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) 
     · exact apart p hp x old known q hq
     · rw [none_] at known
       cases known
-  refine ⟨fun r has unknown => off r ?_, fun r own => off r (h.values r own)⟩
-  rcases from_.roots r has with old | ⟨own, _⟩
-  · exact h.roots r old (by rw [← from_.known]; exact unknown)
-  · exact h.values r own
+  refine ⟨fun r has unknown => off r ?_, fun r own => off r (h.values r own),
+    fun x d found => h.named x d (by rw [← from_.known]; exact found),
+    fun r r' has has' none_ none' ref ref' ne p q hp hq => ?_⟩
+  · rcases from_.roots r has with old | ⟨own, _⟩
+    · exact h.roots r old (by rw [← from_.known]; exact unknown)
+    · exact h.values r own
+  · rw [from_.known] at none_ none'
+    rw [place] at hp hq
+    rcases from_.roots r has with old | ⟨own, _⟩
+    · rcases from_.roots r' has' with old' | ⟨own, _⟩
+      · exact h.opened r r' old old' none_ none' ref ref' ne p q hp hq
+      · exact absurd own ref'
+    · exact absurd own ref
 
 /-- A state that differs in one root, which it observes no referent at, keeps
 the roots apart where that root's place is apart from the referents. -/
@@ -85,7 +100,9 @@ theorem Separate.placed {S T : State σ} {a b : ArrivalAt σ} {root : String} (h
     (roots : ∀ r, HasRoot T r → r = root ∨ HasRoot S r ∨ ValueRoot T r)
     (place : ∀ r, r ≠ root → b.place r = a.place r)
     (new : HasRoot T root ∨ referentBinding root = none → ∀ p, b.place root = some p → ∀ x, HasRoot S x →
-      (S.known.lookup x).isSome = true → ∀ q, a.place x = some q → p.root ≠ q.root) : Separate T b := by
+      (S.known.lookup x).isSome = true → ∀ q, a.place x = some q → p.root ≠ q.root)
+    (state : HasRoot T root → ∀ p, b.place root = some p → ∀ x, HasRoot S x → ∀ q, a.place x = some q →
+      p.root ≠ q.root) : Separate T b := by
   have formal : ∀ x, HasRoot T x → (T.known.lookup x).isSome = true →
       x ≠ root ∧ HasRoot S x ∧ (S.known.lookup x).isSome = true := by
     intro x has some_
@@ -108,11 +125,35 @@ theorem Separate.placed {S T : State σ} {a b : ArrivalAt σ} {root : String} (h
     · rw [place r eq] at hp
       exact old eq p hp x hasS someS q hq
   refine ⟨fun r has none_ => off r (fun ne => ?_) fun eq => .inl (by rw [← eq]; exact has),
-    fun r own => off r (fun _ => h.values r own) fun eq => .inr (by rw [← eq]; exact own)⟩
-  rcases roots r has with eq | old | ⟨own, _⟩
-  · exact absurd eq ne
-  · exact h.roots r old (by rw [← known r ne]; exact none_)
-  · exact h.values r own
+    fun r own => off r (fun _ => h.values r own) fun eq => .inr (by rw [← eq]; exact own),
+    fun x d found => ?_, fun r r' has has' none_ none' ref ref' ne p q hp hq => ?_⟩
+  · rcases roots r has with eq | old | ⟨own, _⟩
+    · exact absurd eq ne
+    · exact h.roots r old (by rw [← known r ne]; exact none_)
+    · exact h.values r own
+  · have ne : x ≠ root := by
+      intro eq
+      rw [eq, unknown] at found
+      cases found
+    exact h.named x d (by rw [← known x ne]; exact found)
+  · have older : ∀ y, HasRoot T y → referentBinding y ≠ none → y ≠ root → HasRoot S y := by
+      intro y has ref ne
+      rcases roots y has with eq | old | ⟨own, _⟩
+      · exact absurd eq ne
+      · exact old
+      · exact absurd own ref
+    by_cases eq : r = root
+    · have ne' : r' ≠ root := fun e => ne (eq.trans e.symm)
+      rw [place r' ne'] at hq
+      rw [eq] at has hp
+      exact state has p hp r' (older r' has' ref' ne') q hq
+    · rw [place r eq] at hp
+      by_cases eq' : r' = root
+      · rw [eq'] at has' hq
+        exact (state has' q hq r (older r has ref eq) p hp).symm
+      · rw [place r' eq'] at hq
+        exact h.opened r r' (older r has ref eq) (older r' has' ref' eq') (by rw [← known r eq]; exact none_)
+          (by rw [← known r' eq']; exact none') ref ref' ne p q hp hq
 
 /-! ## Acts -/
 
@@ -137,48 +178,54 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
       unfold State.formal?
       rw [hnames]
       simp
-    refine h.placed (root := root) (fun r _ => by rw [hknown]) ((Iterations.formal?_known wf' root).symm.trans none_)
-      (fun r ⟨u, mem⟩ => ?_)
-      (fun r ne => others r fun e => ne (Option.some.inj (show some root = some r from e)).symm)
-      fun _ q hq z ⟨u, mem⟩ _ q' hq' => ?_
-    · rw [hroots] at mem
-      rcases List.mem_cons.1 mem with eq | old
-      · cases eq
-        exact .inl rfl
-      · exact .inr (.inl ⟨u, (List.mem_filter.1 old).1⟩)
-    · rw [place] at hq
+    have off : ∀ q, b.place root = some q → ∀ z, HasRoot st z → ∀ q', a.place z = some q' → q.root ≠ q'.root := by
+      intro q hq z ⟨u, mem⟩ q' hq' same
+      rw [place] at hq
       cases hq
-      intro same
       have under : p.covers q' = true := covers_iff.2 ⟨same.symm, by rw [whole]; exact List.nil_prefix⟩
       have apart := fresh (z, u) mem q' hq'
       rw [overlaps_comm] at apart
       exact Bool.false_ne_true ((Bool.or_eq_false_iff.1 apart).1.symm.trans under)
+    refine h.placed (root := root) (fun r _ => by rw [hknown]) ((Iterations.formal?_known wf' root).symm.trans none_)
+      (fun r ⟨u, mem⟩ => ?_)
+      (fun r ne => others r fun e => ne (Option.some.inj (show some root = some r from e)).symm)
+      (fun _ q hq z has _ q' hq' => off q hq z has q' hq') fun _ => off
+    rw [hroots] at mem
+    rcases List.mem_cons.1 mem with eq | old
+    · cases eq
+      exact .inl rfl
+    · exact .inr (.inl ⟨u, (List.mem_filter.1 old).1⟩)
   | atomic root ver ty site =>
     obtain ⟨p, ⟨place, apart⟩, _⟩ := taken
     obtain ⟨hknown, hroots⟩ := atomic_from st root ver ty site
-    refine h.placed (root := root) (fun r ne => by rw [hknown]; exact StateProof.lookup_filter_ne root r ne _)
+    have off : ∀ q, b.place root = some q → ∀ z, HasRoot st z → ∀ q', a.place z = some q' → q.root ≠ q'.root := by
+      intro q hq z ⟨u, mem⟩ q' hq'
+      rw [place] at hq
+      cases hq
+      have one := List.all_eq_true.1 (show st.roots.all _ = true from apart) (z, u) mem
+      dsimp only at one
+      rw [hq', Bool.and_eq_true] at one
+      have ne : q'.root ≠ p.root := by simpa using one.1
+      exact ne.symm
+    exact h.placed (root := root) (fun r ne => by rw [hknown]; exact StateProof.lookup_filter_ne root r ne _)
       (by rw [hknown]; exact lookup_off _ fun e mem => by simpa using (List.mem_filter.1 mem).2) hroots
       (fun r ne => others r fun e => ne (Option.some.inj (show some root = some r from e)).symm)
-      fun _ q hq z ⟨u, mem⟩ _ q' hq' => ?_
-    rw [place] at hq
-    cases hq
-    have one := List.all_eq_true.1 (show st.roots.all _ = true from apart) (z, u) mem
-    dsimp only at one
-    rw [hq', Bool.and_eq_true] at one
-    have ne : q'.root ≠ p.root := by simpa using one.1
-    exact ne.symm
+      (fun _ q hq z has _ q' hq' => off q hq z has q' hq') fun _ => off
   | leave root =>
     have same := taken.1
+    have gone : ¬ HasRoot (st.perform (.leave root)) root := by
+      intro ⟨u, mem⟩
+      have mem : (root, u) ∈ st.roots.filter (·.1 != root) := mem
+      have off := (List.mem_filter.1 mem).2
+      simp at off
     refine h.placed (root := root) (fun r ne => StateProof.lookup_filter_ne root r ne st.known)
       (show (st.known.filter (·.1 != root)).lookup root = none from
         lookup_off _ fun e mem => by simpa using (List.mem_filter.1 mem).2)
       (fun r ⟨u, mem⟩ => .inr (.inl ⟨u, (List.mem_filter.1 (show (r, u) ∈ st.roots.filter (·.1 != root) from mem)).1⟩))
       (fun r _ => congrArg (·.place r) same)
-      fun has q hq z hz some_ q' hq' => ?_
-    rcases has with ⟨u, mem⟩ | own
-    · have mem : (root, u) ∈ st.roots.filter (·.1 != root) := mem
-      have off := (List.mem_filter.1 mem).2
-      simp at off
+      (fun has q hq z hz some_ q' hq' => ?_) fun has => absurd has gone
+    rcases has with has | own
+    · exact absurd has gone
     · exact h.values root own q ((congrArg (·.place root) same).symm.trans hq) z hz some_ q' hq'
   | _ => exact (keeps rfl).elim
 
@@ -439,26 +486,35 @@ theorem entry_separate {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} (arr
     rw [place r none_] at hp
     cases hp
     exact own_apart (out x known q hq)
-  refine ⟨fun r ⟨ver, mem⟩ unknown => off r ?_, off⟩
-  rw [shape.roots] at mem
-  obtain ⟨⟨y, ty, isRef⟩, hm, here⟩ := List.mem_flatMap.1 mem
-  have hp := List.mem_reverse.1 hm
-  cases isRef with
-  | false =>
-    simp only [paramRoots, List.mem_singleton, Prod.mk.injEq] at here
-    rw [here.1]
-    exact own _ hp
-  | true =>
-    simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at here
-    rcases here with here | here
-    · rw [here.1]
+  have plain : ∀ r, HasRoot (entryRoots σ sig) r → (entryRoots σ sig).known.lookup r = none →
+      referentBinding r = none := by
+    intro r ⟨ver, mem⟩ unknown
+    rw [shape.roots] at mem
+    obtain ⟨⟨y, ty, isRef⟩, hm, here⟩ := List.mem_flatMap.1 mem
+    have hp := List.mem_reverse.1 hm
+    cases isRef with
+    | false =>
+      simp only [paramRoots, List.mem_singleton, Prod.mk.injEq] at here
+      rw [here.1]
       exact own _ hp
-    · have known : (referentName y, formalReads σ sig y) ∈ (entryRoots σ sig).known := by
-        rw [shape.known]
-        exact List.mem_map.2 ⟨(y, ty, true), List.mem_filter.2 ⟨hm, rfl⟩, rfl⟩
-      have some_ := listed_known _ known
-      rw [← here.1, unknown] at some_
-      cases some_
+    | true =>
+      simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at here
+      rcases here with here | here
+      · rw [here.1]
+        exact own _ hp
+      · have known : (referentName y, formalReads σ sig y) ∈ (entryRoots σ sig).known := by
+          rw [shape.known]
+          exact List.mem_map.2 ⟨(y, ty, true), List.mem_filter.2 ⟨hm, rfl⟩, rfl⟩
+        have some_ := listed_known _ known
+        rw [← here.1, unknown] at some_
+        cases some_
+  refine ⟨fun r has unknown => off r (plain r has unknown), off, fun x d found => ?_,
+    fun r _ has _ none_ _ ref _ _ _ _ _ _ => absurd (plain r has none_) ref⟩
+  have mem := mem_of_lookup _ found
+  rw [shape.known] at mem
+  obtain ⟨⟨y, ty, isRef⟩, _, eq⟩ := List.mem_map.1 mem
+  cases eq
+  rfl
 
 /-! ## A run of an execution -/
 

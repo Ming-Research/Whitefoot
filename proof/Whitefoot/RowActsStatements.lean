@@ -201,6 +201,16 @@ def ValidOn {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act :
     (st : State σ) (a : ArrivalAt σ) (st1 : State σ) (a1 : ArrivalAt σ) : Prop :=
   ValidWith m s act (acc ++ events) st1 a1 ∧ (ValidAs m s act acc st a → ValidAs m s act (acc ++ events) st1 a1)
 
+/-- The arrival has each root where the reading of the frame has it, but for the
+states of objects that atomic statements open on the way: such a root, named for the
+binding that refers to the object (`referentBinding`), is at the object's state. An
+act that places a root is taken wherever the place is fresh (`FreshPlacement`), and
+the row puts a binding at the activation's own. -/
+def RootsPlaced (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (a : ArrivalAt (R.setting src)) : Prop :=
+  ∀ r, a.place r = (R.reading src m prior s f).place r ∨
+    referentBinding r ≠ none ∧ ∃ o, a.place r = some { root := .state o, path := [] }
+
 /-- The strand's row, which made the records `acc` so far, stands at the
 arrival `a` on an edge from the point of its frame (`OnEdge`): each reference
 of the state's roots that is valid after those records is valid there [REF-2].
@@ -211,11 +221,13 @@ records before each of these acts have those before it too (`RowReleases`).
 
 The other direction does not hold part of the way: a row that consumes first
 has ended a reference that the acts, which consume last, have not. The acts
-that read then read what the row read before it. -/
+that read then read what the row read before it. Where the run
+admits a valuation there, the roots are where the row has them (`RootsPlaced`). -/
 def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (acc : List RowEvent) (acts : List (Act (R.setting src))) (st : State (R.setting src))
     (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
-  OnEdge R src m prior s f acts st a held ∧ ValidWith m s f.readAct acc st a
+  OnEdge R src m prior s f acts st a held ∧ ValidWith m s f.readAct acc st a ∧
+    ∀ v, held v → CoversUnder (R.setting src) st a v → RootsPlaced R src m prior s f a
 
 /-! ## The complete values of two stores -/
 
@@ -356,14 +368,16 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
 /-! ## Writes (#2010) -/
 
 /-- The place and the content of one write of the function's own, or of the
-binding a declaration makes, as the act gives them. -/
+binding a declaration makes, as the act gives them. The binding's root is its own
+and stands for no referent. -/
 def WrittenAt {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) (p : Place) (h : Option Held) :
     Act σ → Prop
   | .write root path w _ => placeUnder σ st v root path = some p ∧ WriteGives st (evalAll σ v st) h w
   | .through ref path w _ =>
     (∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       throughPlace σ st v a.store ref t path = some p) ∧ WriteGives st (evalAll σ v st) h w
-  | .declare _ root x _ => a.place root = some p ∧ h = contentIn (evalAll σ v st) (st.canon x)
+  | .declare _ root x _ =>
+    referentBinding root = none ∧ a.place root = some p ∧ h = contentIn (evalAll σ v st) (st.canon x)
   | _ => False
 
 /-- Whether an act is a write of the function's own, at a place or through a
@@ -475,6 +489,8 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
 - `reached`: a write through a reference to storage of the parameter `d` lies under
   a path the node contributes to write at that parameter, which stands in the store
   before the write.
+- `opened`: what the record of the activation has for the root of a state that an
+  atomic statement opened is the state of an object.
 
 `placed` and `reached` speak of acts, where chapter 9's `RowCovers` speaks of the
 accesses of a row: that lists the write, but not the parameter it is made through.
@@ -505,12 +521,15 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
       t.selected v (evalAll (R.setting src) v st) = true → ∀ d, st.formal? t.root = some d → ∀ p,
         throughPlace (R.setting src) st v a.store ref t path = some p →
         ∃ y ∈ nodeContributes (R.functions src) b n, y.write = true ∧ y.path.root = .refParam d.parameter ∧
+          o.stepwise y.path = true ∧
           ∃ l x X, o.resolve y.path = some l ∧ rootSel m.store f.act (.refParam d.parameter) = some x ∧
             (∀ k, StepR.measure k ∉ l.known.steps) ∧
             StandsFrom (R.cells src) (w.callVal m f) a.store x l.known.steps X ∧
             VariantsHeld (R.cells src) (w.callVal m f) a.store x l.known.steps ∧
             FitsAlong (R.cells src) (w.callVal m f) a.store (RegionReads.Shaped (R.cells src)) x l.known.steps ∧
             ∃ z ∈ X.places, z.covers p = true
+  opened : ∀ w, R.recordsOf src (m :: prior) = some w → ∀ record, w.get (recordKey s f) = some record →
+    ∀ r p, record.opened.lookup r = some p → ∃ o, p = { root := .state o, path := [] }
 
 /-- `ParametersReach` holds at each running frame of an execution whose machines so
 far are described, under one typing of the store's roots. The frames agree with
