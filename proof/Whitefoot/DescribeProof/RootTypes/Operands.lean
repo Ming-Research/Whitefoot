@@ -98,33 +98,33 @@ theorem stmt_call {c : Tree} {l : List Tree} (h : Derived (.node "expr_stmt" (c 
   obtain ⟨_, rfl⟩ := ref_one h1
   rw [(List.cons.inj e).1] <;> rfl
 
-/-! ## The word before a guard -/
+/-! ## The words a node writes -/
 
 mutual
-/-- Whether a right-hand side writes the word `when`. -/
-def whenE : Ebnf → Bool
-  | .term (.fixed s) => s == "when"
+/-- Whether a right-hand side writes the word `w`. -/
+def spellE (w : String) : Ebnf → Bool
+  | .term (.fixed s) => s == w
   | .term _ => false
   | .ref _ => false
-  | .seq xs => whenL xs
-  | .alt xs => whenL xs
-  | .opt x => whenE x
-  | .star x => whenE x
-  | .plus x => whenE x
+  | .seq xs => spellL w xs
+  | .alt xs => spellL w xs
+  | .opt x => spellE w x
+  | .star x => spellE w x
+  | .plus x => spellE w x
 
-/-- Whether a list of right-hand sides writes the word `when`. -/
-def whenL : List Ebnf → Bool
+/-- Whether a list of right-hand sides writes the word `w`. -/
+def spellL (w : String) : List Ebnf → Bool
   | [] => false
-  | x :: xs => whenE x || whenL xs
+  | x :: xs => spellE w x || spellL w xs
 end
 
-theorem whenL_mem {x : Ebnf} : ∀ {xs : List Ebnf}, x ∈ xs → whenL xs = false → whenE x = false
+theorem spellL_mem {w : String} {x : Ebnf} : ∀ {xs : List Ebnf}, x ∈ xs → spellL w xs = false → spellE w x = false
   | [], hx, _ => by cases hx
   | y :: ys, hx, h => by
-    rw [show whenL (y :: ys) = (whenE y || whenL ys) from rfl, Bool.or_eq_false_iff] at h
+    rw [show spellL w (y :: ys) = (spellE w y || spellL w ys) from rfl, Bool.or_eq_false_iff] at h
     rcases List.mem_cons.1 hx with rfl | hx
     · exact h.1
-    · exact whenL_mem hx h.2
+    · exact spellL_mem hx h.2
 
 theorem when_formed :
     (match formSegment 0 (bytesOf "when") with
@@ -165,23 +165,28 @@ theorem sat_when {tok : Tok} {x : Terminal} (hs : satisfies tok x = true) (hsh :
     cases hs
   | _ => simp [satisfies, literalShape?, hp, ht] at hs
 
-theorem shapes_when {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : whenE x = false → ∀ t, Tree.leaf t ∈ ns →
-    t.shaped = true → t.text ≠ "when" := by
+/-- A word that only its own fixed atom matches is written where the grammar
+writes it alone. -/
+theorem shapes_spell {w : String}
+    (only : ∀ {tok : Tok} {x : Terminal}, satisfies tok x = true → tok.shaped = true → tok.text = w → x = .fixed w)
+    {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : spellE w x = false → ∀ t, Tree.leaf t ∈ ns →
+    t.shaped = true → t.text ≠ w := by
   induction h with
   | term sat =>
     intro no t ht shaped is
     cases List.mem_singleton.1 ht
-    cases sat_when sat shaped is
-    exact absurd no (by decide)
+    cases only sat shaped is
+    rw [show spellE w (.term (.fixed w)) = (w == w) from rfl, beq_self_eq_true] at no
+    cases no
   | ref _ _ _ => intro _ t ht; cases List.mem_singleton.1 ht
   | seqNil => intro _ t ht; cases ht
   | @seqCons y ys a b _ _ iha ihb =>
     intro no t ht
-    rw [show whenE (.seq (y :: ys)) = (whenE y || whenL ys) from rfl, Bool.or_eq_false_iff] at no
+    rw [show spellE w (.seq (y :: ys)) = (spellE w y || spellL w ys) from rfl, Bool.or_eq_false_iff] at no
     rcases List.mem_append.1 ht with ht | ht
     · exact iha no.1 t ht
     · exact ihb no.2 t ht
-  | alt hx _ ih => exact fun no => ih (whenL_mem hx no)
+  | alt hx _ ih => exact fun no => ih (spellL_mem hx no)
   | optNone => intro _ t ht; cases ht
   | optSome _ ih => exact ih
   | starNil => intro _ t ht; cases ht
@@ -199,7 +204,7 @@ theorem shapes_when {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : whenE x = fa
 /-- The nodes that write the word `when`. -/
 def guardNames : List String := ["atomic_stmt", "ensures_clause", "range_clause"]
 
-theorem when_production : ∀ p ∈ grammar, whenE p.rhs = true → p.name ∈ guardNames := by decide +kernel
+theorem when_production : ∀ p ∈ grammar, spellE "when" p.rhs = true → p.name ∈ guardNames := by decide +kernel
 
 theorem no_when {s : Tree} (h : Each Derived s) (other : s.prod ∉ guardNames) :
     ∀ k ∈ s.kids, k.isLeafOf "when" = false := by
@@ -212,15 +217,15 @@ theorem no_when {s : Tree} (h : Each Derived s) (other : s.prod ∉ guardNames) 
     | leaf t =>
       obtain ⟨pr, hp, shape⟩ := h.self
       have hm := production_mem hp
-      have no : whenE pr.rhs = false := by
-        cases e : whenE pr.rhs with
+      have no : spellE "when" pr.rhs = false := by
+        cases e : spellE "when" pr.rhs with
         | false => rfl
         | true =>
           have named := when_production pr hm.1 e
           rw [hm.2] at named
           exact absurd named other
       have shaped : t.shaped = true := (h.kid hk).self
-      have ne := shapes_when shape no t hk shaped
+      have ne := shapes_spell sat_when shape no t hk shaped
       show (t.text == "when") = false
       simpa using ne
 

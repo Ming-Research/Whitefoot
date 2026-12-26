@@ -501,18 +501,33 @@ theorem run_below {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorr
 
 theorem pathTy_nil (t : σ.Ty) : pathTy σ t [] = some t := rfl
 
-/-- The act that reads the place `placeActs` finds gives a value of the type
-the source gives the place. -/
-theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name name' : String}
-    {p : Tree} {acts : List (Act σ)} {q : PlaceAt} (h : placeActs rd name fuel p = some (acts, q)) {act : Act σ}
-    (read : q.reading name' = some act) {st : State σ} (w : WF st) (hf : st.actsFormed (acts ++ [act]) = true)
-    (rooted : Rooted rd B st) {o : Option σ.Ty} (typed : PlaceTyped rd B p o) :
-    ∃ u, valueTy (st.applyAll (acts ++ [act])) name' = some u ∧ o = some u := by
-  have still := place_rootless h
-  obtain ⟨w', f, e⟩ := last_formed hl w hf
-  have formed := (formed_append hf).1
-  rw [e]
-  have rooted' := rooted.along hl w formed still
+theorem pathTy_append : ∀ (t : σ.Ty) (a b : SPath), pathTy σ t (a ++ b) = (pathTy σ t a).bind fun u => pathTy σ u b
+  | _, [], _ => rfl
+  | t, s :: a, b => by
+    rw [List.cons_append, pathTy_cons, pathTy_cons]
+    cases pathTy σ t [s] with
+    | none => rfl
+    | some u => exact pathTy_append u a b
+
+theorem offset_first {a b : SPath} (no : State.startsAtOffset b = false) (h : State.startsAtOffset (a ++ b) = true) :
+    State.startsAtOffset a = true := by
+  cases a with
+  | nil =>
+    rw [List.nil_append, no] at h
+    cases h
+  | cons s a => cases s <;> first | rfl | cases h
+
+/-- A read of a part, by steps that select no element, of what a place's acts
+reach gives a value of the type the part of the place's own type has, in any
+later state whose roots still have the types of the bindings. -/
+theorem place_below (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name name' : String}
+    {p : Tree} {acts : List (Act σ)} {q : PlaceAt} (h : placeActs rd name fuel p = some (acts, q)) {st S : State σ}
+    (w : WF st) (formed : st.actsFormed acts = true) (rooted : Rooted rd B st) (w' : WF S)
+    (after : Keeps (st.applyAll acts) S) (rooted' : Rooted rd B S) {more : SPath}
+    (part : State.startsAtOffset more = false) {act : Act σ}
+    (read : ({ q with path := q.path ++ more } : PlaceAt).reading name' = some act) (f : act.formedIn S = true)
+    {o : Option σ.Ty} (typed : PlaceTyped rd B p o) :
+    ∃ u v, o = some u ∧ pathTy σ u more = some v ∧ valueTy (S.perform act) name' = some v := by
   cases fuel with
   | zero =>
     unfold placeActs at h
@@ -533,12 +548,13 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
         obtain ⟨f1, f2⟩ := formed_append formed
         obtain ⟨ty, hty, has⟩ := run_value hl hrun w f1
         have w1 := applyAll_wf hl w f1
-        have has := has.keep (keeps_acts hl w1 f2)
-        rw [← applyAll_append] at has
+        have has := has.keep ((keeps_acts hl w1 f2).trans (by rw [← applyAll_append]; exact after))
         obtain ⟨u, hu, value⟩ := value_readThrough hl w' f
         obtain ⟨hv, ts, ty', node, ne, runs⟩ := has
         rw [hv] at hu
         obtain ⟨t, ht, hu⟩ := Option.bind_eq_some_iff.1 hu
+        rw [pathTy_append] at hu
+        obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
         simp only [Act.formedIn, Bool.and_eq_true] at f
         obtain ⟨found, hfound⟩ := Option.isSome_iff_exists.1 f.1.2
         obtain ⟨cut, ranged⟩ := cut_first _ _ hd
@@ -560,9 +576,9 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
             !hasNode s.kids "range_tail")) ++ [s]).dropLast = _
           rw [List.dropLast_concat]
         obtain ⟨held, above, reach⟩ := run_below hrun base no
-        exact ⟨u, value, typed.run x _ s rest held above rb path ty t u (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no
+        exact ⟨u0, u, typed.run x _ s rest held above rb path ty t u0 (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no
           (by simpa using ranged) reach (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps)
-          (run_offset w' node ne runs hfound) hty ht hu⟩
+          (offset_first part (run_offset w' node ne runs hfound)) hty ht hu, below, value⟩
       · cases steps with
         | cons s rest =>
           dsimp only at h
@@ -581,27 +597,33 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
             · next u' hu' =>
               cases read
               obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-              exact ⟨u, value, typed.below x (s :: rest) true path t u hk ⟨first, as_⟩
-                ((rooted' x.text r hr).2 u' hu' t ht) hu⟩
+              rw [pathTy_append] at hu
+              obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
+              exact ⟨u0, u, typed.below x (s :: rest) true path t u0 hk ⟨first, as_⟩
+                ((rooted' x.text r hr).2 u' hu' t ht) hu, below, value⟩
             · cases read
               have started : ((Act.read (name ++ " reference") r [] : Act σ).formedIn st &&
                 (st.perform (.read (name ++ " reference") r [])).actsFormed as) = true := formed
               rw [Bool.and_eq_true] at started
               obtain ⟨t, u0, ht, hu0, val⟩ := value_read hl w started.1
               cases hu0
-              have val : valueTy (st.applyAll (.read (name ++ " reference") r [] :: as)) (name ++ " reference") =
-                  some t := (keeps_acts hl (perform_wf hl w started.1) started.2).value val
+              have val : valueTy S (name ++ " reference") = some t :=
+                ((keeps_acts hl (perform_wf hl w started.1) started.2).trans after).value val
               obtain ⟨u, hu, value⟩ := value_readThrough hl w' f
               rw [val, ← (rooted x.text r hr).1 t ht] at hu
               obtain ⟨t', ht', hu⟩ := Option.bind_eq_some_iff.1 hu
-              exact ⟨u, value, typed.below x (s :: rest) true path t' u hk ⟨first, as_⟩ ht' hu⟩
+              rw [pathTy_append] at hu
+              obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
+              exact ⟨u0, u, typed.below x (s :: rest) true path t' u0 hk ⟨first, as_⟩ ht' hu, below, value⟩
           · next hs =>
             obtain ⟨⟨as, path⟩, hsteps, h⟩ := Option.map_eq_some_iff.1 h
             cases h
             cases read
             obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-            refine ⟨u, value, typed.below x (s :: rest) false path t u hk ⟨?_, steps_as _ _ _ _ _ hsteps⟩
-              ((rooted' x.text r hr).1 t ht) hu⟩
+            rw [pathTy_append] at hu
+            obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
+            refine ⟨u0, u, typed.below x (s :: rest) false path t u0 hk ⟨?_, steps_as _ _ _ _ _ hsteps⟩
+              ((rooted' x.text r hr).1 t ht) hu, below, value⟩
             show (isReferentStep s || false) = false
             rw [Bool.eq_false_iff.2 hs]
             rfl
@@ -609,8 +631,23 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
           cases h
           cases read
           obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-          exact ⟨u, value, typed.below x [] false [] t u hk ⟨rfl, trivial⟩ ((rooted' x.text r hr).1 t ht) hu⟩
+          exact ⟨t, u, typed.below x [] false [] t t hk ⟨rfl, trivial⟩ ((rooted' x.text r hr).1 t ht) rfl, hu, value⟩
     · cases h
+
+/-- The act that reads the place `placeActs` finds gives a value of the type
+the source gives the place. -/
+theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name name' : String}
+    {p : Tree} {acts : List (Act σ)} {q : PlaceAt} (h : placeActs rd name fuel p = some (acts, q)) {act : Act σ}
+    (read : q.reading name' = some act) {st : State σ} (w : WF st) (hf : st.actsFormed (acts ++ [act]) = true)
+    (rooted : Rooted rd B st) {o : Option σ.Ty} (typed : PlaceTyped rd B p o) :
+    ∃ u, valueTy (st.applyAll (acts ++ [act])) name' = some u ∧ o = some u := by
+  obtain ⟨w', f, e⟩ := last_formed hl w hf
+  have formed := (formed_append hf).1
+  obtain ⟨u, v, ho, hv, value⟩ := place_below hl h w formed rooted w' (.refl _)
+    (rooted.along hl w formed (place_rootless h)) (more := []) rfl (name' := name') (act := act)
+    (by rw [List.append_nil]; exact read) f typed
+  cases hv
+  exact ⟨u, by rw [e]; exact value, ho⟩
 
 /-! ## Atoms and expressions -/
 

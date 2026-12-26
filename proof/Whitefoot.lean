@@ -1333,6 +1333,7 @@ import Whitefoot.DescribeProof.RootTypes.Names
 import Whitefoot.DescribeProof.RootTypes.Operands
 import Whitefoot.DescribeProof.RootTypes.Referents
 import Whitefoot.DescribeProof.RootTypes.Restored
+import Whitefoot.DescribeProof.RootTypes.Roots
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
