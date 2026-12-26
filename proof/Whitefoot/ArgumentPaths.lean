@@ -264,9 +264,9 @@ locations. A verdict stands on the answers it uses, so it stands where another
 answer given with them is no longer true. -/
 def SeparatedByTrue [DecidableEq T] (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (st : Store)
     (act : ActId) (l l' : Loc T) : Prop :=
-  ∃ given : Query T → Bool,
-    (∀ q, given q = true → pr q = true ∧ (q.isApart = false → q.holds tc val st act = true)) ∧
-      judgeLoc tc given l l' = .disjoint
+  ∃ ans : Query T → Bool,
+    (∀ q, ans q = true → pr q = true ∧ (q.isApart = false → q.holds tc val st act = true)) ∧
+      judgeLoc tc ans l l' = .disjoint
 
 /-! ## The premises -/
 

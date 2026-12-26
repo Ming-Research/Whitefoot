@@ -434,14 +434,14 @@ theorem rowApartOn (H : CoversApart ok self o val now act)
   · exact (both q p (fun a b ea eb => (kept b a eb ea).symm) h).2 y hy
 
 /-- The same of a place beside one that ends in a window's last elements. -/
-theorem rowsRemoved {given : Query T → Bool} (H : CoversApart ok self o val now act)
+theorem rowsRemoved {ans : Query T → Bool} (H : CoversApart ok self o val now act)
     (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
       l.known.root = .refParam x)
     (opened : ∀ x a u v, self.refParams.contains x = true → o.opened.contains a = true →
       rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
       u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
-    (stated : ∀ p q, given (.apart p q) = true → rowApart self o p q = true ∧ RootsKept ok p.root q.root) :
-    RowsRemoved o.tc given val now act := by
+    (stated : ∀ p q, ans (.apart p q) = true → rowApart self o p q = true ∧ RootsKept ok p.root q.root) :
+    RowsRemoved o.tc ans val now act := by
   rintro ⟨rp, ps⟩ ⟨rq, qs⟩ t a W last says hq cq
   have kept : RootsKept ok rp rq := by
     rcases says with h | h
@@ -515,12 +515,12 @@ theorem rowsRemoved {given : Query T → Bool} (H : CoversApart ok self o val no
 
 /-- Answers of a node, as part L4's comparison reads them: the state's own in
 the store they were given in, and the row's in the store in question. -/
-theorem rowFacts {given : Query T → Bool} (cells : LawfulCells o.tc) (held : heldWellFormed now act = true)
-    (answers : ∀ q, q.isApart = false → given q = true → q.holds o.tc val entry act = true)
-    (stated : ∀ p q, given (.apart p q) = true → rowApart self o p q = true ∧ RootsKept ok p.root q.root)
+theorem rowFacts {ans : Query T → Bool} (cells : LawfulCells o.tc) (held : heldWellFormed now act = true)
+    (answers : ∀ q, q.isApart = false → ans q = true → q.holds o.tc val entry act = true)
+    (stated : ∀ p q, ans (.apart p q) = true → rowApart self o p q = true ∧ RootsKept ok p.root q.root)
     (h : RowApartOn ok self o val now act) :
-    RowFacts o.tc given val entry now act ∧ RowsClear o.tc given val now act := by
-  have rows : ∀ {p q : RPlace T} {y : Sel}, (given (.apart p q) = true ∨ given (.apart q p) = true) →
+    RowFacts o.tc ans val entry now act ∧ RowsClear o.tc ans val now act := by
+  have rows : ∀ {p q : RPlace T} {y : Sel}, (ans (.apart p q) = true ∨ ans (.apart q p) = true) →
       Cut o.tc val now act q y → (∀ x, Cut o.tc val now act p x → x.Apart y) ∧
         ∀ k z, concretize o.tc val now act (p.take k) = some z → Cut o.tc val now act (p.take k) z → y.clears z := by
     intro p q y says hy
@@ -543,13 +543,13 @@ theorem rowFacts {given : Query T → Bool} (cells : LawfulCells o.tc) (held : h
 /-- Answers, true where they were given, that separate two locations in one
 order or the other, with what the rows' answers among them say of a store. -/
 def Grounded (o : OverlapAt T) (val : Valuation) (entry now : Store) (act : ActId) (l l' : Loc T) : Prop :=
-  ∃ given : Query T → Bool, RowFacts o.tc given val entry now act ∧ RowsClear o.tc given val now act ∧
-    RowsRemoved o.tc given val now act ∧
-      (judgeLoc o.tc given l l' = .disjoint ∨ judgeLoc o.tc given l' l = .disjoint)
+  ∃ ans : Query T → Bool, RowFacts o.tc ans val entry now act ∧ RowsClear o.tc ans val now act ∧
+    RowsRemoved o.tc ans val now act ∧
+      (judgeLoc o.tc ans l l' = .disjoint ∨ judgeLoc o.tc ans l' l = .disjoint)
 
 theorem Grounded.swap {l l' : Loc T} (h : Grounded o val entry now act l l') : Grounded o val entry now act l' l :=
-  let ⟨given, facts, rows, gone, judged⟩ := h
-  ⟨given, facts, rows, gone, judged.symm⟩
+  let ⟨ans, facts, rows, gone, judged⟩ := h
+  ⟨ans, facts, rows, gone, judged.symm⟩
 
 /-- A pair separated by true answers (`SeparatedByTrue`) is so in a store in
 which the function's covers are apart, where the reference parameters the two
@@ -563,8 +563,8 @@ theorem grounded (H : CoversApart ok self o val now act)
     (held : heldWellFormed now act = true) {l l' : Loc T}
     (sep : SeparatedByTrue o.tc (o.withRow self).pr val entry act l l')
     (kept : RootsKept ok l.known.root l'.known.root) : Grounded o val entry now act l l' := by
-  obtain ⟨given, true_, sep⟩ := sep
-  have stated : ∀ p q, atRoots given l.known.root l'.known.root (.apart p q) = true →
+  obtain ⟨ans, true_, sep⟩ := sep
+  have stated : ∀ p q, atRoots ans l.known.root l'.known.root (.apart p q) = true →
       rowApart self o p q = true ∧ RootsKept ok p.root q.root := by
     intro p q h
     refine ⟨(true_ _ (atRoots_given h)).1, ?_⟩
