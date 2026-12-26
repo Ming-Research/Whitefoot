@@ -265,7 +265,7 @@ theorem endsFirst {r : Bool} (he : e ∈ stepEvents m p) (kind : e.kind = .endOf
         rw [List.countP_eq_zero]
         intro k hk gains
         obtain ⟨e₁, he₁, rfl⟩ := List.mem_map.mp hk
-        obtain ⟨s, eq, ⟨z, _, _, _, _, _, look₁, empty, _⟩ | ⟨_, _, _, _, _, _, _, effect⟩⟩ :=
+        obtain ⟨s, eq, ⟨z, _, _, _, _, _, look₁, empty, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _, effect⟩⟩ :=
           loud e₁ he₁ (HandleRoom.gains_loud gains)
         · have at_ : m.strand? a.concerns = some z := by
             rw [eq]

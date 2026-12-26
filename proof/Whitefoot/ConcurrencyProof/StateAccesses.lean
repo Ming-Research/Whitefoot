@@ -154,9 +154,9 @@ theorem taking (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
               (m.emit x.id (h.effects t₀ ++ reads.map EvKind.access)).trace[i]? = some e →
               (h.effects t₀ ++ reads.map EvKind.access)[i - m.trace.size]? = some e.kind := by
             intro i e low hi
-            have here := (trace (i - m.trace.size)).symm.trans ((by rw [Nat.add_sub_cancel' low]) ▸ hi)
-            rw [List.getElem?_map] at here
-            obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp here
+            have here := trace (i - m.trace.size)
+            rw [Nat.add_sub_cancel' low, hi, List.getElem?_map] at here
+            obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp here.symm
             exact hk
           have early : ∀ {q : Nat} {o' : ObjId} {p : Bool},
               (h.effects t₀ ++ reads.map EvKind.access)[q]? = some (.atomicEffect o' p) →
@@ -184,7 +184,7 @@ theorem taking (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
             rw [kind] at here
             have one := effects_at (early here)
             have two := effects_at hq
-            have := List.getElem?_inj (List.getElem?_eq_some_iff.mp one).1 (h.held_nodup t₀) (one.trans two.symm)
+            have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp one).1 (h.held_nodup t₀)).mp (one.trans two.symm)
             omega
         · intro i e low hi o' kind
           have mem := mem_events low hi
@@ -261,7 +261,7 @@ theorem end_at (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
 
 /-- No access of a step follows a completion of a statement on an object. -/
 theorem access_first (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (low : m.trace.size ≤ k) (hk : n.trace[k]? = some d) (kind : d.kind = .access a) :
+    (hk : n.trace[k]? = some d) (kind : d.kind = .access a) :
     ∀ l w, m.trace.size ≤ l → l < k → n.trace[l]? = some w → ∀ o', w.kind ≠ .atomicEnd o' := by
   intro l w low' less hl o' ends
   rcases ended_tail reach step low' hl ends less hk with ⟨_, is⟩ | ⟨_, is⟩ <;>
@@ -797,7 +797,7 @@ theorem classified (reach : Reaches c env (Machine.start c) n) (hi : n.trace[i]?
   rcases accesses on low here kind root with
     ⟨t, z, first, all⟩ | ⟨q, d, next, _, hd, made, same⟩ | ⟨q, d, r, less, hd, life, same⟩
   · exact .statement (all i e low here (use_of_access kind) (first i e a low here kind)
-      (access_first on.before on.step low here kind))
+      (access_first on.before on.step here kind))
   · exact .creation next (at_longer pre hd) made same
   · exact .cleanup less (at_longer pre hd) life same
 
@@ -870,7 +870,7 @@ theorem statementUsesOrdered : StatementUsesOrdered := by
     have less : k < j := Nat.lt_of_lt_of_le (StrandTrace.inside hk) after
     rcases accesses on low hi ki root with
       ⟨t, z, first, all⟩ | ⟨q, x, next, lowq, hq, made, same⟩ | ⟨q, x, r, lq, hq, life, same⟩
-    · have one := all i e low hi use (first i e a low hi ki) (access_first on.before on.step low hi ki)
+    · have one := all i e low hi use (first i e a low hi ki) (access_first on.before on.step hi ki)
       have apart : ∀ {y : Event}, y.origin = e.origin → ∀ t' z', InStatement n o t' j z' e' → ¬ Apart n y.origin e'.origin :=
         fun same _ _ two => same ▸ no_members T hi' hj ki kj root root' clash one two
       by_cases before : t ≤ k
@@ -879,7 +879,7 @@ theorem statementUsesOrdered : StatementUsesOrdered := by
       · -- The statement's effect on another object it names comes before its effect on `o`.
         have earlier : k < t := Nat.lt_of_not_le before
         have usez : z.kind.isUse = true := by obtain ⟨_, taken⟩ := one.takes; rw [taken]; rfl
-        have hz := at_made on one.effect (Nat.lt_of_le_of_lt one.after (inside hi))
+        have hz := at_made on one.effect (Nat.lt_of_le_of_lt one.after (StrandTrace.inside hi))
         obtain ⟨sz, oz⟩ := own_use on.step (Nat.le_of_lt (Nat.lt_of_le_of_lt lowk earlier)) hz usez
         exact StrandOrder.hb_trans (StrandOrder.same_hb earlier hk' one.effect (sk.trans sz.symm))
           (statement_then strands story one.start usez hj (Nat.lt_of_le_of_lt one.after lt) use' later
