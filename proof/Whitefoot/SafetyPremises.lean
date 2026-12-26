@@ -337,8 +337,10 @@ structure StatePremises : Prop where
 - `own7`, `facts` and `apart`: what the judges separate, OWN-7's judgment
   separates at the launch (#762); there the cells are lawful, the state's
   answers true and the references well formed (`LaunchFactsHold`: #762 for the
-  state, #1880 and #1881 for its answers, #814 for the references, #1967 for
-  the induction that gives them of each launching machine); and two places of
+  state, #1880 and #1881 for its answers, #2118 for them at a launch in an
+  execution that has already overlapped members, whose states need not cover it,
+  #814 for the references, #1967 for the induction that gives them of each
+  launching machine); and two places of
   different roots the state answers apart are apart as the calls reach them
   (`WidenedApartHolds`, #2018). `launchesSeparate` proves from the three that
   what the judges separate is apart.
