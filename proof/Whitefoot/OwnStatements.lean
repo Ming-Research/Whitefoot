@@ -436,7 +436,8 @@ def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : L
 /-- The typed handles an event hands on that its written accesses do not say
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
-update and a start; those of a returned value; and the object of a further
+update and a start, a self-tail call's as its last accesses leave them in their
+temporaries; those of a returned value; and the object of a further
 handle or of a begun statement, at the state type of the handle it is written
 to read. -/
 def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
@@ -448,6 +449,11 @@ def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram 
   | .share _ (.op t _) _, .create _ _ v _ _ => typedHandles c.tc t v
   | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
     handlesPassed c.tc prog f args
+  | .call f args _ _ true, _ =>
+    (List.range args.length).flatMap fun i =>
+      match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
+      | some t, some h => h.typedHandles c.tc t
+      | _, _ => []
   | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
