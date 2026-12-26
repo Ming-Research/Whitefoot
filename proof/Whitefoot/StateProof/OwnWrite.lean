@@ -326,7 +326,7 @@ theorem observe_words (i : String → Option Int) : ∀ (o : ObservationPath) (b
         · cases w with
           | none => cases sel <;> first | exact absurd h (hnone _) | cases h
           | some a =>
-            refine hhere a (.rowSlots sel) _ { absentPart base with typed := false }
+            refine hhere a (.group i sel) _ { absentPart base with typed := false }
               (List.mem_append_right _ (List.mem_singleton.2 rfl)) rfl (List.prefix_refl _) (fun _ => rfl) ?_
             cases sel <;> first | exact h | cases h
         · exact hno _ rfl (List.mem_singleton.1 h)
@@ -336,14 +336,14 @@ theorem observe_words (i : String → Option Int) : ∀ (o : ObservationPath) (b
         | none => cases hps
         | some a =>
           rcases List.mem_append.1 hx with h | h
-          · refine hhere a (.rowSlots sel) _ (absentPart base)
+          · refine hhere a (.group i sel) _ (absentPart base)
               (List.mem_append_right _ List.mem_cons_self) rfl (List.prefix_refl _) (fun _ => rfl) ?_
             cases sel <;> first | exact h | cases h
           · rcases List.mem_cons.1 h with h | h
             · exact hno _ rfl h
             · obtain ⟨k, hk, hin⟩ := List.mem_flatMap.1 h
               have hsub : ∀ y ∈ selectedParts σ i o base ty (some a) projected sel k,
-                  y ∈ positionWords σ projected base ty (some a) sel ++
+                  y ∈ positionWords σ i projected base ty (some a) sel ++
                     (absentPart base :: ks.flatMap fun k => selectedParts σ i o base ty (some a) projected sel k) :=
                 fun y hy => List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, hk, hy⟩))
               by_cases hs : ∃ lo hi, sel = .interval lo hi
