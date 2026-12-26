@@ -599,15 +599,10 @@ theorem passed_along (ps : List (String × PassMode)) (hs : List Held) {k l : Li
     rw [argsRenamed, boundArgs_renamed]
     exact hk _
 
-private theorem values_renamed (hs : List Held) :
-    ((hs.map (Held.renamed f)).filterMap fun
-      | .owned v => some v
-      | _ => none) = hs.filterMap fun
-      | .owned v => some v
-      | _ => none := by
+private theorem values_renamed (F : Held → Option Owned) (hs : List Held) (same : ∀ h, F (h.renamed f) = F h) :
+    (hs.map (Held.renamed f)).filterMap F = hs.filterMap F := by
   rw [List.filterMap_map]
-  refine congrArg (fun F => List.filterMap F hs) (funext fun h => ?_)
-  cases h <;> rfl
+  exact congrArg (fun F => List.filterMap F hs) (funext same)
 
 private theorem targets_renamed (args : List (String × Held)) (x : String) :
     (((argsRenamed f args).lookup x).bind (·.targets)).getD [] =
@@ -636,6 +631,9 @@ theorem enterTarget_along (mk : SourcePt → List Passed → P) (t : CallTarget)
     | host fn writes ends =>
       dsimp only
       rw [values_renamed]
+      rotate_left
+      · intro h
+        cases h <;> rfl
       refine ite_along ?_ ?_
       · split
         · exact .finish (.endExecution fn _ (.owned _) (some dest))
@@ -811,6 +809,33 @@ private theorem zip_walks {α : Type} (l : List α) (g : α → Place) (walks : 
     | nil => rfl
     | cons w walks => simp only [List.map_cons, List.zip_cons_cons, ih, releasesRenamed]
 
+private theorem ownedAll_pairs (args : List (String × Held)) :
+    ownedAll ((args.map fun a => (a.1, a.2.renamed f)).map (·.2)) = ownedAll (args.map (·.2)) := ownedAll_args args
+
+private theorem write_owned (p : Place) (v : Owned) {n n' : Row P} (h : Along f C n n') :
+    Along f C (.write p (.owned v) n) (.write (p.renamed f) (.owned v) n') := .write p (.owned v) trivial h
+
+private theorem write_ref (p q : Place) (ks : List Place) {n n' : Row P} (h : Along f C n n') :
+    Along f C (.write p (.ref q ks) n) (.write (p.renamed f) (.ref (q.renamed f) (ks.map (Place.renamed f))) n') :=
+  .write p (.ref q ks) trivial h
+
+private theorem write_range (p : Place) (b : RunBase) (es ks : List Place) {n n' : Row P} (h : Along f C n n') :
+    Along f C (.write p (.range b es ks) n)
+      (.write (p.renamed f)
+        (.range ⟨b.toPlace.renamed f, b.keyed⟩ (es.map (Place.renamed f)) (ks.map (Place.renamed f))) n') :=
+  .write p (.range b es ks) trivial h
+
+private theorem start_bound (e : P) (args : List (String × Held)) (dest : Place) (q : P)
+    (walk : Option (Owned → List ObjId)) :
+    Follows f (.finish (.start e args (some dest) q walk))
+      (.finish (.start e (args.map fun a => (a.1, a.2.renamed f)) (some (dest.renamed f)) q walk)) :=
+  .finish (.start e args (some dest) q walk)
+
+private theorem start_whole (e : P) (args : List (String × Held)) (q : P) (walk : Option (Owned → List ObjId)) :
+    Follows f (.finish (.start e args none q walk))
+      (.finish (.start e (args.map fun a => (a.1, a.2.renamed f)) none q walk)) :=
+  .finish (.start e args none q walk)
+
 private theorem ownedAll_one (h : Held) : ownedAll [h.renamed f] = ownedAll [h] := ownedAll_renamed (f := f) [h]
 
 private theorem releases_isEmpty (rel : List (Place × (Owned → List ObjId))) :
@@ -867,10 +892,13 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible exact .finish (.scopeExit _ _ _)
     | with_reducible exact .finish (.atomicBegin _ _ (header_along names _ _ _ _ _ _))
     | exact .finish (.scopeExit _ [(_, _)] _)
-    | (with_reducible refine edge_along names rd _ _ _ _ _ _ ?_; listed)
-    | (with_reducible refine call_along names _ _ _ ?_; listed)
+    | (with_reducible refine edge_along names rd _ _ _ _ _ _ ?_
+       listed)
+    | (with_reducible refine call_along names _ _ _ ?_
+       listed)
     | with_reducible exact target_along names _ _ _ _
-    | (with_reducible refine startTarget_along names _ _ _ ?_; rfl)
+    | (with_reducible refine startTarget_along names _ _ _ ?_
+       rfl)
     | with_reducible exact update_along names _ _
     | with_reducible exact targetUpdate_along names _ _
     | with_reducible exact tail_along names rd _ _ _
@@ -880,6 +908,11 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
        · listed)
     | with_reducible refine write_state map _ _ ?_
     | with_reducible refine .write _ _ trivial ?_
+    | with_reducible refine write_owned _ _ ?_
+    | with_reducible refine write_ref _ _ _ ?_
+    | with_reducible refine write_range _ _ _ _ ?_
+    | with_reducible exact start_bound _ _ _ _ _
+    | with_reducible exact start_whole _ _ _ _
     | (with_reducible refine takeHeld_along ?_ fun hs => ?_
        · listed)
     | with_reducible refine takeOne_along _ _ fun h => ?_
@@ -892,7 +925,7 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible refine exprs_along names _ fun hs => ?_
     | with_reducible refine ite_along ?_ ?_
     | with_reducible refine iteTo_along ?_ ?_
-    | simp only [ownedAll_one, ownedAll_renamed, List.length_map, List.length_cons, List.length_nil]
+    | simp only [ownedAll_one, ownedAll_renamed, ownedAll_pairs, List.length_map, List.length_cons, List.length_nil]
     | (cases ‹Held› <;> simp only [Held.renamed])
     | split
 
