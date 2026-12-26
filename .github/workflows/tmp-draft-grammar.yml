@@ -34,6 +34,39 @@ jobs:
           perl ../.github/run-check.pl trial cargo test --profile gate --locked --offline --lib tmp_probe -- --nocapture > "$RUNNER_TEMP/log" 2>&1 && status=0 || status=$?
           sed -n '/PROBE\|^error/,$p' "$RUNNER_TEMP/log" | cut -c1-900 | head -400
           exit $status
+  ir:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: compare the LLVM text of the container programs with the base's
+        run: |
+          base=8e17e8abd821b739490c040122e8ab3c858d8fa3
+          git fetch -q --depth 1 origin "$base"
+          git worktree add -q "$RUNNER_TEMP/base" "$base"
+          head=$PWD
+          for side in "$RUNNER_TEMP/base" "$head"; do
+            cargo fetch --locked --manifest-path "$side/compiler/Cargo.toml"
+            (cd "$side/compiler" && perl ../.github/run-check.pl trial cargo build --profile gate --locked --offline --bin whitefootc) > "$RUNNER_TEMP/log" 2>&1 || { tail -60 "$RUNNER_TEMP/log"; exit 1; }
+          done
+          same=0; bad=0
+          for path in tests/programs/containers/*.wf tests/programs/*.wf; do
+            i=0
+            for side in "$RUNNER_TEMP/base" "$head"; do
+              i=$((i+1)); rm -f "$RUNNER_TEMP/$i.ll"
+              (cd "$side" && compiler/target/gate/whitefootc --emit-llvm -o "$RUNNER_TEMP/$i.ll" "$path") > "$RUNNER_TEMP/$i.log" 2>&1 && echo 0 > "$RUNNER_TEMP/$i.status" || echo $? > "$RUNNER_TEMP/$i.status"
+              touch "$RUNNER_TEMP/$i.ll"
+            done
+            state=$(cat "$RUNNER_TEMP/1.status")
+            if cmp -s "$RUNNER_TEMP/1.ll" "$RUNNER_TEMP/2.ll" && cmp -s "$RUNNER_TEMP/1.status" "$RUNNER_TEMP/2.status"; then
+              same=$((same+1))
+              case $path in */containers/*) echo "IR same $path status $state bytes $(wc -c < "$RUNNER_TEMP/1.ll")";; esac
+            else
+              bad=$((bad+1)); echo "IR differs $path"; head -5 "$RUNNER_TEMP/2.log"; diff "$RUNNER_TEMP/1.ll" "$RUNNER_TEMP/2.ll" | head -10 || true
+            fi
+          done
+          echo "IR total same $same differs $bad"
+          test "$bad" = 0
   part:
     needs: check
     strategy:

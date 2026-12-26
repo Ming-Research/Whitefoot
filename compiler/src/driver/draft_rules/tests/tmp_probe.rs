@@ -23,6 +23,10 @@ fn tmp_probe() {
         "rel5-neg-a-route-binds-two-fields-to-one-name",
         "rel1-pos-both-ends-of-a-range-are-affine",
         "rel1-neg-both-ends-of-a-range-are-affine-unproved",
+        "rel1-pos-truth-rows-nest-over-relations",
+        "rel1-neg-truth-rows-nest-over-relations-unproved",
+        "gram10-neg-enum-multi-field-clause",
+        "gram9-neg-range-binder-call",
     ]
     .iter()
     .map(|name| {
@@ -68,7 +72,10 @@ fn tmp_probe() {
             "PROBE {name}: {}",
             verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
         );
-        for (function, decision) in made {
+        for (function, decision) in made
+            .into_iter()
+            .filter(|(_, decision)| !format!("{decision:?}").contains("NoRun"))
+        {
             println!(
                 "PROBE    {function}: {}",
                 format!("{decision:?}")

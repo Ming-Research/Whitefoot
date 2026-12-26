@@ -541,6 +541,7 @@ impl Binder<'_> {
             // symbolic constant, the value its body's reads are too.
             (Root::ConstGeneric(declaration, ty), _) => state.const_generic(*declaration, *ty).map(Some),
             (Root::DerivedConst(id, ty), _) => state.derived_const(*id, *ty).map(Some),
+            (Root::Float { ty, bits }, _) => state.float_constant(*ty, *bits),
             (Root::Result(_) | Root::Routed { .. }, _) => {
                 let Some(results) = self.results() else {
                     return Ok(None);

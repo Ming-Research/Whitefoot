@@ -38,9 +38,7 @@ pub(in crate::semantic::check) fn conversion_mode(spelling: &str) -> Option<Chec
 }
 
 /// [OP-1] the float row a named call spells.
-pub(in crate::semantic::check) fn named_float_operation(
-    spelling: &str,
-) -> Option<CheckedFloatOperation> {
+pub(in crate::semantic) fn named_float_operation(spelling: &str) -> Option<CheckedFloatOperation> {
     floating::float_operation(spelling)
 }
 

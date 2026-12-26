@@ -76,9 +76,9 @@ An ensures clause may name an integer field or measure reached from a result, or
 - rejected: an agent proposed struct field atoms in loop invariants; the owner rejected it, because a loop can carry the fields as scalars and build the value after it.
 
 ### decision routed-variant-field-postconditions
-A written routed postcondition binds one declared data field of any variant of an own enum result, after generic substitution; further fields take separate clauses.
+A routed postcondition binds declared fields of one variant of an own enum result, after generic substitution: one under the active rules, one or more under the draft's.
 - replaced: writing routes only through Result's `Ok` and Option's `Some` was on main; the owner changed it, because Halo's array-slot and node-slot indices need bounds against different tables, and type invariants already carry per-field conditional relations.
-- rejected: an agent proposed routed clauses over several fields; the owner rejected it, because a relation between variant fields needs a shared per-variant context, not the independent per-field contexts chosen here.
+- replaced: a route binding only one field in both rule sets was on main; the owner changed it, because the redesign removes restrictions and no statement form, and a `when` that binds only one field is one of those restrictions.
 
 ### decision widening-conversion-terms
 A widening conversion, a bare `cvt` total over its integer pair, stands for its operand's value in a relation term and a comparison's L0 projection; the draft keeps it in an operation's operand.
