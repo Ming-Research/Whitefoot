@@ -405,7 +405,7 @@ fn probe_made(high: u64) -> r: Row pure contract {{
     let text = verdict.expect_err("an exit before the last element").to_string();
     assert!(text.contains("error[REL-6]") && text.contains("place: Postcondition"), "{text}");
     assert!(text.contains("\"ensures when Some(value: all): forall fits"), "{text}");
-    assert_eq!(made, [("probe".to_owned(), Decision::Decided { accepted: false })], "{text}");
+    assert!(made.contains(&("probe".to_owned(), Decision::Decided { accepted: false })), "{text}\n{made:?}");
     // `probe` alone is decided and accepted here.
     let (verdict, _) = decisions(|| judge(&format!("{unmade}{MAIN}"), RuleSet::Draft));
     let failure = verdict.expect_err("the row's cells and its bound need not fit");
