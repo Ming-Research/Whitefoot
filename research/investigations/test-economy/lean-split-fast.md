@@ -340,7 +340,9 @@ UTC unless said:
 - Jobs of other projects: 1.5 on average, 21 at most, over 10 for 465 s.
 - Checks before a work's turn: 3 at most.
 
-So 120 = 70 for `fast.yml` + 31 + 10 + 9.
+F below is the most jobs `fast.yml` may hold for a check to divide. Of 120,
+66 leaves 54: 31 for a check before a merge, 3 for checks before a turn and 20
+for other projects.
 
 ### The rule replayed
 
@@ -358,10 +360,14 @@ the same rule, else one.
 | no division | 0 / 0 / 152 | 1,513 | 20, 38, 41 |
 | the limit of eight runs | 83 / 0 / 69 | 1,192 | 39, 67, 70 |
 | 60 | 79 / 22 / 51 | 1,148 | 40, 68, 72 |
-| **70** | **107 / 11 / 34** | **1,084** | **45, 84, 91** |
+| **66** | **96 / 15 / 41** | **1,109** | **43, 81, 88** |
+| 70 | 107 / 11 / 34 | 1,084 | 45, 84, 91 |
 | 75 | 115 / 9 / 28 | 1,062 | 46, 85, 91 |
 | no limit | 150 / 0 / 2 | 948 | 53, 119, 126 |
 
 The replay of the limit of eight gives 83 divided against 76 recorded, as it
 leaves out the runs of tests only that the script counted. The jobs can pass F
 because a check on one machine, and every other job, start regardless.
+
+66 is taken: the most `fast.yml` held in the replay, 88, and one check before a
+merge, 31, are 119. At 70 they are 122.
