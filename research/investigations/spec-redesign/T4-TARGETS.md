@@ -85,18 +85,14 @@ They were placed by running them: one file held the eighteen lines the item firs
 release-cell case, and the ledger test printed the verdict the draft front end reached for each (run 47944561169);
 three held (`const2-neg-enum-const-with-a-window-payload`, `type9-neg-map-box-content`, `type9-neg-map-field`) and the
 release-cell case held once its source was respelled. `type9-neg-map-box-content` and `type9-neg-map-field` moved to
-`t4.jsonl`. The window-payload case held only because the draft refuses every enum const, so it went back to the ready
-lines (a test review point); #2079 moved it into `t4.jsonl`, since a ready line the draft reaches fails the ledger
-test, and an entry holds the case to its target while #1946 admits the enum consts. Each
+`t4.jsonl`. The window-payload case held only because the draft refused every enum const, so it went back to the ready
+lines (a test review point) until #1946 admitted them. Each
 line moves into `t4.jsonl` when the block named beside it merges and the ledger test holds it; the block that moves it
 runs the ledger test first, and a line that still misses is a defect of the block or of the line, never a reason to
 change a verdict.
 
 | Line | Target | The draft reaches today | Moved by |
 | --- | --- | --- | --- |
-| `const2-neg-enum-not-const-eligible` | accept | reject CONST-2 at the type `Mode` | C11 property table (#478): CONST-2 reads the Placement cell of the type and its owned parts [CONST-2, TYPE-12]; today the check reads a closed list that has no enum |
-| `const2-pos-enum-const-with-payload` | run 7 | reject CONST-2 at the type | C11 |
-| `const2-pos-prelude-enum-consts` | run 9 | reject CONST-2 at `Bool` | C11 |
 | `inv1-neg-expired-operation-proof-name` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | reject INV-1 at the name in `use 3 times cvt;` | in the ledger since item 2079 |
 | `win3-neg-arm-rest-covers-linear-payload` | reject PROV-7 | reject WIN-3 at the arm; WIN-3's destinations are WIN-3, WIN-4, STOR-3 and PROV-6 | in the ledger since item 2079 |
 
@@ -115,9 +111,8 @@ replaced by its one-object form with `map_new` and `shared_new`:
 | `type9-pos-map-type-argument-behind-a-handle` | `t4.jsonl` | `type9-pos-map-type-argument-behind-a-handle-one-object` |
 
 `const2-neg-enum-const-with-a-window-payload` initialises its const with the payload-free variant `Held::Empty()`, so
-the payload field `Slots<u64, 2>` is the only thing that can refuse it once the enum row admits a const. Today the draft
-refuses every enum const, whatever its payload, so its entry in `t4.jsonl` holds for that reason; once the three accepted
-enum cases hold, it holds only where the payload's cell is read.
+the payload field `Slots<u64, 2>` is the only thing that can refuse it. #1946 admits an enum const whose owned parts
+may be a const, so the case holds for that reason, and it moved into `t4.jsonl` with the three accepted enum cases.
 
 `inv1-neg-expired-operation-proof-name` writes `use 3 times cvt;`, a decimal multiplicity of a bare name, which the
 draft's `proof_use` does not derive [GRAM-4]. Its question, that a name whose loop has ended cannot be cited, is asked by

@@ -203,7 +203,7 @@ theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
       subst u
       rcases ha with ha | ha
       · exact .inl (by simpa [Sel.places, Held.targets] using ha)
-      · exact .inr (by simpa [Sel.base?, Held.base] using ha)
+      · exact .inr ha
 
 end
 
@@ -215,7 +215,7 @@ theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
     ∃ u, rootSel s act p.root = some u ∧ Joins.Encloses (some u) x.places x.base? := by
   have own : Joins.Encloses (concretize tc val s act p) x.places x.base? := by
     rw [sel]
-    refine ⟨fun w hw => ⟨w, hw, ov_covers_refl w⟩, ?_⟩
+    refine ⟨fun w hw => .of_mem hw (ov_covers_refl w), ?_⟩
     intro b hb
     cases x with
     | one => cases hb

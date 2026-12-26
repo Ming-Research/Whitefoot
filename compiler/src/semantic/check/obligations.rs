@@ -296,13 +296,17 @@ impl Records<'_> {
             // a certificate; without one, AUTO proves its target.
             CheckedStatement::Proof(proof) => {
                 self.relation(RelationPlace::LocalInvariant, &proof.node_path, |records| {
-                    records.affine_relation(&proof.target);
+                    if let Some(target) = &proof.target {
+                        records.affine_relation(target);
+                    }
                 });
                 self.owed_in = OwedIn::CertificateStep;
                 for written_use in &proof.uses {
                     match &written_use.source {
                         CheckedProofUseSource::Relation(relation) => self.affine_relation(relation),
-                        CheckedProofUseSource::Named(_) | CheckedProofUseSource::Range(_) => {}
+                        CheckedProofUseSource::Named(_)
+                        | CheckedProofUseSource::Range(_)
+                        | CheckedProofUseSource::Moved => {}
                     }
                 }
                 self.owed_in = OwedIn::Body;

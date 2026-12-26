@@ -95,13 +95,13 @@ out here.
 | ready lines | 178 | 150 |
 | manifest cases that owe an entry | 49 | 42 |
 | rejections that meet their target only through the rule map | 222 | 260 |
-| ready lines whose target is reached | | 1, `const2-neg-enum-const-with-a-window-payload`, which its line said to keep and which #2079 moved into the ledger |
+| ready lines whose target is reached | | 1, `const2-neg-enum-const-with-a-window-payload`, which its line said to keep; it is in the ledger since #1946 |
 
 `map-only.tsv` lists the 260: the case, the rule id the compiler cites, the
 target's id and how many destinations the cited id has. They form 34 pairs of
 ids. 64 of them, those that go from FN-8, FN-9, INV-1, RANGE-1, TYPE-11 or
 CALL-4 to a REL rule, come from the active formation judging a clause first,
-which #1946 changes; the other 196 are citations alone, which #2079 changes.
+which #1946 changed; the other 196 are citations alone, which #2079 changed.
 
 22 ready lines wait for a front end that reads the draft's grammar. Under
 `RuleSet::Draft` the compiler still parses with the active grammar. #2101 changes

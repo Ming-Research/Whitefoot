@@ -27,7 +27,7 @@ variable {σ : StateSetting} {L : Labels}
 /-- A value with its parts left out. -/
 def topOf : Owned → Owned
   | .agg _ t _ => .agg false t .nil
-  | .keyed _ => .keyed .nil
+  | .keyed _ => .keyed (.nil false)
   | w => w
 
 theorem topOf_int (a : Owned) : intLeaf (topOf a) = intLeaf a := by cases a <;> rfl

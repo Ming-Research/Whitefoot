@@ -25,6 +25,7 @@ use super::super::model::{
     FloatType, IntegerType,
 };
 use super::super::places::{PlaceRoot, PlaceSets, Places, ResolvedPlace};
+use super::generics::GenericSubstitution;
 use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
@@ -1618,6 +1619,93 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(TypedExpression::owned(expression, effects))
     }
 
+    /// The constructor the prelude variant `id` names at `node`, which writes
+    /// its nominal's arguments. `True` and `False` construct no nominal.
+    pub(super) fn prelude_constructor(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        id: crate::BuiltinPreludeId,
+        substitution: &GenericSubstitution,
+    ) -> Result<Constructor, CheckStop> {
+        Ok(match id {
+            // [TYPE-5] the prelude generic nominals are constructed
+            // through these variant constructors, and they write the
+            // nominal's arguments in every position, mandatorily:
+            // `None()` has no operand to supply them and construction
+            // never consults an expected nominal type [TYPE-6]. The
+            // written arguments are read here exactly as
+            // `generic_substitution` reads a source generic's, so both
+            // classes cite TYPE-5 at the complete `construct`.
+            crate::BuiltinPreludeId::NONE | crate::BuiltinPreludeId::SOME => {
+                let value = self.option_type_argument_with(
+                    check_context,
+                    node,
+                    substitution,
+                )?;
+                Constructor::Enum {
+                    nominal: self
+                        .types
+                        .prelude_nominal(super::PreludeType::Option(value))?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::SOME),
+                }
+            }
+            crate::BuiltinPreludeId::OK | crate::BuiltinPreludeId::ERR => {
+                let (ok, error) = self.result_type_arguments_with(
+                    check_context,
+                    node,
+                    substitution,
+                )?;
+                Constructor::Enum {
+                    nominal: self
+                        .types
+                        .prelude_nominal(super::PreludeType::Result(ok, error))?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::ERR),
+                }
+            }
+            crate::BuiltinPreludeId::OVERFLOW => Constructor::Enum {
+                nominal: self.types.prelude_nominal(super::PreludeType::Overflow)?,
+                variant: 0,
+            },
+            crate::BuiltinPreludeId::DIVIDE_BY_ZERO | crate::BuiltinPreludeId::DIV_OVERFLOW => {
+                Constructor::Enum {
+                    nominal: self.types.prelude_nominal(super::PreludeType::DivError)?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::DIV_OVERFLOW),
+                }
+            }
+            crate::BuiltinPreludeId::OPEN
+            | crate::BuiltinPreludeId::WRITTEN
+            | crate::BuiltinPreludeId::KILLED => Constructor::Enum {
+                nominal: self
+                    .types
+                    .prelude_nominal(super::PreludeType::DecisionState)?,
+                variant: match id {
+                    crate::BuiltinPreludeId::OPEN => 0,
+                    crate::BuiltinPreludeId::WRITTEN => 1,
+                    _ => 2,
+                },
+            },
+            crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
+                Constructor::Enum {
+                    nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
+                }
+            }
+            crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
+                nominal: self
+                    .types
+                    .prelude_nominal(super::PreludeType::NarrowError)?,
+                variant: 0,
+            },
+            _ => {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(UnsupportedSemanticFeature::PreludeNominalValues, node);
+            }
+        })
+    }
+
     pub(super) fn check_construct(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -1767,82 +1855,9 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 self.source_constructor(check_context, node, declaration, &function.substitution)?
             }
-            ResolvedTarget::Prelude(id) => match id {
-                // [TYPE-5] the prelude generic nominals are constructed
-                // through these variant constructors, and they write the
-                // nominal's arguments in every position, mandatorily:
-                // `None()` has no operand to supply them and construction
-                // never consults an expected nominal type [TYPE-6]. The
-                // written arguments are read here exactly as
-                // `generic_substitution` reads a source generic's, so both
-                // classes cite TYPE-5 at the complete `construct`.
-                crate::BuiltinPreludeId::NONE | crate::BuiltinPreludeId::SOME => {
-                    let value = self.option_type_argument_with(
-                        check_context,
-                        node,
-                        &function.substitution,
-                    )?;
-                    Constructor::Enum {
-                        nominal: self
-                            .types
-                            .prelude_nominal(super::PreludeType::Option(value))?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::SOME),
-                    }
-                }
-                crate::BuiltinPreludeId::OK | crate::BuiltinPreludeId::ERR => {
-                    let (ok, error) = self.result_type_arguments_with(
-                        check_context,
-                        node,
-                        &function.substitution,
-                    )?;
-                    Constructor::Enum {
-                        nominal: self
-                            .types
-                            .prelude_nominal(super::PreludeType::Result(ok, error))?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::ERR),
-                    }
-                }
-                crate::BuiltinPreludeId::OVERFLOW => Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::Overflow)?,
-                    variant: 0,
-                },
-                crate::BuiltinPreludeId::DIVIDE_BY_ZERO | crate::BuiltinPreludeId::DIV_OVERFLOW => {
-                    Constructor::Enum {
-                        nominal: self.types.prelude_nominal(super::PreludeType::DivError)?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::DIV_OVERFLOW),
-                    }
-                }
-                crate::BuiltinPreludeId::OPEN
-                | crate::BuiltinPreludeId::WRITTEN
-                | crate::BuiltinPreludeId::KILLED => Constructor::Enum {
-                    nominal: self
-                        .types
-                        .prelude_nominal(super::PreludeType::DecisionState)?,
-                    variant: match id {
-                        crate::BuiltinPreludeId::OPEN => 0,
-                        crate::BuiltinPreludeId::WRITTEN => 1,
-                        _ => 2,
-                    },
-                },
-                crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
-                    Constructor::Enum {
-                        nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
-                    }
-                }
-                crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
-                    nominal: self
-                        .types
-                        .prelude_nominal(super::PreludeType::NarrowError)?,
-                    variant: 0,
-                },
-                _ => {
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(UnsupportedSemanticFeature::PreludeNominalValues, node);
-                }
-            },
+            ResolvedTarget::Prelude(id) => {
+                self.prelude_constructor(check_context, node, id, &function.substitution)?
+            }
             _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
         };
         let declared_fields = match constructor {
@@ -2204,7 +2219,8 @@ impl<'unit> TypeContext<'unit> {
                 crate::semantic::CheckedValue::Array { elements, .. } => {
                     pending.extend(elements);
                 }
-                crate::semantic::CheckedValue::Struct { ty, fields } => {
+                crate::semantic::CheckedValue::Struct { ty, fields }
+                | crate::semantic::CheckedValue::Enum { ty, fields, .. } => {
                     if !spellings.contains_key(ty)
                         && let Ok(name) = self.checked_type_name(*ty)
                     {

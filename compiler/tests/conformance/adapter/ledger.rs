@@ -13,11 +13,13 @@
 //! specification's ids and a target cites the draft's. A rule the draft
 //! defines and the active specification does not, which the compiler cites
 //! only under the draft's rules, is compared as itself. A `run` target whose
-//! program makes a map with `map_new`, or names a cancellation state with
-//! `cancel_state`, is built under the draft's rules, sequentially and with the
-//! `--par` lowering, and run, and each exit status is compared: the draft lowers
-//! maps its own way, and it relates the targets of a statement that names a
-//! cancellation state by rules of its own [SHARE-2]. Every other `run` target is
+//! program makes a map with `map_new`, names a cancellation state with
+//! `cancel_state`, or declares a const whose value holds a construction, is
+//! built under the draft's rules, sequentially and with the `--par` lowering,
+//! and run, and each exit status is compared: the draft lowers maps its own
+//! way, it relates the targets of a statement that names a cancellation state
+//! by rules of its own [SHARE-2], and it alone admits a const of an enum
+//! [CONST-2], which no active lowering has met. Every other `run` target is
 //! compared as acceptance: its draft lowering is the active one, which the walk
 //! runs.
 //! A manifest case with neither an entry nor a ready line keeps its verdict,
@@ -425,7 +427,8 @@ fn reach_under_draft(entry: &Entry) -> Verdict {
 }
 
 /// The exit status of the case `id` in `directory`, built under the draft's
-/// rules, where its program makes a map or names a cancellation state;
+/// rules, where its program makes a map, names a cancellation state or
+/// declares a const that holds a construction;
 /// acceptance for any other.
 /// The sequential and the parallel build must reach one status.
 fn run_under_draft(directory: &Path, id: &str) -> Verdict {
@@ -433,7 +436,11 @@ fn run_under_draft(directory: &Path, id: &str) -> Verdict {
         return Verdict::Accept;
     };
     let text = String::from_utf8_lossy(&source);
-    if !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
+    let constructed = text
+        .split("\nconst ")
+        .skip(1)
+        .any(|declared| declared.split(';').next().is_some_and(|value| value.contains('(')));
+    if !constructed && !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
         return Verdict::Accept;
     }
     let logical = format!("{id}.wf");

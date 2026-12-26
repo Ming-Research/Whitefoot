@@ -134,8 +134,8 @@ From `T1-TARGETS.md` (13): `ent5-pos-header-real-boundary`, `ent5-neg-offset-der
 fixes, `call4-neg-result-field-stored-in-array-element`, `rel2-pos-cancelling-products-fold-exactly` and the four
 `ent5-pos-header-*-certificate-deleted` new cases (run 50813755215).
 
-`const2-neg-enum-const-with-a-window-payload` (T4) passes only because the draft front end refuses every enum const
-(`T4-TARGETS.md`); it stayed a ready line here, and #2079 moved it into `t4.jsonl`. The five passing pending type11 lines are left to item
+`const2-neg-enum-const-with-a-window-payload` (T4) passed only because the draft front end refused every enum const
+(`T4-TARGETS.md`), so it stayed a ready line here; it is in `t4.jsonl` since #1946 admitted them. The five passing pending type11 lines are left to item
 891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` was not reached then and is in `t1.jsonl` since #1656.
 
 ## Stage II: type invariants
@@ -186,14 +186,12 @@ These lines of T3 and T4 about a type invariant wait:
 - `type11-neg-shared-close-function-actual`: a function formal's contract stops as unsupported; the switch;
 - the three arena lines of stage III's table: the active front end refuses the form; the switch.
 
-### A constant that waits
+### A constant of an invariant only the new checker forms
 
-The new checker judges functions and no constant. A constant whose type declares an invariant that the active checker
-has no form of, one of a generic struct or of a relation wider than TYPE-11's comparison, therefore stops as unsupported
-(`UnjudgedConstantInvariant`), whether or not its value satisfies the invariant. The draft judges it [INV-2, CONST-2].
-It waits for the switch, item 480, which takes constants off the active checker. The test
-`a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported` pins the stop. An invariant inactive at
-the constant's instance [REL-3] is not owed and stops nothing.
+The new checker judges a constant's values against every invariant its type declares, at the declaration [INV-2,
+CONST-2]: one whose values satisfy it is accepted and one whose values do not is rejected at REL-6 (item 1946; the
+`inv2-*-a-constant-*` cases). Until then such a constant stopped as unsupported, whatever its values. An invariant
+inactive at the constant's instance [REL-3] is not owed.
 
 ### An element a function leaves broken
 
