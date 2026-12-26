@@ -140,15 +140,15 @@ structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame S
   slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
     f.readAct = []
 
-/-- Away from a counted loop's header and from the edge out of a run, the row
-outside any member is the source's. -/
+/-- Away from a counted loop's header, from the point after its iterations and
+from the edge out of a run, the row outside any member is the source's. -/
 private theorem plainRow_source {c : SiteCode} {pt : SourcePt} {act : ActId} (header : (pt.phase == 2) = false)
-    (leave : (pt.phase == runLeavePhase) = false) :
+    (after : (pt.phase == loopLaunchPhase) = false) (leave : (pt.phase == runLeavePhase) = false) :
     c.plainRow pt act = sourceRowOf c.base.params c.base.source posInfo pt act := by
   unfold SiteCode.plainRow
   split
   · rfl
-  · simp only [header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  · simp only [header, after, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
     {f g : Frame SourcePt} (called : g.point.callAct? = some act) (returns : g.point.returnsMember = true)
@@ -264,7 +264,8 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
         split
         · rcases resume_came _ _ _ _ _ next with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> omega
         · exact .inl (show (1 : Nat) < 4 by decide)
-      have header : (f.point.phase == 2) = false ∧ (f.point.phase == runLeavePhase) = false := by
+      have header : (f.point.phase == 2) = false ∧ (f.point.phase == loopLaunchPhase) = false ∧
+          (f.point.phase == runLeavePhase) = false := by
         have came : f.point.phase = 0 ∨ f.point.phase = 5 ∨ f.point.phase = 7 ∨ f.point.phase = 1 ∨
             f.point.phase = 3 := by
           rw [point]
@@ -278,7 +279,7 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
             · exact .inr (.inr (.inr (.inl h)))
             · exact .inr (.inr (.inr (.inr h)))
           · exact .inr (.inr (.inr (.inl rfl)))
-        rcases came with h | h | h | h | h <;> rw [h] <;> exact ⟨rfl, rfl⟩
+        rcases came with h | h | h | h | h <;> rw [h] <;> exact ⟨rfl, rfl, rfl⟩
       refine SitePlaces.no_slots early ?_
       rw [own]
       show Begins _ ((R.code src).rowAt f.point f.act)
@@ -287,7 +288,7 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
       · exact launch_begins names _ _ _
       · rw [plain]
         show Begins _ ((R.code src).plainRow f.point f.act)
-        rw [plainRow_source header.1 header.2]
+        rw [plainRow_source header.1 header.2.1 header.2.2]
         exact fresh_begins names plain fresh _
 
 end Whole
