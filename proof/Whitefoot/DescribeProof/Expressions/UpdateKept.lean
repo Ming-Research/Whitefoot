@@ -121,22 +121,22 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) {a : Access}
     (size : (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length +
       (resolveAccesses d.widths d.context (d.after pre) p).length)
-    (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a (targetAccess d pre p) = true)
+    (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a (targetAccess d.context (d.after pre) p) = true)
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a
-      (targetAccess d pre p) = true) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
+      (targetAccess d.context (d.after pre) p) = true) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
     (apart : ∀ l ∈ resolve (d.after pre) p,
       (∀ t ∈ g.targets, mayPrefixOrSelf d.context.tc d.context.proves l t = false) ∧
         ∀ k ∈ g.dependencies, mayPrefixOrSelf d.context.tc d.context.proves l k.selector = false) {h : Held}
     {ts : List Place} (stored : I.s₁.root? (.binding d.f.act g.name) = some h) (targets : h.targets = some ts)
     {z : Place} (hz : z ∈ ts ∨ z ∈ h.support.places) : a.place.covers z = false := by
-  have target : targetAccess d pre p = ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ := by
+  have target : targetAccess d.context (d.after pre) p = ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ := by
     simp only [targetAccess, take, ↓reduceIte]
   rw [target] at matched held
   have shape : accs d pre (.update p f args ws) = resolveAccesses d.widths d.context (d.after pre) p ++
       ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ ::
         args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) := by
     rw [← target]
-    exact List.append_assoc _ [targetAccess d pre p] _
+    exact List.append_assoc _ [targetAccess d.context (d.after pre) p] _
   have memp : (⟨.consume, resolve (d.after pre) p, true, some p, none⟩ : SAccess Ty) ∈
       accs d pre (.update p f args ws) := by rw [shape]; simp
   have memq : p ∈ (Ev.update p f args ws).places := List.mem_cons_self
@@ -230,12 +230,12 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     (eq : accs d pre (.update p f args ws) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : args = l ++ x :: r) {left' : List (SAccess Ty)}
-    (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d pre p]) ++
+    (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {y : String}
     (through : Through d.context q y) : refValid (CutRow.logged d d.events) (.binding d.f.act y) = true := by
-  obtain ⟨_, clean, rooted⟩ := update_judged I
-  obtain ⟨_, _, _, _, _, _, struck, _, _⟩ := argument_state I hx hq
+  obtain ⟨_, clean, rooted⟩ := update_judged I.judged
+  obtain ⟨_, _, struck, _⟩ := argument_state I.judged hx hq d.widths
   have rooted : ∀ y ∈ l, Rooted y := fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)
   have live := selectors_live d I.ordinary I.inside
   have le : (RowEvent.accesses I.acc₁).length ≤ d.made := by
@@ -245,7 +245,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
   have since : ∀ i s, (RowEvent.accesses I.acc₁).length ≤ i → i < d.made →
       (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some s → s.kind ≠ .read →
         (i = (nodeAccesses d.widths d.context d.input pre).length +
-          (resolveAccesses d.widths d.context (d.after pre) p).length ∧ s = targetAccess d pre p) ∨
+          (resolveAccesses d.widths d.context (d.after pre) p).length ∧ s = targetAccess d.context (d.after pre) p) ∨
         (s.kind = .consume ∧ s.updateTarget = false ∧ ∃ y ∈ l.flatMap (takes d.context), Strikes s y) := by
     intro i s low high at_ nonread
     rw [I.count₁] at low
