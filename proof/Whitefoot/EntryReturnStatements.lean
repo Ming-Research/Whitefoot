@@ -69,9 +69,10 @@ found as it was before the call (`lookupsKept`); that the call brings into view
 no part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
-(`CallEnds`): the return has its history, the clauses read its store through the
-parameters, and each place the call writes holds after it what that machine
-holds there. -/
+(`CallEnds`): the clauses read its store through the parameters, and each place
+the call writes holds after it what that machine holds there. The return has
+the history of the machine it goes on from (`Control.goesOnFrom`), which is
+`atEnd` but at the join of a started call. -/
 structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
@@ -85,7 +86,7 @@ structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine So
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) →
     CallReturned (R.setting src) st info v a1 a2 params result
   ended : CallEnds R src prior s made earlier g store events params atEnd c
-  history : a2.history = R.history src atEnd.trace
+  history : a2.history = R.history src (c.goesOnFrom made atEnd).trace
   reads : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
   written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     ∀ w ∈ callPlaces (R.setting src) st info v a1.store, a2.store.get? w.2 = atEnd.store.get? w.2

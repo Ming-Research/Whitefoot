@@ -4,16 +4,17 @@ import Fixtures.StartedArguments
 # The references a caller has at a join
 
 A started call can end long before its caller joins it [WAIT-3], and the
-caller can bind a reference in between. `StoreKept.history` gives the arrival
-after a call the history of the machine in which the call ended (`CallEnds`).
-Of a join that machine is the end of the started context, in which such a
-reference is not bound yet. The act that takes the result keeps the validity of
-every other root's reference (`declare_keeps`), and the caller's arrival after
-the join has to count each as the moment does (`Reader.validAt`). So
-`JoinGuarantees` fails of `bound`: at its join of `a` the state has `p`, which
-the end of `a`'s call counts as invalid and the moment as valid.
+caller can bind a reference in between. So the arrival after a join has the
+history of the machine that made the join's row (`Control.goesOnFrom`), and not
+that of the machine in which the call ended, as after a call that ran in the
+caller's strand.
 
-The machine that made the join's row counts every root as the moment does.
+In `bound` the context of `a` has ended when `main` binds `p`. The end of the
+call counts `p` as invalid, since it is not bound yet. The act that takes the
+result keeps the validity of every other root's reference (`declare_keeps`),
+and the caller's arrival after the join has to count each as the moment does
+(`Reader.validAt`), which counts `p` as valid. The machine that made the join's
+row counts every root as the moment does.
 -/
 
 namespace JoinHistories
