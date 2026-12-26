@@ -153,6 +153,13 @@ fn by_cases(goal: &str) -> Vec<(String, String)> {
         add("pair chosen inside", chosen(goal, "", ("  let p = Both(n: 0_u64, most: 0_u64);\n", "  let q = Both(n: 0_u64, most: 0_u64);\n"), "    let w = a;\n    if f0 {\n      set w = b;\n    }\n    let m = w^.len;\n    let k = w^.cap;\n    set NAME = Both(n: m, most: k);\n", "n: END.n, most: END.most", joins));
         add("row inside", chosen(goal, "  let c = a^.cap;\n", ("  let p = Count(n: c);\n", "  let q = Count(n: c);\n"), "    if f0 {\n      if a^.len < a^.cap {\n        place_back(window: a, value: 1_u64);\n      }\n    }\n    let m = a^.len;\n    set NAME = Count(n: m);\n", "n: END.n, most: c", joins));
     }
+    let stated = out.iter().filter(|(name, _)| name.contains("pair")).map(|(name, text)| {
+        let pad = "    let k = w^.cap;\n";
+        assert!(text.contains(pad));
+        (format!("{name}, stated"), text.replace(pad, &format!("{pad}    invariant known: m <= k;\n")))
+    });
+    let stated = stated.collect::<Vec<_>>();
+    out.extend(stated);
     out
 }
 

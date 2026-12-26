@@ -10,6 +10,7 @@ fn after(v: &Slots<Box<Array<u8, 2>>, 2>, other: &Box<Array<u8, 2>>, i: u64, j: 
   requires v^.len == 2_u64;
   requires i < 2_u64;
   requires j < 2_u64;
+  ensures v^.len == 2_u64;
 } {
   let kept = &v^[j].inner;
   set v^[i] = renew(old: move v^[i], seen: other);
