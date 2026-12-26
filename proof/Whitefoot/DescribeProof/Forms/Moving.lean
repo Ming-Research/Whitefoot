@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Eaten
+import Whitefoot.DescribeProof.Forms.MovedRead
 
 /-!
 # The operands of a row that moved a part (part L8, #2122)
@@ -7,7 +8,9 @@ A row that moves a part of an owner leaves the owner without it at once, while
 its acts read the part and end the owner after the last operand. In between
 the row and its acts stand at two stores (`Ahead`). An operand evaluated there
 takes its acts as one at one store does: `does_ahead_atom` and
-`does_ahead_place` are `does_expr` and `does_place` for such a row.
+`does_ahead_place` are `does_expr` and `does_place` for such a row,
+`does_ahead_declare` is `does_write` for the binding that holds an operand, and
+`does_ahead_moved` moves a part out of its owner.
 -/
 
 namespace Kernel
@@ -84,6 +87,18 @@ theorem Ahead.walk (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) (reco
   owned := fun q mem => by
     rw [eats.kept q mem]
     exact h.owned q mem
+  rooted := by
+    obtain ⟨after, listed⟩ := edge
+    have formed := row.formed _ after listed
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    have admits := acts_covered row.laws along.taken row.wellFormed formed.1 along.admits
+    obtain ⟨_, _, places⟩ := acts_keep row.laws more admits.1 formed.2 admits.2
+    intro q mem
+    obtain ⟨r, inside, p, at_, same⟩ := h.rooted q mem
+    obtain ⟨r', inside', eq⟩ := acts_roots row.laws admits.1 formed.2 eating inside
+    refine ⟨r', by rw [State.applyAll_append]; exact inside', p, ?_, same⟩
+    rw [eq, places _ (unplaced_eating eating _)]
+    exact at_
   valid := by
     rw [State.applyAll_append]
     exact valid
@@ -209,6 +224,280 @@ theorem does_ahead_place (row : AtRow R src env m prior s f st0 strand fn pt pi 
     unfold Does
     rw [run]
     exact goes
+
+/-- A write to a binding whose place was no root's: the row binds an operand it
+holds, as the acts declare it. -/
+theorem does_ahead_declare (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
+    (recording : m.record = true) {y root x ver : String} {name : String} {h : Held} {next : Row SourcePt}
+    (along : Along R src m prior s f st0 inputs done a held)
+    (edge : OnEdge R src f st0 (done ++ [.declare y root x ver]))
+    (written : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      WrittenAt (st0.applyAll done) v a (Place.binding f.readAct name) (some h) (.declare y root x ver))
+    (ahead : Ahead R src m s f st0 strand (.write (Place.binding f.readAct name) h next) acc done a taken s0)
+    (rest : ∀ b out s1 acc, Along R src m prior s f st0 inputs (done ++ [.declare y root x ver]) b out →
+      Ahead R src m s f st0 strand next acc (done ++ [.declare y root x ver]) b taken s1 → b.place = a.place →
+      Does strand.reach Post (R.SiteReached src) next s1 acc) :
+    Does strand.reach Post (R.SiteReached src) (.write (Place.binding f.readAct name) h next) s0 acc := by
+  have same : (Place.binding f.readAct name).redirectBy strand.reach.redirect = Place.binding f.readAct name := by
+    rw [row.plain]
+    rfl
+  have put : ∀ t : Store, t.put (Place.binding f.readAct name) (some h) =
+      some (t.setRoot (.binding f.readAct name) (some h)) := fun _ => rfl
+  cases hd : ({ kind := .write, place := Place.binding f.readAct name } : Access).defined s0
+      strand.reach.writeHolding with
+  | false =>
+    refine ⟨fun t' events c eq => ?_, fun why eq owner => ?_⟩ <;> simp only [execRow, same, hd] at eq
+    · cases eq
+    · rw [← RowResult.stuck.inj eq, ownership_owns.2.2.2] at owner
+      cases owner
+  | true =>
+    have move : RowAdvance strand.reach (.write (Place.binding f.readAct name) h next) s0
+        { kind := .write, place := Place.binding f.readAct name }
+        (RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct name } (Place.binding f.readAct name) h) next
+        (s0.setRoot (.binding f.readAct name) (some h)) := .write (by rw [same]) hd (put s0)
+    obtain ⟨b, out, more, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_ _ (st0.applyAll done) a
+      held acc (along.inRow ahead.valid edge) (Place.binding f.readAct name) (some h) _ written
+      (fun _ => .inl ⟨_, _, _, _, _, _, ahead.path, move, by simp, rfl⟩) (put a.store)
+    obtain ⟨after, listed⟩ := edge
+    have formed := row.formed _ after listed
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    obtain ⟨_, v, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed.1 along.admits
+    have at_ : a.place root = some (Place.binding f.readAct name) := (written v holds covers).1
+    have fresh : FreshPlacement (st0.applyAll done) a (Place.binding f.readAct name) ∧
+        historyAfter (st0.applyAll done) a b (Place.binding f.readAct name) (some h)
+          (.write (Place.binding f.readAct name)) = true := by
+      cases more with
+      | cons _ _ _ _ _ _ _ _ here done_ =>
+        cases done_
+        obtain ⟨batch, _, p, place', put', _, _, _, _, fresh, _, hist⟩ := here v holds covers
+        rw [placed, at_] at place'
+        cases place'
+        rw [store] at put'
+        have value := congrArg (·.bind fun t => t.root? (.binding f.readAct name)) put'
+        rw [show a.store.put (Place.binding f.readAct name) _ = some (a.store.setRoot (.binding f.readAct name) _) from rfl]
+          at value
+        simp only [Option.bind_some, Store.root?_setRoot_self] at value
+        rw [value] at hist
+        exact ⟨fresh, hist⟩
+    obtain ⟨fresh, hist⟩ := fresh
+    have off : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → q.root ≠ .binding f.readAct name := by
+      intro r mem q at_ same
+      have no := fresh r mem q at_
+      simp [Place.overlaps, Place.covers, Place.binding, same] at no
+    have apart : ∀ q ∈ taken, q.root ≠ .binding f.readAct name := by
+      intro q mem
+      obtain ⟨r, inside, p, at_, same⟩ := ahead.rooted q mem
+      rw [← same]
+      exact off r inside p at_
+    have holed : Holed taken (s0.setRoot (.binding f.readAct name) (some h)) b.store := by
+      have closed := ahead.holed.close (.binding f.readAct name) (some h)
+      rw [List.filter_eq_self.2 fun q mem => by simp [apart q mem]] at closed
+      rw [store]
+      exact closed
+    have kept : ∀ q : Place, q.root ≠ .binding f.readAct name → b.store.get? q = a.store.get? q := by
+      intro q ne
+      rw [store]
+      exact Store.get?_setRoot_other _ _ ne
+    have trace : rowTrace m s (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct name }
+          (Place.binding f.readAct name) h) = Creation.appendEvents (rowTrace m s acc) s (m.originOf s)
+        ((RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct name } (Place.binding f.readAct name) h).map
+          RowEvent.toEvKind) := rowTrace_append recording _ _
+    have valid := left _ _ (Or.inl ⟨_, _, _, _, ahead.path, move, by simp, rfl⟩) (holed.references _ _)
+    have goes := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct name }
+        (Place.binding f.readAct name) h) (along.step more)
+      { path := .step ahead.path move
+        holed := holed
+        eaten := fun q mem => by
+          obtain ⟨x, v, inside, kind, eq⟩ := ahead.eaten q mem
+          exact ⟨x, v, List.mem_append_left _ inside, kind, eq⟩
+        owned := fun q mem => by
+          rw [kept q (apart q mem)]
+          exact ahead.owned q mem
+        rooted := fun q mem => by
+          obtain ⟨r, inside, p, at_, same⟩ := ahead.rooted q mem
+          obtain ⟨r', inside', eq⟩ := declare_keeps (y := y) (root := root) (x := x) (ver := ver) inside
+          refine ⟨r', by rw [State.applyAll_append]; exact inside', p, ?_, same⟩
+          rw [placed, eq]
+          exact at_
+        valid := by
+          rw [State.applyAll_append]
+          exact valid.1
+        logged := by
+          rw [trace]
+          exact ahead.logged.write (put s0)
+        exact := by
+          intro r mem q at' held' got refers now
+          rw [placed] at at'
+          rw [State.applyAll_append] at mem
+          have here : r.1 = root → Kernel.refValid (rowTrace m s (acc ++
+              RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct name } (Place.binding f.readAct name) h))
+                q.root = true := by
+            intro new
+            rw [new, at_] at at'
+            cases at'
+            have eq : h = held' := by
+              rw [store] at got
+              have got : (a.store.setRoot (.binding f.readAct name) (some h)).root? (.binding f.readAct name) =
+                some held' := got
+              rw [Store.root?_setRoot_self] at got
+              exact Option.some.inj got
+            subst eq
+            rw [trace]
+            cases targets : h.targets with
+            | none => simp [targets] at refers
+            | some ts =>
+              simp only [RowEvent.ofWrite, Place.binding, targets, List.map_cons, List.map_nil, RowEvent.toEvKind,
+                Creation.append_cons, Creation.append_nil]
+              exact refValid_push_bind _ _ rfl
+          rcases declare_roots (show r ∈ ((st0.applyAll done).declare y root x ver).roots from mem) with new | old
+          · exact .inl (here new)
+          · have ne := off r old q at'
+            rw [kept q ne] at got
+            have hist := hist
+            simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
+              beq_iff_eq] at hist
+            rcases hist.1 r old q at' with same | kept'
+            · exact (ne (by rw [same]; rfl)).elim
+            rcases kept' held' got with none_ | kept'
+            · rw [none_] at refers
+              cases refers
+            rw [kept', Bool.and_eq_true] at now
+            rcases ahead.exact r old q at' held' got refers now.1 with valid | ended
+            · refine .inl ?_
+              rw [trace, valid_after_written rfl rfl s _ (held := held') (Ne.symm ne) fun _ => ?_, valid, now.2]
+              · rfl
+              · cases targets : held'.targets with
+                | none => simp [targets] at refers
+                | some ts =>
+                  obtain ⟨i, _, last, _⟩ := ahead.logged _ _ _ (ahead.reference got refers) targets
+                  exact ⟨i, last⟩
+            · exact .inr ended }
+      placed
+    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, put] at eq
+    · exact goes.1 t' events c eq
+    · exact goes.2 why eq
+
+/-- Acts that give the state no other root, and the arrival nothing, leave the
+row where it was. -/
+theorem Ahead.still {row : Row SourcePt} {more : List (Act (R.setting src))}
+    (h : Ahead R src m s f st0 strand row acc done a taken s0)
+    (roots : (st0.applyAll (done ++ more)).roots = (st0.applyAll done).roots) :
+    Ahead R src m s f st0 strand row acc (done ++ more) a taken s0 where
+  path := h.path
+  holed := h.holed
+  eaten := h.eaten
+  owned := h.owned
+  rooted := by rw [roots]; exact h.rooted
+  valid := by
+    have valid := h.valid
+    unfold ValidWith keepsValid at valid ⊢
+    rw [roots]
+    exact valid
+  logged := h.logged
+  exact := by rw [roots]; exact h.exact
+
+/-- A moved part: the row finds its place and takes its value, where the acts
+read it. -/
+theorem does_ahead_moved (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
+    (recording : m.record = true)
+    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {p : Tree}
+    (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {name name' root : String} {q : PlaceAt}
+    (gives : placeActs rd name fuel p = some (acts, q)) (atRoot : q.root = some root) (through : q.through = none)
+    (steps : q.path ≠ []) (along : Along R src m prior s f st0 inputs done a held)
+    (edge : OnEdge R src f st0 (done ++ acts ++ [.read name' root q.path]))
+    (plain : (st0.applyAll (done ++ acts)).formal? root = none) {k : Held → Row SourcePt}
+    (ahead : Ahead R src m s f st0 strand
+      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q => .consume q k) acc done a taken s0)
+    (rest : ∀ v b out s1 acc taken,
+      Along R src m prior s f st0 inputs (done ++ acts ++ [.read name' root q.path]) b out →
+      Ahead R src m s f st0 strand (k (.owned v)) acc (done ++ acts ++ [.read name' root q.path]) b taken s1 →
+      (∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ acts ++ [.read name' root q.path])) b w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ acts ++ [.read name' root q.path])))
+          ((st0.applyAll (done ++ acts ++ [.read name' root q.path])).canon name') = some (.owned v)) →
+      Does strand.reach Post (R.SiteReached src) (k (.owned v)) s1 acc) :
+    Does strand.reach Post (R.SiteReached src)
+      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q => .consume q k) s0 acc := by
+  have listed : (⟨.root root, q.path⟩ : ActPath) ∈ q.paths := by
+    unfold PlaceAt.paths
+    rw [atRoot, through]
+    exact List.mem_cons_self
+  refine does_ahead_place row recording apart inside place gives along edge
+    (fun _ => ⟨_, _, listed, rfl, edge⟩) ahead fun h b out s1 acc along ahead is => ?_
+  obtain ⟨after, onEdge⟩ := edge
+  have formed := row.formed _ after onEdge
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨well, v, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed.1 along.admits
+  have one : (Act.read name' root q.path : Act (R.setting src)).formedIn (st0.applyAll (done ++ acts)) = true := by
+    have formed := formed.2
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    exact formed.1
+  have known : ((st0.applyAll (done ++ acts)).rootVer root).isSome = true := by
+    have one := one
+    simp only [Act.formedIn, Bool.and_eq_true] at one
+    have capture := one.1.2
+    unfold State.capturePath State.versionType at capture
+    rw [Bool.and_eq_true] at capture
+    cases at_ : (st0.applyAll (done ++ acts)).rootVer root with
+    | none => rw [at_] at capture; simp at capture
+    | some _ => rfl
+  have used : q.InUse (st0.applyAll (done ++ acts)) [.read name' root q.path] := by
+    refine ⟨fun _ r eq => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], ?_⟩⟩
+    · rw [atRoot] at eq
+      cases eq
+      exact known
+    · rw [List.append_nil]
+      rfl
+  have same : h.redirectBy strand.reach.redirect = h := by
+    rw [row.plain]
+    rfl
+  cases hd : ({ kind := .consume, place := h } : Access).defined s1 strand.reach.writeHolding with
+  | false =>
+    refine ⟨fun t' events c eq => ?_, fun why eq owner => ?_⟩ <;> simp only [execRow, same, hd] at eq
+    · cases eq
+    · rw [← RowResult.stuck.inj eq] at owner
+      exact absurd owner consume_reason
+  | true =>
+    cases hg : s1.get? h with
+    | none =>
+      refine ⟨fun t' events c eq => ?_, fun why eq owner => ?_⟩ <;> simp only [execRow, same, hd, hg] at eq
+      · cases eq
+      · rw [← RowResult.stuck.inj eq] at owner
+        exact absurd owner consume_reason
+    | some value =>
+      cases hp : s1.put h none with
+      | none =>
+        refine ⟨fun t' events c eq => ?_, fun why eq owner => ?_⟩ <;> simp only [execRow, same, hd, hg, hp] at eq
+        · cases eq
+        · rw [← RowResult.stuck.inj eq] at owner
+          exact absurd owner consume_reason
+      | some s2 =>
+        have move : RowAdvance strand.reach (.consume h k) s1 { kind := .consume, place := h }
+            [.access { kind := .consume, place := h } none] (k value) s2 := .consume (by rw [same]) hd hg hp
+        have away := ahead.clear apart _ _ _ _ _ _ _ .entry move (by simp)
+        have got : b.store.get? h = some value := (ahead.holed.same _ away).symm.trans hg
+        have there : b.store.placeExists h = true := by
+          have there := ahead.holed.defined (by simp) away hd
+          simp only [Access.defined, Bool.and_eq_true] at there
+          exact there.1.1
+        have placedAt : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b w →
+            placeUnder (R.setting src) (st0.applyAll (done ++ acts)) w root q.path = some h :=
+          fun w holds covers => (is w holds covers there used).1 root atRoot
+        obtain ⟨⟨u, rfl⟩, r, mem, at_⟩ := part_owned covers plain steps (placedAt v holds covers) got
+        have taken_ := taken_one (σ := R.setting src) (st := st0.applyAll (done ++ acts))
+          (act := .read name' root q.path) (a := b) (b := b) (prior := out) fun w holds covers =>
+            ⟨[], fun _ _ => rfl, (read_taken row.laws well one covers plain (placedAt w holds covers) got).1⟩
+        have ahead' := ahead.take recording apart (by rw [same]; exact hd) (by rw [same]; exact hg)
+          (by rw [same]; exact hp) (by rw [same]; exact ⟨r, mem, at_⟩)
+        have still := ahead'.still (more := [.read name' root q.path]) (by
+          rw [State.applyAll_append]
+          exact (Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 well) _ one rfl).1.roots)
+        have goes := rest u b _ s2 _ _ (along.step taken_) still fun w from_ _ => by
+          rw [State.applyAll_append]
+          exact read_value row.laws well one plain placedAt got from_
+        rw [same] at goes
+        refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hg, hp] at eq
+        · exact goes.1 t' events c eq
+        · exact goes.2 why eq
 
 end Moving
 

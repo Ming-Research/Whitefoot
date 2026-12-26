@@ -425,6 +425,24 @@ theorem rowTrace_push {P : Type} {m : Machine P} (recording : m.record = true) (
   apply Array.ext'
   simp
 
+/-- After a write at `p`, a reference that stands in another root is valid where
+it was and the write ends it not. -/
+theorem valid_after_written {t : History} {p : Place} {v : Held} {c : Access} (write : c.kind = .write)
+    (place : c.place = p) (s o : StrandId) {r : Root} {held : Held} (apart : p.root ≠ r)
+    (last : Kernel.refValid t r = true → ∃ i, lastBind t r = some (i, held.targets.getD [], held.support)) :
+    Kernel.refValid (Creation.appendEvents t s o ((RowEvent.ofWrite c p v).map RowEvent.toEvKind)) r =
+      (Kernel.refValid t r && !held.endedBy (.write p)) := by
+  have kind : invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event) = some (.write p) := by
+    simp [invEvOf, write, place]
+  have quiet : OtherSteps.Unbinding (⟨s, .access c, o, false⟩ : Event) := fun _ _ _ h => nomatch h
+  unfold RowEvent.ofWrite
+  split
+  · simp only [List.map_cons, List.map_nil, RowEvent.toEvKind, Creation.append_cons, Creation.append_nil]
+    rw [valid_after_bind rfl apart]
+    exact valid_after_change last kind quiet rfl
+  · simp only [List.map_cons, List.map_nil, RowEvent.toEvKind, Creation.append_cons, Creation.append_nil]
+    exact valid_after_change last kind quiet rfl
+
 /-- A reference stands in a whole root. -/
 theorem root_of_reference {t : Store} {q : Place} {h : Held} (got : t.get? q = some h)
     (refers : h.targets.isNone = false) : t.root? q.root = some h := by
@@ -456,6 +474,7 @@ places `taken`, and the acts still have an owned value at each.
 - `holed`: the stores differ at those places alone.
 - `eaten`: a consumption of the row took each.
 - `owned`: the acts' store has an owned value there.
+- `rooted`: a root of the state stands in the binding of each.
 - `valid`: a reference valid in the trace is valid at the arrival.
 - `logged`: the trace's last record of each reference the row's store holds is
   of it.
@@ -467,6 +486,7 @@ structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowE
   holed : Holed taken s0 a.store
   eaten : ∀ q ∈ taken, ∃ x v, RowEvent.access x v ∈ acc ∧ x.kind = .consume ∧ x.place = q
   owned : ∀ q ∈ taken, ∃ v, a.store.get? q = some (.owned v)
+  rooted : ∀ q ∈ taken, ∃ r ∈ (st0.applyAll done).roots, ∃ p, a.place r.1 = some p ∧ p.root = q.root
   valid : ValidWith m s f.readAct acc (st0.applyAll done) a
   logged : ExitHistory.Logged s0 (rowTrace m s acc)
   exact : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
@@ -483,6 +503,7 @@ theorem Stood.ahead {row : Row SourcePt} (stood : Stood R src m s f st0 strand r
   holed := .refl _
   eaten := fun _ mem => nomatch mem
   owned := fun _ mem => nomatch mem
+  rooted := fun _ mem => nomatch mem
   valid := stood.valid.validWith
   logged := logged
   exact := by
@@ -522,7 +543,9 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
     (hd : ({ kind := .consume, place := p.redirectBy strand.reach.redirect } : Access).defined s0
       strand.reach.writeHolding = true)
     (hg : s0.get? (p.redirectBy strand.reach.redirect) = some (.owned v))
-    (hp : s0.put (p.redirectBy strand.reach.redirect) none = some s1) :
+    (hp : s0.put (p.redirectBy strand.reach.redirect) none = some s1)
+    (named : ∃ r ∈ (st0.applyAll done).roots, ∃ q, a.place r.1 = some q ∧
+      q.root = (p.redirectBy strand.reach.redirect).root) :
     Ahead R src m s f st0 strand (k (.owned v))
       (acc ++ [.access { kind := .consume, place := p.redirectBy strand.reach.redirect } none]) done a
       (p.redirectBy strand.reach.redirect :: taken) s1 := by
@@ -534,7 +557,7 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
   have quiet : ∀ o, OtherSteps.Unbinding
       (⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, o, false⟩ : Event) :=
     fun _ _ _ _ no => nomatch no
-  refine ⟨.step h.path move, h.holed.take hp, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨.step h.path move, h.holed.take hp, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro q mem
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨_, _, List.mem_append_right _ List.mem_cons_self, rfl, rfl⟩
@@ -544,6 +567,10 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨v, (h.holed.same _ away).symm.trans hg⟩
     · exact h.owned q mem
+  · intro q mem
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact named
+    · exact h.rooted q mem
   · refine List.all_eq_true.2 fun r mem => ?_
     have old := List.all_eq_true.1 h.valid r mem
     show (!Kernel.refValid (rowTrace m s (acc ++ [_])) (.binding f.readAct r.1) ||

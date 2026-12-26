@@ -97,7 +97,8 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     (place : placeUnder σ st v root path = some q) (got : a.store.get? q = some (.owned u)) :
     ActTaken σ st v a a (.read name root path) ∧
       contentIn (evalAll σ v (st.perform (.read name root path)))
-        ((st.perform (.read name root path)).canon name) = some (.owned u) := by
+        ((st.perform (.read name root path)).canon name) = some (.owned u) ∧
+      (st.perform (.read name root path)).isVal ((st.perform (.read name root path)).canon name) = true := by
   have next : (st.readPlace name root path).WellFormed = true :=
     wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
   simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -155,7 +156,7 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         have holds := (holdsRead_value laws next mem value reads content' (by
           rw [ofType]
           exact inTypeRange_of_typed laws fits)).content
-        refine ⟨⟨rfl, fun x inside unseen => ?_, ?_, holder, by rw [known]; rfl, ?_⟩, ?_⟩
+        refine ⟨⟨rfl, fun x inside unseen => ?_, ?_, holder, by rw [known]; rfl, ?_⟩, ?_, ?_⟩
         · have own : x.name = name := by
             rcases named.nodes x inside with old | own
             · rw [has_of_mem old] at unseen
@@ -180,6 +181,88 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         · show contentIn (evalAll σ v (st.readPlace name root path)) ((st.readPlace name root path).canon name) = _
           rw [← called]
           exact holds
+        · show (st.readPlace name root path).isVal ((st.readPlace name root path).canon name) = true
+          rw [← called]
+          unfold State.isVal
+          rw [node?_of_mem (wf_parts next).1 mem]
+          obtain ⟨_, kind, _⟩ := m
+          obtain ⟨_, rfl⟩ := value
+          rfl
+
+theorem owned_under {s : Store} {r : Root} {path : Path} {v : Owned} {h : Held} (root : s.root? r = some (.owned v))
+    (got : s.get? ⟨r, path⟩ = some h) : ∃ u, h = .owned u := by
+  cases path with
+  | nil => exact ⟨v, Option.some.inj ((show s.root? r = some h from got).symm.trans root)⟩
+  | cons i rest =>
+    simp only [Store.get?, root] at got
+    obtain ⟨u, _, eq⟩ := Option.map_eq_some_iff.1 got
+    exact ⟨u, eq.symm⟩
+
+/-- What a store holds at a proper part of a root that is no formal is an owned
+value, in the binding of a root of the state. -/
+theorem part_owned {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {root : String}
+    {path : SPath} {q : Place} {h : Held} (plain : st.formal? root = none) (steps : path ≠ [])
+    (place : placeUnder σ st v root path = some q) (got : a.store.get? q = some h) :
+    (∃ u, h = .owned u) ∧ ∃ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ p.root = q.root := by
+  obtain ⟨_, places, _, roots, _⟩ := covers
+  have some_ : (path.canonical st.canon).isEmpty = false := by
+    cases path with
+    | nil => exact (steps rfl).elim
+    | cons t rest => cases t <;> rfl
+  have projection : st.projectionOf root = none := by
+    unfold State.projectionOf
+    rw [plain]
+    rfl
+  cases at_ : st.rootVer root with
+  | none =>
+    rw [placeUnder_eq, at_] at place
+    cases v.place root <;> cases place
+  | some ver =>
+    have mem := StateProof.mem_of_lookup _ at_
+    obtain ⟨p, here, agrees⟩ := roots (root, ver) mem
+    dsimp only at here agrees
+    unfold RootAgreement at agrees
+    rw [plain] at agrees
+    have here' : v.place root = some p := by rw [places]; exact here
+    rw [placeUnder_eq, here', at_] at place
+    dsimp only at place
+    rw [projection] at place
+    dsimp only at place
+    rw [ite_eq_right (by rw [some_]; exact Bool.false_ne_true)] at place
+    split at place
+    · rename_i w ty value _
+      obtain ⟨⟨r, tr⟩, _, place⟩ := Option.bind_eq_some_iff.1 place
+      dsimp only at place
+      split at place
+      · cases place
+        obtain ⟨W, top, _⟩ := rel_get?_owned (r := p.root) (path := p.path) (agrees.1.trans value)
+        exact ⟨owned_under top got, _, mem, p, here, rfl⟩
+      · cases place
+    · cases place
+
+/-- After the read of an owned place its name has the value the store holds
+there. -/
+theorem read_value (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a b : ArrivalAt σ}
+    {prior : SValuation → Prop} {name root : String} {path : SPath}
+    (formed : (Act.read name root path : Act σ).formedIn st = true) (plain : st.formal? root = none) {q : Place}
+    {u : Owned} (place : ∀ v, prior v → CoversUnder σ st a v → placeUnder σ st v root path = some q)
+    (got : a.store.get? q = some (.owned u)) {w : SValuation}
+    (from_ : FromAct st (.read name root path) a b prior w) :
+    contentIn (evalAll σ w (st.perform (.read name root path)))
+      ((st.perform (.read name root path)).canon name) = some (.owned u) := by
+  obtain ⟨v, batch, holds, covers, fresh, _, _, same⟩ := from_
+  have projection : st.projectionOf root = none := by
+    unfold State.projectionOf
+    rw [plain]
+    rfl
+  have place' : placeUnder σ st (v.supply batch) root path = some q := by
+    have before := place v holds covers
+    rw [placeUnder_eq, projection] at before ⊢
+    rw [evalAll_supply v st batch fresh]
+    exact before
+  obtain ⟨_, value, isVal⟩ := read_taken laws well formed (coversUnder_supply batch fresh covers) plain place' got
+  rw [← same _ isVal]
+  exact value
 
 end FormsProof
 

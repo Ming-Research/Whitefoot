@@ -104,6 +104,84 @@ theorem constRead_roots {st : State σ} {name c : String} {r : String × String}
       exact .inl ⟨r, mem, rfl⟩
   · exact .inl ⟨r, mem, rfl⟩
 
+theorem setRoot_keeps {st : State σ} {root ver : String} {r : String × String} (mem : r ∈ st.roots) :
+    ∃ r' ∈ (st.setRoot root ver).roots, r'.1 = r.1 := by
+  by_cases same : r.1 = root
+  · exact ⟨(root, ver), List.mem_cons_self, same.symm⟩
+  · exact ⟨r, List.mem_cons_of_mem _ (List.mem_filter.2 ⟨mem, bne_iff_ne.2 same⟩), rfl⟩
+
+theorem write_keeps {st : State σ} {root : String} {path : SPath} {wk : WriteKind} {ver : String}
+    {r : String × String} (mem : r ∈ st.roots) : ∃ r' ∈ (st.write root path wk ver).roots, r'.1 = r.1 := by
+  unfold State.write
+  split
+  · split
+    · exact setRoot_keeps (by rw [addNode_roots]; exact mem)
+    · exact ⟨r, mem, rfl⟩
+  · exact ⟨r, mem, rfl⟩
+
+theorem constRead_keeps {st : State σ} {name c : String} {r : String × String} (mem : r ∈ st.roots) :
+    ∃ r' ∈ (st.constRead name c).roots, r'.1 = r.1 := by
+  have eq : (st.constRead name c).roots = (st.constRoot c).roots := by
+    unfold State.constRead
+    dsimp only
+    split
+    · rw [addFact_roots, addFact_roots]
+      exact (Bounds.grown_readInto _ _ _ _).roots
+    · exact (Bounds.grown_readInto _ _ _ _).roots
+  rw [eq]
+  unfold State.constRoot
+  dsimp only
+  split
+  · exact setRoot_keeps (by rw [addNode_roots]; exact mem)
+  · exact ⟨r, mem, rfl⟩
+
+/-- An operand's acts keep each root of the state. -/
+theorem acts_roots (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ} (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (eating : Eating acts) {r : String × String} (mem : r ∈ st.roots) :
+    ∃ r' ∈ (st.applyAll acts).roots, r'.1 = r.1 := by
+  induction acts generalizing st r with
+  | nil => exact ⟨r, mem, rfl⟩
+  | cons act acts ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have eaten := eating act List.mem_cons_self
+    have one : ∃ r' ∈ (st.perform act).roots, r'.1 = r.1 := by
+      have quiet : Extend.quieting act = true → ∃ r' ∈ (st.perform act).roots, r'.1 = r.1 := fun quiet =>
+        ⟨r, by rw [(Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.roots]; exact mem, rfl⟩
+      cases act with
+      | write => exact write_keeps mem
+      | constant => exact constRead_keeps mem
+      | declare | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [eats])
+      | _ => exact quiet rfl
+    obtain ⟨r1, mem1, eq1⟩ := one
+    obtain ⟨r2, mem2, eq2⟩ := ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
+      (fun x mem => eating x (List.mem_cons_of_mem _ mem)) mem1
+    exact ⟨r2, mem2, eq2.trans eq1⟩
+
+theorem unplaced_eating {acts : List (Act σ)} (h : Eating acts) (r : String) : ∀ act ∈ acts, placed act ≠ some r := by
+  intro act mem
+  have eaten := h act mem
+  revert eaten
+  cases act <;> simp [eats, placed]
+
+theorem declare_roots {st : State σ} {y root x ver : String} {r : String × String}
+    (mem : r ∈ (st.declare y root x ver).roots) : r.1 = root ∨ r ∈ st.roots := by
+  unfold State.declare at mem
+  dsimp only at mem
+  split at mem
+  · rcases Iterations.setRoot_mem mem with rfl | ⟨mem, _⟩
+    · exact .inl rfl
+    · rw [addNode_roots] at mem
+      exact .inr mem
+  · exact .inr mem
+
+theorem declare_keeps {st : State σ} {y root x ver : String} {r : String × String} (mem : r ∈ st.roots) :
+    ∃ r' ∈ (st.declare y root x ver).roots, r'.1 = r.1 := by
+  unfold State.declare
+  dsimp only
+  split
+  · exact setRoot_keeps (by rw [addNode_roots]; exact mem)
+  · exact ⟨r, mem, rfl⟩
+
 theorem consumed_comes {st : State σ} {root : String} {place : SPath} {ver : String} {a b : ArrivalAt σ}
     {v : SValuation} (taken : ActTaken σ st v a b (.write root place .consumed ver)) :
     Comes st a (st.perform (.write root place .consumed ver)) b := by
