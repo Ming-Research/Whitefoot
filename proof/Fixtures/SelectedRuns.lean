@@ -1,0 +1,173 @@
+import Fixtures.SelectedReferences
+
+/-!
+# Runs of elements, parts and exchanges, along real runs
+
+Programs whose references are to a run of an array's elements (`v[lo..hi]`), to a
+part a reference reaches, or to a run no variable holds, taken act by act as in
+`SelectedReferences.lean`. At each arrival on each edge two statements are decided:
+each live reference selects one target, the place it holds (`ReferencesSelect`),
+and the store has values of the referent's type where a root's valid reference
+refers to (`ReferentsTyped`).
+
+The controls judge each program again with what is there put wrong: a reference
+to another place than the one held, a run with its elements in another order, and a
+store with no value of the type at the places referred to. Each has to fail.
+-/
+
+namespace SelectedRuns
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+/-! ## What a valid reference refers to -/
+
+/-- `ReferentThere`, decided. -/
+def referentThereB (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Bool :=
+  match h with
+  | .ref p _ => (ownedAt s p).any fun w => typedHeld σ (.owned w) ty
+  | .range b es _ => decide es.Nodup && es.all (b.covers ·) &&
+      (σ.element ty).any fun el => es.all fun p => (ownedAt s p).any fun w => typedHeld σ (.owned w) el
+  | .owned _ => false
+
+theorem referentThereB_sound {σ : StateSetting} {s : Store} {ty : σ.Ty} {h : Held}
+    (there : referentThereB σ s ty h = true) : ReferentThere σ s ty h := by
+  cases h with
+  | owned _ => cases there
+  | ref p _ =>
+    have one : ((ownedAt s p).any fun w => typedHeld σ (.owned w) ty) = true := there
+    cases held : ownedAt s p with
+    | none => rw [held] at one; cases one
+    | some w => rw [held] at one; exact ⟨w, held, one⟩
+  | range b es _ =>
+    simp only [referentThereB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at there
+    obtain ⟨⟨apart, inside⟩, typed⟩ := there
+    refine ⟨_, rfl, apart, inside, ?_⟩
+    cases elem : σ.element ty with
+    | none => rw [elem] at typed; cases typed
+    | some el =>
+      rw [elem] at typed
+      refine ⟨el, rfl, fun p at_ => ?_⟩
+      have one : ((ownedAt s p).any fun w => typedHeld σ (.owned w) el) = true := List.all_eq_true.1 typed p at_
+      cases held : ownedAt s p with
+      | none => rw [held] at one; cases one
+      | some w => rw [held] at one; exact ⟨w, rfl, one⟩
+
+/-- Where a root's valid reference refers to no value of its type, after some acts
+of an edge, and how many references were judged. A control has `spoil` change the
+store at the places a reference selects. -/
+def untyped (prm : RowParams) (text : String) (spoil : Bool := false) : Except String (Nat × List String) := do
+  let r ← followRun prm text
+  let edges ← r.edges
+  let judged := edges.flatMap fun e => e.passed.flatMap fun (n, now, b, w) =>
+    let memo := evalAll _ w now
+    now.roots.filterMap fun (root, ver) => do
+      let ty ← (now.tyOf ver).bind (tracedOf r.d).referent
+      guard (now.placesKnown ver)
+      let p ← b.place root
+      guard ((tracedOf r.d).refValid b.history p.root)
+      let h ← contentIn memo ver
+      let store := if spoil then ((h.targets.getD []).foldl (fun s q => (s.put q (some (.owned .unit))).getD s) b.store)
+        else b.store
+      return (referentThereB (tracedOf r.d) store ty h, s!"{e.edge}, after {n}: {root}")
+  return (judged.length, (judged.filter (!·.1)).map (·.2))
+
+/-- Another reference than the one held: to a place below it, or the run without
+its first element and with that last. -/
+def elsewhere : Held → Held
+  | .ref p ks => .ref (p.below [0]) ks
+  | .range b (e :: es) ks => .range b (es ++ [e]) ks
+  | h => h
+
+/-- What is wrong with a program: an act not taken, a live reference that does
+not select its target or refers to no value of its type, and a control that does
+not fail. -/
+def wrong (text : String) (prm : RowParams := DeclaredPlaces.params) : List String :=
+  let live := fun (fs : List Failure) => (fs.filter fun f => f.live && f.known).map Failure.text
+  (match failures prm text with
+    | .error e => [e]
+    | .ok fs => live fs) ++
+  (match untyped prm text with
+    | .error e => [e]
+    | .ok (n, bad) => (if n == 0 then ["no reference is judged"] else []) ++ bad.map fun x => s!"{x}: no value of the type") ++
+  (match failures prm text elsewhere with
+    | .error e => [e]
+    | .ok fs => if (live fs).isEmpty then ["another place is taken for the one held"] else []) ++
+  match untyped prm text true with
+    | .error e => [e]
+    | .ok (_, bad) => if bad.isEmpty then ["a value of another type is taken for one of the referent's"] else []
+
+/-! ## The programs -/
+
+private def threes := "  let v = array_filled::<u64, 3>(value: 1_u64);"
+
+private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n" ++
+  "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
+  "  return Row(used: 2_u64, cells: zeros);\n}\n\n"
+
+private def markDecl := "fn mark(part: &[u64]) -> made: u64 writes(part) {\n  set part^[0_u64] = 9_u64;\n  return 3_u64;\n}\n\n"
+
+private def bumpedDecl := "fn bumped(current: u64) -> result: u64 pure {\n  return current +wrap 1_u64;\n}\n\n"
+
+/-- A callee with its own reference to a parameter's referent and to a part of it. -/
+private def nineDecl := "fn nine(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 4_u64;\n}\n\n"
+
+private def programs : List (String × String) := [
+  ("a field, an element and a part of a reference", program rowDecl
+    ["  let s = make_row(first: 1_u64);", "  let r = &s;", "  let c = &r^.cells;", "  let i = 2_u64;", "  let e = &c^[i];",
+     "  set e^ = 5_u64;", "  set r^.used = 7_u64;", "  let u = &r^.used;", "  let a = u^;", "  let b = e^;", "  let g = b;"]),
+  ("a payload", program choiceDecl
+    ["  let m = Taken(amount: 1_u64, spare: 2_u64);", "  let r = &m;", "  match r^ {", "    Missing() => {", "    }",
+     "    Taken(amount: x, spare: y) => {", "      set x^ = y^;", "    }", "  }", "  let e = m.Taken.amount;", "  let g = e;"]),
+  ("a run read and written", program ""
+    [threes, "  let part = &v[1_u64..3_u64];", "  let a = part^[0_u64];", "  set part^[0_u64] = 9_u64;",
+     "  let b = part^[1_u64];", "  let n = part^.len;", "  let g = n;"]),
+  ("a run between endpoints that change", program ""
+    [threes, "  let i = 1_u64;", "  let j = 3_u64;", "  let part = &v[i..j];", "  set i = 0_u64;", "  set j = 0_u64;",
+     "  set part^[0_u64] = 9_u64;", "  let g = i;"]),
+  ("a run with no element", program ""
+    [threes, "  let k = 1_u64;", "  let r = &k;", "  let part = &v[1_u64..1_u64];", "  let q = part;", "  let n = q^.len;",
+     "  let e = r^;", "  let g = n;"]),
+  ("a run taken of a run and a copy of one", program ""
+    [threes, "  let part = &v[0_u64..3_u64];", "  let rest = &part^[1_u64..3_u64];", "  let q = rest;", "  set q^[0_u64] = 9_u64;",
+     "  let a = part^[1_u64];", "  let one = &rest^[1_u64..2_u64];", "  set one^[0_u64] = 4_u64;", "  let g = a;"]),
+  ("a run taken of a field of a reference", program rowDecl
+    ["  let s = make_row(first: 1_u64);", "  let r = &s;", "  let part = &r^.cells[1_u64..3_u64];", "  set part^[1_u64] = 5_u64;",
+     "  let e = r^.used;", "  let g = e;"]),
+  ("a run a call writes and one a loop forms", program markDecl
+    [threes, "  let part = &v[1_u64..3_u64];", "  let x = mark(part: part);", "  for (i in 0_u64..2_u64) {",
+     "    let y = mark(part: &v[0_u64..2_u64]);", "    set part = &v[0_u64..2_u64];", "  }", "  let a = v[1_u64];", "  let g = a;"]),
+  ("a run two arms deliver", program ""
+    [threes, "  let k = 3_u64;", "  let part = if k == 3_u64 {", "    give &v[1_u64..3_u64];", "  } else {",
+     "    give &v[0_u64..2_u64];", "  }", "  set part^[0_u64] = 9_u64;", "  let rest = &part^[0_u64..1_u64];", "  let a = rest^[0_u64];",
+     "  let g = a;"]),
+  ("an exchange through a run no variable holds", program ""
+    [threes, "  let a = 5_u64;", "  let p = &a;", "  swap(first: p, second: &v[1_u64..3_u64][1_u64]);", "  let e = p^;",
+     "  let g = e;"]),
+  ("an exchange of an element of a part with one of a run", program rowDecl
+    ["  let s = make_row(first: 1_u64);", "  let r = &s.cells;", threes, "  let i = 1_u64;",
+     "  swap(first: &r^[i], second: &v[1_u64..3_u64][0_u64]);", "  let e = r^[1_u64];", "  let g = e;"]),
+  ("an element of a run updated in place", program bumpedDecl
+    [threes, "  let p = &v[1_u64];", "  set v[1_u64..3_u64][0_u64] = bumped(current: v[1_u64..3_u64][0_u64]);", "  let e = p^;",
+     "  let g = e;"]),
+  ("an element of a parameter's run updated in place", program (bumpedDecl ++
+      "fn step(part: &[u64]) -> made: u64 writes(part) {\n  let one = &part^[0_u64];\n" ++
+      "  set part^[0_u64..2_u64][1_u64] = bumped(current: part^[0_u64..2_u64][1_u64]);\n  let e = one^;\n  return e;\n}\n\n")
+    [threes, "  let x = step(part: &v[1_u64..3_u64]);", "  let a = v[2_u64];", "  let g = a;"]),
+  ("a value updated in place while a reference is to it and to a part", program (pairDecl ++
+      "fn turned(old: Pair) -> made: Pair pure {\n  return Pair(left: old.right, right: old.left);\n}\n\n")
+    ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let r = &s;", "  set s = turned(old: s);", "  let e = r^.left;",
+     "  let g = e;"]),
+  ("a reference and a part of it in one call", program (pairDecl ++
+      "fn beside(slot: &u64, whole: &Pair) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 4_u64;\n}\n\n")
+    ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let r = &s;", "  let x = beside(slot: &s.left, whole: r);", "  let e = r^.left;",
+     "  let g = e;"]),
+  ("a parameter bound again and its part", program (pairDecl ++ nineDecl ++
+      "fn on(whole: &Pair) -> made: u64 writes(whole) {\n  let l = &whole^.left;\n  let x = nine(slot: l);\n" ++
+      "  let k = Pair(left: 3_u64, right: 4_u64);\n  set whole = &k;\n  let y = whole^.left;\n  set l^ = y;\n  return x;\n}\n\n")
+    ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let x = on(whole: &s);", "  let e = s.left;", "  let g = e;"])]
+
+#eval show IO Unit from do
+  let bad := programs.flatMap fun (what, text) => (wrong text).map fun x => s!"{what}: {x}"
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+end SelectedRuns

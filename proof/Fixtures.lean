@@ -376,3 +376,10 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.ReferentTypes
+import Fixtures.ReplacedSlots
+import Fixtures.SelectedRuns
+import Fixtures.WordReferents
+import Fixtures.StoreWays
+import Fixtures.EndedTemporaries
+import Fixtures.KeptWays
