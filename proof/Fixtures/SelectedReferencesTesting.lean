@@ -48,7 +48,7 @@ private def validAfterwards (s : StrandId) (n : Nat) (h : Held) (after : List (S
 private def holding : List Held :=
   [.ref (inState cell []), .ref (inState cell [1, 0]),
    -- A run with elements, and one with none, which its base alone names.
-   .range (inState cell []) [inState cell [2]], .range (inState cell [1]) [],
+   .range (inState cell []).run [inState cell [2]], .range (inState cell [1]).run [],
    -- An entry elsewhere that a key set in the state selects.
    .ref local_ [inState cell [1]]]
 
@@ -70,7 +70,7 @@ private def holding : List Held :=
 #guard validAfterwards main_ 0 (.ref local_) [(main_, .atomicEnd cell)]
 
 -- The acts end the same ones (`historyLeft`) as the state's root leaves.
-#guard (holding ++ ([.ref local_, .ref (inState cell2 []), .range local_ []] : List Held)).all fun h =>
+#guard (holding ++ ([.ref local_, .ref (inState cell2 []), .range local_.run []] : List Held)).all fun h =>
   h.endedBy (.scopeEnd [.state cell]) == !validAfterwards main_ 0 h [(main_, .atomicEnd cell)]
 
 /-! ## Programs, along their runs -/
