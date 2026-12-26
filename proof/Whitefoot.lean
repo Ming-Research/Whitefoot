@@ -1345,6 +1345,7 @@ import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
+import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
@@ -1373,6 +1374,8 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
+import Whitefoot.DescribeProof.ReferencesSelect.Leads
+import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
@@ -1410,6 +1413,7 @@ import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
+import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

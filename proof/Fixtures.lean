@@ -324,6 +324,8 @@ import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
+import Fixtures.CertificateReadTesting
+import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
@@ -350,3 +352,7 @@ import Fixtures.RangesBelow
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.ReferentTypes
+import Fixtures.WordReferents
+import Fixtures.StoreWays
+import Fixtures.KeptWays
