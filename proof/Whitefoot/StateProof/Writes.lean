@@ -139,8 +139,8 @@ theorem leaves_of {st S : State σ} {u v : SValuation} (C : Same st S u u) (he :
     (hg : WriteGives st (evalAll σ v st) c w) : Leaves u (evalAll σ u S) name c (st.canonWrite w) := by
   cases w with
   | value x =>
-    have h1 : c = contentIn (evalAll σ v st) (st.canon x) := hg
-    show c = contentIn (evalAll σ u S) (st.canon x)
+    have h1 : c = contentIn (evalAll σ v st) (st.canon x) := hg.1
+    refine ⟨?_, hg.2⟩
     rw [C.content _ (has_of_isVal (canonWrite_reads hr _ rfl)), he]
     exact h1
   | effect => exact ho

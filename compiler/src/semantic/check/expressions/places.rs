@@ -32,7 +32,7 @@ use super::super::separations::BindingNames;
 use crate::semantic::kernel::sources::separations::OpenPlace;
 use super::super::write_admission::WriteAdmission;
 
-use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
 use super::{PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 struct CheckerPlaceNames<'a, 'unit> {
@@ -322,7 +322,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return Err(stop);
         }
-        self.check_commit_places_live(&place.resolved.members, use_node)?;
+        self.check_commit_read(&place.resolved.members, use_node)?;
         // [OP-15, MSR-1] a measure is a read-only `own u64` member of the
         // measured place: it reads that place's descriptor storage and
         // nothing below it, so it is neither a copy nor an affine use of the
@@ -365,7 +365,7 @@ impl<'unit> Checker<'_, 'unit> {
                     effects,
                     accesses: vec![PlaceAccess {
                         place: place.resolved.members,
-                        selected: true,
+                        role: AccessRole::Selected,
                     }],
                 });
             }
@@ -385,7 +385,7 @@ impl<'unit> Checker<'_, 'unit> {
                 effects,
                 accesses: vec![PlaceAccess {
                     place: place.resolved.members,
-                    selected: true,
+                    role: AccessRole::Selected,
                 }],
             });
         }
@@ -511,7 +511,7 @@ impl<'unit> Checker<'_, 'unit> {
             effects,
             accesses: vec![PlaceAccess {
                 place: place.resolved.members,
-                selected: true,
+                role: AccessRole::Selected,
             }],
         })
     }
@@ -1711,7 +1711,7 @@ impl<'unit> TypeContext<'unit> {
             effects: EffectSet::NONE,
             accesses: vec![PlaceAccess {
                 place: self.places.one(&ResolvedPlace::binding(local.binding)),
-                selected: true,
+                role: AccessRole::Selected,
             }],
         })
     }

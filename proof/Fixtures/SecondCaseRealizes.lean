@@ -134,7 +134,7 @@ private theorem no_apart {fn j : Nat} {p q : RPlace String}
     (h : secondCasePr fn j (.apart p q) = true) : False := by
   have hd := secondCase_fromState fn j _ h
   unfold prOfStates at hd
-  split at hd <;> simp [Query.toObligation] at hd
+  split at hd <;> simp [Query.toObligation, Query.toValues] at hd
 
 theorem realizes (env : Env) :
     RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by

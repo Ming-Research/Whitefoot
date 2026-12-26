@@ -1,7 +1,7 @@
 import Whitefoot.StateSourceCode
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
-import Whitefoot.IntervalTheory
+import Whitefoot.ObligationProblem.Derives
 
 /-!
 # The fragment's states over part L2's rows, by part L8's rules
@@ -19,8 +19,8 @@ gives has a struct type with the results as its fields (`callTy`).
 The setting extends part L7's `fragmentSetting` with what chapter 11 reads:
 the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
-`-` rows' result facts, the comparison rows, the truth rows, and the stand-in
-theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment's cases have
+`-` rows' result facts, the comparison rows, the truth rows, and the one
+derivation's theory step (`Whitefoot/ObligationProblem/Theory.lean`). The fragment's cases have
 one strand and no references, so none of their versions is written through a reference
 or by a call's effect row, and none of their headers has a binder; `Runs.lean` reports
 such kinds as zero. The setting has references, to a run of elements among
@@ -132,8 +132,8 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
     carriedClause := fun (k : Nat) => ((d.invariants[k]?).map (·.2)).getD ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
-    theoryContra := IntervalTheory.contra (fragmentSettingOf d)
-    theorySup := IntervalTheory.sup (fragmentSettingOf d)
+    theoryContra := ObligationProblem.contra (fragmentSettingOf d)
+    theorySup := ObligationProblem.sup (fragmentSettingOf d)
     partSteps := d.partSteps
     -- The nesting `srcTyped` admits.
     partDepth := 16 }
@@ -143,9 +143,9 @@ abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
 
 abbrev SrcState := State sourceStateSetting
 
-/-- The stand-in derivation. -/
+/-- The one derivation. -/
 def srcDerives {d : TypeDecls} : State (sourceStateSettingOf d) → Obligation → Bool :=
-  IntervalTheory.derives (sourceStateSettingOf d)
+  ObligationProblem.derives
 
 /-! ## What the library's code reads of the fragment -/
 
@@ -252,7 +252,7 @@ def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (S
 
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 
-/-- Every point's state, by part L8's rules with the stand-in derivation. -/
+/-- Every point's state, by part L8's rules with the one derivation. -/
 def srcStates (c : SrcCode sourceStateSetting) : Std.HashMap SPt SrcState :=
   (statesOf c srcDerives).foldl (fun m (q, st) => m.insert q st) {}
 
