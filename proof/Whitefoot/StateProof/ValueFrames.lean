@@ -24,6 +24,10 @@ variable {τ : RelSetting} {f g : RelFrame τ}
 def Plain (a : Option (ReadSoFar τ)) : Prop :=
   ∀ r h ty e, a = some (.held r h, ty, e) → ∃ w, h = .owned w
 
+theorem plain_none : Plain (none : Option (ReadSoFar τ)) := by
+  intro _ _ _ _ eq
+  cases eq
+
 theorem part_unheld {c : Cursor} {i : Nat} {pre : Path} {r : Root} {h : Held} : c.part i pre ≠ some (.held r h) := by
   intro eq
   cases c with
@@ -87,7 +91,7 @@ def alikeSim (f g : RelFrame τ) : ReadSim f g True where
   W := Alike
   S := Alike
   weak := fun h => h
-  empty := ⟨.same _, fun _ _ _ _ eq => nomatch eq, fun _ _ _ _ eq => nomatch eq⟩
+  empty := ⟨.same _, plain_none, plain_none⟩
   flag := by
     intro _ a b h
     exact ⟨h.1.flag, plain_flag true h.2.1, plain_flag true h.2.2⟩
@@ -105,7 +109,7 @@ def alikeSim (f g : RelFrame τ) : ReadSim f g True where
   deref := by
     intro x _ a b h
     rw [deref_none f x h.2.1, deref_none g x h.2.2]
-    exact ⟨.same _, fun _ _ _ _ eq => nomatch eq, fun _ _ _ _ eq => nomatch eq⟩
+    exact ⟨.same _, plain_none, plain_none⟩
   value := by
     intro a b h
     exact h.1.value
@@ -203,7 +207,11 @@ theorem invariantsMet_store {σ : StateSetting} {history history' : σ.History} 
     {w : Owned} {ty : σ.Ty} (constants : ConstantsKept σ.toRelSetting s t)
     (met : InvariantsMet σ history s root w ty) : InvariantsMet σ history' t root w ty := by
   intro k carried
-  refine (ValueFrames.holds_values ⟨rfl, rfl, constants, constants⟩ ?_ _).mp (met k carried)
+  refine (ValueFrames.holds_values
+    (f := { entry := s, now := s, history, roots := [{ name := (σ.carriedClause k).1, root, held := .owned w, ty }] })
+    (g := { entry := t, now := t, history := history',
+            roots := [{ name := (σ.carriedClause k).1, root, held := .owned w, ty }] })
+    ⟨rfl, rfl, constants, constants⟩ ?_ _).mp (met k carried)
   intro en mem
   exact ⟨w, by rw [List.mem_singleton.mp mem]⟩
 

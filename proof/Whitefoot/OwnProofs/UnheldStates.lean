@@ -36,7 +36,7 @@ theorem release_gone {walk : Owned → List ObjId} {u : Machine P} {pend : List 
     have gone : t.root? r = none := by
       have eq : m.store.setRoot r none = t := Option.some.inj hp
       rw [← eq]
-      exact root?_setRoot_self _ _ _
+      exact Store.root?_setRoot_self _ _ _
     repeat' split at h
     all_goals first
       | (rw [RootsExist.handles h]; simp only [Machine.emit_store]; exact gone)
@@ -200,7 +200,9 @@ theorem step_left {src : StepSource} (reach : R.Reached m) (step : stepAt R.code
   cases src with
   | strand s =>
     obtain ⟨n, e, hn, rfl⟩ := ConsumeKeeps.stepBy_commit step
-    exact step_state reach hn unheld here
+    have left := step_state reach hn unheld here
+    unfold Left at left ⊢
+    exact left
   | host s => exact .inl (production_state reach step unheld)
   | terminate =>
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
