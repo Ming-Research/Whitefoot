@@ -372,8 +372,8 @@ def Case.statesHeld (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (p
             (x.states fn i).opened.all fun a => (rootSel m.store h.act (.state a)).all fun w =>
               rootsIn u fun r => rootsIn w fun r' => r != r'))
 
-/-- The argument paths take no part and no measure
-(`PathsResolveByStep.passed`). -/
+/-- The argument paths take no part and no measure, and a state one starts at
+is one the function opened (`PathsResolveByStep.passed`, `opened`). -/
 def Case.pathsPlain (x : Case) : Bool :=
   x.prog.all fun f => f.body.all fun b => (List.range b.nodes.length).all fun i =>
     (b.node i).callSite?.all fun site => site.args.all fun
@@ -483,7 +483,7 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("ends", ms.getLast?.any fun m => m.ended.isSome),
     ("Accepted", x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone),
     ("RealizesCalls", h.all x.controlRealized),
-    ("PathsResolveByStep.passed", x.pathsPlain),
+    ("PathsResolveByStep", x.pathsPlain),
     ("StorageChangesNamedAt", steps.all fun (t, p) => x.changesNamed ms bs t p),
     ("StartArgsAreValues", h.all x.startsPassValues),
     ("RowsStayLocalIn", h.all (·.staysLocal x.rows)),
