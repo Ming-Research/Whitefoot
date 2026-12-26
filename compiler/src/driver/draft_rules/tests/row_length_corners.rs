@@ -22,13 +22,13 @@ const PATHS: [&str; 9] = [
     "w.pages[k]",
 ];
 
-type Entry = (bool, &'static str);
+type Entry<'path> = (bool, &'path str);
 
-fn spelled((write, path): Entry) -> String {
+fn spelled((write, path): Entry<'_>) -> String {
     format!("{}({path})", if write { "writes" } else { "reads" })
 }
 
-fn row_of(entries: &[Entry]) -> String {
+fn row_of(entries: &[Entry<'_>]) -> String {
     entries.iter().map(|entry| spelled(*entry)).collect::<Vec<_>>().join(", ")
 }
 
@@ -52,7 +52,7 @@ fn windows(path: &str) -> Vec<&str> {
 
 /// EFF-1's conditions 5 to 8 read from the draft's text: the entry the first
 /// failed one is cited at, and words of that condition's sentence.
-fn answer(entries: &[Entry]) -> Option<(Entry, &'static str)> {
+fn answer<'path>(entries: &[Entry<'path>]) -> Option<(Entry<'path>, &'static str)> {
     for (at, &(write, path)) in entries.iter().enumerate() {
         if write && [".cap", ".head", ".pages.len"].iter().any(|end| path.ends_with(end)) {
             return Some(((write, path), "names no measure but"));
@@ -101,19 +101,25 @@ fn quoted<'text>(text: &'text str, before: &str) -> &'text str {
         .0
 }
 
+/// Every row of one or two entries over `PATHS`, in the canonical order.
+fn small_rows() -> Vec<Vec<Entry<'static>>> {
+    let entries = [false, true]
+        .into_iter()
+        .flat_map(|write| PATHS.map(|path| (write, path)))
+        .collect::<Vec<Entry<'static>>>();
+    let mut rows = entries.iter().map(|entry| vec![*entry]).collect::<Vec<_>>();
+    for (at, first) in entries.iter().enumerate() {
+        rows.extend(entries[at + 1..].iter().map(|second| vec![*first, *second]));
+    }
+    rows
+}
+
 /// Every row of one or two entries over `PATHS` has the verdict, the entry
 /// and the condition the draft's text gives, and each row that the repair of a
 /// missing length prints is a row that text and the checker accept.
 #[test]
 fn each_small_row_has_the_answer_of_the_drafts_conditions() {
-    let entries = [false, true]
-        .into_iter()
-        .flat_map(|write| PATHS.map(|path| (write, path)))
-        .collect::<Vec<Entry>>();
-    let mut rows = entries.iter().map(|entry| vec![*entry]).collect::<Vec<_>>();
-    for (at, first) in entries.iter().enumerate() {
-        rows.extend(entries[at + 1..].iter().map(|second| vec![*first, *second]));
-    }
+    let rows = small_rows();
     let (refused, admitted): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| answer(row).is_some());
     assert!(refused.len() > 80 && admitted.len() > 20, "{} and {}", refused.len(), admitted.len());
     let mut valid = admitted.iter().map(|row| row_of(row)).collect::<Vec<_>>();
@@ -235,6 +241,45 @@ fn the_repair_of_a_written_measure_in_a_part_names_the_length() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// [DIAG-5] in every small row that writes a measure it may not, the entry the
+/// repair writes meets the conditions: what may still fail is another entry's
+/// own fault. Where the repair only deletes, a write covers the change.
+#[test]
+fn no_small_rows_repair_writes_a_refused_entry() {
+    let rows = small_rows()
+        .into_iter()
+        .filter(|row| answer(row).is_some_and(|(_, words)| words.starts_with("names no measure")))
+        .collect::<Vec<_>>();
+    assert!(rows.len() > 30, "{}", rows.len());
+    let mut wrong = Vec::new();
+    let mut valid = Vec::new();
+    for row in &rows {
+        let (cited, _) = answer(row).expect("a refused row");
+        let covers = |entry: &Entry<'_>| {
+            *entry != cited && entry.0 && at_or_below(&word(cited.1), &word(entry.1))
+        };
+        if row.iter().any(covers) {
+            continue;
+        }
+        let repaired = with_the_replacement("&Paged<Held>", &row_of(row), "reads");
+        let entries = repaired
+            .split(", ")
+            .map(|entry| {
+                let (category, path) = entry.trim_end_matches(')').split_once('(').expect("an entry");
+                (category == "writes", path)
+            })
+            .collect::<Vec<Entry<'_>>>();
+        match answer(&entries) {
+            None => valid.push(repaired),
+            Some((entry, _)) if row.contains(&entry) => {}
+            Some((entry, words)) => wrong.push(format!("{}, repaired as {repaired}: {} for `{words}`", row_of(row), spelled(entry))),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+    assert!(valid.len() > 10, "{}", valid.len());
+    assert_accepted(&formals("&Paged<Held>", &valid), RuleSet::Draft);
 }
 
 /// [EFF-1, EFF-2] functions whose bodies reach a part or a page have an exact
