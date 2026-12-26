@@ -66,6 +66,7 @@ import Fixtures.MemberProbe
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
 import Fixtures.SiteCertificates
+import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
