@@ -1528,7 +1528,7 @@ theorem witness_moved {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty
     (untyped : ∀ n ∈ ns, rt' (.binding act n) = none) (named : h.name ∉ ns) (entries : ∀ y, entryName y ∉ ns) :
     w.Witness tc val act G u rt' b h := by
   obtain ⟨hw', notState⟩ := witness_rt hw resolved suffix wf outside agree
-  refine witness_store hw' resolved suffix ?_ (kept _ fun n hn e => named ((Root.binding.inj e).2 ▸ hn)) ?_
+  refine witness_store hw' resolved suffix ?_ (kept _ fun n hn e => named (by rw [(Root.binding.inj e).2]; exact hn)) ?_
   · intro r typed
     apply kept
     intro n hn e
@@ -1537,7 +1537,8 @@ theorem witness_moved {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty
   · cases hr : w.loc.known.root with
     | binding x => rfl
     | constant c => rfl
-    | refParam y => simp only [rootSel, kept _ fun n hn e => entries y ((Root.binding.inj e).2 ▸ hn)]
+    | refParam y =>
+      simp only [rootSel, kept (.binding act (entryName y)) fun n hn e => entries y (by rw [(Root.binding.inj e).2]; exact hn)]
     | state y => exact absurd hr (notState y)
 
 end Rooted
@@ -2339,7 +2340,9 @@ theorem coversApart_of (ob : Obligations d G)
     intro n p guard he
     have writes := refWrites_of_cover d.context _ _ e inside nonread hcover
     rw [he] at writes
-    simp [refWrites] at writes
+    have mem : n ∈ refWrites (Ev.atomicBegin n p guard) := List.mem_append_right _ (Ev.target_begun n p guard)
+    rw [writes] at mem
+    exact List.not_mem_nil mem
   obtain ⟨w', hw'⟩ := carried h (passes_of_carried events hc _)
   have keeps := (access_edit events boundary atBoundary inside count carried (passes_of_carried events hc _) hw'
     read notBegin).1
@@ -2413,7 +2416,7 @@ theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard 
     ∀ y, y ∉ (Ev.atomicBegin n p guard).begun →
       x.before.root? (.binding d.f.act y) = d.m.store.root? (.binding d.f.act y) :=
   ⟨RowBegins.begin_record only x nonread, fun y fresh =>
-    RowBegins.begin_outside only (fun _ hz eq => fresh ((Root.binding.inj eq).2 ▸ hz))
+    RowBegins.begin_outside only (fun _ hz eq => fresh (by rw [(Root.binding.inj eq).2]; exact hz))
       (Nat.le_of_lt (RowBegins.access_lt x)) x.path.storeBefore⟩
 
 /-- The atomic begin's obligations of the induction: each of its binding

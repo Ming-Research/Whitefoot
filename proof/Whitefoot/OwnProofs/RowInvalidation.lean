@@ -326,7 +326,10 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   exact RowEditAccess.Case.keeps_selected (d := d)
     ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary,
       atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly carried,
-      (fun n q g he => by rw [he] at writes; exact writes (List.mem_append_right _ (Ev.target_begun n q g))), shared, hc.1,
+      (fun n q g he => by
+        have named : n ∈ refWrites (Ev.atomicBegin n q g) := List.mem_append_right _ (Ev.target_begun n q g)
+        rw [← he, writes] at named
+        exact List.not_mem_nil named), shared, hc.1,
       RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1,
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩
     read known hd

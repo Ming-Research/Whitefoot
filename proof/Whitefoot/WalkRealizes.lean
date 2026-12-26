@@ -531,7 +531,7 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     ((Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₅ _).2.1 ok)
   have here := List.all_eq_true.mp typed st mem
   rw [beginAt] at here
-  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp here o ho)).2 _ kept
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp here _ ho)).2 _ kept
   simpa using one
 
 /-- Whether the values environment `env` gives the row of `st`'s running frame

@@ -270,7 +270,7 @@ theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : Atomic
     exact (path.same_cut d.f.point (RowPrefix.entry (r := d.st.reach) (start := d.start) (initial := d.m.store))
       (by rw [count]; rfl)).1
   obtain ⟨u, at1, sound, founds⟩ := reads_sound typed once keeps split (beginReads d x h g) []
-    ((g.named x h).map fun y => bindWrite y.1) quiet inside (by simpa using at0) (sound_start registry typed) rfl
+    ((g.named x h).map fun y : String × RPlace Ty => bindWrite y.1) quiet inside (by simpa using at0) (sound_start registry typed) rfl
   exact ⟨u, at1, sound, fun p hp =>
     founds_all inside loud founds p (List.contains_iff_mem.mp (List.all_eq_true.mp (kept_at kept split) p hp))⟩
 
@@ -293,14 +293,14 @@ private theorem begin_writes {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') :
     ∀ (ys : List (String × RPlace Ty)) (left : List (SAccess Ty)) {u : Store}, (∀ y ∈ ys, y ∈ g.named x h) →
       evAccesses d.widths d.context (d.captures []).input ([] : List (Ev Ty)).length (.atomicBegin x h g) =
-        left ++ ys.map (fun y => bindWrite y.1) →
+        left ++ ys.map (fun y : String × RPlace Ty => bindWrite y.1) →
       d.snapshot ((d.captures []).accesses + left.length) = some u → Sound d.toRowRun H u →
-      ∃ u', d.snapshot ((d.captures []).accesses + (left ++ ys.map fun y => bindWrite y.1).length) = some u' ∧
+      ∃ u', d.snapshot ((d.captures []).accesses + (left ++ ys.map fun y : String × RPlace Ty => bindWrite y.1).length) = some u' ∧
         Sound d.toRowRun H u'
   | [], left, u, _, _, at_, sound => ⟨u, by simpa using at_, sound⟩
   | y :: ys, left, u, sub, inside, at_, sound => by
     have split : d.node.evs = [] ++ .atomicBegin x h g :: [] := only
-    obtain ⟨z, count, ev⟩ := event_access split (left := left) (right := ys.map fun y => bindWrite y.1)
+    obtain ⟨z, count, ev⟩ := event_access split (left := left) (right := ys.map fun y : String × RPlace Ty => bindWrite y.1)
       (sa := bindWrite y.1) inside
     have bef := before_at count at_
     have kind : z.access.kind = .write := kind_at ev

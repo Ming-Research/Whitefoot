@@ -227,7 +227,7 @@ theorem begin_keys (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : At
       cases hm
   intro held now q hq
   have before : d.m.store.root? (.binding d.f.act h.name) = some held :=
-    (roots _ fun n hn eq => named ((Root.binding.inj eq).2 ▸ hn)).symm.trans now
+    (roots _ fun n hn eq => named (by rw [(Root.binding.inj eq).2]; exact hn)).symm.trans now
   rcases keys held before q hq with ⟨y, hy, e, root, he⟩ | ⟨k, hk, inside, v, vals, reads⟩
   · exact .inl ⟨y, hy, e, (entry y.1).trans root, he⟩
   · have reads := KeySets.reads_iff.mp reads

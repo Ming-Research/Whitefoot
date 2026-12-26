@@ -433,9 +433,8 @@ theorem Ends.trans {m₁ : Machine P} {os os' : List ObjId} {ps qs : List Pendin
 theorem Ends.emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Ends m (m.emit y ks) [] [] := by
   unfold Machine.emit
   split
-  · exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne,
-      fun _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
-  · exact Ends.empty _
+  all_goals exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne,
+    fun _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
 
 theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
     (h : endHandles m s os = .ok (m', p)) : Ends m m' os p := by

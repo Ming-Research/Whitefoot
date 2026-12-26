@@ -148,7 +148,7 @@ theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.R
       have there := registry.state o v here
       rw [(creates_fresh new).1] at there
       cases there
-  · rcases names o d h with old | ⟨t, _, eq, _, walk, _, one⟩
+  · rcases names o d h with old | ⟨t, eq, _, walk, _, one⟩
     · obtain ⟨t, eq, mem⟩ := typed.binders o d old
       exact ⟨t, eq, grows.keeps _ mem⟩
     · obtain ⟨u, mem⟩ := grows.listed o _ walk

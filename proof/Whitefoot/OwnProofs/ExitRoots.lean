@@ -413,7 +413,7 @@ private theorem from_capture (d : RowWhole C P Ty) {g : Holder Ty} (hg : g ∈ d
     · exact ⟨start, by simp⟩
     intro s hs e he
     apply hs.event _ _ _ _ _ (formed e he)
-    cases e <;> try simp [refWrites]
+    cases e <;> try simp [refWrites, Ev.begun]
     case atomicBegin =>
       have one := d.atomic_only he
       simp [one, Ev.boundRefs] at written

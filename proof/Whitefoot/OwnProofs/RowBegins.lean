@@ -232,7 +232,7 @@ theorem begin_access (only : d.node.evs = [.atomicBegin n p g]) {y : String}
       List.mem_append_right _ hy⟩)
   obtain ⟨v, inV⟩ := record_access d.toRowRun record
   obtain ⟨kind, place, _⟩ := v.advance.binding_write inV
-  exact ⟨v, fun h => by rw [kind] at h; cases h, place, ts, base, inV⟩
+  exact ⟨v, (fun h => nomatch kind.symm.trans h), place, ts, base, inV⟩
 
 /-- An access of a begin that is no read writes a binding the begin names, and
 records it. -/

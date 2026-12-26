@@ -222,13 +222,14 @@ theorem Body.mem_statementBinders {Ty : Type} {b : Body Ty} {x y : String} :
     obtain ⟨e, he, mem⟩ := List.mem_flatMap.mp mem
     cases e with
     | atomicBegin z h g =>
-      replace mem : y ∈ (if z == x then g.beside.map (·.1) else []) := mem
-      split at mem
-      · rename_i same
-        obtain rfl : z = x := beq_iff_eq.mp same
-        obtain ⟨⟨w, q⟩, beside, rfl⟩ := List.mem_map.mp mem
+      have named : y ∈ (if z == x then g.beside.map (·.1) else []) := mem
+      by_cases same : z = x
+      · subst same
+        rw [if_pos (beq_self_eq_true z)] at named
+        obtain ⟨⟨w, q⟩, beside, rfl⟩ := List.mem_map.mp named
         exact ⟨node, hn, h, g, he, q, beside⟩
-      · simp at mem
+      · rw [if_neg fun eq => same (beq_iff_eq.mp eq)] at named
+        exact (List.not_mem_nil named).elim
     | _ => simp at mem
   · rintro ⟨node, hn, h, g, he, q, beside⟩
     refine List.mem_flatMap.mpr ⟨node, hn, List.mem_flatMap.mpr ⟨_, he, ?_⟩⟩

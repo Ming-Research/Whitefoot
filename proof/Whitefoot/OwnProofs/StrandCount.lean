@@ -730,7 +730,7 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
       cases hi
   · obtain ⟨_, back⟩ := whole.names
     intro o d h
-    rcases back o d h with h | ⟨t, _, eq, _, walk, _⟩
+    rcases back o d h with h | ⟨t, eq, _, walk, _⟩
     · obtain ⟨t, eq, walk⟩ := old.binders o d h
       exact ⟨t, eq, mv.walks o _ walk⟩
     · exact ⟨t, eq, mv.walks o _ walk⟩

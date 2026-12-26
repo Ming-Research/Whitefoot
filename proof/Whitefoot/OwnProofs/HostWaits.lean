@@ -86,8 +86,8 @@ theorem _root_.Kernel.HostWrites.Lands.move {T T' : Frames P Ty} {u u' : Store} 
 omit [Code C P] in
 /-- The valuations and the objects of the frames say nothing of the places. -/
 theorem _root_.Kernel.HostWrites.Lands.valued {u : Store} {q : Place} {ty : Ty} {v v' : Frame P → Valuation} {o o' : List ObjId}
-    {types : ObjId → Ty → Prop} (old : Lands R { f, callers, b, a, v := v, objects := o, types } u q ty) :
-    Lands R { f, callers, b, a, v := v', objects := o', types } u q ty :=
+    {types types' : ObjId → Ty → Prop} (old : Lands R { f, callers, b, a, v := v, objects := o, types } u q ty) :
+    Lands R { f, callers, b, a, v := v', objects := o', types := types' } u q ty :=
   old.move rfl rfl (fun g _ e here => ⟨g, e, here, rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩)
     (fun _ _ _ _ _ => rfl) fun above g rest suf => ⟨above, g, rest, suf, rfl⟩
 
