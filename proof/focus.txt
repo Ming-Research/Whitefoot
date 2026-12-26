@@ -1,6 +1,2 @@
-+Whitefoot.SourceSitesFormed
-+Whitefoot.SourceSitesProof
-+Fixtures.SiteStates
-+Fixtures.DerivedSites
 +Fixtures.SiteCertificates
-+Whitefoot.OverlapCaseProof.Parses
++Fixtures.ReaderConditions

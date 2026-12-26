@@ -52,8 +52,8 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("a row's first element, by its step", fill row ("let o = words * i;" :: guarded "o"), [("holds", true)]),
   ("the same without the step", fill [] ("let o = words * i;" :: guarded "o"), [("PAR-3", false)]),
   ("the next row's first element",
-    fill row (["let o = words * i;", "let e = o + words;", "if e < 64_u64 {",
-    "  let seen = a^[e];", "}"] ++ guarded "o"), [("PAR-3", false)]),
+    fill row ["let o = words * i;", "if o < 64_u64 {", "  let e = o + words;", "  if e < 64_u64 {",
+      "    let seen = a^[e];", "  }", "  set a^[o] = i;", "}"], [("PAR-3", false)]),
   ("an iteration that returns",
     fill [] (guarded "i" ++ ["if i == 9_u64 {", "  return unit;", "}"]), [("holds", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("none", false)])]

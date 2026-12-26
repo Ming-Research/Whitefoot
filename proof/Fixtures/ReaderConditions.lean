@@ -162,7 +162,7 @@ theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judge
   have view : pointViews overlapCaseCode pt = .run
       (((SourceSite.members overlapCaseCode.base.params overlapCaseCode.base.source
         { fn := "main", first := [2], count := 2 }).getD []).map (·.1)) := by
-    simp only [pointViews, here]
+    simp only [pointViews, here, SourceSite.view, Option.getD_some]
   refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_⟩
   rw [view]
   exact run_acc_none _ (by decide +kernel) i
