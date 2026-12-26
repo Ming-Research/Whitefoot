@@ -586,9 +586,9 @@ base as parameters:
 - SAFE-1: for every accepted program, every input and every host whose
   histories meet appendix B, no execution reaches a stuck state; it may wait
   legally, run out of a resource, or end.
-- SAFE-2: for every accepted program and every arrival at a point, the facts
-  the checker records at that point hold under that arrival's valuation
-  (STATE-1).
+- SAFE-2: for every accepted program and every arrival at a point of an
+  execution that overlaps no members (PAR-1, PAR-2), the facts the checker
+  records at that point hold under that arrival's valuation (STATE-1).
 - SAFE-3: for every accepted program, no execution has a data race (EXEC-4).
 
 No data race is a statement of its own, SAFE-3, and is not folded into the

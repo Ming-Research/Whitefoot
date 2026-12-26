@@ -238,11 +238,13 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFo
       exact return_way accepts reads hh named statement returns kept next state
     · have early : f.point.phase < 4 ∨ f.point.phase = 5 ∨ f.point.phase = 7 := by
         rw [point]
-        show (stmtContinuation posInfo h g.point.pos target).1.2 < 4 ∨ _
+        show (stmtContinuation posInfo h g.point.pos target).1.2 < 4 ∨
+          (stmtContinuation posInfo h g.point.pos target).1.2 = 5 ∨
+          (stmtContinuation posInfo h g.point.pos target).1.2 = 7
         unfold stmtContinuation
         split
         · rcases resume_came _ _ _ _ _ next with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> omega
-        · exact .inl (by decide)
+        · exact .inl (show (1 : Nat) < 4 by decide)
       refine SitePlaces.no_slots early ?_
       rw [own]
       show Begins _ ((R.code src).rowAt f.point f.act)

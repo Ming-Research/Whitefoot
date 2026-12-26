@@ -145,7 +145,7 @@ private theorem low_control {ctl : Control SourcePt}
     · split at h
       · cases h
       · cases h
-        exact low_set id (.inl all)
+        exact low_set id (.inl (top _))
     · split at h
       · cases h
       · split at h
@@ -153,7 +153,7 @@ private theorem low_control {ctl : Control SourcePt}
           exact low_set id (.inl (top _))
         · cases h
   | input => exact settled.elim
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

@@ -766,10 +766,7 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
       · cases h
         refine set (keep hm ?_) ?_
         · exact (Machine.emit_strands _ _ _).trans rfl
-        · refine hst.fewer ?_ all (old_drops ?_) ?_
-          · rfl
-          · rfl
-          · exact hk
+        · exact hst.top (g := { f with point := next }) fr rfl rfl rfl rfl (.plain hk rest) rfl hk
     · split at h
       · cases h
       · rename_i wrote
@@ -782,7 +779,7 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
           · exact hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hst.mode
         · cases h
   | input => exact hk.elim
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h
