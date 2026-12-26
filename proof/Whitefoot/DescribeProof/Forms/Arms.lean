@@ -152,8 +152,8 @@ theorem match_arms {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
   have form : ((valueForm? x).getD x).prod = "match_stmt" ∨ ((valueForm? x).getD x).prod = "value_match" := by
     unfold testKind? at match_
     split at match_
-    · exact absurd match_ (by decide)
-    · exact absurd match_ (by decide)
+    · exact absurd match_ (by simp)
+    · exact absurd match_ (by simp)
     · exact .inl (by assumption)
     · exact .inr (by assumption)
     · have named : x.prod = "match_stmt" := match_
@@ -175,10 +175,12 @@ theorem match_arms {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
   unfold armsOf
   dsimp only
   rw [same]
-  obtain ⟨ks, eq⟩ : ∃ ks, (valueForm? x).getD x = .node ((valueForm? x).getD x).prod ks := by
+  generalize (valueForm? x).getD x = v at form inner ⊢
+  have named : v.prod ≠ "" := by
     rcases form with form | form <;>
       · rw [form]
-        exact node_of_prod (by decide) form
+        decide
+  obtain ⟨ks, eq⟩ := node_of_prod named rfl
   have shapes := inner _ ks eq
   rw [eq]
   exact grown_arms shapes form
