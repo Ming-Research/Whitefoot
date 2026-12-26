@@ -17,7 +17,8 @@ namespace Kernel
 variable {C P : Type}
 
 /-- What a row at this point and activation may install: the header `hdr` gives
-its atomic statement, but for the objects beside its target, and walks of which `V` holds. -/
+its atomic statement, but for the objects beside its target, which the row reads,
+and walks of which `V` holds. -/
 def GivenControl (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop) (pt : P) (act : ActId) :
     Control P → Prop
   | .atomicBegin _ h _ => h = { hdr pt act with beside := h.beside }
@@ -136,8 +137,8 @@ private def Queue (V : (Owned → List ObjId) → Prop) (ps : List Pending) : Pr
 private def ResultWalk (V : (Owned → List ObjId) → Prop) (walk : Option (Owned → List ObjId)) : Prop :=
   ∀ w, walk = some w → V w
 
-/-- Each header of a waiting strand is the one `hdr` gives its frame, and `V`
-holds of each release walk the machine keeps. -/
+/-- Each header of a waiting strand is the one `hdr` gives its frame, but for
+the objects beside its target, and `V` holds of each release walk the machine keeps. -/
 private structure Fixed (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop)
     (m : Machine P) : Prop where
   walks : ∀ e ∈ m.walks, V e.2
@@ -453,7 +454,8 @@ theorem codeFixed_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {W :
   constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
 
 /-- A strand of a reachable machine that waits at an atomic statement has the
-header the rows give the statement at the point of its running frame. -/
+header the rows give the statement at the point of its running frame, with the
+objects its row read beside the target. -/
 theorem waitingHeader_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {env : Env} {m : Machine P}
     (rows : RowsGive c hdr fun _ => True) (path : Reaches c env (Machine.start c) m) {x : Strand P}
     (mem : x ∈ m.strands) {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}

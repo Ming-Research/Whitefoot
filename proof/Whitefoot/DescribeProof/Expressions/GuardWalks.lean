@@ -15,7 +15,8 @@ defined, and a binding it reads that holds a reference is valid in the trace.
 What takes a place, or writes, the test refuses itself.
 
 The header of the statement the strand waits at is the one its source gives it
-(`waitingHeader_of_rows`), and its whole test is checked (`guard_checked`). That
+(`waitingHeader_of_rows`), but for the objects beside its target, which the row
+read, and its whole test is checked (`guard_checked`). That
 the test is a walk of the guard's tree, which `GuardAt` asks of where a walk
 begins, is not proved here (#2182).
 -/
