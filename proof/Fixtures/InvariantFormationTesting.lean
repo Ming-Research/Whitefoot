@@ -19,8 +19,9 @@ What each program expects is read from the draft specification alone:
   is formed.
 
 A refused program differs from its accepted control in the fault alone. The
-refusals the other judgments give are counted apart: none may be given, so a
-refusal here is the formation's.
+refusals the other judgments give are counted apart, so a refusal here is the
+formation's; they give none but where a statement reads a name that has no
+value there.
 -/
 
 namespace InvariantFormationTesting
@@ -32,6 +33,9 @@ structure Asked where
   what : String
   text : String
   refused : Bool := false
+  /-- Whether the faulty relation is over a name with no value there, so that
+  the statement's own obligation is not derived either [REL-6]. -/
+  valueless : Bool := false
 
 /-- What differs from what a program expects: refusals of the formation, any
 refusal of another judgment, and any step that is not formed. -/
@@ -52,7 +56,7 @@ def Asked.problems (a : Asked) : List String :=
     let formation := (stateRejections sp src c srcDerives).length - others
     (if (formation != 0) == a.refused then []
       else [s!"{a.what}: the formation refuses {formation}, and is to {if a.refused then "refuse it" else "accept it"}"]) ++
-    (if others == 0 then [] else [s!"{a.what}: the other judgments refuse {others}"]) ++
+    (if (others != 0) == a.valueless then [] else [s!"{a.what}: the other judgments refuse {others}"]) ++
     (unformedSteps c srcDerives states).map (fun p => s!"{a.what}: the step to {p.fn} at {p.pos}, phase {p.phase}, is not formed") ++
     (incompleteFlow prm src c states).map fun p => s!"{a.what}: {p.fn} at {p.pos}, phase {p.phase}: the code does not go on"
 
@@ -64,13 +68,15 @@ def loop (i : String) (invariants body : List String) : List String :=
     lines body ++ ["}"]
 
 /-- The function the programs are, of two values and a reference it may write. -/
-def of (what : String) (body : List String) (refused : Bool := false) (decls : String := "") : Asked :=
-  { what, refused, text := fnProgram "work(a: u64, p: &u64) -> r: u64 writes(p)" ["requires a <= 3_u64", "requires p^ <= 3_u64"]
-      (body ++ ["return 0_u64;"]) decls }
+def of (what : String) (body : List String) (refused : Bool := false) (decls : String := "")
+    (valueless : Bool := false) : Asked :=
+  { what, refused, valueless
+    text := fnProgram "work(a: u64, p: &u64) -> r: u64 writes(p)" ["requires a <= 3_u64", "requires p^ <= 3_u64"] (body ++ ["return 0_u64;"]) decls }
 
 /-- The same body with the fault and without it. -/
-def pair (what : String) (body : String → List String) (fault control : String) (decls : String := "") : List Asked :=
-  [of what (body fault) true decls, of (what ++ ", the control") (body control) false decls]
+def pair (what : String) (body : String → List String) (fault control : String) (decls : String := "")
+    (valueless : Bool := false) : List Asked :=
+  [of what (body fault) true decls valueless, of (what ++ ", the control") (body control) false decls]
 
 def nothing : List String := ["let u = 1_u64;"]
 
@@ -98,13 +104,23 @@ def variables : List Asked :=
       ["forall low(j in 0_u64..2_u64): j <= 2_u64", "forall high(j in 0_u64..3_u64): j <= 3_u64"] nothing),
    of "a variable named as a function" (loop "i" ["forall low(work in 0_u64..2_u64): work <= 2_u64"] nothing)]
 
+/-- A binding a started call will deliver is live once its statement is
+complete, though it is joined only at its use [TYPE-6, WAIT-3]. -/
+def pending (x : String) (refused : Bool) : Asked :=
+  { what := s!"a variable {x} beside a started call's binding q", refused
+    text := program ("fn give(a: u64) -> r: u64 pure waits {\n  return a;\n}\n\nfn work() -> r: u64 pure waits {\n" ++
+      String.join ((["let n = 2_u64;", "let q = spawn give(a: n);"] ++
+        loop "i" [s!"forall low({x} in 0_u64..2_u64): {x} <= 2_u64"] nothing ++ ["let t = q;", "return t;"]).map
+          ("  " ++ · ++ "\n")) ++ "}\n\n") [] }
+
 /-! ## The roots and the forms [REL-3, REL-5] -/
 
 def forms : List Asked :=
   pair "a header's read of a binding of the body" (fun x => loop "i" [s!"low: {x} <= 3_u64"] ["let t = 1_u64;"]) "t" "a" ++
-  pair "an earlier loop's counter" (fun x => loop "i" [] nothing ++ [s!"invariant low: {x} <= 3_u64;"]) "i" "a" ++
+  pair "an earlier loop's counter" (fun x => loop "i" [] nothing ++ [s!"invariant low: {x} <= 3_u64;"]) "i" "a"
+    (valueless := true) ++
   pair "a binding of a block that ended"
-    (fun x => ["if a == 1_u64 {", "  let t = 2_u64;", "}", s!"invariant low: {x} <= 3_u64;"]) "t" "a" ++
+    (fun x => ["if a == 1_u64 {", "  let t = 2_u64;", "}", s!"invariant low: {x} <= 3_u64;"]) "t" "a" (valueless := true) ++
   pair "a header's product" (fun x => loop "i" [s!"low: {x} * a <= {x} * a"] nothing) "a" "2_u64" ++
   pair "the entry former in an end of a range"
     (fun x => loop "i" [s!"forall low(j in 0_u64..{x}^): 0_u64 <= j"] nothing) "entry(p)" "p" ++
@@ -114,7 +130,7 @@ def forms : List Asked :=
     (fun x => loop "i" ["low: a <= 3_u64", s!"kept: {x}^ <= 3_u64"] nothing) "entry(p)" "p" ++
   pair "an entry former in an inner block" (fun x => ["if a == 1_u64 {", s!"  invariant low: {x}^ <= 3_u64;", "}"]) "entry(p)" "p" ++
   [of "a read of the outer counter and the inner one" (loop "i" [] (loop "j" ["outer: i <= 2_u64", "inner: j <= 2_u64"] nothing)),
-   of "a constant product" (loop "i" ["low: 2_u64 * 3_u64 * a <= 18_u64"] nothing)]
+   of "a constant product" (loop "i" ["low: (2_u64 + 1_u64) * a <= 9_u64"] nothing)]
 
 /-! ## Loops that leave a reference alone, or do not
 
@@ -140,6 +156,7 @@ def expectNothing (what : String) (bad : List String) : IO Unit :=
   unless bad.isEmpty do throw (IO.userError (what ++ ":\n" ++ "\n".intercalate bad))
 
 #eval expectNothing "the variables of range clauses" (variables.flatMap (·.problems))
+#eval expectNothing "a variable beside a started call" ([pending "q" true, pending "k" false].flatMap (·.problems))
 #eval expectNothing "the forms of invariants" (forms.flatMap (·.problems))
 #eval expectNothing "references at loops" (references.flatMap (·.problems))
 

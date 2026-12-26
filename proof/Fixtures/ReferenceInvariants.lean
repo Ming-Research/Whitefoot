@@ -61,6 +61,18 @@ private def withoutNode {σ : StateSetting} (st : State σ) : State σ :=
   let ver := (st.names.lookup "x").bind st.rootVer
   { st with nodes := st.nodes.filter fun n => some n.name != ver }
 
+/-- The state with the kind, or the type, of `x`'s version taken from another
+node that has a different one. -/
+private def otherNode {σ : StateSetting} (kind : Bool) (st : State σ) : State σ :=
+  let ver := (st.names.lookup "x").bind st.rootVer
+  match st.nodes.find? fun n => some n.name == ver with
+  | none => st
+  | some n =>
+    match st.nodes.find? fun m => if kind then !decide (m.kind = n.kind) else !σ.sameTy m.ty n.ty with
+    | none => st
+    | some m => { st with nodes := st.nodes.map fun k =>
+        if some k.name == ver then (if kind then { k with kind := m.kind } else { k with ty := m.ty }) else k }
+
 /-- The state with another version for `x`. -/
 private def otherVersion {σ : StateSetting} (st : State σ) : State σ :=
   { st with roots := st.roots.map fun (r, ver) => if some r == st.names.lookup "x" then (r, "another") else (r, ver) }
@@ -71,6 +83,8 @@ private def withoutTarget {σ : StateSetting} (st : State σ) : State σ :=
 
 #guard kept "let t = 1_u64;" (fun st => st) == some [true]
 #guard kept "let t = 1_u64;" withoutNode == some [false]
+#guard kept "let t = 1_u64;" (otherNode true) == some [false]
+#guard kept "let t = 1_u64;" (otherNode false) == some [false]
 #guard kept "let t = 1_u64;" otherVersion == some [false]
 -- A root the reference points at that the loop is entered without is one of the
 -- body, which has left scope at the next input.
