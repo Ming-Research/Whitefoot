@@ -231,7 +231,7 @@ theorem controlStep {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {
                (by rw [Machine.emit_strands, Strands.setCounts_strands]) idle)
       exact set hs none
   | input dest next => exact set (ReplaySteps.input_strands ok) idle
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     have same : n.strands = v.strands := by
       simp only [applyControl] at ok
       split at ok

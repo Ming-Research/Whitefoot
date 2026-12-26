@@ -704,7 +704,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
   | start f args x =>
     exact source (fun p sp mem => List.mem_filterMap.mpr ⟨_, mem, rfl⟩) clean h
   | transfer => cases move
-  | storeRef | scopeExit | join | joinOne | atomicEnd => cases h
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => cases h
 
 /-! ### The first access of a node -/
 

@@ -276,7 +276,7 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     AllSeparate n n (evStep c a e).1.holders := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
     show AllSeparate n n (a.bindRef x [.path ⟨.state x, []⟩]).holders
     exact ha.bindRef (he.1 x (by simp [Ev.names]))

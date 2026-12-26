@@ -1039,7 +1039,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     · split at step
       · contradiction
       cases step
-      refine h.finish b l ((grow _ _ _ ?_ ?_).trans (emit _ _)) _ rfl fl kept (by simp [empty]) <;>
+      refine h.finish b l ((grow _ _ _ ?_ ?_).trans (emit _ _)) _ rfl fl (here _) (by simp [empty]) <;>
         exact Nat.le_refl _
     · split at step <;> try contradiction
       next u e =>

@@ -408,7 +408,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
         (quiet : ∀ k ∈ ks, Lineage.Kind f.origin [] k) : Trace f.origin [] u
           (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
       (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
-    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
       simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
       split at control

@@ -482,7 +482,7 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
   | read p | test p v | branch p | handle x p | formRef r p =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) .nil)
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 omit [DecidableEq Ty] in
 /-- A place an operand of an event names is a place of the event. -/

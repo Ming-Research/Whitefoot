@@ -41,11 +41,11 @@ section Isolation
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P}
 
-/-- A step of a source that is not strand `s` keeps the store at every root
-`s` can read. -/
+/-- A step that is neither one of strand `s` nor the host's production for it
+keeps the store at every root `s` can read. -/
 theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (found : m.strand? s = some st)
-    (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
+    (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (away : src ≠ .host s)
+    (found : m.strand? s = some st) (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
   cases src with
   | strand t =>
     have ne : s ≠ t := fun e => other (by rw [e])
@@ -58,27 +58,40 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
         simp only [stepStrand, h] at raw
         split at raw <;> cases raw
     exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
-  | host t => exact (Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
+  | host t =>
+    have ne : s ≠ t := fun e => away (by rw [e])
+    exact OtherStrands.same_of_quiet reach.2.2.1 step
+      (OtherStrands.production_quiet reach (ExitHistory.recording reach) step ne found)
   | terminate =>
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
     rw [store]
     exact SameOn.refl _
 
 /-- A step into a running machine that leaves the record of strand `s` as it
-was is no step of `s`, so it keeps the store at every root `s` can read. -/
+was is no step of `s` and no production for it, so it keeps the store at every
+root `s` can read. -/
 theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
     (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (found : m.strand? s = some st)
     (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
     SameOn (Readable s st.holding) m.store m'.store := by
-  refine source_keeps reach run next step ?_ found busy
-  intro own
-  subst own
-  rcases StrandSteps.ownCount reach.2.2.1 step found with ended | ⟨z, now, count⟩
-  · rw [live] at ended
-    cases ended
-  · rw [same, found] at now
-    cases now
-    exact absurd count (by omega)
+  refine source_keeps reach run next step ?_ ?_ found busy
+  · intro own
+    subst own
+    rcases StrandSteps.ownCount reach.2.2.1 step found with ended | ⟨z, now, count⟩
+    · rw [live] at ended
+      cases ended
+    · rw [same, found] at now
+      cases now
+      exact absurd count (by omega)
+  · intro own
+    subst own
+    obtain ⟨x, k, dest, writes, resume, _, before, _, _, _, mode, strands⟩ := HostCalls.produced_strands step
+    have after := Strands.strandAt_setL_self (xs := m.strands)
+      (st := { x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) }) before rfl
+    rw [← strands] at after
+    have eq := Option.some.inj (after.symm.trans (same.trans before))
+    cases (show (Mode.host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) : Mode P) =
+      .host k dest writes resume none from (congrArg Strand.mode eq).trans mode)
 
 end Isolation
 
@@ -497,8 +510,8 @@ theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) :
     (w.realized src env).Reached m ∧ (w.realized src env).AgreedRun m := by
   have all := reached_of_realizes (R := w.realized src env) (codeRealizes h.accepts h.ownership free)
-    (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) m reach
+    (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free)
+    (h.ownership.walks free) (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) m reach
   exact ⟨all.1, all.2.2.1⟩
 
 /-- Two machines of an execution hold the same at every named constant. -/
