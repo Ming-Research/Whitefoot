@@ -1207,11 +1207,29 @@ realizes no such call, whose result would go to a binding of the caller
     suppliedLowers, suppliedOverwrites, returnsInto [], hostReturnsInto [], retargets, memberTakes, takenAfter]).zipIdx.flatMap
       fun (x, k) => x.idleRows.map fun pt => s!"case {k}: {pt}")
 
+/-- `memberAppends` on a window of three elements, where `3 < w^.len`, which the
+state still gives at the launch, is not true. -/
+def shortAtLaunch : Case :=
+  { memberAppends with
+    code := (initial (window 3 8) :: ((memberAppends.code[0]?).getD []).drop 1) :: memberAppends.code.drop 1 }
+
+/-- A member that launches a run of its own from its own node. -/
+def launchesItself : Case where
+  prog := [main [node [1, 3], node [2, 3], node [3]]]
+  code := [[fun _ => .finish (.overlap [((0, 1), [])] [] (0, 3)), fun _ => .finish (.overlap [((0, 2), [])] [] (0, 4)),
+    fun _ => goTo (0, 4), exit, leave]]
+  roots := [[]]
+  inRun := [(0, 1), (0, 2)]
+  ends := [(0, 4)]
+  launches := [((0, 0), [1]), ((0, 1), [2])]
+
 /-- Cases that break a premise no case above does: a callee that goes on where
 its body does not, a member that starts at no member point, supplied code that
 goes on in its caller, a cover that resolves nowhere, a row that names an unknown
-descendant, one that names a position, and a callee that opens again the state
-it was passed. -/
+descendant, one that names a position, a callee that opens again the state it was
+passed, a call and a launch judged by a bound that is not true, a view with a
+member too few, a member that launches a run itself, and one whose callee has a
+state open. -/
 def broken : List (String × Case) :=
   [("ControlCellsStructural", pairWith slots4
       { pairFn 1 "Slots<u64>" appendRow with
@@ -1223,7 +1241,12 @@ def broken : List (String × Case) :=
     ("CoverPositionsKeptAt", pairOn slots4 (ent .reads "w" [.index "i"] :: appendRow) (appending 1)),
     ("ParametersMissOpenedStatesAt", { inState "Shelf" slots4 [] appendRow
       [fun a => into "w" (fun w => .write (v a "s") (.ref ⟨w.root, []⟩) (goTo (1, 1))) a, leave] with
-        opened := [(0, "s"), (1, "s")] })]
+        opened := [(0, "s"), (1, "s")] }),
+    ("CallsJudgedTrulyAt", pairOn { slots4 with held := window 3 8 } appendRow (appending 1)),
+    ("LaunchesJudgedTrulyAt", shortAtLaunch),
+    ("RunsViewedAt", { memberAppends with launches := [((1, 0), [1]), ((3, 0), [1])] }),
+    ("MembersCallAt", launchesItself),
+    ("MembersOpenNoStateAt", { memberAppends with opened := [(3, "s")] })]
 
 #eval expectNone "premises that do not refuse the case that breaks them"
   ((broken.filter fun x => !x.2.failures.contains x.1).map (·.1))

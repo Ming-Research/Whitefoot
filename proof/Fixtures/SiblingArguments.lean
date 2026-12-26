@@ -161,11 +161,20 @@ def rowApartHolds (x : Case) (m : Machine Pt) : Bool :=
         | some a, some b => a.places.all fun a => b.places.all fun b => !a.overlaps b
         | _, _ => false
 
+/-- That call with `c` passed for both parameters, one of which `f` writes. -/
+def countsOne : Case :=
+  { countsAlone with
+    prog := [main [node [1], (callTo 1 [.ref [own "c"], .ref [own "c"]], [2], [])], countFn 1]
+    code := [[fun a => .write (v a "c") (.owned (u 0)) (initial (window 4 8) a),
+      fun a => call 1 [("x", .ref (v a "c")), ("n", .ref (v a "c"))] (0, 2), exit], countCode] }
+
 #eval expectEq "a removal beside a contract-only argument with a written one"
   (permitted counts, counts.failures, counts.brokenBy, losesPath counts) (true, [], [], true)
 #eval expectEq "that call with no overlap"
   (countsAlone.failures, losesPath countsAlone,
     countsAlone.runs.all fun h => (machines h).all (rowApartHolds countsAlone)) ([], false, true)
+#eval expectEq "one place passed for a parameter that is read and one that is written"
+  (countsOne.runs.all fun h => (machines h).all (rowApartHolds countsOne)) false
 
 /-! ## The callee's row and the caller's [EFF-2] -/
 
