@@ -185,7 +185,8 @@ theorem does_ahead_atom (row : AtRow R src env m prior s f st0 strand fn pt pi r
     subst store
     have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
     have goes := rest h b out s1 (acc ++ events) along'
-      (ahead.walk row.toAtPoint recording along edge (atom_eats gives) more left.1 to holed eats) says
+      (ahead.walk row.toAtPoint recording along edge (atom_eats gives) more left.1 to holed eats)
+      (by simpa only [State.applyAll_append] using says)
     unfold Does
     rw [run]
     exact goes
@@ -230,7 +231,7 @@ theorem does_ahead_place (row : AtRow R src env m prior s f st0 strand fn pt pi 
     have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
     have goes := rest h b out s1 (acc ++ events) along'
       (ahead.walk row.toAtPoint recording along edge.before ((walks_eat rd fuel).place name p _ gives) more left.1 to
-        holed eats) says
+        holed eats) (by simpa only [State.applyAll_append] using says)
     unfold Does
     rw [run]
     exact goes
@@ -312,7 +313,8 @@ theorem does_ahead_declare (row : AtRow R src env m prior s f st0 strand fn pt p
           (Place.binding f.readAct root) h) = Creation.appendEvents (rowTrace m s acc) s (m.originOf s)
         ((RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root) h).map
           RowEvent.toEvKind) := rowTrace_append recording _ _
-    have valid := left _ _ (Or.inl ⟨_, _, _, _, ahead.path, move, by simp, rfl⟩) (holed.references _ _)
+    have valid := left _ _ (Or.inl ⟨_, _, _, _, ahead.path, move, by simp, rfl⟩)
+      (by rw [← store]; exact holed.references _ _)
     have goes := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
         (Place.binding f.readAct root) h) (along.step more)
       { path := .step ahead.path move

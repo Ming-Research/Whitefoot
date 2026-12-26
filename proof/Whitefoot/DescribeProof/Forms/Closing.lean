@@ -91,7 +91,9 @@ theorem Lagging.release (row : AtRow R src env m prior s f st0 strand fn pt pi r
       cases refers
     rw [store, Store.root?_setRoot_other _ _ ne]
     exact before
-  have valid := (left _ final (.inr ⟨releases, rfl, ends⟩) fun r _ held at_ refers => keeps' r.1 held at_ refers).1
+  have valid := (left _ final (.inr ⟨releases, rfl, ends⟩) fun r _ held at_ refers => by
+    rw [← store]
+    exact keeps' r.1 held at_ refers).1
   have eating : Eating ([.write c [] .consumed ver] : List (Act (R.setting src))) := eating_one rfl
   have comes := row.toAtPoint.comes along edge eating more
   have quiet : OtherSteps.Unbinding
