@@ -4527,7 +4527,14 @@ theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bo
             (fun p => p.support || p.typed) = true) f u.scope := by
   unfold ReadUse.available at h
   rw [hs] at h
-  exact h
+  obtain ⟨e, ty, w, he, hv, hty, hw, hsh, hub⟩ := h
+  refine ⟨e, ty, w, he, hv, hty, hw, ?_, hub⟩
+  cases hh : e.held with
+  | range b es ks =>
+    simp only [hh] at hsh ⊢
+    exact ⟨hsh.1, hsh.2.1, hsh.2.2.1.owned, hsh.2.2.1.element, hsh.2.2.2⟩
+  | ref p ks => simpa only [hh] using hsh
+  | _ => simp only [hh] at hsh
 
 /-- The capture a range formal's root is read through has a reference type to
 the root's own type. -/

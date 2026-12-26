@@ -3,6 +3,7 @@ import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.SourceStates
 import Fixtures.SourcedReads
+import Whitefoot.StateJudgments
 import Whitefoot.ObligationProblem.Derives
 import SpecText
 import Overlay
@@ -518,6 +519,9 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- Each invariant's relation that acceptance refuses as not formed in the
+  state it is read in (`formationRejections`), and how many it judged. -/
+  formation : Unit → List String × Nat
 
 /-- Each pair of points between which a symbolic code does not have exactly
 one edge. A join knows its input by the point an arrival comes from
@@ -553,7 +557,17 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points) }
+      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points)
+    formation := fun _ =>
+      let sites := sym.invariantSites derives fun q => states[q]?
+      ((unformedAt sites code.source.namesAt).map fun r =>
+        let why := match r.fault with
+          | .unformed f => s!"condition {f.condition}, {f.form}"
+          | .shadowing x => s!"the bound variable {x} shadows a name in scope"
+          | .repeated x => s!"the bound variable {x} is declared twice in its clause"
+          | _ => "it has no state"
+        s!"{r.point.fn} at {r.point.pos}: {why}",
+        sites.foldl (fun n (_, _, _, ss) => n + ss.length) 0) }
 
 /-- The case with the history of machine `m`'s trace. -/
 def Case.seenAt {P : Type} {σ : StateSetting} (c : Case σ) (m : Machine P) : Case σ :=
@@ -1971,6 +1985,8 @@ def main : IO UInt32 := do
   -- and how long deciding them took.
   let mut premisePoints := 0
   let mut premiseMs := 0
+  let mut formationJudged := 0
+  let mut formationMs := 0
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -1992,6 +2008,12 @@ def main : IO UInt32 := do
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
+      let formationStarted ← IO.monoMsNow
+      let (unformed, judged) := c.formation ()
+      formationJudged := formationJudged + judged
+      for f in unformed do
+        problems := problems.push s!"{id} ({kind}): acceptance refuses an invariant as not formed [REL-5]: {f}"
+      formationMs := formationMs + ((← IO.monoMsNow) - formationStarted)
       for (_, os) in c.rels do
         for o in os do
           written := written.push (id, o.written)
@@ -2097,6 +2119,10 @@ def main : IO UInt32 := do
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")
+  IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
+    s!"are read in, in {formationMs} ms")
+  if formationJudged == 0 then
+    problems := problems.push "no invariant's formation was judged in a state"
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"

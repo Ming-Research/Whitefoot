@@ -66,7 +66,7 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
         obtain ⟨rfl, hs, rfl⟩ := hm
         have hs' : stateAt c derives p = some st := hs.symm
         simp only [Into.formedIn, hs', Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-        exact formed.1.1.1
+        exact formed.1.1.1.1
       | invariant p0 acts0 inv site =>
         simp only [List.mem_singleton, Prod.mk.injEq] at hm
         obtain ⟨rfl, hs, rfl⟩ := hm

@@ -262,7 +262,9 @@ theorem RootTracks.transfer {k : Nat} {rb : List String} (h : RootTracks u act o
         by simpa only [Joins.root_atHeader] using root⟩
     · exact ⟨d, hd, root⟩
 
-private theorem misses_scope (c : Ctx Ty) (a : AState Ty) (scopes : List (List String))
+/-- A name a scope exit ends is no name, target or selector of a holder that is
+valid after it. -/
+theorem misses_scope (c : Ctx Ty) (a : AState Ty) (scopes : List (List String))
     {x : String} (hx : x ∈ scopes.flatten) {g : Holder Ty}
     (hg : g ∈ (evStep c a (.scopeExit scopes)).1.holders) (valid : g.invalid = none) :
     g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧

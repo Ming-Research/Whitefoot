@@ -63,13 +63,12 @@ inductive Into (σ : StateSetting) (P : Type) where
 
 /-- A program's symbolic code: how each point's state arises, the points in
 an order in which each comes after the points its state is computed from,
-each loop header's next-header inputs, and the formation of each header's
-invariants [REL-5]. -/
+and each loop header's next-header inputs. Whether its invariants are formed
+[REL-5] is `formationRejections`' to judge. -/
 class SymCode (C : Type) (P : outParam Type) (σ : outParam StateSetting) where
   into : C → P → Into σ P
   order : C → List P
   nextInputs : C → P → List (P × List (Act σ))
-  formed : C → P → Option Failure
 
 /-- The points the state at a point is computed from. -/
 def Into.deps {σ : StateSetting} {P : Type} : Into σ P → List P
@@ -913,10 +912,34 @@ def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
     ∀ lo hi, evalInt σ f b.lo = some lo → evalInt σ f b.hi = some hi →
       ∀ z, lo ≤ z → z < hi → underBinders σ P (f.bind b.var z) bs
 
+/-- Each of the places holds a value of the element type of `ty`. A step takes
+no value out of an element [OWN-1, WIN-3], so each element of a run a valid
+reference names has one, as the one place of a reference to a single place
+does. -/
+def ElementsHeld (σ : StateSetting) (s : Store) (ty : σ.Ty) (es : List Place) : Prop :=
+  ∃ el, σ.element ty = some el ∧ ∀ p ∈ es, ∃ w, ownedAt s p = some w ∧ typedHeld σ (.owned w) el = true
+
+theorem ElementsHeld.element {σ : StateSetting} {s : Store} {ty : σ.Ty} {es : List Place}
+    (h : ElementsHeld σ s ty es) : (σ.element ty).isSome = true := by
+  obtain ⟨el, he, _⟩ := h
+  rw [he]
+  rfl
+
+/-- What a place holds is an owned value wherever it holds anything. -/
+theorem ElementsHeld.owned {σ : StateSetting} {s : Store} {ty : σ.Ty} {es : List Place}
+    (h : ElementsHeld σ s ty es) : ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome := by
+  obtain ⟨_, _, h⟩ := h
+  intro p hp
+  obtain ⟨w, hw, _⟩ := h p hp
+  unfold ownedAt at hw ⊢
+  cases hg : s.get? p with
+  | none => rfl
+  | some x => cases x <;> simp_all
+
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
 its plain target or ordered selection, each element place of a range holds
-an owned value or nothing, and each present terminal
+a value of the element type (`ElementsHeld`), and each present terminal
 selected under the source binders has the required type. A name read with no
 referent selected reaches what the frame holds, which at a type with no
 referent is an owned value [TYPE-12]. -/
@@ -931,7 +954,7 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
       (match e.held with
        | .ref _ _ => typedHeld σ (.owned w) ty = true
        | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
-           (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧ (σ.element ty).isSome = true ∧
+           ElementsHeld σ s ty es ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False) ∧
       underBinders σ.toRelSetting (fun env =>
@@ -1918,9 +1941,37 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       let i := SymCode.into c p
       !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
+/-- Whether a next-header input keeps what the header takes of the entering
+state: each of its nodes, and the version of each root of a reference's type
+that the header neither summarizes nor overlays, with no root such a version's
+targets name that the entering state does not have. So a reference the loop
+does not bind again has in each iteration the targets it entered with
+[STATE-5], and a target among the bindings of the body has left scope with
+them, which ends the reference [REF-2]. -/
+def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
+  (entering.nodes.all fun n => (input.node? n.name).any fun m => decide (m.kind = n.kind) && σ.sameTy m.ty n.ty) &&
+    entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
+      h.summaries.any (·.1 == r) || h.overlayRoots.contains r ||
+      (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
+        (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
+
+/-- Whether the counted binder's root is its own: no name the invariants read
+but the binder's names it in the state on entering the loop. The binder is a
+binding of the loop [STATE-5], whose name is no name in scope before it
+[TYPE-6], so a binding from outside the loop has a root of its own. The
+header gives the binder's root another version than that state may have of it,
+which would change what such a name reads. Its type is the lower endpoint's, an
+integer's, so it refers to nothing and no invariant reads through it. -/
+def HeaderInfo.binderOwn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (names : List String) : Bool :=
+  h.counted.all fun b => (names.all fun y => y == b.name || entering.names.lookup y != some b.root) &&
+    (((entering.names.lookup b.lower).bind (entering.versionType · [])).bind σ.referent).isNone
+
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
-loop's header with its next-header inputs' states, and a call. -/
+loop's header with its next-header inputs' states, and a call. A further
+iteration reads the endpoints a counted loop took as it was entered, and what
+the invariants read, the counter apart, so the names that read them stand for
+the same roots there. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
@@ -1933,16 +1984,21 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
+    let reads := h.stated.flatMap Stated.readNames
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
-      (headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names)).getD true
+      ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown reads) &&
+        nexts.all fun s => s.namedPlacesKnown h.endpoints &&
+          (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
+            s.names.lookup y == (st.applyAll acts).names.lookup y) &&
+      (h.binderOwn (st.applyAll acts) names && nexts.all (h.keptBy (st.applyAll acts)))).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&
         (callContinuation σ (st.applyAll before) info).actsFormed after).getD true
   | .invariant p acts inv _ => ((lookup p).map fun st =>
     st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names &&
-      (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).names).getD true
+      (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).readNames).getD true
 
 /-- A back edge contributes its own acts before the input to a header.
 It is checked with the completed table, outside the forward order. -/

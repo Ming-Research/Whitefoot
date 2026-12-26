@@ -102,7 +102,7 @@ def elsewhere : RelFrame stSetting.toRelSetting :=
 
 #guard h.formedIn entering [entering]
 #guard hdr.WellFormed
-#guard (headerRejection given h none entering [entering]).isNone
+#guard (headerRejection given h entering [entering]).isNone
 -- The invariant is a fact of the header's state.
 #guard hdr.facts.any (·.source == .header)
 #guard covered hdr a v && true_ (pointFrame stSetting hdr v a) goal

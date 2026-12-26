@@ -674,6 +674,16 @@ theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
   exact read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
 
+/-- The frame a strand executes a row of next stands at a point without a caller. -/
+theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) : f.point.caller = none := by
+  obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
+  exact plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites h.contexts.follow h.rows.texts
+    (codeRealizes h.accepts h.ownership free) reach st
+    (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
+
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
