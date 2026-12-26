@@ -100,7 +100,7 @@ A struct may declare affine and range invariants over its own fields, owed at ea
 - rejected: an agent proposed type invariants that relate a value to another value, such as an arena node's index into another table; the owner rejected it, because a type cannot name the other value, so such relations stay contracts.
 
 ### decision explicit-invariant-binder
-A type invariant is written `invariant name(binder): left op right;` after its struct's fields, and its relation is judged as a requirement of a function whose one parameter is the binder.
+A type invariant is `invariant name(binder):` and a relation, under the active rules `left op right`, after its struct's fields, judged as a requirement of a function whose only parameter is it.
 - rejected: an agent proposed an implicit `self` or `this` binder; the owner rejected it, because no other construct has a receiver, so `self` would be a reserved word that names a value in this one clause.
 - rejected: an agent proposed bare field names in the relation; the owner rejected it, because a field name alone is a place in no other clause, so judging the relation would need a second name-resolution rule.
 

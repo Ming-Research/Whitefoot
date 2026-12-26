@@ -6,6 +6,7 @@ How the compiler's stages read the parser's owned syntax tree.
 Resolution, checking, module-graph reading and the driver read shared typed views of the parser's owned syntax, each production alternative decoded once.
 - replaced: Each stage probing raw children and terminal offsets on its own was on main; the owner changed it, because that duplicated reading of the grammar made a grammar change reach every semantic consumer and let their readings disagree.
 - rejected: an agent proposed copying the syntax into a separately allocated normalized tree; the owner rejected it, because the owned syntax already gives identity and source locations, while another tree needs identity translation and duplicate storage with no current consumer.
+- rejected: an agent proposed rewriting the draft's syntax tree into the active grammar's shapes; the owner rejected it, because later stages would then report rejections at places the source does not have.
 - rejected: an agent proposed moving semantic judgments into the syntax views; the owner rejected it, because grammar alternatives describe written form and cannot decide rules that depend on resolved declarations, checked types or proof facts.
 
 ### decision syntax-paths-and-declaration-graphs-built-once
