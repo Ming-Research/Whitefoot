@@ -207,9 +207,12 @@ start and makes no shared access gives no step taken there one.
     prefixes are formed reads but name no place beyond it), each position
     spelled in the callee's names, depending on a clause-bound variable or
     a result binder, in a requirement or not, and formed from literals and
-    the names fixed at the call or not. A call substitutes the callee's
-    parameter names in a kept position as it does in its row
-    (`FootStep.rename`, in `RelLink.lean`, applied by `footprint`).
+    the names fixed at the call or not. The value of a position is recorded
+    in pieces (`KeyPart`), and a call spells each in the caller's names
+    (`KeyPart.at`, applied by `readEffects` in `Calls.lean`): a by-value
+    parameter becomes the value its argument supplies, and a value read
+    through a reference parameter is read at that argument's path, so
+    `c^.at` becomes `x.at` where `c` is passed `&x`.
   - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
     types, the reference parameters whose row writes the referent, the
     result binders and whether the build supplies the definition.

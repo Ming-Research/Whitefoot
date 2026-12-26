@@ -24,8 +24,11 @@ condition of acceptance.
   proves it of the two views it gives.
 - `calls` and `rows`: the program is within the limit #2018 and #2047 remove.
 - `read`: each call is a written one chapters 4, 6 and 8 accept (#762).
-- `events`: every other event is typed (#762), and the places a formation or
-  a selection through a reference selects are formed (#508).
+- `events`: every event that is neither a call nor a return is typed, each
+  value a return gives has the type its result declares, and a call's
+  reference arguments and an update's target are well formed (#762); the
+  places a formation or a selection through a reference selects are formed
+  (#508). FN-1's judgment gives the number of values a return gives.
 - `parts`: the types of a written place and of its locations agree (#762).
 - `constants`: no event writes a named constant itself [SET-1] (#762).
 - `exchanges`: OP-11 admits every exchange [OP-11] (#762 reads which operands

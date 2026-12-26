@@ -340,7 +340,7 @@ def sameWindow : Machine Unit := paramMachine 2 (.ref (Place.binding ([], 0) "x"
 /-- `b` holds all three slots of the window, of which one is filled. -/
 def beyondLength : Machine Unit :=
   let x := Place.binding ([], 0) "x"
-  paramMachine 1 (.range x [slot x 0, slot x 1, slot x 2])
+  paramMachine 1 (.range x.run [slot x 0, slot x 1, slot x 2])
 
 -- Only the row's answer separates the two, and the judges answer so.
 #guard paramState.pr (.apart aNext bAt)

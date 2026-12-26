@@ -1274,9 +1274,10 @@ its conditions on calls, updates, starts, transfers and returns from the
 written calls (`CallsRead`): GRAM-8 (L2's `namesFailures`) gives one argument
 per parameter, L3's typing [TYPE-5] the arguments' modes and types and the
 destinations' types, L5's `judgeOp12` that an update's first argument is also
-its destination [OP-12], and L6's `returnCheck` and `fn10Check` the return and
-self-transfer conditions [FN-1, FN-10]. The rest is `otherEventsTyped`
-(`ViewsTyped.lean`), of L3's typing [TYPE-8]: the types and layouts along slot
+its destination [OP-12], and L6's `returnCheck` and `fn10Check` the number of
+values a return gives and the self-transfer conditions [FN-1, FN-10]. The rest is
+`otherEventsTyped` (`ViewsTyped.lean`), of L3's typing [TYPE-8]: that each value
+a return gives has the type its result declares, the types and layouts along slot
 paths and the types of formations, selection and destructuring binders and
 created handles, and the variant an owned selection names or the struct a
 destructuring reads with the fields its binders and `..` name [OWN-13]. A formation or a selection at a parameter's target, as a slot
