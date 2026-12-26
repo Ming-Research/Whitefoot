@@ -189,6 +189,9 @@ structure ChapterInput where
   rowOp : String → Option String
   /-- What such a row gives its windows and its result (L5). -/
   rowStored : String → List (MT × Owned) → Option (List Owned × Owned)
+  /-- The reference parameters of a row's record in order, each with its place
+  among the operands (L6). -/
+  rowRefs : String → List (String × Nat)
   /-- The functions of a function's component of the call graph (L6). -/
   component : String → List String
   /-- The invariants the program's types carry, each a clause (L11). -/
@@ -531,6 +534,7 @@ def chapterSetting : StateSetting where
   rowWrites := I.rowWrites
   rowOp := I.rowOp
   rowStored := I.rowStored
+  rowRefs := I.rowRefs
   component := I.component
   carriedClause := I.carriedClause
   theoryContra := ObligationProblem.contra I.relSetting
