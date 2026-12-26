@@ -178,7 +178,7 @@ theorem headed_mem {α : Type} {l : List α} {i : Nat} {a : α} :
 is that of its variant in the value's type, the value has a tag where an arm
 names a variant and is an integer where one names an integer, and an arm headed
 by the word `else` names no variant. -/
-structure Selects (σ : StateSetting) (prm : RowParams) (src : Source) (arms : List Tree) (ty : σ.Ty) (v : Owned) :
+structure SelectsArm (σ : StateSetting) (prm : RowParams) (src : Source) (arms : List Tree) (ty : σ.Ty) (v : Owned) :
     Prop where
   variants : ∀ a ∈ arms, ∀ t rest, a.kids = .leaf t :: rest → t.shape = .upper → ∀ tag fields,
     prm.arm src a = some (tag, fields) → (σ.variants ty).bind (indexIn t.text) = some tag
@@ -189,7 +189,7 @@ structure Selects (σ : StateSetting) (prm : RowParams) (src : Source) (arms : L
 /-- The arm a row enters says what its edge states of the value, and for the
 `else` arm no arm before it does. -/
 theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats : List ArmPattern} {ty : σ.Ty}
-    {v : Owned} {k : Nat} (made : arms.mapM (patternOf prm src) = some pats) (fits : Selects σ prm src arms ty v)
+    {v : Owned} {k : Nat} (made : arms.mapM (patternOf prm src) = some pats) (fits : SelectsArm σ prm src arms ty v)
     (sel : selectArm prm src arms v = .ok k) :
     ∃ a p, arms[k]? = some a ∧ pats[k]? = some p ∧ patternOf prm src a = some p ∧ PatternSays σ ty v true p ∧
       (p = .other → ∀ q ∈ pats.take k, PatternSays σ ty v false q) := by

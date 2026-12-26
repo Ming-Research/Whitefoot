@@ -192,7 +192,7 @@ theorem place_match_takes
     (inside : (f.point.pos, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {ty : (R.setting src).Ty}
     (typed : rd.exprTy (placeExpr (.node "place" ps)) = some ty)
     (fits : ∀ v, (R.setting src).typed v ty = true →
-      Selects (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
+      SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
     (plain : moved = true → ∀ near acts q root,
       placeActs rd (firstName pos "scrutinee") near (.node "place" ps) = some (acts, q) → q.root = some root →
