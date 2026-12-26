@@ -507,7 +507,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
 below the element there. -/
 theorem run_index {t u : σ.Ty} (he : σ.element t = some u) {es : List Place} {z : Int} {o : ObservationPath}
     {x : ObservedPart} (hx : x ∈ observePath σ idx (.index z :: o) [] t (some (projectRange st es)) true) :
-    x.path = [] ∨ ∃ j e, z = (j : Int) ∧ es[j]? = some e ∧
+    x.path = [] ∨ ∃ (j : Nat) (e : Place), z = (j : Int) ∧ es[j]? = some e ∧
       x ∈ observePath σ idx o [j] u (ownedAt st e) false := by
   rw [observe_slot idx z o [] t u _ he] at hx
   by_cases inside : 0 ≤ z ∧ z.toNat < (projectRange st es).partCount

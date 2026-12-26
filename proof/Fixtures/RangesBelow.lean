@@ -11,6 +11,10 @@ elements that are left are still what `f` reads. The checks evaluate
 `RowRangesApartOn` at each machine at which `f` runs, for each pair of covers
 of its row, and each premise of the call (`Case.failures`). The covers here
 have positions, which `Case.coversPlain` lists and `values` keeps.
+
+The rows of these cases name a part of the window at `w` and not its length,
+so EFF-1 refuses `f`. With the length named, EFF-5 refuses the call, whose `x`
+writes that length.
 -/
 
 namespace RangesBelow
@@ -29,11 +33,14 @@ def range : List RStep := [.range "one" "j"]
 argument is `a` below `at_`, of type `ty`. -/
 def beside (a : Shown) (taken other : EffRow) (take : Place → Row Pt → Row Pt) (at_ : List RStep := [])
     (ty : T := a.ty) : Case where
-  prog := [main [node [1], (callTo 1 [.ref [own "a"], .ref [own "a" at_], litArg "one", litArg "j"], [2], [])],
+  prog :=
+    let row := ent .reads "x" range :: (other.filter (·.cat == .reads) ++ taken ++ other.filter (·.cat == .writes))
+    [main [node [1], (callTo 1 [.ref [own "a"], .ref [own "a" at_], litArg "one", litArg "j"], [2], [])],
     { name := fnName 1,
       boundary := bnd [refP "x" a.ty, refP "w" ty, valP "one" "u64", valP "j" "u64"]
-        (ent .reads "x" range :: taken ++ other),
-      body := bodyOf [node [1] (rd (par "x" range) :: (taken ++ other).map fun e => wr (par e.root e.steps)),
+        row,
+      body := bodyOf [node [1] (row.map fun e =>
+          if e.cat == .reads then rd (par e.root e.steps) else wr (par e.root e.steps)),
         finished] }]
   code := [[initial a.held,
       fun act => call 1 [("x", .ref (v act "a")),
@@ -104,10 +111,10 @@ def cases : List (String × Case) :=
     ("the last element taken beside `w.free`", beside slots4 takesLast [ent .writes "w" [.part .free]] takeFrom),
     ("the first element taken beside `w.next`", beside ring4 takesFirst [ent .writes "w" [.part .next]] takeFront)]
 
-/- Each is a call EFF-5 accepts, and the elements left are apart from what `w`
-selects, both while the range meets its bound and after. -/
+/- The elements left are apart from what `w` selects, both while the range
+meets its bound and after. -/
 #eval expectEq "premises the calls do not meet" (cases.map fun x => (x.1, x.2.failures))
-  (cases.map fun x => (x.1, ["CoverPositionsKeptAt"]))
+  (cases.map fun x => (x.1, ["Accepted", "CoverPositionsKeptAt"]))
 #eval expectEq "the elements a range still has" (cases.map fun x => (x.1, held x.2 standsBelow))
   (cases.map fun x => (x.1, [(true, true), (false, true)]))
 /- The slot past the length is what `w` selects now, so the statement would be
@@ -117,7 +124,19 @@ false of the offsets up to the range's upper end. -/
 
 /-! ## Calls that are refused -/
 
-def accepted (x : Case) : Bool := x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone
+/-- Whether the caller, which holds the call, and `f` pass chapter 9. -/
+def verdicts (x : Case) : List Bool := x.prog.map fun f => (fnCheck x.prog (x.states f.name) f).isNone
+
+def callAccepted (x : Case) : Bool := (verdicts x).head?.getD false
+
+/- The call of each case is accepted and `f` is not. A row that also names the
+length of the window at `w` is one of an accepted `f`, and its call is not. -/
+#eval expectEq "the caller and `f`" (cases.map fun x => verdicts x.2) (cases.map fun _ => [true, false])
+#eval expectEq "the caller and `f`, with `w.len` in the row"
+  (([(slots4, takesLast, .next), (slots4, takesLast, .free), (ring4, takesFirst, .next)] :
+      List (Shown × EffRow × WinPart)).map fun (a, taken, k) =>
+    verdicts (beside a taken [ent .reads "w" [.measure "len"], ent .writes "w" [.part k]] takeFrom))
+  [[false, true], [false, true], [false, true]]
 
 /- A removal through `x` is refused beside an element that `w` names, by its
 own argument or by a position of the row, so no element that moves within the
@@ -126,11 +145,11 @@ range is one the other parameter names. -/
   ([beside ring4 takesFirst [ent .writes "w" []] takeFront [.index "i"] "u64",
     beside ring4 takesFirst [ent .writes "w" [.index "one"]] takeFront,
     beside slots4 takesLast [ent .writes "w" []] takeFrom [.index "i"] "u64",
-    beside slots4 takesLast [ent .writes "w" [.index "one"]] takeFrom].map accepted) [false, false, false, false]
+    beside slots4 takesLast [ent .writes "w" [.index "one"]] takeFrom].map callAccepted) [false, false, false, false]
 /- Beside the range alone, a write of `w.last` or `w.filled` is refused, and one
 of `w.next` is not. -/
 #eval expectEq "a window part written beside the range"
   (([.last, .filled, .free, .next] : List WinPart).map fun k =>
-    accepted (beside slots4 [] [ent .writes "w" [.part k]] takeFrom)) [false, false, true, true]
+    callAccepted (beside slots4 [] [ent .writes "w" [.part k]] takeFrom)) [false, false, true, true]
 
 end RangesBelow
