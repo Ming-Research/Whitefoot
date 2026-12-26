@@ -42,7 +42,7 @@ fn a_write_stops_call_result_provenance_through_a_loop_bound() {
     assert!(rendered.contains("disposition: Unproved"), "{rendered}");
     assert!(!rendered.contains(CALLEE_ROUTE), "{rendered}");
     assert!(
-        rendered.contains("or guard the access with `if c < cells.len` where skipping it is the intended behavior"),
+        rendered.contains("or guard `cells[c]` with `if c < cells.len { ... }`"),
         "{rendered}"
     );
 
@@ -87,7 +87,7 @@ fn repair_for_body(body: &str) -> String {
         CompilerLimits::default(),
     )
     .expect_err("small still requires the unproved bound");
-    assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     failure.to_string()
 }
 

@@ -137,9 +137,19 @@ fn main() -> status: std::process::ExitStatus pure waits {{
     )
 }
 
+/// The function whose statements a fixture asks about: `wait` where it has
+/// one, and otherwise `main`.
+fn waiting(program: &IrProgram) -> &IrFunction {
+    program
+        .functions()
+        .iter()
+        .find(|function| function.name() == "wait")
+        .unwrap_or_else(|| function(program, "main"))
+}
+
 /// The tests every watch in `main` registers, in order.
 fn watch_tests(program: &IrProgram) -> Vec<Option<IrWakeTest>> {
-    function(program, "main")
+    waiting(program)
         .blocks()
         .iter()
         .flat_map(|block| block.instructions())
@@ -156,7 +166,7 @@ fn watch_tests(program: &IrProgram) -> Vec<Option<IrWakeTest>> {
 
 /// The operation defining `value` in `main`.
 fn definition(program: &IrProgram, value: IrValueId) -> IrOperation {
-    function(program, "main")
+    waiting(program)
         .blocks()
         .iter()
         .flat_map(|block| block.instructions())
@@ -1021,7 +1031,7 @@ fn unlike(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
 
 /// The write flag of every object release in `main`.
 fn unlock_flags(program: &IrProgram) -> Vec<bool> {
-    function(program, "main")
+    waiting(program)
         .blocks()
         .iter()
         .flat_map(|block| block.instructions())

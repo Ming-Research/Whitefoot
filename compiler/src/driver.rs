@@ -1564,7 +1564,7 @@ fn impact_task(
     let implementation = item
         .is_some_and(|(record, _, _)| records[*record].role() == crate::SourceRole::Implementation);
     let kind = match (implementation, &function) {
-        (true, Some(_)) if failure.rule_id() == Some("MOD-7") => TaskKind::Definition,
+        (true, Some(_)) if failure.rule_id() == Some("MOD-15") => TaskKind::Definition,
         (true, Some(_)) => TaskKind::Body,
         _ => TaskKind::Declaration,
     };

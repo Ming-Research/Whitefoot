@@ -108,7 +108,7 @@ fn a_certificate_compares_the_length_a_formation_reads() {
         let (outcome, _) = super::judged(&source);
         let certificates = super::source_certificates(&source);
         let active_holds = outcome == "accepted";
-        let judged = active_holds || outcome.contains("rule: Range5");
+        let judged = active_holds || outcome.contains("rule: Par3");
         let new_holds = certificates.iter().all(|(_, apart)| *apart == Apart::Holds);
         let refused = certificates.iter().all(|(_, apart)| matches!(apart, Apart::Rejects { .. }));
         if !judged || active_holds != active || certificates.is_empty() || new_holds != new || refused == new {
@@ -125,7 +125,7 @@ fn certificate_verdicts(source: &str) -> (Option<bool>, Option<bool>, String) {
     let active = if outcome == "accepted" {
         Some(true)
     } else {
-        outcome.contains("rule: Range5").then_some(false)
+        outcome.contains("rule: Par3").then_some(false)
     };
     let new = if certificates.is_empty() {
         None

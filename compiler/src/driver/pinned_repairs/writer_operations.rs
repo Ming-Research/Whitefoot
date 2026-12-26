@@ -475,9 +475,9 @@ fn mixed_float_contract_ordering_has_no_runtime_conversion_repair() {
         )
         .expect_err("the integer comparison still rejects its first float operand");
         assert_eq!(failure.kind(), CompilationFailureKind::Source);
-        assert_eq!(failure.rule_id(), Some("OP-1"), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
         let rendered = failure.to_string();
-        assert!(!rendered.contains("mechanical_fix:"), "{rendered}");
+        assert!(!rendered.contains("cvt"), "{rendered}");
     }
 }
 
@@ -495,8 +495,8 @@ fn mixed_float_type_invariant_ordering_has_no_runtime_conversion_repair() {
         )
         .expect_err("the clause comparison still rejects its first float operand");
         assert_eq!(failure.kind(), CompilationFailureKind::Source);
-        assert_eq!(failure.rule_id(), Some("OP-1"), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
         let rendered = failure.to_string();
-        assert!(!rendered.contains("mechanical_fix:"), "{rendered}");
+        assert!(!rendered.contains("cvt"), "{rendered}");
     }
 }

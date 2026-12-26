@@ -119,7 +119,7 @@ const REPAIRS: &[RepairPair] = &[
             "\n  mechanical_fix: swap the owning `Box` values instead of their contents\n",
         ],
         repaired: &[include_bytes!(
-            "../../../tests/conformance/cases/type9-pos-runtime-box-swap.wf"
+            "../../../tests/conformance/next/cases/type9-pos-runtime-box-swap-test-undecided.wf"
         )],
     },
     // [TYPE-9, FN-2] a generic instance is refused at its complete written targ.

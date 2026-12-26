@@ -864,8 +864,9 @@ uint64_t wf_test_narrow_count(void *map, uint64_t offset, uint32_t width, uint64
     assert_eq!(output.stdout, b"D;", "the inactive neighboring bytes were dirtied: {output:?}");
     // A representative wrong width must reach the intended count mismatch,
     // with no out-of-bounds read: this slot has exactly four initialized bytes.
+    // The count reads an entry the block wrote by the width its map was made with.
     let damaged = observed.lines().map(|line| {
-        if line.contains("call i64 @wf_test_narrow_count(") {
+        if line.contains("call ptr @wf__map_new(") {
             line.replace(", i64 0, i32 1, i64 0)", ", i64 0, i32 4, i64 0)")
         } else {
             line.to_owned()

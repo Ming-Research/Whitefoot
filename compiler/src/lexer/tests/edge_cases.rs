@@ -88,12 +88,12 @@ fn boolean_disjunction_fix_keeps_the_first_illegal_pipe() {
         let LexOutcome::SourceIssue(issue) = crate::lex(&source, generous_limits()) else {
             panic!("a pipe has no raw token spelling: {bytes:?}");
         };
-        assert_eq!(issue.kind().rule_id(crate::RuleSet::Active), "FORM-1");
+        assert_eq!(issue.kind().rule_id(crate::RuleSet::Draft), "FORM-1");
         assert_eq!(issue.span().start().value(), start);
         assert_eq!(issue.span().end().value(), start + 1);
         assert_eq!(
             issue.mechanical_fix(),
-            Some(crate::diagnostic_repairs::BOOLEAN_DISJUNCTION_FIX),
+            Some(crate::diagnostic_repairs::DRAFT_DISJUNCTION_FIX),
             "source={bytes:?}"
         );
     }

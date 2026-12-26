@@ -2432,7 +2432,7 @@ mod tests {
     #[test]
     fn formatting_repairs_all_layout_faults_before_checking() {
         let directory = FormatDirectory::new();
-        let source = directory.write("layout.wf", b"const answer: u64 = 7_u64;  \nfn main() -> result: u64 pure {\n\n    return\n    answer;  \n}\n");
+        let source = directory.write("layout.wf", b"const answer: u64 = 7_u64;  \nfn kept(flag: Bool) -> result: Bool pure contract {\nrequires flag is True;\n} {\nreturn flag;\n}\nfn main() -> result: u64 pure {\n\n    return\n    answer;  \n}\n");
         let before = run_sources("--check", &[&source])
             .expect_err("the original layout is refused")
             .render(DiagnosticFormat::Text);
@@ -2440,7 +2440,7 @@ mod tests {
         run_sources("--format", &[&source]).expect("every layout fault is formatted together");
         assert_eq!(
             std::fs::read(&source).unwrap(),
-            b"const answer: u64 = 7_u64;\n\nfn main() -> result: u64 pure {\n  return answer;\n}\n"
+            b"const answer: u64 = 7_u64;\n\nfn kept(flag: Bool) -> result: Bool pure contract {\n  requires flag is True;\n} {\n  return flag;\n}\n\nfn main() -> result: u64 pure {\n  return answer;\n}\n"
         );
         run_sources("--check", &[&source]).expect("the rewritten program is accepted");
     }
@@ -2583,7 +2583,7 @@ mod tests {
                 "canonical unbound package",
                 b"pkg: [unknown];\n",
                 true,
-                "MOD-11",
+                "MOD-16",
             ),
         ];
         for &(case, graph_bytes, with_interface, rule) in cases {

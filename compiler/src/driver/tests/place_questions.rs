@@ -84,7 +84,7 @@ const CASES: &[(&str, &str, bool)] = &[
     ("next/cases/ref2-neg-loop-cover-may-select-a-named-element", REFERENCE, false),
     // An element, a range or a page after a call that changes its window.
     ("cases/ref2-pos-slot-reference-after-user-length-ensures-in-order", REFERENCE, true),
-    ("cases/ref2-neg-slot-reference-after-user-without-length-ensures", REFERENCE, false),
+    ("next/cases/ref2-neg-slot-reference-after-user-without-length-ensures-in-order", REFERENCE, false),
     ("cases/ref2-pos-range-reference-after-user-length-ensures-in-order", REFERENCE, true),
     ("cases/ref2-neg-range-reference-after-user-pop", REFERENCE, false),
     ("cases/ref2-pos-page-reference-after-user-length-ensures-in-order", REFERENCE, true),
@@ -191,23 +191,3 @@ fn a_copy_or_a_second_use_after_an_event_waits_on_the_events_judgment() {
     }
 }
 
-/// [OWN-7] the active checker still refuses two places whose indices are read
-/// from elements, whether or not they are proved distinct: only the draft
-/// compares them.
-#[test]
-fn the_active_checker_keeps_its_verdict_on_indices_read_from_elements() {
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/next/cases");
-    for case in [
-        "eff5-pos-elements-selected-by-distinct-elements",
-        "eff5-neg-elements-selected-by-elements-not-proved-distinct",
-        "eff5-neg-joined-argument-with-one-index-from-an-element",
-    ] {
-        let source = std::fs::read(suite.join(format!("{case}.wf"))).unwrap_or_else(|error| panic!("{case}: {error}"));
-        let failure = check(&[SourceInput::new(case, &source)], CompilerLimits::default())
-            .expect_err("the active checker refuses the case");
-        assert_eq!(failure.rule_id(), Some("EFF-5"), "{case}: {failure}");
-    }
-}

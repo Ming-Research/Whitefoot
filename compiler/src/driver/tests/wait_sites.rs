@@ -150,7 +150,7 @@ fn relocating_a_recorded_caller_rejection_rebuilds_its_nested_source_paths() {
     assert_eq!(relocated, build("new", None).0);
     let text = relocated.into_string();
     assert!(text.contains("Executable caller was not admitted"), "{text}");
-    assert!(text.contains(r#""requires_clause":{"at":{"file":"new/"#), "{text}");
+    assert!(text.contains(r#""clause":{"at":{"file":"new/"#), "{text}");
     assert!(!text.contains("old/"), "{text}");
     let (_, reused) = build("new", Some(&cache));
     assert!(reused, "the rebuilt diagnostic then reuses its own reading");

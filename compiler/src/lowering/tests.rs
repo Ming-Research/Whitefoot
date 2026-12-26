@@ -2494,9 +2494,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let (single, rebound) = flags.split_at(11);
+        // A map whose entry reference the body rebinds keeps the whole-entry
+        // write made through it before; the other map's write stays in its
+        // entry's payload.
         assert_eq!(
-            single,
+            flags,
             [
                 (false, false),
                 (false, true),
@@ -2509,14 +2511,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
                 (false, false),
                 (false, false),
                 (false, true),
+                (false, true),
+                (false, false),
             ]
         );
-        // A map whose entry reference the body rebinds keeps the whole-entry
-        // write made through it before; the other map's write stays in its
-        // entry's payload.
-        let mut rebound = rebound.to_vec();
-        rebound.sort_unstable();
-        assert_eq!(rebound, [(false, false), (false, true)]);
     });
 }
 

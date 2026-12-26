@@ -51,7 +51,7 @@ fn program(inputs: &[SourceInput<'_>]) -> Result<(), CompilationFailure> {
 /// The unit the active checker checks `inputs` as, whose node paths the
 /// kernel's records name.
 pub(super) fn checker_unit(inputs: &[SourceInput<'_>]) -> CanonicalSyntaxUnit {
-    let bundle = SourceBundle::with_prelude_under(inputs, limits().source, RuleSet::Active).expect("a bundle");
+    let bundle = SourceBundle::with_prelude_under(inputs, limits().source, RuleSet::Draft).expect("a bundle");
     canonical_syntax(&bundle, limits(), false).expect("canonical syntax")
 }
 

@@ -383,7 +383,7 @@ fn a_recorded_verdict_is_reused_exactly_while_its_inputs_are_unchanged() {
         rules,
         vec![
             ("pkg::base".to_owned(), Some("MOD-15".to_owned())),
-            ("pkg::user".to_owned(), Some("FN-8".to_owned())),
+            ("pkg::user".to_owned(), Some("REL-6".to_owned())),
             ("pkg::tool".to_owned(), None),
             ("pkg".to_owned(), None),
             ("app".to_owned(), Some("MOD-15".to_owned())),
@@ -999,7 +999,7 @@ fn a_proof_receipt_is_reused_exactly_while_its_analysis_inputs_are_unchanged() {
     assert!(
         verdict
             .as_ref()
-            .is_err_and(|failure| failure.contains("[FN-9]")),
+            .is_err_and(|failure| failure.contains("[REL-6]")),
         "{verdict:?}"
     );
     assert_eq!(
@@ -1747,10 +1747,10 @@ fn a_syntax_rejection_prints_the_expected_spellings_and_the_offending_line() {
     .expect_err("a nested call is not an atom");
     assert_eq!(failure.rule_id(), Some("GRAM-9"));
     let detail = failure.detail();
-    // The set as spellings, in the grammar's own order. Only the actual
-    // argument-list continuation and place suffixes belong here [DIAG-1].
+    // The set as spellings, in the grammar's own order: the starts of an
+    // atom [DIAG-1].
     assert!(
-        detail.contains(r#"expected: [")", ",", "[", ".", "^"]"#),
+        detail.contains(r#"expected: ["IDENT", "&", "entry", "move", "literal"]"#),
         "{detail}"
     );
     // The line the writer wrote, and where in it the parser stopped.
@@ -1803,9 +1803,9 @@ fn invariant_targets_and_certificate_steps_keep_distinct_rule_owners() {
             ),
             (
                 "named-use-scope.wf",
-                b"fn check(value: u64, limit: u64) -> result: unit pure {\n  invariant scaled: 2_u64 * value <= 2_u64 * limit {\n    use missing;\n  }\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+                b"fn check(value: u64, limit: u64) -> result: unit pure {\n  invariant scaled: 2_u64 * value <= 2_u64 * limit {\n    use missing(value);\n  }\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
                 CompilationStage::Resolution,
-                "REL-6",
+                "PRF-2",
             ),
         ] {
             let failure = compile(
@@ -1904,7 +1904,7 @@ fn a_reference_parameter_keeps_its_later_call_requirement() {
 fn a_post_syntax_rejection_names_its_file_and_quotes_its_line() {
     let host = "/absolute/path/counts.wf";
 
-    // [OWN-1], reached in the semantic checker.
+    // [OWN-16], reached in the semantic checker.
     let affine = br#"nocopy struct Counts {
   lines: u64;
 }
@@ -1923,7 +1923,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(failure.rule_id(), Some("OWN-16"));
     let rendered = failure.to_string();
     assert!(
-        rendered.starts_with(&format!("{host}:7:16: error[OWN-1]: BareAffineUse\n")),
+        rendered.starts_with(&format!("{host}:7:16: error[OWN-16]: BareAffineUse\n")),
         "{rendered}"
     );
     assert!(
@@ -3030,7 +3030,7 @@ fn every_pre_semantic_rejection_publishes_the_rule_its_stage_attributed() {
                 "spacing.wf",
                 b"fn  main() -> result: unit pure {\n  return unit;\n}\n",
                 CompilationStage::CanonicalSource,
-                "FORM-8",
+                "FORM-2",
             ),
             (
                 // The v0.22 row wrote an undeclared region on a borrow and
@@ -3620,7 +3620,7 @@ fn main() -> status: std::process::ExitStatus pure {
         CompilerLimits::default(),
     )
     .expect_err("a binder beside a module alias of its spelling is refused");
-    assert_eq!(failure.rule_id(), Some("GRAM-10"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("TYPE-6"), "{failure}");
 }
 
 /// Writes each `(path, bytes)` file below `root`, creating directories.

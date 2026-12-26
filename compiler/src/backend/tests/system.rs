@@ -267,16 +267,16 @@ fn behavior_actuals_preserve_ordinary_range_reference_calls_rows_and_contracts()
             compile_rejection(out_of_range.as_bytes()).rule_id(),
             Some("REL-6")
         );
-        // Two directions [FN-4] refuses: an actual whose row writes a path the
-        // formal does not declare, and an actual whose `requires` is stronger
-        // than the formal's. Dropping an `ensures` from the formal is the
+        // Two directions are refused: an actual whose row writes a path the
+        // formal does not declare [FN-4], and an actual whose `requires` is
+        // stronger than the formal's [REL-6]. Dropping an `ensures` from the formal is the
         // third direction and is *admitted* — [FN-4] asks the actual's
         // postcondition to be stronger, and an actual carrying one clause the
         // formal does not is exactly that — so the second negative narrows a
         // `requires` instead of an `ensures`.
-        for changed_formal in [
-            formal.replace(", writes(destination)", ""),
-            formal.replace("    requires end <= destination^.len;\n", ""),
+        for (changed_formal, rule) in [
+            (formal.replace(", writes(destination)", ""), "FN-4"),
+            (formal.replace("    requires end <= destination^.len;\n", ""), "REL-6"),
         ] {
             // FN-4 checks the binding itself, before any generic caller is
             // needed. Keeping the forwarding body out of these negatives
@@ -285,7 +285,7 @@ fn behavior_actuals_preserve_ordinary_range_reference_calls_rows_and_contracts()
             let mismatched = format!("{changed_formal}{actual}{COPY_BYTES_WRAPPER}");
             let mismatched = format!("{}\n", mismatched.trim_end());
             let failure = compile_rejection(mismatched.as_bytes());
-            assert_eq!(failure.rule_id(), Some("FN-4"), "{member}: {failure:?}");
+            assert_eq!(failure.rule_id(), Some(rule), "{member}: {failure:?}");
         }
     }
 }

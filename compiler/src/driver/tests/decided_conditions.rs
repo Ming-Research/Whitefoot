@@ -234,6 +234,32 @@ fn case(id: &str) -> Vec<u8> {
         .unwrap_or_else(|_| panic!("{id} reads"))
 }
 
+fn next_case(id: &str) -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/next/cases/{id}.wf")))
+        .unwrap_or_else(|_| panic!("{id} reads"))
+}
+
+/// [OP-5] The check rejects `source` at the `if` on `condition` because the
+/// state decides it false, and the run agrees: with the condition's value
+/// passed through a call that promises nothing, so that the test is no longer
+/// decided, the program still exits with 0.
+fn decided_false_in_the_run(name: &str, source: &[u8], condition: &str) {
+    let text = std::str::from_utf8(source).expect("UTF-8");
+    let failure = check(&[SourceInput::new("case.wf", source)], CompilerLimits::default())
+        .expect_err("the condition is decided");
+    assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
+    let rendered = failure.to_string();
+    assert!(rendered.contains(&format!("\n  residual: {condition}\n  decided: False\n")), "{name}: {rendered}");
+    let test = format!("  if {condition} {{\n");
+    assert_eq!(text.matches(&test).count(), 1, "{name}");
+    let told = text.replace(
+        &test,
+        &format!("  let seen = {condition};\n  let told = same(value: seen);\n  if told {{\n"),
+    );
+    let run = format!("fn same(value: Bool) -> result: Bool pure {{\n  return value;\n}}\n\n{told}");
+    assert_eq!(ends(run.as_bytes()), Some(0), "{name}: the run finds the condition true");
+}
+
 /// The control: an edge the run takes, named as one it never takes, ends the
 /// marked program, on a branch with statements of its own and on an absent
 /// `else` alike.
@@ -286,8 +312,7 @@ fn a_page_length_after_an_append_is_the_runs() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let edges = holds_in_the_run("a page after an append", source);
-    assert!(decides(&edges, "captured^.len != 1_u64", true), "{edges:#?}");
+    decided_false_in_the_run("a page after an append", source, "captured^.len != 1_u64");
 }
 
 /// [REF-4, STATE-2] a segment's length and that of a reference to it after
@@ -296,9 +321,11 @@ fn a_page_length_after_an_append_is_the_runs() {
 fn a_segment_length_after_an_element_write_is_the_runs() {
     let edges = holds_in_the_run(
         "op4-pos-segment-place-measure-and-element-test-undecided",
-        &case("op4-pos-segment-place-measure-and-element-test-undecided"),
+        &next_case("op4-pos-segment-place-measure-and-element-test-undecided"),
     );
-    assert!(decides(&edges, "slot < borrowed^.len", false), "{edges:#?}");
+    for condition in ["storage.inner[0_u64].len != 2_u64", "arrays.inner[0_u64].len != 2_u64"] {
+        assert!(decides(&edges, condition, true), "{condition}: {edges:#?}");
+    }
 }
 
 /// [STATE-1, STATE-4] a sum only one earlier branch computed is named at a
@@ -348,8 +375,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let edges = holds_in_the_run("a sum one branch computed", source);
-    assert!(decides(&edges, "sum > 200_u64", true), "{edges:#?}");
+    decided_false_in_the_run("a sum one branch computed", source, "sum > 200_u64");
 }
 
 /// The manifest's cases that run one file with no arrangement of the host,

@@ -1012,7 +1012,7 @@ impl SourceBundle {
             total_bytes,
             modules: vec![ModuleRecord::new(Vec::new(), Vec::new())],
             module_program: false,
-            rule_set: crate::RuleSet::Active,
+            rule_set: crate::RuleSet::Draft,
         })
     }
 

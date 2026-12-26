@@ -430,7 +430,7 @@ fn a_constant_unbalanced_join_precedes_condition_redundancy() {
         .expect_err("the structural join retains the owner on only one edge");
         assert_eq!(failure.rule_id(), Some("LIV-1"), "{failure}");
         assert!(failure.to_string().contains(
-            "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-1]\n"
+            "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-11]\n"
         ));
 
         let source = std::str::from_utf8(JOIN_REPAIRED[2])
@@ -479,7 +479,7 @@ fn contradictory_conditions_do_not_remove_structural_ownership_edges() {
                 let failure = outcome.expect_err("structural ownership still judges both edges");
                 assert_eq!(failure.rule_id(), Some("LIV-1"), "{failure}");
                 assert!(failure.to_string().contains(
-                    "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-1]\n"
+                    "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-11]\n"
                 ));
             }
         }

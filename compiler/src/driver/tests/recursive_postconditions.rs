@@ -42,7 +42,7 @@ fn a_failed_recursive_component_records_no_member_receipts() {
     assert_component_receipts(
         &recursive_program(1),
         &recursive_program(0),
-        "[FN-9]",
+        "[REL-6]",
         "failed-recursive-receipts",
     );
 }
@@ -128,7 +128,7 @@ fn a_failed_range_only_recursive_component_records_no_member_receipts() {
     assert_component_receipts(
         &recursive_range_program(0),
         &recursive_range_program(1),
-        "[RANGE-3]",
+        "[REL-6]",
         "failed-recursive-range-receipts",
     );
 }

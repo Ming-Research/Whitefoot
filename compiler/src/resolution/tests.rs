@@ -732,7 +732,7 @@ fn selector_candidates_use_their_exact_reservation_roles() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("reserved selector candidate must reject: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Form3);
+            assert_eq!(issue.rule(), ResolutionRule::Type6);
             assert_eq!(issue.origin().role_ordinal(), role_ordinal);
             assert!(matches!(
                 issue.kind(),
@@ -816,7 +816,7 @@ fn invalid_ensures_local_cannot_poison_an_ordinary_body_lookup() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an invalid contract definition must reject before body lookup: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ReservedName {
@@ -1124,13 +1124,13 @@ fn operation_and_mode_names_resolve_as_header_and_requirement_range_facts() {
     ] {
         for header in [false, true] {
             let fact = format!("forall {spelling}(k in 0_u64..limit): k <= limit");
-            let (contract, clause) = if header {
-                (String::new(), format!(",\n    invariant {fact}\n  "))
+            let (contract, start, clause) = if header {
+                (String::new(), "\n    ", format!(",\n    invariant {fact}\n  "))
             } else {
-                (format!(" contract {{\n  requires {fact};\n}}"), String::new())
+                (format!(" contract {{\n  requires {fact};\n}}"), "", String::new())
             };
             let source = format!(
-                "fn probe(limit: u64) -> result: unit pure{contract} {{\n  for (index in 0_u64..limit{clause}) {{\n    invariant bounded: index <= limit {{\n      use {spelling}(index);\n    }}\n  }}\n  return unit;\n}}\n"
+                "fn probe(limit: u64) -> result: unit pure{contract} {{\n  for ({start}index in 0_u64..limit{clause}) {{\n    invariant bounded: index <= limit {{\n      use {spelling}(index);\n    }}\n  }}\n  return unit;\n}}\n"
             );
             with_one_resolution(source.as_bytes(), |outcome| {
                 let ResolutionOutcome::Complete(resolved) = outcome else {
@@ -1256,7 +1256,7 @@ fn an_unresolved_bare_set_target_declares_nothing_and_cites_type5() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unresolvable set target must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Set1);
+        assert_eq!(issue.rule(), ResolutionRule::Type5);
         assert_eq!(
             issue.kind(),
             &ResolutionIssueKind::UndeclaredSetTarget {
@@ -1684,7 +1684,7 @@ fn header_invariant_names_are_invisible_after_their_loop() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("a header invariant name must end with its loop: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Inv1);
+            assert_eq!(issue.rule(), ResolutionRule::Prf2);
             assert!(matches!(
                 issue.kind(),
                 ResolutionIssueKind::InvisibleUse {
@@ -1919,7 +1919,7 @@ fn match_binder_cannot_equal_its_paired_field_name() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("non-fresh match binder must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Gram10);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::MatchBinderFreshness { spelling, .. } if spelling == "value"
@@ -2620,7 +2620,7 @@ fn cvt() -> result: unit pure {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("inventory must reject before lookup: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
     });
 
     let later_fn8_error = br#"fn cvt() -> result: unit pure {

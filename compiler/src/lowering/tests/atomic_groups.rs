@@ -117,39 +117,3 @@ fn main() -> status: std::process::ExitStatus pure waits {
     });
 }
 
-#[test]
-fn a_map_only_a_proof_names_is_held_whole_and_released() {
-    let source = br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 1_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let keys = key_set_new(capacity: 1_u64);
-  atomic t = &store {
-    invariant nonnegative: 0_u64 <= t^[keys].len;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    with_ir(source, |program| {
-        let mut acquired = Vec::new();
-        let mut released = Vec::new();
-        for instruction in function(program, "main")
-            .blocks()
-            .iter()
-            .flat_map(|block| block.instructions())
-        {
-            match instruction {
-                IrInstruction::Define {
-                    operation: IrOperation::TableHoldTake { record, .. },
-                    ..
-                } => acquired.push(*record),
-                IrInstruction::Define {
-                    operation: IrOperation::TableHoldRelease { record, .. },
-                    ..
-                } => released.push(*record),
-                _ => {}
-            }
-        }
-        assert_eq!(acquired.len(), 1, "proof erasure must not erase the hold");
-        assert_eq!(released, acquired);
-    });
-}

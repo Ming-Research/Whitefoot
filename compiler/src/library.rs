@@ -258,8 +258,8 @@ pub(crate) fn is_host_module(path: &[String]) -> bool {
 pub(crate) const SELF_CHANGING_HOST_HANDLES: &[(&str, &str)] = &[
     ("time", "Clock"),
     ("time", "WallClock"),
-    ("process", "MemoryMeter"),
     ("io", "HandleFactory"),
+    ("process", "MemoryMeter"),
 ];
 
 /// Reports whether the declaration `name` of the host module at `path` is a

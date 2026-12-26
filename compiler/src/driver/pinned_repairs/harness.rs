@@ -545,7 +545,7 @@ fn type9_pair(
 }
 
 const TYPE9_BOX_SWAP: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/type9-pos-runtime-box-swap.wf");
+    include_bytes!("../../../../tests/conformance/next/cases/type9-pos-runtime-box-swap-test-undecided.wf");
 
 /// A pair that pins another field of its rejection and not the repair line
 /// the rejection prints leaves that repair unchecked, so it fails.

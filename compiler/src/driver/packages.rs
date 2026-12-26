@@ -98,7 +98,7 @@ fn compute_module_program_format(
     graph_path: &Path,
     limits: CompilerLimits,
 ) -> Result<Vec<FormattedFile>, ModuleProgramFailure> {
-    let (graph, mut files) = load_module_program_graph(graph_path, limits, RuleSet::Active, true)?;
+    let (graph, mut files) = load_module_program_graph(graph_path, limits, RuleSet::Draft, true)?;
     let root = program_root(graph_path);
     let sources = discover_module_sources(&root, &graph)?;
     let inputs = sources
@@ -160,7 +160,7 @@ pub fn form_module_program_graph(
     graph_path: &Path,
     limits: CompilerLimits,
 ) -> Result<ModuleGraph, ModuleProgramFailure> {
-    form_module_program_graph_under(graph_path, limits, RuleSet::Active)
+    form_module_program_graph_under(graph_path, limits, RuleSet::Draft)
 }
 
 /// [`form_module_program_graph`] citing the rules of `rule_set`.

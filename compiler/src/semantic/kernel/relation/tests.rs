@@ -519,7 +519,7 @@ impl ByName<'_> {
         let define = defines
             .into_iter()
             .find(|node| self.tree.source_spelling(*node).is_ok_and(|text| text.starts_with(&start)))?;
-        self.tree.first_child_with(define, Production::Expr).ok()?
+        self.tree.first_child_with(define, Production::Relation).ok()?
     }
 }
 
@@ -687,9 +687,7 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
 
 /// [REL-2, STATE-3] a float's conversion within its type is a row wherever it
 /// is written, so a subscript below its operand is the sum the program
-/// computes, a row too, and not the relation's exact integer. The active
-/// checker refuses the `define` of such a conversion, so no source program
-/// forms this relation yet.
+/// computes, a row too, and not the relation's exact integer.
 #[test]
 fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
     let clause = "cvt.defined::<f64, u8>(same)";

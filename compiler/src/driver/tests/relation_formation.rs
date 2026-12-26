@@ -551,7 +551,7 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     assert_eq!(parity.operands[1], Linear::constant(1));
     assert_eq!(term.version, Version::AtPoint);
 
-    let at_least = comparison("v: f64", "  requires fge(v, 0.0_f64);\n", "fge(v, 0.0_f64)");
+    let at_least = comparison("v: f64", "  requires fge(v, 0.0_f64) is True;\n", "fge(v, 0.0_f64) is True");
     let [(tag, Num::Small(1))] = at_least.terms() else {
         panic!("one tag: {at_least:?}");
     };
@@ -1096,21 +1096,13 @@ fn a_merged_coefficient_beyond_i128_is_formed() {
 /// equals a Bool value where both hold or neither does, which is that not
 /// exactly one does, and `!=` is the complement of that.
 #[test]
-fn a_bool_equality_with_a_relation_is_their_equivalence() {
-    let (records, outcome) = records(&contract(
-        "x: u64, y: u64, flag: Bool",
-        "  define lt = x < y;\n  requires lt == flag;\n  requires lt != flag;\n",
-    ));
-    let formed = |spelling: &str| {
-        let record = records
-            .iter()
-            .find(|record| record.spelling.contains(spelling))
-            .unwrap_or_else(|| panic!("`{spelling}` is reached; the check: {outcome}"));
-        assert_eq!(record.old, OldOutcome::Formed, "`{spelling}`");
-        plain(&record.new).clone()
+fn an_exclusive_or_of_a_relation_and_a_truth_value_is_their_difference() {
+    let formed = |clause: &str| {
+        let contract = contract("x: u64, y: u64, flag: Bool", &format!("  define lt = x < y;\n  requires {clause};\n"));
+        plain(&record_in(&contract, clause).new).clone()
     };
     let less = Relation::Atom(Atom::Compare(comparison("x: u64, y: u64", "  requires x < y;\n", "x < y")));
-    let equal = formed("lt == flag");
+    let equal = formed("bnot(bxor(lt, flag is True))");
     let Relation::Not(differ) = &equal else {
         panic!("not exactly one: {equal:?}");
     };
@@ -1126,7 +1118,7 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
         panic!("one tag: {flag:?}");
     };
     assert_eq!((tag.root.clone(), tag.steps.as_slice()), (Root::Parameter(2), [Step::Tag].as_slice()));
-    assert_eq!(formed("lt != flag"), Relation::Not(Box::new(equal)));
+    assert_eq!(formed("bxor(lt, flag is True)"), **differ);
 }
 
 /// [RANGE-1, OP-2] a range binder ranges over its endpoints' integer type,

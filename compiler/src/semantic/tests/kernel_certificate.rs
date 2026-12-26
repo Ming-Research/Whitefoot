@@ -30,7 +30,7 @@ use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::model::{CheckedType, IntegerType, NominalId};
-use crate::{DeclarationId, NodePath};
+use crate::{DeclarationId, NodePath, SemanticOutcome};
 
 use super::with_semantics;
 
@@ -72,14 +72,17 @@ fn fixture_of(items: &str, name: &str, chosen: impl Fn(&KeptForm) -> bool) -> Fi
     let states = Recording::keeping(&[name]);
     let relations = Relations::start();
     let certificates = Certificates::start();
-    with_semantics(source.as_bytes(), |_| ());
+    let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
+        SemanticOutcome::Complete(_) => "accepted".to_owned(),
+        other => format!("{other:?}"),
+    });
     let certificates = certificates.finish();
     let relations = relations.finish();
     let (_, kept) = states.finish();
     let kept = kept
         .into_iter()
         .find(|form| form.function.name == name && chosen(form))
-        .unwrap_or_else(|| panic!("{name} builds an analysis phase"));
+        .unwrap_or_else(|| panic!("{name} builds an analysis phase: {outcome}"));
     Fixture {
         kept,
         relations,
