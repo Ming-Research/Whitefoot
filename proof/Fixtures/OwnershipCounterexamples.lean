@@ -1259,14 +1259,47 @@ def rejectedNodes (L : Lowered) (fn : Nat) : List Nat :=
   | some b => (analyzeBody cells (L.pr fn) b).rejections.map (·.node)
   | none => []
 
-/- A check of what the conservative judgment does with a narrow row, as REF-2
-states it: the call's write of `p^` is compared with `r`'s whole target, which
-no row entry of `r` covers, so no answer keeps the two apart and `r` ends, and
-the read of `r^.0` at `f`'s node 1 is refused, though every premise holds and
-the listed answer is the row's. -/
+/- A narrow row keeps the reference. The call's write of `p^` is compared with
+`r`'s whole target, which no row entry of `r` covers, so no answer keeps the
+two apart. The row names `r^.0` below that target and the answer keeps `p^`
+apart from it, so `p^` is no place above `r^`, and `r` stays valid
+(`reachedApart`) [REF-2]. -/
 #guard (rowsMissed narrowRowRead).isEmpty && apartOffRowIn narrowRowRead == 0
-#guard !accepted cells narrowRowRead.pr narrowRowRead.prog
-#eval expectEq "narrowRowRead's nodes the analysis rejects in f" (rejectedNodes narrowRowRead 1) [1]
+#guard accepted cells narrowRowRead.pr narrowRowRead.prog
+#eval expectEq "narrowRowRead's nodes the analysis rejects in f" (rejectedNodes narrowRowRead 1) []
+#guard premisesHold narrowRowRead
+#guard
+  let r := checkRun narrowRowRead
+  r.machine.ended.isSome && r.exit == some 0 && r.findings.isEmpty && r.releasedOnce
+
+/-- `narrowRowRead` whose `f` reads `r^.1` alone, forms `s = &r^.0` before the
+write and passes `s` on after it to a callee that never reads it: the row
+names a place of `r`, none at or below what `s` selects. With `kept` false the
+last call passes `&r^.1`, which the row names. -/
+def otherFieldRow (kept : Bool) : Lowered :=
+  { writeThenRead.low with
+    prog := [writeThenRead.low.prog.getD 0 {},
+      { params := [("p", "Pair", .ref), ("r", "Pair", .ref)], locals := [("s", "u64", .ref)],
+        row := [rowWrites "p", rowReads "r" [.field 1]],
+        nodes := [
+          nd [.formRef "s" (via "r" [.field (if kept then 0 else 1)])] [1],
+          nd [.call 2 [.ref (via "p")] [via "p"] none false] [2],
+          nd [.call 3 [.ref (via "s")] [] none false] [3],
+          nd [.read (via "r" [.field 1])] [4],
+          nd [.scopeExit [["s"]]] [5],
+          nd [retUnit] []] },
+      writeThenRead.low.prog.getD 2 {},
+      { params := [("x", "u64", .ref)], row := [], nodes := [nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", [.field 1]⟩ }
+
+/- A known difference from the draft, not a hazard caught. The draft's REF-2
+keeps every reference below another parameter across a write of `p^`, since the
+body may form such a reference and pass it on without a read. The model keeps
+only those that some place the caller compared lies at or below, which is what
+its proof has from the call; so it refuses more, and admits nothing the draft
+refuses. -/
+#eval expectEq "otherFieldRow's nodes the analysis rejects in f" (rejectedNodes (otherFieldRow true) 1) [2]
+#guard accepted cells (otherFieldRow false).pr (otherFieldRow false).prog
 
 /-- `paramUnderParam` whose `f` reads `r^` after the assignment, its nodes
 answering that `p^` and `r^` are apart, as its row does. -/
@@ -10287,7 +10320,7 @@ example {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
   releasesMatch_at h hk
 
 example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
@@ -10302,7 +10335,7 @@ example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
 -- Occupancy holds in the store left by the row, independently of distinctness.
 example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     {fn j : Nat} (hr : R.runs m st f fn j) (inputs : EdgeInputs R)
-    {store : Store} {evs : List RowEvent} {ends : List Root}
+    {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) :
     ∀ pw ∈ rel, store.holds pw.1 = true :=

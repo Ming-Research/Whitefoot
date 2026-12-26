@@ -222,9 +222,9 @@ def ReturnsWith [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : BodyV
     (ret : List Held → Row P) : Prop :=
   ∀ rs : List Held, rs.length = f.boundary.results.length →
     ReturnsHeld rs (ret rs) ∨
-    ∃ (qs : List Place) (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (sink : P),
+    ∃ (qs : List Place) (ends : List String) (rel : List (Place × (Owned → List ObjId))) (sink : P),
       WritesThen qs rs (ret rs) (.scopeExit ends rel sink) ∧
-      (∀ x ∈ rel, ∀ q ∈ qs, x.1.overlaps q = false) ∧ (∀ q ∈ qs, q.root ∉ ends) ∧
+      (∀ x ∈ rel, ∀ q ∈ qs, x.1.overlaps q = false) ∧ (∀ q ∈ qs, q.root ∉ ends.map (Root.binding act)) ∧
       r.site sink = some (f.name, b.returnSink) ∧
       TakesToReturn (r.states f.name b.returnSink).tc.copy (qs.zip f.boundary.results) [] (Code.rowAt c sink act)
 

@@ -21,7 +21,8 @@ Each step of the group of releases finds what it needs in what a run keeps:
   activation exists (`frameActivationsExist`).
 
 With this group the rows alone give `OwnershipStepsProgress`
-(`ownershipStepsProgress_of`).
+(`ownershipStepsProgress_of`), which `RowStops.lean` applies to the rows'
+exclusion.
 -/
 
 namespace Kernel
@@ -187,7 +188,7 @@ theorem call_return_stops (idle : (M.store.held f.act (x.redirect.map (·.2))).a
           cases step
 
 /-- A scope exit whose releases are of bindings is not stuck. -/
-theorem scope_runs {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {n : P}
+theorem scope_runs {ends : List String} {rel : List (Place × (Owned → List ObjId))} {n : P}
     (reached : ∀ p, x.reached p = p) (roots : ∀ pw ∈ rel, ∃ y, pw.1.root = .binding f.act y) :
     applyControl env M x f rest (.scopeExit ends rel n) accs eff ≠ .stop (.stuck why) := by
   intro step
@@ -629,8 +630,8 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
       cases group
 
 open Stops in
-/-- Chapter 7 excludes its reasons once the rows, the one open group, exclude
-theirs. -/
+/-- Chapter 7 excludes its reasons where the rows exclude theirs, which
+`rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
     starts edges owners

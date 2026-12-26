@@ -2,9 +2,9 @@
 
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
 SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`) and four open statements:
-`OwnershipStepsProgress`, `CallStepsProgress`, `StepStaysCovered` and
-`ChapterTwelveRaceFree`. This record says of each premise what gives it: a
+(`proof/Whitefoot/SafetyPremises.lean`) and four statements:
+`OwnershipStepsProgress`, which is proved, and `CallStepsProgress`,
+`StepStaysCovered` and `ChapterTwelveRaceFree`, which are open. This record says of each premise what gives it: a
 statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
@@ -14,6 +14,29 @@ An item "owes" a premise when its result is a proof of it for the code and
 the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
+
+## Where changes are written
+
+This file is not edited any more; it is deleted, with the directory
+`S5-PREMISES/`, when item 516 merges. An item writes the rows and the text it
+changes or adds in a file of its own, `S5-PREMISES/<item>.md`.
+
+- A row goes in a table with the columns of the table it belongs to (`Premise`,
+  `What it says or what gives it`, `Owner`; or `Item`, `Owns`, `Leaves to`),
+  under `New rows` or `Changed rows`. It begins with the premise or item as
+  this file spells it.
+- Text goes in a section of the same file that names the heading and the first
+  words of the paragraph it replaces, or says that it is new.
+- What an item's file gives overrides this file. The current row or paragraph
+  is the one that no other file supersedes.
+- After merging main, an item searches this file and `S5-PREMISES/` for each
+  premise, item and paragraph its own file names. Where another item's file,
+  or an edit of this file newer than its own file, changed one, its file gives
+  the whole current row or paragraph and links the other. Two files that give
+  one row, neither linking the other, are not reconciled; the next item that
+  changes the row reconciles them.
+- To find who owes a premise, read the `Owner` column here, then that item's
+  file, then search `S5-PREMISES/` for the premise's name.
 
 ## How the work is divided
 
@@ -84,7 +107,7 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `realizes`, `entryTakesNothing` | the composition's entry takes nothing; an entry with parameters is #1824's | #1824 |
 | `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input`, `.endExecution`, `.close`, `.create .frozen` and `.create .word` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; #1899 for `.close`, `.create .frozen` and `.create .word`; #1225 for the rows |
 | `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
-| `realizes`, `apartGround`, that a covering pair of entries was compared | `viewsRealize` (proved), from the function's row where it holds the two places apart without its requirements (`RowAloneSeparates`) | #1877, proved up to that limit; #1891 beyond it |
+| `realizes`, `apartGround`, that a covering pair of entries was compared | `viewsRealize` (proved), from the function's row where it holds the two places apart without its contract (`RowAloneSeparates`) | #1877, proved up to that limit; #1891 beyond it |
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
@@ -98,11 +121,12 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call's results bindings and releases them where the parameter `RowParams.discarded` gives the releases, and gives the call no destination where it does not | #762, which also gives `discarded`; #1872 for results whose release does work |
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |
 
-`OwnershipStepsProgress` (open) concludes from these that no strand is stuck
-for a reason of chapter 7's. `ownershipStepsProgress_of` gives it from
-`RowStopsExcluded` (#1934), which is open; the reasons of handles
+`OwnershipStepsProgress` concludes from these that no strand is stuck
+for a reason of chapter 7's. It is proved (`ownershipStepsProgress`,
+`proof/Whitefoot/OwnProofs/RowStops.lean`) from the exclusion of each group's
+reasons: those of rows and guards (`RowStopsExcluded`), of handles
 (`HandleStopsExcluded`), of releases (`ReleaseStopsExcluded`), the machine's
-own and those of controls the relation does not admit are proved excluded.
+own and those of controls the relation does not admit.
 
 ### Chapter 9: `CallPremises`
 
@@ -285,6 +309,7 @@ owners read their conclusions, and they take these.
 | `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #2001) | #1880, with `RunningCovered` and `QueryAgrees` |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
+| `MemberSite.Contributions`, that no row of a member ends an atomic statement (`EndsNoStatement`), whatever its copies hold at the launch | a static fact of the source: an atomic statement begins and ends in one body. `SoloRow`'s last clause says it of the run from the launch alone. No statement gives it yet | #1923 |
 
 ## What each item owns
 
@@ -292,7 +317,7 @@ owners read their conclusions, and they take these.
 | --- | --- | --- |
 | #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. #1899: `.close`, `.create .frozen` and `.create .word` |
 | #1877 | the condition that chapter 7's and chapter 9's views describe one program (`ViewsAgree`), with the map between their nodes, and the premises the tables say it proves from that condition | #762: the views themselves and that they agree; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, functions of several results, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap; #1880: one valuation for both chapters, `RunningCovered` and `QueryAgrees`; #1225: the entry's node and `ParametersMissOpenedStates` |
-| #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which all but #1936's are proved ([the boundary facts](LEAN-L4/1935.md)), without `FramesAgree`, so it does not wait for #814 | #1936: the last of the four ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
+| #1934 | `RowStopsExcluded`, proved (`rowStopsExcluded`) from four statements alone ([the boundary facts](LEAN-L4/1935.md), [the later accesses](LEAN-L4/1936.md), and [L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)), without `FramesAgree`; `OwnershipStepsProgress`, proved from it with the next row's (`ownershipStepsProgress`) | #1225: that the rows meet `attempts` and `headers`; #2044: whether a program chapter 7 accepts can miss `attempts` at a key's bytes |
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
@@ -312,6 +337,7 @@ owners read their conclusions, and they take these.
 | #1915 | `StatePremises.inOrder` | #893: `overlapped` |
 | #1967 | one induction on an execution that gives together the premises that depend on each other: `holds`, the description of the execution and the count of handles; `MeasuresTyped` | #1880, #1910 to #1913, #2021, #2011: what each step gives |
 | #1882 | `covered`, `sites`, `stayLocal`, `firstFrame` and `names` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
+| #1923 | that no row of a member ends an atomic statement, whatever its copies hold (`EndsNoStatement` in `MemberSite.Contributions`) | none |
 
 No premise has two of these items as its owner. `CodeFormed`,
 `ValuesWellTyped` and `TypeValuesExact` were

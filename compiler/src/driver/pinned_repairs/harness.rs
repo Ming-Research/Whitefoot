@@ -1,6 +1,7 @@
 //! Executes repair pairs and checks the harness's contradictory-state boundary.
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::sync::OnceLock;
 
 use super::super::{
@@ -61,6 +62,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::captured_indices::CAPTURED_INDICES)
         .chain(super::cell_consumption::CELL_CONSUMPTION)
         .chain(super::content_moves::CONTENT_MOVES)
+        .chain(super::contract_places::CONTRACT_PLACES)
         .chain(super::derived_measures::DERIVED_MEASURES)
         .chain(super::effect_row_categories::EFFECT_ROW_CATEGORIES)
         .chain(super::prelude_opaque::PRELUDE_OPAQUE)
@@ -231,6 +233,27 @@ fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<Printed, String> {
                 Err(stop)
                     if stop.kind() == CompilationFailureKind::Unsupported
                         && stop.stage() == CompilationStage::Lowering => {}
+                // The backend exports snapshots only on
+                // `x86_64-unknown-linux-gnu` (`emit_module` in
+                // `src/backend/emitter.rs`): elsewhere the compile is
+                // skipped, and said past libtest's capture.
+                Err(stop)
+                    if !cfg!(all(
+                        target_os = "linux",
+                        target_arch = "x86_64",
+                        target_env = "gnu"
+                    )) && stop.kind() == CompilationFailureKind::Unsupported
+                        && stop.stage() == CompilationStage::Backend
+                        && stop
+                            .detail()
+                            .contains("snapshot export requires Linux x86-64 with glibc") =>
+                {
+                    writeln!(
+                        std::io::stderr(),
+                        "repair pairs: {name}: alternative {alternative} compile skipped: snapshot export requires Linux x86-64 with glibc"
+                    )
+                    .expect("report the skipped compile");
+                }
                 Err(failure) => {
                     return Err(format!(
                         "{name}: alternative {alternative} does not compile:\n{failure}"
@@ -363,8 +386,8 @@ pub(super) fn run() -> &'static Run {
 /// Every pair only the draft's rules carry out: those of its shared-state
 /// rules, of its relation formation, of the new checker's answers, of its
 /// limits on carried invariants and on generic expansion, of the carried
-/// invariants themselves, of a type that contains itself and of the references
-/// a loop header describes.
+/// invariants themselves, of separation certificates, of a type that contains
+/// itself and of the references a loop header describes.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
@@ -372,6 +395,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
+        .chain(super::draft_certificates::DRAFT_CERTIFICATES)
         .chain(super::draft_types::DRAFT_TYPES)
         .chain(super::draft_type_invariants::DRAFT_TYPE_INVARIANTS)
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)

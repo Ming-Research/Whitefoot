@@ -195,7 +195,7 @@ give:
 - the meaning of a `call` term or a `defined` row, an operation table row,
   which is part L5's.
 
-Parts L2, L5 and L8 are not on main. What joins them:
+What joins them:
 
 - **L7's derivation interface.** L7 states the derivation it needs in
   `proof/Whitefoot/Contract.lean`:
@@ -205,46 +205,9 @@ Parts L2, L5 and L8 are not on main. What joins them:
     describes.
 
   Its statements `FormalBindingRefines` and `OwedInstancesHold`
-  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. L9 fills
-  the structure once L8 gives a map, here called `toProblem`, from a state
-  and an `Obligation` to a `Problem`:
-  - `derives st o` is `derive s (toProblem st o) == .proved`;
-  - `models` is L8's STATE-1 meaning of a state.
-
-  `DerOutcomesHold` gives `DerivationSound` together with a statement that
-  this map keeps the meaning: every frame `models` admits gives an `Interp`
-  that is a `Model` of the problem, under which the problem's goal holding
-  gives `ObligationHolds`.
-- **The normalization from L7's relations.** It writes L7's `Rel` and `Term`
-  as L9's `Lit` and `Affine`:
-  - a `Rel.cmp` on integers by DER-1 line 2's rewriting (`ofCmp`);
-  - a value equality, a `Rel.cmp` whose sides are not integers, as its parts'
-    comparisons (`valueEq`);
-  - `Rel.isV` as a tag comparison (`variantLit`);
-  - `Rel.truth1` and `Rel.truth2` as the truth rows;
-  - the result of a comparison, a domain query or a truth row [OP-17] that a
-    problem reaches by its tag as a `TruthDef`, with the relation it states
-    [STATE-2] normalized as above, which step 2 opens by two cases;
-  - `Rel.bare`, a domain query, as a domain atom (`Lit.dom`);
-  - `Rel.defined` by the domain of the row it names;
-  - `Rel.unchanged` as `Lit.same`;
-  - a `Stated.range` clause as a `Schema`, or as the goal `Goal.clause`;
-  - each read `Term` as a `Read`, and each integer `Term` as an `Affine`.
-
-  The normalization needs a statement that it keeps the meaning.
-- **L8's theory step.** Item 496's plan takes DER-1's theory step as a
-  setting `theoryContra` over a list of relations. In its `StateLaws`, it
-  assumes that a contradictory set has no frame. L9's `theory` takes
-  `List Lit` and the reads. Through the normalization above,
-  `DerTheorySound` gives L8's premise. L8's fixture `SourceStates` runs a
-  stand-in interval theory until then; it is where the fragment's cases
-  first run through this theory end to end.
-- **The problem of an obligation.** No item's plan maps L8's state to an L9
-  `Problem` for obligations that need instances, definitions or joins: its
-  facts with their conditions as selector equalities, its versions as
-  `VerDef`s, its joins with their bypass cases and the values their inputs'
-  facts name, and its range facts as `Schema`s. That map, and the
-  normalization above, are reported for items of their own.
+  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. Part L8's
+  `stateDerivation` fills the structure with the derivation that
+  [LEAN-L9/1205.md](LEAN-L9/1205.md) describes.
 - **L5 and L11.** A result fact's family and `when G:` clause (OP-17) and an
   invariant carried to a part (INV-2) are `Schema`s: a family names its value
   in `family` and has the one bound variable `j >= 0`.
@@ -252,7 +215,7 @@ Parts L2, L5 and L8 are not on main. What joins them:
 ## Which problems stand in for which cases
 
 No conformance case runs through L9 alone: forming a problem from a program
-needs parts L2, L7 and L8. Until L2 and L8 exist,
+needs parts L2, L7 and L8.
 `proof/Fixtures/Derivation.lean` writes the deciding obligation of these
 cases by hand and checks its outcome with `#guard`, under three strategies:
 
@@ -265,7 +228,7 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `writeUnder` with `k <= l` | `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (not yet in the ledger) | open |
 | `msr3` | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`, `take_back` after `place_back` | proved; not redundant |
 | `op5` | `op5-neg-redundant-literal` (target reject OP-5) | redundant |
-| `asked` with `eitherAnd`, `oddOf` | no case: a combination asked where the facts state it, and where they state its members or another | redundant; not redundant |
+| `asked` with `eitherAnd`, `oddOf` | no case: a combination asked where the facts state it or its members, and where they state one member or another combination | redundant; not redundant |
 | `fn8` | `fn8-pos-offset-range-lengths-are-equal` (target run, exit 0) | proved |
 | `sharePos` | `share1-pos-frozen-range-read` (target run, exit 7), the postcondition of `fill` | proved |
 | `shareNeg` | `share1-neg-frozen-range-wrong-value` (target reject DER-1) | refuted |
@@ -356,7 +319,7 @@ graph LR
 | 799 | `FM.lean` | `DerFMDecidesRational` | none | completeness over one common denominator |
 | 800 | `Theory.lean` | `DerTheorySound`, `DerTheoryChoiceFree`, `DerContradictionMonotone`, each as an implication | `DerSolveExact`, `DerFMDecidesRational` | tightening is unchanged by a unimodular change of parameters; monotonicity by `k·⌊B/(g·k)⌋ <= ⌊B/g⌋`, and, where a bound is made strict, by its last value being no excluded one (`row_end`, `strict_transfer`) |
 | 801, 1749 | `Elaborate.lean`, `Names.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness; then to each combination's truth value and to each exclusive or's integer, half of what its parity leaves |
-| 802, 1749 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerSolveExact`, `DerContradictionMonotone`, `DerTheorySetMonotone` | every source leaves a case that holds (`left_sound`); an exclusion's gaps cover every value outside its set, sorted or not, by the first member above it; a set that settles unrefuted holds every literal the basis reads, each combination the truth value the derivation names for it (`conj_snoc`), and one of the ways the basis tries |
+| 802, 1749, 1956 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerSolveExact`, `DerContradictionMonotone`, `DerTheorySetMonotone` | every source leaves a case that holds (`left_sound`); an exclusion's gaps cover every value outside its set, sorted or not, by the first member above it; a set that settles unrefuted holds every literal the basis reads, each combination the truth value the derivation names for it (`conj_snoc`), and one of the ways the basis tries; a literal the basis finds contradictory by its members is so by the theory step at that set, since a trial at the level below refutes every case of its definition but the one that gives its truth value the other variant (`dead_sides`) |
 | 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
 | 840, 1749 | `Choice.lean` | `DerTrialMonotone` and `DerChoiceFree` as implications; neither uses `Problem.WellFormed` | `DerTheorySetMonotone`, `DerSolvedSetMonotone` | a larger set is left no more cases (`left_fewer`), so what settling adds to a set within a settled one stays within it (`close_within`), under any two strategies; then induction on the level |
 | 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone` | none: items 798, 799 and 800 are proved on main, and it reads their lemmas | `Solve.lean`'s `solve_mono_sub` and `Theory.lean`'s `tests_lift` take any list that holds the smaller's literals, in any order |

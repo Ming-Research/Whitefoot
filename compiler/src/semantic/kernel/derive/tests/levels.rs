@@ -40,6 +40,7 @@ fn guarded_pigeons(count: u32, values: i128) -> Problem {
         for right in left + 1..count {
             problem.rules.push(Rule {
                 condition: Vec::new(),
+                under: None,
                 guards: vec![Literal::at_most(&x(left), &x(right))],
                 conclusions: vec![Literal::at_most(&x(left).plus(&c(1)), &x(right))],
             });
@@ -83,6 +84,7 @@ fn facts_that_decide_a_premise_keep_a_refutation() {
     let (w, v, a, x_, y) = (0, 1, 2, 3, 4);
     let rule = |guard: Literal| Rule {
         condition: Vec::new(),
+        under: None,
         guards: vec![guard],
         conclusions: vec![Literal::at_most(&x(w), &c(0))],
     };
@@ -126,6 +128,7 @@ fn facts_that_decide_a_premise_keep_a_refutation() {
         literals.extend(facts.iter().cloned());
         let idle = Rule {
             condition: Vec::new(),
+            under: None,
             guards: vec![Literal::at_most(&c(1), &x(x_))],
             conclusions: vec![Literal::at_most(&c(0), &x(w))],
         };
@@ -291,6 +294,7 @@ fn premises_that_stay_open_are_asked_once() {
             rules: (0..n)
                 .map(|index| Rule {
                     condition: Vec::new(),
+                    under: None,
                     guards: vec![Literal::at_most(&x(n + index), &c(0))],
                     conclusions: vec![Literal::at_most(&x(2 * n), &c(i128::from(index)))],
                 })

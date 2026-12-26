@@ -132,13 +132,6 @@ pub(crate) const fn executable_caller_repair() -> &'static str {
 /// [PAR-3] a separation certificate whose two iterations are derived to
 /// reach one place at the two accesses named: that is false wherever the
 /// loop stands, so the repair changes what reaches it, one of the accesses.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the new checker's permission, which words this repair, has no consumer outside the compiler's tests until the checker that reads it is built"
-    )
-)]
 pub(crate) fn apart_overlap_repair(first: &str, second: &str) -> String {
     format!(
         "two iterations reach the same place at {first} and {second}: change one of the two accesses so that each iteration reaches places no other iteration reaches, such as an element at the loop's own index"
@@ -1192,6 +1185,9 @@ pub(super) fn propagated_postcondition(disposition: Disposition) -> &'static str
     }
 }
 
+/// [OWN-1] a use of a binding a consuming use ended.
+pub(super) const REBIND_BEFORE_REUSE: &str = "introduce a new `let` binding before reuse";
+
 /// [FN-9] a clause whose route no normal return selects.
 pub(super) const NO_SELECTED_EXIT: &str = "no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause";
 
@@ -1940,6 +1936,15 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
         ),
     }
 }
+
+/// [FN-4] a supplied function's contract reads a place its formal does not
+/// name.
+pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract";
+
+/// [EFF-5] a call reads, in a contract, a place below one reference parameter
+/// of the enclosing function that this function does not name, beside a write
+/// through another.
+pub(super) const UNPASSED_CONTRACT_READ: &str = "state the callee's clause that reads the unnamed place in the enclosing function's contract, so that each of its callers compares the two places";
 
 /// [EFF-5] a call writes or consumes a key set that selects the entries one
 /// of its reference arguments names [SHARE-2].

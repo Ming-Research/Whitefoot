@@ -488,8 +488,7 @@ def changed (tree : Tree) (change : Act (sourceStateSettingOf (typeDeclsOf tree)
     | i => i) }
 
 /-- Whether the state at a point of `main` derives that a binding has a value:
-that it is at least and at most the value, as the stand-in derivation refutes
-no disequality. -/
+that it is at least and at most the value. -/
 def derivesAt (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (pos : SPos) (x : String)
     (n : Int) : Bool :=
   ((Kernel.statesOf c srcDerives).lookup { fn := "main", pos }).any fun st =>

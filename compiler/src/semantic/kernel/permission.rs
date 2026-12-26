@@ -27,9 +27,10 @@
 //!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
 //!
-//! The permission runs beside the active one, which stays the acceptance
-//! path and the one lowering reads; until the new checker becomes active the
-//! compiler's tests are its only consumer.
+//! Under the draft's rules the verdict of each separation certificate
+//! ([`layers::certificates`]) decides acceptance. The permissions run beside
+//! the active ones, which lowering reads; until the new checker becomes
+//! active the compiler's tests are their only consumer.
 
 pub(crate) mod accumulate;
 pub(crate) mod alone;
@@ -37,7 +38,7 @@ pub(crate) mod apart;
 #[cfg(test)]
 pub(crate) mod coverage;
 pub(crate) mod judge;
-mod layers;
+pub(crate) mod layers;
 pub(crate) mod members;
 #[cfg(test)]
 pub(crate) mod recording;
@@ -46,11 +47,11 @@ pub(crate) mod report;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::certificate::{self, rejection::Rejection};
+use super::certificate::rejection::Rejection;
 use super::derive::instances::Ceiling;
 use super::sources::Names;
 use super::sources::contracts::ContractTable;
-use super::state::Types;
+use super::state::{State, StateFailure, Types};
 use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
@@ -109,6 +110,37 @@ pub(crate) struct Sourced {
     pub(crate) contracts: Arc<ContractTable>,
     /// The source text the sources' keys and payloads name things by.
     pub(crate) names: Names,
+}
+
+/// What the judgment of one function's members reads of it.
+#[derive(Clone, Copy)]
+pub(crate) struct Read<'f> {
+    pub(crate) function: &'f CheckedFunction,
+    /// Its analysis phase.
+    pub(crate) form: &'f IrFunction,
+    pub(crate) contracts: &'f ContractTable,
+    pub(crate) names: &'f Names,
+    pub(crate) callees: &'f [EntailmentCallee],
+    pub(crate) types: Types<'f>,
+}
+
+impl<'f> Read<'f> {
+    /// What the function of `body` is judged by.
+    fn of(program: &Program<'f>, body: &'f Body) -> Self {
+        Self {
+            function: &body.function,
+            form: &body.form,
+            contracts: &body.sourced.contracts,
+            names: &body.sourced.names,
+            callees: program.callees,
+            types: program.types,
+        }
+    }
+
+    /// Its state, which no fact source has added to.
+    fn state(&self) -> Result<State<'f>, StateFailure> {
+        State::new(self.form, self.function.id, self.callees, self.types)
+    }
 }
 
 /// What one function's declared boundary gives a call of it.
@@ -217,19 +249,6 @@ pub(crate) enum Disposition {
     Open,
     /// The problem is over the named ceiling of the one derivation [DER-2].
     OverCeiling(Ceiling),
-}
-
-impl Disposition {
-    /// The disposition as a rejection's payload states it [DIAG-1].
-    pub(crate) const fn describe(self) -> &'static str {
-        match self {
-            Self::Refuted => certificate::rejection::Disposition::Refuted.describe(),
-            Self::Open => certificate::rejection::Disposition::Unproved.describe(),
-            Self::OverCeiling(ceiling) => {
-                certificate::rejection::Disposition::OverCeiling(ceiling).describe()
-            }
-        }
-    }
 }
 
 /// Why a member has no permission [PAR-1].

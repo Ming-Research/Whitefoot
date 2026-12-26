@@ -952,7 +952,8 @@ establish the formal result.
 
 ### From the two closures to the whole statement
 
-Each kernel lemma supplies a set of keys through `closedFacts_of_closes`.
+Each closure theorem states `closedFacts` of the keys listed along its tree
+(`keysAlong`).
 `factsClosure_covers` uses #1338's `fixUp_of_sameKeyB`, `fixUp_withTrace`
 and the corresponding code's `CodeFixed` proof. For the first case
 `firstCaseFacts_hold` supplies coverage and `firstCaseArrivalsCovered`
@@ -1036,4 +1037,35 @@ The parts are `FactsPart0.lean` to `FactsPart5.lean` and
 `DivisionPart0.lean` to `DivisionPart5.lean` under
 [FirstCaseProof/](../../../proof/Whitefoot/FirstCaseProof/). Each imports the
 one before it, so a build checks one part of a closure at a time.
-`factsCloses_of_parts` gives the whole check from them.
+Each part reads the keys along a literal tree, and `closedFacts_of_parts`
+gives the whole check from them.
+
+## Measurement 8: the parts with the real derivation (#1205)
+
+The states of both closures are now computed with the real derivation and the
+real theory step, where measurement 7 had an interval stand-in and an empty
+theory step. The criterion is unchanged: at most 4 GiB (4,194,304 KiB) for
+each closure process. The parts already read their keys along a literal tree.
+
+Every process is within the limit
+([run 51802912308](https://github.com/Ming-Research/Whitefoot/actions/runs/51802912308)).
+Each figure is the peak of one `lake build` of the module with its imports
+built, as in measurement 7. The first case ran on an EPYC 7763 and the
+division on a Xeon 6973P-C.
+
+| Part | First case (KiB) | Guarded division (KiB) |
+| --- | --- | --- |
+| 0 | 3,585,392 | 3,617,288 |
+| 1 | 3,606,672 | 3,631,408 |
+| 2 | 3,541,516 | 3,569,560 |
+| 3 | 3,582,544 | 3,607,160 |
+| 4 | 3,498,704 | 3,527,232 |
+| 5 | 3,591,080 | 3,618,780 |
+| Joining the parts | 1,916,832 | 1,917,140 |
+
+A part took 9.3 to 12.3 s. The largest leaves 562,896 KiB below the limit.
+Each part is 131,924 to 138,088 KiB above its figure with the stand-in and the
+literal tree, in the `after` rows of
+[timings.tsv](../../experiments/lean-slow-modules/timings.tsv). Those rows
+were taken with `lake lean` on an earlier commit, so the difference need not
+be the derivation's alone.

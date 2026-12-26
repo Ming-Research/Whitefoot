@@ -21,6 +21,7 @@ use crate::semantic::kernel::relation::{
 };
 use crate::semantic::kernel::state::accesses::{Access, AccessKind};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
+use crate::semantic::kernel::state::conditions::{ConditionId, JoinCondition};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::sides::Through;
@@ -33,6 +34,7 @@ use crate::semantic::places::{
     SeparationOracle, WindowPart, places_overlap,
 };
 
+mod fact_lists;
 mod moved_elements;
 mod row_sequences;
 mod segments;
@@ -1087,6 +1089,19 @@ fn a_join_keeps_only_values_every_arm_holds() {
     assert_ne!(after, y, "the call's result arm differs from y");
 }
 
+/// [STATE-3] the results of the exact multiplication at two operands are one
+/// value in either order, and those of any other row are not.
+#[test]
+fn only_an_exact_product_is_one_value_in_both_orders() {
+    let items = "fn both(n: u64, p: u64) -> result: u64 pure contract {\n  requires n <= p;\n  requires p <= n;\n  requires p <= 1000_u64;\n} {\n  let np = n * p;\n  let pn = p * n;\n  let less = n - p;\n  let more = p - n;\n  let wrapped = n *wrap p;\n  let swapped = p *wrap n;\n  return np;\n}\n";
+    with_state_of(items, "both", |kept, state| {
+        let [np, pn, less, more, wrapped, swapped] = [0, 1, 2, 3, 4, 5].map(|position| bound(kept, state, position));
+        assert_eq!(np, pn, "n * p and p * n: {:?} and {:?}", state.node(np), state.node(pn));
+        assert_ne!(less, more, "n - p and p - n");
+        assert_ne!(wrapped, swapped, "the wrapping row has its own results");
+    });
+}
+
 /// [STATE-1] a loop header renews only the paths its loop may write.
 #[test]
 fn a_loop_header_renews_only_written_paths() {
@@ -1496,6 +1511,7 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
     CapturedRange {
         start: captured(start),
         end: captured(end),
+        all: false,
     }
 }
 
@@ -1764,6 +1780,13 @@ fn a_next_row_write_keeps_the_live_elements() {
     });
 }
 
+/// How many arms each alternative of a condition under one join alone names.
+fn holding(state: &State<'_>, condition: ConditionId) -> Vec<usize> {
+    let condition = state.condition(condition).expect("a condition");
+    assert!(condition.alternatives.iter().all(|(_, further)| further.is_none()), "{condition:?}");
+    condition.alternatives.iter().map(|(arms, _)| arms.len()).collect()
+}
+
 /// [WIN-2, STATE-1] at a join, a fact some arms end with enters once,
 /// guarded by the arms that lack it.
 #[test]
@@ -1791,8 +1814,8 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
         assert!(
             matches!(
                 on_c.as_slice(),
-                [Fact::Guarded { excluded, fact, .. }]
-                    if excluded.len() == 1
+                [Fact::Guarded { condition, fact }]
+                    if holding(state, *condition) == [2]
                         && **fact == Fact::Selection { value: c, selected: Selected::Tag(truth_tag(true)) }
             ),
             "the two arms that test c leave one fact, guarded by the third: {facts:?}"
@@ -1805,7 +1828,7 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
         assert!(
             on_k
                 .iter()
-                .all(|fact| matches!(fact, Fact::Guarded { excluded, .. } if excluded.len() == 2)),
+                .all(|fact| matches!(fact, Fact::Guarded { condition, .. } if holding(state, *condition) == [1])),
             "{facts:?}"
         );
     });
@@ -1853,7 +1876,10 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
             assert!(
                 facts.iter().any(|held| matches!(
                     held,
-                    Fact::Guarded { join: at, excluded, fact: guarded } if *at == join && *excluded == [lacking] && **guarded == *fact
+                    Fact::Guarded { condition, fact: guarded }
+                        if **guarded == *fact
+                            && *state.condition(*condition).expect("a condition")
+                                == JoinCondition { join, alternatives: vec![(vec![1 - lacking], None)] }
                 )),
                 "{fact:?} enters guarded by arm {lacking}: {facts:?}"
             );

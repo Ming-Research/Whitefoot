@@ -345,7 +345,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     cases ok
     rw [ite_eq_left admits]
     refine ⟨_, rfl, Like.setStrand ?_ (alike same) rfl k⟩
-    cases ends.isEmpty
+    cases (ends.map (Root.binding f.act)).isEmpty
     · exact h.emit k _
     · exact h
   | atomicBegin o hd p =>
@@ -462,7 +462,7 @@ theorem owed {p : Pending} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) 
   | endOfLife o r =>
     simp only [pendingStep] at ok ⊢
     rw [pendingSame same, id]
-    rcases (h.life (y := b.id) use.1 use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
+    rcases (h.life (y := b.id) (y' := b.id) (fun _ => use.1) use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
     · simp only [er] at ok
       cases ok
     · simp only [hr] at ok
