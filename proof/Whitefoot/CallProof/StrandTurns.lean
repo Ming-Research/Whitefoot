@@ -182,8 +182,8 @@ theorem no_drop {ps : List Pending} (no : ∀ p ∈ ps, ∀ a, p ≠ .drop a) :
 
 /-- A list of owed steps whose one drop is its last. -/
 theorem last_drop {ps : List Pending} {a : ActId} (no : ∀ p ∈ ps, ∀ a, p ≠ .drop a) :
-    (ps ++ [.drop a]).findSome? Pending.retires = some a ∧
-      ∀ pre a' post, ps ++ [.drop a] = pre ++ .drop a' :: post → post = [] := by
+    (ps ++ [Pending.drop a]).findSome? Pending.retires = some a ∧
+      ∀ pre a' post, ps ++ [Pending.drop a] = pre ++ .drop a' :: post → post = [] := by
   constructor
   · rw [List.findSome?_append, (no_drop no).1]
     rfl
@@ -666,14 +666,16 @@ def StrandTurn (c : C) (new : ActId → Prop) (m : Machine P) (x : Strand P) (n 
 theorem RowTurn.same {u : Machine P} {x X : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
     (h : RowTurn new x f fs ctl u X) (e : n.strands = u.strands) : RowTurn new x f fs ctl n X := by
   have kid : ∀ {i}, Kid ctl u i → Kid ctl n i := fun k z hz => k z (e ▸ hz)
-  refine ⟨?_, fun ids cells k mode => ?_, h.hosts, h.owed, h.actor, h.drops⟩
-  · cases h.frames with
+  have moved : ∀ {L}, RowFrames new f fs ctl u L → RowFrames new f fs ctl n L := by
+    intro L h
+    cases h with
     | goes pt kids sub => exact .goes pt kids fun i mem => (sub i mem).imp id kid
     | called g pt act dests none_ => exact .called g pt act dests none_
     | members gs pt each => exact .members gs pt each
     | returned => exact .returned
     | replaced g act dests none_ => exact .replaced g act dests none_
-  · exact ⟨(h.joins ids cells k mode).1, fun i mem => ((h.joins ids cells k mode).2 i mem).imp id kid⟩
+  exact ⟨moved h.frames, fun ids cells k mode => ⟨(h.joins ids cells k mode).1, fun i mem => ((h.joins ids cells k mode).2 i mem).imp id kid⟩,
+    h.hosts, h.owed, h.actor, h.drops⟩
 
 theorem StrandTurn.same {m u : Machine P} {x X : Strand P} (h : StrandTurn c new m x u X)
     (e : n.strands = u.strands) : StrandTurn c new m x n X :=
@@ -702,7 +704,7 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
   cases owes : x.pending with
   | cons p rest =>
     rw [stepStrand_pending going here live room owes] at ok
-    exact (owed_turn owes rfl rfl rfl rfl rfl rfl ok).mono fun _ h => .inr h
+    exact (owed_turn (st := { x with steps := x.steps + 1, pending := rest }) owes rfl rfl rfl rfl rfl rfl ok).mono fun _ h => .inr h
   | nil =>
     cases mode : x.mode with
     | run =>
@@ -825,7 +827,7 @@ theorem step_turn {src : StepSource} (reach : Reaches c env (Machine.start c) m)
         cases made
         show u'.strands = m.strands
         rw [writePairs_strands hpairs, Machine.emit_strands]
-    refine ⟨x, here, set_turn (X := { x with mode := .host k dest targets next (some _) }) ?_ rfl rfl rfl
+    refine ⟨x, here, set_turn (X := { x with mode := .host k dest targets next (some (env.inputs.hostOutcome x.origin k)) }) ?_ rfl rfl rfl
       (.inr (late_still rfl rfl (fun _ _ _ e => (by cases e)) fun _ _ _ _ _ e => ?_))⟩
     · show (u.setStrand _).strands = _
       rw [Strands.setStrand_strands, same]
