@@ -563,7 +563,7 @@ def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : Act
         match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
         | some (g, args) =>
           let resume := pi.next.map fun _ =>
-            { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+            { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some (.call caller) }
           callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
         | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
@@ -770,7 +770,7 @@ theorem SiteCode.rowAt_base {c : SiteCode} (h : c.sites = []) (pt : SourcePt) (a
     split
     · rfl
     · simp [run, loop]
-  simp only [SiteCode.rowAt, none, run, member, plain, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  simp only [SiteCode.rowAt, none, run, member, plain, Bool.false_eq_true, ↓reduceIte]
   split <;> rfl
 
 /-- A code with no site takes the steps of its source's code. -/

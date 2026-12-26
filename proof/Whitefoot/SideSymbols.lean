@@ -47,7 +47,7 @@ theorem Loc.duringCall_mapSyms (g : Sym → Sym) (l : Loc T) : (l.mapSyms g).dur
   | path p => simp only [mapSyms, duringCall, RPlace.mapSyms, RPlace.duringCall, stepsDuringCall_mapSyms]
   | cover a t suffix measured => simp only [mapSyms, duringCall, stepsDuringCall_mapSyms]
 
-variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId}
+variable {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId}
 
 theorem selStep_mapSyms (g : Sym → Sym) (sel : Sel) (s : StepR T) :
     selStep tc val st sel (s.mapSyms g) = selStep tc (val ∘ g) st sel s := by
@@ -74,30 +74,6 @@ theorem concretize_mapSyms (g : Sym → Sym) (p : RPlace T) :
     concretize tc val st act (p.mapSyms g) = concretize tc (val ∘ g) st act p :=
   foldl_mapSyms g p.steps _
 
-theorem Loc.select_mapSyms (g : Sym → Sym) (targets : Nat × String → Option Sel) (l : Loc T) :
-    (l.mapSyms g).select tc val st act targets = l.select tc (val ∘ g) st act targets := by
-  cases l with
-  | path p => exact concretize_mapSyms g p
-  | cover a t suffix measured => exact foldl_mapSyms g suffix _
-
-theorem stepsHeld_mapSyms (g : Sym → Sym) :
-    ∀ (ss : List (StepR T)) (sel : Sel),
-      stepsHeld tc val st sel (ss.map (StepR.mapSyms g)) = stepsHeld tc (val ∘ g) st sel ss
-  | [], _ => rfl
-  | s :: ss, sel => by
-    simp only [List.map_cons, stepsHeld, stepBound_mapSyms, stepShaped_mapSyms, selStep_mapSyms]
-    cases selStep tc (val ∘ g) st sel s with
-    | none => rfl
-    | some x => simp only [stepsHeld_mapSyms g ss x]
-
-private theorem contains_deref (g : Sym → Sym) :
-    ∀ ss : List (StepR T), (ss.map (StepR.mapSyms g)).contains .deref = ss.contains .deref
-  | [] => rfl
-  | s :: ss => by
-    have same : (StepR.deref == s.mapSyms g) = (StepR.deref == s) := by
-      cases s <;> first | rfl | simp [StepR.mapSyms]
-    simp only [List.map_cons, List.contains_cons, same, contains_deref g ss]
-
 theorem RPlace.take_mapSyms (g : Sym → Sym) (p : RPlace T) (n : Nat) :
     (p.mapSyms g).take n = (p.take n).mapSyms g := by
   simp only [RPlace.take, RPlace.mapSyms, List.map_take]
@@ -108,7 +84,7 @@ private theorem lenOf_mapSyms (g : Sym → Sym) (p : RPlace T) :
 
 theorem boundsHold_mapSyms (g : Sym → Sym) (p : RPlace T) :
     boundsHold tc val st act (p.mapSyms g) = boundsHold tc (val ∘ g) st act p := by
-  have each : ∀ n, (match (p.mapSyms g).steps[n]? with
+  have each : ∀ n : Nat, (match (p.mapSyms g).steps[n]? with
       | some (.index _ i) | some (.segment _ i) => (Query.ltLen i ((p.mapSyms g).take n)).holds tc val st act
       | some (.range _ _ hi) => (Query.leLen hi ((p.mapSyms g).take n)).holds tc val st act
       | some (.page t i) => (Query.ltPageCount t i ((p.mapSyms g).take n)).holds tc val st act
@@ -145,6 +121,32 @@ theorem shapedAlong_mapSyms (g : Sym → Sym) (p : RPlace T) :
   cases p.steps[n]? with
   | none => rfl
   | some s => simp only [Option.map_some, stepShaped_mapSyms]
+
+variable [DecidableEq T]
+
+theorem Loc.select_mapSyms (g : Sym → Sym) (targets : Nat × String → Option Sel) (l : Loc T) :
+    (l.mapSyms g).select tc val st act targets = l.select tc (val ∘ g) st act targets := by
+  cases l with
+  | path p => exact concretize_mapSyms g p
+  | cover a t suffix measured => exact foldl_mapSyms g suffix _
+
+theorem stepsHeld_mapSyms (g : Sym → Sym) :
+    ∀ (ss : List (StepR T)) (sel : Sel),
+      stepsHeld tc val st sel (ss.map (StepR.mapSyms g)) = stepsHeld tc (val ∘ g) st sel ss
+  | [], _ => rfl
+  | s :: ss, sel => by
+    simp only [List.map_cons, stepsHeld, stepBound_mapSyms, stepShaped_mapSyms, selStep_mapSyms]
+    cases selStep tc (val ∘ g) st sel s with
+    | none => rfl
+    | some x => simp only [stepsHeld_mapSyms g ss x]
+
+private theorem contains_deref (g : Sym → Sym) :
+    ∀ ss : List (StepR T), (ss.map (StepR.mapSyms g)).contains .deref = ss.contains .deref
+  | [] => rfl
+  | s :: ss => by
+    have same : (StepR.deref == s.mapSyms g) = (StepR.deref == s) := by
+      cases s <;> first | rfl | simp [StepR.mapSyms]
+    simp only [List.map_cons, List.contains_cons, same, contains_deref g ss]
 
 theorem RPlace.heldAt_mapSyms (g : Sym → Sym) (p : RPlace T) :
     (p.mapSyms g).heldAt tc val st act = p.heldAt tc (val ∘ g) st act := by
