@@ -653,6 +653,7 @@ import Whitefoot.ConcurrencyProof.VariedStep
 import Whitefoot.ConcurrencyProof.CellSteps
 import Whitefoot.ConcurrencyProof.CellRuns
 import Whitefoot.ConcurrencyProof.HeldValues
+import Whitefoot.ConcurrencyProof.HeldRuns
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
