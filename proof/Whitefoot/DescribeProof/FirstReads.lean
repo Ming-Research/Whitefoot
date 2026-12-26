@@ -333,9 +333,6 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
     (pos : SPos) : Begins (fun r => r ≠ .binding caller (hiddenName x pos)) (Code.rowAt c pt act : Row SourcePt) := by
   have plain : pt.returnsMember = false := by
     simp [SourcePt.returnsMember, entry, memberReturnPhase, discardPhase]
-  have zero : (pt.phase == 0) = true := by
-    rw [entry]
-    rfl
   have site : c.siteAt pt = none := by
     obtain ⟨fn, pos, phase, who⟩ := pt
     have role : who = some (.call caller) := member
@@ -348,7 +345,7 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
   · unfold sourceRowOf sourceRowWith
     rw [member]
     exact begins_outside _
-  · simp only [plain, zero, Bool.false_eq_true, ↓reduceIte]
+  · simp only [plain, Bool.false_eq_true, ↓reduceIte]
     unfold memberCallRow
     split
     · exact begins_outside _

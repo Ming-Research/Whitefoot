@@ -89,9 +89,16 @@ def verdictsGiven : List String :=
     s!"{what}: {match verdictOf (fill steps body helpers (first := first)) with
       | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}"
 
+/-- A call right after the declaration of what it is given a reference to. -/
+def look (row : String) (body : List String) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;", "fn look(p: &u64) -> result: unit " ++ row ++ " {"] ++
+    body ++ ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", "  let x = 4_u64;",
+      "  look(p: &x);", "  return exit_status(code: 0_u8);", "}"])
+
 /-- Sites of statements and loops that must not be derived: a run or a loop
 at the position. -/
 def refused : List (String × Source × SPos × SiteForm) :=
+  ("a call that reads what the statement before it declares", look "reads(p)" ["  let seen = p^;"], [0], .run) ::
   overlapping.map (fun (what, body) => (what, plain body, [0], .loop)) ++ [
   ("a read of what the next statement writes", mainOf (words ++ ["  set x = y;", "  set y = 1_u64;"]), [2], .run),
   ("an offset the next statement writes",
@@ -145,14 +152,18 @@ def runs : List Program := [
     watch := [("a", [0], cells [8, 8]), ("x", [1], u64V 3)] },
   { name := "a move beside a declaration",
     source := mainOf [array "a" 2, "  let b = move a;", "  let c = 1_u64;"],
-    watch := [("b", [1], cells [0, 0]), ("c", [2], u64V 1)] }]
+    watch := [("b", [1], cells [0, 0]), ("c", [2], u64V 1)] },
+  { name := "a call given a reference to what the statement before it declares",
+    source := look "pure" [],
+    watch := [("x", [0], u64V 4)] }]
 
 def hasSite (src : Source) (p : SPos) (form : SiteForm) : Bool :=
   (sitesOf secondCaseParams src).any fun s => s.first == p && s.form == form
 
 /-- A site each of `runs` has to have, in their order. -/
 def sitesOfRuns : List (SPos × SiteForm) := [([2], .run), ([1, 0, 1], .loop), ([1], .loop), ([1, 0, 1], .run), ([1], .loop),
-  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([2, 0, 1], .loop), ([1], .run)]
+  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([2, 0, 1], .loop), ([1], .run),
+  ([0], .run)]
 
 /-- Iterations that declare a reference. The rows release no reference
 (`codeOf`), so the last one stays in the store of the source run without sites,
