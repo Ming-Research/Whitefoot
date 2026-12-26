@@ -102,7 +102,7 @@ theorem otherAccesses (run : RunTo c env ms p) (controls : ∀ q, q < p → Cont
     | given owes =>
       obtain ⟨b, _, h⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
       exact named h
-    | copied b i owes mode => exact .copy ⟨b, i, rfl⟩
+    | copied b i _ owes mode => exact .copy ⟨b, i, rfl⟩
     | reduced owes mode mem here allowed => exact allowed_other no allowed
     | joined owes mode mem there to allowed => exact allowed_other no allowed
     | word owes mode root => exact .word _ root

@@ -129,7 +129,7 @@ def ownRelease (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
 /-- `UnnamedAccess`. -/
 def unnamed (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
   ownRelease m s a || (m.strand? s).any fun st => match st.pending, st.mode with
-    | [], .joining _ cs _ => cs.any fun c => a.place == st.reached c.cell
+    | [], .joining ids cs _ => (joinedParts m.store (ids.map (·, 0)) 0 cs).any fun c => a.place == st.reached c.cell
     | _, _ => false
 
 def Run.unnamed (h : Run) (y : Made) : Bool :=

@@ -108,10 +108,10 @@ def PassedTo [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → 
       ∃ o, q.root = .state o ∧ ¬ OpenedUnder c env r ms p A t o ∧ ¬ CreatedUnder c env ms p A t o)
 
 /-- Strand `s` joins at machine `m` and accesses a cell its members accumulate,
-as it reaches the cell itself [WAIT-2, PAR-4]. -/
+as it reaches a place of the cell itself [WAIT-2, PAR-4]. -/
 def JoinReduces (m : Machine P) (s : StrandId) (q : Place) : Prop :=
   ∃ st ids cells next, m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .joining ids cells next ∧
-    ∃ cl ∈ cells, q = st.reached cl.cell
+    ∃ x : CellPart, x.In cells ∧ q = st.reached x.cell
 
 /-- The whole of what an object of machine `m` with no handle left holds. -/
 def EndedWhole (m : Machine P) (q : Place) : Prop :=

@@ -134,7 +134,7 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
       obtain ⟨b, act', named⟩ := held.owed _ (by rw [owes]; exact List.mem_cons_self)
       obtain rfl : x = b := Option.some.inj (act.symm.trans act')
       exact (R.own_earlier tp no named passed).elim
-    | copied b i owes mode => exact (passed.1 ⟨b, i, rfl⟩).elim
+    | copied b i _ owes mode => exact (passed.1 ⟨b, i, rfl⟩).elim
     | reduced owes mode mem here _ => exact (F.named (.inl ⟨y, _, _, _, look, owes, mode, _, mem, here⟩)).elim
     | joined owes mode mem there to _ =>
       obtain ⟨f, rest, frames, each⟩ := held.joins _ _ _ mode

@@ -573,7 +573,7 @@ theorem used_here (run : RunTo c env ms p) {t n : Nat} (lt : t < p) {s : StrandI
           exact passed.not_own rfl from_
       | emptied owes _ => exact nomatch (S owes : some _ = none)
       | given owes => exact nomatch (S owes : some _ = none)
-      | copied _ _ owes _ => exact quiet owes
+      | copied _ _ _ owes _ => exact quiet owes
       | reduced owes _ _ _ _ => exact quiet owes
       | joined owes _ _ _ _ _ => exact quiet owes
       | word owes _ _ => exact quiet owes

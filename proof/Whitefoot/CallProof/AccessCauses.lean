@@ -315,10 +315,11 @@ inductive Late (m : Machine P) (x : Strand P) : Access → Prop
       (found : m.obj? o = some ob) : Late m x { kind := .consume, place := ⟨ob.kind.root o, []⟩ }
   | given {o : ObjId} {p : Place} {rest : List Pending} (owes : x.pending = .endOfLife o (some p) :: rest) :
       Late m x { kind := .write, place := p }
-  | copied {ids : List StrandId} {cells : List Cell} {next : P} (act : ActId) (i : Nat) (owes : x.pending = [])
-      (mode : x.mode = .joining ids cells next) : Late m x { kind := .read, place := copyPlace act i }
-  | reduced {ids : List StrandId} {cells : List Cell} {next : P} {cl : Cell} {a : Access} (owes : x.pending = [])
-      (mode : x.mode = .joining ids cells next) (mem : cl ∈ cells) (here : a.place = x.reached cl.cell)
+  | copied {ids : List StrandId} {cells : List Cell} {next : P} (act : ActId) (i : Nat) (l : Path)
+      (owes : x.pending = [])
+      (mode : x.mode = .joining ids cells next) : Late m x { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }
+  | reduced {ids : List StrandId} {cells : List Cell} {next : P} {cl : CellPart} {a : Access} (owes : x.pending = [])
+      (mode : x.mode = .joining ids cells next) (mem : cl.In cells) (here : a.place = x.reached cl.cell)
       (allowed : Allowed a) : Late m x a
   | joined {ids : List StrandId} {cells : List Cell} {next : P} {i : StrandId} {y : Strand P} {d : Place}
       (owes : x.pending = []) (mode : x.mode = .joining ids cells next) (mem : i ∈ ids) (look : m.strand? i = some y)
@@ -351,14 +352,14 @@ theorem strand?_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWr
   rw [emit_strand]
   rfl
 
-theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → Prop} {i : Nat} {cl : Cell}
-    (h : Adds (Among S) m n) (copies : ∀ act, S { kind := .read, place := copyPlace act i })
-    (own : ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) (ok : reduceCell n s r acts i cl = .ok u) :
+theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → Prop} {cl : CellPart}
+    (h : Adds (Among S) m n) (copies : ∀ act i l, S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ })
+    (own : ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) (ok : reduceCell n s r acts cl = .ok u) :
     Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i := by
-  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Among S k := by
+  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }, Among S k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-    exact .one (copies a)
+    exact .one (copies a _ _)
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -376,22 +377,33 @@ theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → P
     · cases ok
       exact ⟨h.emit reads, fun i => emit_strand _ _ _ _⟩
 
-theorem all_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
-    (copies : ∀ act i, S { kind := .read, place := copyPlace act i }) :
-    ∀ {cells : List Cell} {n u : Machine P} {i : Nat},
-    (∀ cl ∈ cells, ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) →
-    Adds (Among S) m n → reduceCells n s r acts i cells = .ok u → Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i
-  | [], _, _, _, _, h, ok => by
+theorem parts_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
+    (copies : ∀ act i l, S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }) :
+    ∀ {parts : List CellPart} {n u : Machine P},
+    (∀ cl ∈ parts, ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) →
+    Adds (Among S) m n → reduceParts n s r acts parts = .ok u → Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i
+  | [], _, _, _, h, ok => by
     cases ok
     exact ⟨h, fun _ => rfl⟩
-  | cl :: cs, n, u, i, own, h, ok => by
-    rw [reduceCells] at ok
+  | cl :: cs, n, u, own, h, ok => by
+    rw [reduceParts] at ok
     split at ok
     · rename_i _ first
-      have one := reduced_accesses h (fun act => copies act i) (own cl List.mem_cons_self) first
-      have rest := all_reduced copies (fun cl mem => own cl (List.mem_cons_of_mem _ mem)) one.1 ok
+      have one := reduced_accesses h copies (own cl List.mem_cons_self) first
+      have rest := parts_reduced copies (fun cl mem => own cl (List.mem_cons_of_mem _ mem)) one.1 ok
       exact ⟨rest.1, fun i => (rest.2 i).trans (one.2 i)⟩
     · cases ok
+
+theorem all_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
+    (copies : ∀ act i l, S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }) {cells : List Cell} {n u : Machine P}
+    (own : ∀ cl : CellPart, cl.In cells → ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a)
+    (h : Adds (Among S) m n) (ok : reduceCells n s r acts 0 cells = .ok u) :
+    Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i := by
+  unfold reduceCells at ok
+  have done := parts_reduced copies (fun cl mem => own cl (joinedParts_in mem)) (h.emit fun k hk => by
+    obtain ⟨z, _, j, rfl⟩ := familyReads_mem hk
+    exact .one (copies z j [])) ok
+  exact ⟨done.1, fun i => (done.2 i).trans (emit_strand _ _ _ _)⟩
 
 theorem result_accesses {r : StrandReach} {S : Access → Prop} {ids₀ : List StrandId}
     (own : ∀ i ∈ ids₀, ∀ y d, m.strand? i = some y → y.resultTo = some d →
@@ -696,7 +708,7 @@ theorem strand_cause {es : List Effect} (recs : m.record = true) (look : m.stran
         intro k hk
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hk
         exact fun _ e => nomatch e
-      have cellsDone := all_reduced (S := Late m x) (fun act i => .copied act i hp hm)
+      have cellsDone := all_reduced (S := Late m x) (fun act i l => .copied act i l hp hm)
         (fun cl mem a here allowed => .reduced hp hm mem here allowed) ((Adds.refl m).emit joins) first
       have after := result_accesses (S := Late m x) (ids₀ := ids) (fun i mem y d look to allowed =>
         .joined hp hm mem look to allowed)

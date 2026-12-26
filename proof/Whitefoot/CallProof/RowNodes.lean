@@ -345,7 +345,7 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
       | release owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
       | emptied owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
       | given owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
-      | copied _ _ _ mode' => cases mode'.symm.trans mode
+      | copied _ _ _ _ mode' => cases mode'.symm.trans mode
       | reduced _ mode' => cases mode'.symm.trans mode
       | joined _ mode' => cases mode'.symm.trans mode
       | word _ mode' => cases mode'.symm.trans mode
