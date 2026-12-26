@@ -181,10 +181,8 @@ Each of these cases had a target the redesigned rules do not give. The entry's `
 
 ### Lines about a type invariant that wait
 
-These lines of T3 and T4 about a type invariant wait:
-
-- `type11-neg-shared-close-function-actual`: a function formal's contract stops as unsupported; the switch;
-- the three arena lines of stage III's table: the active front end refuses the form; the switch.
+The three arena lines of stage III's table wait for the switch: the active front end refuses the form.
+`type11-neg-shared-close-function-actual` is in the ledger since item 1955.
 
 ### A constant of an invariant only the new checker forms
 
