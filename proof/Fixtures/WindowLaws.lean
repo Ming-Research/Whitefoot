@@ -6,11 +6,12 @@ import Fixtures.SourcedReads
 # The laws on windows, runs and rows, evaluated (TYPE-12, WIN-1, WIN-2, OP-17)
 
 `StateLaws` states where a run's elements lie (`run_slots`), when two contents
-have an element in one slot (`slots_aligned`, `support_beside_len`), what the
-named parts of a window hold (`window_parts`) and what an operation table row
-leaves as it was (`row_keeps`). Each is evaluated here on windows of each kind
-and refuses a setting that breaks it. The last part is the condition that a
-range's elements hold values (`ElementsHeld`).
+have an element in one slot (`slots_aligned`, `support_beside_len`), that the
+length only bounds the offsets (`slot_within_both`), what the named parts of a window hold
+(`window_parts`) and what an operation table row leaves as it was
+(`row_keeps`). Each is evaluated here on windows of each kind and refuses a
+setting that breaks it. The last part is the condition that a range's elements
+hold values (`ElementsHeld`).
 -/
 
 namespace WindowLaws
@@ -22,9 +23,10 @@ def offs : List Int := [-1, 0, 1, 2, 3, 4, 5]
 
 /-! ## The slot of an offset -/
 
-/-- `run_slots`, on the values `ws`. -/
+/-- `run_slots`, on a type whose values are `ws`. -/
 def runSlots (σ : StateSetting) (tc : TypeCells σ.Ty) (ty : σ.Ty) (ws : List Owned) : Bool :=
-  (((tc.rangeKind ty).isNone && tc.pageSize ty == 0 && !tc.segmented ty) || σ.slotsPath ty == [Layout.slots]) &&
+  (((tc.rangeKind ty).isNone && tc.pageSize ty == 0 && !tc.segmented ty) || ws.isEmpty ||
+      σ.slotsPath ty == [Layout.slots]) &&
     ((tc.rangeKind ty).isNone ||
       ((ws.all fun w => offs.all fun z => (σ.slot ty w z).all fun i => Int.ofNat i == z) &&
         [0, 1, 3].all fun h => [1, 4, 8].all fun c => (List.range 6).all fun j => (tc.subscript ty).slot h c j == j))
@@ -40,8 +42,16 @@ def aligned (σ : StateSetting) (ty : σ.Ty) (ws : List Owned) : Bool :=
 
 /-- `support_beside_len`. -/
 def besideLen (σ : StateSetting) (ty : σ.Ty) (ws : List Owned) : Bool :=
-  ws.all fun a => offs.all fun z => (σ.slot ty a z).isNone || (σ.measurePath ty a "len").all fun p =>
+  ws.all fun a => offs.all fun z => (σ.measurePath ty a "len").all fun p =>
     (σ.layoutSupport ty a (.slot z)).all (pathsApart p)
+
+/-- `slot_within_both`, on every two of `ws`. -/
+def withinBoth (σ : StateSetting) (ty : σ.Ty) (ws : List Owned) : Bool :=
+  ws.all fun a => ws.all fun b => a.tag? != b.tag? || a.partCount != b.partCount ||
+    match σ.measure ty "len" a, σ.measure ty "len" b with
+    | some n, some n' => offs.all fun z => !(decide (z < n) && decide (z < n')) ||
+        !((σ.layoutSupport ty a (.slot z)).all fun d => a.at? d == b.at? d) || σ.slot ty a z == σ.slot ty b z
+    | _, _ => true
 
 /-- The windows of `HeaderFactsTesting`, with two more lengths at the start and
 the capacity of the third. -/
@@ -60,6 +70,12 @@ def cellsOf (k : Kind) (mode : Option RangeKind) : TypeCells T :=
 #guard runSlots (layout .plain) (cellsOf .plain (some .contiguous)) (T.arr u64) windows
 #guard runSlots (layout .paged) (cellsOf .paged (some .run)) (T.arr u64) windows
 #guard runSlots (layout .ring) (cellsOf .ring none) (T.arr u64) windows
+-- The type of the run a range refers to forms ranges and is no value's: the law
+-- leaves its elements where they are, and asks its offsets to be its slots.
+def runOf (slot : Int → Nat) : StateSetting :=
+  { layout .plain with slotsPath := fun _ => [], slot := fun _ _ z => if 0 ≤ z then some (slot z) else none }
+#guard runSlots (runOf Int.toNat) (cellsOf .plain (some .contiguous)) (T.arr u64) []
+#guard !runSlots (runOf Int.toNat) (cellsOf .plain (some .contiguous)) (T.arr u64) windows
 -- A ring said to form ranges.
 #guard !runSlots (layout .ring) (cellsOf .ring (some .contiguous)) (T.arr u64) windows
 -- A window with its slots elsewhere, for each kind of run.
@@ -75,6 +91,11 @@ def moved (k : Kind) : StateSetting := { layout k with slotsPath := fun _ => [7]
 def supported (ps : List Path) : StateSetting := { layout .ring with layoutSupport := fun _ _ _ => ps }
 #guard !aligned (supported [[Layout.cap]]) (T.arr u64) windows
 #guard !besideLen (supported [[Layout.len], [Layout.cap], [Layout.head]]) (T.arr u64) windows
+#guard [Kind.plain, .ring, .paged].all fun k => withinBoth (layout k) (T.arr u64) windows
+#guard windows.all fun w => ((layout .ring).measurePath (T.arr u64) w "len").isSome && ((layout .ring).measure (T.arr u64) "len" w).isSome
+-- Offsets counted from the last element back.
+#guard !withinBoth { layout .plain with slot := fun ty w z => ((layout .plain).measure ty "len" w).map fun n => (n - 1 - z).toNat }
+  (T.arr u64) windows
 
 /-! ## The parts of a window, and what a row leaves as it was -/
 
@@ -123,8 +144,8 @@ def partsApart (σ : StateSetting) (ty : σ.Ty) (ws : List Owned) : Bool :=
     (σ.rowSlots ty w (.window part) fun _ => none).all fun ks => offs.all fun z =>
       (σ.slot ty w z).all fun k => !ks.contains k || (part == "last" && σ.measure ty "len" w == some (z + 1))
 
-/-- The offsets and the measures that `row_keeps` says the window of the record
-`op`'s parameter `x` keeps, `a` being the window before. -/
+/-- The offsets and the measures the record `op` leaves the window of its
+parameter `x` by `row_keeps`, `a` being the window before. -/
 def spared (σ : StateSetting) (op x : String) (ty : σ.Ty) (a : Owned) : List Int × List String :=
   let free := rowsSpare σ (σ.writesOf op x) ty a
   (offs.filter fun z => ((ObservationStep.index z).part σ a ty).any fun p => free p.1,
@@ -132,18 +153,31 @@ def spared (σ : StateSetting) (op x : String) (ty : σ.Ty) (a : Owned) : List I
       let ds := layoutPaths σ ty a (.measure m)
       !ds.isEmpty && ds.all free)
 
+/-- What `row_keeps` says of a window the row does not write whole, `a` before
+and `b` after. The words are those a lookup reads in `a` and in each content of
+its variant and number of parts among `cs`. -/
+def keptWindow (σ : StateSetting) (op x : String) (ty : σ.Ty) (a b : Owned) (cs : List Owned := []) : Bool :=
+  let free := rowsSpare σ (σ.writesOf op x) ty a
+  let words := (a :: cs.filter fun c => c.tag? == a.tag? && c.partCount == a.partCount).flatMap fun c =>
+    (offs.map LayoutQuery.slot ++ ["len", "cap", "head"].map LayoutQuery.measure).flatMap (layoutPaths σ ty c)
+  let part := fun w z => (ObservationStep.index z).part σ w ty
+  (σ.writesOf op x).any (fun row => row.path.isEmpty && row.selection == .whole && row.suffix.isEmpty) ||
+    (a.tag?.isSome && a.tag? == b.tag? && a.partCount == b.partCount &&
+      (words.all fun d => !free d || a.at? d == b.at? d) &&
+      (offs.all fun z => match part a z, part b z with
+        | some (p, _), some (q, _) => !free p || a.at? p == b.at? q
+        | _, _ => true) &&
+      match σ.measure ty "len" a, σ.measure ty "len" b with
+      | some n, some n' => offs.all fun z => !(0 ≤ z && z < n && z < n') || ((σ.slot ty a z).isSome && (σ.slot ty b z).isSome)
+      | _, _ => true)
+
 /-- `row_keeps` at the operands `os`, where the row gives windows. -/
 def keeps (σ : StateSetting) (op : String) (os : List (σ.Ty × Owned)) : Bool :=
   match σ.rowStored op os with
   | none => false
   | some (ws, _) => (σ.rowRefs op).zipIdx.all fun ((x, i), k) =>
     match os[i]?, ws[k]? with
-    | some (ty, a), some b =>
-      let same := spared σ op x ty a
-      (same.1.all fun z => match (ObservationStep.index z).part σ a ty, (ObservationStep.index z).part σ b ty with
-        | some (p, _), some (q, _) => a.at? p == b.at? q
-        | _, _ => true) &&
-        same.2.all fun m => σ.measure ty m a == σ.measure ty m b
+    | some (ty, a), some b => keptWindow σ op x ty a b windows
     | _, _ => false
 
 /-- A window of the elements `es`, whose start is 2 where it is a ring. -/
@@ -189,6 +223,17 @@ def recaps : StateSetting :=
     rowStored := fun op os => ((rows false).rowStored op os).map fun (ws, r) =>
       (ws.map fun w => (w.setAt [Layout.cap] (some (u 99))).getD w, r) }
 #guard !keeps recaps "place_back" [(T.arr u64, win false [7, 8] 3), (u64, u 9)]
+-- One that gives a window of another variant, and one after which no offset selects a slot.
+def retags : StateSetting :=
+  { rows false with
+    rowStored := fun op os => ((rows false).rowStored op os).map fun (ws, r) =>
+      (ws.map fun w => match w with
+        | .agg h t ps => .agg h (t + 1) ps
+        | w => w, r) }
+#guard !keeps retags "place_back" [(T.arr u64, win false [7, 8] 3), (u64, u 9)]
+def loses : StateSetting :=
+  { rows false with slot := fun ty w z => if natAt? w [Layout.len] == some 3 then none else (rows false).slot ty w z }
+#guard !keeps loses "place_back" [(T.arr u64, win false [7, 8] 3), (u64, u 9)]
 -- The two windows of a row taken for each other.
 def crossed : StateSetting := { rows false with rowRefs := fun f => ((rows false).rowRefs f).reverse }
 #guard !keeps crossed "append" [(T.arr u64, win false [7, 8] 4), (T.arr u64, win false [5] 3)]

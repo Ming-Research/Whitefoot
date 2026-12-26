@@ -73,7 +73,8 @@ end Construction
 /-! ## A reference a loop rebinds: its summary names `t`, the frame holds `z`
 
 `r = &t` before a loop with the invariant `r^ >= 5`. At the header `r` holds
-its summary, whose content is the valuation's own. -/
+its summary, whose content is the valuation's own where it is the place the
+summary names. -/
 
 namespace Rebound
 
@@ -106,7 +107,9 @@ def elsewhere : RelFrame stSetting.toRelSetting :=
 -- The invariant is a fact of the header's state.
 #guard hdr.facts.any (·.source == .header)
 #guard covered hdr a v && true_ (pointFrame stSetting hdr v a) goal
-#guard (modelsProblems hdr elsewhere moved).isEmpty
+-- The header's summary gives a reference that lies elsewhere no content, so the
+-- state does not describe that frame.
+#guard !(modelsProblems hdr elsewhere moved).isEmpty
 #guard frameReads stSetting elsewhere (owes goal).rootReads
 #guard !true_ elsewhere goal
 -- The read's reference points where the header's summary records in the

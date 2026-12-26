@@ -42,7 +42,8 @@ private def accepted (a : Nat) (body : String) : Option Bool :=
 
 Where nothing in the loop binds `x` again, the header takes its version from
 the entering state alone, so its formation asks that each next input has it
-too, with each node of that state (`HeaderInfo.keptBy`). -/
+too (`HeaderInfo.keptBy`), with each node of that state
+(`HeaderInfo.keptByNexts`). -/
 
 /-- What the loop's header answers of each of its next inputs, changed by
 `change`, where the entering state is changed by `enter`. -/
@@ -53,7 +54,8 @@ private def kept (body : String) (change : ∀ {σ : StateSetting}, State σ →
     c.table.flatMap fun (q, i) => match i with
       | .header e acts h => (SymCode.nextInputs c q).map fun (p, back) =>
         (stateAt c srcDerives e).any fun entering => (stateAt c srcDerives p).any fun st =>
-          h.keptBy (enter (entering.applyAll acts)) (change (st.applyAll back))
+          let input := change (st.applyAll back)
+          h.keptBy (enter (entering.applyAll acts)) input && h.keptByNexts (enter (entering.applyAll acts)) [input]
       | _ => []
 
 /-- The state without the node of `x`'s version. -/

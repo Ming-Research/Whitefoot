@@ -407,48 +407,60 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
       | none => false
     | _, _ => false
 
-/-- The captured indices of a single selector are local to that
-formation. Use the same slot map and stored descriptors as L4. -/
-def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
-    (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held := do
-  let offset : String → Option Nat := fun x => do
-    let some (.owned (.int _ _ z)) := get x | none
-    guard (0 ≤ z)
-    pure z.toNat
-  let one := fun (k : Nat) => selStep tc (fun _ => k) s (.one base)
-  let sel ← match selector with
-    | .interval mode lo hi parent => do
-      let l ← offset lo
-      let h ← offset hi
-      let (src, n) ← match parent with
-        | none => do
-          guard (tc.rangeKind ty == some mode)
-          let (n, _, _) ← descriptor s base
-          pure (Sel.one base, n)
-        | some x => do
-          let some (.range b es _) := get x | none
-          guard (b == base)
-          pure (Sel.elems b es, es.length)
-      guard (l ≤ h ∧ h ≤ n)
-      selStep tc (fun i => if i == 0 then l else h) s src (.range ty 0 1)
-    | .page i => do
-      let k ← offset i
-      let (n, _, _) ← descriptor s base
-      guard (0 < tc.pageSize ty ∧ k * tc.pageSize ty < n)
-      one k (.page ty 0)
-    | .segment i => do
-      guard (tc.segmented ty)
-      let k ← offset i
-      one k (.segment ty 0)
-    | .all => do
-      guard (tc.segmented ty)
-      one 0 (.segAll ty)
+/-- The offset a name's value gives, where it is an integer that is not
+negative. -/
+def offsetIn (get : String → Option Held) (x : String) : Option Nat :=
+  match get x with
+  | some (.owned (.int _ _ z)) => if 0 ≤ z then some z.toNat else none
+  | _ => none
+
+/-- What an interval selects from, with the number of its elements: the storage
+at the place, or the run another reference holds there. -/
+def intervalSource {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (ty : Ty)
+    (get : String → Option Held) (mode : RangeMode) : Option String → Option (Sel × Nat)
+  | none => do
+    guard (tc.rangeKind ty == some mode)
+    let (n, _, _) ← descriptor s base
+    pure (Sel.one base, n)
+  | some x =>
+    match get x with
+    | some (.range b es _) => if b = base then some (Sel.elems b es, es.length) else none
     | _ => none
-  let .elems b es := sel | none
-  let ks := match selector with
-    | .interval _ _ _ (some parent) => ((get parent).map Held.selectors).getD []
-    | _ => []
-  return .range b es ks
+
+/-- What a selector selects at a place, by the slot map and the stored
+descriptors L4 reads. -/
+def selectorPlaces {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (ty : Ty)
+    (get : String → Option Held) : Capture → Option Sel
+  | .interval mode lo hi parent => do
+    let l ← offsetIn get lo
+    let h ← offsetIn get hi
+    let src ← intervalSource tc s base ty get mode parent
+    guard (l ≤ h ∧ h ≤ src.2)
+    selStep tc (fun i => if i == 0 then l else h) s src.1 (.range ty 0 1)
+  | .page i => do
+    let k ← offsetIn get i
+    let d ← descriptor s base
+    guard (0 < tc.pageSize ty ∧ k * tc.pageSize ty < d.1)
+    selStep tc (fun _ => k) s (.one base) (.page ty 0)
+  | .segment i => do
+    guard (tc.segmented ty)
+    let k ← offsetIn get i
+    selStep tc (fun _ => k) s (.one base) (.segment ty 0)
+  | .all => do
+    guard (tc.segmented ty)
+    selStep tc (fun _ => 0) s (.one base) (.segAll ty)
+  | _ => none
+
+/-- The run a single selector captures. Its indices are local to that
+formation. -/
+def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
+    (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held :=
+  match selectorPlaces tc s base ty get selector with
+  | some (.elems b es) =>
+    some (.range b es (match selector with
+      | .interval _ _ _ (some parent) => ((get parent).map Held.selectors).getD []
+      | _ => []))
+  | _ => none
 
 /-- The run of the elements from the offset `lo` up to `hi` of what the
 reference value `parent` refers to [REF-4]: of a run, among its elements; of
@@ -496,6 +508,24 @@ def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : S
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
 
+/-- The reference a root's paths are selected through at an arrival: one to the
+place of an ordinary root, and what the parameter of a formal's referent
+captured at entry, while that reference is valid. -/
+def rootSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Option Held :=
+  match st.formal? root with
+  | none => (a.place root).map fun p => Held.ref p
+  | some d => do
+    let binding ← a.place d.parameter
+    guard (σ.refValid a.history binding.root)
+    a.capture d
+
+/-- The place a run's selector applies to at an arrival: the root's, or the one
+the path selects from what the root's paths are selected through. -/
+def runBase (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ver : String) (p : Place)
+    (source : Held) (path : SPath) : Option Place :=
+  if path.isEmpty then some p else
+    (st.tyOf ver).bind fun t => selectedPlace σ a.store (contentIndex (evalAll σ v st)) t source path
+
 /-- Source evidence for the new reference, checked before adding any
 fact. The extent is compared with the length of the actual ordered capture.
 Even a capture of the correct length fails if it names different slots. -/
@@ -512,18 +542,9 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   let some p := a.place root | return false
   let memo := evalAll σ v st
   let selector := selector.canonical st.canon
-  if let .interval _ _ _ (some parent) := selector then
-    if !validReferenceSource st a memo parent true then return false
-  let src := match st.formal? root with
-    | none => some (Held.ref p)
-    | some d => do
-      let binding ← a.place d.parameter
-      guard (σ.refValid a.history binding.root)
-      a.capture d
-  let some source := src | return false
-  let base := if path.isEmpty then some p else
-    (st.tyOf ver).bind fun t => selectedPlace σ a.store (contentIndex memo) t source path
-  let some b := base | return false
+  if !selector.parent?.all (validReferenceSource st a memo · true) then return false
+  let some source := rootSource st a root | return false
+  let some b := runBase σ st v a ver p source path | return false
   let some h := selectionAt tc a.store b baseTy (contentIn memo) selector
     | return false
   let some (.inr n) := derefStep h .len | return false
@@ -1635,7 +1656,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
       SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
       SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
-        (fun w => ∃ v, out v ∧ w = v.atJoin (st.applyAll acts) a' j i)
+        (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a prior →
@@ -1725,6 +1746,28 @@ folds at the folded value (`ConstantsInStore`), and no bound variable or root
 of it has a const's name. -/
 def ConstantsRead (σ : RelSetting) (f : RelFrame σ) : Prop :=
   ConstantsInStore σ f ∧ ∀ x, (σ.constant x).isSome = true → List.lookup x f.bound = none ∧ f.lookup x = none
+
+/-- An operation table row leaves each window it is passed as it was, but at
+the places its record's effect row writes there [OP-17, EFF-1]. Where the row
+does not write the window whole, the window stays an aggregate of its variant
+and number of parts; each word a lookup reads, in the window or in a content of
+its variant and number of parts, that the row does not write holds what it
+held, and so does each part a step reaches before and after; and an offset
+below both lengths reaches a part in both. It speaks of what a step reaches,
+for the slots no offset selects are no fact of a state (L5, L6). -/
+def RowKeeps (σ : StateSetting) : Prop :=
+  ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat)
+    (ty : σ.Ty),
+  σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
+  os[i]? = some (ty, a) → ws[k]? = some b →
+  (∀ row ∈ σ.writesOf fn x, row ≠ { path := [], selection := .whole, suffix := [] }) →
+  (a.tag?.isSome = true ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount) ∧
+  (∀ (c : Owned) (q : LayoutQuery), c.tag? = a.tag? → c.partCount = a.partCount → ∀ d ∈ layoutPaths σ ty c q,
+    rowsSpare σ (σ.writesOf fn x) ty a d = true → a.at? d = b.at? d) ∧
+  (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
+    s.part σ b ty = some (q, el') → rowsSpare σ (σ.writesOf fn x) ty a p = true → a.at? p = b.at? q) ∧
+  ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
+    0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true
 
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
@@ -1906,9 +1949,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A type a run is formed of has its slots at the part `Layout.slots`, where
   L4's selection steps find them. Only `Array`, `Slots` and `Paged` form ranges,
   and the subscript cell of each is `offset`: the slot of an offset is that
-  offset, in every value and in the cell L4 reads [TYPE-12, WIN-1, REF-4] (L3). -/
+  offset, in every value and in the cell L4 reads [TYPE-12, WIN-1, REF-4] (L3).
+  The first half speaks of a type that has a value: the type of the run a range
+  refers to forms ranges too, as a part of a run is one, and is no storage's
+  type; its elements are its parts (`projection_slots`). -/
   run_slots : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
-    (tc.rangeKind ty ≠ none ∨ 0 < tc.pageSize ty ∨ tc.segmented ty = true → σ.slotsPath ty = [Layout.slots]) ∧
+    (tc.rangeKind ty ≠ none ∨ 0 < tc.pageSize ty ∨ tc.segmented ty = true →
+      (∃ a, σ.typed a ty = true) → σ.slotsPath ty = [Layout.slots]) ∧
     (tc.rangeKind ty ≠ none →
       (∀ (a : Owned) (z : Int) (i : Nat), σ.slot ty a z = some i → Int.ofNat i = z) ∧
         ∀ h c j, (tc.subscript ty).slot h c j = j)
@@ -1924,9 +1971,15 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- The words an offset's slot is found from do not include the length, whose
   word only bounds the offsets, so a write of the length moves no element
   [WIN-1] (L3). -/
-  support_beside_len : ∀ (ty : σ.Ty) (a : Owned) (z : Int) (i : Nat) (p : Path),
-    σ.slot ty a z = some i → σ.measurePath ty a "len" = some p →
+  support_beside_len : ∀ (ty : σ.Ty) (a : Owned) (z : Int) (p : Path), σ.measurePath ty a "len" = some p →
     ∀ d ∈ σ.layoutSupport ty a (.slot z), pathsApart p d = true
+  /-- An offset below the lengths of two contents that hold the same in the words
+  its slot is found from selects one slot in both: beyond bounding the offsets,
+  the length finds no element [WIN-1] (L3). -/
+  slot_within_both : ∀ (ty : σ.Ty) (a b : Owned) (z n n' : Int), a.tag? = b.tag? → a.partCount = b.partCount →
+    (∀ d ∈ σ.layoutSupport ty a (.slot z), a.at? d = b.at? d) →
+    σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' → z < n → z < n' →
+    σ.slot ty a z = σ.slot ty b z
   /-- The parts of a window a row names hold no element but their own: `next`
   and `free` lie past the length, and `last` is the slot of the greatest offset
   [WIN-2] (L3, L6). -/
@@ -1935,21 +1988,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.rowSlots ty a (.window part) idx = some ks → σ.measure ty "len" a = some n →
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
-  /-- An operation table row leaves each window it is passed as it was, but at
-  the places its record's effect row writes there [OP-17, EFF-1]: each part a
-  step reaches in the window before and after holds what it held, and each
-  measure keeps its value where the row writes none of the words it is read
-  from. It speaks of what a step reaches, for the slots no offset selects are
-  no fact of a state (L5, L6). -/
-  row_keeps : ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat)
-      (ty : σ.Ty),
-    σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
-    os[i]? = some (ty, a) → ws[k]? = some b →
-    (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
-      s.part σ b ty = some (q, el') → rowsSpare σ (σ.writesOf fn x) ty a p = true → a.at? p = b.at? q) ∧
-    ∀ m, layoutPaths σ ty a (.measure m) ≠ [] →
-      (∀ d ∈ layoutPaths σ ty a (.measure m), rowsSpare σ (σ.writesOf fn x) ty a d = true) →
-      σ.measure ty m a = σ.measure ty m b
+  row_keeps : RowKeeps σ
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
@@ -1991,19 +2030,17 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       let i := SymCode.into c p
       !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
-/-- Whether a next-header input keeps what the header takes of the entering
-state: each of its nodes, and the version of each root of a reference's type
-that the header neither summarizes nor overlays, with no root such a version's
-targets name that the entering state does not have. So a reference the loop
-does not bind again has in each iteration the targets it entered with
+/-- Whether a next-header input keeps the version of each root of a reference's
+type that the header neither summarizes nor overlays, with no root such a
+version's targets name that the entering state does not have. So a reference the
+loop does not bind again has in each iteration the targets it entered with
 [STATE-5], and a target among the bindings of the body has left scope with
 them, which ends the reference [REF-2]. -/
 def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
-  (entering.nodes.all fun n => (input.node? n.name).any fun m => decide (m.kind = n.kind) && σ.sameTy m.ty n.ty) &&
-    entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
-      h.summaries.any (·.1 == r) || h.overlayRoots.contains r ||
-      (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
-        (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
+  entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
+    h.summaries.any (·.1 == r) || h.overlayRoots.contains r ||
+    (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
+      (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
 
 /-- Whether the counted binder's root is its own: no name the invariants read
 but the binder's names it in the state on entering the loop. The binder is a
@@ -2016,9 +2053,29 @@ def HeaderInfo.binderOwn {σ : StateSetting} (h : HeaderInfo) (entering : State 
   h.counted.all fun b => (names.all fun y => y == b.name || entering.names.lookup y != some b.root) &&
     (((entering.names.lookup b.lower).bind (entering.versionType · [])).bind σ.referent).isNone
 
+/-- Whether a state has the root of each reference parameter's referent it
+knows: such a referent is a root from the function's entry [STATE-6] to its
+end [STATE-3]. -/
+def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
+  st.known.all fun x => (st.rootVer x.1).isSome
+
+/-- Whether each next-header input keeps what the header takes from the
+entering state: its nodes, and the version of each formal's referent the loop
+does not write [STATE-5]; and that the entering state has the root of each such
+referent, so that both read the referents through the same parameters. A
+header's arrival over a back edge reads all three. -/
+def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
+    Bool :=
+  entering.knownRooted && nexts.all fun s =>
+    entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
+      s.roots.contains x) &&
+      State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
+
 /-- Whether the transfer into a point is formed in the states it is computed
-from: each act in the state the acts before it leave, a join's inputs, a
-loop's header with its next-header inputs' states, and a call. A further
+from: each act in the state the acts before it leave, a join's inputs, each
+with the referents' roots (`State.knownRooted`), a loop's header with its
+next-header inputs' states and what they keep of the entering state
+(`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`), and a call. A further
 iteration reads the endpoints a counted loop took as it was entered, and what
 the invariants read, the counter apart, so the names that read them stand for
 the same roots there. -/
@@ -2030,7 +2087,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
   | .join j f ins =>
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
       match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
-      | some fs, some sts => joinFormed j fs sts
+      | some fs, some sts => joinFormed j fs sts && sts.all (·.knownRooted)
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
@@ -2038,10 +2095,11 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
       ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown reads) &&
-        nexts.all fun s => s.namedPlacesKnown h.endpoints &&
+        (nexts.all fun s => s.namedPlacesKnown h.endpoints &&
           (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
             s.names.lookup y == (st.applyAll acts).names.lookup y) &&
-      (h.binderOwn (st.applyAll acts) names && nexts.all (h.keptBy (st.applyAll acts)))).getD true
+        (h.binderOwn (st.applyAll acts) names && nexts.all (h.keptBy (st.applyAll acts))) &&
+        h.keptByNexts (st.applyAll acts) nexts)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&

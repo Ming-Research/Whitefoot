@@ -103,15 +103,15 @@ theorem header_formed {c : SrcCode σ} {derives : State σ → Obligation → Bo
       (∀ s ∈ headerValues σ derives (est.applyAll eacts) h :: est.applyAll eacts :: nexts,
         s.namedPlacesKnown (h.stated.flatMap Stated.readNames) = true) ∧
       h.binderOwn (est.applyAll eacts) (clauseNames h) = true ∧
-      ∀ s ∈ nexts, h.keptBy (est.applyAll eacts) s = true := by
+      (∀ s ∈ nexts, h.keptBy (est.applyAll eacts) s = true) ∧ h.keptByNexts (est.applyAll eacts) nexts = true := by
   have here := code.2 q (listed _ (into_mem into fun p acts e => by cases e))
   unfold SymCode.formedAt at here
   dsimp only at here
   rw [into, Bool.and_eq_true] at here
   have formed := here.2
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨⟨acts', formedIn⟩, _⟩, known, _⟩, own, kept⟩ := formed
-  refine ⟨_, ?_, acts', formedIn, List.all_eq_true.1 known, own, List.all_eq_true.1 kept⟩
+  obtain ⟨⟨⟨acts', formedIn⟩, _⟩, ⟨⟨known, _⟩, own, kept⟩, stay⟩ := formed
+  refine ⟨_, ?_, acts', formedIn, List.all_eq_true.1 known, own, List.all_eq_true.1 kept, stay⟩
   intro p acts st hm hs
   refine List.mem_filterMap.2 ⟨(p, acts), hm, ?_⟩
   simp only [hs, Option.map_some]
@@ -422,7 +422,7 @@ theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : Host
   have state' : stateAt (R.symbolic src) (R.derives src) p = some st := state
   have mem := into_mem into fun p acts e => by cases e
   obtain ⟨wf, stand, kept, selecting⟩ := edge_arrival covered h so select (transfer_next next) state way.1 taken
-  obtain ⟨nexts, listed, actsFormed, formed, known, own, keptBy⟩ :=
+  obtain ⟨nexts, listed, actsFormed, formed, known, own, keptBy, stay⟩ :=
     header_formed (table_listed R src h.accepts h.reads) (acceptedCodeFormed R src h.accepts h.reads) into entering'
   have here := listed p acts st next state'
   have wfE : (est.applyAll eacts).WellFormed = true :=
@@ -439,7 +439,7 @@ theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : Host
   have site := fun s (hs : s ∈ hd.stated) => header_site mem entering' hs
   have passed := judged_formed h.accepts
   have S := headerReads h.laws (R.derives src) wfE formed
-  have A := Arrived.next h.laws wfE wf formed here (keptBy _ here)
+  have A := Arrived.next h.laws wfE wf formed here (keptBy _ here) stay
   have usesH : UsesIn (headerValues (R.setting src) (R.derives src) (est.applyAll eacts) hd) hd.stated :=
     fun s hs => uses_at h.laws plain passed (Or.inl rfl) (site s hs) s hs
   have root : ∀ b, hd.counted = some b → hd.counted.map (·.next) = some b.next := by

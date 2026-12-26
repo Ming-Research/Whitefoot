@@ -245,7 +245,10 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : joinFormed j fs sts = true := joined
+      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted)) = true := joined
+      replace joined : joinFormed j fs sts = true := by
+        simp only [Bool.and_eq_true] at joined
+        exact joined.1
       rw [Option.some.injEq] at made
       subst made
       -- Every input's state is well formed.
@@ -292,7 +295,7 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
         simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed_
         obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed_
         simpa using (names _ (List.mem_of_getElem? place)).1
-      obtain ⟨u, hu, rfl⟩ := from_
+      obtain ⟨u, hu, _, rfl⟩ := from_
       have formedActs := formedEach _ (List.mem_of_getElem? input) st at_
       obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedActs u hu
       have grown := Grows.acts laws (wf _ _ at_) formedActs
@@ -306,9 +309,9 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
     subst made
     obtain ⟨u, hu, _, kept, _⟩ := from_
-    obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedIn.1.1.1.1 u hu
-    have grown := Grows.acts laws (wf _ _ at_) formedIn.1.1.1.1
-    have entered := headerWF (st.applyAll acts) info nexts grown.two formedIn.1.1.1.2
+    obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedIn.1.1.1 u hu
+    have grown := Grows.acts laws (wf _ _ at_) formedIn.1.1.1
+    have entered := headerWF (st.applyAll acts) info nexts grown.two formedIn.1.1.2
     have header_ : Grows (st.applyAll acts) (header σ derives (st.applyAll acts) info) :=
       ⟨grown.two, entered.2.2.2.2.2, entered.2.2.2.2.1.1.1, keepsNames_header derives _ info⟩
     exact (header_.trans (.measures laws header_.two)).holds kept (grown.holds keeps (holds st at_ v hv))
@@ -321,8 +324,8 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have formedActs := back _ _ next st at_
     obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedActs u hu
     have grown := Grows.acts laws (wf _ _ at_) formedActs
-    have enters := Grows.acts laws (wf _ _ entering) formedIn.1.1.1.1
-    have entered := headerWF (est.applyAll eacts) info nexts enters.two formedIn.1.1.1.2
+    have enters := Grows.acts laws (wf _ _ entering) formedIn.1.1.1
+    have entered := headerWF (est.applyAll eacts) info nexts enters.two formedIn.1.1.2
     have header_ : Grows (est.applyAll eacts) (header σ derives (est.applyAll eacts) info) :=
       ⟨enters.two, entered.2.2.2.2.2, entered.2.2.2.2.1.1.1, keepsNames_header derives _ info⟩
     obtain ⟨sub, has_, same⟩ := loops e acts eacts info st est into next entering at_

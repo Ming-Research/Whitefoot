@@ -1521,7 +1521,9 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
             · rename_i fs sts hf hs
               simp only [Option.some.injEq] at result
               rw [hf, hs] at into2
-              refine result ▸ (joinWF j fs sts into2 fun s hs' => ?_).1
+              have both : joinFormed j fs sts = true ∧ sts.all (·.knownRooted) = true := by
+                simpa only [Bool.and_eq_true] using into2
+              refine result ▸ (joinWF j fs sts both.1 fun s hs' => ?_).1
               have members : ∀ (l : List (SPt × List (Act (R.setting src)))) (out : List (State (R.setting src))),
                   l.mapM (fun x => (states.lookup x.1).map (·.applyAll x.2)) = some out →
                   ∀ s ∈ out, ∃ x ∈ l, ∃ t, states.lookup x.1 = some t ∧ s = t.applyAll x.2 := by
@@ -1563,8 +1565,8 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
                 Option.getD_some] at into
               simp only [Bool.and_eq_true] at into
               have before' := applyAll_wellFormed actWF acts s (wf entering s (look.trans input))
-                into.1.1.1.1
-              exact result ▸ (headerWF _ h _ before' into.1.1.1.2).2.2.2.2.2
+                into.1.1.1
+              exact result ▸ (headerWF _ h _ before' into.1.1.2).2.2.2.2.2
           | continuation from' prior info after =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])

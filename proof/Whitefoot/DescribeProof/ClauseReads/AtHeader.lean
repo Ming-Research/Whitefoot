@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.ClauseReads.AtState
 import Whitefoot.DescribeProof.ClauseReads.HeaderReads
 import Whitefoot.DescribeProof.ClauseReads.RootsHeld
+import Whitefoot.StateProof.Bounds.Places
 
 /-!
 # What a loop's invariants read is ready at its header (part L8)
@@ -12,8 +13,9 @@ edge that comes there (`UsesLive`), the header's input. This file carries that
 to the three (`batch_ready`, `header_ready`).
 
 - `Arrived` is what the header's formation gives of the input beside the
-  entering state: the nodes, the roots with their types, and the version of
-  each reference the loop does not bind again (`HeaderInfo.keptBy`).
+  entering state: the nodes (`HeaderInfo.keptByNexts`), the roots with their
+  types, and the version of each reference the loop does not bind again
+  (`HeaderInfo.keptBy`).
 - A reference the loop binds again selects at the header the target its summary
   selects (`summary_selected`), and any other the target it selects in the input
   (`Selecting`, `selected_move`).
@@ -265,32 +267,21 @@ theorem Arrived.self {st : State σ} (wf : st.WellFormed = true) (h : HeaderInfo
 
 theorem Arrived.next (laws : StateLaws σ) {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
     (wE : entering.WellFormed = true) (wI : input.WellFormed = true) (formed : h.formedIn entering nexts = true)
-    (mem : input ∈ nexts) (kept : h.keptBy entering input = true) : Arrived entering input h := by
+    (mem : input ∈ nexts) (kept : h.keptBy entering input = true) (stay : h.keptByNexts entering nexts = true) :
+    Arrived entering input h := by
   unfold HeaderInfo.keptBy at kept
-  rw [Bool.and_eq_true] at kept
   refine ⟨wE, wI, fun n hn => ?_, (Iterations.headerParts_of laws formed).known input mem,
     ((formed_names formed).2 input mem).2, fun r ev ty h1 h2 => ?_, fun r ev ty h1 h2 href hs ho => ?_⟩
-  · have one := List.all_eq_true.1 kept.1 n hn
-    rcases none_or_some (input.node? n.name) with e | ⟨m, e⟩
-    · simp [e] at one
-    · simp only [e, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at one
-      obtain ⟨hm, hname⟩ := node?_mem e
-      have ht := laws.same_ty _ _ one.2
-      obtain ⟨nm, nk, nt⟩ := n
-      obtain ⟨mm, mk', mt⟩ := m
-      have e1 : mm = nm := hname
-      have e2 : mk' = nk := one.1
-      have e3 : mt = nt := ht
-      subst e1
-      subst e2
-      subst e3
-      exact hm
+  · unfold HeaderInfo.keptByNexts at stay
+    have nodes := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 ((Bool.and_eq_true _ _).mp stay).2 input mem)).2
+    rw [← StateProof.Bounds.nodes_same_eq laws _ _ nodes] at hn
+    exact List.mem_of_mem_drop hn
   · obtain ⟨ver, t1, t2, h3, h4, h5, h6⟩ :=
       (HeaderSummary.headerFormed_of formed).incoming input mem r ev (mem_of_lookup _ h1)
     have e : ty = t1 := Option.some.inj (h2.symm.trans h4)
     subst e
     exact ⟨ver, h3, by rw [laws.same_ty _ _ h6]; exact h5⟩
-  · have one := List.all_eq_true.1 kept.2 (r, ev) (mem_of_lookup _ h1)
+  · have one := List.all_eq_true.1 kept (r, ev) (mem_of_lookup _ h1)
     have ho' : h.overlayRoots.contains r = false := by simpa using ho
     have hr : (σ.referent ty).isNone = false := by
       cases hh : σ.referent ty with
