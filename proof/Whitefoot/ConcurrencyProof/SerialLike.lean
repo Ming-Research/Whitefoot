@@ -680,8 +680,8 @@ theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
       exact .error _ _
   | mark x =>
     simp only [reduceCell]
-    rw [show (acts.any fun a => (m.store.get? ⟨.binding a (copyName i), below⟩).isSome) =
-      acts.any fun a => (n.store.get? ⟨.binding a (copyName i), below⟩).isSome from
+    rw [show (acts.any fun a => (m.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome) =
+      acts.any fun a => (n.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome from
         SerialJoins.any_like acts fun a ha => by rw [copy a ha]]
     split
     · exact (h.quiet y reads reads).write target _

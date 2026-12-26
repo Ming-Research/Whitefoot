@@ -187,7 +187,8 @@ theorem like_cell {parts : List CellPart} (apart : CopiesApart r acts parts)
       exact (ite_eq_left test).trans wrote
     · rename_i test
       cases ok
-      refine ⟨_, ?_, same.emit _ (acts.map fun a => EvKind.access { kind := .read, place := cl.copy a })⟩
+      refine ⟨_, ?_, same.emit (y := y) (y' := y') _
+        (acts.map fun a => EvKind.access { kind := .read, place := cl.copy a })⟩
       rw [reduce_mark fam, marks]
       exact ite_eq_right test
 
