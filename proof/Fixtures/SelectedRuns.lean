@@ -11,7 +11,7 @@ and the store has values of the referent's type where a root's valid reference
 refers to (`ReferentsTyped`).
 
 The controls judge each program again with what is there put wrong: a reference
-to another place than the one held, a run with its elements in another order, and a
+to another place than the one held, a run of another place than the array it is of, and a
 store with no value of the type at the places referred to. Each has to fail.
 -/
 
@@ -69,11 +69,12 @@ def untyped (prm : RowParams) (text : String) (spoil : Bool := false) : Except S
       return (referentThereB (tracedOf r.d) store ty h, s!"{e.edge}, after {n}: {root}")
   return (judged.length, (judged.filter (!·.1)).map (·.2))
 
-/-- Another reference than the one held: to a place below it, or the run without
-its first element and with that last. -/
+/-- Another reference than the one held: to a place below it, or a run taken of a
+place below the array. `targetAt` compares the elements of a run as places of the
+array and not their order, which `sliceAt` and `rangeAt` fix as the run is formed. -/
 def elsewhere : Held → Held
   | .ref p ks => .ref (p.below [0]) ks
-  | .range b (e :: es) ks => .range b (es ++ [e]) ks
+  | .range b es ks => .range (b.below [0]) es ks
   | h => h
 
 /-- What is wrong with a program: an act not taken, a live reference that does
