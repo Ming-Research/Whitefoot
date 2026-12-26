@@ -65,6 +65,7 @@ theorem slot_beside {q z : Place} {i d : Nat} {rest : Path} (ne : i ≠ d)
       exact ne (List.cons_prefix_cons.mp h).1.symm
   exact ov_apart_of_covers apart h (ov_covers_refl _)
 
+omit [DecidableEq T] in
 theorem word_index {s : StepR T} {d : Nat} {last : Bool} (hd : d ∈ s.positionWords tc last) :
     d ≠ Layout.slots ∧ d ≠ Layout.len := by
   have named : d = Layout.head ∨ d = Layout.cap ∨ d = Layout.bounds := by

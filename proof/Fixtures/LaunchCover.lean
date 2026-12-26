@@ -107,8 +107,9 @@ theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = s
     cases el
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     unfold placesOf
-    rw [if_pos held]
-    exact mem_getD_reach.mpr ⟨sel, hs, hx⟩
+    split
+    · exact mem_getD_reach.mpr ⟨sel, hs, hx⟩
+    · exact absurd held (by assumption)
   · intro h
     unfold placesOf at h
     split at h
@@ -127,8 +128,9 @@ theorem words_iff {q : RPlace T} {w : Place} (listed : ∃ u ∈ us, u.place = s
     have some_ : (selected tc val m f (Loc.path q).duringCall).isSome = true :=
       Option.isSome_iff_exists.mpr ⟨sel, hs⟩
     unfold wordsOf
-    rw [if_pos (Bool.and_eq_true_iff.mpr ⟨held, some_⟩)]
-    exact List.mem_flatMap.mpr ⟨wl, hwl, mem_getD_reach.mpr ⟨sel', hs', hx⟩⟩
+    split
+    · exact List.mem_flatMap.mpr ⟨wl, hwl, mem_getD_reach.mpr ⟨sel', hs', hx⟩⟩
+    · exact absurd (Bool.and_eq_true_iff.mpr ⟨held, some_⟩) (by assumption)
   · intro h
     unfold wordsOf at h
     split at h
@@ -179,7 +181,8 @@ theorem covered_iff {a : Access} :
         exact (Bool.or_eq_true _ _).mpr (.inl (List.any_eq_true.mpr ⟨y, (place_iff listed).mp hy, cov⟩))
       · cases e
         refine (Bool.or_eq_true _ _).mpr (.inr ?_)
-        have found := List.any_eq_true.mpr ⟨w, (words_iff listed).mp hw, cov⟩
+        have found : (wordsOf tc val m f q).any (·.covers a.place) = true :=
+          List.any_eq_true.mpr ⟨w, (words_iff listed).mp hw, cov⟩
         have cell : (x.use.cell?.isNone || !(placesOf tc val m f q).isEmpty) = true := by
           rcases c with c | ⟨y, hy⟩
           · rw [c]; rfl
@@ -266,11 +269,16 @@ that finds the element is under no place the call lists. -/
 /-- `r[0] = same(r[0])`: the call's result is written back to the element. -/
 def writtenBack : Lowered :=
   let x := ReadCover.onRing (rowWrites "r") [] [.update (ReadCover.element 0) 2 [] []]
-  { x with prog := x.prog ++ [{ params := [("old", "u64", .own)], result := some "u64",
-      nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+  let same : Body T := {
+    params := [("old", "u64", .own)], result := some "u64",
+    nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }
+  { x with prog := x.prog ++ [same] }
 
 #eval expectEq "an element of a ring written back by a call" (shown writtenBack [writes (at_ "w" [.index ring 0])])
   ([], [], some ([[Layout.head], [Layout.cap]], [], true))
+
+#print axioms covered_iff
+#print axioms spares_sound
 
 /-! ## Members that move a window's end -/
 
@@ -283,16 +291,6 @@ def appended (t : T) : List Use' :=
 #eval expectEq "two appends" (shownCase ArgumentRuns.appendTwice (appended "Slots<u64>"))
   ([], some ([[Layout.cap], [Layout.head]], [], true))
 #eval expectEq "an append on a ring" (shownCase ArgumentRuns.appendOnRing (appended ring))
-  ([], some ([[Layout.cap], [Layout.head]], [], true))
-
-open ArgumentRuns in
-/-- Appends, then takes the element back. -/
-def appendThenTake : Case :=
-  pairOn slots4 [writesLen, writesNext, writesLast]
-    [into "w" fun w => appendTo w (takeFrom w (goTo (1, 1))), leave]
-
-#eval expectEq "an append, then a take of the last"
-  (shownCase appendThenTake (appended "Slots<u64>" ++ [writes (at_ "a" [.part "Slots<u64>" .last])]))
   ([], some ([[Layout.cap], [Layout.head]], [], true))
 
 open ArgumentRuns ViewsFixture in
@@ -311,6 +309,19 @@ open ArgumentRuns in
 def numbers (w : Place) (k : Nat → Nat → Nat → Row Pt) : Row Pt :=
   .read (lenOfWindow w) fun n => .read (w.below [Layout.head]) fun h => .read (w.below [Layout.cap]) fun c =>
     k (OwnFixture.natOf n) (OwnFixture.natOf h) (OwnFixture.natOf c)
+
+open ArgumentRuns ViewsFixture in
+/-- Appends, then takes the element back: `w.last` then names the slot
+`w.next` named at the launch. -/
+def appendThenTake : Case :=
+  onWindow (window 4 8 6) [writesLen, writesNext, writesLast] [appends (par "w") ++ takes (par "w")]
+    [into "w" fun w => appendTo w (numbers w fun n h c => .consume (slot w ((h + n - 1) % c)) fun _ =>
+      .write (lenOfWindow w) (.owned (u (n - 1))) (goTo (1, 1)))]
+
+#eval expectEq "an append, then a take of the last"
+  (shownCase appendThenTake [writes (at_ "a" [.measure Layout.len]), writes (at_ "a" [.part ring .next]),
+    writes (at_ "a" [.part ring .last])])
+  ([], some ([[Layout.cap], [Layout.head]], [], true))
 
 open ArgumentRuns ViewsFixture Probe.Calls in
 /-- Takes the first element, which moves `head`, then reads the new first. The
@@ -348,7 +359,7 @@ def emptyRange : Lowered :=
         nd [retStatus 0] []] },
       { params := [("r", "Slots<u64>", .ref)], locals := [("e", "Range<u64>", .ref)], row := [rowReads "r"],
         nodes := [nd [.formRange "e" (via "r") 1 1] [1], nd [.scopeExit [["e"]]] [2], nd [retUnit] []] }],
-    facts := [(1, .le 1 1), (1, .leLen 1 (via "r"))] }
+    facts := [(1, .le 1 1), (1, .leLen 1 ⟨.refParam "r", []⟩)] }
 
 #eval expectEq "an empty range" (shown emptyRange [reads (at_ "w" [.range "Slots<u64>" 1 1])])
   ([], [], some ([], [], true))
@@ -392,7 +403,9 @@ def entryInserted : Lowered :=
         nd [.read (via "m" [.key 5])] [2],
         nd [.scopeExit [["m", "k"]]] [3],
         nd [retUnit] []] }],
-    facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
+    facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes")),
+      (1, .apart ⟨.refParam "m", [.key 5]⟩ ⟨.refParam "k", []⟩),
+      (1, .apart ⟨.refParam "k", []⟩ ⟨.refParam "m", [.key 5]⟩)] }
 
 /-- The number of the key the call passes. -/
 def keyed : Valuation := fun s => if s == .at 5 then Sparse.index [97, 255] else s.own
