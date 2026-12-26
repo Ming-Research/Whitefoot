@@ -313,8 +313,8 @@ def caseNames : List String := [
   "cancel-guard-run-firing-enables", "cancel-run-close-keeps-state",
   "share2-run-readiness-beside-an-unfired-cancellation", "share2-run-one-cancellation-named-twice"]
 
-/-- What is wrong with a case's run, given its text and the status its
-manifest entry gives, 0 for one the manifest accepts. -/
+/-- What is wrong with a case's run, given its text and the status the
+overlaid verdict table gives, 0 for a case it accepts. -/
 def caseProblems (name text : String) (status : Int) : List String :=
   let entered := fun (env : Env) (noEnd : Bool) => (link text [("shared_new", [u8], []), ("shared_share", [u8], [])] [] env noEnd
     <|> link text [] [] env noEnd).map (·.withInputs inputsV)
