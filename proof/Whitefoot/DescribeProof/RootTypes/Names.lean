@@ -147,7 +147,7 @@ theorem scope_root (here : q ∈ fnPositions f) {x r : String} (h : (scopeAt f q
     r ∈ bindingRoots f := by
   have mem := StateProof.mem_of_lookup _ h
   unfold scopeAt at mem
-  rcases scope_from ((f.body.map (·.tokens.length)).sum + 1) f.body [] q _ here (x, r) mem with h | ⟨p, s, hp, hs, hi⟩
+  rcases scope_from (Tree.sizeList f.body) f.body [] q _ here (x, r) mem with h | ⟨p, s, hp, hs, hi⟩
   · obtain ⟨p, hp, e⟩ := List.mem_map.1 h
     cases e
     exact List.mem_append_left _ (List.mem_reverse.1 hp)
