@@ -1,0 +1,57 @@
+import Whitefoot.SiteStates
+import Whitefoot.Walk
+
+/-! # What a member of a site may use to prove what it owes
+
+Each line judges the obligations of one member of a program read from its
+source, in the state [PAR-1] and [PAR-2] give it (`SoloMember.code`). The
+controls lack one fact each, and the last ones find that fact only in an
+earlier member. -/
+
+namespace SiteStates
+
+open Kernel
+
+def programOf (lines : List String) : Source := readSource (.node "program" (judgedItems (linesBytes lines)))
+
+def mainOf (body : List String) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;",
+    "fn main() -> status: std::process::ExitStatus pure {"] ++
+    body ++ ["  return exit_status(code: 0_u8);", "}"])
+
+/-- What keeps the obligations of a member of `fn` from being proved, judged
+inside the members `outer`. -/
+def owed (src : Source) (fn : String) (m : SoloMember) (outer : List SoloMember := []) : List String :=
+  match src.fn? fn with
+  | some f => m.unproved secondCaseParams src f (soloCode secondCaseParams src f (outer ++ [m]))
+  | none => ["no function"]
+
+/-- A loop that writes the element after its binder's, of an array of `n`. -/
+def computed (n : Nat) : Source :=
+  mainOf [s!"  let a = array_filled::<u64, {n}>(value: 0_u64);", "  for (i in 0_u64..2_u64) {",
+    "    let k = i + 1_u64;", "    set a[k] = i;", "  }"]
+
+/-- `ask` returns only where its argument is below three. -/
+def asked : Source :=
+  programOf ["fn ask(k: u64) -> result: unit pure contract {", "  ensures k < 3_u64;", "} {", "  if k < 3_u64 {",
+    "    return unit;", "  }", "  loop {", "  }", "}", "fn write(k: u64) -> result: unit pure {",
+    "  let a = array_filled::<u64, 3>(value: 0_u64);", "  ask(k: k);", "  set a[k] = 1_u64;", "  return unit;", "}"]
+
+#eval show IO Unit from do
+  let proved : List (String × List String) := [
+    ("a computed offset", owed (computed 3) "main" (.iteration [1])),
+    ("fill", owed secondCaseSource "fill" (.iteration [0])),
+    ("total", owed secondCaseSource "total" (.iteration [1])),
+    ("a run that starts at the statement", owed asked "write" (.statement [2] [2])),
+    ("a loop as a member of a run", owed (computed 3) "main" (.statement [1] [1])),
+    ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]])]
+  let refused : List (String × List String) := [
+    ("a computed offset past the end", owed (computed 2) "main" (.iteration [1])),
+    ("fill without its requirement", owed secondCaseUnboundSource "fill" (.iteration [0])),
+    ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2]))]
+  let problems := (proved.filter fun x => !x.2.isEmpty).map (fun x => s!"{x.1}: {x.2}") ++
+    (refused.filter fun x => x.2.isEmpty).map fun x => s!"{x.1}: proved"
+  IO.println s!"refused: {refused}"
+  unless problems.isEmpty do throw <| IO.userError (" | ".intercalate problems)
+
+end SiteStates
