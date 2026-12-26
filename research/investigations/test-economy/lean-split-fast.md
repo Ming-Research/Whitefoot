@@ -386,3 +386,17 @@ counted twice too. The room is not sure in the busiest hour, so a check that
 finds under 1,500 requests left (`gh api rate_limit`, which costs none) builds
 on one machine: the joining and the results of every workflow use the same
 allowance.
+
+### The script on live runs
+
+Run 51898719817 ran `.github/proof-room.sh` against the unfinished runs of
+`fast.yml` on 2026-12-26, with a limit of 1,000 jobs so that it listed them
+all. Over 32 runs it counted 51 jobs, each run's count that of the rule applied
+to the job listing printed beside it: runs on one machine, with parts running
+and with parts done. A matrix not expanded is listed as
+`Lean part (${{ matrix.part }})`, completed and skipped, parts as
+`Lean part (N)`, a skipped `proof-start` as completed, and a step with its
+conclusion. No run in the snapshot was still choosing its start. It made 36
+requests (its jobs, the allowance, 2 listings and 32 runs): more than the 22
+estimated above for an average moment, at about the replay's most of 33 runs.
+With the limit of 72 the listing stops once no size fits.
