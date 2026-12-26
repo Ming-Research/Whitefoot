@@ -1,0 +1,100 @@
+name: tmp-1955
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rules
+            args: '--lib -- draft_rules::tests::function_parameters draft_rules::tests::nested_subscripts'
+          - name: pinned
+            args: --lib pinned_repairs
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          status=0
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
+          grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true
+          grep -E '^test .*FAILED|test result|has been running' "$RUNNER_TEMP/out.txt" || true
+          case "${{ matrix.name }}" in
+            ledger) grep -vE '^(ok|test) ' "$RUNNER_TEMP/out.txt" | cut -c1-1200 | tail -400 ;;
+            *) sed -n '/^failures:/,$p' "$RUNNER_TEMP/out.txt" | cut -c1-2500 | head -1200 ;;
+          esac
+          tail -5 "$RUNNER_TEMP/out.txt"
+          exit $status
+  halo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Halo under the draft
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source halo-e2e)
+          cat > "$RUNNER_TEMP/rows.py" <<'PY'
+          import pathlib, re, sys
+          ENTRY = r"(?:reads|writes)\([^()]*\)"
+          ROW = re.compile(ENTRY + r"(?:,\s*" + ENTRY + r")+")
+          changed = 0
+          def ordered(text, match):
+              head = text[text.rfind("fn ", 0, match.start()):match.start()]
+              names = re.findall(r"[(,]\s*([a-z_0-9]+):", head)
+              def key(entry):
+                  kind, path = entry[:-1].split("(", 1)
+                  root = re.split(r"[.\[]", path)[0]
+                  return kind, names.index(root) if root in names else len(names), path.encode()
+              return ", ".join(sorted(re.findall(ENTRY, match.group()), key=key))
+          for path in pathlib.Path(sys.argv[1]).rglob("*.wf*"):
+              if path.suffix not in (".wf", ".wfm"):
+                  continue
+              text = path.read_text()
+              new = ROW.sub(lambda match: ordered(text, match), text)
+              changed += new != text
+              path.write_text(new)
+          print("PROBE files with reordered rows", changed)
+          PY
+          python3 -I "$RUNNER_TEMP/rows.py" "$source_dir"
+          export TMP_GRAPH="$source_dir/tests/halo-e2e/modules.wfg"
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::draft_rules::tests::probe1955::library -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|panicked' -A12 "$RUNNER_TEMP/out.txt" | head -80; }
+          grep -oE 'PROBE .*' "$RUNNER_TEMP/out.txt" | cut -c1-4000
+  firn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: The study of Firn in compare mode
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+          WHITEFOOT_SHORTCUT_PROGRAM: firn
+          WHITEFOOT_SHORTCUT_MODE: compare
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/compare.tsv
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          export WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source firn-test)
+          status=0
+          perl .github/run-check.pl shortcut-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
+          grep -E '^error|panicked' -A12 "$RUNNER_TEMP/out.txt" | head -80 || true
+          grep -E 'SHORTCUT STUDY' "$RUNNER_TEMP/out.txt" | cut -c1-600 | head -400
+          exit $status
