@@ -108,10 +108,11 @@ def refused : List (String × Source × SPos × SiteForm) :=
 def runs : List Program := [
   { name := "two calls whose loops are sites",
     source := programOf (["alias exit_status = std::process::exit_status;",
-      "fn run(r: &Array<u64, 3>, v: u64) -> result: unit writes(r) {"] ++ times 3 ["    set r^[i] = v;"] ++
-      ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3, array "b" 3,
-        "  run(r: &a, v: 4_u64);", "  run(r: &b, v: 5_u64);", "  return exit_status(code: 0_u8);", "}"]),
-    watch := [("a", [0], cells [4, 4, 4]), ("b", [1], cells [5, 5, 5])] },
+      "fn run(r: &u64, v: u64) -> result: unit writes(r) {", array "c" 2] ++ times 2 ["    set c[i] = v;"] ++
+      ["  let last = c[1_u64];", "  set r^ = last;", "  return unit;", "}",
+        "fn main() -> status: std::process::ExitStatus pure {"] ++ words ++
+      ["  run(r: &x, v: 4_u64);", "  run(r: &y, v: 5_u64);", "  return exit_status(code: 0_u8);", "}"]),
+    watch := [("x", [0], u64V 4), ("y", [1], u64V 5)] },
   { name := "a loop that is a site inside one that is",
     source := mainOf (array "a" 4 :: times 2 (["    let o = i * 2_u64;", "    for (j in 0_u64..2_u64) {",
       "      let k = o + j;", "      set a[k] = i;", "    }"])),
@@ -131,9 +132,6 @@ def runs : List Program := [
     source := mainOf (array "a" 3 :: "  let n = 0_u64;" :: "  loop {" :: "    if n == 2_u64 {" :: "      break;" ::
       "    }" :: (times 3 ["    set a[i] = n;"]).map ("  " ++ ·) ++ ["    set n = n +wrap 1_u64;", "  }"]),
     watch := [("a", [0], cells [1, 1, 1])] },
-  { name := "an offset a reference captured",
-    source := mainOf (array "a" 3 :: times 3 ["    let k = i;", "    let r = &a[k];", "    set k = 0_u64;", "    set r^ = i;"]),
-    watch := [("a", [0], cells [0, 1, 2])] },
   { name := "a run inside an iteration, through two parameters",
     source := programOf (["alias exit_status = std::process::exit_status;",
       "fn both(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit writes(a), writes(b) {"] ++
@@ -152,31 +150,54 @@ def runs : List Program := [
 def hasSite (src : Source) (p : SPos) (form : SiteForm) : Bool :=
   (sitesOf secondCaseParams src).any fun s => s.first == p && s.form == form
 
-/-- What differs of an in-order execution, for the log. -/
-def detail (p : Program) : String :=
+/-- A site each of `runs` has to have, in their order. -/
+def sitesOfRuns : List (SPos × SiteForm) := [([2], .run), ([1, 0, 1], .loop), ([1], .loop), ([1, 0, 1], .run), ([1], .loop),
+  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([2, 0, 1], .loop), ([1], .run)]
+
+/-- Iterations that declare a reference. The rows release no reference
+(`codeOf`), so the last one stays in the store of the source run without sites,
+and in no activation of a member's: these are compared by their other roots. -/
+def referring : List Program := [
+  { name := "an offset a reference captured",
+    source := mainOf (array "a" 3 ::
+      times 3 ["    let k = i;", "    let r = &a[k];", "    set k = 0_u64;", "    set r^ = i;"]),
+    watch := [("a", [0], cells [0, 1, 2])] },
+  { name := "an element of a parameter by a reference of the iteration",
+    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+      (times 3 ["    let s = &r^[i];", "    set s^ = i;"]) [],
+    watch := [("a", [0], cells [0, 1, 2])] }]
+
+def values (s : Store) : List (Root × Held) := s.roots.filter fun x => x.2.targets.isNone
+
+def wrongReferring (p : Program) : List String :=
   let c := p.code
   let ps := placesOf p.watch
+  let expected := p.watch.map fun (_, _, v) => some v
   let start := Machine.start c
-  match reference p, along c ({} : Env).unordered (fun _ _ => 0) (fun _ => true) ps fuel true [] start with
-  | some (vs, r), some (_, vs', m) =>
-    s!"values {vs == vs'}, ended {r.ended == m.ended}, history {decide ((history m.trace).map Event.proj = (history r.trace).map Event.proj)}, races {racesE m.trace.toList}, roots {reprStr (r.store.roots.map (·.1))} and {reprStr (m.store.roots.map (·.1))}"
-  | _, _ => "no end"
-
-def inner (body : List String) : Source := mainOf (array "a" 3 :: times 3 body)
-def probes : List Program := [
-  ⟨"literal", mainOf (array "a" 3 :: ["  for (i in 0_u64..1_u64) {", "    let r = &a[0_u64];", "    set r^ = i;", "  }"]), [("a", [0], cells [0, 0, 0])], false, some [{ fn := "main", first := [1], form := .loop }]⟩,
-  ⟨"binder", inner ["    let r = &a[i];", "    set r^ = i;"], [("a", [0], cells [0, 1, 2])], false, none⟩,
-  ⟨"kept", inner ["    let k = i;", "    let r = &a[k];", "    set r^ = i;"], [("a", [0], cells [0, 1, 2])], false, none⟩,
-  ⟨"moved", inner ["    let k = i;", "    set k = 0_u64;", "    set a[i] = i;"], [("a", [0], cells [0, 1, 2])], false, none⟩]
+  match reference p with
+  | none => [s!"{p.name}: the source does not end"]
+  | some (vs, r) =>
+    (if vs == expected && r.ended.isSome && c.sites.any (·.form == .loop) then [] else [s!"{p.name}: no site, or the source"]) ++
+    [({} : Env), taking].flatMap fun env => picks.filterMap fun pick =>
+      match along c env.unordered pick (staysLocal c env.unordered) ps fuel true (last ps (ps.map fun _ => none) start) start with
+      | some (true, vs, m) =>
+        if vs == expected && m.ended == r.ended && !racesE m.trace.toList && !m.members.isEmpty &&
+            decide ((history m.trace).map Event.proj = (history r.trace).map Event.proj) &&
+            (values m.store).all (fun x => (values r.store).any fun y => decide (x = y)) &&
+            (values m.store).length == (values r.store).length then none
+        else some s!"{p.name}: ends otherwise"
+      | _ => some s!"{p.name}: a row of a place that is not its own, or out of steps"
 
 #eval show IO Unit from do
-  IO.println ("\n".intercalate given)
+  IO.println ("\n".intercalate (given ++ allowed.map fun (what, _, body, _) =>
+    s!"{what}, without a certificate: {reprStr (derived (plain body))}"))
   let problems := certificates ++
     ((refused.filter fun (_, src, p, form) => hasSite src p form).map fun x => s!"{x.1}: a site") ++
     ((refused.filter fun (_, src, _, _) => src.fns.isEmpty).map fun x => s!"{x.1}: does not read") ++
-    (runs.flatMap wrong) ++
-    (probes.map fun p => s!"PROBE {p.name}: {(wrong p).map (·.take 60)} {(detail p).take 6000}") ++
-    (runs.map fun p => s!"SITES {p.name}: {reprStr (derived p.source)}")
+    ((runs.zip sitesOfRuns).filter fun (p, q, form) => !hasSite p.source q form).map (fun (p, _) =>
+      s!"{p.name}: {reprStr (derived p.source)}") ++
+    (if runs.length == sitesOfRuns.length then [] else ["a run without its site"]) ++
+    runs.flatMap wrong ++ referring.flatMap wrongReferring
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteCornersTesting
