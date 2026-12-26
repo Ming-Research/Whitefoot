@@ -1,0 +1,258 @@
+//! Corners of a relation that is not formed: the entry former around a read
+//! without `^`, a form over the count of nodes beside others, the root of an
+//! invariant's read that no lookup finds, and a value of a certificate step.
+//! Each verdict and place is the draft's text; a repair is carried out as it
+//! is written, for [DIAG-5] offers only a change that works where it stands.
+
+use super::{MAIN, judge, rejected};
+use crate::RuleSet;
+
+/// The text of `source`'s rejection under the draft, or why it has none.
+fn text(source: &str) -> String {
+    match judge(source, RuleSet::Draft) {
+        Ok(()) => "accepted".to_owned(),
+        Err(failure) => format!("{failure}\n"),
+    }
+}
+
+/// The value of the line `field` of a rejection's text.
+fn field<'text>(text: &'text str, field: &str) -> Option<&'text str> {
+    text.lines().find_map(|line| line.strip_prefix("  ")?.strip_prefix(field)?.strip_prefix(": "))
+}
+
+/// Each stretch of `fix` between backticks, its index `[i]` made one the
+/// requirements of [`entry_source`] admit.
+fn alternatives(fix: &str) -> Vec<String> {
+    fix.split('`').skip(1).step_by(2).map(|read| read.replace("[i]", "[0_u64]")).collect()
+}
+
+/// A function that writes what its one reference names, whose postcondition
+/// compares with `read`. The range is empty, so the conclusion is never owed;
+/// the active formation refuses its `iand` before it comes to `read`.
+fn entry_source(parameter: &str, row: &str, target: &str, read: &str) -> String {
+    let need = if parameter.starts_with("xs") { "  requires 4_u64 <= xs^.len;\n" } else { "" };
+    format!(
+        "struct Pair {{\n  low: u64;\n}}\n\nfn probe({parameter}, m: u64) -> r: unit writes({row}) contract {{\n{need}  ensures forall low(j in 0_u64..0_u64): iand(m, 3_u64) <= {read};\n}} {{\n  set {target} = m;\n  return unit;\n}}\n{MAIN}"
+    )
+}
+
+/// [MSR-3, TYPE-7, DIAG-5] a read inside the entry former that lacks its `^`,
+/// or reads a run whole, is [TYPE-7]'s, and what its repair writes in the
+/// read's place is accepted there.
+#[test]
+fn a_read_at_entry_without_its_referent_step_has_a_repair_that_works() {
+    let xs = ("xs: &[u64]", "xs", "xs^[0_u64]");
+    let pair = ("p: &Pair", "p.low", "p^.low");
+    let mut wrong = Vec::new();
+    for ((parameter, row, target), read, right) in [
+        (("n: &u64", "n", "n^"), "entry(n)", "entry(n^)"),
+        (xs, "entry(xs.len)", "entry(xs^.len)"),
+        (xs, "entry(xs).len", "entry(xs)^.len"),
+        (xs, "entry(xs[0_u64])", "entry(xs^[0_u64])"),
+        (xs, "entry(xs)", "entry(xs)^.len"),
+        (xs, "entry(xs^)", "entry(xs^)[0_u64]"),
+        (xs, "entry(xs)^", "entry(xs)^[0_u64]"),
+        (pair, "entry(p.low)", "entry(p^.low)"),
+        (pair, "entry(p).low", "entry(p)^.low"),
+    ] {
+        // The read the draft means is accepted, so the program around it is
+        // no reason of its own.
+        let control = text(&entry_source(parameter, row, target, right));
+        if control != "accepted" {
+            wrong.push(format!("{right}, the control: {control}"));
+        }
+        let found = text(&entry_source(parameter, row, target, read));
+        let fix = field(&found, "mechanical_fix").unwrap_or_default();
+        if !found.contains("[TYPE-7]") || alternatives(fix).is_empty() {
+            wrong.push(format!("{read}: {found}"));
+        }
+        for written in alternatives(fix) {
+            let applied = text(&entry_source(parameter, row, target, &written));
+            if applied != "accepted" {
+                wrong.push(format!("{read}, repaired as `{written}`: {applied}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [TYPE-7, DIAG-5] the same of a run read whole at entry in a comparison the
+/// active rules read too.
+#[test]
+fn a_run_read_whole_at_entry_is_rejected_at_the_run() {
+    let mut wrong = Vec::new();
+    for read in ["entry(xs^)", "entry(xs)^"] {
+        let source = format!(
+            "fn probe(xs: &[u64], m: u64) -> r: unit writes(xs) contract {{\n  requires 4_u64 <= xs^.len;\n  ensures m <= {read};\n}} {{\n  set xs^[0_u64] = m;\n  return unit;\n}}\n{MAIN}"
+        );
+        let found = text(&source);
+        if !found.contains("[TYPE-7]") || !found.contains("RangeReferentUse") || field(&found, "mechanical_fix").is_none() {
+            wrong.push(format!("{read}: {found}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+const PRODUCT: &str = "write the sum as one product by a constant";
+const PARAMETER: &str = "take it as a parameter of its own";
+const TRUTH: &str = "take it as a `Bool` parameter";
+
+fn sum(name: &str, terms: usize) -> String {
+    vec![name; terms].join(" + ")
+}
+
+fn contract(clauses: &str) -> String {
+    format!(
+        "fn probe(i: u64, j: u64, xs: &[u64]) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n{MAIN}"
+    )
+}
+
+fn body(statements: &str) -> String {
+    format!(
+        "fn probe(i: u64, j: u64, xs: &[u64]) -> r: unit pure contract {{\n  requires i <= 9_u64;\n  requires j <= 9_u64;\n}} {{\n{statements}  return unit;\n}}\n{MAIN}"
+    )
+}
+
+/// [REL-2, REL-5, DIAG-5] what of a relation is over 4096 nodes, not what
+/// stands beside it, chooses the repair: a conjunct that is over the count by
+/// itself is named in place of the conjunction, at any depth, and the place
+/// decides whether a parameter can carry the value.
+#[test]
+fn the_part_over_the_limit_chooses_the_repair() {
+    let big = format!("{} <= {}", sum("i", 1100), sum("j", 1100));
+    let near = |name: &str| format!("{} <= 9216_u64", sum(name, 1024));
+    let either = format!("bor({}, {})", near("i"), near("j"));
+    let both = format!("band({}, {})", near("i"), near("j"));
+    let rows: [(&str, String, &str, Option<&[&str]>, &[&str]); 14] = [
+        ("a sum in a definition the active rules do not form", contract(&format!("  define big = iand(i, 3_u64) + {};\n  requires big <= big;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
+        ("the same sum in the clause", contract(&format!("  requires iand(i, 3_u64) + {} <= i;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
+        ("a value beside a small conjunct", contract(&format!("  requires band(i <= 9_u64, {big});\n")), "Requirement", Some(&[PRODUCT, PARAMETER]), &["each conjunct"]),
+        ("a value two conjunctions down", contract(&format!("  requires band(band(j <= 9_u64, {big}), i <= 9_u64);\n")), "Requirement", Some(&[PRODUCT, PARAMETER]), &["each conjunct"]),
+        ("a disjunction beside a small conjunct", contract(&format!("  requires band(i <= 9_u64, {either});\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
+        ("a disjunction of a guard", contract(&format!("  requires forall low(k in 0_u64..xs^.len) when band(i <= 9_u64, {either}): xs^[k] <= 9_u64;\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
+        ("a value of a conclusion", contract(&format!("  requires forall low(k in 0_u64..xs^.len): band(xs^[k] <= 9_u64, {big});\n")), "Requirement", Some(&[PRODUCT]), &["each conjunct"]),
+        ("a conjunction a postcondition states", contract(&format!("  ensures {both};\n")), "Postcondition", Some(&["write each conjunct as a clause of its own"]), &[]),
+        ("a conjunction of a loop header", body(&format!("  for (k in 0_u64..4_u64, invariant low: {both}) {{\n  }}\n")), "LoopHeaderInvariant", Some(&["write each conjunct as an invariant of its own"]), &[]),
+        ("a value of a loop header", body(&format!("  for (k in 0_u64..4_u64, invariant low: {big}) {{\n  }}\n")), "LoopHeaderInvariant", Some(&[PRODUCT]), &["parameter"]),
+        ("a disjunction of a loop header", body(&format!("  for (k in 0_u64..4_u64, invariant low: {either}) {{\n  }}\n")), "LoopHeaderInvariant", None, &[]),
+        ("a disjunction beside a small conjunct of an invariant", body(&format!("  invariant low: band(i <= 9_u64, {either});\n")), "LocalInvariant", None, &[]),
+        ("a negated conjunction", contract(&format!("  requires bnot({both});\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
+        ("a value of a type invariant", format!("struct Span {{\n  low: u64;\n  high: u64;\n  invariant small(span): {} <= span.high;\n}}\n{MAIN}", sum("span.low", 1500)), "TypeInvariant", Some(&[PRODUCT]), &["parameter"]),
+    ];
+    let mut wrong = Vec::new();
+    for (name, source, place, needs, never) in rows {
+        let found = text(&source);
+        let fix = field(&found, "mechanical_fix");
+        let right = found.contains("[REL-5]")
+            && field(&found, "place") == Some(place)
+            && field(&found, "condition") == Some("1")
+            && field(&found, "reason") == Some("TooManyNodes")
+            && match (fix, needs) {
+                (None, None) => true,
+                (Some(fix), Some(needs)) => {
+                    needs.iter().all(|need| fix.contains(need)) && !never.iter().any(|not| fix.contains(not))
+                }
+                _ => false,
+            };
+        if !right {
+            let short: Vec<_> = found.lines().map(|line| line.chars().take(300).collect::<String>()).collect();
+            wrong.push(format!("{name}: {}", short.join("\n")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-5] condition 1: the lookup of the root name of an invariant's read is
+/// that rule's own, at the invariant's place, wherever in the relation the
+/// read stands.
+#[test]
+fn the_root_of_an_invariants_read_is_looked_up_for_its_relation() {
+    let header = |invariant: &str| body(&format!("  for (k in 0_u64..4_u64, invariant {invariant}) {{\n  }}\n"));
+    let local = |relation: &str| body(&format!("  invariant low: {relation};\n"));
+    let mut wrong = Vec::new();
+    for (name, source, place) in [
+        ("a side", local("missing <= 9_u64"), "LocalInvariant"),
+        ("a term", local("i + missing <= 9_u64"), "LocalInvariant"),
+        ("a truth row's operand", local("band(i <= 9_u64, missing <= 9_u64)"), "LocalInvariant"),
+        ("an operand", local("iand(missing, 3_u64) <= 9_u64"), "LocalInvariant"),
+        ("a header's side", header("low: missing <= 9_u64"), "LoopHeaderInvariant"),
+        ("a header's operand", header("low: iand(missing, 3_u64) <= 9_u64"), "LoopHeaderInvariant"),
+        ("a header's range end", header("forall low(q in 0_u64..missing): i <= 9_u64"), "LoopHeaderInvariant"),
+        ("a header's conclusion", header("forall low(q in 0_u64..4_u64): missing <= 9_u64"), "LoopHeaderInvariant"),
+    ] {
+        let found = text(&source);
+        if !found.contains("[REL-5]") || field(&found, "place") != Some(place) || field(&found, "condition") != Some("1") {
+            wrong.push(format!("{name}: {found}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PRF-1] a certificate names each step's formation as its own failure, and
+/// a run a step or a header reads whole is given no alias or borrow, which
+/// neither can write [REL-1].
+#[test]
+fn a_certificate_step_that_does_not_form_is_the_certificates() {
+    let step = |step: &str| {
+        format!(
+            "fn same(x: u64) -> r: u64 pure {{\n  return x;\n}}\n\nfn probe(i: u64, j: u64, xs: &[u64]) -> r: unit pure contract {{\n  requires i <= j;\n}} {{\n  invariant low: i <= j {{\n    use ({step});\n  }}\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let mut wrong = Vec::new();
+    for (name, source, rule) in [
+        ("a call of a function", step("same(x: i) <= j"), "PRF-1"),
+        ("a missing root", step("missing <= j"), "PRF-1"),
+    ] {
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        if failure.rule_id() != Some(rule) {
+            wrong.push(format!("{name}: {failure}"));
+        }
+    }
+    let header = body("  for (k in 0_u64..4_u64, invariant low: i <= xs^) {\n  }\n");
+    for (name, source) in [("a step", step("i <= xs^")), ("a header", header)] {
+        let found = text(&source);
+        if !found.contains("[TYPE-7]") || !found.contains("such as `xs^[i]`, or its length `xs^.len`") {
+            wrong.push(format!("{name}, a run: {found}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-5] conditions 3 and 7: a route's name is fresh among the names its
+/// clause can read, which a binding of the body is not [TYPE-6]; and a type's
+/// invariant no exit selects is refused at its own place.
+#[test]
+fn a_route_and_a_carried_postcondition_name_their_place() {
+    let route = |define: &str, field: &str, statement: &str| {
+        format!(
+            "fn probe(a: u64) -> result: Option<u64> pure contract {{\n{define}  ensures when Some(value: {field}): {field} <= {field};\n}} {{\n{statement}  return Some<u64>(value: a);\n}}\n{MAIN}"
+        )
+    };
+    let mut wrong = Vec::new();
+    for (name, source, place, condition) in [
+        ("a parameter's name", route("", "a", ""), "Postcondition", "3"),
+        ("a definition's name", route("  define kept = a;\n", "kept", ""), "Postcondition", "3"),
+        (
+            "a carried range postcondition",
+            include_str!("../../../../../tests/conformance/next/cases/rel5-neg-no-exit-selects-a-carried-range-postcondition.wf").to_owned(),
+            "TypeInvariant",
+            "7",
+        ),
+        (
+            "a carried postcondition",
+            format!("struct Pair {{\n  first: u64;\n  second: u64;\n  invariant ordered(pair): pair.first <= pair.second;\n}}\n\nfn spin() -> result: Pair pure {{\n  loop {{\n  }}\n}}\n{MAIN}"),
+            "TypeInvariant",
+            "7",
+        ),
+    ] {
+        let found = text(&source);
+        if !found.contains("[REL-5]") || field(&found, "place") != Some(place) || field(&found, "condition") != Some(condition) {
+            wrong.push(format!("{name}: {found}"));
+        }
+    }
+    let local = text(&route("", "kept", "  let kept = a;\n"));
+    if local != "accepted" {
+        wrong.push(format!("a binding of the body: {local}"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
