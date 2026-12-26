@@ -205,7 +205,6 @@ declared a read only a contract makes [EFF-2], or a guard the facts decide [OP-5
 | `rel1-pos-a-variant-requirement` | `new-case` | accept | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
-| `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for #1955 |
 | `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | the draft front end reports TYPE-5 at the assigned value; waits for the new checker's typing (item 1043) |
 | `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the endpoint; waits for the new checker's typing (item 1043) |
 | `type7-neg-a-reference-as-a-subscript-offset` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the offset; waits for the new checker's typing (item 1043) |

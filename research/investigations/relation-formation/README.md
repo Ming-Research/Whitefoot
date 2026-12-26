@@ -152,6 +152,13 @@ range3-neg-aggregate-atom-ceiling.wf	Requires range clause	old Formed	new unsupp
 range3-pos-vacuous-aggregate-expansion.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..0_u64): targets^[k] == value
 ```
 
+No limit is left since item 1955: an array of more than 512 parts, or of a
+length its instance does not fix, is one part of an equality, an equality of
+more parts than a problem holds atoms is over the ceiling where it is read, a
+product by a const generic is one value for its factors, and a range
+conclusion states that two values with payloads differ
+(`../formal-contracts/README.md`).
+
 The first folds to `x + 2^127 != 0`, whose constant lies outside `i128`. The
 other two compare values of
 `Array<u32, 1000000000>` and of `Array<u8, 4097>`, which expand into more than
@@ -252,10 +259,11 @@ there, the unit stops at the active rule before the draft's rules reach
 the symbolic instance: `probe::<Bool>` over a three-binder clause stops at
 RANGE-1 (fast run 47931881463), whose rule map rows include REL-5.
 
-An equality over an array whose length is a symbolic const stops at the
-limit `EqualityParts`: OP-16 makes such an array of an equality element an
-equality type, but no finite list gives its parts
-(`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`).
+An equality over an array whose length is a symbolic const stopped at the
+limit `EqualityParts` until item 1955: OP-16 makes such an array of an
+equality element an equality type, but no finite list gives its parts
+(`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`). It is now one part,
+its two values read whole [REL-1].
 
 Whether a value equality's type is an equality type is read from the
 draft's type property table (`Resolver::equality`), and only where the table
