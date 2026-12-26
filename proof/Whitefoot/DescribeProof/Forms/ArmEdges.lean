@@ -372,7 +372,7 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
           refine ⟨a, [], [], [], found, ⟨by simp, bound, ?_, fun _ => ⟨rfl, rfl⟩, fun ne => absurd rfl ne⟩⟩
           rw [boundIn_bare self loops holds found bound]
           rfl
-        · next m' _ =>
+        · next m' _ _ =>
           obtain ⟨binds, made, eq⟩ := Option.map_eq_some_iff.1 gives
           cases eq
           obtain ⟨hold, drop, zs, eq, bound, bare, each⟩ := bound_payloads pattern made

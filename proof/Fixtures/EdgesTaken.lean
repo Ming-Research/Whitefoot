@@ -334,12 +334,6 @@ def matched : String := program folderDecl ["  let k = 0_u64;", "  let o = make_
 /-- A `for` of two rounds. -/
 def counted : String := program "" ["  let k = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set k = i;", "  }", "  let e = k;"]
 
-/-- The acts without those that consume a value. -/
-def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
-  acts.filter fun
-    | .write _ _ .consumed _ => false
-    | _ => true
-
 def taken : Step := plain ([2], 0) ([2, 1, 0], 0)
 
 -- The row takes the scrutinee and binds its payloads.
