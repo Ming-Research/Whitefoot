@@ -113,11 +113,12 @@ structure Fits (body : List Tree) (pos : SPos) (phase : Nat) : Prop where
 /-- A phase that says nothing of its statement but that it binds no starting
 call. -/
 def Quiet (phase : Nat) : Prop :=
-  phase ≠ 4 ∧ phase ≠ 5 ∧ phase ≠ 6 ∧ phase ≠ 9 ∧ phase ≠ 10 ∧ phase ≠ 12 ∧ phase ≠ 13 ∧ phase ≠ 14
+  phase ≠ 4 ∧ phase ≠ 5 ∧ phase ≠ 6 ∧ phase ≠ 9 ∧ phase ≠ 10 ∧ phase ≠ 12 ∧ phase ≠ 13 ∧
+    phase ≠ 14 ∧ phase ≠ 16
 
 theorem Fits.quiet (other : ∀ t, stmtAt body pos = some t → spawnBinding? t = none) (quiet : Quiet phase) :
     Fits body pos phase := by
-  obtain ⟨h4, h5, h6, h9, h10, h12, h13, h14⟩ := quiet
+  obtain ⟨h4, h5, h6, h9, h10, h12, h13, h14, _⟩ := quiet
   refine ⟨fun t r at' start => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
   · rw [other t at'] at start
     cases start
@@ -135,11 +136,11 @@ theorem Fits.join (at' : stmtAt body pos = some t) {r : String × List Tree} (st
 
 /-- Where a walk arrives the phase fits. -/
 theorem Lands.fits {p : SPos × Nat} (h : Lands body p) :
-    Fits body p.1 p.2 ∧ p.2 ≠ 4 ∧ p.2 ≠ 9 ∧ p.2 ≠ 10 := by
+    Fits body p.1 p.2 ∧ p.2 ≠ 4 ∧ p.2 ≠ 9 ∧ p.2 ≠ 10 ∧ p.2 ≠ 16 := by
   rcases h with h | ⟨h, t, r, at', start⟩ | ⟨h, t, at', other⟩
-  · exact ⟨.begin (.inl h), by omega, by omega, by omega⟩
-  · exact ⟨.join at' start (.inl h), by omega, by omega, by omega⟩
-  · refine ⟨.quiet (fun t' at'' => ?_) ?_, by omega, by omega, by omega⟩
+  · exact ⟨.begin (.inl h), by omega, by omega, by omega, by omega⟩
+  · exact ⟨.join at' start (.inl h), by omega, by omega, by omega, by omega⟩
+  · refine ⟨.quiet (fun t' at'' => ?_) ?_, by omega, by omega, by omega, by omega⟩
     · rw [at'] at at''
       cases at''
       exact not_start other
@@ -151,7 +152,7 @@ none at which the activation has made its joins. -/
 structure Goes (body : List Tree) (pos : SPos) (p : SPos × Nat) : Prop where
   owed : ∀ x, Owed body p.1 p.2 x ↔ Owed body pos 0 x
   fits : Fits body p.1 p.2
-  runs : p.2 ≠ 4 ∧ p.2 ≠ 9 ∧ p.2 ≠ 10
+  runs : p.2 ≠ 4 ∧ p.2 ≠ 9 ∧ p.2 ≠ 10 ∧ p.2 ≠ 16
 
 theorem statement_even (at' : stmtAt body pos = some t) : pos.dropLast.length % 2 = 0 := (snoc_of_statement at').2
 
@@ -174,14 +175,16 @@ theorem goes_enter {a : Arrival} {k : Nat} (at' : stmtAt body pos = some t) (h :
 
 theorem goes_own (other : ∀ t, stmtAt body pos = some t → spawnBinding? t = none) (quiet : Quiet phase) :
     Goes body pos (pos, phase) :=
-  ⟨fun _ => owed_plain quiet.2.1 quiet.2.2.1, .quiet other quiet, quiet.1, quiet.2.2.2.1, quiet.2.2.2.2.1⟩
+  ⟨fun _ => owed_plain quiet.2.1 quiet.2.2.1, .quiet other quiet, quiet.1, quiet.2.2.2.1, quiet.2.2.2.2.1,
+    quiet.2.2.2.2.2.2.2.2⟩
 
 /-- At the completion of an atomic statement on a way out of its block. -/
 theorem goes_leaving (other : ∀ t, stmtAt body pos = some t → spawnBinding? t = none) (h : phase = 12 ∨ phase = 13)
     (ends : ∀ t, stmtAt body pos = some t → t.stmt.prod = "return_stmt" ∨ t.stmt.prod = "let_stmt" →
       ∀ x, ¬ Owed body pos 0 x) : Goes body pos (pos, phase) := by
   refine ⟨fun _ => owed_plain (by omega) (by omega), ⟨fun t r at' start => ?_, fun h => ?_, fun h => ?_, fun h => ?_,
-    fun _ => ends⟩, by show phase ≠ 4; omega, by show phase ≠ 9; omega, by show phase ≠ 10; omega⟩
+    fun _ => ends⟩, by show phase ≠ 4; omega, by show phase ≠ 9; omega, by show phase ≠ 10; omega,
+    by show phase ≠ 16; omega⟩
   · rw [other t at'] at start
     cases start
   all_goals

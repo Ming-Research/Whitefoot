@@ -281,6 +281,8 @@ import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
+import Fixtures.CallForms
+import Fixtures.CallFormsTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords

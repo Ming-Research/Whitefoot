@@ -8,9 +8,9 @@ place that receives each one's result, and at which points the activation may
 have contexts whose results no binding receives. Where the code's rows change
 that as their controls do (`Owing.Keeps`), each frame of a reached machine has
 started and not joined exactly the contexts its point owes, beside those no
-binding receives (`Owing.At`), so a return leaves none behind, a join finds
-the context it names, and a joined context has the result its binding waits
-for (`Owing.joined`) [WAIT-3].
+binding receives (`Owing.At`), so a return and a self-tail transfer leave none
+behind, a join finds the context it names, and a joined context has the result
+its binding waits for (`Owing.joined`) [WAIT-3].
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -24,7 +24,7 @@ variable {P K : Type}
 def Mode.onward : Mode P → Option P
   | .run => none
   | .joining _ _ n => some n
-  | .host _ _ _ _ _ => none
+  | .host _ _ _ n _ => some n
   | .atomic _ _ _ n => some n
 
 /-- Frames with the first at another point. -/
@@ -60,7 +60,7 @@ def Keeps (p : P) (act : ActId) : Control P → Prop
   | .goto n => w.Same p n
   | .call e _ _ r => w.Clear e ∧ w.Same p r
   | .ret _ => w.Clear p ∧ ¬ w.whole p
-  | .tail _ _ _ => False
+  | .tail e _ _ => w.Clear e ∧ w.Clear p ∧ ¬ w.whole p
   | .start e _ (some d) n _ => w.Clear e ∧ ∃ k, d = w.place act k ∧ ¬ w.owes p k ∧
       (∀ k', w.owes n k' ↔ w.owes p k' ∨ k' = k) ∧ (w.whole p → w.whole n)
   | .start e _ none n _ => w.Clear e ∧ w.Same p n ∧ w.whole n
@@ -74,9 +74,9 @@ def Keeps (p : P) (act : ActId) : Control P → Prop
   | .scopeExit _ _ n => w.Same p n
   | .atomicBegin _ _ n => w.Same p n
   | .atomicEnd n => w.Same p n
-  | .host _ _ _ _ _ _ => False
+  | .host _ _ _ _ _ n => w.Same p n
   | .input _ _ => False
-  | .endExecution _ _ _ => False
+  | .endExecution _ _ _ => True
 
 /-- The rows of a code at the points of `G` keep what its points owe. -/
 structure Kept {C : Type} [Code C P] (c : C) (G : P → Prop) : Prop where
@@ -194,12 +194,10 @@ theorem At.none_left (h : w.At D f) (clear : w.Clear f.point) (no : ¬ w.whole f
   subst empty rest'
   exact List.map_eq_nil_iff.1 perm.eq_nil
 
-/-- What a strand keeps: each frame has the contexts it owes, no host call is
-outstanding, and a strand whose result a binding receives has a frame until it
-completes with one. -/
+/-- What a strand keeps: each frame has the contexts it owes, and a strand
+whose result a binding receives has a frame until it completes with one. -/
 structure Ok (w : Owing P K) (D : StrandId → Option Place) (st : Strand P) : Prop where
   frames : ∀ f ∈ st.facing, w.At D f
-  mode : ∀ k d ws n p, st.mode ≠ .host k d ws n p
   result : st.resultTo.isSome = true →
     (st.completed = true → st.result.isSome = true) ∧ (st.completed = false → st.frames ≠ [])
 
@@ -217,7 +215,7 @@ theorem facing_run (run : st.mode = .run) : st.facing = st.frames := by
 theorem Ok.run (run : y.mode = .run) (frames : ∀ f ∈ y.frames, w.At D f)
     (result : y.resultTo.isSome = true →
       (y.completed = true → y.result.isSome = true) ∧ (y.completed = false → y.frames ≠ [])) : w.Ok D y :=
-  ⟨(by rw [facing_run run]; exact frames), fun _ _ _ _ _ eq => (by rw [run] at eq; cases eq), result⟩
+  ⟨(by rw [facing_run run]; exact frames), result⟩
 
 theorem Ok.running (run : y.mode = .run) (active : y.completed = false) (some_ : y.frames ≠ [])
     (frames : ∀ f ∈ y.frames, w.At D f) : w.Ok D y :=
@@ -225,26 +223,23 @@ theorem Ok.running (run : y.mode = .run) (active : y.completed = false) (some_ :
 
 theorem Ok.waiting (on : y.mode.onward = some n) (eq : y.frames = f :: fs) (active : y.completed = false)
     (head : w.At D { f with point := n }) (tail : ∀ g ∈ fs, w.At D g) : w.Ok D y := by
-  refine ⟨?_, fun _ _ _ _ _ host => ?_, fun _ => ⟨fun done => ?_, fun _ => ?_⟩⟩
+  refine ⟨?_, fun _ => ⟨fun done => ?_, fun _ => ?_⟩⟩
   · unfold Strand.facing
     rw [on, eq]
     exact List.forall_mem_cons.2 ⟨head, tail⟩
-  · simp [host, Mode.onward] at on
   · rw [active] at done
     cases done
   · rw [eq]
     exact List.cons_ne_nil _ _
 
 /-- A strand whose record a step changed only beside what `Ok` reads. -/
-theorem Ok.beside (h : w.Ok D st) (frames : y.frames = st.frames) (mode : y.mode = st.mode)
+theorem Ok.beside (h : w.Ok D st) (frames : y.frames = st.frames) (mode : y.mode.onward = st.mode.onward)
     (to : y.resultTo = st.resultTo) (completed : y.completed = st.completed) (result : y.result = st.result) :
     w.Ok D y := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · unfold Strand.facing
     rw [frames, mode]
     exact h.frames
-  · rw [mode]
-    exact h.mode
   · rw [to, completed, result, frames]
     exact h.result
 
@@ -390,7 +385,14 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
          first
            | exact received some_ (by assumption)
            | exact (unreceived some_ (by assumption)).elim)
-  | tail entry args rel => exact hk.elim
+  | tail entry args rel =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         refine set (keep hm ?_) (on run rfl active (At.clear hk.1 rfl))
+         exact (OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _))
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
@@ -498,9 +500,30 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · cases h
       exact set (keep hm (OwnStep.complete_strands _ (by assumption))) (on run rfl active (hf.same hk))
     · cases h
-  | host => exact hk.elim
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        refine set (keep hm ?_) (.waiting rfl frames active (hf.same hk) hc)
+        exact (Machine.emit_strands _ _ _).trans rfl
+    · split at h
+      · cases h
+      · rename_i wrote
+        split at h
+        · rename_i stored
+          cases h
+          exact set (keep hm ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
+            ((Machine.emit_strands _ _ _).trans rfl)))) (on run rfl active (hf.same hk))
+        · cases h
   | input => exact hk.elim
-  | endExecution => exact hk.elim
+  | endExecution fn args status =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      exact keep hm ((OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans rfl))
 
 private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendingStep m st p = .next m' e)
     (hm : w.All D m) (active : st.completed = false) (hst : w.Ok D st) : w.All D m' := by
@@ -522,7 +545,7 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
     split at h
     · cases h
     · cases h
-      refine set (keep hm (Machine.emit_strands _ _ _)) ⟨hst.frames, hst.mode, fun some_ => ?_⟩
+      refine set (keep hm (Machine.emit_strands _ _ _)) ⟨hst.frames, fun some_ => ?_⟩
       have still := (hst.result some_).2 active
       refine ⟨fun done => ?_, fun _ => still⟩
       have done : (st.completed || (st.frames.isEmpty && st.pending.isEmpty)) = true := done
@@ -651,21 +674,28 @@ private theorem own (rows : w.Kept c G) (settled : m.SettledIn G) {s : StrandId}
               ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
         · cases h
-    · rename_i eq
-      have eq : st.mode = .host _ _ _ _ _ := eq
-      exact absurd eq (hst.mode _ _ _ _ _)
+    · rename_i k dest writes next made eq
+      have eq : st.mode = .host k dest writes next made := eq
+      have on : st.mode.onward = some next := by
+        rw [eq]
+        rfl
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           exact set (keep hm ((lifecycleWrite_strands (by assumption)).trans (Machine.emit_strands _ _ _)))
+             (hst.goto on rfl rfl rfl some_))
     · rename_i o hd seen next eq
       have eq : st.mode = .atomic o hd seen next := eq
       have faced : ∀ {y : Strand P}, y.mode.onward = some next → y.frames = st.frames → y.completed = false →
           w.Ok D y := by
         intro y on same open_
-        refine ⟨?_, fun _ _ _ _ _ host => ?_, fun _ => ⟨fun done => ?_, fun _ => by rw [same]; exact some_⟩⟩
+        refine ⟨?_, fun _ => ⟨fun done => ?_, fun _ => by rw [same]; exact some_⟩⟩
         · have was := hst.frames
           unfold Strand.facing at was ⊢
           rw [eq] at was
           rw [on, same]
           exact was
-        · simp [host, Mode.onward] at on
         · rw [open_] at done
           cases done
       simp only [atomicStep] at h
@@ -799,7 +829,7 @@ theorem all (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c env
     intro st hst
     have ok := hm st hst
     have hs : m.strand? st.id = some st := strand?_of_nodup nodup hst
-    refine ⟨fun f hf => (ok.frames f hf).congr fun i hi => ?_, ok.mode, ok.result⟩
+    refine ⟨fun f hf => (ok.frames f hf).congr fun i hi => ?_, ok.result⟩
     have from' : ∃ g ∈ st.frames, i ∈ g.children := by
       unfold Strand.facing at hf
       cases on : st.mode.onward with
@@ -834,8 +864,22 @@ theorem all (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c env
       · cases step
       · rename_i st hs
         split at step
-        · rename_i eq
-          exact absurd eq ((hm st (List.mem_of_find?_eq_some hs)).mode _ _ _ _ _)
+        · rename_i k dest writes next eq
+          have on : st.mode.onward = some next := by
+            rw [eq]
+            rfl
+          split at step
+          · dsimp only at step
+            split at step
+            · rename_i made
+              cases step
+              obtain ⟨u, wrote, rfl⟩ := produce_writes made
+              refine keep (m := (u.markHost m.trace.size).setStrand
+                { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
+                (set (keep hm ((writePairs_strands wrote).trans (Machine.emit_strands _ _ _)))
+                  ((hm st (List.mem_of_find?_eq_some hs)).beside rfl on.symm rfl rfl rfl)) rfl
+            · cases step
+          · cases step
         · cases step
     · cases step
   | strand s =>
@@ -852,11 +896,12 @@ end Step
 
 variable {C : Type} [Code C P] {c : C} {env : Env} {G : P → Prop} {m : Machine P}
 
-/-- No strand is stuck for a start's join: a return leaves no context, a join
-finds the one it names, and a joined one has its binding's result. -/
+/-- No strand is stuck for a start's join: a return and a self-tail transfer
+leave no context, a join finds the one it names, and a joined one has its
+binding's result. -/
 theorem joined (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
     {s : StrandId} {why : String} (h : SourceStops.MachineStop c env m s why) :
-    why ∈ statementStops ∨ why ∈ guardStops := by
+    (MemberWaits c m s ∧ why = whyMemberHost) ∨ why ∈ statementStops ∨ why ∈ guardStops := by
   have ok := all rows settle reach
   -- The running frame's contexts, and its row's control.
   have runs : ∀ {st : Strand P} {f : Frame P} {callers : List (Frame P)}, RunningFrame c env m s st f →
@@ -869,12 +914,15 @@ theorem joined (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c 
     exact ⟨faced f List.mem_cons_self, rows.rows _ _
       ((SourceStops.settled settle reach st mem).1 f (by rw [eq]; exact List.mem_cons_self))⟩
   cases h with
-  | beginning _ _ _ _ mem => exact .inl mem
-  | guard _ _ _ _ _ _ _ mem => exact .inr mem
-  | returning running eq row children _ =>
+  | member waits eq => exact .inl ⟨waits, eq⟩
+  | beginning _ _ _ _ mem => exact .inr (.inl mem)
+  | guard _ _ _ _ _ _ _ mem => exact .inr (.inr mem)
+  | leaving running eq row children left_ =>
     obtain ⟨at_, keeps⟩ := runs running eq
-    obtain ⟨clear, no⟩ := own_execRow_finishes _ keeps row
-    exact absurd (at_.none_left clear no) children
+    have kept := own_execRow_finishes _ keeps row
+    rcases left_ with ⟨_, rs, rfl⟩ | ⟨_, e, args, rel, rfl⟩
+    · exact absurd (at_.none_left kept.1 kept.2) children
+    · exact absurd (at_.none_left kept.2.1 kept.2.2) children
   | joining running eq row missing _ =>
     obtain ⟨at_, keeps⟩ := runs running eq
     obtain ⟨k, rfl, owed, _⟩ := own_execRow_finishes _ keeps row

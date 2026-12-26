@@ -7,7 +7,8 @@ import Whitefoot.DescribeProof.Formed.Arrivals
 
 WAIT-3's judgment lets a marked call stand only as the right side of a binding
 statement or as a whole statement, and only where its callee is a waiting
-function of the source. So in an accepted source the row of a statement starts
+function, of the source or an instance of one with no source body that takes
+only values (`Startable`). So in an accepted source the row of a statement starts
 a context that writes a binding only at a binding statement's starting call
 (`let_start`), one that writes none only at a whole statement's
 (`whole_start`), and a binding statement's second row, where it moves a part,
@@ -50,6 +51,16 @@ theorem objectOf_none {e : Tree} {ck : List Tree} (h : spawnCall? e = some ck) :
   obtain ⟨kids, marked⟩ := spawnCall_shape h
   simp [objectOf, kids, marked]
 
+/-- What a call's callee resolves to is what its written path names. -/
+theorem resolved {call : Tree} {r : Callee} (h : resolveCall prm src call = r) (known : ∀ w, r ≠ .unresolved w) :
+    prm.callee src (callPath call) = r := by
+  unfold resolveCall at h
+  split at h
+  · rename_i c found
+    simp only [callPath, found]
+    exact h
+  · exact absurd h.symm (known _)
+
 theorem spawnOf_marked {e : Tree} {r : SourceFn × List (String × Tree)} (h : spawnOf prm src e = some r) :
     ∃ ck, spawnCall? e = some ck := by
   unfold spawnOf at h
@@ -57,47 +68,102 @@ theorem spawnOf_marked {e : Tree} {r : SourceFn × List (String × Tree)} (h : s
   · exact ⟨_, by assumption⟩
   · cases h
 
+/-- A call an instance is read of with the marker `spawn` is a marked call of a
+function with no source body. -/
+theorem instanceOf_marked {caller : String} {e : Tree} {t : CallTarget} {as : List Tree}
+    (h : instanceOf? prm src caller (some "spawn") e = some (t, as)) :
+    ∃ ck g, spawnCall? e = some ck ∧ prm.callee src (callPath (.node "call" ck)) = .external g ∧
+      instanceAt prm caller (.node "call" ck) = some t := by
+  unfold instanceOf? at h
+  split at h
+  · rename_i ck kids
+    split at h
+    · cases h
+    · rename_i marks
+      split at h
+      · rename_i g callee
+        obtain ⟨t', at_, eq⟩ := Option.map_eq_some_iff.1 h
+        cases eq
+        refine ⟨ck, g, spawnCall_of kids ?_, resolved callee (by simp), at_⟩
+        cases m : hasLeaf ck "spawn" with
+        | true => rfl
+        | false => exact absurd (by simp [m]) marks
+      · cases h
+  · cases h
+
+theorem instance_call {caller : String} {e : Tree} {t : CallTarget} {as : List Tree}
+    (h : instanceOf? prm src caller (some "spawn") e = some (t, as)) : ∃ ck, spawnCall? e = some ck := by
+  obtain ⟨ck, _, call, _⟩ := instanceOf_marked h
+  exact ⟨ck, call⟩
+
+/-- A marked call is no plain call of a function with no source body. -/
+theorem instanceOf_unmarked {caller : String} {e : Tree} {ck : List Tree} (h : spawnCall? e = some ck) :
+    instanceOf? prm src caller none e = none := by
+  obtain ⟨kids, marked⟩ := spawnCall_shape h
+  simp [instanceOf?, kids, marked]
+
+/-- The callee of an accepted starting call in the function `caller`: a
+function of the source, or an instance of one with no source body that waits
+and takes no reference [WAIT-3]. -/
+def Startable (prm : RowParams) (src : Source) (caller : String) (n : Tree) : Prop :=
+  (∃ g gf, prm.callee src (callPath n) = .function g ∧ src.fn? g = some gf) ∨
+    ∃ g t, prm.callee src (callPath n) = .external g ∧ instanceAt prm caller n = some t ∧ t.waits = true ∧
+      t.referenceParams = []
+
 private theorem accepted_start {c : StartingCall} (h : startingCall c = none) :
-    (∀ w, c.place ≠ .other w) ∧ c.calleeWaits = true := by
+    (∀ w, c.place ≠ .other w) ∧ c.calleeWaits = true ∧ c.referenceParams = [] := by
   cases at_ : c.place with
   | other w => simp [startingCall, at_] at h
   | statement =>
     refine ⟨fun _ eq => (by cases eq), ?_⟩
     cases waits : c.calleeWaits with
-    | true => rfl
     | false => simp [startingCall, at_, waits] at h
+    | true =>
+      cases refs : c.referenceParams with
+      | nil => exact ⟨rfl, rfl⟩
+      | cons p ps => simp [startingCall, at_, waits, refs] at h
   | bindingRhs =>
     refine ⟨fun _ eq => (by cases eq), ?_⟩
     cases waits : c.calleeWaits with
-    | true => rfl
     | false => simp [startingCall, at_, waits] at h
+    | true =>
+      cases refs : c.referenceParams with
+      | nil => exact ⟨rfl, rfl⟩
+      | cons p ps => simp [startingCall, at_, waits, refs] at h
 
-private theorem start_place {l : String} {p : StartPlace} {n : Tree} : (startingAt prm src ty l p n).place = p := by
+private theorem start_place {caller l : String} {p : StartPlace} {n : Tree} :
+    (startingAt prm src ty caller l p n).place = p := by
   unfold startingAt
   repeat' split
   all_goals rfl
 
-private theorem start_callee {l : String} {p : StartPlace} {n : Tree}
-    (h : (startingAt prm src ty l p n).calleeWaits = true) :
-    ∃ g gf, prm.callee src (callPath n) = .function g ∧ src.fn? g = some gf := by
-  unfold startingAt at h
-  split at h
-  · split at h
-    · exact ⟨_, _, by assumption, by assumption⟩
-    · cases h
-  · cases h
+private theorem start_callee {caller l : String} {p : StartPlace} {n : Tree}
+    (waits : (startingAt prm src ty caller l p n).calleeWaits = true)
+    (refs : (startingAt prm src ty caller l p n).referenceParams = []) : Startable prm src caller n := by
+  unfold startingAt at waits refs
+  cases callee : prm.callee src (callPath n) with
+  | function g =>
+    cases found : src.fn? g with
+    | none => simp [callee, found] at waits
+    | some gf => exact .inl ⟨g, gf, callee, found⟩
+  | external g =>
+    cases inst : instanceAt prm caller n with
+    | none => simp [callee, inst] at waits
+    | some t =>
+      simp only [callee, inst] at waits refs
+      exact .inr ⟨g, t, callee, inst, waits, refs⟩
+  | _ => simp [callee] at waits
 
 /-- In an accepted source a statement that holds a marked call is a binding
 statement of that call or the call as a whole statement, and the call's callee
-is a function of the source [WAIT-3]. -/
+is one a starting call may have [WAIT-3]. -/
 theorem placed (accepts : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos} {t : Tree}
     (at' : stmtAt f.body pos = some t) {n : Tree} (mem : n ∈ t.stmt.own) (marked : isSpawnCall n = true) :
-    ((spawnBinding? t).isSome = true ∨ (spawnStatement? t).isSome = true) ∧
-      ∃ g gf, prm.callee src (callPath n) = .function g ∧ src.fn? g = some gf := by
+    ((spawnBinding? t).isSome = true ∨ (spawnStatement? t).isSome = true) ∧ Startable prm src f.name n := by
   have all : (startingCallsOf prm src ty).filterMap startingCall = [] := by
     unfold sourceRejections at accepts
     exact (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 accepts).1).1
-  have one : startingCall (startingAt prm src ty s!"{f.name} {pos}: spawn {"::".intercalate (callPath n)}"
+  have one : startingCall (startingAt prm src ty f.name s!"{f.name} {pos}: spawn {"::".intercalate (callPath n)}"
       (if (spawnBinding? t).isSome then .bindingRhs else if (spawnStatement? t).isSome then .statement
         else .other s!"an operand of a {t.stmt.prod}") n) = none := by
     refine List.filterMap_eq_nil_iff.1 all _ ?_
@@ -105,8 +171,8 @@ theorem placed (accepts : sourceRejections prm src ty = []) {f : SourceFn} (hf :
     refine List.mem_append_left _ (List.mem_flatMap.2 ⟨f, hf, List.mem_flatMap.2 ⟨pos, mem_bodyPositions at', ?_⟩⟩)
     rw [at']
     exact List.mem_map.2 ⟨n, List.mem_filter.2 ⟨mem, marked⟩, rfl⟩
-  obtain ⟨stands, waits⟩ := accepted_start one
-  refine ⟨?_, start_callee waits⟩
+  obtain ⟨stands, waits, refs⟩ := accepted_start one
+  refine ⟨?_, start_callee waits refs⟩
   rw [start_place] at stands
   by_cases a : (spawnBinding? t).isSome = true
   · exact .inl a
@@ -183,6 +249,20 @@ theorem Below.le {d d' : Nat} {s n : Tree} (h : Below d s n) (le : d ≤ d') : B
 /-- Two calls with the same callee, marked alike. -/
 def SameCall (a b : List Tree) : Prop :=
   hasLeaf a "spawn" = hasLeaf b "spawn" ∧ a.find? (·.prod == "callee") = b.find? (·.prod == "callee")
+
+theorem SameCall.path {a b : List Tree} (h : SameCall a b) :
+    callPath (.node "call" a) = callPath (.node "call" b) := by
+  simp only [callPath, Tree.kids, h.2]
+
+theorem SameCall.target {a b : List Tree} {caller : String} (h : SameCall a b) :
+    instanceAt prm caller (.node "call" a) = instanceAt prm caller (.node "call" b) := by
+  simp only [instanceAt, Tree.kids, h.2]
+
+theorem SameCall.startable {a b : List Tree} {caller : String} (h : SameCall a b)
+    (callee : Startable prm src caller (.node "call" b)) : Startable prm src caller (.node "call" a) := by
+  unfold Startable at callee ⊢
+  rw [h.path, h.target]
+  exact callee
 
 private theorem any_map {p : Tree → Bool} {g : Tree → Tree} (same : ∀ k, p (g k) = p k) :
     ∀ l : List Tree, (l.map g).any p = l.any p
@@ -500,17 +580,17 @@ theorem Carries.right {s s' k : Tree} (prod : s.prod = "let_stmt") (h : Carries 
   · obtain ⟨k0, inside, same, _⟩ := moved_kids prod mem
     exact List.any_eq_true.2 ⟨k0, inside, by simp [same]⟩
 
-private theorem let_marked {s s' rhs e : Tree} {ck : List Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s')
+/-- The marked call a `let` row evaluates is one its statement holds of its
+own. -/
+private theorem let_call {s s' rhs e : Tree} {ck : List Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s')
     (right : rhs ∈ s'.kids) (side : rhs.prod = "ordinary_let_rhs") (mem : e ∈ rhs.kids) (kind : e.prod = "expr")
-    (call : spawnCall? e = some ck) : ∃ n ∈ s.own, isSpawnCall n = true := by
-  obtain ⟨inner, marked⟩ := spawnCall_shape call
+    (inner : e.kids = [.node "call" ck]) : ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
   have direct : ∀ {k : Tree}, k ∈ s.kids → k.prod = "ordinary_let_rhs" → e ∈ k.kids →
-      ∃ n ∈ s.own, isSpawnCall n = true := by
+      ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
     intro k inside side mem
-    refine ⟨.node "call" ck, ((((Below.refl s).kid inside (by simp [side]) (.inl (by simp [prod]))).kid mem
+    exact ⟨ck, ((((Below.refl s).kid inside (by simp [side]) (.inl (by simp [prod]))).kid mem
       (by simp [kind]) (.inl (by simp [side]))).kid (by rw [inner]; exact List.mem_singleton_self _)
-      (by simp [Tree.prod]) (.inl (by simp [kind]))).own (by omega), ?_⟩
-    simp [isSpawnCall, Tree.prod, Tree.kids, marked]
+      (by simp [Tree.prod]) (.inl (by simp [kind]))).own (by omega), rfl, rfl⟩
   rcases h.single prod with rfl | ⟨e0, ops, rows, rfl, from'⟩
   · exact direct right side mem
   · obtain ⟨k0, inside, same, holds⟩ := moved_kids prod right
@@ -518,44 +598,40 @@ private theorem let_marked {s s' rhs e : Tree} {ck : List Tree} (prod : s.prod =
     · exact direct inside (same.trans side) here
     · obtain rfl := List.mem_singleton.1 made
       obtain ⟨ck0, kids, alike⟩ := operands_call from' inner
-      refine ⟨.node "call" ck0, (row_kids prod rows (by rw [kids]; exact List.mem_singleton_self _)
-        (by simp [Tree.prod]) (by simp [Tree.prod])).own (by omega), ?_⟩
-      simp [isSpawnCall, Tree.prod, Tree.kids, ← alike.1, marked]
+      exact ⟨ck0, (row_kids prod rows (by rw [kids]; exact List.mem_singleton_self _)
+        (by simp [Tree.prod]) (by simp [Tree.prod])).own (by omega), alike⟩
+
+/-- A call alike a marked one is marked. -/
+private theorem SameCall.marked {a b : List Tree} (h : SameCall a b) (marked : hasLeaf a "spawn" = true) :
+    isSpawnCall (.node "call" b) = true := by
+  simp [isSpawnCall, Tree.prod, Tree.kids, ← h.1, marked]
 
 /-- In an accepted source a `let` row starts a call only at a binding
-statement of a starting call. -/
+statement of a starting call, and one whose callee such a call may have. -/
 theorem let_start (accepts : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos}
-    {t s' rhs e : Tree} {r : SourceFn × List (String × Tree)} (at' : stmtAt f.body pos = some t)
+    {t s' rhs e : Tree} {ck : List Tree} (at' : stmtAt f.body pos = some t)
     (h : Carries scope t.stmt s') (prod : s'.prod = "let_stmt")
     (right : s'.kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
-    (expr : rhs.kids.find? (·.prod == "expr") = some e) (start : spawnOf prm src e = some r) :
-    (spawnBinding? t).isSome = true := by
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (call : spawnCall? e = some ck) :
+    (spawnBinding? t).isSome = true ∧ Startable prm src f.name (.node "call" ck) := by
   have prod : t.stmt.prod = "let_stmt" := h.prod.symm.trans prod
-  obtain ⟨ck, call⟩ := spawnOf_marked start
-  obtain ⟨n, own, marked⟩ := let_marked prod h (List.mem_of_find?_eq_some right) (by simpa using List.find?_some right)
-    (List.mem_of_find?_eq_some expr) (by simpa using List.find?_some expr) call
-  rcases (placed accepts hf at' own marked).1 with bound | whole
-  · exact bound
-  · simp [spawnStatement?, prod] at whole
-
-/-- An expression statement's row starts a call only where the statement is a
-starting call, so its function starts one as a whole statement. -/
-theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest : List Tree}
-    {r : SourceFn × List (String × Tree)} (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s')
-    (prod : s'.prod = "expr_stmt") (kids : s'.kids = c :: rest) (start : spawnOf prm src (.node "expr" [c]) = some r) :
-    startsWhole f.body = true := by
-  have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
-  obtain ⟨ck, call⟩ := spawnOf_marked start
   obtain ⟨inner, marked⟩ := spawnCall_shape call
+  obtain ⟨ck0, own, same⟩ := let_call prod h (List.mem_of_find?_eq_some right) (by simpa using List.find?_some right)
+    (List.mem_of_find?_eq_some expr) (by simpa using List.find?_some expr) inner
+  obtain ⟨stands, callee⟩ := placed accepts hf at' own (same.marked marked)
+  refine ⟨stands.resolve_right fun whole => ?_, same.startable callee⟩
+  simp [spawnStatement?, prod] at whole
+
+/-- The marked call an expression statement's row evaluates is its statement's,
+which starts it as a whole statement. -/
+private theorem whole_call {t s' c : Tree} {rest ck : List Tree} (h : Carries scope t.stmt s')
+    (prod : s'.prod = "expr_stmt") (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) :
+    ∃ ck0 rest0, t.stmt.kids = .node "call" ck0 :: rest0 ∧ SameCall ck ck0 := by
+  have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
+  obtain ⟨inner, _⟩ := spawnCall_shape call
   obtain rfl : c = .node "call" ck := List.singleton_inj.1 inner
-  refine List.any_eq_true.2 ⟨pos, mem_bodyPositions at', ?_⟩
-  rw [at']
-  have of_kids : ∀ {ck : List Tree} {rest : List Tree}, t.stmt.kids = .node "call" ck :: rest →
-      hasLeaf ck "spawn" = true → (spawnStatement? t).isSome = true := by
-    intro ck rest kids marked
-    simp [spawnStatement?, kind, kids, marked]
   rcases h with rfl | ⟨m, moved, rfl⟩
-  · exact of_kids kids marked
+  · exact ⟨ck, rest, kids, rfl, rfl⟩
   · cases own : t.stmt.kids with
     | nil =>
       refine absurd ?_ (moved_rows moved)
@@ -571,21 +647,169 @@ theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest : List Tre
       obtain rfl : n = .node "call" ck := (List.cons.inj kids).1
       obtain ⟨ck0, same0, alike⟩ := operands_call from' one
       obtain rfl : c0 = .node "call" ck0 := List.singleton_inj.1 same0
-      exact of_kids own (alike.1.symm.trans marked)
+      exact ⟨ck0, rest0, rfl, alike⟩
+
+/-- An expression statement's row starts a call only where the statement is a
+starting call, so its function starts one as a whole statement. -/
+theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest ck : List Tree}
+    (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s') (prod : s'.prod = "expr_stmt")
+    (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) : startsWhole f.body = true := by
+  have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
+  obtain ⟨ck0, rest0, own, same⟩ := whole_call h prod kids call
+  have marked : hasLeaf ck0 "spawn" = true := same.1.symm.trans (spawnCall_shape call).2
+  refine List.any_eq_true.2 ⟨pos, mem_bodyPositions at', ?_⟩
+  rw [at']
+  simp [spawnStatement?, kind, own, marked]
+
+/-- In an accepted source an expression statement's row starts a call whose
+callee a starting call may have. -/
+theorem whole_startable (accepts : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos}
+    {t s' c : Tree} {rest ck : List Tree} (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s')
+    (prod : s'.prod = "expr_stmt") (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) :
+    Startable prm src f.name (.node "call" ck) := by
+  have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
+  obtain ⟨ck0, rest0, own, same⟩ := whole_call h prod kids call
+  have mine : Tree.node "call" ck0 ∈ t.stmt.own :=
+    ((Below.refl t.stmt).kid (by rw [own]; exact List.mem_cons_self) (by simp [Tree.prod])
+      (.inl (by simp [kind]))).own (by omega)
+  exact same.startable (placed accepts hf at' mine (same.marked (spawnCall_shape call).2)).2
+
+/-! ## The one call a return evaluates -/
+
+private theorem refill_count {is : Tree → Bool} : ∀ (ks ns : List Tree), (∀ n ∈ ns, is n = true) →
+    ((refill is ks ns).filter is).length = (ks.filter is).length
+  | [], ns, _ => by cases ns <;> simp [refill]
+  | k :: ks, [], _ => by simp [refill]
+  | k :: ks, n :: ns, all => by
+    simp only [refill]
+    split
+    · rename_i at_
+      rw [List.filter_cons_of_pos (all n List.mem_cons_self), List.filter_cons_of_pos at_, List.length_cons,
+        List.length_cons, refill_count ks ns fun x hx => all x (List.mem_cons_of_mem _ hx)]
+    · rename_i at_
+      rw [List.filter_cons_of_neg at_, List.filter_cons_of_neg at_, refill_count ks (n :: ns) all]
+
+private theorem refill_one {is : Tree → Bool} {e n : Tree} (hn : is n = true) : ∀ ks : List Tree,
+    ks.filter is = [e] → (refill is ks [n]).filter is = [n]
+  | [], h => by simp at h
+  | k :: ks, h => by
+    simp only [refill]
+    split
+    · rename_i at_
+      rw [List.filter_cons_of_pos at_] at h
+      have rest : ks.filter is = [] := (List.cons.inj h).2
+      have same : refill is ks [] = ks := by cases ks <;> simp [refill]
+      rw [same, List.filter_cons_of_pos hn, rest]
+    · rename_i at_
+      rw [List.filter_cons_of_neg at_] at h ⊢
+      exact refill_one hn ks h
+
+private theorem fold_exprs {H : Type} (F : List Tree × H → Tree → List Tree × H)
+    (step : ∀ st a, ∃ x, (F st a).1 = st.1 ++ [x] ∧ x.prod = a.prod) :
+    ∀ (l : List Tree) (st : List Tree × H), (∀ x ∈ st.1, x.prod = "expr") → (∀ x ∈ l, x.prod = "expr") →
+      ∀ x ∈ (l.foldl F st).1, x.prod = "expr"
+  | [], _, h, _ => h
+  | a :: l, st, h, all => by
+    refine fold_exprs F step l (F st a) ?_ fun x hx => all x (List.mem_cons_of_mem _ hx)
+    obtain ⟨y, eq, same⟩ := step st a
+    intro x hx
+    rw [eq] at hx
+    rcases List.mem_append.1 hx with hx | hx
+    · exact h x hx
+    · obtain rfl := List.mem_singleton.1 hx
+      exact same.trans (all a List.mem_cons_self)
+
+private theorem return_rows {s : Tree} (prod : s.prod = "return_stmt") :
+    rowExprs s = s.kids.filter (·.prod == "expr") := by
+  simp [rowExprs, prod]
+
+private theorem return_refill {s : Tree} (prod : s.prod = "return_stmt") (l : List Tree) :
+    (withRowExprs s l).kids = refill (·.prod == "expr") s.kids l := by
+  simp [withRowExprs, prod, Tree.kids]
+
+private theorem moved_return {s e : Tree} {m : PartMove} (h : partMove? scope s = some m)
+    (prod : s.prod = "return_stmt") (one : m.stmt.kids.filter (·.prod == "expr") = [e]) :
+    ∃ e0 ops, s.kids.filter (·.prod == "expr") = [e0] ∧ e = withOperands e0 ops ∧
+      ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e0 := by
+  have exprs : ∀ x ∈ rowExprs s, x.prod = "expr" := by
+    intro x hx
+    rw [return_rows prod] at hx
+    simpa using (List.mem_filter.1 hx).2
+  have single : ∃ e0, rowExprs s = [e0] := by
+    have moved := h
+    unfold partMove? at moved
+    split at moved
+    · cases moved
+    · dsimp only at moved
+      cases moved
+      have main : ∀ l, (∀ x ∈ l, x.prod = "expr") →
+          (Tree.node s.prod (withRowExprs s l).kids).kids.filter (·.prod == "expr") = [e] →
+          ∃ e0, rowExprs s = [e0] := by
+        intro l all one
+        have count := refill_count (is := (·.prod == "expr")) s.kids l fun n hn => by simpa using all n hn
+        rw [kids_node, return_refill prod] at one
+        rw [one] at count
+        rw [return_rows prod]
+        exact List.length_eq_one_iff.1 count.symm
+      refine main _ ?_ one
+      refine fold_exprs _ ?_ _ _ (fun _ hx => absurd hx (by simp)) exprs
+      rintro ⟨done, held⟩ a
+      dsimp only
+      exact ⟨_, rfl, rfl⟩
+  obtain ⟨e0, rows⟩ := single
+  obtain ⟨ops, stmt, from'⟩ := moved_shape h rows
+  have own : s.kids.filter (·.prod == "expr") = [e0] := (return_rows prod).symm.trans rows
+  have kind : (withOperands e0 ops).prod = "expr" := exprs e0 (by rw [rows]; exact List.mem_singleton_self _)
+  refine ⟨e0, ops, own, ?_, from'⟩
+  rw [stmt, kids_node, return_refill prod,
+    refill_one (is := (·.prod == "expr")) (n := withOperands e0 ops) (by simpa using kind) s.kids own] at one
+  exact (List.cons.inj one).1.symm
+
+/-- Where a return's row evaluates one expression, a call, the return holds a
+call alike of its own. -/
+theorem return_call {s s' e : Tree} {ck : List Tree} (prod : s.prod = "return_stmt") (h : Carries scope s s')
+    (one : s'.kids.filter (·.prod == "expr") = [e]) (kids : e.kids = [.node "call" ck]) :
+    ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
+  have direct : ∀ {e0 : Tree} {ck0 : List Tree}, s.kids.filter (·.prod == "expr") = [e0] →
+      e0.kids = [.node "call" ck0] → Tree.node "call" ck0 ∈ s.own := by
+    intro e0 ck0 one kids
+    have mem : e0 ∈ s.kids.filter (·.prod == "expr") := by
+      rw [one]
+      exact List.mem_singleton_self _
+    obtain ⟨mem, kind⟩ := List.mem_filter.1 mem
+    have kind : e0.prod = "expr" := by simpa using kind
+    exact (((Below.refl s).kid mem (by simp [kind]) (.inl (by simp [prod]))).kid
+      (by rw [kids]; exact List.mem_singleton_self _) (by simp [Tree.prod]) (.inl (by simp [kind]))).own (by omega)
+  rcases h with same | ⟨m, moved, same⟩
+  · rw [same] at one
+    exact ⟨ck, direct one kids, rfl, rfl⟩
+  · rw [same] at one
+    obtain ⟨e0, ops, own, eq, from'⟩ := moved_return moved prod one
+    rw [eq] at kids
+    obtain ⟨ck0, inner, alike⟩ := operands_call from' kids
+    exact ⟨ck0, direct own inner, alike⟩
 
 /-! ## The callee of a start -/
 
-/-- The start of an accepted binding statement has a callee, but where the
-call names none. -/
-theorem spawnOf_some {e : Tree} {ck : List Tree} (call : spawnCall? e = some ck)
-    (callee : ∃ g gf, prm.callee src (callPath (.node "call" ck)) = .function g ∧ src.fn? g = some gf) :
-    (∃ r, spawnOf prm src e = some r) ∨ ck.find? (·.prod == "callee") = none := by
-  obtain ⟨g, gf, names, found⟩ := callee
+/-- A marked call whose callee an accepted one may have, and that calls no
+function of the source, has no row of its own as an expression. -/
+theorem no_start {act : ActId} {fuel : Nat} {caller : String} {e : Tree} {ck : List Tree}
+    (call : spawnCall? e = some ck) (callee : Startable prm src caller (.node "call" ck))
+    (none_ : spawnOf prm src e = none) :
+    ∃ why, ∀ k : Held → Row SourcePt, withExpr prm src act scope fuel e k = .outside why := by
+  obtain ⟨kids, _⟩ := spawnCall_shape call
   cases path : ck.find? (·.prod == "callee") with
-  | none => exact .inr rfl
+  | none =>
+    have unnamed : resolveCall prm src (.node "call" ck) = .unresolved "a call with no callee" := by
+      simp only [resolveCall, kids_node, path]
+    exact ⟨"a call with no callee", fun k => by simp only [withExpr, kids, unnamed]⟩
   | some c =>
-    left
-    simp only [callPath, Tree.kids, path] at names
-    simp [spawnOf, call, resolveCall, Tree.kids, path, names, found]
+    rcases callee with ⟨g, gf, names, found⟩ | ⟨g, t, names, _⟩
+    · simp only [callPath, kids_node, path] at names
+      simp [spawnOf, call, resolveCall, kids_node, path, names, found] at none_
+    · simp only [callPath, kids_node, path] at names
+      have named : resolveCall prm src (.node "call" ck) = .external g := by
+        simp only [resolveCall, kids_node, path, names]
+      exact ⟨s!"no instance of {g} at a call position here", fun k => by simp only [withExpr, kids, named]⟩
 
 end Kernel.SourceStarts

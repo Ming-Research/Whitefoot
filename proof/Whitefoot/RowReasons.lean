@@ -1,22 +1,24 @@
 import Whitefoot.ContextParts
+import Whitefoot.SourceRowsProof
 import Whitefoot.StuckOwners
 
 /-!
 # The reasons and the points a source's rows give
 
-Chapter 12 has twenty-four of the reasons a strand can be stuck for
+Chapter 12 has twenty-six of the reasons a strand can be stuck for
 (`contextTexts`). Twelve of them no execution of a source's code gives, for
 what the code is: a strand that runs a row has a frame, no site accumulates a
-cell, no row makes a host call, and a site's members are call statements of
-the source (`codeStops`). The other twelve are of joins, of atomic
+cell, a site's members are call statements of the source, and no member
+waits (`codeStops`). The other fourteen are of starts and their joins, of atomic
 statements and of guards (`joinStops`, `statementStops`, `guardStops`).
 
 This file reads the rows for it: each reason a row gives has an owner and is
-none of `codeStops`, nor one the machine alone gives (`RowFine`), given that a
+none of `codeStops`, nor one of the other fourteen (`RowFine`), where the row's
+statement stands as an accepted source's does (`RowStands`), given that a
 reader's operation table, name resolution and forwarding outcome give no
-reason of chapter 12 and none without an owner (`ReaderTexts`); and each
-point a row goes on at is of the source, or a member's entry or return at its
-site (`SiteCode.Placed`).
+reason of chapter 12 and none without an owner, and that its instances are as
+their declarations say (`ReaderTexts`); and each point a row goes on at is of
+the source, or a member's entry or return at its site (`SiteCode.Placed`).
 `ConcurrencyProof/SourceStops.lean` carries both along an execution.
 -/
 
@@ -25,9 +27,9 @@ namespace Kernel
 /-! ## Chapter 12's reasons -/
 
 /-- The reasons of chapter 12 that no execution of a source's code gives. The
-first, a member at a waiting host call or at an end of the execution, is one
-of them only while no row makes either (#1848): from then on `membersNeverWait`
-excludes it, from the choice, the waits and the places. -/
+machine gives the first at a member's waiting host call or end of the
+execution; `membersNeverWait` excludes it, from the choice, the waits and the
+places. What the code is excludes the others. -/
 def codeStops : List String :=
   [whyMemberHost, "a strand with no activation", "a member's copy holds no value",
    "a reduced cell that holds no value", "a member entry without its site",
@@ -44,19 +46,21 @@ def whyNoResult : String := "a joined context of a binding statement left no res
 that binding. -/
 def whyNoContext : String := "a join of a binding that no context this activation started writes"
 
-/-- The reasons of a start's join [WAIT-3]. -/
+/-- The reasons of a start and of its join [WAIT-3]. -/
 def joinStops : List String :=
   [whyReturnUnjoined, whyTailUnjoined, whyNoResult, whyNoContext,
    "a join point of no binding statement's starting call",
-   "a join in a function that starts no whole statement"]
+   "a join in a function that starts no whole statement",
+   "a start of a host function"]
 
-/-- The reasons of an atomic statement's beginning [SHARE-2]. That its
-handle's place holds a handle is a fact of the place's type, which `stopTable`
-gives part L3, as it does for a share. -/
+/-- The reasons of an atomic statement's beginning, and of a self-tail call in
+its block [SHARE-2]. That its handle's place holds a handle is a fact of the
+place's type, which `stopTable` gives part L3, as it does for a share. -/
 def statementStops : List String :=
   ["an atomic statement inside another",
    "an atomic statement on an object every handle of which has ended",
-   "an atomic statement on no object"]
+   "an atomic statement on no object",
+   whyTailInAtomic]
 
 /-- The reasons of an atomic statement's guard [SHARE-2, SHARE-3]. -/
 def guardStops : List String :=
@@ -92,12 +96,12 @@ def NoneStuckFor (c : C) (env : Env) (reasons : List String) : Prop :=
     stepStrand c env m s = .stop (.stuck why) → why ∉ reasons
 
 /-- Each context a statement starts is joined where the rows say, before its
-activation leaves, and has a result for the binding that waits for one
-[WAIT-3]. -/
+activation leaves, and has a result for the binding that waits for one; and no
+statement starts a host function [WAIT-3]. -/
 def JoinsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env joinStops
 
 /-- Each atomic statement begins outside every other, on an object with a
-handle that has not ended [SHARE-2]. -/
+handle that has not ended, and its block holds no self-tail call [SHARE-2]. -/
 def StatementsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env statementStops
 
 /-- Each guard only reads, and reads one-word cells only before the
@@ -109,10 +113,10 @@ end Stops
 /-- A reason with an owner that is none of those a source's code excludes. -/
 abbrev Fine (why : String) : Prop := stuckOwner why ≠ none ∧ why ∉ codeStops
 
-/-- The reasons of chapter 12 that no row gives itself at a point whose
-statement makes the joins its phase says (`JoinsStand`): the machine gives
-them, at the row's control, at a join or at a guard. The third of
-`guardStops` is a guard's row's alone (`rowTest`). -/
+/-- The reasons of chapter 12 that no row gives where its statement stands as
+an accepted source's does (`RowStands`). The machine gives the others of them,
+at the row's control, at a join or at a guard. The third of `guardStops` is a
+guard's row's alone (`rowTest`). -/
 def machineStops : List String := statementStops ++ guardStops ++ joinStops
 
 /-- A reason a row of a source's code gives itself. -/
@@ -124,7 +128,10 @@ theorem machineStops_contexts : ∀ why ∈ machineStops, stuckOwner why = some 
 
 /-- What the reasons a reader's own parameters give are: each has an owner,
 and none is chapter 12's, whose texts only the machine and the construct
-table's rows give. -/
+table's rows give. And what its instances of the functions with no source body
+are: the entry of a supplied definition is the first point of no function of
+the source, and no member's; and a host function that waits takes a reference
+[HOST-2], so no start calls one [WAIT-3]. -/
 structure ReaderTexts (prm : RowParams) (src : Source) : Prop where
   operation : ∀ row targs vs why, prm.operation row targs vs = .error why →
     stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
@@ -132,6 +139,10 @@ structure ReaderTexts (prm : RowParams) (src : Source) : Prop where
     stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
   outcome : ∀ v why, prm.outcome src v = .error why →
     stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
+  supplied : ∀ caller at_ t entry, prm.target caller at_ = some t → t.kind = .supplied entry →
+    entry.caller = none ∧ entry.phase = 0 ∧ src.fn? entry.fn = none
+  host : ∀ caller at_ t fn writes ends, prm.target caller at_ = some t → t.kind = .host fn writes ends →
+    t.waits = true → t.referenceParams ≠ []
 
 theorem RowFine.of_other {why : String} (h : stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts) : RowFine why :=
   ⟨⟨h.1, fun mem => h.2 (codeStops_contexts why mem)⟩, fun mem => h.2 (machineStops_contexts why mem)⟩
@@ -169,6 +180,10 @@ private theorem fine_function (x : String) : RowFine s!"no function {x}" := by
   exact .of_other (other_of_around (b := "no function ") (a := "") (by decide +kernel) (by decide +kernel)
     (matches_around _ x _))
 
+private theorem fine_instance (x : String) : RowFine s!"no instance of {x} at a call position here" :=
+  .of_other (other_of_around (b := "no instance of ") (a := " at a call position here") (by decide +kernel)
+    (by decide +kernel) (matches_around _ x _))
+
 /-! ## What a control goes on to -/
 
 variable {P : Type}
@@ -185,13 +200,12 @@ no one-word cell before the point. -/
 def Atomic.Settled (h : Atomic) : Prop := h.words = [] ∧ ∀ vs, (h.test vs).Fine
 
 /-- A control of a source's code: the points it goes on at satisfy `G`, a site
-accumulates no cell, and it is no self-tail transfer, close, host call, input
-or end by a host call, which no row makes. -/
+accumulates no cell, and it is no close and no input, which no row makes. -/
 def Control.Settled (G : P → Prop) : Control P → Prop
   | .goto n => G n
   | .call e _ _ r => G e ∧ G r
   | .ret _ => True
-  | .tail _ _ _ => False
+  | .tail e _ _ => G e
   | .start e _ _ n _ => G e ∧ G n
   | .join n => G n
   | .joinOne _ n => G n
@@ -202,9 +216,9 @@ def Control.Settled (G : P → Prop) : Control P → Prop
   | .scopeExit _ _ n => G n
   | .atomicBegin _ h n => h.Settled ∧ G n
   | .atomicEnd n => G n
-  | .host _ _ _ _ _ _ => False
+  | .host _ _ _ _ _ n => G n
   | .input _ _ => False
-  | .endExecution _ _ _ => False
+  | .endExecution _ _ _ => True
 
 /-! ## Evaluating operands -/
 
@@ -398,6 +412,7 @@ theorem ends_withExpr (texts : ReaderTexts prm src) {e : Tree} {k : Held → Row
     | exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (hk _))
     | (apply ends_withAtoms; intro)
     | exact .outside _ (resolveCall_fine texts (by assumption))
+    | exact .outside _ (fine_instance _)
     | split
 
 theorem ends_withExprs (texts : ReaderTexts prm src) {es : List Tree} {k : List Held → Row P}
@@ -410,11 +425,41 @@ theorem ends_withExprs (texts : ReaderTexts prm src) {es : List Tree} {k : List 
     rw [withExprs]
     exact ends_withExpr texts fun h => ih fun hs => hk (h :: hs)
 
-theorem ends_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowEnds K RowFine (k hs)) :
-    RowEnds K RowFine (takeList act n i k) := by
-  induction n generalizing i k with
-  | zero => exact hk []
-  | succ n ih => exact .consume _ _ fun h => ih fun hs => hk (h :: hs)
+private theorem passArgs_fine : ∀ {ps : List (String × PassMode)} {hs : List Held} {why : String},
+    passArgs ps hs = .error why → RowFine why
+  | [], [], _, h => by cases h
+  | [], _ :: _, _, h => by
+    cases h
+    decide +kernel
+  | _ :: _, [], _, h => by
+    cases h
+    decide +kernel
+  | (x, mode) :: ps, v :: hs, why, h => by
+    rw [passArgs] at h
+    split at h
+    · rename_i rest
+      cases h
+      exact passArgs_fine rest
+    · split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h; decide +kernel)
+
+theorem ends_withPassed {ps : List (String × PassMode)} {hs : List Held} {k : List (String × Held) → Row P}
+    (hk : ∀ args, RowEnds K RowFine (k args)) : RowEnds K RowFine (withPassed ps hs k) := by
+  unfold withPassed
+  split
+  · exact hk _
+  · exact .outside _ (passArgs_fine (by assumption))
+
+theorem ends_takeUpdated {place : Tree} {moves : Bool} {enter : Place → Held → Row P}
+    (hk : ∀ q h, RowEnds K RowFine (enter q h)) :
+    RowEnds K RowFine (takeUpdated prm src act scope fuel place moves enter) := by
+  unfold takeUpdated
+  refine ends_withPlace fun q => ?_
+  split
+  · exact .consume _ _ (hk q)
+  · exact .read _ _ (hk q)
 
 theorem ends_takeOne {p : Place} {copy : Option Bool} {k : Held → Row P} (hk : ∀ h, RowEnds K RowFine (k h)) :
     RowEnds K RowFine (takeOne p copy k) := by
@@ -511,13 +556,27 @@ private theorem entry_caller {g : SourceFn} {e : SourcePt} {ps : List Passed} (h
   rw [h] at none
   exact none
 
-/-- The row of statement `s` at a phase finds what it joins: at a join point
-(phases 5 and 6) the statement binds a starting call, and at the join of a
-return out of an atomic block (phase 14) the function starts a call as a whole
-statement [WAIT-3]. -/
-def JoinsStand (f : SourceFn) (pos : SPos) (phase : Nat) (s : Tree) : Prop :=
-  (phase = 5 ∨ phase = 6 → (spawnBinding? s).isSome = true ∧ (blockAt f.body pos.dropLast).isSome = true) ∧
-    (phase = 14 → startsWhole f.body = true)
+/-- The row of statement `s` evaluates `e` where a starting call may stand: as
+the right side of a binding, or as a whole statement [WAIT-3]. -/
+def StartsHere (s e : Tree) : Prop :=
+  (s.prod = "let_stmt" ∧ ∃ rhs, s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs ∧
+      rhs.kids.find? (·.prod == "expr") = some e) ∨
+    (s.prod = "expr_stmt" ∧ ∃ c rest, s.kids = c :: rest ∧ e = .node "expr" [c])
+
+/-- The row of statement `s` at `pt`, a point of function `f`, stands as an
+accepted source's does. It finds what it joins: at a join point (phases 5 and
+6) the statement binds a starting call, and at the join of a return out of an
+atomic block (phase 14) the function starts a call as a whole statement
+[WAIT-3]. It starts no host function [WAIT-3], and is no self-tail call inside
+an atomic block [SHARE-2]. -/
+structure RowStands (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s : Tree) : Prop where
+  binds : pt.phase = 5 ∨ pt.phase = 6 →
+    (spawnBinding? s).isSome = true ∧ (blockAt f.body pt.pos.dropLast).isSome = true
+  whole : pt.phase = 14 → startsWhole f.body = true
+  host : ∀ {e : Tree} {t : CallTarget} {as : List Tree}, StartsHere s e →
+    instanceOf? prm src pt.fn (some "spawn") e = some (t, as) → ∀ fn writes ends, t.kind ≠ .host fn writes ends
+  tail : s.prod = "return_stmt" → ∀ {e : Tree} {as : List Tree}, s.kids.filter (·.prod == "expr") = [e] →
+    tailArgs prm src f e = some as → (atomicAround f.body pt.pos).isSome = true → False
 
 section Rows
 
@@ -553,19 +612,89 @@ private theorem ends_updateRow (good : ∀ q ps, q.caller = none → G (mk q ps)
     {resume : Option P} (hr : ∀ r, resume = some r → G r) :
     RowEnds (Control.Settled G) RowFine (updateRow mk prm src act scope fuel u resume) := by
   unfold updateRow
-  refine ends_withPlace fun q => ?_
+  refine ends_takeUpdated fun q v => ends_withArgs fun args => ?_
   cases resume with
-  | none =>
-    dsimp only
-    split
-    · exact .consume _ _ fun _ => ends_withArgs fun _ => .outside _ (by decide +kernel)
-    · exact .read _ _ fun _ => ends_withArgs fun _ => .outside _ (by decide +kernel)
+  | none => exact .outside _ (by decide +kernel)
+  | some r => exact .finish _ ⟨good _ _ (entryWith_caller _), hr r rfl⟩
+
+/-- A supplied definition's entry is no member's. -/
+private abbrev PlainEntry (t : CallTarget) : Prop := ∀ entry, t.kind = .supplied entry → entry.caller = none
+
+private theorem instance_plain (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) : PlainEntry t := by
+  obtain ⟨at_, given⟩ := instanceOf?_target h
+  exact fun entry kind => (texts.supplied _ _ _ _ given kind).1
+
+private theorem bound_plain (texts : ReaderTexts prm src) {caller : String} {marked : Option String}
+    {o : Option Tree} {t : CallTarget} {as : List Tree}
+    (h : (o.bind fun c => instanceOf? prm src caller marked (.node "expr" [c])) = some (t, as)) : PlainEntry t := by
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp h
+  exact instance_plain texts found
+
+private theorem update_plain (texts : ReaderTexts prm src) {caller : String} {s : Tree} {u : TargetUpdate}
+    (h : targetUpdateOf? prm src caller s = some u) : PlainEntry u.target := by
+  unfold targetUpdateOf? at h
+  split at h
+  · rename_i found
+    obtain ⟨e, _, found⟩ := Option.bind_eq_some_iff.mp found
+    split at h
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact instance_plain texts found
+    · cases h
+  · cases h
+
+private theorem ends_enterTarget (good : ∀ q ps, q.caller = none → G (mk q ps)) {t : CallTarget}
+    (plain : PlainEntry t) {hs : List Held} {dest : Place} {resume : Option P}
+    (hr : ∀ r, resume = some r → G r) :
+    RowEnds (Control.Settled G) RowFine (enterTarget mk t hs dest resume) := by
+  unfold enterTarget
+  refine ends_withPassed fun args => ?_
+  cases resume with
+  | none => exact .outside _ (by decide +kernel)
   | some r =>
     have back := hr r rfl
-    dsimp only
-    split
-    · exact .consume _ _ fun _ => ends_withArgs fun _ => .finish _ ⟨good _ _ (entryWith_caller _), back⟩
-    · exact .read _ _ fun _ => ends_withArgs fun _ => .finish _ ⟨good _ _ (entryWith_caller _), back⟩
+    cases kind : t.kind with
+    | supplied entry => exact .finish _ ⟨good _ _ (plain entry kind), back⟩
+    | host fn writes ends =>
+      dsimp only
+      repeat' first
+        | exact .outside _ (by decide +kernel)
+        | exact .finish _ back
+        | exact .finish _ True.intro
+        | split
+
+private theorem ends_targetRow (good : ∀ q ps, q.caller = none → G (mk q ps)) {t : CallTarget}
+    (plain : PlainEntry t) {as : List Tree} {dest : Place} {resume : Option P}
+    (hr : ∀ r, resume = some r → G r) :
+    RowEnds (Control.Settled G) RowFine (targetRow mk prm src act scope fuel t as dest resume) :=
+  ends_withAtoms fun _ => ends_enterTarget good plain hr
+
+private theorem ends_targetUpdateRow (good : ∀ q ps, q.caller = none → G (mk q ps)) {u : TargetUpdate}
+    (plain : PlainEntry u.target) {resume : Option P} (hr : ∀ r, resume = some r → G r) :
+    RowEnds (Control.Settled G) RowFine (targetUpdateRow mk prm src act scope fuel u resume) := by
+  unfold targetUpdateRow
+  exact ends_takeUpdated fun _ _ => ends_withAtoms fun _ => ends_enterTarget good plain hr
+
+private theorem ends_startTargetRow (good : ∀ q ps, q.caller = none → G (mk q ps)) {t : CallTarget}
+    (plain : PlainEntry t) (own : ∀ fn writes ends, t.kind ≠ .host fn writes ends) {as : List Tree}
+    {dest : Option Place} {resume : Option P} (hr : ∀ r, resume = some r → G r) :
+    RowEnds (Control.Settled G) RowFine (startTargetRow mk prm src act scope fuel t as dest resume) := by
+  unfold startTargetRow
+  refine ends_withAtoms fun hs => ends_withPassed fun args => ?_
+  split
+  · exact .outside _ (by decide +kernel)
+  · cases kind : t.kind with
+    | supplied entry =>
+      cases resume with
+      | none => exact .outside _ (by decide +kernel)
+      | some r => exact .finish _ ⟨good _ _ (plain entry kind), hr r rfl⟩
+    | host fn writes ends => exact absurd kind (own _ _ _)
+
+private theorem ends_tailRow (good : ∀ q ps, q.caller = none → G (mk q ps)) {info : PosLookup} {pt : SourcePt}
+    {f : SourceFn} {as : List Tree} :
+    RowEnds (Control.Settled G) RowFine (tailRow mk prm src info pt act scope fuel f as) := by
+  unfold tailRow
+  exact ends_withAtoms fun _ => ends_withPassed fun _ => .finish _ (good _ _ (entryWith_caller _))
 
 private theorem ends_apply {op : ObjectOp} {h : Held} {dest : Place} {next : P} (hn : G next) :
     RowEnds (Control.Settled G) RowFine (op.apply h dest next) := by
@@ -590,52 +719,77 @@ private theorem ends_edge (good : ∀ q ps, q.caller = none → G (mk q ps)) {in
 set_option maxHeartbeats 8000000 in
 private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.caller = none → G (mk q ps))
     (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none) (f : SourceFn) (pi : PosInfo)
-    (joins : JoinsStand f pt.pos pt.phase pi.stmt) :
+    (stand : RowStands prm src f pt pi.stmt) :
     RowEnds (Control.Settled G) RowFine (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow]
   refine ends_ite (ends_edge good) ?_
+  -- Each alternative first matches the row's head without unfolding, so that
+  -- one that does not apply fails at once.
   repeat' first
-    | exact .outside _ (by decide +kernel)
-    | exact .finish _ True.intro
-    | exact .finish _ (good _ _ (by first | rfl | exact plain))
-    | exact .finish _ ⟨atomicHeader_settled texts, good _ _ rfl⟩
-    | exact ends_edge good
-    | exact ends_callRow good fun _ eq => resume_some eq (good _ _ (by first | rfl | exact plain))
-    | exact ends_callRow good fun _ eq => resume_map eq fun _ => good _ _ (by first | rfl | exact plain)
-    | exact ends_updateRow good fun _ eq => resume_map eq fun _ => good _ _ rfl
-    | exact ends_apply (good _ _ (by first | rfl | exact plain))
-    | (refine ends_apply (resume_map (by assumption) ?_); intro; exact good _ _ rfl)
-    | (refine ends_apply (resume_some (by assumption) ?_); exact good _ _ (by first | rfl | exact plain))
-    | (refine .finish _ ⟨good _ _ (entry_caller (by assumption)), resume_map (by assumption) ?_⟩
-       intro
-       exact good _ _ rfl)
-    | (refine .finish _ ⟨good _ _ (entryWith_caller _), resume_map (by assumption) ?_⟩
-       intro
-       exact good _ _ rfl)
-    | (refine ends_propagateCont (fun v why eq => .of_other (texts.outcome v why eq)) ?_ ?_ _ <;> intro)
-    | apply ends_writeAll
-    | apply RowEnds.write
-    | (apply ends_takeList; intro)
-    | (apply ends_takeHeld; intro)
-    | (apply ends_takeOne; intro)
-    | (apply RowEnds.consume; intro)
-    | (apply RowEnds.read; intro)
-    | (apply ends_withArgs; intro)
-    | (apply ends_withPlace; intro)
-    | (apply ends_withAtom; intro)
-    | (refine ends_withExpr texts ?_; intro)
-    | (refine ends_withExprs texts ?_; intro)
-    | exact .outside _ (selectArm_fine (by assumption))
+    | (with_reducible refine .outside _ ?_
+       first
+         | decide +kernel
+         | exact selectArm_fine (by assumption))
+    | (with_reducible refine .finish _ ?_
+       first
+         | exact True.intro
+         | exact good _ _ (by first | rfl | exact plain)
+         | exact ⟨atomicHeader_settled texts, good _ _ rfl⟩
+         | exact ⟨good _ _ (entry_caller (by assumption)), resume_map (by assumption) fun _ => good _ _ rfl⟩
+         | exact ⟨good _ _ (entryWith_caller _), resume_map (by assumption) fun _ => good _ _ rfl⟩)
+    | with_reducible exact ends_edge good
+    | with_reducible exact ends_tailRow good
+    | (with_reducible refine ends_targetRow good ?_ ?_
+       · first
+           | exact instance_plain texts (by assumption)
+           | exact bound_plain texts (by assumption)
+       · first
+           | exact fun _ eq => resume_some eq (good _ _ (by first | rfl | exact plain))
+           | exact fun _ eq => resume_map eq fun _ => good _ _ (by first | rfl | exact plain))
+    | (with_reducible refine ends_startTargetRow good ?_ ?_ ?_
+       · exact instance_plain texts (by assumption)
+       · first
+           | exact stand.host (.inl ⟨by assumption, _, by assumption, by assumption⟩) (by assumption)
+           | exact stand.host (.inr ⟨by assumption, _, _, by assumption, rfl⟩) (by assumption)
+       · exact fun _ eq => resume_map eq fun _ => good _ _ (by first | rfl | exact plain))
+    | (with_reducible refine ends_targetUpdateRow good ?_ ?_
+       · exact update_plain texts (by assumption)
+       · exact fun _ eq => resume_map eq fun _ => good _ _ rfl)
+    | (with_reducible refine ends_callRow good ?_
+       first
+         | exact fun _ eq => resume_some eq (good _ _ (by first | rfl | exact plain))
+         | exact fun _ eq => resume_map eq fun _ => good _ _ (by first | rfl | exact plain))
+    | (with_reducible refine ends_updateRow good ?_
+       exact fun _ eq => resume_map eq fun _ => good _ _ rfl)
+    | (with_reducible refine ends_apply ?_
+       first
+         | exact good _ _ (by first | rfl | exact plain)
+         | exact resume_map (by assumption) fun _ => good _ _ rfl
+         | exact resume_some (by assumption) (good _ _ (by first | rfl | exact plain)))
+    | (with_reducible refine ends_propagateCont (fun v why eq => .of_other (texts.outcome v why eq)) ?_ ?_ _ <;>
+         intro)
+    | with_reducible refine ends_writeAll ?_
+    | with_reducible refine .write _ _ _ ?_
+    | (with_reducible refine ends_takeHeld ?_; intro)
+    | (with_reducible refine ends_takeOne ?_; intro)
+    | (with_reducible refine .consume _ _ ?_; intro)
+    | (with_reducible refine .read _ _ ?_; intro)
+    | (with_reducible refine ends_withArgs ?_; intro)
+    | (with_reducible refine ends_withPlace ?_; intro)
+    | (with_reducible refine ends_withAtom ?_; intro)
+    | (with_reducible refine ends_withExpr texts ?_; intro)
+    | (with_reducible refine ends_withExprs texts ?_; intro)
     | dsimp only
     | split
-  -- A join point stands at its start, and a join of whole statements in a
-  -- function that starts one.
+  -- A join point stands at its start, a join of whole statements in a function
+  -- that starts one, and a self-tail call in no atomic block.
   all_goals
     exfalso
     first
-      | (have starts := joins.2 (by assumption)
+      | exact stand.tail (by assumption) (by assumption) (by assumption) (by assumption)
+      | (have starts := stand.whole (by assumption)
          contradiction)
-      | (obtain ⟨start, block⟩ := joins.1 (by first | exact .inl (by assumption) | exact .inr (by assumption))
+      | (obtain ⟨start, block⟩ := stand.binds (by first | exact .inl (by assumption) | exact .inr (by assumption))
          obtain ⟨⟨x, ck⟩, start⟩ := Option.isSome_iff_exists.1 start
          obtain ⟨ss, block⟩ := Option.isSome_iff_exists.1 block
          simp_all <;> (rename_i no; exact no _ _ _ _ rfl rfl rfl rfl))
@@ -663,6 +817,10 @@ private theorem listRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
   repeat' first
     | exact .outside _ (by decide +kernel)
     | exact holdRow_ends good plain pi _ _
+    | (with_reducible refine ends_targetRow good ?_ ?_
+       · exact instance_plain texts (by assumption)
+       · exact fun _ eq => resume_some eq (good _ _ plain))
+    | exact ends_callRow good fun _ eq => resume_some eq (good _ _ plain)
     | exact ends_apply (good _ _ plain)
     | exact .write _ _ _ (.finish _ (good _ _ plain))
     | (apply ends_withAtom; intro)
@@ -673,21 +831,24 @@ private theorem listRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
 /-- The row at a point of the source without a saved caller. -/
 theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.caller = none → G (mk q ps))
     (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none)
-    (joins : ∀ {f pi s}, src.fn? pt.fn = some f → info f pt.pos = some pi →
-      (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) → JoinsStand f pt.pos pt.phase s)
+    (stands : ∀ {f pi s}, src.fn? pt.fn = some f → info f pt.pos = some pi →
+      (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) → RowStands prm src f pt s)
     (act : ActId) :
     RowEnds (Control.Settled G) RowFine (sourceRowWith mk prm src info pt act) := by
   cases hf : src.fn? pt.fn with
   | none =>
     simp only [sourceRowWith, plain, hf]
-    exact .outside _ (fine_function _)
+    refine .outside _ ?_
+    split
+    · decide +kernel
+    · exact fine_function _
   | some f =>
     cases hi : info f pt.pos with
     | none =>
       simp only [sourceRowWith, plain, hf, hi]
       exact .outside _ (by decide +kernel)
     | some pi =>
-      cases stage : listStage? prm src pi.stmt pt.phase with
+      cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
       | some found =>
         obtain ⟨es, i, second⟩ := found
         simp only [sourceRowWith, plain, hf, hi, stage]
@@ -696,15 +857,23 @@ theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.cal
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
-        exact stmtRow_ends texts good info plain f pi (joins hf hi (.inl rfl))
+        exact stmtRow_ends texts good info plain f pi (stands hf hi (.inl rfl))
       | some m =>
         by_cases start : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left start]
           exact holdRow_ends good plain pi m _
-        · have stand : JoinsStand f pt.pos (if pt.phase = afterPartMove then 0 else pt.phase) m.stmt := by
-            split
-            · exact ⟨fun h => by omega, fun h => by omega⟩
-            · exact joins hf hi (.inr ⟨m, moves, rfl⟩)
+        · have here := stands hf hi (.inr ⟨m, moves, rfl⟩)
+          have stand : RowStands prm src f { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase }
+              m.stmt := by
+            by_cases second : pt.phase = afterPartMove
+            · rw [ite_eq_left second]
+              refine ⟨fun h => ?_, fun h => ?_, here.host, here.tail⟩
+              · have h : (0 : Nat) = 5 ∨ (0 : Nat) = 6 := h
+                omega
+              · have h : (0 : Nat) = 14 := h
+                omega
+            · rw [ite_eq_right second]
+              exact here
           have row := stmtRow_ends (act := act) texts good info
             (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase }) plain f
             { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope } stand
@@ -815,9 +984,9 @@ reasons with an owner that the code does not exclude, and goes on at such
 points. -/
 theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
     (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} (placed : c.Placed pt)
-    (joins : pt.caller = none → pt.phase ≠ memberReturnPhase → ∀ f pi s, c.base.source.fn? pt.fn = some f →
+    (stands : pt.caller = none → ∀ f pi s, c.base.source.fn? pt.fn = some f →
       posInfo f pt.pos = some pi → (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
-        JoinsStand f pt.pos pt.phase s) (act : ActId) :
+        RowStands c.base.params c.base.source f pt s) (act : ActId) :
     RowEnds (Control.Settled c.Placed) RowFine (Code.rowAt c pt act) := by
   show RowEnds (Control.Settled c.Placed) RowFine (c.rowAt pt act)
   cases site : c.siteAt pt with
@@ -828,12 +997,8 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
       · rw [site] at found
         cases found
     simp only [SiteCode.rowAt, site]
-    refine sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain ?_ act
-    intro f pi s fn info rows
-    by_cases ten : pt.phase = memberReturnPhase
-    · have ten : pt.phase = 10 := ten
-      exact ⟨fun h => by omega, fun h => by omega⟩
-    · exact joins plain ten f pi s fn info rows
+    exact sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain
+      (stands plain _ _ _) act
   | some s =>
     have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
     cases called : pt.caller with

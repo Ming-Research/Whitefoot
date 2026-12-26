@@ -55,6 +55,12 @@ private theorem name_reason (x : String) : s!"the name {x} is not in scope" ∉ 
   rw [String.append_assoc, String.toList_append, List.take_append_of_le_length (by decide)]
   decide
 
+private theorem instance_reason (x : String) : s!"no instance of {x} at a call position here" ∉ guardStops := by
+  apply begins
+  change ("no instance of " ++ x ++ " at a call position here").toList.take 3 ≠ _
+  rw [String.append_assoc, String.toList_append, List.take_append_of_le_length (by decide)]
+  decide
+
 private theorem literal_reason {t : Tok} {why : String} (h : literalValue t = .error why) : why ∉ guardStops := by
   unfold literalValue at h
   repeat' split at h
@@ -388,6 +394,7 @@ theorem withExpr_onlyReads (texts : ReaderTexts prm src) {e : Tree} {k : Held �
       exact absurd callee (ordinary ck kids)
     · exact .outside _ (by decide +kernel)
     · exact .outside _ (by decide +kernel)
+    · exact .outside _ (instance_reason _)
     · rename_i callee
       exact .outside _ (callee_reason texts callee)
   · exact .outside _ (by decide +kernel)
@@ -435,8 +442,8 @@ private theorem own_call {g : Tree} {ck : List Tree} (kids : g.kids = [.node "ca
 
 /-- A guard that writes nothing has no operand that consumes and is no call of
 the exchange. -/
-theorem guardWritesOf_nil {prm : RowParams} {src : Source} {s g : Tree} (h : guardWritesOf prm src s = [])
-    (guard : atomicGuard? s = some g) :
+theorem guardWritesOf_nil {prm : RowParams} {src : Source} {caller : String} {s g : Tree}
+    (h : guardWritesOf prm src caller s = []) (guard : atomicGuard? s = some g) :
     (∀ a ∈ operandsOf g, atomKeepsStore (s.tokens.length * 4 + 8) a = true) ∧
       ∀ ck, g.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) ≠ .exchange := by
   unfold guardWritesOf at h
@@ -479,29 +486,32 @@ private theorem accepted_guard {T : TypeTable} {a : AtomicStmt} (h : atomicRejec
     repeat' split at share
     all_goals cases share
 
-/-- Where chapter 12's judgments reject nothing of a source, the guard of each
-of its atomic statements writes nothing [SHARE-2, EXEC-3]. -/
-theorem guard_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}
+/-- Where chapter 12's judgments reject nothing of a source, they reject none
+of its atomic statements. -/
+theorem atomic_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}
     (accepted : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {p : SPos} {s : Tree}
-    (found : stmtAt f.body p = some s) (kind : s.stmt.prod = "atomic_stmt")
-    (named : atomicTargets s.stmt ≠ []) : guardWritesOf prm src s.stmt = [] := by
-  obtain ⟨a, view, writes⟩ : ∃ a, atomicStmtAt prm src ty f p = some a ∧
-      a.guardWrites = guardWritesOf prm src s.stmt := by
-    have is : (s.stmt.prod != "atomic_stmt") = false := by simp [kind]
-    cases targets : atomicTargets s.stmt with
-    | nil => exact absurd targets named
-    | cons t ts =>
-      obtain ⟨x, place⟩ := t
-      unfold atomicStmtAt
-      simp only [found, is, targets, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨_, rfl, rfl⟩
+    (found : stmtAt f.body p = some s) {a : AtomicStmt} (view : atomicStmtAt prm src ty f p = some a) :
+    atomicRejection ty.table a = none := by
   have mem : a ∈ atomicStmtsOf prm src ty :=
     List.mem_flatMap.mpr ⟨f, hf, List.mem_filterMap.mpr ⟨p, mem_bodyPositions found, view⟩⟩
   have silent : (atomicStmtsOf prm src ty).filterMap (atomicRejection ty.table) = [] := by
     unfold sourceRejections at accepted
     exact (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp accepted).1).2
+  exact List.filterMap_eq_nil_iff.mp silent a mem
+
+/-- Where chapter 12's judgments reject nothing of a source, the guard of each
+of its atomic statements writes nothing [SHARE-2, EXEC-3]. -/
+theorem guard_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}
+    (accepted : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {p : SPos} {s : Tree}
+    (found : stmtAt f.body p = some s) (kind : s.stmt.prod = "atomic_stmt") : guardWritesOf prm src f.name s.stmt = [] := by
+  obtain ⟨a, view, writes⟩ : ∃ a, atomicStmtAt prm src ty f p = some a ∧
+      a.guardWrites = guardWritesOf prm src f.name s.stmt := by
+    have is : (s.stmt.prod != "atomic_stmt") = false := by simp [kind]
+    unfold atomicStmtAt
+    simp only [found, is, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨_, rfl, rfl⟩
   rw [← writes]
-  exact accepted_guard (List.filterMap_eq_nil_iff.mp silent a mem)
+  exact accepted_guard (atomic_of_accepted accepted hf found view)
 
 end SourceGuards
 
@@ -515,14 +525,14 @@ theorem atomicHeaderBy_onlyReads {prm : RowParams} {src : Source} {ty : SourceTy
   obtain ⟨f, pi, fn, info, kind⟩ := stands
   simp only [atomicHeaderBy, fn, info]
   split
-  · rename_i x target ro targets access
+  · rename_i x target ro _ access
     have read := info
     unfold posInfo at read
     obtain ⟨s, found, same⟩ := Option.map_eq_some_iff.mp read
     have stmt : pi.stmt = s.stmt := by subst same; rfl
     have fuel : pi.fuel = s.stmt.tokens.length * 4 + 8 := by subst same; rfl
     have silent := SourceGuards.guard_of_accepted accepted (List.mem_of_find?_eq_some fn) found
-      (by rw [← stmt]; exact kind) (by rw [← stmt, targets]; exact List.cons_ne_nil _ _)
+      (by rw [← stmt]; exact kind)
     refine SourceGuards.atomicHeader_onlyReads texts (fun g guard => ?_) (fun g guard => ?_) vs
     · rw [fuel]
       exact (SourceGuards.guardWritesOf_nil silent (by rw [← stmt]; exact guard)).1

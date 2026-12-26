@@ -12,8 +12,9 @@ begins one is called inside another, which chapter 7's bodies say of
 themselves (`WaitsFormed`), and a strand of a run they realize holds what its
 own statements took (`BeginsUnheld`). It names an object by a handle its row
 leaves in the store, and the count of handles says that such an object exists
-and has a handle that has not ended. So none of the three reasons of a
-beginning is one a strand is stuck for (`statementStops_never`).
+and has a handle that has not ended. So no reason of a beginning is one a
+strand is stuck for, nor is a self-tail call inside an atomic block, which no
+row of an accepted source gives (`RowStands`, `statementStops_never`).
 
 A guard is evaluated once its strand owes nothing. It makes reads alone, since
 the source is accepted, reads no one-word cell before the statement's point,
@@ -125,7 +126,8 @@ theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code
     | beginning running frames ran at_ _ =>
       obtain ⟨none_, runs⟩ := begins keeps exits starts here run unheld running frames ran
       exact fun _ => at_.elim (fun held => held none_) (runs _)
-    | returning _ _ _ _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
+    | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
+    | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
       subst eq
       decide +kernel
     | guard _ _ _ _ _ _ _ mem =>
@@ -147,7 +149,8 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     | beginning _ _ _ _ mem =>
       have apart : ∀ r ∈ statementStops, r ∉ guardStops := by decide +kernel
       exact apart why mem
-    | returning _ _ _ _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
+    | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
+    | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
       subst eq
       decide +kernel
     | @guard st o hd seen next live found due mode words alone test _ =>

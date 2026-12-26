@@ -28,13 +28,14 @@ def BindsStart (body : List Tree) (k : SPos × String) : Prop :=
 
 /-- What the points of a source owe: each binding statement's starting call
 started before the point and joined past it. A return joins the calls that
-stand as whole statements at phase 14 or before phase 9, so no context of one
-is left at the phases 9 and 4 that follow. -/
+stand as whole statements at phase 14 or before phase 9, and a self-tail
+transfer before phase 16, so no context of one is left at the phases 9 and 4
+and at 16. -/
 def sourceOwing (src : Source) : Owing SourcePt (SPos × String) where
   owes pt k := pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧ ∃ f, src.fn? pt.fn = some f ∧
     Owed f.body pt.pos pt.phase k.1 ∧ BindsStart f.body k
   whole pt := pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧ pt.phase ≠ 4 ∧ pt.phase ≠ 9 ∧
-    ∃ f, src.fn? pt.fn = some f ∧ startsWhole f.body = true
+    pt.phase ≠ 16 ∧ ∃ f, src.fn? pt.fn = some f ∧ startsWhole f.body = true
   place act k := Place.binding act (binderName k.2 k.1)
 
 /-- A point of the source's own rows, whose phase fits its statement. -/
@@ -45,6 +46,7 @@ def Steady (src : Source) (pt : SourcePt) : Prop :=
 def Control.Onto {P : Type} (G : P → Prop) : Control P → Prop
   | .goto n => G n
   | .call e _ _ r => G e ∧ G r
+  | .tail e _ _ => G e
   | .start e _ _ n _ => G e ∧ G n
   | .join n => G n
   | .joinOne _ n => G n
@@ -54,6 +56,7 @@ def Control.Onto {P : Type} (G : P → Prop) : Control P → Prop
   | .scopeExit _ _ n => G n
   | .atomicBegin _ _ n => G n
   | .atomicEnd n => G n
+  | .host _ _ _ _ _ n => G n
   | _ => True
 
 /-- What a control of the row at `p` keeps. -/
@@ -100,12 +103,11 @@ theorem updateOf_fn {u : UpdateCall} (h : updateOf prm src s = some u) : src.fn?
   split at h
   · rename_i found
     obtain ⟨e, _, call⟩ := Option.bind_eq_some_iff.1 found
-    have fn := callOf_fn call
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h
-         exact fn)
+    split at h
+    · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.1 h
+      cases eq
+      exact callOf_fn call
+    · cases h
   · cases h
 
 /-! ## What a point owes -/
@@ -162,6 +164,49 @@ theorem entry_steady {e : SourcePt} {ps : List Passed} (h : entryWith g = (e, ps
   obtain ⟨_, phase, plain, _⟩ := entry_shape h
   exact ⟨plain, by rw [phase]; decide, fun _ _ => by rw [phase]; exact .begin (.inl rfl)⟩
 
+/-- An instance whose definition is supplied enters it at the first point of a
+function that is none of the source's. -/
+abbrev Supplies (src : Source) (t : CallTarget) : Prop :=
+  ∀ entry, t.kind = .supplied entry → entry.caller = none ∧ entry.phase = 0 ∧ src.fn? entry.fn = none
+
+theorem instance_supplies (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) : Supplies src t := by
+  obtain ⟨at_, given⟩ := instanceOf?_target h
+  exact fun entry kind => texts.supplied _ _ _ _ given kind
+
+theorem bound_supplies (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {o : Option Tree}
+    {t : CallTarget} {as : List Tree}
+    (h : (o.bind fun c => instanceOf? prm src caller marked (.node "expr" [c])) = some (t, as)) : Supplies src t := by
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 h
+  exact instance_supplies texts found
+
+theorem update_supplies (texts : ReaderTexts prm src) {caller : String} {u : TargetUpdate}
+    (h : targetUpdateOf? prm src caller s = some u) : Supplies src u.target := by
+  unfold targetUpdateOf? at h
+  split at h
+  · rename_i found
+    obtain ⟨e, _, found⟩ := Option.bind_eq_some_iff.1 found
+    split at h
+    · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.1 h
+      cases eq
+      exact instance_supplies texts found
+    · cases h
+  · cases h
+
+/-- A supplied definition's entry owes nothing. -/
+theorem supplied_clear {t : CallTarget} (supplies : Supplies src t) {e : SourcePt} (kind : t.kind = .supplied e) :
+    (sourceOwing src).Clear e := by
+  rintro k ⟨_, _, f, found, _⟩
+  rw [(supplies e kind).2.2] at found
+  cases found
+
+theorem supplied_steady {t : CallTarget} (supplies : Supplies src t) {e : SourcePt} (kind : t.kind = .supplied e) :
+    Steady src e := by
+  obtain ⟨plain, zero, none_⟩ := supplies e kind
+  refine ⟨plain, by rw [zero]; decide, fun f found => ?_⟩
+  rw [none_] at found
+  cases found
+
 /-! ## The statement of a row -/
 
 /-- The row of statement `s` at `pt` is one of the statement `t` of the source
@@ -209,7 +254,7 @@ theorem owes (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) {k : SPos × String}
   rw [owed_plain plain.1 plain.2]
 
 theorem starts_whole (h : (sourceOwing src).whole pt0) : startsWhole f.body = true := by
-  obtain ⟨_, _, _, _, f', fn', whole⟩ := h
+  obtain ⟨_, _, _, _, _, f', fn', whole⟩ := h
   rw [C.fn0] at fn'
   cases fn'
   exact whole
@@ -217,9 +262,9 @@ theorem starts_whole (h : (sourceOwing src).whole pt0) : startsWhole f.body = tr
 theorem next (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (fn : src.fn? n.fn = some f) (plain : n.caller = none)
     (g : Goes f.body pt.pos (n.pos, n.phase)) : Next src pt0 n := by
   obtain ⟨owed, fits, runs⟩ := g
-  refine ⟨⟨fun k => ?_, fun whole => ⟨plain, runs.2.2, runs.1, runs.2.1, f, fn, C.starts_whole whole⟩⟩, plain,
-    runs.2.2, fun f' fn' => ?_⟩
-  · rw [C.owes five six, owes_point fn plain runs.2.2]
+  refine ⟨⟨fun k => ?_, fun whole => ⟨plain, runs.2.2.1, runs.1, runs.2.1, runs.2.2.2, f, fn,
+    C.starts_whole whole⟩⟩, plain, runs.2.2.1, fun f' fn' => ?_⟩
+  · rw [C.owes five six, owes_point fn plain runs.2.2.1]
     exact and_congr_left fun _ => owed k.1
   · rw [fn] at fn'
     cases fn'
@@ -228,7 +273,7 @@ theorem next (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (fn : src.fn? n.fn =
 omit C in
 theorem goes_whole (fn : src.fn? n.fn = some f) (plain : n.caller = none) (g : Goes f.body pt.pos (n.pos, n.phase))
     (whole : startsWhole f.body = true) : (sourceOwing src).whole n :=
-  ⟨plain, g.runs.2.2, g.runs.1, g.runs.2.1, f, fn, whole⟩
+  ⟨plain, g.runs.2.2.1, g.runs.1, g.runs.2.1, g.runs.2.2.2, f, fn, whole⟩
 
 /-- A point past the joins of a return, at the same statement. -/
 theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBinding? t = none)
@@ -266,19 +311,23 @@ theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBindi
     · refine absurd ?_ not9
       rcases C.phase with eq | ⟨zero, _⟩ <;> omega
     · exact absurd starts no
-    · exact ⟨C.plain, ten, (by decide : (14 : Nat) ≠ 4), (by decide : (14 : Nat) ≠ 9), f, C.fn, starts⟩
+    · exact ⟨C.plain, ten, (by decide : (14 : Nat) ≠ 4), (by decide : (14 : Nat) ≠ 9),
+        (by decide : (14 : Nat) ≠ 16), f, C.fn, starts⟩
   · have fn' : src.fn? pt.fn = some f' := fn'
     rw [C.fn] at fn'
     cases fn'
     exact fits
 
-/-- A join of every context goes on at phase 9. -/
-theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body pt.pos 0 x) :
-    Onward src pt0 act (.join { pt with phase := 9 }) := by
-  have ten : (9 : Nat) ≠ memberReturnPhase := by decide
+/-- A join of every context goes on at phase 9 of a return, or at phase 16 of
+a self-tail transfer. -/
+theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body pt.pos 0 x) {ph : Nat}
+    (at_ : ph = 9 ∨ ph = 16) : Onward src pt0 act (.join { pt with phase := ph }) := by
+  have ten : ph ≠ memberReturnPhase := by
+    show ph ≠ 10
+    omega
   refine ⟨fun k owes => ?_, C.plain, ten, fun f' fn' => ?_⟩
-  · have owes := (owes_point (n := { pt with phase := 9 }) C.fn C.plain ten).1 owes
-    exact empty _ ((owed_plain (phase := 9) (by decide) (by decide)).1 owes.1)
+  · have owes := (owes_point (n := { pt with phase := ph }) C.fn C.plain ten).1 owes
+    exact empty _ ((owed_plain (phase := ph) (by omega) (by omega)).1 owes.1)
   · have fn' : src.fn? pt.fn = some f' := fn'
     rw [C.fn] at fn'
     cases fn'
@@ -288,11 +337,11 @@ theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body p
       cases at'
       rw [other] at start
       cases start
-    · have h : (9 : Nat) = 5 ∨ (9 : Nat) = 6 := h
+    · have h : ph = 5 ∨ ph = 6 := h
       omega
-    · have h : (9 : Nat) = 14 := h
+    · have h : ph = 14 := h
       omega
-    · have h : (9 : Nat) = 12 ∨ (9 : Nat) = 13 := h
+    · have h : ph = 12 ∨ ph = 13 := h
       omega
 
 /-- A return where nothing is owed. -/
@@ -306,6 +355,20 @@ theorem returns (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (empty : ∀ x, �
   · refine not4 ?_
     rcases C.phase with eq | ⟨zero, _⟩ <;> omega
   · refine not9 ?_
+    rcases C.phase with eq | ⟨zero, _⟩ <;> omega
+  · exact no starts
+
+/-- A self-tail transfer where nothing is owed, past the join of the contexts
+whose results no binding receives. -/
+theorem transfers (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (empty : ∀ x, ¬ Owed f.body pt.pos 0 x)
+    (no : pt.phase = 16 ∨ ¬ startsWhole f.body = true) {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} : Onward src pt0 act (.tail (entryWith f).1 args rel) := by
+  have self : src.fn? f.name = some f := fn_self C.fn
+  refine ⟨⟨entry_clear (ps := (entryWith f).2) self rfl, fun k owes => empty _ ((C.owes five six).1 owes).1,
+    fun whole => ?_⟩, entry_steady (g := f) (ps := (entryWith f).2) rfl⟩
+  have starts := C.starts_whole whole
+  rcases no with at_ | no
+  · refine whole.2.2.2.2.1 ?_
     rcases C.phase with eq | ⟨zero, _⟩ <;> omega
   · exact no starts
 
@@ -340,7 +403,7 @@ theorem of_updateRow {u : UpdateCall} (found : src.fn? u.fn.name = some u.fn) {r
     RowFinishes (Onward src pt0 act) (updateRow (fun q _ => q) prm src act scope fuel u resume) := by
   cases entry : entryWith u.fn with
   | mk e ps =>
-    unfold updateRow
+    unfold updateRow takeUpdated
     apply RowFinishes.of_withPlace
     intro q
     cases resume with
@@ -356,6 +419,58 @@ theorem of_updateRow {u : UpdateCall} (found : src.fn? u.fn.name = some u.fn) {r
       split
       · exact .consume _ _ fun _ => RowFinishes.of_withArgs fun _ => ends _ _
       · exact .read _ _ fun _ => RowFinishes.of_withArgs fun _ => ends _ _
+
+/-- A call of a function with no source body enters its supplied definition or
+calls the host, and resumes as given. -/
+theorem of_enterTarget {t : CallTarget} (supplies : Supplies src t) {hs : List Held} {dest : Place}
+    {resume : Option SourcePt} (hr : ∀ r, resume = some r → Next src pt0 r) :
+    RowFinishes (Onward src pt0 act) (enterTarget (fun q _ => q) t hs dest resume) := by
+  unfold enterTarget
+  refine RowFinishes.of_withPassed fun args => ?_
+  cases resume with
+  | none => exact .outside _
+  | some r =>
+    have back := hr r rfl
+    cases kind : t.kind with
+    | supplied entry =>
+      exact .finish _ ⟨⟨supplied_clear supplies kind, back.1⟩, supplied_steady supplies kind, back.2⟩
+    | host fn writes ends =>
+      dsimp only
+      repeat' first
+        | exact .outside _
+        | exact .finish _ back
+        | exact .finish _ ⟨trivial, trivial⟩
+        | split
+
+theorem of_targetRow {t : CallTarget} (supplies : Supplies src t) {as : List Tree} {dest : Place}
+    {resume : Option SourcePt} (hr : ∀ r, resume = some r → Next src pt0 r) :
+    RowFinishes (Onward src pt0 act) (targetRow (fun q _ => q) prm src act scope fuel t as dest resume) :=
+  RowFinishes.of_withAtoms fun _ => of_enterTarget supplies hr
+
+theorem of_targetUpdateRow {u : TargetUpdate} (supplies : Supplies src u.target) {resume : Option SourcePt}
+    (hr : ∀ r, resume = some r → Next src pt0 r) :
+    RowFinishes (Onward src pt0 act) (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume) := by
+  unfold targetUpdateRow takeUpdated
+  refine RowFinishes.of_withPlace fun q => ?_
+  split
+  · exact .consume _ _ fun _ => RowFinishes.of_withAtoms fun _ => of_enterTarget supplies hr
+  · exact .read _ _ fun _ => RowFinishes.of_withAtoms fun _ => of_enterTarget supplies hr
+
+/-- A start of a function with no source body enters its supplied definition;
+one of a host function has no row. -/
+theorem of_startTargetRow {t : CallTarget} {as : List Tree} {dest : Option Place} {resume : Option SourcePt}
+    (h : ∀ e args r walk, t.kind = .supplied e → resume = some r → Onward src pt0 act (.start e args dest r walk)) :
+    RowFinishes (Onward src pt0 act) (startTargetRow (fun q _ => q) prm src act scope fuel t as dest resume) := by
+  unfold startTargetRow
+  refine RowFinishes.of_withAtoms fun hs => RowFinishes.of_withPassed fun args => ?_
+  split
+  · exact .outside _
+  · cases kind : t.kind with
+    | supplied entry =>
+      cases resume with
+      | none => exact .outside _
+      | some r => exact .finish _ (h _ _ _ _ kind rfl)
+    | host fn writes ends => cases resume <;> exact .outside _
 
 theorem of_apply {op : ObjectOp} {h : Held} {dest : Place} (hn : Next src pt0 n) :
     RowFinishes (Onward src pt0 act) (op.apply h dest n) := by
@@ -394,6 +509,12 @@ theorem some_next {q r : SourcePt} (h : some q = some r) (hq : Next src pt0 q) :
   cases h
   exact hq
 
+/-- A start of a supplied definition whose result no binding receives. -/
+theorem started_supplied {t : CallTarget} (supplies : Supplies src t) {e : SourcePt} (kind : t.kind = .supplied e)
+    (h : Next src pt0 n ∧ (sourceOwing src).whole n) {args : List (String × Held)}
+    {walk : Option (Owned → List ObjId)} : Onward src pt0 act (.start e args none n walk) :=
+  ⟨⟨supplied_clear supplies kind, h.1.1, h.2⟩, supplied_steady supplies kind, h.1.2⟩
+
 /-- A start whose result no binding receives. -/
 theorem started {e : SourcePt} {ps : List Passed} (found : src.fn? g.name = some g) (entry : entryWith g = (e, ps))
     (h : Next src pt0 n ∧ (sourceOwing src).whole n) {args : List (String × Held)}
@@ -418,11 +539,25 @@ theorem own_quiet {ph : Nat} (h : ph = 1 ∨ ph = 2 ∨ ph = 3 ∨ ph = 8 ∨ ph
   unfold Quiet
   omega
 
+/-- Where a self-tail transfer makes no join first, it is past the join or its
+function starts no call as a whole statement. -/
+theorem tail_phase {phase ph : Nat} {starts : Bool} (at_ : (ph == 0 || ph == 16) = true)
+    (no : ¬ (ph == 0 && starts) = true) (eq : phase = ph) : phase = 16 ∨ ¬ starts = true := by
+  subst eq
+  cases starts with
+  | false => exact .inr (by simp)
+  | true =>
+    left
+    simp only [Bool.or_eq_true, beq_iff_eq] at at_
+    simp only [Bool.and_true, beq_iff_eq] at no
+    omega
+
 set_option maxHeartbeats 8000000 in
 /-- The row of a statement other than a binding statement of a starting call
 goes on at points that owe what the statement does, and returns only where it
 owes nothing. -/
-theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands src scope pt0 pt f t pi.stmt)
+theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : ReaderTexts prm src)
+    (C : Stands src scope pt0 pt f t pi.stmt)
     (next_ : pi.next = followingWith f.body pt.pos) (other : spawnBinding? t = none) :
     RowFinishes (Onward src pt0 act) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have others : ∀ t', stmtAt f.body pt.pos = some t' → spawnBinding? t' = none := by
@@ -567,22 +702,22 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     exact ended empty (h.elim .inr fun h => .inl ⟨.inr h.1, .inr (.inr h.2)⟩)
   have atEnd : (pt.phase = 4 ∨ pt.phase = 9 ∨ pt.phase = 14) → ∀ x, ¬ Owed f.body pt.pos 0 x := C.fits.ends
   -- The starts.
-  have noStart : pi.stmt.prod = "let_stmt" → ∀ {rhs e r}, pi.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
-      rhs.kids.find? (·.prod == "expr") = some e → spawnOf prm src e = some r → False := by
-    intro prod rhs e r right expr start
-    have := let_start accepts (List.mem_of_find?_eq_some C.fn) C.at' C.carried prod right expr start
+  have noStart : pi.stmt.prod = "let_stmt" → ∀ {rhs e}, pi.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
+      rhs.kids.find? (·.prod == "expr") = some e → (∃ ck, spawnCall? e = some ck) → False := by
+    rintro prod rhs e right expr ⟨ck, call⟩
+    have := (let_start accepts (List.mem_of_find?_eq_some C.fn) C.at' C.carried prod right expr call).1
     rw [other] at this
     cases this
-  have wholeStart : pi.stmt.prod = "expr_stmt" → ∀ {c rest r}, pi.stmt.kids = c :: rest →
-      spawnOf prm src (.node "expr" [c]) = some r → ∀ a, pi.next = some a →
+  have wholeStart : pi.stmt.prod = "expr_stmt" → ∀ {c rest}, pi.stmt.kids = c :: rest →
+      (∃ ck, spawnCall? (.node "expr" [c]) = some ck) → ∀ a, pi.next = some a →
         Next src pt0
           { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
             phase := (stmtContinuation info f pt.pos a).1.2 } ∧
         (sourceOwing src).whole
           { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
             phase := (stmtContinuation info f pt.pos a).1.2 } := by
-    intro prod c rest r kids start a h
-    exact ⟨resumed a h, Stands.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids start)⟩
+    rintro prod c rest kids ⟨ck, call⟩ a h
+    exact ⟨resumed a h, Stands.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids call)⟩
   clear edge_ tests completing next_
   simp only [stmtRow]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
@@ -591,7 +726,8 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     | with_reducible exact .outside _
     | exact absurd (by assumption) five
     | exact absurd (by assumption) six
-    | exact (noStart (by assumption) (by assumption) (by assumption) (by assumption)).elim
+    | exact (noStart (by assumption) (by assumption) (by assumption) (spawnOf_marked (by assumption))).elim
+    | exact (noStart (by assumption) (by assumption) (by assumption) (instance_call (by assumption))).elim
     | with_reducible apply RowFinishes.write
     | with_reducible apply RowFinishes.of_writeAll
     | (with_reducible apply RowFinishes.consume; intro)
@@ -603,7 +739,6 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     | (with_reducible apply RowFinishes.of_withExprs; intro)
     | (with_reducible apply RowFinishes.of_takeHeld; intro)
     | (with_reducible apply RowFinishes.of_takeOne; intro)
-    | (with_reducible apply RowFinishes.of_takeList; intro)
     | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
     | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
        first
@@ -626,6 +761,22 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
          | exact map_next eq resumed
          | exact map_next eq fun _ _ => own (ph := 3) (by omega)
          | exact map_next eq fun _ h => goes (continues (given (by assumption) (by assumption) h)))
+    | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
+       refine of_targetRow (by first
+         | exact instance_supplies texts (by assumption)
+         | exact bound_supplies texts (by assumption)) fun _ eq => ?_
+       first
+         | exact some_next eq (own (by omega))
+         | exact map_next eq resumed
+         | exact map_next eq fun _ h => goes (continues (given (by assumption) (by assumption) h)))
+    | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
+       exact of_targetUpdateRow (update_supplies texts (by assumption)) fun _ eq => map_next eq resumed)
+    | (with_reducible show RowFinishes _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
+       exact of_startTargetRow fun _ _ _ _ kind eq => started_supplied (instance_supplies texts (by assumption)) kind
+         (map_whole eq (wholeStart (by assumption) (by assumption) (instance_call (by assumption)))))
+    | (with_reducible show RowFinishes _ (tailRow _ _ _ _ _ _ _ _ _ _)
+       exact RowFinishes.of_tailRow fun _ _ => C.transfers five six (leaves (.inl (by assumption)))
+         (tail_phase (by assumption) (by assumption) (by first | rfl | assumption)))
     | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
        exact of_updateRow (updateOf_fn (by assumption)) fun _ eq => map_next eq resumed)
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
@@ -645,27 +796,18 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
          | exact C.returns five six (atEnd (.inr (.inl (by assumption)))) (.inr (.inl (by assumption)))
          | exact C.returns five six (leaves (.inl (by assumption))) (.inr (.inr (by assumption)))
          | exact C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr (.inr (by assumption)))
-         | exact C.joined other (atEnd (.inr (.inr (by assumption))))
-         | exact C.joined other (leaves (.inl (by assumption)))
-         | exact C.joined other (leaves (.inr ⟨by assumption, _, by assumption⟩))
+         | exact C.joined other (atEnd (.inr (.inr (by assumption)))) (.inl rfl)
+         | exact C.joined other (leaves (.inl (by assumption))) (by first | exact .inl rfl | exact .inr rfl)
+         | exact C.joined other (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl rfl)
          | exact ended (atEnd (.inr (.inl (by assumption)))) (.inl ⟨.inl rfl, .inr (.inl (by assumption))⟩)
          | exact ended (leaves (.inl (by assumption))) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
          | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
          | exact started (spawnOf_fn (by assumption)) (by first | assumption | rfl)
-             (map_whole (by assumption) (wholeStart (by assumption) (by assumption) (by assumption))))
+             (map_whole (by assumption) (wholeStart (by assumption) (by assumption) (spawnOf_marked (by assumption)))))
     | dsimp only
     | split
 
 /-! ## The rows of a binding statement of a starting call -/
-
-/-- A value of a call that names no callee is none. -/
-theorem no_callee {e : Tree} {ck : List Tree} {k : Held → Row SourcePt} (kids : e.kids = [.node "call" ck])
-    (none_ : ck.find? (·.prod == "callee") = none) :
-    withExpr prm src act scope fuel e k = .outside "a call with no callee" := by
-  have node : (Tree.node "call" ck).kids = ck := rfl
-  have unnamed : resolveCall prm src (.node "call" ck) = .unresolved "a call with no callee" := by
-    simp only [resolveCall, node, none_]
-  simp only [withExpr, kids, unnamed]
 
 /-- A binding statement's row starts the call the statement binds. -/
 theorem carried_binding {x : String} {ck0 : List Tree} (h : SourceStarts.Carries scope t.stmt s)
@@ -678,10 +820,10 @@ theorem carried_binding {x : String} {ck0 : List Tree} (h : SourceStarts.Carries
     exact ⟨a, y, b, c, ck, shape, name, form, same, marked⟩
 
 /-- In an accepted source the callee of a binding statement's starting call is
-a function of the source. -/
+one such a call may have. -/
 theorem binding_callee (accepts : sourceRejections prm src ty = []) (hf : f ∈ src.fns) {pos : SPos} {x : String}
     {ck : List Tree} (at' : stmtAt f.body pos = some t) (start : spawnBinding? t = some (x, ck)) :
-    ∃ g gf, prm.callee src (callPath (.node "call" ck)) = .function g ∧ src.fn? g = some gf := by
+    Startable prm src f.name (.node "call" ck) := by
   obtain ⟨a, y, b, c, shape, _, _, marked⟩ := binding_shape start
   have rhs : Below 1 t.stmt (.node "ordinary_let_rhs" [.node "expr" [.node "call" ck], .leaf c]) :=
     (Below.refl _).kid (by rw [shape]; simp [letCall, Tree.kids]) (by simp [Tree.prod])
@@ -707,21 +849,21 @@ theorem binds_iff {x : String} {ck : List Tree} {pos : SPos} {k : SPos × String
 here on. -/
 theorem starts_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt f t s)
     (zero : pt.phase = 0 ∨ pt.phase = 11)
-    (start : spawnBinding? t = some (x, ck)) {e r : SourcePt} {ps : List Passed} (found : src.fn? g.name = some g)
-    (entry : entryWith g = (e, ps)) (resume : (followingWith f.body pt.pos).map (fun q : Arrival =>
+    (start : spawnBinding? t = some (x, ck)) {e r : SourcePt} (clear : (sourceOwing src).Clear e)
+    (steady : Steady src e) (resume : (followingWith f.body pt.pos).map (fun q : Arrival =>
       ({ fn := pt.fn, pos := q.1.1, phase := q.1.2 } : SourcePt)) = some r) {args : List (String × Held)}
     {walk : Option (Owned → List ObjId)} :
     Onward src pt0 act (.start e args (some (Place.binding act (binderName x pt.pos))) r walk) := by
   obtain ⟨a, next, rfl⟩ := Option.map_eq_some_iff.1 resume
   have lands := (following_lands C.at' next).fits
   have binds : BindsStart f.body (pt.pos, x) := ⟨t, ck, C.at', start⟩
-  refine ⟨⟨entry_clear found entry, (pt.pos, x), rfl, ?_, fun k => ?_, fun whole =>
-    ⟨rfl, lands.2.2.2, lands.2.1, lands.2.2.1, f, C.fn, C.starts_whole whole⟩⟩, entry_steady entry, rfl, lands.2.2.2,
-      fun f' fn' => ?_⟩
+  refine ⟨⟨clear, (pt.pos, x), rfl, ?_, fun k => ?_, fun whole =>
+    ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, C.fn, C.starts_whole whole⟩⟩, steady, rfl,
+      lands.2.2.2.1, fun f' fn' => ?_⟩
   · rw [C.owes (by omega) (by omega)]
     exact fun h => not_own C.at' h.1
   · rw [C.owes (by omega) (by omega),
-      owes_point (n := { fn := pt.fn, pos := a.1.1, phase := a.1.2 }) C.fn rfl lands.2.2.2]
+      owes_point (n := { fn := pt.fn, pos := a.1.1, phase := a.1.2 }) C.fn rfl lands.2.2.2.1]
     have owed : Owed f.body a.1.1 a.1.2 k.1 ↔ Owed f.body pt.pos 0 k.1 ∨ k.1 = pt.pos :=
       (following_owed C.at' next).trans (after_start C.at' start)
     constructor
@@ -752,7 +894,7 @@ theorem joins_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt
   have owes0 : ∀ k, (sourceOwing src).owes pt0 k ↔ Owed f.body pt.pos 5 k.1 ∧ BindsStart f.body k := fun k => by
     rw [owes_point C.fn0 C.samePlain C.ten0, C.samePos, five0]
   refine ⟨⟨(pt.pos, x), rfl, (owes0 _).2 ⟨own_owed C.at' start, t, ck, C.at', start⟩, fun k => ?_, fun whole =>
-    ⟨plain, ten, by omega, by omega, f, fn, C.starts_whole whole⟩⟩, plain, ten, fun f' fn' => ?_⟩
+    ⟨plain, ten, by omega, by omega, by omega, f, fn, C.starts_whole whole⟩⟩, plain, ten, fun f' fn' => ?_⟩
   · rw [owes0, owes_point fn plain ten, owed]
     constructor
     · rintro ⟨⟨owes, ne⟩, binds⟩
@@ -766,7 +908,8 @@ theorem joins_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt
 
 set_option maxHeartbeats 2000000 in
 /-- The rows of a binding statement of a starting call. -/
-theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands src scope pt0 pt f t pi.stmt)
+theorem binding_onward (accepts : sourceRejections prm src ty = []) (texts : ReaderTexts prm src)
+    (C : Stands src scope pt0 pt f t pi.stmt)
     (next_ : pi.next = followingWith f.body pt.pos) {x : String} {ck0 : List Tree}
     (start : spawnBinding? t = some (x, ck0)) :
     RowFinishes (Onward src pt0 act) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
@@ -807,20 +950,23 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
   have plainCall : callOf prm src e = none := callOf_none call
   have noObject : objectOf prm src e = none := objectOf_none call
   have phases : (pt.phase = 0 ∨ pt.phase = 11) ∨ pt.phase = 5 ∨ pt.phase = 6 := by omega
-  have callee : (∃ r, spawnOf prm src e = some r) ∨ ck.find? (·.prod == "callee") = none := by
-    refine spawnOf_some call ?_
-    have := binding_callee accepts (List.mem_of_find?_eq_some C.fn) C.at' start
-    simp only [callPath, Tree.kids, same.2] at this ⊢
-    exact this
+  have unmarked : instanceOf? prm src pt.fn none e = none := instanceOf_unmarked call
+  have callee : Startable prm src pt.fn (.node "call" ck) := by
+    have callee := binding_callee accepts (List.mem_of_find?_eq_some C.fn) C.at' start
+    rw [C.name] at callee
+    exact same.startable callee
   rcases phases with begins | five | six
   · -- The start, at phase 0 or in the second row.
-    rcases callee with ⟨⟨g, as⟩, spawn⟩ | none_
-    · have starts : ∀ args r, (followingWith f.body pt.pos).map (fun q : Arrival =>
+    cases spawn : spawnOf prm src e with
+    | some r =>
+      obtain ⟨g, as⟩ := r
+      have starts : ∀ args r, (followingWith f.body pt.pos).map (fun q : Arrival =>
           ({ fn := pt.fn, pos := q.1.1, phase := q.1.2 } : SourcePt)) = some r →
           RowFinishes (Onward src pt0 act)
             (.finish (.start (entryWith g).1 args (some (Place.binding act (binderName x pt.pos))) r none)) :=
         fun _ _ resume =>
-          .finish _ (starts_binding (ps := (entryWith g).2) C begins start (spawnOf_fn spawn) rfl resume)
+          .finish _ (starts_binding C begins start (entry_clear (ps := (entryWith g).2) (spawnOf_fn spawn) rfl)
+            (entry_steady (g := g) (ps := (entryWith g).2) rfl) resume)
       rcases begins with h | h <;>
         simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn,
           no0, no11, name, next_, Bool.false_eq_true, Option.isNone_some, ↓reduceIte] <;>
@@ -831,14 +977,28 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
          · split
            · exact starts _ _ (by assumption)
            · exact .outside _)
-    · have spawn : spawnOf prm src e = none := by simp [spawnOf, call, resolveCall, Tree.kids, none_]
-      have row : stmtRow (fun q _ => q) prm src info pt act f pi = .outside "a call with no callee" := by
+    | none =>
+      cases given : instanceOf? prm src pt.fn (some "spawn") e with
+      | some r =>
+        obtain ⟨target, as⟩ := r
+        have supplies := instance_supplies texts given
+        have starts : RowFinishes (Onward src pt0 act) (startTargetRow (fun q _ => q) prm src act pi.scope pi.fuel
+            target as (some (Place.binding act (binderName x pt.pos))) ((followingWith f.body pt.pos).map
+              (fun q : Arrival => ({ fn := pt.fn, pos := q.1.1, phase := q.1.2 } : SourcePt)))) :=
+          of_startTargetRow fun _ _ _ _ entry resume =>
+            starts_binding C begins start (supplied_clear supplies entry) (supplied_steady supplies entry) resume
         rcases begins with h | h <;>
-          simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn, noObject,
-            no_callee inner none_, no0, no11, Bool.false_eq_true,
-            ↓reduceIte]
-      rw [row]
-      exact .outside _
+          (simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn, noObject,
+            unmarked, given, no0, no11, name, next_, Bool.false_eq_true, ↓reduceIte]
+           exact starts)
+      | none =>
+        obtain ⟨why, refused⟩ := no_start (act := act) (scope := pi.scope) (fuel := pi.fuel) call callee spawn
+        have row : stmtRow (fun q _ => q) prm src info pt act f pi = .outside why := by
+          rcases begins with h | h <;>
+            simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn, noObject,
+              unmarked, given, refused, no0, no11, Bool.false_eq_true, ↓reduceIte]
+        rw [row]
+        exact .outside _
   · -- A join point.
     have owed := fun j x' => joined_owed (j := j) (x := x') C.at' start block
     simp only [stmtRow, five, early5, own, block, kind, ↓reduceIte]
@@ -868,9 +1028,10 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     have six0 : pt0.phase = 6 := by
       rcases C.phase with eq | ⟨zero, _⟩ <;> omega
     refine ⟨⟨fun k => ?_, fun whole =>
-      ⟨rfl, lands.2.2.2, lands.2.1, lands.2.2.1, f, fnName, C.starts_whole whole⟩⟩, rfl, lands.2.2.2, fun f' fn' => ?_⟩
+      ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, fnName, C.starts_whole whole⟩⟩, rfl,
+        lands.2.2.2.1, fun f' fn' => ?_⟩
     · rw [owes_point C.fn0 C.samePlain C.ten0, C.samePos, six0,
-        owes_point (n := { fn := f.name, pos := a.1.1, phase := a.1.2 }) fnName rfl lands.2.2.2]
+        owes_point (n := { fn := f.name, pos := a.1.1, phase := a.1.2 }) fnName rfl lands.2.2.2.1]
       exact and_congr_left fun _ => target_owed C.at' start block target
     · have fn' : src.fn? f.name = some f' := fn'
       rw [fnName] at fn'
@@ -894,13 +1055,17 @@ theorem of_holdRow {m : PartMove} {second : Nat} (h : Next src pt0 { pt with pha
       simp only [holdAll]
       exact RowFinishes.of_withAtom fun v => .write _ v _ ih
 
-theorem of_listRow {es : List Tree} {i : Nat} {second : Bool}
+theorem of_listRow (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} {second : Bool}
     (h : ∀ ph, ph = 17 ∨ 20 ≤ ph → Next src pt0 { pt with phase := ph }) :
     RowFinishes (Onward src pt0 act) (listRow (fun q _ => q) prm src pt act pi es i second) := by
   have after : Next src pt0 { pt with phase := afterListed es.length i } := h _ (by unfold afterListed; split <;> omega)
   unfold listRow
   repeat' first
     | exact .outside _
+    | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
+       exact of_callRow (callOf_fn (by assumption)) fun _ eq => some_next eq after)
+    | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
+       exact of_targetRow (instance_supplies texts (by assumption)) fun _ eq => some_next eq after)
     | exact of_holdRow (h _ (.inr (by omega)))
     | exact of_apply after
     | exact .write _ _ _ (.finish _ after)
@@ -909,7 +1074,8 @@ theorem of_listRow {es : List Tree} {i : Nat} {second : Bool}
     | dsimp only
     | split
 
-theorem listStage_return {ph : Nat} {r : List Tree × Nat × Bool} (h : listStage? prm src s ph = some r) :
+theorem listStage_return {caller : String} {ph : Nat} {r : List Tree × Nat × Bool}
+    (h : listStage? prm src caller s ph = some r) :
     s.prod = "return_stmt" ∧ (ph = 0 ∨ 20 ≤ ph) := by
   unfold listStage? at h
   dsimp only at h
@@ -922,7 +1088,8 @@ theorem listStage_return {ph : Nat} {r : List Tree × Nat × Bool} (h : listStag
 /-- Every row of an accepted source, at a point whose phase fits its
 statement, changes what is owed as its control says, and goes on at such
 points. -/
-theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (steady : Steady src pt) :
+theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : ReaderTexts prm src)
+    (steady : Steady src pt) :
     RowFinishes (Onward src pt act) (sourceRowWith (fun q _ => q) prm src posInfo pt act) := by
   obtain ⟨plain, ten, fits⟩ := steady
   cases hf : src.fn? pt.fn with
@@ -943,13 +1110,13 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (steady : 
       have fits := fits f hf
       have here : Stands src pi.scope pt pt f t pi.stmt :=
         ⟨hf, plain, rfl, rfl, plain, .inl rfl, ten, at', .inl stmt, fits⟩
-      cases stage : listStage? prm src pi.stmt pt.phase with
+      cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
       | some found =>
         obtain ⟨es, i, second⟩ := found
         simp only [sourceRowWith, plain, hf, hi, stage]
         obtain ⟨prod, phase⟩ := listStage_return stage
         have other : spawnBinding? t = none := not_start (by rw [← stmt, prod]; decide)
-        refine of_listRow fun ph h =>
+        refine of_listRow texts fun ph h =>
           here.next (by omega) (by omega) hf plain (goes_own (fun t' at'' => ?_) (own_quiet ?_))
         · rw [at'] at at''
           cases at''
@@ -961,14 +1128,14 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (steady : 
       | none =>
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
         cases start : spawnBinding? t with
-        | none => exact stmtRow_onward accepts here next_ start
-        | some r => exact binding_onward accepts here next_ start
+        | none => exact stmtRow_onward accepts texts here next_ start
+        | some r => exact binding_onward accepts texts here next_ start
       | some m =>
         by_cases zero : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left zero]
           refine of_holdRow (here.next (by omega) (by omega) hf plain ⟨fun x => ?_, .begin (.inr rfl), ?_⟩)
           · exact owed_plain (phase := afterPartMove) (by decide) (by decide)
-          · show afterPartMove ≠ 4 ∧ afterPartMove ≠ 9 ∧ afterPartMove ≠ 10
+          · show afterPartMove ≠ 4 ∧ afterPartMove ≠ 9 ∧ afterPartMove ≠ 10 ∧ afterPartMove ≠ 16
             decide
         · have moved : SourceStarts.Carries pi.scope t.stmt m.stmt := .inr ⟨m, by rw [← stmt]; exact moves, rfl⟩
           have there : Stands src pi.scope pt { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } f t
@@ -989,8 +1156,8 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (steady : 
               { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } act f
               { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) := by
             cases start : spawnBinding? t with
-            | none => exact stmtRow_onward accepts there next_ start
-            | some r => exact binding_onward accepts there next_ start
+            | none => exact stmtRow_onward accepts texts there next_ start
+            | some r => exact binding_onward accepts texts there next_ start
           simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero]
           simpa only [plain] using row
 
