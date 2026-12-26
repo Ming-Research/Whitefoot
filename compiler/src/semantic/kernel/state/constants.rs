@@ -156,6 +156,18 @@ impl<'f> State<'f> {
         }
     }
 
+    /// The integer constant `value` is where it reads a named constant that
+    /// holds one integer at every position the read may select.
+    pub(super) fn declared_integer(&mut self, value: ValueId) -> Result<Option<ValueId>, StateFailure> {
+        let Some(CheckedType::Integer(ty)) = self.type_of(value) else {
+            return Ok(None);
+        };
+        let Some(&[CheckedValue::Integer { bits, .. }]) = self.declared_values(value).as_deref() else {
+            return Ok(None);
+        };
+        self.constant(ty, integer_value(ty, *bits))
+    }
+
     /// The float `value` is where it reads a named constant that holds one
     /// float at every position the read may select.
     pub(super) fn declared_float(&self, value: ValueId) -> Option<CheckedValue> {
