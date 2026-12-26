@@ -397,7 +397,8 @@ fn a_boxed_window_publishes_to_the_typed_referent() {
         "{helper}{}",
         r#"fn main() -> status: std::process::ExitStatus pure {
   let empty = slots_new::<u64, 4>();
-  let owner = box_new::<Slots<u64, 4>>(value: move empty);
+  let made = box_new::<Slots<u64, 4>>(value: move empty);
+  let owner = passed(value: move made);
   let filled = owner.inner.len;
   if filled < 4_u64 {
     push(values: &owner.inner, value: 7_u64);
@@ -407,6 +408,10 @@ fn a_boxed_window_publishes_to_the_typed_referent() {
     return std::process::exit_status(code: 0_u8);
   }
   return std::process::exit_status(code: 1_u8);
+}
+
+fn passed(value: Box<Slots<u64, 4>>) -> result: Box<Slots<u64, 4>> pure {
+  return move value;
 }
 "#
     );
