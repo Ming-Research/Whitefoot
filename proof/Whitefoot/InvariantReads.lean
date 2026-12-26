@@ -12,6 +12,12 @@ the symbolic code makes for an invariant, the steps of a local invariant's
 certificate included [PRF-1], at a position of the node that the relation is
 judged at. What a body lists beyond them can refuse a program and
 admits none.
+
+It says too that the body declares the binding as a reference exactly where
+its type in the symbolic state is a reference's (`State.modeOf`, `Declares`):
+chapter 7 asks of a read of an own-mode binding that it is live and of a
+reference that it is valid (`accessRejection`), and nothing of a name the body
+declares neither way.
 -/
 
 namespace Kernel
@@ -34,19 +40,34 @@ def ProofUse.readUses : ProofUse → List ReadUse
 def ReadSite.readUses {σ : StateSetting} (r : ReadSite σ) : List ReadUse :=
   r.clauses.flatMap Stated.readUses ++ r.steps.flatMap ProofUse.readUses
 
+/-- How a body binds the root `x` of a state [TYPE-12]: as a reference where
+the type of its version is a reference's. -/
+def State.modeOf {σ : StateSetting} (st : State σ) (x : String) : Option BindMode :=
+  ((st.rootVer x).bind st.tyOf).map fun ty => if (σ.referent ty).isSome then .ref else .own
+
+/-- The body declares the binding `p` begins at with the mode `mode`, where
+one is given. -/
+def Declares {Ty : Type} (b : Body Ty) (p : RPlace Ty) (mode : Option BindMode) : Prop :=
+  ∀ m, mode = some m → ∀ x, p.root = .binding x → (b.decl? x).map (·.2) = some m
+
+theorem declares_none {Ty : Type} (b : Body Ty) (p : RPlace Ty) : Declares b p none := fun _ h => by cases h
+
 /-- The body lists the read of `p` at the node `at_`, judged in its entry
-state. -/
-def ReadBefore {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (p : RPlace Ty) : Prop :=
+state, and declares its binding with the mode `mode`. -/
+def ReadBefore {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (p : RPlace Ty)
+    (mode : Option BindMode) : Prop :=
   ∃ i j b node, at_ = some (i, j) ∧ prog[i]? = some b ∧ b.nodes[j]? = some node ∧
-    ({ place := p } : ClauseRead Ty) ∈ node.reads
+    ({ place := p } : ClauseRead Ty) ∈ node.reads ∧ Declares b p mode
 
 /-- The body lists the read of `p` at the node `at_`, judged after its events:
 after all of them where none ends a scope; otherwise before the scope exit and
 after the ends of the innermost scopes of it, those whose bindings are in
-`gone`, the ones that have left scope by then. -/
+`gone`, the ones that have left scope by then. It declares the binding as for
+`ReadBefore`. -/
 def ReadAfter {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (gone : List String)
-    (p : RPlace Ty) : Prop :=
+    (p : RPlace Ty) (mode : Option BindMode) : Prop :=
   ∃ i j b node r, at_ = some (i, j) ∧ prog[i]? = some b ∧ b.nodes[j]? = some node ∧ r ∈ node.reads ∧ r.place = p ∧
+    Declares b p mode ∧
     (((∀ scopes, Ev.scopeExit scopes ∉ node.evs) ∧ r.after = node.evs.length ∧ r.left = 0) ∨
       ∃ scopes, node.evs[r.after]? = some (.scopeExit scopes) ∧
         (∀ xs ∈ scopes.take r.left, ∀ x ∈ xs, x ∈ gone) ∧ ∀ xs ∈ scopes.drop r.left, ∀ x ∈ xs, x ∉ gone)
@@ -71,14 +92,16 @@ the last of those read up to it. -/
 def Arrive.counterAt (a : Arrive σ) (i : Nat) : Option String :=
   if i + 1 = a.reads.length then a.counter else none
 
-/-- Each binding a site's relations and their steps read is `listed`. A bound variable is no
+/-- Each binding a site's relations and their steps read is `listed`, with the
+mode its type in the state there gives it. A bound variable is no
 binding, a named constant has none, and `counter`, the counter of a loop
 whose header the relations stand at, holds its value there by the loop's own
 rule (`BinderHolds`). -/
 def ReadSite.Listed (state : SPt → Option (State σ)) (r : ReadSite σ) (counter : Option String)
-    (listed : RPlace Ty → Prop) : Prop :=
+    (listed : RPlace Ty → Option BindMode → Prop) : Prop :=
   ∀ st, state r.input.1 = some st → ∀ u ∈ r.readUses, (∀ b ∈ u.scope, b.var ≠ u.root) →
-    ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x → counter ≠ some x → listed (u.placeOf x)
+    ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x → counter ≠ some x →
+      listed (u.placeOf x) ((st.applyAll r.input.2).modeOf x)
 
 /-- The bodies list what the invariants of the symbolic code read, and what
 the steps of their certificates read, at the same position. `nodeOf`
@@ -97,8 +120,8 @@ the symbolic code from one source. -/
 def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (fns : List SourceFn)
     (nodeOf : SourcePt → Option (Nat × Nat)) (prog : OwnProgram Ty) : Prop :=
   (∀ e ∈ c.arrivals, ∀ a ∈ e.2,
-    (∀ (i : Nat) (r : ReadSite σ), a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p =>
-      ReadBefore prog (nodeOf e.1.2) p ∨ ReadAfter prog (nodeOf e.1.1) (a.goneBy i) p) ∧
+    (∀ (i : Nat) (r : ReadSite σ), a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p mode =>
+      ReadBefore prog (nodeOf e.1.2) p mode ∨ ReadAfter prog (nodeOf e.1.1) (a.goneBy i) p mode) ∧
     ∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
   ∀ f ∈ fns, ∀ e ∈ c.entryReads, e.1 = f.name → ∀ r ∈ e.2,
     r.Listed state none (ReadBefore prog (nodeOf (entryWith f).1))

@@ -44,13 +44,20 @@ def placeIs (p : RPlace T) (x : String) (through : Bool) : Bool :=
 def nodeAt (prog : OwnProgram T) (at_ : Option (Nat × Nat)) : Option (Node T) :=
   at_.bind fun (i, j) => (prog[i]?).bind (·.nodes[j]?)
 
+/-- `Declares`, decided. -/
+def declared (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (mode : Option BindMode) : Bool :=
+  mode.isNone || (at_.bind fun (i, _) => (prog[i]?).bind fun b => (b.decl? x).map (·.2)) == mode
+
 /-- `ReadBefore`, decided. -/
-def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool) : Bool :=
-  (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through && r.after == 0 && r.left == 0
+def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool)
+    (mode : Option BindMode) : Bool :=
+  declared prog at_ x mode &&
+    (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through && r.after == 0 && r.left == 0
 
 /-- `ReadAfter`, decided. -/
-def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (gone : List String) (x : String) (through : Bool) : Bool :=
-  (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
+def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (gone : List String) (x : String) (through : Bool)
+    (mode : Option BindMode) : Bool :=
+  declared prog at_ x mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
     ((n.evs.all (fun | .scopeExit _ => false | _ => true) && r.after == n.evs.length && r.left == 0) ||
       match n.evs[r.after]? with
       | some (.scopeExit scopes) => (scopes.take r.left).all (·.all gone.contains) &&
@@ -63,17 +70,18 @@ def pointText (p : SourcePt) : String := s!"{p.pos}.{p.phase}"
 def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf : SourcePt → Option (Nat × Nat))
     (prog : OwnProgram T) : List Asked :=
   let missing := fun (edge : String) (i : Nat) (r : ReadSite σ) (counter : Option String)
-      (listed : String → Bool → Bool) =>
+      (listed : String → Bool → Option BindMode → Bool) =>
     match stateAt c (fun _ _ => false) r.input.1 with
     | none => [(edge ++ " has no state", i, "", false)]
     | some st => r.readUses.filterMap fun u =>
       if u.scope.any (·.var == u.root) then none else
       ((st.applyAll r.input.2).names.lookup u.root).bind fun x =>
-        if counter == some x || listed x u.selection.isSome then none else some (edge, i, x, u.selection.isSome)
+        if counter == some x || listed x u.selection.isSome ((st.applyAll r.input.2).modeOf x) then none
+        else some (edge, i, x, u.selection.isSome)
   ((c.arrivals.flatMap fun (e, edges) => edges.flatMap fun a =>
       let edge := s!"{pointText e.1}>{pointText e.2}"
-      (a.reads.zipIdx.flatMap fun (r, i) => missing edge i r (a.counterAt i) fun x t =>
-        before prog (nodeOf e.2) x t || after prog (nodeOf e.1) (a.goneBy i) x t) ++
+      (a.reads.zipIdx.flatMap fun (r, i) => missing edge i r (a.counterAt i) fun x t m =>
+        before prog (nodeOf e.2) x t m || after prog (nodeOf e.1) (a.goneBy i) x t m) ++
       a.afterHeader.flatMap fun r => missing (edge ++ " after the header") 0 r a.counter (before prog (nodeOf e.2))) ++
     fns.flatMap fun f => c.entryReads.flatMap fun (g, rs) =>
       if g == f.name then rs.zipIdx.flatMap fun (r, i) =>
@@ -270,6 +278,13 @@ def body (target : String) : Lowered := {
       nd [.scopeExit [[c, "b"], ["p", "q"]]] [9],
       nd [retUnit] []] }] }
 
+/-- The body with `x` declared in the other mode. -/
+def otherMode (L : Lowered) (x : String) : Lowered :=
+  { L with prog := L.prog.map fun b =>
+    let flip := (List.map fun (y, t, m) => (y, t, if y == x then (if m == .own then .ref else .own) else m) :
+      List (String × T × BindMode) → List (String × T × BindMode))
+    { b with params := flip b.params, locals := flip b.locals } }
+
 /-- `enters`; `both` and `mid` where the innermost block ends, before and after
 `t` leaves scope; `mid` where that block is not entered; `other`, the only
 thing in its block; and `joined`. -/
@@ -300,6 +315,15 @@ def needed (target : String) : List String :=
 
 #eval report "blocks, the reference set to c" (needed "c")
 #eval report "blocks, the reference set to t" (needed "t")
+
+-- The premise asks that each binding read is declared as its type is: as a
+-- reference or not [TYPE-12].
+#eval report "blocks, a mode that is not the type's" (
+  match DeclaredPlaces.treeOf (text "c") with
+  | none => ["the source does not parse"]
+  | some tree => ["p", "q", s, t, c].filter fun x =>
+      (unlisted (codeOf tree) (readSource tree).fns (points "look" ps)
+        (otherMode (withReads (body c) reads) x).prog).isEmpty)
 
 -- `q` refers to the binding `c`, which outlives `mid`, or to `t`, which does
 -- not [REF-2, STOR-3]. Only a step of `mid`'s certificate reads it [PRF-1].

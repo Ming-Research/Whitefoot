@@ -533,12 +533,12 @@ theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {pro
       (partOf R src f).nexts = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).nexts ∧
       ∀ {r : ReadSite (R.setting src)} {counter : Option String} {d : SourcePt},
         SiteAt (R.params src) (R.stateParams src) (R.source src) f settled r counter d →
-        r.Listed (R.stateAt src) counter fun p => ReadBefore prog (nodeOf d) p ∨
+        r.Listed (R.stateAt src) counter fun p mode => ReadBefore prog (nodeOf d) p mode ∨
           ∃ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, d = e.dst ∧
             (r.input.1 = SPt.of e.src ∨ OnWalk e r.input.1) ∧
             ∃ i join, (arriveOf (R.params src) (R.stateParams src) (R.source src) f settled e join).reads[i]? = some r ∧
               ReadAfter prog (nodeOf e.src)
-                ((arriveOf (R.params src) (R.stateParams src) (R.source src) f settled e join).goneBy i) p := by
+                ((arriveOf (R.params src) (R.stateParams src) (R.source src) f settled e join).goneBy i) p mode := by
   obtain ⟨settled, table, arrivals, nexts, entries⟩ : ∃ settled,
       (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
       (partOf R src f).arrivals = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals ∧
