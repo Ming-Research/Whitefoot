@@ -69,7 +69,7 @@ private theorem also_all {o : StrandId} : ∀ (news : List (StrandId × MemberKe
 
 private theorem also_only {o : StrandId} : ∀ (news : List (StrandId × MemberKey)) (os : List StrandId),
     Ordered o news → ∀ i ∈ news.foldl also os, i ∈ os ∨ (o ∈ os ∧ ∃ w ∈ news, w.1 = i)
-  | [], _, _ => fun _ h => .inl h
+  | [], _, _, _, h => .inl h
   | x :: news, os, all, i, hi => by
     obtain ⟨origin, taken, other⟩ := all x List.mem_cons_self
     have rest := also_only news (also os x) (fun w h => all w (List.mem_cons_of_mem _ h)) i hi
@@ -225,7 +225,7 @@ private theorem Stack.stand : ∀ {fs : List (Frame SourcePt)}, Stack c fs → K
 
 private theorem Stack.plain {g : Frame SourcePt} {below : List (Frame SourcePt)} (none_ : g.point.caller = none)
     (stack : Stack c below) : Stack c (g :: below) :=
-  ⟨fun act called => by rw [none_] at called; cases called, stack⟩
+  ⟨fun act called => (by rw [none_] at called; cases called), stack⟩
 
 private theorem Stack.suffix {fs gs : List (Frame SourcePt)} (h : fs <:+ gs) (stack : Stack c gs) : Stack c fs := by
   obtain ⟨pre, rfl⟩ := h
@@ -483,7 +483,7 @@ private theorem Stands.above (h : Stands c O st) (fr : st.frames = f :: callers)
   stack := by rw [frames]; exact stack
   mode := mode
 
-private theorem Stands.goto (h : Stands c O st) {next : SourcePt} (plain : next.caller = none) :
+private theorem Stands.goto {next : SourcePt} (h : Stands c O st) (plain : next.caller = none) :
     Stands c O (st.goto next) := by
   unfold Strand.goto
   split
@@ -563,12 +563,20 @@ private theorem called {entry resume : SourcePt} {args : List (String × Held)} 
     (stack : Stack c ({ f with point := resume } :: callers)) : AllStand c O n := by
   simp only [applyControl] at h
   cases h
-  refine set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)))
-    (hst.above (g := { f with point := resume }) (fs := [{ point := entry, act := _, dests, origin := f.origin }])
-      fr rfl rfl rfl rfl ?_ (.plain plain stack) rfl hst.mode)
-  intro x hx
-  rw [List.mem_singleton.mp hx]
-  exact ⟨rfl, hst.home fr⟩
+  refine set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _))) ?_
+  refine hst.above (g := { f with point := resume })
+    (fs := [{ point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }])
+    fr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · intro x hx
+    rw [List.mem_singleton.mp hx]
+    exact ⟨rfl, hst.home fr⟩
+  · exact .plain plain stack
+  · rfl
+  · exact hst.mode
 
 /-- A control of the construct table's rows at a point that is no member's. -/
 private theorem control {ctl : Control SourcePt} (h : applyControl env m st f callers ctl accs eff = .next n e)
@@ -756,6 +764,9 @@ private theorem inOrder_leaves {a u v : Machine SourcePt} {s : StrandId} {x : St
     obtain ⟨w, hw, eq⟩ := frames z hz
     exact ⟨homes z hz, eq ▸ mine w hw⟩
 
+private theorem emitted (m : Machine SourcePt) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).members = m.members := Machine.members_of_kept (emit_kept _ _ _)
+
 /-- The launch of a site whose members run in order. -/
 private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} {a : Machine SourcePt} {s : StrandId}
     {x : Strand SourcePt} {ms : List (SourcePt × List (String × Held))} {next : SourcePt}
@@ -782,7 +793,7 @@ private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} 
     rw [taken] at not
     cases not
   · cases h
-    exact inOrder_leaves _ rfl members (Machine.emit_strands _ _ _) (Machine.members_of_kept (emit_kept _ _ _)) hm
+    exact inOrder_leaves _ rfl members (Machine.emit_strands _ _ _) (emitted _ _ _) hm
       hs held id here hst fr gives
 
 private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env} {a : Machine SourcePt}
@@ -818,12 +829,12 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
           have strands : ((({ a with store } : Machine SourcePt).emit st.id
               (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).strands = a.strands := by
             rw [Machine.noteClaims_strands, Machine.emit_strands]
-          have hst' : Stands c a.originsRun { st with steps := st.steps + 1 } :=
+          have hst' : Stands c a.originsRun { st with steps := st.steps + 1, completed := false } :=
             hst.fewer rfl same (old_drops rfl) hst.mode
           have quiet : ∀ {k : Control SourcePt}, (¬∃ ms cells next, k = .overlap ms cells next) →
               applyControl env ((({ a with store } : Machine SourcePt).emit st.id
-                (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) { st with steps := st.steps + 1 } f
-                callers k (RowEvent.accesses evs)
+                (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs))
+                { st with steps := st.steps + 1, completed := false } f callers k (RowEvent.accesses evs)
                 (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next n e →
               n.members = a.members := fun no step =>
             (congrArg (·.2.1) (applyControl_sites step no)).trans members
@@ -833,7 +844,7 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
             · refine .same (quiet ?_ h) (control h (keep ha strands) (runs_self a) hst' fr caller hk straight)
               rintro ⟨_, _, _, rfl⟩
               exact straight
-            · exact launched h members (keep ha strands) hs rfl (foundId hs) ⟨st, (strand?_same strands s).trans hs⟩
+            · exact launched h members (keep ha strands) hs rfl (foundId hs : st.id = s) ⟨st, (strand?_same strands s).trans hs⟩
                 hst' fr gives none_
           | some act =>
             rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain⟩
@@ -1057,7 +1068,7 @@ reader's own parameters give have owners. -/
 theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m) : SiteFrames m :=
-  (MemberStacks.good texts (execution_reaches ex _ _ (fromStart_last m prior)) none_).siteFrames
+  (MemberStacks.good texts (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) none_).siteFrames
 
 theorem siteFramesStand : SiteFramesStand := by
   intro R _ _ src env premises _ m prior sofar
