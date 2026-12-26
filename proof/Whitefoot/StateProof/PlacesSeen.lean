@@ -175,6 +175,7 @@ theorem mem_offsets {j lo hi : Nat} : j ∈ offsets lo hi ↔ lo ≤ j ∧ j < h
   rw [offsets_range, List.mem_range'_1]
   omega
 
+omit [DecidableEq T] in
 theorem slot_at {b : T} {t u : σ.Ty} (alike : SlotsAlike σ tc Fit b t u) (k : Nat) :
     σ.toRelSetting.slotPath t k = Layout.slotPath k := by
   unfold RelSetting.slotPath
@@ -188,6 +189,7 @@ theorem described {p : Place} {a : Owned} {n h c : Nat} (ha : ownedAt st p = som
   unfold descriptor
   rw [wordAt_eq ha, wordAt_eq ha, wordAt_eq ha, wn, wh, wc]
 
+omit [DecidableEq T] in
 theorem shaped_of {p : Place} {b : T} {n h c : Nat} (plain : tc.segmented b = false)
     (hd : descriptor st p = some (n, h, c)) (le : n ≤ c) : (Sel.one p).lenShaped tc st b = true := by
   show (!tc.segmented b && (descriptor st p).any fun (n, _, c) => decide (n ≤ c)) = true
