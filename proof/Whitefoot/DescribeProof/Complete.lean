@@ -48,9 +48,40 @@ theorem entries_incomplete (qs : Parts) (hole : (qs.length != 0 && qs.complete) 
       · simp only [Sparse.complete, hole, Bool.false_and]
       · simp only [Sparse.complete, entries_incomplete qs hole tail (i - (k + 1)), Bool.and_false]
 
-/-- What an index with no cell holds is complete. -/
-theorem absent_complete (numbers : Bool) (i : Nat) : (Sparse.absent numbers i).complete = true := by
-  cases numbers <;> simp [Sparse.absent, Owned.complete, Parts.complete]
+/-- What an index with no cell holds is complete, but for a mark's copy. -/
+theorem absent_complete {numbers : EntryDefault} (some_ : numbers ≠ .filled .hole) (i : Nat) :
+    (Sparse.absent numbers i).complete = true := by
+  cases numbers with
+  | map b => cases b <;> simp [Sparse.absent, Owned.complete, Parts.complete]
+  | filled w =>
+    cases w with
+    | hole => exact absurd rfl some_
+    | _ => simp [Sparse.absent, EntryFill.parts, Owned.complete, Parts.complete]
+
+/-- A mark's copy, whose absent entries hold no value, is not complete. -/
+theorem holes_incomplete : ∀ s : Sparse, s.numbers = .filled .hole → s.complete = false
+  | .nil _, h => by simpa [Sparse.complete, Sparse.numbers] using h
+  | .cell _ _ tail, h => by
+    simp only [Sparse.complete, holes_incomplete tail h, Bool.and_false]
+
+/-- What is stored for `Some` with an incomplete payload leaves the entries
+incomplete. -/
+theorem stored_incomplete {s : Sparse} {i : Nat} {qs : Parts} (part : qs.complete = false) :
+    (s.put i (Sparse.stored s.numbers qs)).complete = false := by
+  by_cases holes : s.numbers = .filled .hole
+  · exact holes_incomplete _ ((Sparse.numbers_put s i _).trans holes)
+  have kept : Sparse.stored s.numbers qs = some qs := by
+    cases kind : s.numbers with
+    | map b => rfl
+    | filled w =>
+      have ne : qs ≠ w.parts := by
+        rintro rfl
+        cases w with
+        | hole => exact holes kind
+        | _ => simp [EntryFill.parts, Owned.complete, Parts.complete] at part
+      simp [Sparse.stored, ne]
+  rw [kept]
+  exact entries_incomplete _ (by rw [part, Bool.and_false]) s i
 
 theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (h : s.set? i x = some w)
     (hole : ∀ v, x = some v → v.complete = false) : w.complete = false := by
@@ -64,15 +95,27 @@ theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (
   · cases packed
     have part := hole _ rfl
     simp only [Owned.complete] at part
-    exact entries_incomplete _ (by rw [part, Bool.and_false]) s i
+    exact stored_incomplete part
   · cases packed
-    exact entries_incomplete _ (by simp [Parts.complete]) s i
-  · split at packed
-    · rename_i eq
-      have part := hole _ rfl
-      rw [eq, absent_complete] at part
-      cases part
-    · cases packed
+    exact stored_incomplete (by simp [Parts.complete])
+  · have part := hole _ rfl
+    cases kind : s.numbers with
+    | map b =>
+      rw [kind] at packed
+      simp only [Sparse.packOther] at packed
+      split at packed
+      · rename_i eq
+        rw [eq, absent_complete (by simp)] at part
+        cases part
+      · cases packed
+    | filled w =>
+      rw [kind] at packed
+      simp only [Sparse.packOther] at packed
+      split at packed
+      · rename_i eq
+        rw [eq] at part
+        simp [Owned.complete, Parts.complete] at part
+      · cases packed
 
 /-- A value a part of which was consumed is not complete. -/
 theorem consumed_incomplete : ∀ (rest : Path) (i : Nat) (w w' : Owned),

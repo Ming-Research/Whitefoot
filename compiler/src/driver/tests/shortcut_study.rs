@@ -228,8 +228,7 @@ fn differences(on: &Sources, off: &Sources) -> Vec<String> {
             "{:?}",
             (
                 &sources.unanswered,
-                &sources.unrecorded,
-                &sources.draft_only,
+                &sources.own_answers,
                 &sources.unselected,
                 &sources.unformed,
                 &sources.certificates
@@ -723,7 +722,7 @@ pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
                 }
             };
             let shown = |permissions: &NewPermissions| {
-                report::lines(permissions, |node| shortened(&function.spell(node))).join(" | ")
+                report::texts(permissions, |node| shortened(&function.spell(node))).join(" | ")
             };
             let shown_pair = |pair: &PairPermission| shown(&NewPermissions { pairs: vec![pair.clone()], ..NewPermissions::default() });
             let active = |key: &Key| match old.get(key) {

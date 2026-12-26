@@ -1,8 +1,7 @@
-//! The standard library under the draft's rules: the new checker decides and
-//! accepts every function of it that has a body.
+//! The standard library under the draft's rules: the new checker accepts every
+//! function of it.
 
 use crate::driver::tests::module_inputs;
-use crate::semantic::DraftKept;
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilerLimits, RuleSet, SourceInput, form_module_graph};
 
@@ -21,11 +20,7 @@ fn the_new_checker_decides_every_library_function() {
     let (verdict, made) = decisions(|| crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft));
     let kept = made
         .iter()
-        .filter(|(_, decision)| match decision {
-            Decision::Decided { accepted } => !accepted,
-            // A host function has no body.
-            Decision::Kept { why, .. } => *why != DraftKept::NoRun,
-        })
+        .filter(|(_, decision)| *decision != Decision::Decided { accepted: true })
         .map(|(function, decision)| format!("{function}: {decision:?}"))
         .collect::<Vec<_>>();
     assert!(kept.is_empty(), "{}", kept.join("\n"));

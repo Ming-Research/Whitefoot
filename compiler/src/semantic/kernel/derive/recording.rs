@@ -10,7 +10,7 @@ use super::super::state::facts::Fact;
 use super::super::state::{Point, State, StateFailure, Types};
 use super::{Interval, contradictory, interval};
 use crate::ir::{IrBlockId, IrFunction, IrInstruction};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType};
 
 /// What the derivation found over one function.
