@@ -1351,6 +1351,7 @@ import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
