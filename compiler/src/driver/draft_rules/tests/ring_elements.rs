@@ -15,12 +15,13 @@ fn probe(shape: &str, row: &str, body: &str) -> String {
 }
 
 /// Each formation with the row the draft asks for.
-const FORMED: [(&str, &str, &str); 6] = [
+const FORMED: [(&str, &str, &str); 7] = [
     ("an element", "  let e = &r^[i];\n", "reads(r[i])"),
     ("a field", "  let e = &r^[i].a;\n", "reads(r[i].a)"),
     ("a call's argument", "  ignore(value: &r^[i].a);\n", "reads(r[i].a)"),
     ("a range below an element", "  let e = &r^[i].cells[0_u64..1_u64];\n", "reads(r[i].cells)"),
     ("a segment below an element", "  let e = &r^[i].runs.inner[0_u64];\n", "reads(r[i].runs.inner)"),
+    ("every element of the segments below", "  let e = &r^[i].runs.inner.all;\n", "reads(r[i].runs.inner)"),
     ("a field of a reference", "  let e = &r^[i];\n  let f = &e^.a;\n", "reads(r[i])"),
 ];
 

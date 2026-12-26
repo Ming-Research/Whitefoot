@@ -77,3 +77,34 @@ fn a_loop_writing_its_own_ring_element_through_a_reference_keeps_its_permission(
     let functions = concrete("fn each(r: &Ring<u64, 4>) -> result: unit writes(r) {\n  let count = r^.len;\n  for (i in 0_u64..count) {\n    let e = &r^[i];\n    set e^ = i;\n  }\n  return unit;\n}\n");
     assert_eq!(kind(&only_loop(&functions, "each").verdict), "granted", "{}", report(&functions, "each"));
 }
+
+/// [PAR-4, PAR-2] the read that forming a reference to a ring's element makes
+/// reaches no accumulating write, so iterations that may name one element
+/// overlap; a direct accumulation, and one through a reference into a window
+/// or an array whose slots depend on no `head`, still accumulate.
+#[test]
+fn accumulating_through_a_ring_element_reference_loses_the_permission() {
+    let referred = "let cell = &hist^[at];\n      set cell^ = cell^ +wrap 1_u64;";
+    let cases = [
+        ("ring_referred", "Ring<u64, 4>", referred, false),
+        ("ring_argument", "Ring<u64, 4>", "bump(value: &hist^[at]);", false),
+        ("ring_direct", "Ring<u64, 4>", "set hist^[at] = hist^[at] +wrap 1_u64;", true),
+        ("slots_referred", "Slots<u64, 4>", referred, true),
+        ("slots_argument", "Slots<u64, 4>", "bump(value: &hist^[at]);", true),
+        ("array_referred", "Array<u64, 4>", referred, true),
+    ];
+    let loops = cases
+        .iter()
+        .map(|(name, shape, body, _)| {
+            format!("\nfn {name}(hist: &{shape}, keys: &[u64]) -> result: unit reads(keys), writes(hist) {{\n  let count = keys^.len;\n  for (k in 0_u64..count) {{\n    let at = keys^[k];\n    if at < hist^.len {{\n      {body}\n    }}\n  }}\n  return unit;\n}}\n")
+        })
+        .collect::<String>();
+    let bump = "fn bump(value: &u64) -> result: unit writes(value) {\n  set value^ = value^ +wrap 1_u64;\n  return unit;\n}\n";
+    let functions = concrete(&format!("{bump}{loops}"));
+    let wrong = cases
+        .iter()
+        .filter(|(name, .., granted)| (kind(&only_loop(&functions, name).verdict) == "granted") != *granted)
+        .map(|(name, ..)| format!("{name}: {}", report(&functions, name)))
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
