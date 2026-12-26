@@ -576,12 +576,12 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl ⟨rfl, hk⟩)
+    exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl hk)
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl ⟨rfl, hk⟩)
+      exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl hk)
     · cases h
   | overlap members cells next => exact straight.elim
   | create kind walk v dest next =>
@@ -876,7 +876,7 @@ private theorem own {env : Env} (known : SourceRows c env) {a : Machine SourcePt
                 | starter site g' target hsite hfn final hg follows same_ point =>
                   exact .starter site g' target hsite hfn final hg follows same_ point
     · rename_i ids cells next eq
-      have mode : cells = [] ∧ next.callAct? = none := by
+      have mode : next.callAct? = none := by
         have mode := hst.mode
         have eq : st.mode = .joining ids cells next := eq
         rw [eq] at mode
@@ -889,7 +889,7 @@ private theorem own {env : Env} (known : SourceRows c env) {a : Machine SourcePt
           · rename_i joined_
             cases h
             refine .same (Machine.members_of_kept ?_) (set (keep ha ?_) (Stands.goto (hst.fewer rfl same (old_drops rfl)
-              True.intro) mode.2))
+              True.intro) mode))
             · (rw [setStrand_kept, dropActivations_kept, emit_kept, joinResults_kept joined_,
                 reduceCells_kept reduced, emit_kept]) <;> kept_close
             · exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined_).trans

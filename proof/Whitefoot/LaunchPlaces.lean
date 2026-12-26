@@ -315,8 +315,7 @@ def WidenedApartHoldsAt (J : Judges Q) (r : LaunchReading P Q T) (m₀ : Machine
     ApartAnswered (r.cells f.point) (r.answers f.point ask p q) a b →
     comparedPaths a.duringCall b.duringCall ≠ comparedPaths a b →
     r.Stands m₀ f v l.duringCall → r.Stands m₀ f v' l'.duringCall →
-    r.Holds m₀ f (r.joined v v')
-      (.apart (comparedPaths a.duringCall b.duringCall).1 (comparedPaths a.duringCall b.duringCall).2)
+    r.Holds m₀ f (r.joined v v') (.apart (comparedPaths a.duringCall b.duringCall).1 (comparedPaths a.duringCall b.duringCall).2)
 
 section
 variable {C : Type} [Code C P] (c : C) (env : Env)
