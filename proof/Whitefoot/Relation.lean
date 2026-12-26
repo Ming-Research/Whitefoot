@@ -496,6 +496,18 @@ def foldConst (σ : RelSetting) : Term → Option Int
     pure (x * y)
   | _ => none
 
+-- spec REL-2 925ca5c8a9cda859
+/-- Whether a term is a constant expression: an affine expression whose
+values are all integer constants. At a symbolic instance a const generic has
+its integer type and no integer (`RelSetting.constant`), so an expression that
+names one folds to none (`foldConst`) and is a constant expression still. What
+a product by it is, `Term.products` says. -/
+def isConstExpr (σ : RelSetting) : Term → Bool
+  | .lit .. => true
+  | .name x => (σ.constant x).any fun c => σ.isInteger c.1
+  | .add a b | .sub a b | .mul a b => isConstExpr σ a && isConstExpr σ b
+  | _ => false
+
 /-- A term with the value definitions of its block substituted, each later
 definition first. -/
 def expand (ds : List Define) (t : Term) : Term :=
