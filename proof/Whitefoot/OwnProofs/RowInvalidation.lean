@@ -329,7 +329,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
       (fun n q g he => by
         have named : n ∈ refWrites (Ev.atomicBegin n q g) := List.mem_append_right _ (Ev.target_begun n q g)
         rw [← he, writes] at named
-        exact List.not_mem_nil named), shared, hc.1,
+        exact (List.not_mem_nil named).elim), shared, hc.1,
       RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1,
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩
     read known hd

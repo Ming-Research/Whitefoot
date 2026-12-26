@@ -382,7 +382,7 @@ theorem rowApart_grounds (H : CoversApart self o val now act)
       intro x u hu
       obtain ⟨s, rfl⟩ := state_root hu
       exact one_root ⟨s, hu, rfl⟩
-    have apart : ∀ R, (∃ s, rootSel now act (.state b) = some (.one ⟨.state s, []⟩) ∧ R = .state s) →
+    have apart : ∀ R : Root, (∃ s, rootSel now act (.state b) = some (.one ⟨.state s, []⟩) ∧ R = .state s) →
         ¬ ∃ s, rootSel now act (.state b') = some (.one ⟨.state s, []⟩) ∧ R = .state s := by
       rintro _ ⟨s, hs, rfl⟩ ⟨s', hs', same⟩
       exact ((distinct b t b' t' _ _ mem mem' ne hs hs').1 _ List.mem_cons_self).1 _ List.mem_cons_self same
