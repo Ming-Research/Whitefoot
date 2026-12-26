@@ -140,9 +140,13 @@ fn priority_queue_sift_sink_indexed<interface PriorityOrder<T, E>, P, fn placed(
     if at >= parents {
       return unit;
     }
-    invariant children: 2_u64 * at + 2_u64 <= count {
+    invariant near: at + parents + 1_u64 <= count {
       use (2_u64 * parents <= count);
-      use 2 times (at < parents);
+      use (at < parents);
+    }
+    invariant children: 2_u64 * at + 2_u64 <= count {
+      use (at + parents + 1_u64 <= count);
+      use (at < parents);
     }
     let doubled = at * 2_u64;
     let left = doubled + 1_u64;
