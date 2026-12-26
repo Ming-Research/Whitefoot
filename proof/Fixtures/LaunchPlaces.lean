@@ -16,9 +16,9 @@ judgment, whose state proves `1 < len` at the launch, separates the two
 `last` against `w[1]`, so no such site overlaps.
 
 Read in the launch's store with a last `next` taken as `free` and a last
-`last` as `filled` (`widened`), what the callee's successive steps reach is
-covered [WIN-2, EFF-2], and each pair of the oracle's places the judgment
-separates stays separated.
+`last` as `filled` (`RPlace.duringCall`), what the callee's successive steps
+reach is covered [WIN-2, EFF-2], and what the judgment separates stays
+separated (`launchesSeparate`, on instances in `LaunchConditions.lean`).
 -/
 
 namespace OwnFixture
@@ -87,29 +87,22 @@ theorem readAtAccess_unsound : ¬SeparationSound launchJudges (fun _ _ => .run [
     (.inl (show launchSeparate appendSlot elementOne = .proved by decide +kernel))
   exact absurd apart (by decide +kernel)
 
-/-- A place with a last `next` read as `free` and a last `last` as `filled`:
-every slot the callee's successive appends, or removals, reach. -/
-def widened (p : RPlace T) : RPlace T :=
-  { p with
-    steps := p.steps.dropLast ++ (p.steps.getLast?.map fun
-      | .part t .next => .part t .free
-      | .part t .last => .part t .filled
-      | s => s).toList }
+/-! ## The reading at the launch -/
 
-#guard widened appendSlot == at_ "w" [.part tW .free]
-#guard widened lastSlot == at_ "w" [.part tW .filled]
-#guard (oraclePlaces.filter fun p => widened p != p).length == 4
--- Every pair the judgment separates stays separated when both are widened.
-#guard oracleVals.all fun v => oraclePlaces.all fun p => oraclePlaces.all fun q =>
-  judge cells (oraclePr v) p q != .disjoint || judge cells (oraclePr v) (widened p) (widened q) == .disjoint
+#guard appendSlot.duringCall == at_ "w" [.part tW .free]
+#guard lastSlot.duringCall == at_ "w" [.part tW .filled]
+-- Only the four places that end in `next` or `last` are read otherwise.
+#guard (oraclePlaces.filter fun p => p.duringCall != p).length == 4
+-- The pair the reading before each access gives one slot has none in common.
+#guard (windowSel 2 appendSlot.duringCall).all fun x => (windowSel 2 elementOne).all fun y => !x.overlaps y
 -- Appends only raise `len` and removals only lower it, so `next` after appends
 -- and `last` after removals lie in what the widened places name at the launch.
 #guard (List.range 4).all fun launch => (List.range 4).all fun now =>
-  (now < launch || (windowSel now appendSlot).all (windowSel launch (widened appendSlot)).contains) &&
-  (launch < now || (windowSel now lastSlot).all (windowSel launch (widened lastSlot)).contains)
+  (now < launch || (windowSel now appendSlot).all (windowSel launch appendSlot.duringCall).contains) &&
+  (launch < now || (windowSel now lastSlot).all (windowSel launch lastSlot.duringCall).contains)
 -- After both, every slot lies under one of the two.
 #guard (List.range 4).all fun launch => (List.range 4).all fun now =>
   (windowSel now appendSlot ++ windowSel now lastSlot).all
-    (windowSel launch (widened appendSlot) ++ windowSel launch (widened lastSlot)).contains
+    (windowSel launch appendSlot.duringCall ++ windowSel launch lastSlot.duringCall).contains
 
 end OwnFixture
