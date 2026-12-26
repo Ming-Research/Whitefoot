@@ -235,7 +235,6 @@ impl<'unit> Checker<'_, 'unit> {
             contracts.requires.push(InterfaceRequirement {
                 clause: requirement.clause,
                 template: requirement.template,
-                places: Vec::new(),
                 subject: requirement.subject,
             });
         }

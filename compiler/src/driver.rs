@@ -3762,10 +3762,7 @@ fn lower_selected(
     // the judgment's own lines. The judgment reports the same verdicts with or
     // without `--par`; these lines report an actualization, which only a
     // compilation that asked for one has.
-    let mut ledger: Vec<String> = permission_ledger
-        .into_iter()
-        .map(|line| line.text)
-        .collect();
+    let mut ledger = permission_ledger;
     ledger.extend_from_slice(ir.actualization_ledger());
     let commented = caller_failure.is_some();
     prepare_dispatch_layout(&ir, target, selection.fragments)

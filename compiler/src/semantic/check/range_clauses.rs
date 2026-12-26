@@ -290,7 +290,7 @@ impl Checker<'_, '_> {
                     self.check_range_clause(context, range, bindings)
                 };
                 let settled =
-                    self.postcondition_outcome(context, selector, bindings(shadow, formed), moved)?;
+                    self.postcondition_outcome(context, selector, bindings, (shadow, formed), moved)?;
                 if let Some(clause) = settled.flatten() {
                     out.push(CheckedRangePostcondition {
                         clause,

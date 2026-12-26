@@ -644,8 +644,7 @@ pub(crate) fn question<'c>(function: &'c CheckedFunction, record: &ObligationRec
     };
     let (ObligationFamily::CallSeparation(query)
     | ObligationFamily::ExchangeSeparation(query)
-    | ObligationFamily::ReferencePreservation(query)
-    | ObligationFamily::AtomicTargetSeparation(query)) = family
+    | ObligationFamily::ReferencePreservation(query)) = family
     else {
         return None;
     };

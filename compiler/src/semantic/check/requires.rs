@@ -24,7 +24,7 @@ use super::super::places::{CapturedTerm, CapturedValue};
 use super::super::postcondition::{ParameterDenotation, PostconditionConstantOrigin};
 use super::super::kernel::relation::FormationFailure;
 use super::super::kernel::relation::Site;
-use super::relation_shadow::{RelationSite};
+use super::relation_shadow::RelationSite;
 use super::{CheckStop, Checker, ControlCounters, ControlScope, LocalBinding};
 
 pub(super) struct CheckedRequires {
@@ -712,7 +712,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let formed = self.check_range_clause(context, range_clause, bindings);
                 let node = self.types.declarations.tree.path(range_clause)?.clone();
                 let place = (RelationPlace::Requirement, range_clause, &node);
-                let settled = self.clause_outcome(context, place, bindings(shadow, formed), moved)?;
+                let settled = self.clause_outcome(context, place, bindings, (shadow, formed), moved)?;
                 match settled {
                     Some(clause) => range.extend(clause),
                     None => self.leave_range_fact(range_clause)?,

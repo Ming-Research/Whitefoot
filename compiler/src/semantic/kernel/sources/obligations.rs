@@ -350,7 +350,6 @@ pub(crate) fn keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFai
             family:
                 ObligationFamily::CallSeparation(_)
                 | ObligationFamily::ExchangeSeparation(_)
-                | ObligationFamily::AtomicTargetSeparation(_)
                 | ObligationFamily::ReferencePreservation(_),
             ..
         } = record.subject

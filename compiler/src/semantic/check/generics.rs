@@ -2647,7 +2647,7 @@ pub(super) fn renames_canonical_parameters(
 /// symbolic instance. Nominal references are pointer slots irrespective of
 /// their fields or type arguments; owned aggregates and generic bare types
 /// need a representation protocol that the host boundary does not yet carry.
-pub(super) fn generic_host_abi_type(mode: super::super::model::CheckedMode, ty: CheckedType) -> bool {
+pub(super) fn generic_host_abi_type(mode: CheckedMode, ty: CheckedType) -> bool {
     use super::super::model::CheckedMode;
     match mode {
         CheckedMode::Own => matches!(
