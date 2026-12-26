@@ -633,6 +633,119 @@ def contentIndex (memo : List (String × Option Held)) (x : String) : Option Int
   | some (.int _ _ z) => some z
   | _ => none
 
+/-! ### Where the elements a reference selects lie
+
+A reference to a run, and one a loop's header saved, has the places it was
+given. Its target says where they lie: along the target's path in the root's
+version, at the offsets of a run's selector (`RefTarget.fits`). -/
+
+/-- Whether an offset of the type's values is the slot it selects, as in each
+type a range is formed of. In a ring the slot depends on the content. -/
+def slotIsOffset (σ : StateSetting) (ty : σ.Ty) : Bool :=
+  σ.rangeCells.any fun tc => (tc.rangeKind ty).isSome
+
+/-- The slot a path in a value of type `ty` starts with. -/
+def slotUnder (σ : StateSetting) (ty : σ.Ty) (q : Path) : Option Nat :=
+  if (σ.slotsPath ty).isPrefixOf q then q[(σ.slotsPath ty).length]? else none
+
+/-- What is left of the path `q` below a value of type `ty` after the part the
+symbolic path names, with the type there, and none where `q` lies elsewhere. A
+subscript names the slot of its value where a slot is its offset, and any slot
+otherwise, so no content is read. -/
+def afterPath (σ : StateSetting) (idx : String → Option Int) : σ.Ty → SPath → Path → Option (σ.Ty × Path)
+  | ty, [], q => some (ty, q)
+  | ty, .field f :: rest, q =>
+    match σ.field ty f, q with
+    | some (i, el), j :: q' => if i = j then afterPath σ idx el rest q' else none
+    | _, _ => none
+  | ty, .payload vn f :: rest, q =>
+    match σ.payloadField ty vn f, q with
+    | some (i, el), j :: q' => if i = j then afterPath σ idx el rest q' else none
+    | _, _ => none
+  | ty, .index x :: rest, q =>
+    match σ.element ty, slotUnder σ ty q with
+    | some el, some k =>
+      if slotIsOffset σ ty = true → idx x = some (Int.ofNat k) then
+        afterPath σ idx el rest (q.drop ((σ.slotsPath ty).length + 1))
+      else none
+    | _, _ => none
+
+/-- Where a target's path starts, with the type there and the steps from it:
+the place of the target's root, or, where the root is a range formal, the
+element the first subscript selects among those the formal's reference
+captured (`parent`). -/
+def RefTarget.start (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (parent : Option Held) (ty : Option σ.Ty) : Option (Place × σ.Ty × SPath) :=
+  match t.projection with
+  | none =>
+    match base, ty with
+    | some b, some ty => some (b, ty, t.path)
+    | _, _ => none
+  | some _ =>
+    match parent, t.path, ty.bind σ.element with
+    | some (.range _ es _), .index x :: rest, some el =>
+      match idx x with
+      | some z => if 0 ≤ z then (es[z.toNat]?).map fun q => (q, el, rest) else none
+      | none => none
+    | _, _, _ => none
+
+/-- What is left of the path of the place `p` below the place the target's
+path names, with the type there. -/
+def RefTarget.past (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (parent : Option Held) (ty : Option σ.Ty) (p : Place) : Option (σ.Ty × Path) :=
+  match t.start σ idx base parent ty with
+  | some (b, el, path) => if b.covers p then afterPath σ idx el path (p.path.drop b.path.length) else none
+  | none => none
+
+/-- The slot of the window at the target's path that the place `p` is. -/
+def RefTarget.slotAt (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (parent : Option Held) (ty : Option σ.Ty) (p : Place) : Option Nat :=
+  match t.past σ idx base parent ty p with
+  | some (el, q) => if q.length = (σ.slotsPath el).length + 1 then slotUnder σ el q else none
+  | none => none
+
+/-- Whether the place `p` is the one the target's path names or lies below it.
+No step from a range formal's root names each element its reference captured. -/
+def RefTarget.leadsTo (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (parent : Option Held) (ty : Option σ.Ty) (p : Place) : Bool :=
+  if t.projection.isSome && t.path.isEmpty then
+    match parent with
+    | some (.range _ es _) => es.any (·.covers p)
+    | _ => false
+  else (t.past σ idx base parent ty p).isSome
+
+/-- Whether what a reference holds lies where its target says. The elements of
+an interval are the slots from its lower endpoint up to its upper one, in
+order, or that part of the run it was taken of; those of a page, a segment or
+the whole storage are slots there; and what a header saved lies at or below
+the place of the path. A formal's run is the one the entry gives, and the place
+of a target with no capture, or of a part of a reference, is computed and so
+is not asked for here. -/
+def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (h : Held) : Bool :=
+  let idx := contentIndex memo
+  let base := v.place t.root
+  let parent := t.projection.bind (contentIn memo)
+  match t.capture, h with
+  | .interval _ lo hi (some ref), .range b es _ =>
+    match contentIn memo ref, idx lo, idx hi with
+    | some (.range b' es' _), some l, some u =>
+      decide (b = b' ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
+        es = (es'.drop l.toNat).take (u.toNat - l.toNat))
+    | _, _, _ => false
+  | .interval _ lo hi none, .range _ es _ =>
+    match idx lo, idx hi with
+    | some l, some u =>
+      decide (0 ≤ l ∧ l ≤ u ∧
+        es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets l.toNat u.toNat).map some)
+    | _, _ => false
+  | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
+    es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
+  | .saved _, .range _ es _ => es.all (t.leadsTo σ idx base parent (tyOf t.ver))
+  | .saved _, .ref p _ => t.leadsTo σ idx base parent (tyOf t.ver) p
+  | .plain, _ | .formal _, _ | .element .., _ => true
+  | _, _ => false
+
 -- spec STATE-2 9a18167327358c30
 /-- Whether a content lies in a type's range, as STATE-2's type row states
 it of a value wherever it is read: at a type with a range, exactly an owned

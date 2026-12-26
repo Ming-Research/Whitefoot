@@ -188,7 +188,8 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
   | none => st
   | some ver =>
     let path := path.canonical st.canon
-    let target : RefTarget := { cond := [], root, ver, path, capture := selector.canonical st.canon }
+    let target : RefTarget :=
+      { cond := [], root, ver, path, capture := selector.canonical st.canon, projection := st.projectionOf root }
     let st := st.addValue name (.ref [target]) ty
     let st := st.addValue length (.extent name) (σ.int 64 false)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
@@ -1555,8 +1556,10 @@ a root of the state and each name in scope it reads is one; each term it
 carries (an arm's literal, a formation's extent) reads only values of the
 state; each operand of a truth row has the truth type; the names a counted
 binder's edge reads are no named constant's [TYPE-6]; a binding's root
-is no root of the state; and a write's state still has the parameters its
-referents' observations read (`State.formalsRooted`). No transfer checks the
+is no root of the state; a write's state, and that of a run of a referent's
+storage, still has the parameters its referents' observations read
+(`State.formalsRooted`); and a run of a range formal's root itself is a part of
+the run its reference names. No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1594,7 +1597,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
-      | _ => true
+      | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty)
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&

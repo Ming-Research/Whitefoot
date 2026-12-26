@@ -401,19 +401,22 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
       | none => false
     | _, _ => false
 
+/-- The offset a name's value gives, where it is an integer that is not
+negative. -/
+def offsetIn (get : String → Option Held) (x : String) : Option Nat :=
+  match get x with
+  | some (.owned (.int _ _ z)) => if 0 ≤ z then some z.toNat else none
+  | _ => none
+
 /-- The captured indices of a single selector are local to that
 formation. Use the same slot map and stored descriptors as L4. -/
 def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
     (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held := do
-  let offset : String → Option Nat := fun x => do
-    let some (.owned (.int _ _ z)) := get x | none
-    guard (0 ≤ z)
-    pure z.toNat
   let one := fun (k : Nat) => selStep tc (fun _ => k) s (.one base)
   let sel ← match selector with
     | .interval mode lo hi parent => do
-      let l ← offset lo
-      let h ← offset hi
+      let l ← offsetIn get lo
+      let h ← offsetIn get hi
       let (src, n) ← match parent with
         | none => do
           guard (tc.rangeKind ty == some mode)
@@ -426,13 +429,13 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
       guard (l ≤ h ∧ h ≤ n)
       selStep tc (fun i => if i == 0 then l else h) s src (.range ty 0 1)
     | .page i => do
-      let k ← offset i
+      let k ← offsetIn get i
       let (n, _, _) ← descriptor s base
       guard (0 < tc.pageSize ty ∧ k * tc.pageSize ty < n)
       one k (.page ty 0)
     | .segment i => do
       guard (tc.segmented ty)
-      let k ← offset i
+      let k ← offsetIn get i
       one k (.segment ty 0)
     | .all => do
       guard (tc.segmented ty)
@@ -483,6 +486,24 @@ def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : S
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
 
+/-- The reference a root's paths are selected through at an arrival: one to the
+place of an ordinary root, and what the parameter of a formal's referent
+captured at entry, while that reference is valid. -/
+def rootSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Option Held :=
+  match st.formal? root with
+  | none => (a.place root).map fun p => Held.ref p
+  | some d => do
+    let binding ← a.place d.parameter
+    guard (σ.refValid a.history binding.root)
+    a.capture d
+
+/-- The place a run's selector applies to at an arrival: the root's, or the one
+the path selects from what the root's paths are selected through. -/
+def runBase (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ver : String) (p : Place)
+    (source : Held) (path : SPath) : Option Place :=
+  if path.isEmpty then some p else
+    (st.tyOf ver).bind fun t => selectedPlace σ a.store (contentIndex (evalAll σ v st)) t source path
+
 /-- Source evidence for the new reference, checked before adding any
 fact. The extent is compared with the length of the actual ordered capture.
 Even a capture of the correct length fails if it names different slots. -/
@@ -499,18 +520,9 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   let some p := a.place root | return false
   let memo := evalAll σ v st
   let selector := selector.canonical st.canon
-  if let .interval _ _ _ (some parent) := selector then
-    if !validReferenceSource st a memo parent true then return false
-  let src := match st.formal? root with
-    | none => some (Held.ref p)
-    | some d => do
-      let binding ← a.place d.parameter
-      guard (σ.refValid a.history binding.root)
-      a.capture d
-  let some source := src | return false
-  let base := if path.isEmpty then some p else
-    (st.tyOf ver).bind fun t => selectedPlace σ a.store (contentIndex memo) t source path
-  let some b := base | return false
+  if !selector.parent?.all (validReferenceSource st a memo · true) then return false
+  let some source := rootSource st a root | return false
+  let some b := runBase σ st v a ver p source path | return false
   let some h := selectionAt tc a.store b baseTy (contentIn memo) selector
     | return false
   let some (.inr n) := derefStep h .len | return false

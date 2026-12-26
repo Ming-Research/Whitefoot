@@ -310,8 +310,9 @@ structure RefTarget where
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a reference to one place below a projected formal, the capture
-  mapping the formal's logical slots to physical places. -/
+  /-- For a path below a projected formal, the capture mapping the formal's
+  logical slots to physical places. A run taken of another reference lies in
+  that one and has none. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
