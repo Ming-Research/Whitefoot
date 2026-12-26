@@ -343,7 +343,7 @@ theorem header_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : W
     rw [Option.some.inj (stateE.symm.trans state)]
   have readsT := reads (st.applyAll acts) (among.elim (fun same => by rw [same]; exact List.mem_cons_self)
     (List.mem_cons_of_mem _))
-  have readsE := reads _ List.mem_cons_self
+  have readsE := reads (est.applyAll eacts) List.mem_cons_self
   have known : (st.applyAll acts).known = (est.applyAll eacts).known :=
     among.elim (fun same => by rw [same]) (nexts_known formed)
   have names : ∀ y, (y ∈ i.endpoints ∨ y ∈ i.stated.flatMap Stated.readNames ∧ i.counted.map (·.name) ≠ some y) →
