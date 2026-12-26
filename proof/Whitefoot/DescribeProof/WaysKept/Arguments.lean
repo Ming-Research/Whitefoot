@@ -66,6 +66,25 @@ theorem arguments_led (cover : StepsCover σ tc ownType) (roots : RootsMatch own
   obtain rfl := cover.one el el' v is is'
   exact ⟨root, typedRoot, ReferencesSelect.leads_append leads (.cons [Layout.slots, k] [] _ _ step (.nil _ _))⟩
 
+omit [DecidableEq Ty] in
+/-- The elements of a run a call may pass lie in slots below the run's base, where the
+layout of the type `ty` keeps its slots below the value or, for a run, in the value. -/
+theorem elements_slots {ty : σ.Ty} (layout : σ.slotsPath ty = [] ∨ σ.slotsPath ty = [Layout.slots]) {r : Root}
+    {base : RunBase} {es ks : List Place} (slots : rangeHeldOk (r, .range base es ks) = true) : ∀ e ∈ es,
+      base.toPlace.covers e = true ∧ (slotUnder σ ty (e.path.drop base.toPlace.path.length)).isSome = true := by
+  intro e mem
+  obtain ⟨k, rfl⟩ := (ov_range_ok slots).1 e mem
+  refine ⟨ov_covers_below _ _, ?_⟩
+  have below : (base.toPlace.below [Layout.slots, k]).path.drop base.toPlace.path.length = [Layout.slots, k] :=
+    List.drop_left
+  rw [below]
+  unfold slotUnder
+  rcases layout with none_ | one
+  · rw [none_]
+    rfl
+  · rw [one]
+    simp
+
 end WaysKept
 end DescribeProof
 end Kernel
