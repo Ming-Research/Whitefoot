@@ -12,7 +12,7 @@ and with a whole read of each range whose captured length the contract names
 (`Boundary.cutRead`). `readApart_of_views` states what that gives of the
 argument in chapter 7's terms (`CallWrites.ReadApart`): the path compared is
 the argument's with the contract's steps appended, which place resolution
-appends to the argument's location (`OverlapAt.Appends`).
+appends to the argument's location (`PathsResolveByStep.appended`).
 -/
 
 namespace Kernel
@@ -116,7 +116,11 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     {fa : Nat} {ws : List (RPlace T)} (called : e.callee = some (fa, ws)) (body : bodies[fa]? = some cb)
     {f : Fn T K} {v : BodyView T} {n : Nat} {o : OverlapAt T} {site : CallSite} {callee : Boundary T K}
     (view : viewAt prog states vm fn j = some (f, v, n, o)) (makes : (v.node n).callSite? = some site)
-    (calls : boundaryOf prog site.callee = some callee) (appends : o.Appends) (written : callee.NamesNoSummary)
+    (calls : boundaryOf prog site.callee = some callee)
+    (appends : ∀ (a : CodePath) (ss : List RStep) l, ss.any RStep.isBelow = false →
+      o.resolve { a with steps := a.steps ++ ss } = some l →
+      ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
+    (written : callee.NamesNoSummary)
     {k : K} (hk : k ∈ callee.requires ++ callee.ensures) {rd : FootRead} (hrd : rd ∈ ContractReads.reads k)
     {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.param) = some (j₀ + callOffset e)) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st cb (callActuals e) (callOffset e) j₀ := by
@@ -189,7 +193,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       rw [argx]
       dsimp only
       omega) (by rw [write, Bool.or_true]))
-    obtain ⟨r', ts, named, rfl⟩ := appends q _ m (kept_noSummary (written.2 k hk rd hrd)) res
+    obtain ⟨r', ts, named, rfl, _⟩ := appends q _ m (kept_noSummary (written.2 k hk rd hrd)) res
     obtain rfl := Option.some.inj (resq.symm.trans named)
     exact ⟨ts, judged⟩
 
