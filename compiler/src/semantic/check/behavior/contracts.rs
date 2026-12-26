@@ -81,6 +81,10 @@ struct ContractVariable {
     ty: CheckedType,
 }
 
+/// The id a formal's contract at one actual is formed under, which no
+/// function of a unit has.
+pub(in crate::semantic::check) const FORMED_APART: FunctionId = FunctionId(u32::MAX);
+
 impl<'unit> Checker<'_, 'unit> {
     pub(super) fn check_formal_contract_formation(
         &mut self,
@@ -331,9 +335,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// formal at one actual, under an id no function of the unit has, and
     /// gives with its result the clauses the relation formation kept: the
     /// table keeps an actual's own clauses alone under the actual's id.
-    /// Where the formation keeps no clause, `form` reads `signature` itself:
-    /// what it forms names the formal's id, and a proof receipt has no
-    /// spelling for the id of no function [MOD-8].
+    /// Where the formation keeps no clause, `form` reads `signature` itself,
+    /// so what it forms names the formal's own id.
     pub(in crate::semantic::check) fn formed_apart<T>(
         &mut self,
         signature: &FunctionSignature,
@@ -343,7 +346,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok((form(self, signature)?, DeclaredContract::default()));
         }
         let apart = FunctionSignature {
-            id: FunctionId(u32::MAX),
+            id: FORMED_APART,
             ..signature.clone()
         };
         // A formation that stopped may have left its clauses.

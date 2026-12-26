@@ -170,6 +170,32 @@ const other: Shade = Shade(red: 1_u64, blue: {second}_u64);
     assert_ne!(differing.1, same.1, "the marks differ");
 }
 
+/// [MOD-8, FN-4] a call through a function parameter reads the contract the
+/// formal has at its actual, which no function's id names: its caller has a
+/// key all the same, and the key holds that contract.
+#[test]
+fn a_call_through_a_formal_with_a_contract_is_taken_from_its_record() {
+    for source in [
+        include_str!("../../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf"),
+        include_str!("../../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"),
+    ] {
+        let records = Kept::default();
+        let (cold, worked_out) = records.permits(source);
+        assert!(worked_out > 0, "nothing was recorded yet");
+        assert_eq!(records.permits(source), (cold, 0));
+    }
+    let source = include_str!("../../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf");
+    let promised = "    ensures stack^.inner.len == entry(stack)^.inner.len;\n";
+    assert_eq!(source.matches(promised).count(), 1);
+    let weaker = source.replace(promised, "    ensures stack^.inner.len <= entry(stack)^.inner.len;\n");
+    let records = Kept::default();
+    assert!(records.check(source).0.is_ok());
+    let alone = judge(&weaker, RuleSet::Draft).expect_err("the length is not promised");
+    assert_eq!(alone.rule_id(), Some("REL-6"), "{alone}");
+    let again = records.check(&weaker).0.expect_err("the length is not promised");
+    assert_eq!(again.to_string(), alone.to_string());
+}
+
 /// A proof stands only for what it was judged from: with the records of the
 /// accepted program kept, an edit of one thing a function reads outside its
 /// own body has the verdict it has with none.

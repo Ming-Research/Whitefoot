@@ -40,6 +40,7 @@ use crate::semantic::RelationPlace;
 use crate::semantic::check::{AnalysisState, DeclarationInventory, TypeContext};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::behavior::contracts::FORMED_APART;
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::entailment::{
@@ -605,6 +606,9 @@ impl Checker<'_, '_> {
     fn receipt_spelling(&self, kind: IdKind, value: u64) -> Option<Spelling> {
         let index = usize::try_from(value).ok()?;
         match kind {
+            // It names no function: what it was formed from is written beside
+            // it, with the formal's contract at the actual.
+            IdKind::Function if value == u64::from(FORMED_APART.0) => Some(Spelling::Local),
             IdKind::Function => Some(Spelling::Stable(
                 self.types.signatures.get(index)?.symbol.clone(),
             )),
