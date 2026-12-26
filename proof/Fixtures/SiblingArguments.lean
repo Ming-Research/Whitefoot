@@ -117,6 +117,13 @@ def countFn (k : Nat) : Fn T Clause :=
 /-- It sets `n` and returns. -/
 def countCode : List (ActId → Row Pt) := [into "n" fun n => .write n (.owned (u 1)) (.finish (.ret []))]
 
+/-- A row over the places the reference bindings `w` and `c` hold. -/
+def both (k : Place → Place → Row Pt) (a : ActId) : Row Pt :=
+  .read (v a "w") fun w => .read (v a "c") fun c =>
+    match w, c with
+    | .ref w _, .ref c _ => k w c
+    | _, _ => .outside "not references to one place"
+
 /-- `h(w, c)`, whose contract reads `w`, runs `f(&w[3], c)` beside the removal. -/
 def counts : Case where
   prog := [main [node [1], (callTo 1 [.ref [own "a"], .ref [own "c"]], [2], [])],
@@ -135,12 +142,6 @@ def counts : Case where
   facts := [((1, 1), .ltLen (.at 100) ⟨.refParam "w", []⟩)]
   inRun := [(1, 1), (1, 2)]
   ends := [(1, 4)]
-where
-  both (k : Place → Place → Row Pt) (a : ActId) : Row Pt :=
-    .read (v a "w") fun w => .read (v a "c") fun c =>
-      match w, c with
-      | .ref w _, .ref c _ => k w c
-      | _, _ => .outside "not references to one place"
 
 /-- The same call with nothing beside it: `f(&a[3], &c)` from the entry. -/
 def countsAlone : Case where
