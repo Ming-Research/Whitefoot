@@ -149,7 +149,7 @@ def rangeRead (offset : String) : Except String Int :=
     let a := Place.binding act "a"
     let elems := Owned.fullArray [.int 8 false 10, .int 8 false 20, .int 8 false 30]
     let store := ((({} : Store).beginActivation act).setRoot (.binding act "a") (some (.owned elems))).setRoot
-      (.binding act "source") (some (.range a [{ a with path := [Layout.slots, 2] }, { a with path := [Layout.slots, 0] }]))
+      (.binding act "source") (some (.range a.run [{ a with path := [Layout.slots, 2] }, { a with path := [Layout.slots, 0] }]))
     match execRow {} (Code.rowAt (Fixture.codeOf (readSource t)) { fn := "pick", pos := [0] } act) store [] with
     | .ok s _ _ =>
       match s.get? (Place.binding act (binderName "byte" [0])) with

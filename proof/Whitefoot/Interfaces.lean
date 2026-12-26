@@ -178,6 +178,13 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
 
+/-- The places a read through path `a` may lie under: those it selects, and
+for selected entries of a map the map's lengths, where the number of them is
+(`Sel.reach`). No program writes a length [TYPE-2]. -/
+def OverlapAt.readPlaces {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
+  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.reach).getD []
+
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
 type; for the prelude's success-or-failure enum [PRE-1], its success and

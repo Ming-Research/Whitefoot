@@ -76,7 +76,7 @@ theorem owned_plain (v : Owned) : (Held.owned v).Plain := by
 theorem ref_places {p q : Place} {ks : List Place} : p ∈ (Held.ref q ks).places ↔ p = q ∨ p ∈ ks := by
   simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
-theorem range_places {p b : Place} {es ks : List Place} :
+theorem range_places {p : Place} {b : RunBase} {es ks : List Place} :
     p ∈ (Held.range b es ks).places ↔ p ∈ es ∨ p = b ∨ p ∈ ks := by
   simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
@@ -86,10 +86,17 @@ theorem ref_plain {q : Place} (h : q.outsideCopies = true) : (Held.ref q).Plain 
   · exact h
   · cases hp
 
+theorem ref_plain_keys {q : Place} {ks : List Place} (h : q.outsideCopies = true)
+    (hks : ∀ p ∈ ks, p.outsideCopies = true) : (Held.ref q ks).Plain := by
+  intro p hp
+  rcases ref_places.mp hp with rfl | hp
+  · exact h
+  · exact hks p hp
+
 theorem ref_place {q : Place} {ks : List Place} (h : (Held.ref q ks).Plain) : q.outsideCopies = true :=
   h q (ref_places.mpr (.inl rfl))
 
-theorem cut_plain {b : Place} {es ks : List Place} (h : (Held.range b es ks).Plain) (i j : Nat) :
+theorem cut_plain {b : RunBase} {es ks : List Place} (h : (Held.range b es ks).Plain) (i j : Nat) :
     (Held.range b ((es.drop i).take j) ks).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | hp
@@ -97,7 +104,7 @@ theorem cut_plain {b : Place} {es ks : List Place} (h : (Held.range b es ks).Pla
   · exact h p (range_places.mpr (.inr hp))
 
 theorem slots_plain {q : Place} (h : q.outsideCopies = true) (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
-    (Held.range q (slotPlaces sub q hd cap offs)).Plain := by
+    (Held.range q.run (slotPlaces sub q hd cap offs)).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
