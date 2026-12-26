@@ -974,25 +974,29 @@ theorem binding_defined (active : d.f.act ∈ d.store.acts) {acc : Access} {valu
   · rw [there]; rfl
   · rw [there]; rfl
 
-/-- What a program's form gives of the places and captured values an event of
-the node names. -/
-theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
-    (split : d.node.evs = pre ++ e :: post) :
-    (∀ p ∈ e.places, Named d.context (d.after pre) p) ∧
-      ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → (d.after pre).readable x.2 = true := by
-  have input := Realized.ins_of_stateAt d.body d.state
-  have mem : e ∈ d.node.evs := by rw [split]; simp
-  have typed := callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem
-  have names := RowOwners.evs_check _ named d.body d.atNode input split
+/-- What a program's form gives of the places and captured values an event of a
+node names, in the analysis's state before the event. -/
+theorem named_of {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty}
+    {node : Node Ty} {a : AState Ty} (named : programPlacesNamed tc pr prog = true) (calls : callsTyped tc prog = true)
+    (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (ins : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a)) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (split : node.evs = pre ++ e :: post) :
+    (∀ p ∈ e.places, Named (ctxAt tc (pr fn) b j) (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) p) ∧
+      ∀ i ∈ e.captures, ∀ x, b.syms.find? (·.1 == i) = some x →
+        (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a).readable x.2 = true := by
+  have mem : e ∈ node.evs := by rw [split]; simp
+  have typed := callsTyped_at calls body (List.mem_of_getElem? atNode) mem
+  have names := RowOwners.evs_check _ named body atNode ins split
   simp only [Bool.and_eq_true, List.all_eq_true] at names
   obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := names
-  have held : ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → (d.after pre).readable x.2 = true := by
+  have held : ∀ i ∈ e.captures, ∀ x, b.syms.find? (·.1 == i) = some x →
+      (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a).readable x.2 = true := by
     intro i hi x hx
     have := captured i hi
     rw [hx] at this
     simp only [Option.all_some] at this
     exact this
-  refine ⟨fun p hp => ⟨no_deref (c := d.context) (typed.2.1 p hp), ?_, ?_, ?_⟩, held⟩
+  refine ⟨fun p hp => ⟨no_deref (c := ctxAt tc (pr fn) b j) (typed.2.1 p hp), ?_, ?_, ?_⟩, held⟩
   · have := roots p (List.mem_append_left _ hp)
     split at this
     · rename_i x hx
@@ -1004,15 +1008,22 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
     exact held i (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
   · intro i hi x var
-    have keys := keysTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem (List.mem_append_left _ hp)
+    have keys := keysTyped_at calls body (List.mem_of_getElem? atNode) mem (List.mem_append_left _ hp)
     unfold keysTyped at keys
     have key := List.all_eq_true.mp keys _ hi
-    have var : d.b.keyVar? i = some x := var
+    have var : b.keyVar? i = some x := var
     simp only [var, Option.bind_some] at key
     split at key
     · rename_i t decl
       exact ⟨t, decl, key⟩
     · cases key
+
+/-- The same of an event of the row's node. -/
+theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (split : d.node.evs = pre ++ e :: post) :
+    (∀ p ∈ e.places, Named d.context (d.after pre) p) ∧
+      ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → (d.after pre).readable x.2 = true :=
+  named_of named d.reached.1.2.2.2.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
 
 /-- Where the row has made the accesses of the events `pre`, and the store
 readies the next event, that event's first access is defined. -/
