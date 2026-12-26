@@ -258,21 +258,25 @@ end Steps
 
 /-! ## The next row -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 /-- An activation comes to its next row at a point where the control of its last
 row goes on. `n1` is the machine after the step of that row. -/
-theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g) :
     ∃ n1 strand store events ctl, (n1 :: made :: earlier) <:+ (m :: prior) ∧
-      stepBy (R.code src) env made s = some n1 ∧ n1.ended = none ∧ made.strand? s = some strand ∧
+      stepBy (R.started src entryStart received) env made s = some n1 ∧ n1.ended = none ∧ made.strand? s = some strand ∧
       execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl ∧
       f.point ∈ ctl.continuations := by
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  have good : ∀ n,
+      Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
+        (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n :=
+    fun n reach => owned_reached h free reach
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ (m :: prior) →
       ∀ k : Frame SourcePt, Ready n s k → k.readAct = k.act := fun n rest sub k there =>
     read_ready h free (newest_reached (execution_suffix (m :: prior) n rest ex sub)) there
@@ -282,25 +286,26 @@ theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises
   obtain ⟨n1, from_, sub, step, live1, changed⟩ := left_changed ex left (arrives_any arrives) ready.1
   have owned := (good made (newest_reached (execution_suffix (m :: prior) made earlier ex sub0))).1
   obtain ⟨_, strand, running, _, due, mode, callers, frames⟩ := id left.2.1
-  have mine : stepBy (R.code src) env made s = some n1 := by
+  have mine : stepBy (R.started src entryStart received) env made s = some n1 := by
     by_cases same : from_ = .strand s
     · subst same
       exact step
-    · have away := not_supplied (R := w.realized src env) running (ready_away left.2.1 running) step
-      exact absurd (record_kept (R := w.realized src env) owned running same away step live1) changed
+    · have away := not_supplied (R := w.realized src env entryStart received) running (ready_away left.2.1 running) step
+      exact absurd (record_kept (R := w.realized src env entryStart received) owned running same away step live1)
+          changed
   obtain ⟨store, events, ctl, row⟩ :=
     row_ran (newest_reached (execution_suffix (m :: prior) made earlier ex sub0)) step live1 left.2.1 running changed
   refine ⟨n1, strand, store, events, ctl, sub, mine, live1, running, row, ?_⟩
   obtain ⟨st1, found1, on1⟩ :=
-    goes_row (R := w.realized src env) owned running due mode frames row mine changed
+    goes_row (R := w.realized src env entryStart received) owned running due mode frames row mine changed
   have known : FrameStep.Allocated n1 g.act := by
     refine FrameReach.allocated_grows (FrameStep.inv_reaches owned.2.2.1 (FrameStep.inv_start _)) step ?_
     refine (FrameStep.inv_reaches owned.2.2.1 (FrameStep.inv_start _)).acts _
-      (frameActivationsExist _ _ (R.code src) env made s strand owned.2.2.1 running g ?_)
+      (frameActivationsExist _ _ (R.started src entryStart received) env made s strand owned.2.2.1 running g ?_)
     rw [frames]
     exact List.mem_cons_self
   obtain ⟨_, st2, found2, on2⟩ :=
-    goes_since (R := w.realized src env) good known found1 on1 prior m ex sub ready.1
+    goes_since (R := w.realized src env entryStart received) good known found1 on1 prior m ex sub ready.1
       fun n rest sub' size k same there => left.2.2.2 n rest sub' (by simp only [List.length_cons] at size; omega) k
         (((coming n rest (sub'.trans (List.suffix_cons _ _)) k there).trans (same.trans own)).trans
           (coming m prior (List.suffix_refl _) f ready).symm) there

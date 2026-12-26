@@ -52,7 +52,8 @@ end Acts
 
 section Way
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
 
@@ -240,7 +241,7 @@ theorem walked {α : Type} {leaves : List RowEvent → ArrivalAt (R.setting src)
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value stands for it, a value of the expression's type. -/
-theorem does_expr_typed (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+theorem does_expr_typed (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
@@ -275,7 +276,7 @@ theorem does_expr_typed (expressions : ExpressionsTake R src env m prior) (ready
 
 /-- A place of the statement, whose walk may have less fuel than the statement:
 an atom hands its place one less. -/
-theorem does_place_near (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+theorem does_place_near (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {near : Nat}
     (le : near ≤ fuel) {p : Tree}
@@ -315,7 +316,7 @@ theorem does_place_near (expressions : ExpressionsTake R src env m prior) (ready
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value has it. -/
-theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
@@ -339,7 +340,7 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
 /-- A place of the statement, found: its acts are taken, and it is the storage
 they name where the store has one there and the acts `later`, which follow on
 the edge, use it. The act after them does. -/
-theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
+theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {p : Tree}
     (inside : Walked fn pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
@@ -363,7 +364,7 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
 /-- A write whose act names its place, where the store has one there, and its
 content, which has the place's type. What follows is given the act taken by
 itself too, over which the values named before it are kept. -/
-theorem does_write_taken (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+theorem does_write_taken (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (plain : strand.reach.redirect = []) {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
     (typed : act.WritesTyped (st0.applyAll done))
@@ -412,7 +413,7 @@ theorem does_write_taken (writes : WritesTake R src env m prior) (ready : Ready 
       · exact rest.2 why eq
 
 /-- The same where nothing is asked of the act by itself. -/
-theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+theorem does_write (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (plain : strand.reach.redirect = []) {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
     (typed : act.WritesTyped (st0.applyAll done))

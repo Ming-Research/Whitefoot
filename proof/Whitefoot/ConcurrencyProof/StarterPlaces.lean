@@ -58,8 +58,10 @@ theorem Premised.restrict (g : Premised c env J V den T m) (path : PassesThrough
         g.made.produced m₀ m₁ st k dest writes next reach step (Lineage.append rest path.2)
       joined := fun m₀ st ids cells next taken =>
         g.made.joined m₀ st ids cells next (taken_longer path.2 taken) }
-  lists := fun m₀ st f callers s' evs kind walk v dest next taken =>
-    g.lists m₀ st f callers s' evs kind walk v dest next (taken_longer path.2 taken)
+  lists :=
+    { rows := fun m₀ st f callers s' evs kind walk v dest next taken =>
+        g.lists.rows m₀ st f callers s' evs kind walk v dest next (taken_longer path.2 taken)
+      start := g.lists.start }
 
 theorem Premised.steps (g : Premised c env J V den T m) (openEnd : m.ended = none) : Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows g.facts.faithful.stayLocal openEnd
