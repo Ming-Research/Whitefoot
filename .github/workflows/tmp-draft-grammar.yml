@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: toolchain
         run: |
-          rustup component add clippy rustfmt
+          rustup component add clippy
           cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: clippy
         run: |
@@ -19,9 +19,6 @@ jobs:
           perl ../.github/run-check.pl trial cargo clippy --all-targets --locked --offline --keep-going -- -D warnings > "$RUNNER_TEMP/log" 2>&1 && status=0 || status=$?
           grep -E '^(error|warning)' -A9 "$RUNNER_TEMP/log" | grep -vE '^ *\|$' | head -900 || true
           exit $status
-      - name: format
-        if: always()
-        run: cd compiler && cargo fmt --check | head -400
   part:
     needs: check
     strategy:

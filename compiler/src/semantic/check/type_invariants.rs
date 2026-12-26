@@ -23,7 +23,7 @@ use crate::semantic::postcondition::{
     PayloadRoute, PostconditionPlace, PostconditionPlaceRoot, RelationDatum, RelationTemplate,
     RelationTerm,
 };
-use crate::FixedTerminal;
+use crate::{FixedTerminal, UnsupportedSemanticFeature};
 
 const TYPE11_DROP_THE_GENERICS: &str = "declare the invariant on a struct without generics, or state the relation as a `requires` and `ensures` pair on each function that takes the value";
 const TYPE11_DROP_OPAQUE: &str = "declare the invariant on a struct that is not `opaque`";
