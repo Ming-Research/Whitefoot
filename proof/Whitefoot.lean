@@ -1403,6 +1403,7 @@ import Whitefoot.DescribeProof.Arrivals
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
+import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.CallerRecords

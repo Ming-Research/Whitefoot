@@ -399,10 +399,7 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
       · -- The strand waits for the contexts it started, from the machine after the row.
         obtain ⟨next, rfl⟩ := joins
         obtain ⟨rfl, n1', sub', rfl⟩ := what
-        have here : g.act.1 = s := by
-          refine (ExitHistory.frame_ids owned live (List.mem_of_find?_eq_some found) g ?_).trans (ExitOthers.strand_id found)
-          rw [frames]
-          exact List.mem_cons_self
+        have here : g.act.1 = s := ready_own h free reach row.ready
         obtain ⟨_, _, _, _, _, at_, same, new, trace, apart⟩ := joined_since h free ex ready arrives row sub'
         refine ⟨rfl, m, prior, List.suffix_refl _, ?_, ?_, ?_, fun stood => ?_, fun held there => ?_⟩
         · have := row.before.length_le

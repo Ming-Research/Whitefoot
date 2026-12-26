@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Arrivals
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Forms.Carrying
+import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteOnward
 import Whitefoot.DescribeProof.SiteTargets
@@ -310,7 +311,7 @@ theorem places_opened {m n : Machine SourcePt} {prior later : List (Machine Sour
       exact look
     by_cases same : y = (Opening.openedAt c x).1
     · subst same
-      rw [if_pos rfl] at here
+      rw [ite_eq_left rfl] at here
       have binding : referentBinding (Opening.openedAt c x).1 = some (binderName x (c ++ [0])) :=
         referentBinding_referentName _
       simp [placesAt, here, binding]
@@ -356,7 +357,7 @@ section Slots
 
 variable {R : Reader} {src : SourceProgram}
 
-open Formed SiteTargets FirstReads in
+open _root_.Kernel.DescribeProof.Formed SiteTargets FirstReads in
 /-- The row at a point an edge past a loop's header leads to lists no hidden
 slot. -/
 theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.source src).fns)

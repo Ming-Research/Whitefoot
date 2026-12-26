@@ -28,6 +28,18 @@ open Others OtherSteps StrandLocal
 
 variable {R : Reader} {src : SourceProgram} {env : Env}
 
+/-- The frame a strand executes a row of next is of an activation the strand
+began. -/
+theorem ready_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) : f.act.1 = s := by
+  obtain ⟨live, st, found, _, _, _, callers, frames⟩ := ready
+  refine (ExitHistory.frame_ids (owned_reached h free reach).1 live (List.mem_of_find?_eq_some found) f ?_).trans
+    (ExitOthers.strand_id found)
+  rw [frames]
+  exact List.mem_cons_self
+
 /-- The machine right after the row by which a strand left the last point of an
 activation before an arrival is made by the strand's own step. -/
 theorem left_by {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
@@ -245,13 +257,8 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain ⟨rfl, n1, sub, rfl⟩ := what
     obtain ⟨_, _, _, _, at_, _, same, new, trace, apart⟩ := joined_since h free ex ready arrives row sub
     have mine : f.readAct.1 = s := by
-      obtain ⟨live, st, found, _, _, _, callers, frames⟩ := id ready
-      have reach := newest_reached ex
-      rw [read_ready h free reach ready]
-      refine (ExitHistory.frame_ids (good m reach).1 live (List.mem_of_find?_eq_some found) f ?_).trans
-        (ExitOthers.strand_id found)
-      rw [frames]
-      exact List.mem_cons_self
+      rw [read_ready h free (newest_reached ex) ready]
+      exact ready_own h free (newest_reached ex) ready
     exact ⟨plain n1.trace new trace fun e he q ts b kind y eq => (apart e he).1 q ts b kind (by rw [eq]; exact mine),
       fun held there => .inl (((same.root (.binding f.readAct x) mine).symm.trans there))⟩
   · have what : ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧

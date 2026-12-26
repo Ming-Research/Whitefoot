@@ -824,8 +824,9 @@ end of those already left (`ValidIn`).
   and those consumptions leave (`leftView`).
 - Of a row that joins every context the activation started it is the machine
   right after the row. The strand waits there and holds what it held, so what
-  it can read stays the same until it runs again. The state of an object it does
-  not hold does not, and an arrival has to agree there too (`holdsAt`).
+  it can read stays the same until it runs again
+  (`DescribeProof.joined_since`). The state of an object it does not hold can
+  change, and an arrival has to agree there too (`holdsAt`).
 - Of any other row it is the first machine after it at which the strand runs in
   the activation again. -/
 def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
