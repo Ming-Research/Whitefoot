@@ -64,11 +64,17 @@ private theorem update_declared {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCa
     (declared : sp.declared dc.callee = some dc.decl) : DeclaredInfo sp info := by
   unfold updateActs at h
   obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨⟨take, put'⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨⟨acts', info'⟩, given, h⟩ := Option.bind_eq_some_iff.1 h
-  have h : some (acts', info', put') = some (acts, info, put) := h
-  cases h
-  exact given_declared given declared
+  dsimp only at h
+  split at h
+  all_goals
+    obtain ⟨pair, made, h⟩ := Option.bind_eq_some_iff.1 h
+    first
+      | (cases made; done)
+      | (obtain ⟨take, put'⟩ := pair
+         obtain ⟨⟨acts', info'⟩, given, h⟩ := Option.bind_eq_some_iff.1 h
+         have h : some (acts', info', put') = some (acts, info, put) := h
+         cases h
+         exact given_declared given declared)
 
 private theorem start_declared {rd : ActReads σ} {fuel : Nat} {e : Tree} {launch : String → String}
     {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
@@ -223,7 +229,7 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
       | exact hReturning _ _
       | exact hObject _ _ _ _ _
       | exact hStart _ _
-      | exact hApart _ (by assumption)
+      | exact hApart _ rfl
       | exact hCall _ _ _ _ _ (declared_call (by assumption))
       | exact hCall _ _ _ _ _ (declared_bind (by assumption))
       | exact hReturningCall _ _ _ _ (declared_call (by assumption))
