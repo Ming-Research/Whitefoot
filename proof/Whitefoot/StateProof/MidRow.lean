@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.StateProof.PlacesSeen
 import Whitefoot.ViewsProof.Overlap
@@ -14,7 +15,9 @@ selects lies below a place written since.
 
 A step reads words of the value it starts from: the length, the start and the
 capacity of a window, and the boundaries of a segment. So the two stores need
-to agree at those of each value that no such write replaced (`SameHead`).
+to agree at those of each window that no such write replaced (`SameHead`).
+A write of a step's own lies in a slot of a window or outside it, and so
+changes none of them (`put_head`).
 -/
 
 namespace Kernel
@@ -31,10 +34,10 @@ def extentAt (tc : TypeCells T) (st : Store) (q : Place) (t : T) (i : Nat) : Opt
   | some (.owned v) => tc.segmentExtent t v i
   | _ => none
 
-/-- Two stores agree at what a step reads of the value at `q`. -/
+/-- Two stores agree at what a step reads of the window at `q`. -/
 structure SameHead (tc : TypeCells T) (s s' : Store) (q : Place) : Prop where
   words : ∀ k ∈ [Layout.len, Layout.head, Layout.cap], wordAt s q k = wordAt s' q k
-  extents : ∀ t i, extentAt tc s q t i = extentAt tc s' q t i
+  extents : ∀ t, tc.segmented t = true → ∀ i, extentAt tc s q t i = extentAt tc s' q t i
 
 theorem SameHead.descriptor {tc : TypeCells T} {s s' : Store} {q : Place} (h : SameHead tc s s' q) :
     Kernel.descriptor s q = Kernel.descriptor s' q := by
@@ -47,7 +50,7 @@ theorem SameHead.length {tc : TypeCells T} {s s' : Store} {q : Place} (h : SameH
 
 theorem SameHead.trans {tc : TypeCells T} {s s' s'' : Store} {q : Place} (h : SameHead tc s s' q)
     (h' : SameHead tc s' s'' q) : SameHead tc s s'' q :=
-  ⟨fun k hk => (h.words k hk).trans (h'.words k hk), fun t i => (h.extents t i).trans (h'.extents t i)⟩
+  ⟨fun k hk => (h.words k hk).trans (h'.words k hk), fun t ht i => (h.extents t ht i).trans (h'.extents t ht i)⟩
 
 /-- A step that goes through no reference and looks no key up. -/
 def plainStep : StepR T → Bool
@@ -95,38 +98,46 @@ theorem segment_shaped (tc : TypeCells T) (val : Valuation) (st : Store) (q : Pl
       | ref => rfl
       | range => rfl
 
-/-- A step reads the same in two stores that agree at the value it starts
-from. -/
+/-- A step that meets its shapes reads the same in two stores that agree at the
+window it starts from. -/
 theorem step_same {tc : TypeCells T} {val : Valuation} {s s' : Store} {x : Sel} {r : StepR T}
-    (same : ∀ c, x = .one c → SameHead tc s s' c) (plain : plainStep r = true) :
+    (same : ∀ c, x = .one c → r.baseTy?.isSome = true → SameHead tc s s' c) (plain : plainStep r = true)
+    (held : x.stepShaped tc val s' r = true) :
     selStep tc val s x r = selStep tc val s' x r ∧ x.stepBound tc val s r = x.stepBound tc val s' r ∧
       x.stepShaped tc val s r = x.stepShaped tc val s' r := by
   cases x with
   | elems b es => cases r <;> exact ⟨rfl, rfl, rfl⟩
   | one c =>
-    have h := same c rfl
-    have hd := h.descriptor
-    have hl := h.length
     cases r with
     | deref => cases plain
     | key => cases plain
     | keys => cases plain
-    | segment t i =>
-      refine ⟨?_, ?_, ?_⟩
-      · rw [segment_step, segment_step, hd, h.extents]
-      · simp only [Sel.stepBound, Sel.len?, hl]
-      · rw [segment_shaped, segment_shaped, hd, h.extents]
     | field => exact ⟨rfl, rfl, rfl⟩
     | payload => exact ⟨rfl, rfl, rfl⟩
     | measure => exact ⟨rfl, rfl, rfl⟩
-    | segAll => exact ⟨by simp only [selStep, hd], rfl, rfl⟩
-    | index => exact ⟨by simp only [selStep, hd], by simp only [Sel.stepBound, Sel.len?, hl],
-        by simp only [Sel.stepShaped, Sel.lenShaped, hd]⟩
-    | range => exact ⟨by simp only [selStep, hd], by simp only [Sel.stepBound, Sel.len?, hl],
-        by simp only [Sel.stepShaped, Sel.lenShaped, hd]⟩
-    | page => exact ⟨by simp only [selStep, hd], by simp only [Sel.stepBound, Sel.pageBound, hl],
-        by simp only [Sel.stepShaped, Sel.lenShaped, hd]⟩
-    | part => exact ⟨by simp only [selStep, hd], rfl, by simp only [Sel.stepShaped, Sel.lenShaped, hd]⟩
+    | segment t i =>
+      have h := same c rfl rfl
+      have seg : tc.segmented t = true := by
+        rw [segment_shaped] at held
+        obtain ⟨_, _, held⟩ := (Option.any_eq_true _ _).1 held
+        obtain ⟨_, _, held⟩ := (Option.any_eq_true _ _).1 held
+        exact (Bool.and_eq_true_iff.1 held).1
+      refine ⟨?_, ?_, ?_⟩
+      · rw [segment_step, segment_step, h.descriptor, h.extents t seg]
+      · simp only [Sel.stepBound, Sel.len?, h.length]
+      · rw [segment_shaped, segment_shaped, h.descriptor, h.extents t seg]
+    | segAll => exact ⟨by simp only [selStep, (same c rfl rfl).descriptor], rfl, rfl⟩
+    | index => exact ⟨by simp only [selStep, (same c rfl rfl).descriptor],
+        by simp only [Sel.stepBound, Sel.len?, (same c rfl rfl).length],
+        by simp only [Sel.stepShaped, Sel.lenShaped, (same c rfl rfl).descriptor]⟩
+    | range => exact ⟨by simp only [selStep, (same c rfl rfl).descriptor],
+        by simp only [Sel.stepBound, Sel.len?, (same c rfl rfl).length],
+        by simp only [Sel.stepShaped, Sel.lenShaped, (same c rfl rfl).descriptor]⟩
+    | page => exact ⟨by simp only [selStep, (same c rfl rfl).descriptor],
+        by simp only [Sel.stepBound, Sel.pageBound, (same c rfl rfl).length],
+        by simp only [Sel.stepShaped, Sel.lenShaped, (same c rfl rfl).descriptor]⟩
+    | part => exact ⟨by simp only [selStep, (same c rfl rfl).descriptor], rfl,
+        by simp only [Sel.stepShaped, Sel.lenShaped, (same c rfl rfl).descriptor]⟩
 
 theorem below_same {tc : TypeCells T} {s s' : Store} {x : Sel} (same : ∀ c, x = .one c → SameHead tc s s' c)
     (t : T) (lo hi : Nat) : x.rangeBelow tc s t lo hi = x.rangeBelow tc s' t lo hi := by
@@ -134,7 +145,84 @@ theorem below_same {tc : TypeCells T} {s s' : Store} {x : Sel} (same : ∀ c, x 
   | elems => rfl
   | one c => simp only [Sel.rangeBelow, (same c rfl).descriptor]
 
+/-- A write in a slot of the window at `c`, or apart from the window, leaves
+what a step reads of it. -/
+theorem put_head {tc : TypeCells T} (lawful : LawfulCells tc) {s s' : Store} {c d : Place} {h : Option Held}
+    (put : s.put d h = some s')
+    (at_ : d.overlaps c = false ∨ ∃ j rest, d = c.below (Layout.slots :: j :: rest)) : SameHead tc s s' c := by
+  rcases at_ with apart | ⟨j, rest, rfl⟩
+  · refine ⟨fun k _ => ?_, fun t _ i => ?_⟩
+    · unfold wordAt
+      rw [get?_put_apart put (ov_apart_of_covers apart (ov_covers_refl d) (ov_covers_below c [k]))]
+    · unfold extentAt
+      rw [get?_put_apart put apart]
+  · refine ⟨fun k hk => ?_, fun t ht i => ?_⟩
+    · have ne : k ≠ Layout.slots := by
+        intro e
+        subst e
+        exact absurd hk (by decide)
+      have apart : (c.below (Layout.slots :: j :: rest)).overlaps (c.below [k]) = false := by
+        cases ov : (c.below (Layout.slots :: j :: rest)).overlaps (c.below [k]) with
+        | false => rfl
+        | true =>
+          exfalso
+          rcases Bool.or_eq_true_iff.1 ov with ov | ov
+          · have p : c.path ++ Layout.slots :: j :: rest <+: c.path ++ [k] := (ov_covers_iff.1 ov).2
+            have p := ((List.prefix_append_right_inj _).1 p).length_le
+            simp only [List.length_cons, List.length_nil] at p
+            omega
+          · have p : c.path ++ [k] <+: c.path ++ Layout.slots :: j :: rest := (ov_covers_iff.1 ov).2
+            exact ne (List.cons_prefix_cons.1 ((List.prefix_append_right_inj _).1 p)).1
+      unfold wordAt
+      rw [get?_put_apart put apart]
+    · obtain ⟨v, v', x, one, two, edit⟩ := FitEdit.put_below (List.cons_ne_nil _ _) put
+      unfold extentAt
+      rw [one, two]
+      exact lawful.segmentExtent_setAt t ht edit i
+
 /-! ## Along a path -/
+
+/-- Each window a step of the path counts slots in is one `Keeps` holds of,
+the path taken in the store `st`. -/
+def KeepsAlong (tc : TypeCells T) (val : Valuation) (st : Store) (Keeps : Place → Prop) :
+    Sel → List (StepR T) → Prop
+  | _, [] => True
+  | x, r :: ts => (∀ c, x = .one c → r.baseTy?.isSome = true → Keeps c) ∧
+      ∀ y, selStep tc val st x r = some y → KeepsAlong tc val st Keeps y ts
+
+theorem KeepsAlong.take {tc : TypeCells T} {val : Valuation} {st : Store} {Keeps : Place → Prop} :
+    ∀ {ts : List (StepR T)} {x : Sel} (k : Nat), KeepsAlong tc val st Keeps x ts →
+      KeepsAlong tc val st Keeps x (ts.take k)
+  | [], _, k, _ => by
+    rw [List.take_nil]
+    trivial
+  | _ :: _, _, 0, _ => trivial
+  | _ :: _, _, k + 1, h => ⟨h.1, fun y hy => KeepsAlong.take k (h.2 y hy)⟩
+
+theorem KeepsAlong.split {tc : TypeCells T} {val : Valuation} {st : Store} {Keeps : Place → Prop} :
+    ∀ {front ts : List (StepR T)} {x z : Sel}, KeepsAlong tc val st Keeps x (front ++ ts) →
+      walkFrom tc val st (some x) front = some z →
+      KeepsAlong tc val st Keeps x front ∧ KeepsAlong tc val st Keeps z ts
+  | [], _, _, _, h, hz => by
+    cases hz
+    exact ⟨trivial, h⟩
+  | r :: front, ts, x, z, h, hz => by
+    rw [walk_cons] at hz
+    cases hx : selStep tc val st x r with
+    | none =>
+      rw [hx, walk_none] at hz
+      cases hz
+    | some y =>
+      rw [hx] at hz
+      obtain ⟨_, rest⟩ := KeepsAlong.split (h.2 y hx) hz
+      refine ⟨⟨h.1, fun y' hy' => ?_⟩, rest⟩
+      rw [hx] at hy'
+      cases hy'
+      exact (KeepsAlong.split (h.2 y hx) hz).1
+
+/-- The window at `c` is as it was, or below a place of `D`. -/
+def Kept (tc : TypeCells T) (s s' : Store) (D : List Place) (c : Place) : Prop :=
+  SameHead tc s s' c ∨ ∃ d ∈ D, d.covers c = true
 
 section Path
 
@@ -150,6 +238,7 @@ theorem stands_under {st : Store} {c : Place} {ts : List (StepR T)} {y : Sel} (n
   rw [ov_cell_one.1 ha] at cov
   exact cov
 
+omit [DecidableEq T] in
 /-- What a range of a selection holds below the length lies below what the
 selection holds. -/
 theorem below_under {st : Store} {x y : Sel} {t : T} {lo hi : Nat} (h : x.rangeBelow tc st t lo hi = some y)
@@ -158,11 +247,15 @@ theorem below_under {st : Store} {x y : Sel} {t : T} {lo hi : Nat} (h : x.rangeB
   cases x with
   | one c =>
     obtain ⟨⟨n, h', c'⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
-    split at h
-    · cases h
+    have h : (if !tc.segmented t && decide (n ≤ c') then
+        some (Sel.elems c.run (slotPlaces (tc.subscript t) c h' c' (offsets lo (min hi n)))) else none) = some y := h
+    by_cases ok : (!tc.segmented t && decide (n ≤ c')) = true
+    · rw [ite_eq_left ok] at h
+      cases h
       obtain ⟨j, _, rfl⟩ := List.mem_map.1 he
       exact ov_covers_trans (hq c List.mem_cons_self) (ov_covers_below _ _)
-    · cases h
+    · rw [ite_eq_right ok] at h
+      cases h
   | elems b es =>
     simp only [Sel.rangeBelow] at h
     split at h
@@ -172,23 +265,24 @@ theorem below_under {st : Store} {x y : Sel} {t : T} {lo hi : Nat} (h : x.rangeB
 
 /-- Steps that lead to a selection in the later store lead there in the
 earlier one, or to below a place written since. -/
-theorem stands_before (agree : ∀ c, SameHead tc s s' c ∨ ∃ d ∈ D, d.covers c = true) :
-    ∀ {ts : List (StepR T)} {x y : Sel}, (∀ r ∈ ts, plainStep r = true) → StandsFrom tc val s' x ts y →
+theorem stands_before :
+    ∀ {ts : List (StepR T)} {x y : Sel}, (∀ r ∈ ts, plainStep r = true) →
+      KeepsAlong tc val s' (Kept tc s s' D) x ts → StandsFrom tc val s' x ts y →
       StandsFrom tc val s x ts y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
   intro ts
   induction ts with
-  | nil => exact fun _ h => Or.inl h
+  | nil => exact fun _ _ h => Or.inl h
   | cons r ts ih =>
-    intro x y plain h
+    intro x y plain agree h
     have nd : .deref ∉ r :: ts := fun hm => by
       have := plain _ hm
       cases this
-    have go : (∀ c, x = .one c → SameHead tc s s' c) →
+    have go : (∀ c, x = .one c → r.baseTy?.isSome = true → SameHead tc s s' c) →
         StandsFrom tc val s x (r :: ts) y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
       intro same
-      obtain ⟨sel, bound, shaped⟩ := step_same (val := val) same (plain r List.mem_cons_self)
       obtain ⟨held, walk⟩ := h
       simp only [stepsHeld, Bool.and_eq_true] at held
+      obtain ⟨sel, bound, shaped⟩ := step_same same (plain r List.mem_cons_self) held.1.2
       rw [walk_cons] at walk
       cases hx : selStep tc val s' x r with
       | none =>
@@ -196,31 +290,35 @@ theorem stands_before (agree : ∀ c, SameHead tc s s' c ∨ ∃ d ∈ D, d.cove
         cases walk
       | some z =>
         rw [hx] at walk held
-        rcases ih (fun r hr => plain r (List.mem_cons_of_mem _ hr)) ⟨held.2, walk⟩ with h | h
+        rcases ih (fun r hr => plain r (List.mem_cons_of_mem _ hr)) (agree.2 z hx) ⟨held.2, walk⟩ with h | h
         · exact Or.inl (h.cons (bound.trans held.1.1) (shaped.trans held.1.2) (sel.trans hx))
         · exact Or.inr h
     cases x with
     | elems b es => exact go fun c hc => by cases hc
     | one c =>
-      rcases agree c with same | ⟨d, hd, cov⟩
-      · exact go fun c' hc => by cases hc; exact same
-      · exact Or.inr ⟨d, hd, fun e he => ov_covers_trans cov (stands_under nd h e he)⟩
+      cases base : r.baseTy?.isSome with
+      | false => exact go fun _ _ hb => by cases hb
+      | true =>
+        rcases agree.1 c rfl base with same | ⟨d, hd, cov⟩
+        · exact go fun c' hc _ => by cases hc; exact same
+        · exact Or.inr ⟨d, hd, fun e he => ov_covers_trans cov (stands_under nd h e he)⟩
 
 /-- `stands_before` of what a path selects now, a range at its end cut at the
 present length. -/
-theorem selects_before (agree : ∀ c, SameHead tc s s' c ∨ ∃ d ∈ D, d.covers c = true) {ts : List (StepR T)}
-    {x y : Sel} (plain : ∀ r ∈ ts, plainStep r = true) (h : SelectsNow tc val s' x ts y) :
+theorem selects_before {ts : List (StepR T)} {x y : Sel} (plain : ∀ r ∈ ts, plainStep r = true)
+    (agree : KeepsAlong tc val s' (Kept tc s s' D) x ts) (h : SelectsNow tc val s' x ts y) :
     SelectsNow tc val s x ts y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
   rcases h with h | ⟨front, t, lo, hi, z, rfl, h, hy⟩
-  · exact (stands_before agree plain h).imp Or.inl id
-  · rcases stands_before agree (fun r hr => plain r (List.mem_append.2 (Or.inl hr))) h with h | ⟨d, hd, cov⟩
+  · exact (stands_before plain agree h).imp Or.inl id
+  · obtain ⟨along, last⟩ := agree.split h.2
+    rcases stands_before (fun r hr => plain r (List.mem_append.2 (Or.inl hr))) along h with h | ⟨d, hd, cov⟩
     · have go : (∀ c, z = .one c → SameHead tc s s' c) →
           SelectsNow tc val s x (front ++ [.range t lo hi]) y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true :=
         fun same => Or.inl (Or.inr ⟨front, t, lo, hi, z, rfl, h, (below_same same t _ _).trans hy⟩)
       cases z with
       | elems b es => exact go fun c hc => by cases hc
       | one c =>
-        rcases agree c with same | ⟨d, hd, cov⟩
+        rcases last.1 c rfl rfl with same | ⟨d, hd, cov⟩
         · exact go fun c' hc => by cases hc; exact same
         · refine Or.inr ⟨d, hd, below_under hy fun e he => ?_⟩
           rw [List.mem_singleton.1 he]
@@ -229,14 +327,14 @@ theorem selects_before (agree : ∀ c, SameHead tc s s' c ∨ ∃ d ∈ D, d.cov
 
 /-- A part of the later store lies on the path in the earlier one, or below a
 place written since. -/
-theorem lies_before (agree : ∀ c, SameHead tc s s' c ∨ ∃ d ∈ D, d.covers c = true) {ts : List (StepR T)}
-    {x : Sel} {support : Bool} {z : Place} (plain : ∀ r ∈ ts, plainStep r = true)
+theorem lies_before {ts : List (StepR T)} {x : Sel} {support : Bool} {z : Place}
+    (plain : ∀ r ∈ ts, plainStep r = true) (agree : KeepsAlong tc val s' (Kept tc s s' D) x ts)
     (h : Lies tc val s' x ts support z) : Lies tc val s x ts support z ∨ ∃ d ∈ D, d.covers z = true := by
   rcases h with ⟨hs, k, h⟩ | ⟨y, h, e, he, hc⟩
-  · rcases stands_before agree (fun r hr => plain r (List.mem_of_mem_take hr)) h with h | ⟨d, hd, cov⟩
+  · rcases stands_before (fun r hr => plain r (List.mem_of_mem_take hr)) (agree.take k) h with h | ⟨d, hd, cov⟩
     · exact Or.inl (Or.inl ⟨hs, k, h⟩)
     · exact Or.inr ⟨d, hd, cov z List.mem_cons_self⟩
-  · rcases selects_before agree plain h with h | ⟨d, hd, cov⟩
+  · rcases selects_before plain agree h with h | ⟨d, hd, cov⟩
     · exact Or.inl (Or.inr ⟨y, h, e, he, hc⟩)
     · exact Or.inr ⟨d, hd, ov_covers_trans (cov e he) hc⟩
 

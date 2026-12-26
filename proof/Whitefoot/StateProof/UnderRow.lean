@@ -139,7 +139,7 @@ theorem observed_away {st : State σ} {a : ArrivalAt σ} {d : FormalReads} {ty :
   | range b es ks =>
     cases sel
     rw [← show true = d.mode.isSome from hmode] at hy
-    exact (run_held seen.1 seen.2 fits y hy hd ht z hz).away away.1 away.2
+    exact (PlacesSeen.run_held seen.1 seen.2 fits y hy hd ht z hz).away away.1 away.2
 
 /-- A write under a place away from what the state observes of a parameter
 leaves the parameter protected. -/
