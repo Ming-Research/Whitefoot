@@ -68,8 +68,12 @@ theorem slot_beside {q z : Place} {i d : Nat} {rest : Path} (ne : i ≠ d)
 theorem word_index {s : StepR T} {d : Nat} {last : Bool} (hd : d ∈ s.positionWords tc last) :
     d ≠ Layout.slots ∧ d ≠ Layout.len := by
   have named : d = Layout.head ∨ d = Layout.cap ∨ d = Layout.bounds := by
-    cases s <;> simp only [StepR.positionWords] at hd <;> (try split at hd) <;> simp at hd <;> simp [hd]
-    all_goals rcases hd with rfl | rfl <;> simp
+    cases s <;> simp only [StepR.positionWords] at hd <;> (try split at hd) <;>
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hd <;>
+      first
+        | exact hd.elim .inl fun e => .inr (.inl e)
+        | exact .inr (.inl hd)
+        | exact .inr (.inr hd)
   rcases named with rfl | rfl | rfl <;> decide
 
 /-- The step that reads word `d` of a storage selects places beside it: slots,
@@ -156,7 +160,7 @@ walk selects. -/
 theorem word_of_walk {ss : List (StepR T)} {o : Option Sel} {x sel : Sel} {k d : Nat} {s : StepR T} {last : Bool}
     (cuts : ∀ n, Encloses ((ss.take n).foldl (ovStep tc val st) o) x.places x.base?)
     (at_ : ss[k]? = some s) (hd : d ∈ s.positionWords tc last)
-    (selects : (ss.take k ++ [.measure d]).foldl (ovStep tc val st) o = some sel) {w : Place}
+    (selects : (ss.take k ++ [StepR.measure d]).foldl (ovStep tc val st) o = some sel) {w : Place}
     (hw : w ∈ sel.reach) : WordOf x w := by
   have notLen := (word_index hd).2
   rw [List.foldl_append] at selects

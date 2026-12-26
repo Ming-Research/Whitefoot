@@ -294,6 +294,7 @@ import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.LaunchConditions
+import Fixtures.LaunchCover
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.UntypedInvariantReadings
