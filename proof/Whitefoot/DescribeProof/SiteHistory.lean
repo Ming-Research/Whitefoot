@@ -47,7 +47,6 @@ theorem bound_along (rows : RowsStayLocalIn c env last) (reach : Reaches c env (
     · exact ih (.step _ _ _ _ step rest) e h
     · exact kind_above (made.events h)
 
-omit [Code C P] in
 private theorem last_reversed {r : Root} {i : Nat} {ts : List Place} {b : RefSupport} : ∀ l : List Event,
     lastBind l.reverse.toArray r = some (i, ts, b) → ∃ e ∈ l, e.kind = .refBind r ts b
   | [], h => by simp [lastBind] at h
