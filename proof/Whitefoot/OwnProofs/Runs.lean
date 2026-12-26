@@ -75,6 +75,9 @@ def Sound (R : SeqRun C P Ty) : Prop :=
 /-- `m` is a machine of the run. -/
 def At (R : SeqRun C P Ty) (m : Machine P) : Prop := R.Sound ∧ R.Passes (Machine.start R.code) m
 
+/-- `PassesThrough` of the run: it goes to `m` through its machine `m₀`. -/
+def PassesThrough (R : SeqRun C P Ty) (m m₀ : Machine P) : Prop := R.At m₀ ∧ R.Passes m₀ m
+
 /-- The machine a step of the run leads to is one of the run. -/
 theorem At.tail {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
     R.At m' :=

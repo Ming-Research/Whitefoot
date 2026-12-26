@@ -643,6 +643,7 @@ theorem call_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st�
       exact ⟨callee, cb, hcb, hentry, hnames, hnd,
         fun k x t hk => entry_pairs hl hcallee hcb hnames hcam hk⟩
 
+omit [DecidableEq Ty] in
 /-- A step of a running frame that runs its row: the control it ends with,
 applied to the machine just after its row, committed. -/
 private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
@@ -698,6 +699,7 @@ theorem start_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
   cases h
   simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
 
+omit [DecidableEq Ty] in
 /-- The step of a running frame whose row ends in a call begins the callee's
 activation one frame above the caller's, at its entry, in the store the row
 leaves with the callee's names bound. -/

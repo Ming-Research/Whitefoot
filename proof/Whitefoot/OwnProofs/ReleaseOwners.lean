@@ -3132,8 +3132,8 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at mode
     have at_ : (Mode.run : Mode P) = .host k d ws n v := mode
     cases at_
-  intro y y' src reached _ ⟨ih, waits⟩ step
-  have step := reached.2.2.1.honest step
+  intro y y' src reached _ ⟨ih, waits⟩ goes
+  have step := reached.2.2.1.honest goes
   have hy := reached.2.2.1
   obtain ⟨shape, own⟩ := reached_inv1 hr.1 hy
   have inv := FrameStep.inv_reaches hy.raw (FrameStep.inv_start R.code)

@@ -801,7 +801,7 @@ the first conjunct of `PassesThrough`, without assuming race freedom. -/
 def CountHandles : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType → ∀ m, R.Reached m →
-    ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
+    ∀ m₀, R.PassesThrough m m₀ → HandlesCountedIn m₀
 
 /-- The terminal part can use the row result before a return and the count
 throughout the run. The balance gives equality for an object no state holds a
@@ -812,7 +812,7 @@ def TerminalHandles : Prop :=
   programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
-    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m
+    (∀ m₀, R.PassesThrough m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m
 
 end SeqRun
 
