@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.KeptPaths
 import Whitefoot.CallProof.RowApart
+import Whitefoot.ViewsProof.Covered
 
 /-!
 # A write that names a storage, from an activation to its caller [EFF-2, EFF-5]
@@ -146,8 +147,8 @@ variable {self : Boundary T K} {o : OverlapAt T} {val : Valuation} {st : Store} 
 
 /-- No written cover names a storage that what a parameter refers to lies
 strictly inside. -/
-theorem _root_.Kernel.CoversApart.spares (H : CoversApart self o val st act) {k : Bool} {x : String} {xs : List (StepR T)} {u : Sel}
-    {w : Place} (cx : o.CoverAt self k x xs) (hu : rootSel st act (.refParam x) = some u) (inside : Inside u w) :
+theorem _root_.Kernel.CoversApart.spares (H : CoversApart self o val st act) {k : Bool} {x : String}
+    {xs : List (StepR T)} {u : Sel} {w : Place} (cx : o.CoverAt self k x xs) (hu : rootSel st act (.refParam x) = some u) (inside : Inside u w) :
     ¬ CoverNames self o val st act w := by
   rintro ⟨y, ts, cy, names⟩
   have start : (⟨.refParam x, xs.take 0⟩ : RPlace T).Stands o.tc val st act u := by
@@ -260,7 +261,9 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
     obtain ⟨l', hl', cutOf⟩ := cut x.path e.steps.length l hl
     have path : ({ x.path with steps := x.path.steps.take e.steps.length } : CodePath) =
         { root := .refParam e.root, steps := e.steps } := by
-      rw [root, ← List.prefix_iff_eq_take.mp pre]
+      have beginning := List.prefix_iff_eq_take.mp pre
+      show (⟨x.path.root, x.path.steps.take e.steps.length⟩ : CodePath) = ⟨.refParam e.root, e.steps⟩
+      rw [root, ← beginning]
     rw [path] at hl'
     obtain ⟨ts, rfl⟩ := own _ _ cover rfl hl'
     exact ⟨ts, cutOf, _, cover, rfl, hl'⟩
@@ -343,6 +346,7 @@ theorem Linked.names (L : Linked og vg S ga tg callee args o v s a ch) {w : Plac
 
 end
 
+omit [DecidableEq T] in
 /-- A cover names no unknown descendant, where the function's row and contract
 do not. -/
 theorem cover_noSummary {self : Boundary T K} (written : self.NamesNoSummary) {w : Bool} {c : CodePath}

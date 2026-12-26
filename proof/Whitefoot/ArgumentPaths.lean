@@ -272,6 +272,9 @@ function's body its entry reaches.
   argument's path at the call, the path the call substitutes resolves too.
 - `passed`: the path of a reference argument takes no part of a window and no
   measure, since a reference is formed of neither [WIN-2, TYPE-10].
+- `opened`: a state that the path of a reference argument starts at is one an
+  atomic statement around the call opens, since its name ends with the
+  statement [SHARE-2].
 - `selfTail`: a self-tail transfer names its own function. -/
 structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
   cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
@@ -302,6 +305,9 @@ structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K)
   passed : ∀ gn g gb k site paths a l, prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
     (gb.node k).callSite? = some site → .ref paths ∈ site.args → a ∈ paths → (r.states gn k).resolve a = some l →
     PlainSteps l.allSteps
+  opened : ∀ gn g gb k site paths a s, prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
+    (gb.node k).callSite? = some site → .ref paths ∈ site.args → a ∈ paths → a.root = .state s →
+    (r.states gn k).opened.contains s = true
   selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
     facts.directSelf = true → site.callee = gn
 

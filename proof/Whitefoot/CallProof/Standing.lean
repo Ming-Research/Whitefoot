@@ -714,7 +714,8 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
     (live : src ≠ .terminate) (step : stepAt c env (ms p) src = some n) {st : Strand P} {fr : Frame P}
     {rest : List (Frame P)} (look : (ms p).strand? src.concerns = some st) (frames : st.frames = fr :: rest) :
     BegunFrom c env ms p act fr.act ∨
-      ∃ t, Present (ms p) t ∧ Ran c env ms p t act ∧
+      ∃ t y h, (ms p).strand? t = some y ∧ y.completed = false ∧ h ∈ y.frames ∧ BegunFrom c env ms p act h.act ∧
+        Ran c env ms p t act ∧
         ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧ v <+: src.concerns ∧ v' <+: t) ∨
           ∃ x, x ≠ [] ∧ IsContext (ms p) x ∧ ¬ (x <+: src.concerns ↔ x <+: t)) := by
   have reach := run.started (Nat.le_refl p)
@@ -784,7 +785,7 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
         have first := BegunFrom.step head begins lt
         rw [foundId look₁] at first
         exact first.trans (under_begun run under st look active _ mine)
-    · refine .inr ⟨t.id, ⟨t, found⟩, ran, .inl ?_⟩
+    · refine .inr ⟨t.id, t, f₀, found, active', by rw [top]; exact List.mem_cons_self, head, ran, .inl ?_⟩
       have unfinished : ∀ {v z : StrandId} {r q : Strand P}, Under (ms p) v z → (ms p).strand? z = some q →
           q.completed = false → (ms p).strand? v = some r → r.completed ≠ true := by
         intro v z r q under look' go look'' done
@@ -810,7 +811,7 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
           · exact absurd eq ne
           · exact ⟨v, v', ne, siblings, under.pre log, under'.pre log⟩
         · exact absurd done (unfinished under' found active' look₂)
-  · refine .inr ⟨t.id, ⟨t, found⟩, ran, .inr ?_⟩
+  · refine .inr ⟨t.id, t, f₀, found, active', by rw [top]; exact List.mem_cons_self, head, ran, .inr ?_⟩
     by_cases pre : d <+: t.id
     · refine ⟨d', ?_, context', fun iff => ?_⟩
       · rintro rfl

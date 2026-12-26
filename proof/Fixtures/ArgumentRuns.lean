@@ -311,8 +311,9 @@ def Case.changeNamed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (
         | _ => false
       let returns := ((t.after.strand? st.id).map (·.frames.map (·.act))) == some (rest.map (·.act))
       let held := match w.root with
+        | .binding _ _ => true
         | .state o => st.reach.holding.contains o
-        | _ => true
+        | _ => false
       let on := fun (m : Machine Pt) (g : Frame Pt) =>
         (running m).any fun y => y.1.id == st.id && y.2.act == g.act && y.2.point == g.point
       let ran := (ms.take (p + 1)).any fun m => on m fr && x.writeNames m fr t.before.store w
