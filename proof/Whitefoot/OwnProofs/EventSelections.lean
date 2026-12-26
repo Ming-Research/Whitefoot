@@ -331,10 +331,10 @@ theorem args_apart (I : Inside d pre post e) : argumentsApart d.context (d.after
   exact RowShares.nodeArgs_split d.context pre d.input e _ aj
 
 /-- What the judgment answers of two locations holds of what they select. -/
-theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
+theorem chosen_compared (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
     (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
-    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y)
-    (apart : overlapsLoc d.R.tc d.context.proves l r = false) : x.beside y := by
+    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y) :
+    RowComparison.Compares d.R.tc d.context.proves l r x y := by
   have cells : LawfulCells d.R.tc := law d
   have answers := RowKeyEdits.answers_under I.S.row (KeyVals.refl _)
   have compared := (RowKeyEdits.compare_under I.S.row (KeyVals.refl _) (standing_ranges I).1 (standing_ranges I).2
@@ -342,7 +342,13 @@ theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {
   have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.S.store d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩
-  exact (RowComparison.compare facts hx hy).2.2 apart
+  exact RowComparison.compare facts hx hy
+
+theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
+    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
+    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y)
+    (apart : overlapsLoc d.R.tc d.context.proves l r = false) : x.beside y :=
+  (chosen_compared I hx hy).2.2 apart
 
 /-- The places an exchange's two operands select are equal or apart. -/
 theorem exchange_chosen {p q : RPlace Ty} (I : Inside d pre post (.swap p q)) {G : TargetMap} {x y : Sel}
