@@ -139,9 +139,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #1891 that both select and neither covers the other's
   range base. The relation admits no overlapped run (#1890) or self-tail transfer
-  (#1889), no closing of a shared handle, no creation of a frozen object or a
-  one-word cell (#1899) and no atomic statement that names a state beside its
-  target (#2125), so it is false of a program that reaches one.
+  (#1889), no closing of a shared handle and no creation of a frozen object or
+  a one-word cell (#1899), so it is false of a program that reaches one.
   `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
