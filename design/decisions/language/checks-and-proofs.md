@@ -81,7 +81,7 @@ A written routed postcondition binds one declared data field of any variant of a
 - rejected: an agent proposed routed clauses over several fields; the owner rejected it, because a relation between variant fields needs a shared per-variant context, not the independent per-field contexts chosen here.
 
 ### decision widening-conversion-terms
-A widening conversion, a bare `cvt` total over its integer pair, stands for its operand's value in a relation term and in a comparison's L0 projection.
+A widening conversion, a bare `cvt` total over its integer pair, stands for its operand's value in a relation term and a comparison's L0 projection; the draft keeps it in an operation's operand.
 - rejected: an agent proposed storing every identifier as `u64`, or a family of conversion terms; the owner rejected it, because relations are over mathematical values, and a `u32` identifier otherwise has no way to relate to a `u64` length.
 
 ### decision contracts-name-accessible-paths

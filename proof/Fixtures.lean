@@ -8,6 +8,7 @@ import Fixtures.KeyReads
 import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
+import Fixtures.ReferenceTable
 import Fixtures.MapScans
 import Fixtures.FragmentRelations
 import Fixtures.Examples
@@ -90,6 +91,7 @@ import Fixtures.Lowering
 import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
+import Fixtures.LaunchPlaces
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
@@ -144,7 +146,9 @@ import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
+import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
+import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
@@ -182,6 +186,7 @@ import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
+import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.HandlePremises
@@ -198,7 +203,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
-import Fixtures.SharedInputs
+import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
 import Fixtures.EmptyLoopPlaces
 import Fixtures.PremiseForms
@@ -210,6 +215,7 @@ import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
 import Fixtures.SerialOwed
+import Fixtures.SerialRows
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
@@ -220,6 +226,7 @@ import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.JoinPartBounds
+import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
@@ -256,8 +263,14 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.SiteViews
+import Fixtures.SourceHandles
+import Fixtures.ContextParts
+import Fixtures.ReaderConditions
+import Fixtures.LaunchConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting
@@ -269,15 +282,22 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.ReturnEndCounterexamples
+import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
+import Fixtures.OperationSites
+import Fixtures.TypedWalks
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.StartedArguments
+import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
+import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards

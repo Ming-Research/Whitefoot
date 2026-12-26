@@ -502,8 +502,7 @@ const PARAMETER_WITH_CONTRACT: &str =
     "<fn f(x: u64) -> out: u64 pure contract {\n  requires x < 4_u64;\n}>";
 
 /// [FN-9] a result's name differs from every definition of its function,
-/// whatever the function ensures. The compiler accepts such a definition where
-/// no clause can name the result, so the offer itself is what is judged.
+/// whatever the function ensures, so no such definition is offered.
 #[track_caller]
 fn withheld(case: (String, Option<String>)) {
     let (rejection, applied) = case;

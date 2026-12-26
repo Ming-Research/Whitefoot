@@ -351,7 +351,7 @@ impl<'t> Substitution<'t> {
                 true,
             )
         } else {
-            (super::payloads::grouped(expansion), false)
+            (expansion, false)
         };
         self.definitions.insert(name, Some(written.clone()));
         written
@@ -365,6 +365,14 @@ impl<'t> Substitution<'t> {
         for name in names(text) {
             let rest = &text[name.end..];
             let mut end = name.end;
+            // A value that is a whole subscript or a whole argument needs no
+            // parentheses there.
+            let before = &text[..name.start];
+            let alone = before.ends_with('[') && rest.starts_with(']')
+                || before.ends_with(['(', ' ']) && before.trim_end().ends_with(['(', ',']) && rest.starts_with([',', ')']);
+            let factor = |value: String| {
+                if alone { value } else { super::payloads::grouped(value) }
+            };
             let value = if let Some((_, argument)) =
                 arguments.iter().find(|(label, _)| *label == name.text)
             {
@@ -387,7 +395,7 @@ impl<'t> Substitution<'t> {
                             || !rest.starts_with(['^', '.', '['])
                             || rest.starts_with("..")
                         {
-                            super::payloads::grouped(argument.to_owned())
+                            factor(argument.to_owned())
                         } else {
                             described(&format!("the argument {argument}"))
                         }
@@ -400,7 +408,7 @@ impl<'t> Substitution<'t> {
                     Meaning::Define(definition) => {
                         let (value, long) = self.definition(noted, definition);
                         past |= long;
-                        value
+                        factor(value)
                     }
                     Meaning::Constant(Some(literal)) => literal.clone(),
                     Meaning::Constant(None) => described("a const argument of the call"),
