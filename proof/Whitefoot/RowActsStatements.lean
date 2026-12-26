@@ -218,25 +218,8 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
 
 /-! ## The complete values of two stores -/
 
-mutual
-/-- Whether a value has every part, no part of it consumed. A map's entry that
-was consumed has a cell with no payload (`Sparse`). -/
-def Owned.complete : Owned → Bool
-  | .agg _ _ ps => Parts.complete ps
-  | .keyed s => Sparse.complete s
-  | _ => true
-
-def Parts.complete : Parts → Bool
-  | .nil => true
-  | .vacant _ => false
-  | .full v r => Owned.complete v && Parts.complete r
-
-def Sparse.complete : Sparse → Bool
-  | .nil _ => true
-  | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
-end
-
-/-- The same of what a place holds. A reference has no parts. -/
+/-- Whether what a place holds has every part (`Owned.complete`). A reference
+has no parts. -/
 def Held.complete : Held → Bool
   | .owned v => v.complete
   | _ => true

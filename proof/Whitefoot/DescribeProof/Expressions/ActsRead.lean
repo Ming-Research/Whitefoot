@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Acts
+import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.Selections
 
 /-!
@@ -111,9 +112,10 @@ theorem version_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed 
   obtain ⟨n, mem, is, nty, ⟨sv, kind⟩, holds⟩ :=
     readVer_found (path := []) (ver := ver) (ty := ty) laws read new alias_ (by rw [type]; rfl)
   have kept : contentIn (evalAll σ v (st.readVer name ver [])) ver = some h := by
-    obtain ⟨k, memk, rfl⟩ := node_of_content content
-    rw [content_sub v wf wf' (readVer_named laws read new alias_ (ne_entry_of_made made) ver []).spec.sub k memk]
-    exact content
+    obtain ⟨k, memk, called⟩ := node_of_content content
+    have same := content_sub v wf wf' (readVer_named laws read new alias_ (ne_entry_of_made made) ver []).spec.sub k memk
+    rw [called] at same
+    exact same.trans content
   refine ⟨n, mem, is, nty, ⟨sv, kind⟩, ?_⟩
   rcases holds.whole_cases rfl with here | ⟨k, memk, called, is_⟩
   · rw [node_content wf' v mem, evalNode_val here]
@@ -123,10 +125,11 @@ theorem version_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed 
     unfold readContent
     rw [ite_eq_left (by rfl), kept]
     exact filter_some_of (by rw [nty]; exact inTypeRange_of_typedHeld typed)
-  · rw [← called, node_content wf' v memk] at kept
-    unfold evalNode nodeContent at kept
-    rw [is_] at kept
-    exact kept
+  · have shown := node_content wf' v memk
+    rw [called, kept] at shown
+    unfold evalNode nodeContent at shown
+    rw [is_] at shown
+    exact shown.symm
 
 /-- The read of a root of the function's own, whole, is taken where the
 arrival's store holds a value at the root's place and a reference there is

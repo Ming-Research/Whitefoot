@@ -9,6 +9,7 @@ import Whitefoot.CallStatements
 import Whitefoot.StopStatements
 import Whitefoot.StateStatements
 import Whitefoot.ViewsStatements
+import Whitefoot.WholeValues
 
 /-!
 # What the safety statement still takes (part L14)
@@ -184,6 +185,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
+- `copied`: a value of a copied type of a place has every part
+  (`CopiedPlacesWhole`). `copiedPlacesWhole` (`TypeProof/CopiedWhole.lean`)
+  proves it of the draft's type table for bodies whose places have applied
+  types; that they do is the source reading's (#762).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -220,6 +225,7 @@ structure OwnershipPremises : Prop where
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
   copies : RaceFreeRuns (R.code src) env → ReturnedCopiesOwnNothing (w.realized src env)
+  copied : CopiedPlacesWhole (R.cells src) (R.bodies src)
   handles : RaceFreeRuns (R.code src) env → RowsKeepHandles (w.realized src env)
   quiet : RaceFreeRuns (R.code src) env → HostValuesHoldNoHandle (w.realized src env)
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)

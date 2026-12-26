@@ -1074,6 +1074,7 @@ import Whitefoot.TypeProof.EntryReports
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.TypeProof.Composition
 import Whitefoot.TypeProof.CopiedValues
+import Whitefoot.TypeProof.CopiedWhole
 import Whitefoot.TypeProof.ScopeCongruence
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
@@ -1277,6 +1278,7 @@ import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.WholeValues
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
