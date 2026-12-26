@@ -87,7 +87,7 @@ theorem provedAt {b : MemberSite P} {z : StrandId} {k : MemberKey}
 
 /-- What the launch row and the site's view give of a direct child's key:
 the pair judgment permits the site's members, its cells are those the row
-lists, and a view access of a cell denotes the cell itself. -/
+lists, and a view access of a cell denotes places the cell stands for. -/
 theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
     (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
     (launch : b.Occurs c env m) (left : b.Starts z k) :
@@ -96,7 +96,7 @@ theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
     (∀ i, ((V k.origin k.site).acc J i).isSome = decide (i < b.cells.length)) ∧
     ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl → ∀ (j : Nat) (u : FootAccess Q),
       u ∈ ((V k.origin k.site).member j).accesses → u.use.cell? = some i →
-      ∃ q, u.place = some q ∧ ∀ x, den k.origin k.site j q x → x = cl.cell := by
+      ∃ q, u.place = some q ∧ cl.NamedBy (den k.origin k.site) j q := by
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := launch
   have valid := sites.1 b.before b.starter b.frame fs b.store evs b.entries
     b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
@@ -152,7 +152,7 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
     (writing : a.writes = true ∨ d.writes = true)
     (noPair : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells,
-      ¬ (cl.cell.covers a.place = true ∧ cl.cell.covers d.place = true)) :
+      ¬ (cl.places.covers a.place = true ∧ cl.places.covers d.place = true)) :
     d.place.overlaps a.place = false := by
   by_cases root : d.place.root = a.place.root
   case neg => exact ov_overlaps_of_root root
@@ -186,9 +186,10 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
         obtain ⟨cl, mem, _, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
         cases Option.some.inj (e.symm.trans hq)
         cases Option.some.inj (e'.symm.trans hr)
-        rw [chosenA x hx] at ca
-        rw [chosenD t ht] at cd
-        exact (noPair notLeft cl mem ⟨ca, cd⟩).elim
+        obtain ⟨_, partA⟩ := chosenA.parts x hx
+        obtain ⟨_, partD⟩ := chosenD.parts t ht
+        exact (noPair notLeft cl mem ⟨(CellPlaces.covers_iff _ _).mpr ⟨x, _, partA, ca⟩,
+          (CellPlaces.covers_iff _ _).mpr ⟨t, _, partD, cd⟩⟩).elim
       | false =>
         have proved : sep q r = .proved := by
           simpa [pairOk, un, vn, hw, both, hq, hr] using pair
@@ -203,7 +204,8 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
         cases Option.some.inj (e.symm.trans hq)
         cases Option.some.inj (e'.symm.trans hr)
         obtain ⟨t, there⟩ := stands.resolve_left use
-        exact ⟨t, there, (chosenA x hx).trans (chosenD t there).symm⟩) back pair
+        obtain ⟨_, part⟩ := chosenA.parts x hx
+        exact chosenD.words t _ there ht _ _ part) back pair
       have h := ov_apart_of_covers h cd ca
       simpa only [Place.overlaps, Bool.or_comm] using h
   · -- The first reads a word; the second writes.
@@ -217,7 +219,8 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
         cases Option.some.inj (e.symm.trans hq)
         cases Option.some.inj (e'.symm.trans hr)
         obtain ⟨x, there⟩ := stands.resolve_left use
-        exact ⟨x, there, (chosenD t ht).trans (chosenA x there).symm⟩) pair back
+        obtain ⟨_, part⟩ := chosenD.parts t ht
+        exact chosenA.words x _ there hx _ _ part) pair back
       exact ov_apart_of_covers h ca cd
     · rw [wd] at rd
       cases rd
@@ -230,7 +233,7 @@ theorem pairApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : 
     (memberR : (w, l) ∈ n.members) (memberL : (z, k) ∈ n'.members)
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
     (writing : d.writes = true)
-    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true) :
+    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true) :
     d.place.overlaps a.place = false :=
   viewsApart facts.separation facts.faithful.positions facts.faithful.sites facts.permitted launch left
     right ne memberR memberL covA covD (.inr writing) fun own cl mem both => noCell own cl mem both.1

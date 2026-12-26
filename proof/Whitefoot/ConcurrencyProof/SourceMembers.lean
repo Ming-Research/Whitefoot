@@ -23,15 +23,13 @@ alone leave [PAR-4], from the soundness of the member's obligations. -/
 theorem siteCode_contributions {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     {m : Machine SourcePt} (sound : ObligationsSound c J V den env m) (sites : SitesFaithfulIn c J V den env m)
     (permitted : PermittedChoice J V env) (T : Place → Owned → Prop) :
-    ∀ b : MemberSite SourcePt, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T := by
+    ∀ b : MemberSite SourcePt, b.Occurs c env m → b.Targets c env V den T ∧ b.Contributions c env T := by
   intro b occurs
   have bare : b.cells = [] := by
     obtain ⟨_, _, _, _, _, ⟨_, row⟩, _⟩ := occurs
     exact own_execRow_finishes b.starter.reach (c.code.rowAt_finishes b.frame.point b.frame.act) row
   refine ⟨?_, ?_⟩
-  · unfold MemberSite.Targets
-    rw [bare]
-    exact ⟨List.Pairwise.nil, fun cl mem => by cases mem⟩
+  · exact MemberSite.targets_none bare
   · unfold MemberSite.Contributions
     intro y k mem fresh
     have starts : b.Starts y k := JoinProtection.startsOf occurs mem fresh
@@ -45,10 +43,10 @@ theorem siteCode_contributions {Q : Type} {c : Started SiteCode} {env : Env} {J 
       rcases copies.1 with same | ⟨_, same⟩
       · exact same
       · exact same.trans rfl
-    refine ⟨fun i cl found => by simp [bare] at found, ?_, ?_⟩
+    refine ⟨fun x found => by simp [bare] at found, ?_, ?_⟩
     · unfold MemberSite.CopyStarts
       rw [bare]
-      exact ⟨.inl rfl, fun i cl found => by simp at found⟩
+      exact ⟨.inl rfl, fun x found => by simp at found⟩
     · intro s t first second u run
       have es := one s first
       have et := one t second
@@ -56,7 +54,7 @@ theorem siteCode_contributions {Q : Type} {c : Started SiteCode} {env : Env} {J 
       have alone : StepsAlone c env.solo y (fun _ => True) b.start u := run
       obtain ⟨_, row, names, _⟩ := sound y k b.start birth proved u alone
       exact ⟨⟨names, row.endsNoStatement⟩, u, run, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl,
-        fun _ _ _ _ i cl found => by simp [bare] at found,
-        fun _ _ _ i cl found => by simp [bare] at found⟩
+        fun _ _ _ _ => ⟨fun x found => by simp [bare] at found, fun i hi => by simp [bare] at hi⟩,
+        fun _ _ _ x found => by simp [bare] at found⟩
 
 end Kernel
