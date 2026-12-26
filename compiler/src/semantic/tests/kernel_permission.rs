@@ -44,6 +44,7 @@ mod layered;
 mod lengths;
 mod rebound;
 mod resting;
+mod ring_element_corners;
 mod ring_elements;
 mod run_lengths;
 mod segments;

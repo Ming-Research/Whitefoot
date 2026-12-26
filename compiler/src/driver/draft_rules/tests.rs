@@ -37,6 +37,7 @@ mod range_clauses;
 mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;
+mod ring_element_corners;
 mod ring_elements;
 mod self_containment;
 mod sources;
