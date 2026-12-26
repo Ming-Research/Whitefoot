@@ -3,6 +3,7 @@ import Whitefoot.InvariantReads
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
+import Whitefoot.SourceSitesFollow
 import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
@@ -24,11 +25,11 @@ from them for one program.
 Each field also names the item that owes it.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
 conjunct, with the statement that gives each where there is one. Beside it,
-`S5-PREMISES/1882.md` lists those of `ContextPremises`, `S5-PREMISES/2067.md`
-those about what its judges separate, `S5-PREMISES/1205.md` the rows #1205
-changed, and `S5-PREMISES/1915.md` those of `StatePremises` that parallel groups
-concern; each holds where it differs from the list. #762 owes every view the
-reader gives.
+`S5-PREMISES/1882.md` and `S5-PREMISES/1923.md` list those of
+`ContextPremises`, `S5-PREMISES/2067.md` those about what its judges separate,
+`S5-PREMISES/1205.md` the rows #1205 changed, and `S5-PREMISES/1915.md` those
+of `StatePremises` that parallel groups concern; each holds where it differs
+from the list. #762 owes every view the reader gives.
 
 These are conditions of the proof and none of acceptance: a program that
 meets no premise here is accepted all the same, and its safety is then not
@@ -359,17 +360,23 @@ structure StatePremises : Prop where
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`), and no member's first frame makes a
   self-tail transfer (`firstFramesMakeNoTail`).
+- `follow`: control goes from one member of a site to the next at once, so no
+  join stands between them. `sitesFollow_of_sitesOf` gives it of the sites
+  `sitesOf` derives; #2081 owes it of the reader's.
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, and the reader releases no such place (#762).
   With it, and with `places`, by which the host supplies values, no step names
   a copy (`siteCode_copiesUnnamed`).
-- `joins`, `statements` and `guards`: contexts are joined and no statement
-  starts a host function, statements begin on live objects outside every other
-  and hold no self-tail call, and guards only read (#1923). No execution of a
-  source's code gives any other reason of chapter 12's, where the reader's
-  parameters give none (`RowPremises.texts`, `siteCode_contextStops`) and no
-  member waits (`noMemberWaits`).
+
+No premise is of a reason of chapter 12's. In an accepted source contexts are
+joined, joins have results and no statement starts a host function
+(`siteCode_joinsDefined`); acceptance and the ownership premises give that
+statements begin on live objects outside every other and hold no self-tail
+call, and that guards only read (`statementStops_never`,
+`guardStops_never`). No execution gives another, where the reader's parameters
+give none (`RowPremises.texts`, `siteCode_contextStops`) and no member waits
+(`noMemberWaits`).
 
 That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
@@ -382,11 +389,9 @@ structure ContextPremises : Prop where
   waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.code src) env
   sites : SitesFormed (R.code src)
+  follow : SitesFollow (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   names : ReaderNames (R.code src).base.params (R.code src).base.source
-  joins : JoinsAreDefined (P := SourcePt) (R.code src) env
-  statements : StatementsAreDefined (P := SourcePt) (R.code src) env
-  guards : GuardsAreDefined (P := SourcePt) (R.code src) env
 
 /-! ## The other reasons a row gives -/
 
@@ -402,9 +407,12 @@ structure ContextPremises : Prop where
   row.
 - `texts`: the operation table, name resolution and forwarding outcome the
   reader supplies give only reasons that have an owner, and none of chapter
-  12's, and the entry it gives for a supplied definition is no member's at a
-  site (#762). The machine's and the rows' own reasons all have one, so no
-  strand is stuck for a reason of no part (`siteCode_stops`). -/
+  12's (#762); the entry it gives for a supplied definition is the first point
+  of no function of the source and no member's at a site; and a host function
+  it gives that waits takes a reference, as each one PRE-2 declares does, so no
+  start calls one (#2081 owes these two). The machine's and the rows' own
+  reasons all have an owner, so no strand is stuck for a reason of no part
+  (`siteCode_stops`). -/
 structure RowPremises : Prop where
   form : StopsExcluded (R.code src) env .form
   typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing

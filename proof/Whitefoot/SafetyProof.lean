@@ -6,7 +6,8 @@ import Whitefoot.SourceRowsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.ViewsProof.Realized
-import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.SourceJoins
+import Whitefoot.ConcurrencyProof.StatementStops
 
 /-!
 # The chapters give the safety statement (part L14)
@@ -39,9 +40,9 @@ records (#762). Three things stand between them.
 
 `research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
 premise of `ChapterPremises`, and the item that owes it;
-`S5-PREMISES/1882.md` and `S5-PREMISES/2067.md` beside it do so for chapter 12,
-and `S5-PREMISES/1915.md` has the rows that parallel groups concern; each holds
-where it differs from the list.
+`S5-PREMISES/1882.md`, `S5-PREMISES/1923.md` and `S5-PREMISES/2067.md` beside
+it do so for chapter 12, and `S5-PREMISES/1915.md` has the rows that parallel
+groups concern; each holds where it differs from the list.
 -/
 
 namespace Kernel
@@ -155,18 +156,46 @@ theorem noMemberWaits
       (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m) m
       (LaunchViews.permittedChoice_viewsAt choice reach) reach faithful.sites faithful.stayLocal s
 
-/-- No strand is stuck for a reason of chapter 12's: those that no open
-premise excludes the code never gives (`siteCode_contextStops`). -/
-theorem contextStopsExcluded
+/-- Chapter 12's judgments reject nothing of the source the code is of. -/
+theorem sourceJudged (accepts : R.Accepts src) :
+    sourceRejections (R.code src).base.params (R.code src).base.source (R.typing src) = [] := accepts.contexts
+
+/-- SHARE-2: each atomic statement of an accepted source begins outside every
+other, on an object with a handle that has not ended. -/
+theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env)
+    (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    StatementsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
+  StatementStops.statementStops_never (R := w.realized src env)
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
+    (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+
+/-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
+reads one-word cells only before the statement's point. -/
+theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env)
+    (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    GuardsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
+  StatementStops.guardStops_never (R := w.realized src env)
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
+    (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free) own.transfers
+    own.named
+    (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
+
+/-- No strand is stuck for a reason of chapter 12's: at a join or for what the
+code is, for what acceptance judges (`siteCode_contextStops`), and where an
+atomic statement begins or at its guard, for that and what the bodies and
+their states say. No member waits, by the choice. -/
+theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises w src env)
     (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ContextPremises w src env)
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  rcases siteCode_contextStops h.sites texts reach (noMemberWaits choice h free reach s) stuck owner with join | statement | guard
-  · exact h.joins free m s why reach stuck join
-  · exact h.statements free m s why reach stuck statement
-  · exact h.guards free m s why reach stuck guard
+  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites h.follow texts reach
+      (noMemberWaits choice h free reach s) stuck owner with statement | guard
+  · exact statementsDefined accepts own h texts free m s why reach stuck statement
+  · exact guardsDefined accepts own h texts free m s why reach stuck guard
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
@@ -183,12 +212,13 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
-  have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts h.rows.texts free
+  have ctx : StopsExcluded (R.code src) env .contexts :=
+    contextStopsExcluded accepts h.ownership choice h.contexts h.rows.texts free
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
-    exact (siteCode_stops h.contexts.sites h.rows.texts reach (noMemberWaits choice h.contexts free reach s) stuck).1
-      owner
+    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites h.contexts.follow h.rows.texts reach
+      (noMemberWaits choice h.contexts free reach s) stuck).1 owner
   | some o =>
     cases o with
     | form => exact h.rows.form m s why reach stuck owner

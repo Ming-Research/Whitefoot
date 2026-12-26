@@ -422,7 +422,7 @@ def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (len :
 /-- The position of every block of a function: its body, and each block of
 each of its statements. -/
 def SourceFn.blockPositions (f : SourceFn) : List SPos :=
-  [] :: (positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []).flatMap fun q =>
+  [] :: (bodyPositions f.body).flatMap fun q =>
     match stmtAt f.body q with
     | some s => (List.range (blocksOf s).length).map fun k => q ++ [k]
     | none => []
