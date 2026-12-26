@@ -24,9 +24,9 @@ and 9b share, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`SecondCase.lean`, `StateCounterexamples.lean` and `JoinPartBounds.lean`.
-The fixtures and the two whole programs use part L9's derivation
-(`ObligationProblem.derives`).
+`SecondCase.lean`, `StateCounterexamples.lean`, `JoinPartBounds.lean` and
+`JoinRunLengths.lean`. The fixtures and the two whole programs use part L9's
+derivation (`ObligationProblem.derives`).
 `proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
 concurrent case's two schedules. This note records how the part meets the
@@ -396,6 +396,18 @@ read premise of `DerivesSound`.
   value's type facts with no condition ("What a type fact says of its
   value"), makes no joined value for such an input, where the rule bounds
   one.
+- **A read beside or at a write.** STATE-3 makes the read of a written version
+  one value with the value its case gives where the steps of the two paths
+  settle the case. `State.oneValue` decides that for every read. A transfer
+  gives such a read the older name (`State.olderRead`) except where a join
+  looks for the read by its version and path (`State.joinReads`): a part along
+  fields alone, or a value that has a measure. Under the older name the join
+  would not find the part, and its bound would be lost (`MeasureOfPart`). Nor
+  does it do so past a call's write. `State.oneValue` itself compares only
+  literals: it settles nothing by an offset that a rule forms as a sum of
+  them, such as a slice's element's in its base, nor by what a row of the
+  operation table leaves in a window. The state then keeps two names for one
+  value, which only leaves a goal open that the draft decides.
 - **Contradiction.** STATE-1's "a state with no arrival" is read through the
   derivation: a state `derives` finds contradictory. `ContradictoryHasNoArrival`
   is proved in `StateProof/Basics.lean` from `DerivesSound` alone, the
@@ -3675,7 +3687,8 @@ of the version that input passes, so it agrees with the stores as it did.
 A fact is that input's own, or another input's under a false literal, or
 of a joined value. The join makes a joined value only where that input
 has a value of the place whose type's facts it holds with no condition,
-which gives the joined value its content (`read_placed`, `measure_placed`).
+which gives the joined value its content (`read_placed`, `measure_placed`,
+`lengthPlace_facts`).
 The premises `joinFormed` gained are used for the entry store's comparison,
 the measures' range and the reads of a range formal's version.
 
@@ -4017,6 +4030,10 @@ a payload's bound under its variant, over the inputs that may hold it, and the
 state that records it with no variant, which does not cover an arrival at
 another variant; the order of two fields; a delivered container's length below
 a parameter; and which part stands for a value two fields pass.
+`proof/Fixtures/JoinRunLengths.lean` holds those of the length of a joined run
+reference: two joins whose inputs' runs are each at least `n` long, over which
+the sum of the two lengths is derived, an input that states nothing of its run,
+over which it is not, and a length no input names, which is no place.
 
 In `Interfaces`, the checked rewrite of the exchange's length comparison
 succeeds once. That same body holds for the mapped array of length 3 and

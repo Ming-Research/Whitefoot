@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.Growing
 
 /-!
 # The exit's view describes the frame of the return (#903)
@@ -421,15 +422,15 @@ theorem tyOf_of_node? {y : String} (h : T.node? y = st.node? y) : T.tyOf y = st.
   rw [h]
 
 /-- A root of the view with a place under its valuation is a root of the
-state, and agrees with the stores as it did. -/
+state, and agrees with the stores as it did, where the view leaves it a formal
+referent's root or not one as the state has it. -/
 theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = true) (hcv : CoversUnder σ st a v)
     (Old : String → Prop)
     (hold : ∀ y, Old y → contentIn (evalAll σ (viewValuation st T v) T) y = contentIn (evalAll σ v st) y ∧
       T.node? y = st.node? y)
     (hent : ∀ y, Old (entryVerName y)) (hst : ∀ y, st.has y = true → Old y)
-    (hk : T.known = st.known)
     (hroots : ∀ rr ∈ T.roots, rr ∈ st.roots ∨ st.rootVer rr.1 = none)
-    (hnames : ∀ p ∈ T.names, st.rootVer p.2 = none) :
+    (hformal : ∀ R, (st.rootVer R).isSome = true → T.formal? R = st.formal? R) :
     ∀ rr ∈ T.roots, ∀ p, (viewValuation st T v).place rr.1 = some p →
       RootAgreement T (evalAll σ (viewValuation st T v) T) a.entry a.store rr.1 rr.2 p := by
   intro rr hrr p hp
@@ -449,12 +450,7 @@ theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = tru
   obtain ⟨p', hpa, hra⟩ := hrs rr hmem
   rw [← hplace, hp'] at hpa
   cases hpa
-  -- the root is no name's of the view
-  have hform : T.formal? rr.1 = st.formal? rr.1 := by
-    refine formal?_view hw hk (fun q hq he => ?_)
-    have h0 := hnames q hq
-    rw [he] at h0
-    exact hsome h0
+  have hform : T.formal? rr.1 = st.formal? rr.1 := hformal rr.1 hsv
   have hverOld : Old rr.2 := hst _ (has_of_isVer (roots_isVer hw rr hmem))
   obtain ⟨hcv2, hnv2⟩ := hold rr.2 hverOld
   unfold RootAgreement at hra ⊢
@@ -1130,7 +1126,11 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
         simp only [Prod.mk.injEq] at hee
         exact ⟨e, List.mem_append_right _ (List.mem_cons_of_mem _ he), hee.1.trans hpy⟩
   · have hrts := roots_view (T := T) hw hcov (fun y => y ∉ N.map (·.name)) (by rw [hM]; exact hold) hent hstOld
-      hT.known (fun rr hrr => (hT.roots rr hrr).imp id (·.1)) hT.nameRoots
+      (fun rr hrr => (hT.roots rr hrr).imp id (·.1)) (fun R hR => formal?_view hw hT.known fun q hq he => by
+        have h0 := hT.nameRoots q hq
+        rw [he] at h0
+        rw [h0] at hR
+        cases hR)
     rw [hM] at hrts
     exact hrts
   · intro fact hf hcond
@@ -1226,7 +1226,8 @@ theorem addValue_mem {st : State σ} {name : String} {v : SVal} {ty : σ.Ty} {fa
 /-- The read of a payload field of a version, where no node reads that field
 of it, is a value of the field's type. -/
 theorem readVer_payload {s : State σ} {nm W variant fl : String} {ty t : σ.Ty} {i : Nat}
-    (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant fl = some (i, t))
+    (hty : s.tyOf W = some ty) {y nw : String} {tw : σ.Ty} (hW : s.node? W = some ⟨nw, .ver (.value y), tw⟩)
+    (hpf : σ.payloadField ty variant fl = some (i, t))
     (hno : ∀ n ∈ s.nodes, n.kind ≠ .val (.read W [.payload variant fl])) :
     s.readVer nm W [.payload variant fl] = s.addValue nm (.read W [.payload variant fl]) t := by
   have hc : SPath.canonical [SStep.payload variant fl] s.canon = [SStep.payload variant fl] := rfl
@@ -1235,8 +1236,10 @@ theorem readVer_payload {s : State σ} {nm W variant fl : String} {ty t : σ.Ty}
     show (σ.payloadField ty variant fl).bind (fun p => pathTy σ p.2 []) = some t
     rw [hpf]
     rfl
-  unfold State.readVer
+  rw [Growing.readVer_eq]
   simp only [hc, hp]
+  rw [Growing.olderRead_stop hW (fun _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)]
+  unfold State.olderAt
   split
   · rename_i y heq
     exfalso
@@ -1289,7 +1292,8 @@ theorem nodeRoots_mono {s t : State σ} (h : ∀ n ∈ s.nodes, n ∈ t.nodes) {
 /-- What one field binder's step adds: the read of the field, a value version
 of it, and a root of the binder's own at that version. -/
 theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : State σ} {b : FieldBind}
-    {ty t : σ.Ty} {i : Nat} (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant b.field = some (i, t))
+    {ty t : σ.Ty} {i : Nat} (hty : s.tyOf W = some ty) {y nw : String} {tw : σ.Ty}
+    (hW : s.node? W = some ⟨nw, .ver (.value y), tw⟩) (hpf : σ.payloadField ty variant b.field = some (i, t))
     (hno : ∀ n ∈ s.nodes, n.kind ≠ .val (.read W [.payload variant b.field])) :
     ∃ nm ver R, ExitName nm ∧ ExitName ver ∧ nm ∉ s.nodes.map (·.name) ∧
       ver ∉ nm :: s.nodes.map (·.name) ∧ s.rootVer R = none ∧ R ∉ s.nodeRoots ∧
@@ -1342,7 +1346,7 @@ theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : St
       (s2.unused s!"{site} root {b.bound}" s2.nodeRoots) nm
       (s2.unused s!"{site} version {b.bound}" [s2.unused s!"{site} root {b.bound}" s2.nodeRoots]) := by
     simp only [routeStep]
-    rw [hnm, readVer_payload hty hpf hno, hs2]
+    rw [hnm, readVer_payload hty hW hpf hno, hs2]
   generalize hR : s2.unused s!"{site} root {b.bound}" s2.nodeRoots = R at hx3 hfR hfr hstep0
   obtain ⟨_, hf3, _⟩ := unused_fresh s2 s!"{site} version {b.bound}" [R]
   generalize hV : s2.unused s!"{site} version {b.bound}" [R] = ver at hx3 hf3 hstep0
@@ -1493,7 +1497,7 @@ theorem ViewInv.step {st V s : State σ} {site x W variant : String} {ty t : σ.
     have hbf : b.field = b'.field := (SStep.payload.inj (List.cons.inj hq).1).2
     exact hf (List.mem_map.2 ⟨b', hb', hbf.symm⟩)
   obtain ⟨nm, ver, R, hxn, hxv, hnm, hver, hsR, hRn, hn, hm, hrne, hrs, hrr, ha, hj, hk, hfacts⟩ :=
-    routeStep_spec (b := b) hsite hty hpf hno
+    routeStep_spec (b := b) hsite hty (node?_of_mem h.nr h.whole) hpf hno
   generalize routeStep site W variant s b = s' at hn hm hrne hrs hrr ha hj hk hfacts ⊢
   have hsub : ∀ n ∈ s.nodes, n ∈ s'.nodes := by
     intro n hn'

@@ -389,7 +389,7 @@ structure Schema where
   family : Option Atom := none
   cond : List Lit := []
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- A truth value that is the result of a comparison row, a domain query row
 or a truth row [OP-17], by its tag, with the relation the value states
 [STATE-2]. -/
