@@ -311,3 +311,57 @@ the list of jobs `results` waits for. The commit added one definition to
 
 The start was a passed build, so the roots in a failed build's key are covered
 only by the cases of `test-proof-check.sh`.
+
+## Room by free machines (2026-12-26, item 2110)
+
+### Why long checks still took one machine
+
+The logs of `proof-start` of the 80 fast checks between 00:55 and 04:01 UTC
+whose `proof` took 600 s or more with no part (run 51896933980 read them):
+
+| Said | Checks |
+| --- | ---: |
+| 8 or more other checks are divided or have just begun, of at most 8 | 73 |
+| the commit's check cannot build a part (older than the division) | 7 |
+
+The count of `proof-room.sh` is of runs, not of machines: it holds a divided
+run while its last job runs alone, and a run of the last 30 s that asks for
+tests only.
+
+### What the machines carried
+
+From the engine's `timed` and `timed_jobs`, 2026-12-25 00:00 to 2026-12-26 04:15
+UTC unless said:
+
+- All recorded jobs on GitHub's machines, 00:00 to 04:15 on 12-26: over 80 at
+  once for 524 s of 15,300 s, 100 at most.
+- One check before a merge holds 31 jobs at once at most. Two rounds of 70
+  and 50 held several checks.
+- Jobs of other projects: 1.5 on average, 21 at most, over 10 for 465 s.
+- Checks before a work's turn: 3 at most.
+
+So 120 = 70 for `fast.yml` + 31 + 10 + 9.
+
+### The rule replayed
+
+An estimate, not a reading. The 152 large checks of 00:00 to 04:15 on 12-26 are
+placed at their recorded starts over the recorded other jobs of `fast.yml`. A
+build is the job `proof`'s seconds less 110, or for a divided one its longest
+part less 65 over 0.504. N machines take 25 s to start, then N jobs of 65 s plus
+the build times 0.504 (six) or 0.649 (three, `lean-split-build.md`), then one job
+of 162 s; one machine takes the build plus 133 s. A check takes six machines
+where the jobs of `fast.yml` running then, and six, are at most F, else three by
+the same rule, else one.
+
+| F | On 6 / 3 / 1 | Mean large check (s) | Jobs of `fast.yml`: mean, p99, most |
+| --- | --- | ---: | --- |
+| no division | 0 / 0 / 152 | 1,513 | 20, 38, 41 |
+| the limit of eight runs | 83 / 0 / 69 | 1,192 | 39, 67, 70 |
+| 60 | 79 / 22 / 51 | 1,148 | 40, 68, 72 |
+| **70** | **107 / 11 / 34** | **1,084** | **45, 84, 91** |
+| 75 | 115 / 9 / 28 | 1,062 | 46, 85, 91 |
+| no limit | 150 / 0 / 2 | 948 | 53, 119, 126 |
+
+The replay of the limit of eight gives 83 divided against 76 recorded, as it
+leaves out the runs of tests only that the script counted. The jobs can pass F
+because a check on one machine, and every other job, start regardless.
