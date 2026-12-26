@@ -35,6 +35,10 @@ theorem act_keepsConstants {st : State σ} {v : SValuation} {a a' : ArrivalAt σ
     obtain ⟨_, _, _, he, _, _, _, hk, _⟩ := h
     exact ⟨he, hk⟩
   | branch => exact same h.2.2
+  | leave =>
+    obtain ⟨left, _⟩ := h
+    rw [left]
+    exact ⟨rfl, fun _ _ _ _ => rfl⟩
   | _ => exact same h.1
 
 /-- So do the acts of an edge, where a valuation meets the constraint they

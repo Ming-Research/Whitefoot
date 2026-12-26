@@ -13,7 +13,7 @@ use super::super::certificate::recording::NotPosed;
 use super::super::certificate::{self, Outcome as Certificate, Target};
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
-use super::super::sources::contracts::{Binder, Contract, owed_reads, relation_bounds};
+use super::super::sources::contracts::{Binder, Contract, clause_measures, owed_reads, relation_bounds};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{Formed, RecordKind};
 use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, payloads};
@@ -68,19 +68,22 @@ pub(crate) fn record(
                 return Ok(());
             }
         },
-        FormedRelation::Forall(clause) => (
-            Claim::Clause {
-                clause: clause.clone(),
-                at: point,
-                roots: Vec::new(),
-            },
-            Fact::Clause {
-                name: ClauseName::Unnamed,
-                clause: clause.clone(),
-                at: point,
-                roots: Vec::new(),
-            },
-        ),
+        FormedRelation::Forall(clause) => {
+            binder.state_measures(state, clause_measures(clause))?;
+            (
+                Claim::Clause {
+                    clause: clause.clone(),
+                    at: point,
+                    roots: Vec::new(),
+                },
+                Fact::Clause {
+                    name: ClauseName::Unnamed,
+                    clause: clause.clone(),
+                    at: point,
+                    roots: Vec::new(),
+                },
+            )
+        }
     };
     let formed = Formed {
         kind: RecordKind::LocalInvariant,

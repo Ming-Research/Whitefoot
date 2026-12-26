@@ -885,6 +885,55 @@ fn a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_double
     grows_at_most_five_fold("q-steps", steps);
 }
 
+/// `k` joins that each move `x` by the part `s.low`, which a join before them
+/// all chose: each state form reads a value the fork holds [STATE-4].
+fn moved_by_a_joined_part(k: usize) -> (String, usize) {
+    let mut probe = Probe::new(
+        "x0: u64, low: u64, high: u64",
+        &["x0 <= 1000_u64".to_owned(), "low <= 10_u64".to_owned(), "high <= 10_u64".to_owned()],
+    );
+    probe.line(1, "let s = Pair(low: low, high: high);");
+    probe.line(1, "if coin(seed: 0_u64) {");
+    probe.line(2, "set s = Pair(low: high, high: low);");
+    probe.line(1, "}");
+    probe.line(1, "let x = x0;");
+    for i in 1..=k {
+        probe.line(1, &format!("let before{i} = x;"));
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, "set x = x + s.low;");
+        probe.line(1, "}");
+        probe.goal(1, &format!("x <= before{i} + s.low"));
+    }
+    let (source, goals) = probe.finish();
+    (format!("struct Pair {{\n  low: u64;\n  high: u64;\n}}\n\n{source}"), goals)
+}
+
+#[test]
+fn a_chain_of_joins_that_move_by_a_joined_part_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("moved-by-a-joined-part", moved_by_a_joined_part);
+}
+
+/// `k` joins that each may take an element off one window, whose length is
+/// read after each: every read gives length <= capacity [STATE-2].
+fn joined_lengths(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("w: &Slots<u64, 8>", &[]);
+    for i in 1..=k {
+        probe.line(1, &format!("let count{i} = w^.len;"));
+        probe.line(1, &format!("if 1_u64 <= count{i} {{"));
+        probe.line(2, &format!("let gone{i} = take_back(window: w);"));
+        probe.line(1, "}");
+        probe.line(1, &format!("let now{i} = w^.len;"));
+        probe.goal(1, &format!("now{i} <= 8_u64"));
+    }
+    let (source, goals) = probe.finish();
+    (source.replace("-> result: unit pure {\n  let count1", "-> result: unit writes(w) {\n  let count1"), goals)
+}
+
+#[test]
+fn a_chain_of_lengths_joins_chose_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("joined-lengths", joined_lengths);
+}
+
 const NEVER: &str = "fn stop(x: u64) -> r: u64 pure contract {\n  ensures r > x;\n  ensures r <= 7_u64;\n} {\n  if x < 7_u64 {\n    return 7_u64;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn between(a: u64, b: u64) -> r: u64 pure contract {\n  ensures r > a;\n  ensures r <= b;\n} {\n  if a < b {\n    return b;\n  }\n  loop {\n    continue;\n  }\n}\n\n";
 
 /// `k` joins that each leave an input out [STATE-4], each input found
@@ -930,15 +979,22 @@ fn a_chain_of_joins_that_leave_an_input_out_grows_at_most_five_fold_when_it_doub
     assert_eq!(state.left_out_late, 0, "{source}");
 }
 
-/// `k` sums inside an arm, each of the two before it.
-fn sums(k: usize) -> (String, usize) {
+/// `k` sums, each of the two before it, the last passed by an arm: computed in
+/// the arm, or before the fork, which then names each of them.
+fn sums(k: usize, before: bool) -> (String, usize) {
     let mut probe = Probe::new("a: u64, b: u64, c: Bool", &["a <= 8_u64".to_owned(), "b <= 8_u64".to_owned()]);
     probe.line(1, "let y = a;");
-    probe.line(1, "if c {");
-    probe.line(2, "let x0 = y;");
-    probe.line(2, "let x1 = y + b;");
+    let level = if before { 1 } else { 2 };
+    if !before {
+        probe.line(1, "if c {");
+    }
+    probe.line(level, "let x0 = y;");
+    probe.line(level, "let x1 = y + b;");
     for i in 2..=k {
-        probe.line(2, &format!("let x{i} = x{} + x{};", i - 1, i - 2));
+        probe.line(level, &format!("let x{i} = x{} + x{};", i - 1, i - 2));
+    }
+    if before {
+        probe.line(1, "if c {");
     }
     probe.line(2, &format!("set y = x{k};"));
     probe.line(1, "}");
@@ -946,26 +1002,90 @@ fn sums(k: usize) -> (String, usize) {
     probe.finish()
 }
 
+/// How many values' terms the joins of `source` compute.
+fn terms_computed(source: &str) -> usize {
+    let (kept, _) = checked(source, "probe");
+    let mut state = kept.state().expect("the state forms");
+    // Checking the program walks it too, on this thread or a worker's.
+    AFFINE_COMPUTED.with(|computed| computed.set(0));
+    let walked = walk(&kept, &mut state, Shortcuts::Off);
+    assert!(
+        walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
+        "{source}\n{:?}",
+        walked.invariants
+    );
+    AFFINE_COMPUTED.with(std::cell::Cell::get)
+}
+
 /// [STATE-4] a join reads each value of an input's sum once, however many
 /// later sums share it: four times the sums computes at most five times the
 /// values, where reading every use again took 242,786 at 24.
 #[test]
 fn a_join_computes_the_terms_of_each_shared_sum_once() {
-    let computed = [6, 24].map(|k| {
-        let (source, _) = sums(k);
-        let (kept, _) = checked(&source, "probe");
-        let mut state = kept.state().expect("the state forms");
-        // Checking the program walks it too, on this thread or a worker's.
-        AFFINE_COMPUTED.with(|computed| computed.set(0));
-        let walked = walk(&kept, &mut state, Shortcuts::Off);
-        assert!(
-            walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
-            "at {k}: {:?}",
-            walked.invariants
-        );
-        AFFINE_COMPUTED.with(std::cell::Cell::get)
-    });
+    let computed = [6, 24].map(|k| terms_computed(&sums(k, false).0));
     assert!(computed[0] > 0 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
+}
+
+/// [STATE-4] a join opens sums its fork names down to the value a place held,
+/// each once: at least the six sums, and at most five times as many for four
+/// times the sums.
+#[test]
+fn a_join_opens_each_shared_sum_its_fork_names_once() {
+    let computed = [6, 24].map(|k| terms_computed(&sums(k, true).0));
+    assert!(computed[0] >= 6 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
+}
+
+/// `k` sums, each of the one before it and an operand of its own, all named
+/// before `k` branches one after the other, of which each may pass the next
+/// sum to a place that held the first operand. A choice among three then
+/// takes the place or the one before it: such a choice is probed and never
+/// split, so its bound by the sum rests on the change each branch's join
+/// records, whose sum it must open.
+fn sums_passed_in_turn(k: usize) -> (String, usize) {
+    let each = |text: &dyn Fn(usize) -> String| (1..=k).map(text).collect::<String>();
+    let parameters = format!("a: u64{}, pick: Pick", each(&|i| format!(", b{i}: u64, c{i}: Bool")));
+    let mut requirements = vec!["a <= 8_u64".to_owned()];
+    requirements.extend((1..=k).map(|i| format!("b{i} <= 8_u64")));
+    let mut probe = Probe::new(&parameters, &requirements);
+    probe.line(1, "let x0 = a;");
+    for i in 1..=k {
+        probe.line(1, &format!("let x{i} = x{} + b{i};", i - 1));
+    }
+    probe.line(1, "let y0 = a;");
+    for i in 1..=k {
+        probe.line(1, &format!("let y{i} = a;"));
+        probe.line(1, &format!("if c{i} {{"));
+        probe.line(2, &format!("set y{i} = x{i};"));
+        probe.line(1, "}");
+        probe.line(1, &format!("let z{i} = y{i};"));
+        probe.line(1, "match pick {");
+        probe.line(2, "First() => {");
+        probe.line(2, "}");
+        probe.line(2, "Second() => {");
+        probe.line(3, &format!("set z{i} = y{};", i - 1));
+        probe.line(2, "}");
+        probe.line(2, "Third() => {");
+        probe.line(2, "}");
+        probe.line(1, "}");
+        probe.goal(1, &format!("z{i} <= x{i}"));
+    }
+    let (source, goals) = probe.finish();
+    (format!("enum Pick {{\n  First();\n  Second();\n  Third();\n}}\n\n{source}"), goals)
+}
+
+/// [STATE-4] branch after branch, each join opens the sum it passes down to
+/// the value its place held: the forms this gives, which are as long as the
+/// sums, and the values opened for them grow at most five-fold when the chain
+/// doubles.
+#[test]
+fn sums_a_chain_of_branches_passes_in_turn_grow_the_work_at_most_five_fold_when_they_double() {
+    let lengths = [4, 8, 16];
+    grows_at_most_five_fold_over("sums-passed-in-turn", sums_passed_in_turn, lengths);
+    let computed = lengths.map(|k| terms_computed(&sums_passed_in_turn(k).0));
+    assert!(
+        computed[0] > 0 && computed.windows(2).all(|pair| pair[1] <= 5 * pair[0]),
+        "terms computed at {lengths:?} sums: {computed:?}"
+    );
 }
 
 /// Whether a value computed from entry values is spelled depends on its
@@ -1229,6 +1349,27 @@ fn box_steps(k: usize) -> (String, usize) {
     measure_steps(BOXED, "inner.len", k)
 }
 
+/// [`box_steps`] with each length read by the program before its goal: the
+/// program's read states the bound of a joined length [STATE-2], as a
+/// relation's does.
+fn box_reads(k: usize) -> (String, usize) {
+    let (source, goals) = box_steps(k);
+    let mut out = String::new();
+    for line in source.lines() {
+        if let Some((name, limit)) = line
+            .trim_start()
+            .strip_prefix("invariant ")
+            .and_then(|stated| stated.split_once(": x.inner.len <= "))
+        {
+            out.push_str(&format!("  let read_{name} = x.inner.len;\n  invariant {name}: read_{name} <= {limit}\n"));
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    (out, goals)
+}
+
 /// The lengths the chains over a value's parts are judged at. At these the
 /// forms STATE-4 leaves out show their growth already: 13.4-fold where a
 /// binding's own integer takes the relative forms, 6.04-fold where a form
@@ -1238,6 +1379,12 @@ const PART_LENGTHS: [usize; 3] = [8, 16, 32];
 #[test]
 fn a_boxed_length_s_steps_grows_at_most_five_fold_when_they_double() {
     grows_at_most_five_fold_over("q-box-steps", box_steps, PART_LENGTHS);
+}
+
+#[test]
+fn a_boxed_length_a_program_reads_at_each_step_grows_at_most_five_fold_when_they_double() {
+    assert_eq!(box_reads(2).0.matches("let read_goal").count(), 2);
+    grows_at_most_five_fold_over("q-box-reads", box_reads, PART_LENGTHS);
 }
 
 #[test]
