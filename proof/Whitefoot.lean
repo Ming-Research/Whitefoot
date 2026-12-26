@@ -243,6 +243,7 @@ import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.SourceSitesFormed
+import Whitefoot.SourceSitesFollow
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.BodyPositions
