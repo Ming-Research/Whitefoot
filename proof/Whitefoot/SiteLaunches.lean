@@ -26,9 +26,9 @@ sites meet two for every source: that they separate as OWN-7's judgment does
 call moves (`siteCode_widenedApart`), since the places below two parameters
 that this reading answers apart (`rowSeparates`) name no such part. Of the
 third, `LaunchFactsHold`, what is left is that the derivation's answers are true
-and two offsets of one key one number (`SiteAnswersHold`), that the places the row keeps apart are apart
-(`SiteParametersApart`) and that the references are well formed
-(`SiteReferencesHold`).
+and two offsets of one key one number (`SiteAnswersHold`), that the places the
+row keeps apart are apart (`SiteParametersApart`) and that the references are
+well formed (`SiteReferencesHold`).
 
 A place of this reading selects by its root and its offsets alone
 (`concretize_plain`): a container the member itself writes keeps the slots its
@@ -80,6 +80,11 @@ theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r
     exact ⟨by rw [← inverse b.root, h.1, inverse], h.2⟩
   simp only [Place.overlaps, Bool.or_eq_true] at h ⊢
   exact h.imp same same
+
+theorem Place.renamed_covers {g : Root → Root} {x y : Place} (h : x.covers y = true) :
+    (x.renamed g).covers (y.renamed g) = true := by
+  simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨by rw [h.1], h.2⟩
 
 /-- The activation that holds the binding `n`, as a frame of activation `act`
 names it: that of the member it stands in, for one declared outside, or for the
@@ -297,6 +302,7 @@ def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace St
   store := launchStore
   place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
+  covers _ _ _ _ h := Place.renamed_covers h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
@@ -428,6 +434,16 @@ theorem siteCode_launchesSeparate {c : SiteCode} {env : Env} (answers : SiteAnsw
     LaunchesSeparate c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
   launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
+
+/-- No place a member of a source's site writes overlaps a word another's place
+is found through, for a site of any form, where also no view writes such a word
+(`WritesSpareWords`). -/
+theorem siteCode_launchWordsApart {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+    (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env)
+    (spared : WritesSpareWords c env (siteReading c env)) :
+    LaunchWordsApart c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
+  launchWordsApart (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
+    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env) spared
 
 /-! ## The element a place names -/
 
@@ -565,6 +581,7 @@ theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : Act
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms siteCode_launchesSeparate
+#print axioms siteCode_launchWordsApart
 #print axioms concretize_kept
 
 end Kernel
