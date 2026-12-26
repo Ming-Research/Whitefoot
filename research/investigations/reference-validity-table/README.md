@@ -84,6 +84,21 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   argument as the call writes it, and a range keeps the two spellings apart. It
   now asks over the argument, as the new checker does. The accepted cases of the
   cells `path/*/shrink/X/X` prove the bound after the call.
+  The first form of the fix compared the argument with the reference's window
+  only where the index was a literal or both came from one evaluation. It now
+  also takes an index variable or a field as one index where the reference and
+  the argument each read it and nothing wrote it between them.
+- Where the index of the window is written after the reference was formed, by a
+  statement, by the call itself or by the commit of its result, the active
+  checker still refuses the use and the new checker accepts it (PROBERUNS). This
+  is not about ranges: a window named by its index alone gives the same two
+  verdicts. The two windows are one or two. If they are one, the promise covers
+  the slot, and if they are two, the call left the first as it was. The new
+  checker's derivation decides both, and the active one has no family of proofs
+  that does. So the use is safe, and no case of the table holds such a program.
+  The same two verdicts are given where two ranges are formed with one variable
+  endpoint, because the active checker does not compare the endpoints of two
+  formations.
 - Where the window and the reference are spelled in two ways, such as
   `outer^[0]` and `part^[0]`, or by two formations of one key, both checkers
   refuse the use whatever the callee promises, because nothing says that the
