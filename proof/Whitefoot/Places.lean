@@ -882,6 +882,15 @@ theorem Sel.matchesCapture_self (x : Sel) (steps : List (StepR Ty))
     · simp only [matchesCapture, places, base?, last, Bool.false_eq_true, ite_false]
       simp
 
+/-- How a parameter receives its argument, or an expression gives a value
+[FN-1]: an owned value, a reference, or a reference of either range-reference
+kind [TYPE-8], which part L3 defines. -/
+inductive PassMode where
+  | owned
+  | ref
+  | rangeRef
+  deriving DecidableEq, Repr
+
 /-- The binding of an activation that holds the reference its reference
 parameter `x` was passed on entry. The parameter's own binding is a reference
 variable, which an assignment may rebind [REF-1], while a path rooted at the

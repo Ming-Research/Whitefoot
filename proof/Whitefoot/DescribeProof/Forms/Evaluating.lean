@@ -35,6 +35,10 @@ theorem Rootless.plain {acts : List (Act σ)} (h : Rootless acts) : Plain acts :
   have := h a mem
   cases a <;> first | rfl | exact absurd this (by simp [rooting])
 
+theorem Rootless.within {acts : List (Act σ)} (h : Rootless acts) : Within acts := fun a mem => by
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [rooting])
+
 /-- What holds of the value of an option, where it has one. -/
 def Gives {α : Type _} (o : Option α) (P : α → Prop) : Prop := ∀ x, o = some x → P x
 
