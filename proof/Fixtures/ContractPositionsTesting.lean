@@ -60,9 +60,9 @@ def needs (pos : Term) (block : ContractBlock := emptyBlock) : RelClause :=
   RelClause.ofRequires block ["i", "j", "N"] (reads pos)
 
 /-- `h(v, w, t, u, i, j)` with the row `writes(w)`. -/
-def callee (requires : List RelClause) (ensures : List RelClause := []) : Boundary FTy RelClause :=
-  ⟨[refP "v", refP "w", refP "t", refP "u", valP "i", valP "j"], [.u64], [ent .writes "w" []], false, requires,
-    ensures, false⟩
+def callee (reqs : List RelClause) (ens : List RelClause := []) : Boundary FTy RelClause :=
+  ⟨[refP "v", refP "w", refP "t", refP "u", valP "i", valP "j"], [.u64], [ent .writes "w" []], false, reqs,
+    ens, false⟩
 
 def value (x : String) : CallArg := .byValue false none [] x
 
