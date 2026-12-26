@@ -291,7 +291,7 @@ before item 1825 (run 51525747808), are accepted. The lines that wait, with the 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |
 | T2 groups B, C, E and `rel1-pos-range-clause-bool-disequality`, `rel2-pos-a-routed-postcondition-reads-one-element`, `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | the active formation refuses the relation at MSR-3, RANGE-1, OP-17 or GRAM-5 before the new checker runs | the switch |
-| `inv1-pos-*-arena-invariant-written-instance` (2), `inv1-neg-arena-invariant-step-names-no-first-value`, `prf1-pos-a-step-naming-an-inactive-type-invariant`, `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter`, `inv1-neg-loop-range-invariant-name-before-loop`, `-after-loop` | the active front end refuses at INV-1 or TYPE-11 | the switch |
+| `inv1-pos-*-arena-invariant-written-instance` (2), `prf1-pos-a-step-naming-an-inactive-type-invariant`, `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter` | the active front end refuses at INV-1 or TYPE-11 | the switch |
 | `range2-neg-call-formal-row-not-narrowed`, `range3-neg-unrelated-formal-index-write`, `-range-write`, and the three `fn4-*` lines of O434 | a function formal's contract: the active verdict stays, or RANGE-1 refuses the formal's clause | the switch |
 | `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
 | `gram9-neg-range-binder-call` and `range1-neg-bool-guard-*` (4) of LEAN-L2.md | the active grammar refuses the form at GRAM-9 or GRAM-5 | the switch |

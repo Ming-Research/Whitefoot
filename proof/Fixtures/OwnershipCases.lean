@@ -166,11 +166,12 @@ def branchesDisagree : Case where
         nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
 
 /-- `release::<Ticket>` of a type that lacks drop: its parameter is live on
-the edge leaving its scope [PROV-6]. -/
+the edge leaving its scope [PROV-6]. The source of this program,
+`pre1-neg-release-linear`, is refused before its ownership is judged, since
+`release` bounds its parameter by drop [FN-2]. -/
 def releaseLinear : Case where
-  id := some "pre1-neg-release-linear"
+  id := none
   kind := "reject"
-  oldRules := ["PRE-1", "PROV-6"]
   modelRule := some "PROV-6"
   low := { prog := [{
       locals := [("ticket", "Ticket", .own)],

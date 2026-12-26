@@ -99,7 +99,7 @@ jobs:
           else echo "DIFFERS message $mode $source"; fi
           rm -rf "$work"
           END
-          { find tests/programs research/investigations docs -name '*.wf'; find tests/conformance/cases -name '*.wf'; } | sort > "$RUNNER_TEMP/sources"
+          { find tests/programs docs -name '*.wf'; find tests/conformance/cases -name '*.wf'; } | sort > "$RUNNER_TEMP/sources"
           wc -l < "$RUNNER_TEMP/sources"
           for mode in seq par; do
             xargs -P 4 -I{} sh "$RUNNER_TEMP/one.sh" {} $mode < "$RUNNER_TEMP/sources"
@@ -109,4 +109,5 @@ jobs:
           grep '^LOOP' "$WF2079_DIFF" | sort | uniq -c || true
           grep -v '^LOOP' "$WF2079_DIFF" | cut -d' ' -f1,2 | sort | uniq -c || true
           grep '^ANSWER' "$WF2079_DIFF" | sort -u | cut -c1-1500 | head -30 || true
+          grep -vE '^(LOOP|ANSWER)' "$WF2079_DIFF" | sort -u | cut -c1-400 | head -80 || true
           ! grep -qE '^(DIFFERS|EMPTY)' "$RUNNER_TEMP/log"

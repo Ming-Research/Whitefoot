@@ -505,7 +505,7 @@ fn a_split_loop_lists_no_path_of_a_joined_reference() {
 /// Split loops that read and write entries of one storage: of two rows told
 /// apart by literal indices, of one row, through a named reference to the
 /// entry the loop writes by its own path, and in a loop inside the loop.
-const BORROWS: &str = "struct Grids {
+const GRIDS: &str = "struct Grids {
   source: Array<Array<u64, 4>, 2>;
   target: Array<Array<u64, 4>, 2>;
 }
@@ -552,7 +552,7 @@ fn inside(grids: &Grids) -> result: unit writes(grids) {
 /// included; one it only reads through is not.
 #[test]
 fn a_chunk_borrows_for_writing_only_what_its_loop_writes() {
-    let source = format!("{BORROWS}{CELLS}");
+    let source = format!("{GRIDS}{CELLS}");
     for (name, borrows) in [
         ("other_row", [false, true]),
         ("same_row", [true, true]),
