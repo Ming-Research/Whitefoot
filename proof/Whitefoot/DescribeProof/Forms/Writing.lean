@@ -149,20 +149,20 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
 
 variable (R src m f) in
 /-- The temporary in which an assignment's row keeps the value it displaces is
-unused: it holds nothing before the row puts the value there, and no reference
-the trace holds or the row makes selects a place of it, so that keeping the
-value there and releasing it ends none. -/
+no other's: the row assigns no place of it, and no reference the trace holds or
+the row makes selects one, so that keeping the value there and releasing it ends
+none. -/
 structure Spare (strand : Strand SourcePt) : Prop where
-  empty : ∀ (p : Place) (h : Held) (next : Row SourcePt) t acc,
+  target : ∀ (p : Place) (h : Held) (next : Row SourcePt) t acc,
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) t acc →
-    t.root? (.binding f.readAct displacedName) = none
+    p.root ≠ .binding f.readAct displacedName
   trace : Unreferred m.trace (.binding f.readAct displacedName)
   records : ∀ next t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
     RefsApart (.binding f.readAct displacedName) acc
 
 /-- An assignment's write over a value: the row reads the value, keeps it in
-the temporary, which was empty, and writes. The edge has only the write. -/
+the temporary and writes. The edge has only the write. -/
 theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
     {done : List (Act (R.setting src))} {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
@@ -204,15 +204,8 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
       · cases eq
       · exact unread why (RowResult.stuck.inj eq)
     | some o =>
-      have apart : (Place.binding f.readAct displacedName).root ≠ p.root := by
-        intro e
-        have none_ : a.store.root? p.root = none := e ▸ spare.empty _ _ _ _ _ stood.path
-        have empty : a.store.get? p = none := by
-          unfold Store.get?
-          rw [none_]
-          cases p.path <;> rfl
-        rw [empty] at hg
-        cases hg
+      have apart : (Place.binding f.readAct displacedName).root ≠ p.root :=
+        Ne.symm (spare.target _ _ _ _ _ stood.path)
       obtain ⟨t1, hp1⟩ : ∃ t1, a.store.put (Place.binding f.readAct displacedName) (some o) = some t1 := ⟨_, rfl⟩
       cases hd1 : ({ kind := .write, place := Place.binding f.readAct displacedName } : Access).defined a.store
           strand.reach.writeHolding with

@@ -525,6 +525,8 @@ import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.PlainPoints
+import Whitefoot.ConcurrencyProof.TraceKinds
+import Whitefoot.ConcurrencyProof.ReferencesOpen
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -1389,6 +1391,7 @@ import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.Forms.Closing
+import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.PlainRows
