@@ -11,7 +11,7 @@ judged each read in the state on entry to the node. The machine of the arrival
 is ready there, so what the judgment says holds at it (`stands_ready`), and so
 it held at the moment the way agrees with (`moment_back`, `before_stands`). The
 arrival at the relation's point has it from the moment (`shown_of_stands`), and
-what the reference refers to is of its type (`SelectsReferences`): the root is
+what the reference refers to is of its type (`TypesReferents`): the root is
 live (`root_live`).
 
 That the machine stands at the node the relation is listed at is `stands_at`:
@@ -129,7 +129,7 @@ root whose places are known there refers to values of its type where its binding
 is valid. -/
 theorem acts_cover {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (covered : StepStaysCovered) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (selects : SelectsReferences R src env m prior) {s : StrandId} {act : ActId} {p : SPt}
+    (typed : TypesReferents R src env m prior) {s : StrandId} {act : ActId} {p : SPt}
     {st : State (R.setting src)} {acts : List (Act (R.setting src))} {a a' : ArrivalAt (R.setting src)}
     {inputs out : SValuation → Prop} (traced : R.Traced src s act (m :: prior) p a inputs)
     (state : R.stateAt src p = some st) (transfer : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
@@ -143,9 +143,9 @@ theorem acts_cover {w : Witness R} {permits : HostPermits} (h : DescribePremises
   have whole : acts = acts ++ [] := (List.append_nil _).symm
   obtain ⟨wf, _, v, admits, covers⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound (post := [])
     (by rw [← whole]; exact transfer) state (traced_run traced) taken
-  refine ⟨wf, v, covers, fun root ver q held ty rty mem place valid content typed ref known => ?_⟩
-  exact ((selects s act p a inputs ⟨a, traced, .inl rfl⟩ st acts acts [] transfer state whole a' out taken v admits
-    covers).2 root ver q held ty rty mem place valid content typed ref known).2
+  refine ⟨wf, v, covers, fun root ver q held ty rty mem place valid content is ref known => ?_⟩
+  exact typed s act p a inputs ⟨a, traced, .inl rfl⟩ st acts acts [] transfer state whole a' out taken v admits
+    covers root ver q held ty rty mem place valid content is ref known
 
 /-- A root whose binding stands at the moment a way agrees with is live at the
 arrival on the way. `T` is the state the root is read in, and `S` the state at

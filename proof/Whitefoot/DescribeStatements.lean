@@ -1378,11 +1378,8 @@ reference asks this of it already.
 - The second is of the version a root has there, which no binding holds as a
   value, so `referenceValid` never counts it: where the root's binding is
   valid.
-- The third is of that version too, and says that the store has values of the
-  referent's type there (`ReferentThere`). The selected target does not say it: a
-  place a loop's header saved for a reference is known only to lie below the
-  target (`targetAt`). It is also of a reference whose paths are not all of one
-  kind, whose target the state does not read. -/
+
+What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
@@ -1399,15 +1396,37 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true →
-      ((st.applyAll pre).readsTarget ver = true →
-        SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
-      ReferentThere (R.setting src) a1.store ty h
+      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
 
 /-- #2096. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. -/
 def ReferencesSelect : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed SelectsReferences
+
+/-- At each arrival the second clause of `SelectsReferences` speaks of, the
+store has values of the referent's type where a root's valid reference refers
+to (`ReferentThere`). The selected target does not say it: a place a loop's
+header saved for a reference is known only to lie below the target
+(`targetAt`). It is also of a reference whose paths are not all of one kind,
+whose target the state does not read. -/
+def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
+    ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      R.stateAt src p = some st → acts = pre ++ post →
+    ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+      (R.setting src).refValid a1.history p.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
+      (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
+
+/-- #2096. It takes from `ReferencesSelect` where a reference refers to, and from
+`SourceRootsTyped` that an argument is of the type of the part it refers to. -/
+def ReferentsTyped : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → EveryDescribed TypesReferents
 
 /-- The states of the objects no strand holds satisfy their invariants still:
 each object is made with a value that does, and each atomic statement leaves

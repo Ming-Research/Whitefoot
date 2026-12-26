@@ -87,11 +87,11 @@ structure InvariantRoots (R : Reader) (src : SourceProgram) (m : Machine SourceP
 /-- Acceptance judged each read of an invariant at the node the body lists it
 at (`clauseRejections`, `InvariantReadsListed`), and the judgment's answers are
 true of the machine there (`OwnershipPremises.holds`). That what a reference
-refers to is of the type the state gives it is `ReferencesSelect`'s: chapter 7
+refers to is of the type the state gives it is `ReferentsTyped`'s: chapter 7
 has types of its own for the bindings of a body. -/
 def InvariantRootsLive : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
-    EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
+    ReferentsTyped → EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
 
@@ -101,7 +101,8 @@ summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
-    ReferencesSelect → InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
+    ReferencesSelect → ReferentsTyped → InvariantRootsLive →
+      EveryDescribed fun R src _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/
 
