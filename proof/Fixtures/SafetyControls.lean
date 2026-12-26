@@ -1,6 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
 import Whitefoot.FirstCaseSafety
 import Whitefoot.FirstCaseProof.FactsClosure
@@ -1002,7 +1003,16 @@ theorem sharedType_shared {ty : MT} (h : sharedType carriedType ty = some "Share
   · rename_i u state
     unfold firstCaseStateOf at state
     split at state
-    · cases w <;> rfl
+    · cases w
+      case agg heap tag parts =>
+        have none_ : ∀ t c f, mtTyped (.agg heap tag parts) (.owned (.named (.prelude "Shared") t c f)) = false :=
+          fun t c f => Bool.eq_false_iff.mpr fun h => by
+            obtain ⟨o, handle⟩ := mtTyped_shared h
+            cases handle
+        show (_ && mtTyped (.agg heap tag parts) (.owned (.named (.prelude "Shared") _ _ _))) = _
+        rw [none_, Bool.and_false]
+        exact (none_ _ _ _).symm
+      all_goals rfl
     · cases state
   · rename_i none_
     have byte := carriedType_byte h
