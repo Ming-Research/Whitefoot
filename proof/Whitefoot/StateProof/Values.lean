@@ -678,7 +678,7 @@ theorem read_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} 
     (hf : (Act.read name root path : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
     (htk : ActTaken σ st v a a' (.read name root path)) :
     ∃ u, CoversUnder σ (st.perform (.read name root path)) a' u ∧ ActOutput st (.read name root path) v u := by
-  obtain ⟨rfl, _, _, _, hcont⟩ := htk
+  obtain ⟨rfl, _, _, _, _, hcont⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hfr : st.fresh name = true := hf'.1.1
