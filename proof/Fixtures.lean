@@ -260,6 +260,7 @@ import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.SiteViews
+import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.StateReadings
