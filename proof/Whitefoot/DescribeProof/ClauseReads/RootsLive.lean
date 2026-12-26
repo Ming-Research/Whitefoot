@@ -118,7 +118,7 @@ theorem way_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPermi
     (way : R.OnTheWay src m prior s f p a before q b after) {g : SourceFn} (hg : g ∈ (R.source src).fns)
     {d : SourcePt} (named : q.fn = g.name)
     (toward : Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q d) :
-    ∃ S t ends, R.stateAt src q = some S ∧
+    ∃ (S : State (R.setting src)) (t : MomentView) (ends : List Root), R.stateAt src q = some S ∧
       (Reader.bindingsPlaced S f.readAct b = true ∧ Reader.validAt S f.readAct t.trace ends b = true ∧
         Reader.holdsAt S t.store b = true) ∧
       ∀ (here : String → Prop), (∀ y, here y → (S.rootVer y).isSome = true) →
@@ -127,7 +127,7 @@ theorem way_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPermi
           ∃ bd : Body R.BodyTy, ((bd.decl? x).map (·.2) = some mode ∧
               pl.steps = (if mode = .ref then [.deref] else []) ∧ referentBinding x = none) ∧
             Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S f.readAct ends), [], false⟩) bd f.readAct x ∧
-            ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
+            ∀ held : Held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
   obtain ⟨_, t, ends, moment, ⟨start, a0, from0, begins, wayin⟩, valid, last, to_, rest, _⟩ := way
   obtain ⟨point, S, state⟩ := stands_at h free ex ready hg named toward rest
   refine ⟨S, t, ends, state, valid S state, fun here kept pl mode x listed root => ?_⟩
