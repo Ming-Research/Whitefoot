@@ -154,6 +154,6 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
   (report throughLiteral) (true, some 0, ["function 0 node 2: creation type"], [])
 
 #eval expectEq "an aggregate's exchanged parts are found at its write"
-  ((report (throughAggregate true)).2.2.1.head?) (some "function 0 node 2: what it leaves")
+  ((report (throughAggregate true)).2.2.1.head?) (some "function 0 node 2: what it writes")
 
 end OwnCounter.HandleTypes
