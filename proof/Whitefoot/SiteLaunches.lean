@@ -280,9 +280,10 @@ def SiteAnswersHold (c : SiteCode) (env : Env) : Prop :=
 
 /-- Two places of a launched site below two reference parameters whose paths the
 function's row names, one by a write (`rowSeparates`), are apart where they
-stand. Every caller proved it of the paths at the entry [EFF-5, OWN-7]: that the
-arguments are apart there is `EntriesDescribed` (#1992), and that a launching
-machine still has it is #1967's induction. -/
+stand. Every caller proved it of the paths [EFF-5, OWN-7]. `RowApartHoldsAt`
+says it at every running frame of every machine, the launching one among them,
+for the values of one frame; here the two members have values of their own.
+#1967 proves it from there. -/
 def SiteParametersApart (c : SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
     (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' → rowSeparates c.base.source p q = true →
