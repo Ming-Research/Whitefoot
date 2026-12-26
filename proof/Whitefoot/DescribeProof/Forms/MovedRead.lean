@@ -216,7 +216,13 @@ theorem part_owned {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers :
   cases at_ : st.rootVer root with
   | none =>
     rw [placeUnder_eq, at_] at place
-    cases v.place root <;> cases place
+    cases here : v.place root with
+    | none =>
+      rw [here] at place
+      cases place
+    | some _ =>
+      rw [here] at place
+      cases place
   | some ver =>
     have mem := StateProof.mem_of_lookup _ at_
     obtain ⟨p, here, agrees⟩ := roots (root, ver) mem
