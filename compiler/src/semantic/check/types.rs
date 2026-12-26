@@ -234,7 +234,7 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(ty) = self.types.declarations.integer_type(node)? {
             if targs.is_some() {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Type5,
+                    self.types.declarations.nominal_argument_rule(node)?,
                     node,
                     SemanticIssueKind::type_mismatch(TYPE5_NO_TARGS_EXPECTED, TYPE5_NO_TARGS_FOUND),
                 );
@@ -249,7 +249,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             if targs.is_some() {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Type5,
+                    self.types.declarations.nominal_argument_rule(node)?,
                     node,
                     SemanticIssueKind::type_mismatch(TYPE5_NO_TARGS_EXPECTED, TYPE5_NO_TARGS_FOUND),
                 );
@@ -291,7 +291,7 @@ impl<'unit> Checker<'_, 'unit> {
                 ResolvedTarget::Prelude(id) if id == BuiltinPreludeId::BOOL => {
                     if targs.is_some() {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Type5,
+                            self.types.declarations.nominal_argument_rule(node)?,
                             node,
                             SemanticIssueKind::type_mismatch(
                                 TYPE5_NO_TARGS_EXPECTED,
@@ -335,7 +335,7 @@ impl<'unit> Checker<'_, 'unit> {
                 {
                     if targs.is_some() {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Type5,
+                            self.types.declarations.nominal_argument_rule(node)?,
                             node,
                             SemanticIssueKind::type_mismatch(
                                 TYPE5_NO_TARGS_EXPECTED,
@@ -393,7 +393,7 @@ impl<'unit> Checker<'_, 'unit> {
                 } => {
                     if targs.is_some() {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Type5,
+                            self.types.declarations.nominal_argument_rule(node)?,
                             node,
                             SemanticIssueKind::type_mismatch(
                                 TYPE5_NO_TARGS_EXPECTED,
@@ -428,7 +428,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(CheckedType, CheckedType), CheckStop> {
         let Some(targs) = self.types.declarations.tree.argument_list(node)? else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     RESULT_TARGS_EXPECTED,
@@ -443,7 +443,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [ok, error] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Result<T, E> with exactly two type arguments",
@@ -458,7 +458,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*ok, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in each Result type-argument position",
@@ -473,7 +473,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*error, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in each Result type-argument position",
@@ -527,7 +527,7 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let mismatch = |found: &str| -> Result<CheckedType, CheckStop> {
             self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(expected, found),
             )
@@ -542,7 +542,7 @@ impl<'unit> Checker<'_, 'unit> {
             && !self.types.declarations.tree.is_prelude_node(node)?
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Stor8,
+                self.types.declarations.cited(SemanticRule::Stor8, SemanticRule::Prog5),
                 node,
                 SemanticIssueKind::HeapTypeUnderNoHeap {
                     spelling: expected.to_owned(),
@@ -694,7 +694,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<CheckedType, CheckStop> {
         let Some(targs) = self.types.declarations.tree.argument_list(node)? else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Run<T> with exactly one type argument",
@@ -709,7 +709,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [value] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Run<T> with exactly one type argument",
@@ -724,7 +724,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*value, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in the Run type-argument position",
@@ -744,7 +744,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<CheckedType, CheckStop> {
         let Some(targs) = self.types.declarations.tree.argument_list(node)? else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     OPTION_TARGS_EXPECTED,
@@ -759,7 +759,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [value] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Option<T> with exactly one type argument",
@@ -774,7 +774,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*value, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in the Option type-argument position",
