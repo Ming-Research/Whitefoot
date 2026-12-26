@@ -1,3 +1,4 @@
+import Whitefoot.CallReadStatements
 import Whitefoot.DescribeStatements
 
 /-!
@@ -5,7 +6,8 @@ import Whitefoot.DescribeStatements
 
 What a contract or an invariant reads is there where it is judged
 (`ReadsThere`). `DescribeProof/ClauseReads/Entry.lean` proves it of an entry.
-Three parts give the rest, each a statement of its own;
+Three parts give the rest, each a statement of its own, the first of them
+proved (`DescribeProof/ClauseReads/RootsLive.lean`);
 `DescribeProof/Rows.lean` proves that they do, and
 `research/investigations/spec-redesign/LEAN-L8/1911.md` says how each is to be
 proved and at which machines it may use the answers of chapter 7's derivation.
@@ -25,17 +27,6 @@ None of them takes `ClauseReadsAvailable`, or a statement that takes it.
 namespace Kernel
 
 /-! ## The roots the invariants read -/
-
-/-- What a reference holds refers to values of the type `ty` in the store: the
-part of `ReadUse.available` that says nothing of a path below it. -/
-def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop :=
-  ∃ w, captureContents s h = some w ∧
-    match h with
-    | .ref _ _ => typedHeld σ (.owned w) ty = true
-    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ∃ el, σ.element ty = some el ∧
-        ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome ∧
-          ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
-    | _ => False
 
 /-- The root `x` of a state holds a value at an arrival [OWN-17], an owned one
 where its type is no reference's [TYPE-12]; and, where a clause reads `through`
@@ -97,10 +88,13 @@ structure InvariantRoots (R : Reader) (src : SourceProgram) (m : Machine SourceP
 
 /-- Acceptance judged each read of an invariant at the node the body lists it
 at (`clauseRejections`, `InvariantReadsListed`), and the judgment's answers are
-true of the machine there (`OwnershipPremises.holds`). -/
+true of the machine there (`OwnershipPremises.holds`). That what a reference
+refers to is of the type the state gives it is `ReferencesSelect`'s: chapter 7
+has types of its own for the bindings of a body. Of a read judged after a call,
+that it stands when the callee has returned is `CallsKeepReads`. -/
 def InvariantRootsLive : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
+    CallsKeepReads → EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
 
@@ -110,7 +104,8 @@ summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
-    ReferencesSelect → InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
+    ReferencesSelect → CallsKeepReads → InvariantRootsLive →
+      EveryDescribed fun R src _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/
 

@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.Others
+import Whitefoot.OwnProofs.RowNext
 
 /-!
 # What is valid at an arrival was valid at its moment (part L8)
@@ -14,6 +15,12 @@ moment, and what the moment adds to the trace, the ends of scopes and the
 consumptions the strand owed then, did not end it: each of these events is in the
 machine's trace too, since the strand owes nothing when it comes to a row
 (`moment_from`).
+
+The same way back holds of what a binding of the activation holds. A step the
+strand owes takes a place out of the store and puts nothing in (`RootSince`),
+and the other strands leave the binding alone. So what a binding holds at the
+arrival's machine it held at the moment, an owned value perhaps with more parts
+(`moment_back`).
 -/
 
 namespace Kernel
@@ -23,6 +30,99 @@ open ReadyArrivalsProof
 namespace DescribeProof
 
 open Others OtherSteps
+
+/-! ## What a root holds after a place is taken out -/
+
+section Roots
+
+/-- Two roots hold the same, or an owned value each. -/
+def RootAlike (x y : Option Held) : Prop := x = y ∨ (∃ v, x = some (.owned v)) ∧ ∃ v, y = some (.owned v)
+
+theorem RootAlike.symm {x y : Option Held} (h : RootAlike x y) : RootAlike y x :=
+  h.elim (fun e => .inl e.symm) fun e => .inr ⟨e.2, e.1⟩
+
+theorem RootAlike.trans {x y z : Option Held} (h : RootAlike x y) (h' : RootAlike y z) : RootAlike x z := by
+  rcases h with rfl | ⟨x', y'⟩
+  · exact h'
+  · rcases h' with rfl | ⟨_, z'⟩
+    · exact .inr ⟨x', y'⟩
+    · exact .inr ⟨x', z'⟩
+
+theorem RootAlike.empty {y : Option Held} (h : RootAlike none y) : y = none := by
+  rcases h with rfl | ⟨⟨v, e⟩, _⟩
+  · rfl
+  · cases e
+
+/-- Taking a place out of the store empties a root where the place is the whole
+root, and else leaves it alike. -/
+theorem put_alike {s s' : Store} {p : Place} (put : s.put p none = some s') (r : Root) :
+    (p = ⟨r, []⟩ ∧ s'.root? r = none) ∨ RootAlike (s.root? r) (s'.root? r) := by
+  obtain ⟨q, path⟩ := p
+  cases path with
+  | nil =>
+    rw [Store.put_root] at put
+    cases put
+    by_cases same : r = q
+    · subst same
+      exact .inl ⟨rfl, Store.root?_setRoot_self s r none⟩
+    · exact .inr (.inl (Store.root?_setRoot_other s none same).symm)
+  | cons i path =>
+    refine .inr ?_
+    cases at_ : s.root? q with
+    | none => simp [Store.put, at_] at put
+    | some held =>
+      cases held with
+      | ref _ _ => simp [Store.put, at_] at put
+      | range _ _ _ => simp [Store.put, at_] at put
+      | owned v =>
+        simp only [Store.put, at_, Option.map_eq_some_iff] at put
+        obtain ⟨v', _, rfl⟩ := put
+        by_cases same : r = q
+        · subst same
+          exact .inr ⟨⟨v, at_⟩, ⟨v', Store.root?_setRoot_self s r _⟩⟩
+        · exact .inl (Store.root?_setRoot_other s _ same).symm
+
+/-- Emptying places that are not the whole root leaves it alike. -/
+theorem emptied_alike {r : Root} : ∀ (ps : List Place) (s : Store), (∀ p ∈ ps, p ≠ ⟨r, []⟩) →
+    RootAlike (s.root? r) ((s.emptied ps).root? r)
+  | [], _, _ => .inl rfl
+  | p :: ps, s, apart => by
+    have rest := emptied_alike ps ((s.put p none).getD s) fun q hq => apart q (List.mem_cons_of_mem _ hq)
+    refine RootAlike.trans ?_ rest
+    cases put : s.put p none with
+    | none => exact .inl rfl
+    | some s' => exact (put_alike put r).resolve_left fun whole => apart p List.mem_cons_self whole.1
+
+/-- From the store `s` and the steps `pending` a strand owes there to a later
+store, with no more put into the root `r`: the root is empty, or holds what it
+did; and a release of the whole root is made or owed still. -/
+structure RootSince (r : Root) (pending pending' : List Pending) (s s' : Store) : Prop where
+  held : s'.root? r = none ∨ RootAlike (s.root? r) (s'.root? r)
+  released : ∀ walk, Pending.release ⟨r, []⟩ walk ∈ pending →
+    Pending.release ⟨r, []⟩ walk ∈ pending' ∨ s'.root? r = none
+
+theorem RootSince.refl (r : Root) (pending : List Pending) (s : Store) : RootSince r pending pending s s :=
+  ⟨.inr (.inl rfl), fun _ due => .inl due⟩
+
+theorem RootSince.trans {r : Root} {p0 p1 p2 : List Pending} {s0 s1 s2 : Store} (h : RootSince r p0 p1 s0 s1)
+    (h' : RootSince r p1 p2 s1 s2) : RootSince r p0 p2 s0 s2 := by
+  have empty : s1.root? r = none → s2.root? r = none := fun none_ => h'.held.elim id fun alike => by
+    rw [none_] at alike
+    exact alike.empty
+  refine ⟨?_, fun walk due => ?_⟩
+  · rcases h.held with none_ | alike
+    · exact .inl (empty none_)
+    · exact h'.held.imp_right alike.trans
+  · rcases h.released walk due with due | none_
+    · exact h'.released walk due
+    · exact .inr (empty none_)
+
+/-- A step that keeps the root and what is owed. -/
+theorem RootSince.kept {r : Root} {pending : List Pending} {s s' : Store} (same : s'.root? r = s.root? r) :
+    RootSince r pending pending s s' :=
+  ⟨.inr (.inl same.symm), fun _ due => .inl due⟩
+
+end Roots
 
 /-! ## The events of a step the strand owes -/
 
@@ -82,11 +182,13 @@ def OwedOrMade (pending : List Pending) (new : List Event) (p : Place) (walk : O
 
 /-- A step of a strand that runs in an activation and does not come to a row
 next is one it owes: the strand runs there still, the step puts no reference into
-a root, and each release it owed is made or owed still. -/
+a root, each release it owed is made or owed still, and nothing is put into the
+store. -/
 theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : st.mode = .run) {g : Frame P}
     {callers : List (Frame P)} (frames : st.frames = g :: callers) (waits : ¬ Ready m s g)
     (step : stepBy R.code R.env m s = some m') :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+      (∀ r, RootSince r st.pending st'.pending m.store m'.store) ∧
       ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ (∀ e ∈ new, Unbinding e) ∧
         ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
@@ -113,10 +215,17 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found due
       have extends' := (ConsumeKeeps.endOfLife_shape ends).1
       obtain ⟨new, trace, kinds⟩ := extends'.trace record
-      refine ⟨{ st with steps := st.steps + 1, pending := pend ++ tail }, ?_, mode, frames, new, ?_,
+      refine ⟨{ st with steps := st.steps + 1, pending := pend ++ tail }, ?_, mode, frames, fun r => ?_, new, ?_,
         fun e he => unbinding_of_inert (kinds e he), fun p walk mem => .inl ?_⟩
       · rw [after]
         exact set _ _ _ extends'.strands sid
+      · have same : m'.store = m.store := by
+          rw [after]
+          exact extends'.store
+        refine ⟨.inr (.inl (by rw [same])), fun walk mem => .inl ?_⟩
+        rcases List.mem_cons.mp mem with eq | mem
+        · cases eq
+        · exact List.mem_append_right _ mem
       · rw [after]
         exact trace
       · rcases List.mem_cons.mp mem with eq | mem
@@ -124,12 +233,23 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
         · exact List.mem_append_right _ mem
     | release q w =>
       obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found due
-      obtain ⟨store, _, extends', _⟩ := ConsumeKeeps.release_shape released
+      obtain ⟨store, put, extends', _⟩ := ConsumeKeeps.release_shape released
       obtain ⟨first, rest, trace, consumes, quiet⟩ := release_events released record
-      refine ⟨{ st with steps := st.steps + 1, pending := pend ++ tail }, ?_, mode, frames, first :: rest, ?_,
-        fun x hx => ?_, fun p walk mem => ?_⟩
+      refine ⟨{ st with steps := st.steps + 1, pending := pend ++ tail }, ?_, mode, frames, fun r => ?_,
+        first :: rest, ?_, fun x hx => ?_, fun p walk mem => ?_⟩
       · rw [after]
         exact set _ _ _ extends'.strands sid
+      · have same : m'.store = store := by
+          rw [after]
+          exact extends'.store
+        rw [same]
+        refine ⟨(put_alike put r).imp_left And.right, fun walk mem => ?_⟩
+        rcases List.mem_cons.mp mem with eq | mem
+        · cases eq
+          refine .inr ?_
+          rw [← Option.some.inj ((Store.put_root m.store r none).symm.trans put)]
+          exact Store.root?_setRoot_self m.store r none
+        · exact .inl (List.mem_append_right _ mem)
       · rw [after]
         exact trace
       · rcases List.mem_cons.mp hx with rfl | hx
@@ -146,6 +266,25 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
       rw [frames] at none_
       cases none_
 
+/-- The step of another source leaves a strand's record as it was. -/
+theorem record_kept (reach : R.Reached m) (found : m.strand? s = some st) {from_ : StepSource}
+    (other : from_ ≠ .strand s) (step : stepAt R.code R.env m from_ = some m') (live : m'.ended = none) :
+    m'.strand? s = m.strand? s := by
+  apply Classical.byContradiction
+  intro changed
+  have ne : s ≠ from_.concerns := by
+    intro eq
+    cases from_ with
+    | strand t => exact other (by rw [show s = t from eq])
+    | host t => exact Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step
+    | terminate =>
+      have ended := terminate_ended step
+      rw [live] at ended
+      cases ended
+  have gone := ((frameRecords C P R.code R.env m m' from_ reach.2.2.1 step).1 s ne changed).1
+  rw [found] at gone
+  cases gone
+
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it. -/
 theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
@@ -155,12 +294,14 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready n s h) →
       ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+        (∀ b, RootSince (.binding act b) st.pending st'.pending x.store y.store) ∧
         ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere act e) ∧
           ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
   have here : ∃ st', x.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+      (∀ b, RootSince (.binding act b) st.pending st'.pending x.store x.store) ∧
       ∃ new : List Event, x.trace = x.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere act e) ∧
         ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk :=
-    ⟨st, found0, mode0, frames0, [], by simp, fun _ h => (by cases h), fun _ _ h => .inl h⟩
+    ⟨st, found0, mode0, frames0, fun _ => .refl _ _ _, [], by simp, fun _ h => (by cases h), fun _ _ h => .inl h⟩
   intro before
   induction before with
   | nil =>
@@ -178,7 +319,7 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
       exact here
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
-    obtain ⟨st1, found, mode, frames, new, trace, quiet, owed⟩ :=
+    obtain ⟨st1, found, mode, frames, since, new, trace, quiet, owed⟩ :=
       ih y0 earlier shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
     have waits : ¬ Ready y0 s g := by
       refine none_ y0 before (List.suffix_refl _) ?_ g own
@@ -198,9 +339,10 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
       exact List.cons_ne_nil _ _
     by_cases mine : from_ = .strand s
     · subst mine
-      obtain ⟨st2, found', mode', frames', more, trace', quiet', owed'⟩ :=
+      obtain ⟨st2, found', mode', frames', since', more, trace', quiet', owed'⟩ :=
         own_step reach found mode frames waits step
-      refine ⟨st2, found', mode', frames', new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
+      refine ⟨st2, found', mode', frames', fun b => (since b).trans (since' _), new ++ more, ?_, fun e he => ?_,
+        fun p walk mem => ?_⟩
       · rw [trace', trace, Array.append_assoc]
         simp
       · rcases List.mem_append.mp he with he | he
@@ -212,22 +354,10 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
     · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
-      have same : y.strand? s = y0.strand? s := by
-        apply Classical.byContradiction
-        intro changed
-        have ne : s ≠ from_.concerns := by
-          intro eq
-          cases from_ with
-          | strand t => exact mine (by rw [show s = t from eq])
-          | host t => exact Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step
-          | terminate =>
-            have ended := terminate_ended step
-            rw [live] at ended
-            cases ended
-        have gone := ((frameRecords C P R.code R.env y0 y from_ reach.2.2.1 step).1 s ne changed).1
-        rw [found] at gone
-        cases gone
-      refine ⟨st1, same.trans found, mode, frames, new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
+      have same : y.strand? s = y0.strand? s := record_kept reach found mine step live
+      have kept := source_keeps reach run next step mine found busy
+      refine ⟨st1, same.trans found, mode, frames, fun b => (since b).trans (.kept (kept.root _ strand)),
+        new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
       · rw [trace', trace, Array.append_assoc]
         simp
       · rcases List.mem_append.mp he with he | he
@@ -322,8 +452,8 @@ private theorem noteClaims_record {P : Type} (as : List Access) (m : Machine P) 
     split <;> (try split) <;> rfl
 
 /-- The first machine after a row that ends scopes or leaves releases: the
-strand runs in the activation still, its trace has the row's events and then the
-end of the scopes, and it owes the releases. -/
+strand runs in the activation still, its store is the row's, its trace has the
+row's events and then the end of the scopes, and it owes the releases. -/
 theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
     {strand : Strand P} {store : Store} {events : List RowEvent} {gone : List String}
     {rel : List (Place × (Owned → List ObjId))} {next : P} (recording : n.record = true) (ready : Ready n s g)
@@ -332,6 +462,7 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
     (step : stepBy c env n s = some n1) :
     ∃ st1 callers, n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = { g with point := next } :: callers ∧
       (∀ x ∈ rel, Pending.release (x.1.redirectBy strand.reach.redirect) x.2 ∈ st1.pending) ∧
+      n1.store = store ∧
       ∃ new : List Event, n1.trace = (n.afterRow s store events).trace ++ new.toArray ∧
         (∀ e ∈ new, Unbinding e) ∧
         (gone ≠ [] → ∃ e ∈ new, e.kind = .scopeEnd (gone.map (Root.binding g.act))) := by
@@ -382,13 +513,17 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
     have at_ : X.frames = { g with point := next } :: callers := by rw [hX]
     cases gone with
     | nil =>
-      refine ⟨X, callers, ?_, run, at_, owes, [], ?_, fun _ h => (by cases h), fun h => absurd rfl h⟩
+      refine ⟨X, callers, ?_, run, at_, owes, Machine.afterRow_store n s store events, [], ?_,
+        fun _ h => (by cases h), fun h => absurd rfl h⟩
       · rw [ExitOthers.commit_strand?, hX]
         exact FrameStep.strand?_setStrand_self _ (y := strand) sid (strands _ kept)
       · show (n.afterRow s store events).trace = _
         simp
     | cons x xs =>
-      refine ⟨X, callers, ?_, run, at_, owes, [⟨s, .scopeEnd ((x :: xs).map (Root.binding g.act)),
+      have kept' : ((n.afterRow s store events).emit strand.id
+          [.scopeEnd ((x :: xs).map (Root.binding g.act))]).store = store := by
+        rw [Machine.emit_store, Machine.afterRow_store]
+      refine ⟨X, callers, ?_, run, at_, owes, kept', [⟨s, .scopeEnd ((x :: xs).map (Root.binding g.act)),
         (n.afterRow s store events).originOf s, false⟩], ?_, fun e he => ?_,
         fun _ => ⟨_, List.mem_singleton.mpr rfl, rfl⟩⟩
       · rw [ExitOthers.commit_strand?, hX]
@@ -403,79 +538,99 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
         cases kind
   · cases raw
 
-/-- A reference of the state's roots that is valid at an arrival's machine is
-valid at each arrival that counts references as its moment does. -/
-theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+/-- The places a strand's consumptions after a row empty are places the row
+left it the releases of. -/
+theorem owed_places {r : StrandReach} {gone : List Root} {rel : List (Place × (Owned → List ObjId))} {p : Place}
+    (mem : p ∈ (RowEvent.accesses (owedConsumes r gone rel)).map (·.place)) :
+    ∃ z ∈ rel, p = z.1.redirectBy r.redirect := by
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp ha
+  obtain ⟨z, hz, rfl⟩ := List.mem_map.mp he
+  obtain rfl := Option.some.inj eq
+  exact ⟨z, (List.mem_filter.mp hz).1, rfl⟩
+
+/-- A binding of the activation at an arrival's machine and at its moment.
+
+- A reference valid at the machine was valid at the moment, with the ends of
+  the scopes that a state on the way has no more.
+- What the binding holds at the machine it held at the moment, or both hold an
+  owned value. -/
+theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (arrives : Reader.Arrives (m :: prior) s f) {t : Array Event} {ends : List Root}
-    (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
-    (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :
-    R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f) := by
-  have reads := read_ready h free (newest_reached ex) ready
-  -- A machine at which the activation comes to a row of its own is one at which it comes to a row it is read in.
-  have rows : ∀ n rest, (n :: rest) <:+ (m :: prior) → ∀ g, Ready n s g → (g.readAct = f.readAct ↔ g.act = f.act) :=
-    fun n rest sub g there => by
-      rw [reads, read_ready h free (newest_reached (execution_suffix (m :: prior) n rest ex sub)) there]
-  rw [reads] at valid ⊢
-  intro state at_ x hx now
-  have here : (R.setting src).refValid a.history (.binding f.act x.1) =
-      Kernel.refValid (t.push ⟨[], .scopeEnd (endedIn state f.act ends), [], false⟩) (.binding f.act x.1) :=
-    beq_iff_eq.mp (List.all_eq_true.mp (valid state at_) x hx)
-  rw [here]
-  have now : (R.setting src).refValid (R.history src m.trace) (.binding f.act x.1) = true := now
-  rw [(h.validity m.trace (.binding f.act x.1)).1] at now
+    (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
+    (moment : R.Moment src m prior s f t ends) (state : State (R.setting src)) (x : String) :
+    (Kernel.refValid m.trace (.binding f.readAct x) = true →
+      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x) = true) ∧
+    ∀ held, m.store.root? (.binding f.readAct x) = some held →
+      RootAlike (t.store.root? (.binding f.readAct x)) (some held) := by
   have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
       (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  -- A row of the activation is of its own frame.
+  have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ g : Frame SourcePt,
+      Ready n s g → g.readAct = g.act := fun n rest sub g there =>
+    read_ready h free (newest_reached (execution_suffix (m :: prior) n rest ex (sub.trans (List.suffix_cons _ _)))) there
   -- A moment whose trace the machine's goes on from, no scope left to end.
   have plain : ∀ (t : Array Event) (new : List Event), m.trace = t ++ new.toArray →
-      (∀ e ∈ new, Elsewhere f.act e) →
-      Kernel.refValid (t.push ⟨[], .scopeEnd (endedIn state f.act []), [], false⟩) (.binding f.act x.1) = true := by
-    intro t new trace quiet
+      (∀ e ∈ new, Elsewhere f.readAct e) → Kernel.refValid m.trace (.binding f.readAct x) = true →
+      Kernel.refValid (t.push ⟨[], .scopeEnd (endedIn state f.readAct []), [], false⟩) (.binding f.readAct x) = true := by
+    intro t new trace quiet now
     rw [trace] at now
-    obtain ⟨old, _⟩ := valid_since new t (fun e he q ts b kind => quiet e he q ts b kind x.1) now
+    obtain ⟨old, _⟩ := valid_since new t (fun e he q ts b kind => quiet e he q ts b kind x) now
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
-    have silent : Unbinding (⟨[], .scopeEnd (endedIn state f.act []), [], false⟩ : Event) := fun _ _ _ kind => by
+    have silent : Unbinding (⟨[], .scopeEnd (endedIn state f.readAct []), [], false⟩ : Event) := fun _ _ _ kind => by
       cases kind
     exact Creation.valid_push last old _ (last_unbinding silent) (spares_none rfl)
       (Creation.completes_none fun _ kind => by cases kind)
   rcases moment with ⟨_, rfl, rfl⟩ | ⟨n, earlier, g, strand, store, events, c, row, what⟩
-  · exact plain m.trace [] (by simp) fun _ he => by cases he
+  · exact ⟨plain m.trace [] (by simp) fun _ he => (by cases he), fun _ there => .inl there⟩
   by_cases exits : ∃ names rel next, c = .scopeExit names rel next
   · obtain ⟨names, rel, next, rfl⟩ := exits
     obtain ⟨rfl, rfl⟩ := what
     obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
       left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
     have sub0 := row.before.trans (List.suffix_cons m prior)
-    have own := (rows n earlier sub0 g row.ready).mp row.own
     have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
     have owned := (good n reach).1
     have record := ExitHistory.recording owned
+    have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
     have mine : stepBy (R.code src) env n s = some n1 := by
-      cases from_ with
-      | strand z =>
-        by_cases same : s = z
-        · rw [same]
-          exact step
-        · have gone := ((frameRecords _ _ (R.code src) env n n1 (.strand z) reach step).1 s same changed).1
-          rw [row.running] at gone
-          cases gone
-      | host z =>
-        exact (Strands.StrandsShape.no_production (reached_strands owned.1 owned.2.2.1) step).elim
-      | terminate =>
-        have ended := terminate_ended step
-        rw [live1] at ended
-        cases ended
-    obtain ⟨st1, callers, found1, mode1, frames1, owes, scopes, trace1, quiet1, scopeEnds⟩ :=
+      by_cases same : from_ = .strand s
+      · subst same
+        exact step
+      · exact absurd (record_kept (R := w.realized src env) owned row.running same step live1) changed
+    obtain ⟨st1, callers, found1, mode1, frames1, owes, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
-    obtain ⟨st2, found2, _, _, new, trace2, quiet2, owed⟩ :=
-      runs_since (R := w.realized src env) (act := f.act) good found1 mode1 frames1 own prior m ex sub ready.1
-        fun n2 rest sub2 size g2 own2 ready2 => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega)
-          g2 ((rows n2 rest (sub2.trans (List.suffix_cons _ _)) g2 ready2).mpr own2) ready2
+    obtain ⟨st2, found2, _, _, since, new, trace2, quiet2, owed⟩ :=
+      runs_since (R := w.realized src env) (act := f.readAct) good found1 mode1 frames1 own prior m ex sub ready.1
+        fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega) g2
+          ((coming n2 rest sub2 g2 there).trans own2) there
     have nothing : st2.pending = [] := by
       obtain ⟨_, z, hz, _, pending, _⟩ := ready
       obtain rfl := Option.some.inj (found2.symm.trans hz)
       exact pending
+    obtain ⟨left, shape, emptied⟩ : ∃ left,
+        (R.leftView src n s f strand.reach store events (names.map (Root.binding f.readAct)) rel).trace =
+          (n.afterRow s store (events ++ owedConsumes strand.reach left rel)).trace ∧
+        (R.leftView src n s f strand.reach store events (names.map (Root.binding f.readAct)) rel).store =
+          store.emptied ((RowEvent.accesses (owedConsumes strand.reach left rel)).map (·.place)) := ⟨_, rfl, rfl⟩
+    refine ⟨fun now => ?_, fun held there => ?_⟩
+    rotate_left
+    · have since := since x
+      rw [store1, nothing] at since
+      have alike := since.held.resolve_left fun none_ => by
+        rw [there] at none_
+        cases none_
+      rw [emptied]
+      rw [there] at alike
+      refine (emptied_alike _ store fun p hp whole => ?_).symm.trans alike
+      obtain ⟨z, hz, eq⟩ := owed_places hp
+      have due := owes z hz
+      rw [← eq, whole] at due
+      rcases since.released _ due with due | none_
+      · cases due
+      · rw [there] at none_
+        cases none_
     have whole : m.trace = (n.afterRow s store events).trace ++ (scopes ++ new).toArray := by
       rw [trace2, trace1, Array.append_assoc]
       simp
@@ -483,11 +638,9 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain ⟨old, spared⟩ := valid_since (scopes ++ new) _ (fun e he q ts b kind => by
       rcases List.mem_append.mp he with he | he
       · exact (quiet1 e he q ts b kind).elim
-      · exact quiet2 e he q ts b kind x.1) now
+      · exact quiet2 e he q ts b kind x) now
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
     have spared := spared i ts base last
-    obtain ⟨left, shape⟩ : ∃ left, R.leftTrace src n s f strand.reach store events (names.map (Root.binding f.act)) rel =
-        (n.afterRow s store (events ++ owedConsumes strand.reach left rel)).trace := ⟨_, rfl⟩
     have joined : ∀ (T : Array Event) (A : List Event) (e : Event),
         (T ++ A.toArray).push e = T ++ (A ++ [e]).toArray := by
       intro T A e
@@ -527,19 +680,42 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
   · have what : ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
         Reader.RunsIn n' s f.readAct ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
-          between.length < later.length → ¬ Reader.RunsIn x s f.readAct) ∧ t = n'.trace := by
+          between.length < later.length → ¬ Reader.RunsIn x s f.readAct) ∧ t = n'.view := by
       split at what
       · exact absurd ⟨_, _, _, rfl⟩ exits
       · exact what
-    obtain ⟨rfl, n', later, sub, after, ⟨st, g', callers, found, mode, frames, own⟩, _, rfl⟩ := what
-    have own : g'.act = f.act := by
+    obtain ⟨rfl, n', later, sub, after, ⟨st, g', callers, found, mode, frames, read⟩, _, rfl⟩ := what
+    have own : g'.act = f.readAct := by
       have there := newest_reached (execution_suffix (m :: prior) n' later ex sub)
-      rw [← read_own h free there found (by rw [frames]; exact List.mem_cons_self), own, reads]
-    obtain ⟨_, _, _, _, new, trace, quiet, _⟩ :=
-      runs_since (R := w.realized src env) (act := f.act) good found mode frames own prior m ex sub ready.1
-        fun n2 rest sub2 size g2 own2 ready2 => row.last n2 rest sub2 (by omega) g2
-          ((rows n2 rest (sub2.trans (List.suffix_cons _ _)) g2 ready2).mpr own2) ready2
-    exact plain n'.trace new trace quiet
+      rw [← read_own h free there found (by rw [frames]; exact List.mem_cons_self), read]
+    obtain ⟨_, _, _, _, since, new, trace, quiet, _⟩ :=
+      runs_since (R := w.realized src env) (act := f.readAct) good found mode frames own prior m ex sub ready.1
+        fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by omega) g2
+          ((coming n2 rest sub2 g2 there).trans own2) there
+    refine ⟨plain n'.trace new trace quiet, fun held there => ?_⟩
+    have alike := (since x).held.resolve_left fun none_ => by
+      rw [there] at none_
+      cases none_
+    rw [there] at alike
+    exact alike
+
+/-- A reference of the state's roots that is valid at an arrival's machine is
+valid at each arrival that counts references as its moment does. -/
+theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
+    (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
+    (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :
+    R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f) := by
+  intro state at_ x hx now
+  have here : (R.setting src).refValid a.history (.binding f.readAct x.1) =
+      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x.1) :=
+    beq_iff_eq.mp (List.all_eq_true.mp (valid state at_).2.1 x hx)
+  rw [here]
+  have now : (R.setting src).refValid (R.history src m.trace) (.binding f.readAct x.1) = true := now
+  rw [(h.validity m.trace (.binding f.readAct x.1)).1] at now
+  exact (moment_back h free ex ready arrives moment state x.1).1 now
 
 end DescribeProof
 end Kernel

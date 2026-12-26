@@ -18,12 +18,39 @@ stays at its node, judged at the state on entry to that node, while the strand
 waits (`stay`). `ofRow` gives what every such step starts from: the row's data
 (`RowDone`), with the frames that wait below its frame.
 
+An edge's state on entry to the next node can say less than the state the
+node's events leave, where the node has another edge into it. A step that
+leaves a node gives both: `AllAgree`, and the agreement of the frame with the
+state its events left (`Realized.LeftWith`), for a relation judged there.
+
 `allAgree_of_others` puts a step's `AllAgree` together from the stack of the
 strand that takes it, that of any strand it starts, and `OtherStrandsAgree`. It
 holds of every kind of step.
 -/
 
 namespace Kernel
+
+/-- In the store and the trace of `m'`, frame `f` agrees with the state the
+events of the node at its point leave, before any join with the state of another
+edge. -/
+def Realized.LeftWith {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m' : Machine P)
+    (f : Frame P) : Prop :=
+  ∃ fn j b o val rt releasing, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.outAt fn j = some o ∧
+    frameAgrees R.tc val m'.store m'.trace rt b f.act [] releasing o = true
+
+/-- `LeftWith` reads of the frame its point and its activation. -/
+theorem Realized.LeftWith.same {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m' : Machine P}
+    {f g : Frame P} (h : R.LeftWith m' g) (point : g.point = f.point) (act : g.act = f.act) : R.LeftWith m' f := by
+  obtain ⟨fn, j, b, o, val, rt, releasing, at', body, left, agree⟩ := h
+  exact ⟨fn, j, b, o, val, rt, releasing, by rw [← point]; exact at', body, left, by rw [← act]; exact agree⟩
+
+/-- In `m'` strand `s` runs in the activation of frame `f` and has left the
+frame's node (`LeftWith`), or waits there still. -/
+def Realized.LeftOrWaits {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m' : Machine P)
+    (s : StrandId) (f : Frame P) : Prop :=
+  ∃ X g rest, m'.strand? s = some X ∧ X.frames = g :: rest ∧ g.act = f.act ∧
+    ((X.mode = .run ∧ R.LeftWith m' f) ∨ (X.mode ≠ .run ∧ g.point = f.point))
+
 namespace RowControl
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
@@ -174,15 +201,15 @@ theorem silent_row {r : StrandReach} {row : Row P} {u v : Store} {es : List RowE
 
 /-! ## The row of a step -/
 
-/-- To prove a step's `AllAgree` where its strand runs a row that does not end
+/-- To prove a claim `Q` of a step whose strand runs a row that does not end
 with a jump, it is enough to prove it of the row's `RowDone`, with the
 frames that wait below the running one in agreement. -/
-theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+theorem ofRow {Q : Realized C P Ty → Frame P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
     (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
-      d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → d.R.AllAgree m') : R.AllAgree m' := by
+      d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Q d.R d.f) : Q R f := by
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
   obtain ⟨node, a', o, atNode, ordinary, state', out⟩ := ExitOthers.row_node h.1 run hres plain point body
@@ -205,6 +232,12 @@ theorem after_row (row : RowEventsAgreeShared) :
       d.ctl.pendingDest d.ctl.releasedPlaces d.output (d.ctl.waitingBinder d.node) = true :=
   row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output d.store d.events d.ctl d.reached
     d.running d.point d.body d.atNode d.ordinary d.state d.out d.agrees d.shared d.history d.ran
+
+/-- A machine in which the row's frame agrees with the state after its node. -/
+theorem left_with {n : Machine P} {val : Valuation} {rt : Root → Option Ty} {releasing : List Place}
+    (agree : frameAgrees d.R.tc val n.store n.trace rt d.b d.f.act [] releasing d.output = true) :
+    d.R.LeftWith n d.f :=
+  ⟨d.fn, d.j, d.b, d.output, val, rt, releasing, d.point, d.body, d.out, agree⟩
 
 /-- So do the frames that wait below it. -/
 theorem waits_after_row (frames : d.st.frames = d.f :: callers)

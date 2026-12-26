@@ -1,0 +1,258 @@
+import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.OwnProofs.OtherSteps
+
+/-!
+# The machine in which a strand has left a node
+
+A row that ends no scope, makes no call and does not return goes on to the next
+node in its own step, or its strand waits at the node: for the strands a join
+names, or for an atomic statement's guard. Where the strand has left the node,
+its frame agrees with the state the node's events leave
+(`Realized.LeftWith`), whatever other edges come to the next node.
+
+- `row_leaves`: after the row's step.
+- `wait_leaves`: after a step of a strand that waits.
+
+A row that returns leaves its strand without frames, or in its caller with the
+activation ended (`row_returns`), and a strand without frames begins none
+(`empty_stays`).
+-/
+
+namespace Kernel
+namespace LeftNode
+
+open Strands
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- After a row that goes on to the next node with its own events alone. -/
+private theorem goto_left (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
+    (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers) {n : P} (ctl : d.ctl = .goto n) :
+    d.R.LeftWith m' d.f := by
+  have res := d.ran
+  rw [ctl] at res
+  obtain ⟨e, left⟩ := goto_machine h d.running.2.2.2.1 d.running.2.2.2.2.1 frames res
+  have after := RowControl.after_row d rowEventsAgreeShared
+  rw [ctl] at after
+  have store : m'.store = d.store := by
+    rw [left]
+    exact Machine.afterRow_store d.m d.strand d.store d.events
+  have trace : m'.trace = (d.m.afterRow d.strand d.store d.events).trace := by
+    rw [left]
+    rfl
+  refine RowControl.left_with d (val := d.R.val d.m d.f) (rt := d.R.rootTy d.st.frames d.store) (releasing := []) ?_
+  rw [store, trace]
+  exact after
+
+variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f g : Frame P}
+  {callers rest : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+
+/-- After the step of a row of an ordinary node that ends no scope, makes no
+call and does not return, its strand has left the node or waits there. -/
+theorem row_leaves (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl)
+    (plain : ∀ fn j b node, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
+      node.transfers = false)
+    (exits : ∀ gone rel n, ctl ≠ .scopeExit gone rel n) (calls : ∀ entry args dests n, ctl ≠ .call entry args dests n)
+    (returns : ∀ r, ctl ≠ .ret r) : R.LeftOrWaits m' s f := by
+  obtain ⟨run, _⟩ := StackNext.before h hp hm hfr
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of h.1 run hres
+  have ordinary := plain fn j b node here.point here.body here.atNode
+  have acts := here.acts
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have kind := controlMatches_realizable acts.2
+  clear acts
+  obtain ⟨n', e, control, eq⟩ := rowStep_of_stepFrom h hp hm hfr hres
+  have rows := Machine.afterRow_strands m s store evs
+  have sid : st.id = s := ExitOthers.strand_id h.2.2.1
+  have found : ∀ {X : Strand P}, n'.strands = setL (m.afterRow s store evs).strands X → X.id = s →
+      m'.strand? s = some X := by
+    intro X strands id
+    refine SharesKept.own_strand h ?_ id
+    rw [eq]
+    show n'.strands = _
+    rw [strands, rows]
+  have leaves : ∀ {X : Strand P} {n : P} {cs : List StrandId}, m'.strand? s = some X → X.mode = .run →
+      X.frames = { f with point := n, children := cs } :: callers → R.LeftWith m' f → R.LeftOrWaits m' s f :=
+    fun at' runs stack left => ⟨_, _, _, at', stack, rfl, .inl ⟨runs, left⟩⟩
+  cases ctl
+  case goto n =>
+    exact leaves (found (goto_strands control) sid) hm rfl
+      (goto_left (SharesKept.contextOf h.1 h.2.2.2.2.2.1 run hfr hres here ordinary) h hfr rfl)
+  case scopeExit => exact absurd rfl (exits _ _ _)
+  case call => exact absurd rfl (calls _ _ _ _)
+  case ret => exact absurd rfl (returns _)
+  case create kind' walk value dest n =>
+    cases kind'
+    case shared =>
+      exact leaves (found (ctlCreate_strands control) sid) hm rfl
+        (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+          fun d h frames below ctl => (RowStepsAgree.create_row d h frames below ctl).2)
+    all_goals simp [Control.realizable, Control.concurrent] at kind
+  case share =>
+    exact leaves (found (ctlShare_strands control) sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+        fun d h frames below ctl =>
+          (RowControl.share_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
+  case start =>
+    obtain ⟨S, strands, _⟩ := start_strands control
+    rw [rows] at strands
+    have started : ∀ {X : Strand P}, n'.strands = setL (m.strands ++ [S]) X → X.id = s → m'.strand? s = some X := by
+      intro X strands id
+      rw [eq]
+      show strandAt n'.strands s = some X
+      rw [strands]
+      exact strandAt_setL_self (strandAt_append_some h.2.2.1) (sid.trans id.symm)
+    exact leaves (started strands sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+        fun d h frames below ctl =>
+          (RowControl.start_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
+  case atomicEnd =>
+    obtain ⟨_, strands⟩ := ctlAtomicEnd_strands control
+    exact leaves (found strands sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+        fun d h frames below ctl =>
+          (RowControl.atomicEnd_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
+  case join =>
+    exact ⟨_, _, _, found (join_strands control) sid, rfl, rfl, .inr ⟨nofun, rfl⟩⟩
+  case joinOne =>
+    obtain ⟨_, _, _, _, _, strands⟩ := joinOne_strands control
+    exact ⟨_, _, _, found strands sid, rfl, rfl, .inr ⟨nofun, rfl⟩⟩
+  case atomicBegin =>
+    obtain ⟨_, strands⟩ := ctlAtomicBegin_strands control
+    exact ⟨_, _, _, found strands sid, rfl, rfl, .inr ⟨nofun, rfl⟩⟩
+  all_goals simp [Control.realizable, Control.concurrent] at kind
+
+/-- A step a strand owes leaves it its frames and its mode. -/
+theorem owes_kept (h : R.StepFrom m s st m') (due : st.pending ≠ []) :
+    ∃ X, m'.strand? s = some X ∧ X.frames = st.frames ∧ X.mode = st.mode := by
+  obtain ⟨_, _, found, step, _⟩ := id h
+  cases pending : st.pending with
+  | nil => exact absurd pending due
+  | cons p tail =>
+    obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
+    obtain ⟨going, ⟨st', found', running⟩, supplied⟩ := stepStrand_next_shape taken
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    have stayed : ∀ {m₃ : Machine P} {X : Strand P}, n = m₃.setStrand X → m₃.strands = m.strands → X.id = st.id →
+        X.frames = st.frames → X.mode = st.mode →
+        ∃ X, m'.strand? s = some X ∧ X.frames = st.frames ∧ X.mode = st.mode := by
+      intro m₃ X moved kept id frames mode
+      refine ⟨X, SharesKept.own_strand h ?_ (id.trans (ExitOthers.strand_id found)), frames, mode⟩
+      rw [eq]
+      show n.strands = _
+      rw [moved, setStrand_strands, kept]
+    rw [stepStrand_pending going found running supplied pending] at taken
+    cases p with
+    | release q walk =>
+      cases released : release walk m st.id q with
+      | error err => simp [pendingStep, released] at taken
+      | ok res =>
+        obtain ⟨m₃, pend⟩ := res
+        simp only [pendingStep, released] at taken
+        cases taken
+        exact stayed rfl (release_strands released) rfl rfl rfl
+    | endOfLife o recv =>
+      cases ended : endOfLife m st.id o recv with
+      | error err => simp [pendingStep, ended] at taken
+      | ok res =>
+        obtain ⟨m₃, pend⟩ := res
+        simp only [pendingStep, ended] at taken
+        cases taken
+        exact stayed rfl (endOfLife_strands ended) rfl rfl rfl
+    | drop a =>
+      simp only [pendingStep] at taken
+      split at taken
+      · cases taken
+      · cases taken
+        exact stayed rfl (Machine.emit_strands m st.id (activationEnd m a)) rfl rfl rfl
+
+/-- After a step of a strand that waits at a node, it has left the node or
+waits there still. -/
+theorem wait_leaves (h : R.StepFrom m s st m') (waits : st.mode ≠ .run) (stack : st.frames = g :: rest)
+    (live : m'.ended = none) : R.LeftOrWaits m' s g := by
+  cases pending : st.pending with
+  | cons p tail =>
+    obtain ⟨X, found, frames, mode⟩ := owes_kept h (by rw [pending]; exact List.cons_ne_nil _ _)
+    exact ⟨X, g, rest, found, frames.trans stack, rfl, .inr ⟨by rw [mode]; exact waits, rfl⟩⟩
+  | nil =>
+    have mem : st ∈ m.strands := List.mem_of_find?_eq_some h.2.2.1
+    rcases ((reached_strands h.1.1 h.1.2.2.1).2.2 st mem).mode with run |
+      ⟨g', rest', ids, next, frames, mode, joins⟩ | ⟨g', rest', o, hd, seen, next, frames, mode, free, atomic⟩
+    · exact absurd run waits
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj (stack.symm.trans frames)
+      exact (OtherSteps.joining_agrees h pending frames mode joins).2
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj (stack.symm.trans frames)
+      exact (OtherSteps.atomic_agrees h pending frames mode free atomic).2 live
+
+/-! ## A strand that has returned -/
+
+/-- A strand with no frames begins none: it only does what it owes. -/
+theorem empty_stays (h : R.StepFrom m s st m') (stack : st.frames = []) :
+    ∃ X, m'.strand? s = some X ∧ X.frames = [] := by
+  cases pending : st.pending with
+  | cons p tail =>
+    obtain ⟨X, found, frames, _⟩ := owes_kept h (by rw [pending]; exact List.cons_ne_nil _ _)
+    exact ⟨X, found, frames.trans stack⟩
+  | nil =>
+    exfalso
+    have mem : st ∈ m.strands := List.mem_of_find?_eq_some h.2.2.1
+    rcases ((reached_strands h.1.1 h.1.2.2.1).2.2 st mem).mode with run |
+      ⟨_, _, _, _, frames, _⟩ | ⟨_, _, _, _, _, _, frames, _⟩
+    · obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit h.2.2.2.1
+      obtain ⟨going, ⟨st', found', running⟩, supplied⟩ := stepStrand_next_shape taken
+      obtain rfl := Option.some.inj (h.2.2.1.symm.trans found')
+      rw [stepStrand_row going found' running supplied pending run] at taken
+      unfold rowStep at taken
+      split at taken
+      · cases taken
+      · rename_i frames
+        cases stack.symm.trans frames
+    · rw [stack] at frames
+      cases frames
+    · rw [stack] at frames
+      cases frames
+
+/-- A return to a caller ends the activation. -/
+private theorem ret_ends {env : Env} {m₁ m₂ : Machine P} {results : List Owned} {accs : List Access}
+    {eff e : List Effect} (h : applyControl env m₁ st f (g :: rest) (.ret results) accs eff = .next m₂ e) :
+    f.act ∉ m₂.store.acts := by
+  simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h
+       intro mem
+       have same := (StrandOrigins.calm_writes ‹writePairs _ _ _ _ = .ok _›).2
+       exact (FrameStep.mem_drop.mp ((congrArg (f.act ∈ ·) same).mp mem)).2 rfl)
+
+/-- After a return that does not end the execution the strand has no frames, or
+its activation has ended. -/
+theorem row_returns (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hfr : st.frames = f :: callers) {results : List Owned} (hres : R.result m st f = .ok store evs (.ret results))
+    (changed : ¬ m'.strand? s = m.strand? s) :
+    (∃ X, m'.strand? s = some X ∧ X.frames = []) ∨ f.act ∉ m'.store.acts := by
+  obtain ⟨n', e, control, eq⟩ := rowStep_of_stepFrom h hp hm hfr hres
+  have rows := Machine.afterRow_strands m s store evs
+  have sid : st.id = s := ExitOthers.strand_id h.2.2.1
+  have found : ∀ {X : Strand P}, n'.strands = setL (m.afterRow s store evs).strands X → X.id = s →
+      m'.strand? s = some X := by
+    intro X strands id
+    refine SharesKept.own_strand h ?_ id
+    rw [eq]
+    show n'.strands = _
+    rw [strands, rows]
+  rcases ret_strands control with same | ⟨_, _, _, strands⟩ | ⟨_, _, _, strands⟩ | ⟨g', rest', below, _⟩
+  · refine absurd ?_ changed
+    rw [eq, ExitOthers.commit_strand?]
+    unfold Machine.strand?
+    rw [same, rows]
+  · exact .inl ⟨_, found strands sid, rfl⟩
+  · exact .inl ⟨_, found strands sid, rfl⟩
+  · subst below
+    rw [eq]
+    refine .inr ?_
+    show f.act ∉ n'.store.acts
+    exact ret_ends control
+
+end LeftNode
+end Kernel
