@@ -268,7 +268,7 @@ private theorem Kept.close (h : Kept m) {holding : List ObjId} {p d : Place}
     (he : Kernel.close m s holding p d = .ok (n, ps)) : Kept n := by
   simp only [Kernel.close] at he
   split at he
-  · rename_i o store _ _ hp
+  · rename_i o store _ _ _ hp
     have hu : Kept { m with store } :=
       ⟨h.1, h.2.plain hp (by intros; contradiction)⟩
     exact (hu.emit s _ (by simp)).endOne he

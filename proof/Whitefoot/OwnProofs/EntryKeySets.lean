@@ -590,7 +590,10 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
     intro same
     have read := key_readable reach run live hy hg key
     rw [same, S.hM1c] at read
-    exact Hold.unheld reach (strand_of reach hy) f.origin read
+    cases kind with
+    | frozen => exact read
+    | word => exact read
+    | shared => exact Hold.unheld reach (strand_of reach hy) f.origin read
   | input dest n => exact input_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
   | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)

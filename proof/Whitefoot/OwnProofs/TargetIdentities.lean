@@ -163,7 +163,8 @@ theorem IdsBelow.form (ha : IdsBelow n a) (c : Ctx Ty) (x : String) (p : RPlace 
 theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     IdsBelow n (evStep c a e).1 := by
   cases e with
-  | init | share | close => exact ((ha.leaves _ _).write _ _).bind _
+  | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x _ _ =>
     show IdsBelow n (a.bindRef x [.path ⟨.state x, []⟩])

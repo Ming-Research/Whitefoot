@@ -526,6 +526,10 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | create kind w v dest n =>
     refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
     intro same
+    cases kind with
+    | frozen => cases same
+    | word => cases same
+    | shared =>
     have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
     have fresh := Hold.unheld reach (strand?_of_nodup nd hy) f.origin
     have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same

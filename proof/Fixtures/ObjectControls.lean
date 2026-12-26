@@ -1,168 +1,277 @@
-import Fixtures.Examples
-import Fixtures.Lowering
-import Whitefoot.OwnProofs.Common
+import Fixtures.OwnershipAtomicRealizes
+import Fixtures.OwnershipCounterexamples
+import Whitefoot.TypeProof.Storage
 
 /-!
-# The steps of objects the realization relation refuses
+# The realization relation admits every step of an object (#1899)
 
-A program may make a frozen object (`frozen_new`), make a decision cell
-(`decision_cell_new`) and close a shared object (`shared_close`) [EXEC-2,
-PRE-1]. Each program below takes one of these steps and runs to its end on
-the machine, and none realizes any ownership body: `controlMatches`
-(`Whitefoot/Realizes.lean`) names none of the three controls. A further
-handle of a frozen object is refused earlier, by the types of its event
-(`evTyped`).
+A program may make a frozen object (`frozen_new`), take a further handle of
+one (`frozen_share`), make a decision cell (`decision_cell_new`) and close a
+shared object (`shared_close`) [EXEC-2, PRE-1]. Each of the four programs here
+takes one of these steps, runs to its end with the handles and values the
+specification gives, and meets the whole of `RealizesProgram` under every
+environment.
+
+Each refused program departs from an accepted one in one thing, and the clause
+that refuses it is named: the control of a node (`controlMatches`) or the
+types of its last event (`evTyped`). The last part asks the event types of the
+type table the construct rows use, in place of the fixtures' own.
 -/
 
-namespace Probe.ObjectControls
+namespace OwnFixture
 
-open Kernel Probe
+open Kernel
 
-section
-variable {C P : Type} [Code C P]
+/-! ## The accepted programs -/
 
-/-- The name of a control this fixture is about. -/
-def objectStep : Control P → Option String
-  | .create .frozen .. => some "frozen"
-  | .create .word .. => some "word"
-  | .close .. => some "close"
-  | _ => none
-
-/-- The control of that kind the root context's row ends with at a machine. -/
-def stepNamed (c : C) (m : Machine P) : Option String :=
-  if m.ended.isSome then none else
-  match m.strand? [] with
-  | some st =>
-    match st.pending, st.mode, st.frames with
-    | [], .run, f :: _ =>
-      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-      | .ok _ _ ctl => objectStep ctl
-      | .stuck _ => none
-    | _, _, _ => none
-  | none => none
-
-/-- The first such control on the root context's steps from `m`. -/
-def firstStep (c : C) (env : Env) : Nat → Machine P → Option String
-  | 0, _ => none
-  | k + 1, m =>
-    match stepNamed c m with
-    | some name => some name
-    | none =>
-      match stepAt c env m (.strand []) with
-      | some m' => firstStep c env k m'
-      | none => none
-
-theorem firstStep_reaches {c : C} {env : Env} {name : String} :
-    ∀ (k : Nat) (m : Machine P), firstStep c env k m = some name →
-      ∃ m', Reaches c env m m' ∧ stepNamed c m' = some name
-  | 0, _, h => by simp [firstStep] at h
-  | k + 1, m, h => by
-    unfold firstStep at h
-    split at h
-    · rename_i n hn
-      cases h
-      exact ⟨m, .refl m, hn⟩
-    · split at h
-      · rename_i m' hs
-        obtain ⟨n, hr, hn⟩ := firstStep_reaches k m' h
-        exact ⟨n, .step m m' n _ hs hr, hn⟩
-      · cases h
-
-/-- Code that reaches such a step realizes no program, under no type cells,
-derivation, node map or valuation. -/
-theorem realizes_nothing {Ty : Type} [DecidableEq Ty] {c : C} {env : Env} {name : String} {k : Nat}
-    (h : firstStep c env k (Machine.start c) = some name) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
-    (val : Machine P → Frame P → Valuation) : ¬ RealizesProgram c env tc pr prog nodeOf val := by
-  intro hreal
-  obtain ⟨m, hr, hm⟩ := firstStep_reaches k _ h
-  unfold stepNamed at hm
-  split at hm
-  · cases hm
-  · rename_i hend
-    split at hm
-    · rename_i st hs
-      split at hm
-      · rename_i f rest hp hmode hf
-        have hrun : RunningFrame c env m [] st f :=
-          ⟨hr, by simpa using hend, hs, hp, hmode, rest, hf⟩
-        obtain ⟨fn, j, _, hz⟩ := realizes_at hreal hrun
-        split at hm
-        · rename_i store evs ctl hrow
-          rw [hrow] at hz
-          have hk := stepRealizes_controls hz
-          cases ctl <;> (try cases ‹ObjKind›) <;>
-            simp [objectStep, Control.realizable, Control.concurrent] at hm hk
-        · cases hm
-      · cases hm
-    · cases hm
-
-end
+def freezesBody : Body T :=
+  { result := some "Status"
+    locals := [("f", "Frozen<u64>", .own)]
+    nodes := [
+      nd [.share "f" (.leaf (lit (u 1))) "u64"] [1],
+      nd [.scopeExit [["f"]]] [2],
+      nd [retStatus 0] []] }
 
 /-- `frozen_new` of a value; the handle's scope then ends. -/
-def freezes : Script := ⟨[
-  [ fun a => .finish (.create .frozen Owned.handles (u8 1) (v a "f") (0, 1)),
-    fun a => .finish (.scopeExit ["f"] [(v a "f", Owned.handles)] (0, 2)),
-    fun _ => .finish (.ret [statusOwned 0]) ] ]⟩
+def freezes : Lowered :=
+  { prog := [freezesBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) freezesBody).pass.ins)] }
+
+def sharesFrozenBody : Body T :=
+  { result := some "Status"
+    locals := [("f", "Frozen<u64>", .own), ("g", "Frozen<u64>", .own)]
+    nodes := [
+      nd [.share "f" (.leaf (lit (u 1))) "u64"] [1],
+      nd [.handle "g" (B "f")] [2],
+      nd [.scopeExit [["f", "g"]]] [3],
+      nd [retStatus 0] []] }
+
+/-- `frozen_share` of the handle `frozen_new` gave. -/
+def sharesFrozen : Lowered :=
+  { prog := [sharesFrozenBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) sharesFrozenBody).pass.ins)] }
+
+def decidesBody : Body T :=
+  { result := some "Status"
+    locals := [("cell", "DecisionCell", .own)]
+    nodes := [
+      nd [.share "cell" (.leaf (lit (.agg false 0 .nil))) "DecisionState"] [1],
+      nd [.scopeExit [["cell"]]] [2],
+      nd [retStatus 0] []] }
 
 /-- `decision_cell_new`; the cell's scope then ends. -/
-def decides : Script := ⟨[
-  [ fun a => .finish (.create .word Owned.handles (.agg false 0 .nil) (v a "cell") (0, 1)),
-    fun a => .finish (.scopeExit ["cell"] [(v a "cell", Owned.handles)] (0, 2)),
-    fun _ => .finish (.ret [statusOwned 0]) ] ]⟩
+def decides : Lowered :=
+  { prog := [decidesBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) decidesBody).pass.ins)] }
 
-/-- A shared object is made and its one handle closed, so that the close
-receives the state. -/
-def closesLast : Script := ⟨[
-  [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
-    fun a => .finish (.close (v a "cell") (v a "got") (0, 2)),
-    fun a => .finish (.scopeExit ["got"] [(v a "got", Owned.handles)] (0, 3)),
-    fun _ => .finish (.ret [statusOwned 0]) ] ]⟩
+def closesBody : Body T :=
+  { result := some "Status"
+    locals := [("h", "Shared", .own), ("g", "Shared", .own), ("first", "Option<u64>", .own),
+      ("second", "Option<u64>", .own)]
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 7))) "u64"] [1],
+      nd [.handle "g" (B "h")] [2],
+      nd [.close "first" "h"] [3],
+      nd [.close "second" "g"] [4],
+      nd [.scopeExit [["h", "g", "first", "second"]]] [5],
+      nd [retStatus 0] []] }
 
-/-- The contrast: a shared object made and released. -/
-def shares : Script := ⟨[
-  [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
-    fun a => .finish (.scopeExit ["cell"] [(v a "cell", Owned.handles)] (0, 2)),
-    fun _ => .finish (.ret [statusOwned 0]) ] ]⟩
+/-- `shared_close` of each of an object's two handles: the first is not the
+last, and the second is, so it receives the state. -/
+def closes : Lowered :=
+  { prog := [closesBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) closesBody).pass.ins)] }
 
--- Each program runs to its end.
-#guard [freezes, decides, closesLast, shares].all fun c => exitOf (run c) == some 0
-#guard (firstStep shares {} 12 (Machine.start shares)).isNone
+/-- A lowering with no patch, no fact and a true walk realizes its program. -/
+theorem realizes_of_true_walk {L : Lowered} {n : Nat} (patch : L.patch = [])
+    (static : staticPremises cells L.pr L.prog = true) (cap : noReboundHolders cells L.pr L.prog = true)
+    (agree : L.insAgree = true) (silent : ∀ fn j q, L.pr fn j q = false)
+    (walked : walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd n (createdStart L)
+      (Machine.start L) = true) (env : Env) :
+    RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
+  refine realizes_of_walk static rfl (lowering_creationsWalkTheirType L patch) cells_lawful cap (insOf_eq L agree)
+    walked (realizedTest_parts L) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q h
+  rw [silent] at h
+  cases h
 
-section
-variable {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
-  (prog : OwnProgram Ty) (nodeOf : Pt → Option (Nat × Nat)) (val : Machine Pt → Frame Pt → Valuation)
+theorem freezes_realizes (env : Env) :
+    RealizesProgram freezes env cells freezes.pr freezes.prog (fun p => some p) (fun _ _ => Sym.own) :=
+  realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun _ _ _ => rfl) (by decide +kernel) env
 
-theorem frozen_refused : ¬ RealizesProgram freezes {} tc pr prog nodeOf val :=
-  realizes_nothing (name := "frozen") (k := 8) (by decide +kernel) tc pr prog nodeOf val
+theorem sharesFrozen_realizes (env : Env) :
+    RealizesProgram sharesFrozen env cells sharesFrozen.pr sharesFrozen.prog (fun p => some p)
+      (fun _ _ => Sym.own) :=
+  realizes_of_true_walk (n := 14) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun _ _ _ => rfl) (by decide +kernel) env
 
-theorem word_refused : ¬ RealizesProgram decides {} tc pr prog nodeOf val :=
-  realizes_nothing (name := "word") (k := 8) (by decide +kernel) tc pr prog nodeOf val
+theorem decides_realizes (env : Env) :
+    RealizesProgram decides env cells decides.pr decides.prog (fun p => some p) (fun _ _ => Sym.own) :=
+  realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun _ _ _ => rfl) (by decide +kernel) env
 
-theorem close_refused : ¬ RealizesProgram closesLast {} tc pr prog nodeOf val :=
-  realizes_nothing (name := "close") (k := 8) (by decide +kernel) tc pr prog nodeOf val
+theorem closes_realizes (env : Env) :
+    RealizesProgram closes env cells closes.pr closes.prog (fun p => some p) (fun _ _ => Sym.own) :=
+  realizes_of_true_walk (n := 16) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun _ _ _ => rfl) (by decide +kernel) env
 
-end
+/-- Every machine the closing program reaches meets the premises of the
+statements about runs, the fit of the state a close is about to receive among
+them (`StatesFit.closeFit`). -/
+theorem closes_premises (env : Env) (m : Machine Pt) (hr : Reaches closes env (Machine.start closes) m) :
+    RunPremises closes env cells closes.pr closes.prog (fun p => some p) (fun _ _ => Sym.own) m :=
+  runPremises_of_walk (n := 16) closes_realizes (insOf_eq closes (by decide +kernel)) (by decide +kernel)
+    (realizedTest_parts closes) (realizedTest_live closes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
+    (by decide +kernel) env m hr
 
-/-! ## A further handle of a frozen object -/
+/-- info: 'OwnFixture.closes_realizes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms closes_realizes
 
-/-- The fixtures' cells with a frozen object's handle type, which gives no
-state, so no atomic statement reaches a frozen value. -/
-def frozenCells : TypeCells OwnFixture.T :=
-  { OwnFixture.cells with
-    object := fun t => if t == "Frozen<u64>" then some (.frozen, "u64") else OwnFixture.cells.object t
-    handle := fun t => t == "Frozen<u64>" || OwnFixture.cells.handle t
-    releaseAction := fun t => t == "Frozen<u64>" || OwnFixture.cells.releaseAction t }
+/-- How a run ends: its exit, its findings, the handles given and ended of its
+one object, and how many values of objects are left. -/
+def endOf (L : Lowered) : Option Nat × List Finding × Nat × Nat × Nat :=
+  let r := checkRun L
+  let o : ObjId := ([], 0)
+  (r.exit, r.findings, handlesGiven r.machine.trace o, handlesEnded r.machine.trace o,
+    (r.machine.store.roots.filter (·.1.object?.isSome)).length)
 
-/-- A body with two handles of one type. -/
-def twoHandles (t : String) : Body OwnFixture.T := { locals := [("a", t, .own), ("b", t, .own)] }
+#eval expectEq "a frozen object made and released" (endOf freezes) (some 0, [], 1, 1, 0)
+#eval expectEq "a frozen object shared and released" (endOf sharesFrozen) (some 0, [], 2, 2, 0)
+#eval expectEq "a decision cell made and released" (endOf decides) (some 0, [], 1, 1, 0)
+#eval expectEq "a shared object closed twice" (endOf closes) (some 0, [], 2, 2, 0)
 
-/-- The event of `b = share(&a)`. -/
-def further : Ev OwnFixture.T := .handle "b" (OwnFixture.B "a")
+/-- What a binding of `main` holds when the step at a point is next. -/
+def heldAt (L : Lowered) (pt : Pt) (x : String) : Option Held :=
+  (OwnCounter.stepAt L pt).bind fun (m, f, _) => m.store.root? (.binding f.act x)
 
-#guard evTyped frozenCells [] 0 (twoHandles "Shared") further
-#guard evTyped frozenCells [] 0 (twoHandles "Frozen<u64>") further
--- a type that names no object's kind is no handle to share
-#guard !evTyped { frozenCells with object := OwnFixture.cells.object } [] 0 (twoHandles "Frozen<u64>") further
+-- The objects are of the kinds the handles' types give, with their values.
+#guard ((OwnCounter.stepAt freezes (0, 1)).bind fun (m, _, _) => m.store.root? (.frozen ([], 0))) == some (.owned (u 1))
+#guard ((OwnCounter.stepAt decides (0, 1)).bind fun (m, _, _) => m.store.root? (.word ([], 0))) ==
+  some (.owned (.agg false 0 .nil))
+-- A close that is not the last gives `None` and leaves the state in the
+-- object, and the last gives `Some` with the state and leaves none.
+#guard heldAt closes (0, 3) "first" == some (.owned (.agg false 0 .nil))
+#guard ((OwnCounter.stepAt closes (0, 3)).bind fun (m, _, _) => m.store.root? (.state ([], 0))) == some (.owned (u 7))
+#guard heldAt closes (0, 4) "first" == some (.owned (.agg false 0 .nil))
+#guard heldAt closes (0, 4) "second" == some (.owned (.agg false 1 (.full (u 7) .nil)))
+#guard ((OwnCounter.stepAt closes (0, 4)).bind fun (m, _, _) => m.store.root? (.state ([], 0))) == none
 
-end Probe.ObjectControls
+/-! ## The refused programs -/
+
+/-- Whether the control of the step at a point is one its node admits
+(`controlMatches`); `none` where the run does not come there. -/
+def controlAt (L : Lowered) (pt : Pt) : Option Bool := do
+  let (m, f, .ok store _ ctl) ← OwnCounter.stepAt L pt | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
+  return controlMatches c pt.1 L.prog (fun p : Pt => some p) Sym.own a node.evs store f.act ctl
+
+#guard [controlAt freezes (0, 0), controlAt sharesFrozen (0, 1), controlAt decides (0, 0), controlAt closes (0, 2),
+  controlAt closes (0, 3)].all (· == some true)
+
+/-- The programs whose step takes another control than its node's: a creation
+of a shared object, or of a decision cell, where the binding's type names a
+frozen one; a frozen object's creation with a walk that is not its type's; a
+decision cell made with a number; and a close that gives its result to another
+binding. -/
+def otherControls : List (String × Lowered × Pt) := [
+  ("another kind of object", patched freezes (0, 0) fun
+    | .create _ w v d n => .create .shared w v d n
+    | c => c, (0, 0)),
+  ("a frozen object for a shared one", patched closes (0, 0) fun
+    | .create _ w v d n => .create .frozen w v d n
+    | c => c, (0, 0)),
+  ("another walk", patched freezes (0, 0) fun
+    | .create k _ v d n => .create k (fun _ => [([], 9)]) v d n
+    | c => c, (0, 0)),
+  ("a decision cell of a number", patched decides (0, 0) fun
+    | .create k w _ d n => .create k w (u 1) d n
+    | c => c, (0, 0)),
+  ("a close to another binding", patched closes (0, 2) fun
+    | .close h _ n => .close h (Place.binding ([], 0) "second") n
+    | c => c, (0, 2)),
+  ("a close of another handle", patched closes (0, 2) fun
+    | .close _ d n => .close (Place.binding ([], 0) "g") d n
+    | c => c, (0, 2))]
+
+#eval expectEq "the programs whose control is another"
+  (otherControls.map fun (name, L, pt) => (name, controlAt L pt, (OwnCounter.firstUnrealized L).isSome,
+    callsTyped cells L.prog))
+  (otherControls.map fun (name, _, _) => (name, some false, true, true))
+
+/-- The closing program with one of its bindings at another type. -/
+def closesWith (x t : String) : OwnProgram T :=
+  [{ closesBody with locals := closesBody.locals.map fun d => if d.1 == x then (x, t, d.2.2) else d }]
+
+/-- A statement begun on the handle of an object made with `v`, a `content`. -/
+def beginsOn (handle content : T) (v : Owned) : OwnProgram T := [
+  { result := some "Status"
+    locals := [("h", handle, .own), ("x", content, .ref)]
+    nodes := [
+      nd [.share "h" (.leaf (lit v)) content] [1],
+      nd [.atomicBegin "x" (B "h") []] [2],
+      nd [.atomicEnd "x"] [3],
+      nd [.scopeExit [["x"]]] [4],
+      nd [.scopeExit [["h"]]] [5],
+      nd [retStatus 0] []] }]
+
+-- The types of the events admit a close of a shared handle to an option of the
+-- state's type, and a statement on a shared handle.
+#guard callsTyped cells (closesWith "h" "Shared") && callsTyped cells (beginsOn "Shared" "u64" (u 1))
+-- A close of a read-only handle.
+#guard !callsTyped cells (closesWith "g" "SharedRead")
+-- A close of a frozen handle, whose creation is typed.
+#guard !callsTyped cells [{ sharesFrozenBody with
+  locals := sharesFrozenBody.locals ++ [("got", "Option<u64>", .own)]
+  nodes := sharesFrozenBody.nodes.set 2 (nd [.close "got" "g"] [3]) }]
+-- A close whose result is no option of the state's type: the state's own type,
+-- the option of another, and an enum of another shape.
+#guard ["u64", "Option<u8>", "Opt<Three>", "Slots<u64>"].all fun t => !callsTyped cells (closesWith "first" t)
+-- A statement on a frozen object and on a decision cell.
+#guard !callsTyped cells (beginsOn "Frozen<u64>" "u64" (u 1))
+#guard !callsTyped cells (beginsOn "DecisionCell" "DecisionState" (.agg false 0 .nil))
+
+/-! ## The type table of the construct rows -/
+
+namespace RealTypes
+
+/-- The cells a source's construct rows read, with no declaration of its own. -/
+def table : TypeCells Ty := L3.actualCells (Inventory.of []) fun _ => none
+
+def shared : Ty := Ty.prelude "Shared" [Ty.u64]
+def sharedRead : Ty := Ty.prelude "SharedRead" [Ty.u64]
+def frozen : Ty := Ty.prelude "Frozen" [Ty.u64]
+def decisionCell : Ty := Ty.prelude "DecisionCell" []
+def decisionState : Ty := Ty.prelude "DecisionState" []
+def option : Ty := Ty.prelude "Option" [Ty.u64]
+
+-- A type of handles names its object's kind and the type of its content, and
+-- only a shared object's gives a state.
+#guard [shared, sharedRead, frozen, decisionCell].map (fun t => (table.object t, table.state t)) ==
+  [(some (.shared, Ty.u64), some Ty.u64), (some (.shared, Ty.u64), some Ty.u64), (some (.frozen, Ty.u64), none),
+    (some (.word, decisionState), none)]
+#guard [Ty.u64, Ty.prelude "Box" [Ty.u64], Ty.prelude "ConcurrentHashMap" [Ty.u64],
+  .named (.host "std::fs::ReadFile") [] [] []].all fun t => table.object t == none && table.state t == none
+
+/-- Whether an event is typed in a body with the given bindings. -/
+def typed (locals : List (String × Ty × BindMode)) (e : Ev Ty) : Bool := evTyped table [] 0 { locals } e
+
+/-- The creation of an object by a handle's type, and a further handle. -/
+def made (handle content : Ty) (v : Owned) : Bool := typed [("h", handle, .own)] (.share "h" (.leaf (.lit v)) content)
+
+def further (handle : Ty) : Bool :=
+  typed [("h", handle, .own), ("g", handle, .own)] (.handle "g" ⟨.binding "h", []⟩)
+
+def begun (handle content : Ty) : Bool :=
+  typed [("h", handle, .own), ("x", content, .ref)] (.atomicBegin "x" ⟨.binding "h", []⟩ [])
+
+def closed (handle result : Ty) : Bool :=
+  typed [("h", handle, .own), ("got", result, .own)] (.close "got" "h")
+
+#guard made shared Ty.u64 (u 1) && made frozen Ty.u64 (u 1) && made decisionCell decisionState (.agg false 0 .nil)
+#guard !made frozen Ty.u8 (.int 8 false 1) && !made decisionCell Ty.u64 (u 1) && !made (Ty.prelude "Box" [Ty.u64]) Ty.u64 (u 1)
+#guard further shared && further frozen && further decisionCell && !further (Ty.prelude "Box" [Ty.u64])
+#guard begun shared Ty.u64 && !begun frozen Ty.u64 && !begun decisionCell decisionState
+#guard closed shared option
+#guard !closed sharedRead option && !closed frozen option && !closed decisionCell option && !closed shared Ty.u64
+
+end RealTypes
+
+end OwnFixture

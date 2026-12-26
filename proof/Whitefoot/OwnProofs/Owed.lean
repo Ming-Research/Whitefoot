@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.OwedBinding
+import Whitefoot.OwnProofs.OwedDelivery
 import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.OwedRetire
@@ -12,7 +13,8 @@ import Whitefoot.OwnProofs.StateHeld
 `PendingHeadOrigin` says what the head of a nonempty queue is, and each case
 has its own statement:
 
-* the end of an object's life, which changes no store (`OwedNoStore.lean`);
+* the end of an object's life, which changes no store (`OwedNoStore.lean`), or
+  delivers the object's state to a close's binding (`OwedDelivery.lean`);
 * the release of the root of an object whose life has ended (`OwedObject.lean`);
 * the release of a binding of the running frame, or of a part of one
   (`OwedBinding.lean`), which holds no reference (`ReferenceNames.lean`);
@@ -41,7 +43,10 @@ theorem owedStepAgrees_of_stateRootsHeld : StateRootsHeld → OwedStepAgrees := 
   | cons head tail =>
     have origin := pendingHeadOrigin C P Ty R m s st head tail reach hend hst hp
     cases head with
-    | endOfLife o r => exact owedEndOfLifeAgrees pendingHeadOrigin C P Ty R m m' s st hfrom ⟨o, r, tail, hp⟩
+    | endOfLife o r =>
+      cases r with
+      | none => exact owedEndOfLifeAgrees hfrom hp
+      | some d => exact Delivery.delivery_agrees hfrom hp
     | release p walk =>
       rcases origin with hobj | ⟨f, callers, hfr, hbr⟩ | ⟨a, hnil, ha, rfl, _⟩
       · exact owedObjectReleaseAgrees exitStackOrigins hS awaitedStatesHeld C P Ty R m m' s st p walk tail hfrom hp hobj

@@ -120,7 +120,8 @@ private theorem Earlier.form (ha : Earlier h input a) (c : Ctx Ty) {x : String}
 private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     (free : h.name ∉ refWrites e) : Earlier h input (evStep c a e).1 := by
   cases e with
-  | init | share | close => exact ((ha.leaves _ _).write _ _).bind _
+  | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | assign p s =>
     have hs := ha.leaves c s.leaves
     simp only [evStep]

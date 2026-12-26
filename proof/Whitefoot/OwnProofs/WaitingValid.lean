@@ -235,7 +235,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
       · cases none_
       obtain rfl := Option.some.inj to
       obtain ⟨ob, _, _, _, strands, _, trace⟩ := ConsumeKeeps.life_shape ended
-      obtain ⟨new, grows, kinds⟩ := trace agree.1
+      obtain ⟨new, a, grows, kinds⟩ := trace agree.1
       have sid : st.id = s := ExitOthers.strand_id found
       have apart : o' ≠ o := by
         rintro rfl
@@ -259,20 +259,26 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         unfold Body.atomicBinders
         exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
           List.mem_filterMap.mpr ⟨.atomicBegin x' place guard, Ev.mem_of_getLast? last, rfl⟩⟩
-      refine ⟨new, by rw [eq]; exact grows, fun e he => ?_⟩
+      refine ⟨new ++ [⟨s, .access { kind := .write, place := Place.binding f.act x' }, a, false⟩], ?_, fun e he => ?_⟩
+      · rw [show m'.trace = m₁.trace by rw [eq]; rfl, grows]
+        apply Array.ext'
+        simp
+      rcases List.mem_append.mp he with he | he
+      swap
+      · rw [List.mem_singleton.mp he]
+        exact keeps_of_access rfl aside fun whole => by
+          have root := congrArg Place.root whole
+          simp [Place.binding] at root
       have kind := List.mem_map_of_mem (f := fun e : Event => e.kind) he
       rw [kinds] at kind
       simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
-      rcases kind with kind | kind | kind
+      rcases kind with kind | kind
       · exact keeps_of_inert (by rw [kind]; trivial)
       · refine keeps_of_access kind (fun same => ?_) fun whole => ?_
         · cases of_ : ob.kind <;> simp [of_, ObjKind.root] at same
         · have root := congrArg Place.root whole
           cases of_ : ob.kind <;> simp [of_, ObjKind.root] at root
           exact apart root
-      · exact keeps_of_access kind aside fun whole => by
-          have root := congrArg Place.root whole
-          simp [Place.binding] at root
   | release q walk =>
     obtain ⟨_, _, _, released, eq⟩ := ConsumeKeeps.release_step_shape step found pending
     obtain ⟨_, _, ext, _⟩ := ConsumeKeeps.release_shape released

@@ -183,7 +183,14 @@ def rows : List TRow := [
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
   { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
-  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] },
+  { name := "Frozen<u64>", handle := true, releaseAction := true, object := some (.frozen, "u64") },
+  { name := "Frozen<Frozen<u64>>", handle := true, releaseAction := true, object := some (.frozen, "Frozen<u64>") },
+  { name := "DecisionState", copy := true, variants := [[], [], []] },
+  { name := "DecisionCell", handle := true, releaseAction := true, object := some (.word, "DecisionState") },
+  { name := "Option<u64>", copy := true, variants := [[], ["u64"]] },
+  { name := "Shared<FrozenLink>", handle := true, releaseAction := true, object := some (.shared, "FrozenLink") },
+  { name := "FrozenLink", variants := [[], ["Shared<FrozenLink>", "Frozen<Frozen<u64>>"]] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -621,8 +628,9 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       | i :: is => .consume (Place.binding act (tempName "arg" i)) fun h => writesRow act (paramBinds params[i]? h) (moves is)
     moves (List.range n)
   | .share x s t =>
+    let kind := ((b.decl? x).bind fun d => (cells.object d.1).map (·.1)).getD .shared
     leavesRow b act s.leaves fun hs =>
-      .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
+      .finish (.create kind (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .start f args dest =>
     leavesRow b act args fun hs =>
       let walk := startResultWalk cells L.prog[f]? dest.isSome
@@ -636,6 +644,9 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         match hv with
         | .owned (.handle o) => .finish (.share o (Place.binding act x) next)
         | _ => .outside "a further handle of a place that holds no handle"
+  | .close x y =>
+    .write (Place.binding act x) (.owned (.agg false 0 .nil))
+      (.finish (.close (Place.binding act y) (Place.binding act x) next))
   | .atomicBegin x h g =>
     resolveRow b act h fun sel => onePlace sel fun q =>
       .read q fun hv =>

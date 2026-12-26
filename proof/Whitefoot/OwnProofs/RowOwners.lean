@@ -1299,7 +1299,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
         cases r <;> exact h
       · right
         refine ⟨p, ?_, ho⟩
-        cases s <;> first | (simp at hp; done) | simpa [Ev.operands] using hp
+        cases s <;> first | (simp at hp; done) | simpa [Ev.operands, Ev.closes] using hp
   | pop b x =>
     obtain ⟨h1, h2, -⟩ := pop_live c a b x
     refine ⟨fun hy => ?_, fun hy => .inl (h1 y hy)⟩

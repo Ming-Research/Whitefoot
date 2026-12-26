@@ -42,7 +42,6 @@ def difference (a b : List ReasonText) : List ReasonText :=
   | .exact t => ((stopSites.filter (·.why == t)).map (·.group)).eraseDups.length > 1
   | _ => false) ==
   [.exact whyTailRelease, .exact whyWriteUndefined,
-   .exact "a release of a place whose root does not admit its consumption",
-   .exact "the end of a handle of no object", .exact "the end of a handle of an object that has none"]
+   .exact "a release of a place whose root does not admit its consumption"]
 
 end Kernel.StopSitesTest

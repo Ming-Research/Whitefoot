@@ -596,7 +596,7 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
       rw [S.hM1]
       exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
         (S.roots a x hp).1) ho
-    have hc := create_ctl_same hss (by simp [ObjKind.root]) S.hred
+    have hc := create_ctl_same hss (by cases kind <;> simp [ObjKind.root]) S.hred
       (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
     rw [S.hM1] at hc
     exact hc

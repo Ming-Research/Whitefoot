@@ -196,7 +196,7 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     (ok : (ctl.realizable || ctl.concurrent) = true)
     (exit : ∀ ends rs next, ctl = .scopeExit ends rs next →
       Due R st.id ({ f with point := next } :: callers) (queued rs))
-    (closes : ∀ handle dest next, ctl = .close handle dest next → closeReceiver R { f with point := next } dest)
+    (closes : ∀ handle dest next, ctl = .close handle dest next → ExitFacts.closeReceiver R { f with point := next } dest)
     (hc : applyControl env m st f callers ctl accs eff = .next n e) : Queues R n.strands := by
   cases ctl
   case goto => rw [goto_strands hc]; apply h.empty; exact empty

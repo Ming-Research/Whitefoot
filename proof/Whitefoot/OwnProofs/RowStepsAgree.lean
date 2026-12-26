@@ -1,5 +1,5 @@
 import Whitefoot.OwnProofs.Exits
-import Whitefoot.OwnProofs.OtherStrands
+import Whitefoot.OwnProofs.OtherStrandsAgree
 import Whitefoot.OwnProofs.ShareStep
 
 /-!

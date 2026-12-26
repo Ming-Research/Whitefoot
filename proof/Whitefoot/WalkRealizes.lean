@@ -105,12 +105,13 @@ def frameFactsB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat →
   | none => true
 
 /-- What a walk checks of the state at a strand: the contents when a guard
-can be evaluated, and that the object of a begin has a record. It needs no
+can be evaluated and when a close is about to receive them, and that the object
+of a begin has a record. It needs no
 contents to begin waiting. The types a begin names are judged against the
 creations on the walked path (`beginsTyped`). -/
 def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (m : Machine P) (st : Strand P) : Bool :=
-  guardStateFit tc prog nodeOf m st &&
+  guardStateFit tc prog nodeOf m st && deliveredStateFit tc prog nodeOf m st &&
     match beginCapture c m st with
     | none => true
     | some (_, _, o) => m.walks.any (·.1 == o)
@@ -669,8 +670,9 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st mem)).1
   refine ⟨statementObjectsLive_of_walk hw hfree hlive env m reach,
     fun s st f fn j run point => (rows s st f fn j run point).1,
-    ⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
-      fun s st f fn j run point => (rows s st f fn j run point).2⟩,
+    ⟨fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).1,
+      fun s st f fn j run point => (rows s st f fn j run point).2,
+      fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩,
     fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture

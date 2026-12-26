@@ -179,6 +179,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
+        have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
+        rw [endOfLife_strands hr] at h2
         show RootKept.Same r m.store m₃.store
         refine StoreSame.endOfLife_same hr fun d to => ?_
         subst to
@@ -186,8 +188,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         refine ⟨fun root => ?_, fun root => ?_, fun root => ?_, ?_⟩
         · -- the object has no handle left, and the statement of another strand holds one
           rw [root] at read
-          refine ConsumeKeeps.life_unheld later hr rfl ?_ (fun same => (ne (same.trans id)).elim) hy read
-          rw [setStrand_strands, endOfLife_strands hr]
+          exact ConsumeKeeps.life_unheld later hr rfl h2 (fun same => (ne (same.trans id)).elim) hy read
         · rw [root] at read
           exact read
         · rw [root] at read
@@ -260,7 +261,10 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
             refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
             intro same
             rw [same, hM1c] at read
-            exact Hold.unheld reach (strand_of reach hy) f.origin read
+            cases kind with
+            | frozen => exact read
+            | word => exact read
+            | shared => exact Hold.unheld reach (strand_of reach hy) f.origin read
           | input dest n => exact input_ctl_same hss red (own rfl dest List.mem_cons_self)
           | host name args waits d ws n =>
             exact host_ctl_same hss red fun q hq => .other (other q.root

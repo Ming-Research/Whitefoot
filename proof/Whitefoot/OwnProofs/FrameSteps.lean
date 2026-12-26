@@ -1222,7 +1222,7 @@ private theorem pending {p : Pending}
           | some d =>
             obtain ⟨ob, _, _, _, _, _, put, _⟩ := life_put hy
             exact (Args.put (Store.put_root _ _ none) (fun _ b i root => by
-              cases ob.kind <;> cases root) a).trans (.put put (fun e => by cases e) a)⟩
+              cases kind : ob.kind <;> rw [kind] at root <;> cases root) a).trans (.put put (fun e => by cases e) a)⟩
       rw [installed, installed_trace, setStrand_strands, endOfLife_strands hy]
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl (Ready.run mode (frames.kept fun x _ _ => k x.act))
     · cases step

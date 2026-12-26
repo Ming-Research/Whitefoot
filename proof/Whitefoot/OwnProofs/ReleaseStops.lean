@@ -277,17 +277,14 @@ theorem create_dest {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {des
     (J : CountRows.Judged R m f store (.create kind w v dest n) fn j b node a) :
     ∃ y, dest = Place.binding f.act y := by
   have control := J.control
-  cases kind
-  case shared =>
-    unfold controlMatches at control
-    generalize nodeReleases _ a node.evs = pair at control
-    obtain ⟨rels, ends⟩ := pair
-    have hk := (Bool.and_eq_true_iff.mp control).2
-    split at hk
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      exact ⟨_, hk.1.2⟩
-    · cases hk
-  all_goals simp [controlMatches] at control
+  unfold controlMatches at control
+  generalize nodeReleases _ a node.evs = pair at control
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp control).2
+  split at hk
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+    exact ⟨_, hk.1.2⟩
+  · cases hk
 
 omit [Code C P] in
 /-- And so does a further handle. -/

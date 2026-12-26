@@ -1123,9 +1123,11 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
   | transfer g n => exact targets_transfer hn (List.mem_of_getElem? hb) g n k
   | atomicBegin x p g =>
     simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
-  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle | close
+  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
+  | close x y =>
+    simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
 
 end
 
@@ -2590,8 +2592,9 @@ private theorem life_keeps {o : ObjId} {r : Option Place} (safe : ∀ d, r = som
     · rename_i put
       cases h
       refine ⟨?_, by simp [SafePending]⟩
-      rw [emit_store] at put ⊢
-      refine Preserves.trans ⟨rfl, ?_⟩ (Preserves.put put (fun _ => safe d rfl))
+      rw [emit_store] at put
+      have delivered := Preserves.put put (fun _ => safe d rfl)
+      refine Preserves.trans ⟨rfl, ?_⟩ delivered
       intro a x _ hx
       change (m.store.setRoot (ob.kind.root o) none).root? (.binding a x) ≠ none at hx
       rwa [Store.root?_setRoot_other _ _ (by cases ob.kind <;> (intro h; cases h))] at hx

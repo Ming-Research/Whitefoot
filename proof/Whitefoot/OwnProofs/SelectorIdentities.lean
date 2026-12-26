@@ -275,7 +275,8 @@ theorem AllSeparate.form (ha : AllSeparate n m a.holders) (c : Ctx Ty) {x : Stri
 theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev Ty} (he : Named e) :
     AllSeparate n n (evStep c a e).1.holders := by
   cases e with
-  | init | share | close => exact ((ha.leaves _ _).write _ _).bind _
+  | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
     show AllSeparate n n (a.bindRef x [.path ⟨.state x, []⟩]).holders

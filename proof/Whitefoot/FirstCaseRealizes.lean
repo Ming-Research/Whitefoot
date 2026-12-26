@@ -62,13 +62,12 @@ theorem share_of_created {P Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
         unfold stepActs at acts
         have control := (Bool.and_eq_true_iff.mp acts).2
         unfold controlMatches at control
-        cases k <;> dsimp only at control
-        · have last := (Bool.and_eq_true_iff.mp control).2
-          split at last
-          · rename_i x src t he
-            exact ⟨b, node, x, src, t, rfl, hn, he⟩
-          · cases last
-        all_goals cases control
+        dsimp only at control
+        have last := (Bool.and_eq_true_iff.mp control).2
+        split at last
+        · rename_i x src t he
+          exact ⟨b, node, x, src, t, rfl, hn, he⟩
+        · cases last
 
 /-- The types a program's nodes create shared objects with. -/
 def OwnProgram.creationTypes {Ty : Type} (prog : OwnProgram Ty) : List Ty :=

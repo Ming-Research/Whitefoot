@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.OtherStrands
+import Whitefoot.OwnProofs.OtherStrandsAgree
 import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesReturns

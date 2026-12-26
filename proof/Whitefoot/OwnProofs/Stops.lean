@@ -11,8 +11,8 @@ the six statements of `StopStatements.lean` give `OwnershipStepsProgress`
 (`ownershipStepsProgress_of`, `ReleaseStops.lean`). Two of them are proved here. The machine
 group's reasons never arise in an execution of any code: an owed end of life
 is of an object that is recorded, live and has a walk. The unadmitted ones
-never arise in a realized run: `controlMatches` admits no close and no tail
-control, and no step owes an end of life to a receiver or reduces a cell.
+never arise in a realized run: `controlMatches` admits no tail control, and
+no step reduces a cell.
 `HandleStops.lean` proves the handles, `HostStops.lean` the host's and
 `ReleaseStops.lean` the releases.
 -/
@@ -277,20 +277,8 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
       simp [siteGroup] at hgroup
     | endOfLife o r =>
       cases hsite
-      have quiet : r = none := head
-      subst quiet
-      simp only [stepStrand, live, hs, hc, hx, hp, Bool.false_eq_true, ↓reduceIte] at step
-      have err := life_stuck step
       simp only [siteGroup] at hgroup
-      split at hgroup
-      · cases hgroup
-      · rename_i out
-        apply out
-        simp only [endOfLife] at err
-        repeat' split at err
-        all_goals first
-          | (cases err; done)
-          | (cases err; decide +kernel)
+      split at hgroup <;> cases hgroup
   | nil =>
     simp only [hp] at hsite
     rcases shape.mode with hm | ⟨g, _, ids, next, _, hm, _⟩ | ⟨g, _, o, h, seen, next, _, hm, _⟩ | waits

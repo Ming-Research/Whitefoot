@@ -472,7 +472,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
           ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
             (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
             fun y hy v result a x to link t root =>
-              (back.typed H eq).results y hy v result a x to link t (strands ▸ root)⟩⟩
+              (back.typed H eq).results y hy v result a x to link t (strands ▸ root), (back.typed H eq).delivers⟩⟩
   refine ⟨by rw [done]; rfl, fun o ob found live => ?_, traced⟩
   have one := counted.counted o ob (by simpa only [Machine.obj?, objects] using found) live
   rw [one]

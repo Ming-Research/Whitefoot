@@ -102,7 +102,7 @@ structure Moves (s : StrandId) (hs gone : List ObjId) (new : List ActId) (ps : L
   /-- No object lives again. -/
   over : ∀ o, life m o = some false → life m' o = some false
   due : ∀ o, m'.outstanding o = 0 → Home m'.store o →
-    (m.outstanding o = 0 ∧ Home m.store o) ∨ Pending.endOfLife o none ∈ ps
+    (m.outstanding o = 0 ∧ Home m.store o) ∨ ∃ r, Pending.endOfLife o r ∈ ps
   spent : ∀ o, Spent m o → Spent m' o
   ended : m'.ended = m.ended
   source : m'.endedByHost = m.endedByHost
@@ -160,8 +160,8 @@ theorem Moves.trans {gone gone' : List ObjId} {new new' : List ActId} {ps qs : L
     rcases k.due o zero root with ⟨zero, root⟩ | mem
     · rcases h.due o zero root with done | mem
       · exact .inl done
-      · exact .inr (List.mem_append_left _ mem)
-    · exact .inr (List.mem_append_right _ mem)
+      · exact .inr (mem.imp fun _ => List.mem_append_left _)
+    · exact .inr (mem.imp fun _ => List.mem_append_right _)
   spent o done := k.spent o (h.spent o done)
   ended := k.ended.trans h.ended
   source := k.source.trans h.source
@@ -185,13 +185,13 @@ theorem Moves.weaken {gone : List ObjId} {new new' : List ActId} {ps qs : List P
     others := fun a x v ne fresh root => h.others a x v ne (fun mem => fresh (acts a mem)) root
     kept := fun a x v ne fresh => h.kept a x v ne fun mem => fresh (acts a mem)
     acts := fun a ha => (h.acts a ha).imp id (acts a)
-    due := fun o zero root => (h.due o zero root).imp id (owed _) }
+    due := fun o zero root => (h.due o zero root).imp id fun mem => mem.imp fun _ => owed _ }
 
 /-- A part that changes the object table alone. -/
 theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKinds m m')
     (lives : ∀ o, life m' o = life m o ∨ life m' o = some false)
     (count : ∀ o, m'.outstanding o + a o = m.outstanding o + b o)
-    (owed : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → Pending.endOfLife o none ∈ ps)
+    (owed : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → ∃ r, Pending.endOfLife o r ∈ ps)
     (spent : ∀ o, m.outstanding o = 0 → m'.outstanding o = 0)
     (store : m'.store = m.store) (walks : m'.walks = m.walks) (ended : m'.ended = m.ended)
     (source : m'.endedByHost = m.endedByHost) : Moves s hs [] [] ps a b m m' Θ := by
@@ -292,7 +292,7 @@ theorem Moves.claims (m : Machine P) (as : List Access) :
     (fun o zero => (count o).trans zero) (Machine.noteClaims_store as m) (WalkOrder.claims_walks as m) ended source
 
 /-- The strand uses up handles it carries. -/
-theorem Moves.ends {os : List ObjId} {ps : List Pending} (h : Ends m m' os ps) :
+theorem Moves.ends {os : List ObjId} {ps : List Pending} {r : Option Place} (h : Ends m m' os ps r) :
     Moves s hs [] [] ps (fun o => os.count o) (fun _ => 0) m m' Θ :=
   .objects h.kinds (fun o => .inl (h.lives o)) h.balance h.due
     (fun o zero => Nat.eq_zero_of_add_eq_zero_right ((h.balance o).trans zero)) h.store h.walks h.ended h.source

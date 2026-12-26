@@ -13,6 +13,10 @@ object's life never ends [EXEC-2] and the execution returns with a handle
 that has not ended. `HandlesEndedOrKept` counts exactly that handle. With the
 state left empty every handle ends, and a trace that loses a handle no state
 holds is refused.
+
+A state can hold a handle of a frozen object as well, whose value holds one of
+another. The cycle keeps both, and the count of what is kept takes in the
+values of frozen objects as it does the states of shared ones (#1899).
 -/
 
 namespace OwnFixture
@@ -65,5 +69,48 @@ def lostHandle : Report :=
 #guard !lostHandle.releasedOnce
 
 #eval expectNone "the cycle's walk" (walksClean "cycle" (handleCycle true))
+
+/-- The cycle again, whose state also takes a handle of a frozen object that
+holds a handle of a frozen `u64`. The objects are the `u64`'s, the one over it
+and the shared one, in the order they are made. -/
+def frozenCycle : Lowered := { prog := [
+  { result := some "Status",
+    locals := [("a", "Frozen<u64>", .own), ("f", "Frozen<Frozen<u64>>", .own), ("h", "Shared<FrozenLink>", .own),
+      ("g", "Shared<FrozenLink>", .own), ("x", "FrozenLink", .own), ("v", "FrozenLink", .ref)],
+    nodes := [
+      nd [.share "a" (.leaf (lit (u 1))) "u64"] [1],
+      nd [.share "f" (.leaf (mv (B "a"))) "Frozen<u64>"] [2],
+      nd [.share "h" (.leaf (lit (.agg false 0 .nil))) "FrozenLink"] [3],
+      nd [.handle "g" (B "h")] [4],
+      nd [.init "x" (.agg false 1 [mv (B "g"), mv (B "f")])] [5],
+      nd [.atomicBegin "v" (B "h") []] [6],
+      nd [.swap (via "v") (B "x")] [7],
+      nd [.atomicEnd "v"] [8],
+      nd [.scopeExit [["v"]]] [9],
+      nd [.scopeExit [["a", "f", "h", "g", "x"]]] [10],
+      nd [retStatus 0] []] }] }
+
+/-- For each object of the cycle, the handles given and ended, those the states
+of shared objects hold and those the states and values of all objects hold at
+the end. -/
+def frozenCycleCounts : List (Nat × Nat × Nat × Nat) :=
+  let r := checkRun frozenCycle
+  let ofStates := r.machine.store.roots.flatMap fun x =>
+    match x.1 with
+    | .state _ => x.2.handleList
+    | _ => []
+  (List.range 3).map fun n =>
+    let o : ObjId := ([], n)
+    (handlesGiven r.machine.trace o, handlesEnded r.machine.trace o, ofStates.count o,
+      (stateHandles r.machine.store).count o)
+
+#eval expectEq "the cycle through a frozen object: its end and findings"
+  ((checkRun frozenCycle).exit, (checkRun frozenCycle).findings) (some 0, [])
+#guard (checkRun frozenCycle).releasedOnce
+-- What is given is what is ended and what the last count holds. The states
+-- alone leave out the handle of the frozen `u64` that the frozen object holds.
+#eval expectEq "the handles the cycle keeps" frozenCycleCounts [(1, 0, 0, 1), (1, 0, 1, 1), (3, 2, 1, 1)]
+#guard frozenCycleCounts.all fun (given, ended, _, held) => given == ended + held
+#guard !frozenCycleCounts.all fun (given, ended, ofStates, _) => given == ended + ofStates
 
 end OwnFixture

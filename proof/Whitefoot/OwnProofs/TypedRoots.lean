@@ -49,7 +49,7 @@ def TypedRoot (R : Realized C P Ty) (H : List (ObjId × Ty)) (xs : List (Strand 
   | .state o, t => (o, t) ∈ H
   | _, _ => False
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 /-- An object's root has only the type `H` has of the object. -/
 theorem typed_object {k : ObjKind} {o : ObjId} {t' : Ty}
     (root : TypedRoot R H xs (k.root o) t') : (o, t') ∈ H := by
@@ -96,6 +96,26 @@ theorem says_root {r : Root} {v : Held}
     (h : (says R hist xs).holds s) : (says R hist xs).holds (s.setRoot r (some v)) :=
   says_put (q := ⟨r, []⟩) (fun H eq T root => ⟨T, by simp [RowKept.walk], new H eq T root⟩) (Store.put_root _ _ _) h
 
+/-- An end of life the strand owes delivers to a binding of its first frame,
+declared with the type of a close's result for the type the list has of the
+object. -/
+def Delivers (R : Realized C P Ty) (H : List (ObjId × Ty)) (y : Strand P) : Prop :=
+  ∀ o d, Pending.endOfLife o (some d) ∈ y.pending → ∃ f callers x fn k b tx t, y.frames = f :: callers ∧
+    d = Place.binding f.act x ∧ R.nodeOf f.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
+    b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true ∧ (o, t) ∈ H
+
+omit [Code C P] in
+theorem Delivers.mono {y : Strand P} (h : Delivers R H y) (sub : ∀ p ∈ H, p ∈ H') : Delivers R H' y := by
+  intro o d mem
+  obtain ⟨f, callers, x, fn, k, b, tx, t, frames, place, point, body, decl, result, listed⟩ := h o d mem
+  exact ⟨f, callers, x, fn, k, b, tx, t, frames, place, point, body, decl, result, sub _ listed⟩
+
+omit [Code C P] in
+/-- A strand that owes nothing owes no delivery. -/
+theorem Delivers.empty {y : Strand P} (h : y.pending = []) : Delivers R H y := fun o d mem => by
+  rw [h] at mem
+  cases mem
+
 /-- What a list of creations says of the handles a machine holds. -/
 structure Typed (R : Realized C P Ty) (H : List (ObjId × Ty)) (m : Machine P) : Prop where
   roots : ∀ r t, TypedRoot R H m.strands r t → Good R.tc H m.store r t
@@ -103,6 +123,7 @@ structure Typed (R : Realized C P Ty) (H : List (ObjId × Ty)) (m : Machine P) :
   binders : ∀ o d, BinderNames R m o d → ∃ t, d = some (t, .ref) ∧ (o, t) ∈ H
   results : ∀ y ∈ m.strands, ∀ v, y.result = some v → ∀ a x, y.resultTo = some (Place.binding a x) →
     (∃ z ∈ m.strands, Linked z a y.id) → ∀ t, TypedRoot R H m.strands (.binding a x) t → GoodHeld R.tc H t v
+  delivers : ∀ y ∈ m.strands, Delivers R H y
 
 /-- What machine `m` holds, at the types of the frames of the machine `m₂` its
 step leaves and by its list. -/
@@ -111,6 +132,7 @@ structure Passed (R : Realized C P Ty) (H : List (ObjId × Ty)) (m m₂ : Machin
   binders : ∀ o d, BinderNames R m₂ o d → ∃ t, d = some (t, .ref) ∧ (o, t) ∈ H
   results : ∀ y ∈ m.strands, ∀ v, y.result = some v → ∀ a x, y.resultTo = some (Place.binding a x) →
     (∃ z ∈ m.strands, Linked z a y.id) → ∀ t, TypedRoot R H m₂.strands (.binding a x) t → GoodHeld R.tc H t v
+  delivers : ∀ y ∈ m.strands, Delivers R H y
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame that goes on in its function keeps the types of its bindings. -/
@@ -149,7 +171,8 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
 theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedWith K m) (registry : Registry m)
     (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂) : Passed R H' m m₂ := by
   obtain ⟨frames, t0, names⟩ := back
-  refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_⟩
+  refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_, fun y hy =>
+    (typed.delivers y hy).mono grows.keeps⟩
   · rcases root.before grows frames with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
     · exact (typed.roots r t old).mono grows.keeps
     · exact good_root fun v here => absurd (active _ _ _ here) new

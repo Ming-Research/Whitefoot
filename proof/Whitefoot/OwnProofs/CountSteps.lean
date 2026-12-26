@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.CountReturns
+import Whitefoot.OwnProofs.Receivers
 import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.ConcurrencyProof.StrandOrigins
 
@@ -118,9 +119,9 @@ theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (l
     (pending : st'.pending = qs ++ rest) (owing : ∀ q ∈ ps, q ∈ qs)
     (ready : StrandCount.Ready (Edged R m₂) st.id m₂.store (qs ++ rest)) (items : ∀ q ∈ qs, Item m₂ q)
     (kept : ∀ o, Home m₂.store o →
-      (p = .endOfLife o none ∨ ∃ (k : ObjKind) (w : _), p = .release ⟨k.root o, []⟩ w) →
-      (Pending.endOfLife o none ∈ qs ∨ ∃ (k : ObjKind) (w : _), Pending.release ⟨k.root o, []⟩ w ∈ qs))
-    (gone : ∀ a, p = .drop a → a ∉ m₂.store.acts)
+      ((∃ r, p = .endOfLife o r) ∨ ∃ (k : ObjKind) (w : _), p = .release ⟨k.root o, []⟩ w) →
+      ((∃ r, Pending.endOfLife o r ∈ qs) ∨ ∃ (k : ObjKind) (w : _), Pending.release ⟨k.root o, []⟩ w ∈ qs))
+    (gone : ∀ a, p = .drop a → a ∉ m₂.store.acts) (plain : ∀ q ∈ qs, ∀ o d, q ≠ .endOfLife o (some d))
     (passes : StrandCount.Passes m m₂ lost (p :: rest) (qs ++ rest)) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
@@ -130,6 +131,12 @@ theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (l
     (fun q hq => by rw [pending]; exact List.mem_append_left _ (owing q hq)) (fun o root owes => ?_)
     (fun x hx _ c => ?_) (fun i hi => by rw [mode, run] at hi; cases hi) (by rw [due, pending]; exact passes) back
     (fun a i link => by unfold Linked at link ⊢; rwa [frames, mode] at link) (fun _ _ _ h => .inl (result ▸ h))
+    (fun H eq o d due' => by
+      rw [pending] at due'
+      rcases List.mem_append.mp due' with h | h
+      · exact (plain _ h o d rfl).elim
+      · rw [frames]
+        exact (back.typed H eq).delivers st mem o d (by rw [due]; exact List.mem_cons_of_mem _ h))
     (fun o h => .inl (holding ▸ h))
   · rw [hands_plain nd mem id (by simp [kids, mode, frames]) result
       (fun o => by simp only [mark, holding, mode]) q]
@@ -140,14 +147,15 @@ theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (l
   · unfold StrandCount.Owes at owes ⊢
     rw [due] at owes
     rw [pending]
-    have here : (p = .endOfLife o none ∨ ∃ (k : ObjKind) (w : _), p = .release ⟨k.root o, []⟩ w) →
-        (Pending.endOfLife o none ∈ qs ++ rest ∨
+    have here : ((∃ r, p = .endOfLife o r) ∨ ∃ (k : ObjKind) (w : _), p = .release ⟨k.root o, []⟩ w) →
+        ((∃ r, Pending.endOfLife o r ∈ qs ++ rest) ∨
           ∃ (k : ObjKind) (w : _), Pending.release ⟨k.root o, []⟩ w ∈ qs ++ rest) := fun h =>
-      (kept o root h).imp (List.mem_append_left _) fun ⟨k, w, h⟩ => ⟨k, w, List.mem_append_left _ h⟩
-    rcases owes with h | ⟨k, w, h⟩
+      (kept o root h).imp (fun ⟨r, h⟩ => ⟨r, List.mem_append_left _ h⟩) fun ⟨k, w, h⟩ =>
+        ⟨k, w, List.mem_append_left _ h⟩
+    rcases owes with ⟨r, h⟩ | ⟨k, w, h⟩
     · rcases List.mem_cons.mp h with h | h
-      · exact here (.inl h.symm)
-      · exact .inl (List.mem_append_right _ h)
+      · exact here (.inl ⟨r, h.symm⟩)
+      · exact .inl ⟨r, List.mem_append_right _ h⟩
     · rcases List.mem_cons.mp h with h | h
       · exact here (.inr ⟨k, w, h.symm⟩)
       · exact .inr ⟨k, w, List.mem_append_right _ h⟩
@@ -174,7 +182,171 @@ theorem release_visits (count : Count R (fun _ => 0) m hist) (mem : st ∈ m.str
   · exact (ready.1 a x root).2.2.1 w get
   · exact count.visits k o walk w (count.free spent.2) walk_ get
 
-theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (live : m.ended = none)
+omit [Code C P] in
+/-- The value a close delivers holds what the state holds, at the state's type
+in the type of the close's result. -/
+theorem received_good {H : List (ObjId × Ty)} {tc : TypeCells Ty} {tx t : Ty} {v : Held}
+    (result : closeResult tc tx t = true) (good : GoodHeld tc H t v) : GoodHeld tc H tx v.received := by
+  cases v with
+  | owned w =>
+    simp only [closeResult, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', Option.isNone_iff_eq_none] at result
+    refine agg_good (os := [w]) result.2 fun i f o part at_ => ?_
+    cases i with
+    | succ i => simp at at_
+    | zero =>
+      obtain rfl : w = o := by simpa using at_
+      obtain rfl : t = f := by simpa [partTy, result.1.1.1.1] using part
+      exact good
+  | _ => exact fun _ _ mem => (List.not_mem_nil mem).elim
+
+theorem received_count (v : Held) (o : ObjId) : heldCount o (some v.received) = heldCount o (some v) := by
+  cases v <;> simp [Held.received, heldCount, Held.handleList, Owned.handles, Parts.handles]
+
+/-- The end of life that delivers its object's state to the close that ended
+the last handle: the state's handles go with it, into a binding that held
+none. -/
+theorem delivery (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (fun _ => 0) m hist)
+    (live : m.ended = none) (mem : st ∈ m.strands) (open_ : st.completed = false) {o : ObjId} {d : Place}
+    {rest : List Pending} (due : st.pending = .endOfLife o (some d) :: rest) (shared : Shared m o)
+    (spent : Spent m o)
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } (.endOfLife o (some d)) = .next m₂ e)
+    (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
+  have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
+  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
+  have first_ : .endOfLife o (some d) ∈ st.pending := by rw [due]; exact List.mem_cons_self
+  obtain ⟨owes, held, _⟩ := Receivers.delivery_held reach run st mem o d first_
+  obtain rfl : rest = [] := (List.cons.inj (due.symm.trans owes)).2
+  have origin : ExitFacts.lifeReceiver R st.frames (some d) [] :=
+    pendingHeadOrigin C P Ty R m st.id st _ _ reach live (strand?_of_nodup nd mem) due
+  obtain ⟨f, callers, x, frames, rfl⟩ := origin.root
+  have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
+  cases hr : endOfLife m st.id o (some (Place.binding f.act x)) with
+  | error err => simp [pendingStep, hr] at hss
+  | ok res =>
+    obtain ⟨m₃, pend⟩ := res
+    simp only [pendingStep, hr] at hss
+    cases hss
+    obtain ⟨ob, v, t, look, alive, get, put, eq, rfl⟩ : ∃ ob v t, m.obj? o = some ob ∧ ob.live = true ∧
+        m.store.get? ⟨ob.kind.root o, []⟩ = some v ∧
+        (m.store.setRoot (ob.kind.root o) none).put (Place.binding f.act x) (some v.received) = some t ∧
+        m₃ = ({ (m.setObj o { ob with live := false }).emit st.id [.endOfLife o true] with
+          store := t } : Machine P).emit st.id [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ },
+            .access { kind := .write, place := Place.binding f.act x }] ∧ pend = [] := by
+      simp only [endOfLife] at hr
+      split at hr
+      · cases hr
+      rename_i ob look
+      split at hr
+      · cases hr
+      rename_i alive
+      split at hr
+      · cases hr
+      split at hr
+      · cases hr
+      rename_i v get
+      split at hr
+      · cases hr
+      rename_i t put
+      cases hr
+      rw [Machine.emit_store] at get put
+      exact ⟨ob, v, t, look, by simpa using alive, get, put, rfl, rfl⟩
+    have kind : ob.kind = .shared := by
+      obtain ⟨ob', here, kind⟩ := shared
+      obtain rfl := Option.some.inj (look.symm.trans here)
+      exact kind
+    have root : m.store.root? (ob.kind.root o) = some v := get
+    have empty : (m.store.setRoot (ob.kind.root o) none).root? (.binding f.act x) =
+        some (.owned (.agg false 0 .nil)) :=
+      (Store.root?_setRoot_other _ _ fun h => root_binding h.symm).trans held
+    have mv : Moves st.id st.holding [o] [] [] (fun _ => 0) (fun _ => 0) m
+        (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] })
+        (says R hist' (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] }).strands) := by
+      have typed : (says R hist' (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] }).strands).holds
+          (m.store.setRoot (ob.kind.root o) none) →
+          (says R hist' (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] }).strands).holds t := by
+        refine says_put (q := Place.binding f.act x) (fun H listed T named => ⟨T, by simp [RowKept.walk, Place.binding], ?_⟩)
+          put
+        obtain ⟨f', _, x', fn, k, b, tx, u, frames', place, point, body, decl, result, there⟩ :=
+          (back.typed H listed).delivers st mem o _ first_
+        obtain rfl := (List.cons.inj (frames.symm.trans frames')).1
+        obtain ⟨_, rfl⟩ := Root.binding.inj (congrArg Place.root place)
+        rw [((root_named reach back.names.1 mem top point named).decl reach body decl).1]
+        rw [kind] at root
+        exact received_good result ((back.before H listed (.state o) u there).root root)
+      generalize says R hist' (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] }).strands = Θ
+        at typed ⊢
+      have first : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m
+          ((m.setObj o { ob with live := false }).emit st.id [.endOfLife o true]) Θ :=
+        ((Moves.dead look).trans (.emit _ _ _)).weaken (fun _ h => h) (fun _ h => h) fun _ => rfl
+      have store : ((m.setObj o { ob with live := false }).emit st.id [.endOfLife o true]).store = m.store :=
+        Machine.emit_store _ _ _
+      have second : Moves st.id st.holding [o] [] [] (fun _ => 0) (fun q => heldCount q (some v)) m
+          { (m.setObj o { ob with live := false }).emit st.id [.endOfLife o true] with
+            store := m.store.setRoot (ob.kind.root o) none } Θ := by
+        refine (first.trans (Moves.put (gone := [o]) (p := ⟨ob.kind.root o, []⟩) (w := none) (first.unique unique)
+          (by rw [store]; exact Store.put_root _ _ _) (count.out mem first)
+          (.inr (.inr ⟨rfl, o, List.mem_singleton_self o, ob.kind, rfl⟩)) fun _ h => nomatch h)).weaken
+          (fun _ h => h) (fun _ h => h) fun q => ?_
+        rw [store, get]
+        show 0 + 0 + heldCount q (some v) = 0 + (0 + heldCount q (some v))
+        omega
+      have third := second.trans (Moves.put (gone := []) (p := Place.binding f.act x) (w := some v.received) (t := t)
+        (second.unique unique) put (count.out mem second)
+        (.inl ⟨f.act, x, rfl, ExitHistory.frame_ids reach live mem f top, count.active _ _ _ held⟩)
+        fun _ _ => typed)
+      rw [eq]
+      refine Moves.gone (((third.trans (.emit _ _ _)).trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h)
+        fun q => ?_) fun o h => by simpa using h
+      have none_ : heldCount q ((m.store.setRoot (ob.kind.root o) none).get? (Place.binding f.act x)) = 0 := by
+        show heldCount q ((m.store.setRoot (ob.kind.root o) none).root? (.binding f.act x)) = 0
+        rw [empty]
+        rfl
+      show 0 + heldCount q (some v.received) + 0 + 0 + 0 = 0 + (heldCount q (some v) +
+        heldCount q ((m.store.setRoot (ob.kind.root o) none).get? (Place.binding f.act x)) + 0 + 0)
+      rw [none_, received_count]
+      omega
+    have store : (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] }).store = t := by
+      rw [eq]
+      exact Machine.emit_store _ _ _
+    have ended : life (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] }) o = some false := by
+      have here : life m₃ o = some false := by
+        rw [eq]
+        refine (life_emit _ _ _ o).trans ?_
+        exact (life_emit (m.setObj o { ob with live := false }) st.id _ o).trans
+          ((life_set look _ o).trans (by simp))
+      exact here
+    refine owed_step reach count live mem open_ due (qs := [])
+      (st' := { st with steps := st.steps + 1, pending := [] ++ [] }) mv
+      (by rw [setStrand_strands, endOfLife_strands hr]) rfl rfl rfl rfl rfl rfl rfl (fun _ h => by cases h)
+      trivial (fun _ h => by cases h) (fun q there h => ?_) (fun a h => by cases h) (fun _ h => by cases h)
+      ⟨fun q hq => ?_, List.nodup_nil, fun _ h => by cases h⟩ back
+    · -- no part of the store has the object any longer
+      rcases h with ⟨_, h⟩ | ⟨_, _, h⟩
+      · obtain ⟨rfl, _⟩ := Pending.endOfLife.inj h
+        rw [store] at there
+        obtain ⟨k, there⟩ := there
+        obtain ⟨w, rfl, _⟩ := put_root_value put
+        rw [Store.root?_setRoot_other _ _ fun h => root_binding h] at there
+        by_cases same : k = ob.kind
+        · rw [same, Store.root?_setRoot_self] at there
+          cases there
+        · rw [Store.root?_setRoot_other _ _ fun h => same (root_inj h).1] at there
+          obtain ⟨z, there⟩ := Option.isSome_iff_exists.mp there
+          obtain ⟨ob', look', kind'⟩ := count.registry.state k _ z there
+          obtain rfl := Option.some.inj (look.symm.trans look')
+          exact (same kind'.symm).elim
+      · cases h
+    · -- it lived until now, so no strand owed the release of its state
+      obtain rfl := List.mem_singleton.mp hq
+      refine ⟨.inr ⟨fun h => ?_, ended⟩, List.not_mem_nil⟩
+      have lives : life m q = some true := by
+        unfold life
+        rw [look]
+        exact congrArg some alive
+      rw [(count.released q h).1] at lives
+      cases lives
+
+theorem pending (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (fun _ => 0) m hist) (live : m.ended = none)
     (mem : st ∈ m.strands) (open_ : st.completed = false) {p : Pending} {rest : List Pending}
     (due : st.pending = p :: rest)
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
@@ -253,22 +425,28 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
       refine owed_step reach count live mem open_ due (qs := pend)
         (st' := { st with steps := st.steps + 1, pending := pend ++ rest }) mv
         (by rw [setStrand_strands, release_strands hr]) rfl rfl rfl rfl rfl rfl rfl (fun _ h => h)
-        (by rw [final]; exact ready_ends ends.only (ready_sub back.early next fun _ _ _ => rfl)) (fun p hp => ?_) (fun o root h => ?_)
-        (fun a h => by cases h) (.tail once (statesOf_ends ends.only)) back
-      · obtain ⟨o, rfl⟩ := ends.only p hp
-        exact ⟨rfl, ends.done o none hp⟩
-      · rcases h with h | ⟨k, w, h⟩
+        (by rw [final]; exact ready_ends ends.lifes (ready_sub back.early next fun _ _ _ => rfl)) (fun p hp => ?_) (fun o root h => ?_)
+        (fun a h => by cases h) (fun q hq o d eq => by
+          obtain ⟨_, is⟩ := ends.unreceived q hq
+          rw [is] at eq
+          cases eq) (.tail once (statesOf_ends ends.lifes)) back
+      · obtain ⟨o, rfl⟩ := ends.unreceived p hp
+        exact ⟨fun some_ => (some_ rfl).elim, ends.done o none hp⟩
+      · rcases h with ⟨_, h⟩ | ⟨k, w, h⟩
         · cases h
         · rw [final] at root
           exact (cleared k o (Pending.release.inj h).1 root).elim
   | endOfLife o r =>
-    cases hr : endOfLife m st.id o r with
+    obtain ⟨shared, spent⟩ := item
+    cases r
+    rotate_left
+    · exact delivery reach run count live mem open_ due (shared (by simp)) spent hss back
+    cases hr : endOfLife m st.id o none with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
       simp only [pendingStep, hr] at hss
       cases hss
-      obtain ⟨rfl, spent⟩ := item
       have life : ∃ ob w, m.obj? o = some ob ∧ m₃ = (m.setObj o { ob with live := false }).emit st.id
           [.endOfLife o false] ∧ m₃.walk? o = some w ∧ pend = [.release ⟨ob.kind.root o, []⟩ w] := by
         simp only [endOfLife] at hr
@@ -297,14 +475,15 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
       refine owed_step reach count live mem open_ due (qs := [.release ⟨ob.kind.root o, []⟩ w])
         (st' := { st with steps := st.steps + 1, pending := [.release ⟨ob.kind.root o, []⟩ w] ++ rest }) mv
         (by rw [setStrand_strands, endOfLife_strands hr]) rfl rfl rfl rfl rfl rfl rfl (fun _ h => by cases h)
-        ?_ (fun p hp => ?_) (fun o' _ h => ?_) (fun a h => by cases h) ?_ back
+        ?_ (fun p hp => ?_) (fun o' _ h => ?_) (fun a h => by cases h)
+        (fun q hq o d eq => by rw [List.mem_singleton.mp hq] at eq; cases eq) ?_ back
       · rw [store]
         exact ⟨fun a x root => (root_binding (show ob.kind.root o = .binding a x from root)).elim,
           fun _ => ready_sub back.early (ps := rest) ready fun _ _ _ => rfl⟩
       · rw [List.mem_singleton.mp hp]
         obtain ⟨ob', there, same⟩ := mv.kinds o ob found
         exact .inr ⟨ob.kind, o, rfl, mv.spent o spent, walk_, ob', there, same⟩
-      · rcases h with h | ⟨_, _, h⟩
+      · rcases h with ⟨_, h⟩ | ⟨_, _, h⟩
         · cases h
           exact .inr ⟨ob.kind, w, List.mem_cons_self⟩
         · cases h
@@ -361,12 +540,13 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
           steps := st.steps + 1, pending := rest
           completed := st.completed || (st.frames.isEmpty && rest.isEmpty) }) mv
         (by rw [setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands]) rfl rfl rfl rfl rfl rfl rfl
-        (fun _ h => h) ?_ (fun _ h => by cases h) (fun o _ h => ?_) (fun x h hx => ?_) (.tail once rfl) back
+        (fun _ h => h) ?_ (fun _ h => by cases h) (fun o _ h => ?_) (fun x h hx => ?_)
+        (fun _ h => by cases h) (.tail once rfl) back
       · refine ready_sub back.early (ready : StrandCount.Ready (Edged R m) st.id m.store (.drop a :: rest)).2.2
           fun _ _ _ => ?_
         show ((m.emit st.id (activationEnd m a)).dropActivation a).store.root? _ = _
         rw [store]
-      · rcases h with h | ⟨_, _, h⟩ <;> cases h
+      · rcases h with ⟨_, h⟩ | ⟨_, _, h⟩ <;> cases h
       · have hx : x ∈ ((m.emit st.id (activationEnd m a)).dropActivation a).store.acts := hx
         rw [store, Pending.drop.inj h] at hx
         exact (FrameStep.mem_drop.mp hx).2 rfl
@@ -505,7 +685,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
         rcases List.mem_cons.mp hk with rfl | hk
         · exact ⟨g, List.mem_cons_self, rfl, hj⟩
         · exact ⟨k, List.mem_cons_of_mem _ hk, rfl, hj⟩) (fun _ _ _ h => .inl (by rw [def_] at h; exact h))
-      (fun _ h => .inl (by rw [def_] at h; exact h))
+      (fun _ _ => .empty (by rw [def_]; exact idle)) (fun _ h => .inl (by rw [def_] at h; exact h))
     · obtain ⟨l, r, split, set⟩ := split_set nd mem id
       have whole : (claimed m.strands).Perm (ids ++ claimed (setL m.strands st')) := by
         refine List.perm_iff_count.mpr fun i => ?_
@@ -585,7 +765,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
     have here : st' ∈ setL m.strands x := by
       rw [← strands', strands]
       exact List.mem_map.mpr ⟨st, mem, by rw [id]; simp⟩
-    rcases ExitExclusive.mem_setL here with ⟨rfl, _⟩ | ⟨_, ne⟩
+    rcases Strands.mem_setL here with ⟨rfl, _⟩ | ⟨_, ne⟩
     · rcases kinds with ⟨_, _, ⟨_, waits, _⟩⟩ | ⟨_, _, _, words, alone, _⟩
       · rw [run] at waits
         cases waits
@@ -755,7 +935,7 @@ theorem step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exit
   cases due : st.pending with
   | cons p rest =>
     rw [stepStrand_pending live found open_ more due] at hss
-    exact .inl (pending reach count live mem open_ due hss back)
+    exact .inl (pending reach run count live mem open_ due hss back)
   | nil =>
     rcases shape.mode with mode | ⟨g, rest, ids, next, frames, mode, waits⟩ |
         ⟨g, rest, o, hd, seen, next, frames, mode, free, _⟩ | ⟨g, rest, k, dest, writes, produced, frames, mode⟩
@@ -786,10 +966,10 @@ theorem step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exit
     · exact .inl (atomic reach count live found open_ more due mode frames free hss back)
     · exact .inl (CountHost.resume bare reach run count live found open_ more due frames mode hss back)
 
-omit [DecidableEq Ty] in
 /-- The start of a run holds no handle. -/
 theorem typed_start : Typed R [] (Machine.start R.code : Machine P) := by
-  refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result => ?_⟩
+  refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result => ?_, fun y hy => .empty (by
+    rw [List.mem_singleton.mp hy])⟩
   · cases r with
     | binding a x =>
       refine good_root fun v here => ?_
@@ -845,7 +1025,8 @@ theorem committed {k : ObjId → Nat} {u : Machine P} (next : Count R k u hist) 
     next.balance, next.visits, fun y hy => ⟨ready_sub id (next.queue y hy).ready fun _ _ _ => rfl, fun p hp =>
       ((next.queue y hy).items p hp).keep (fun _ h => h) (fun _ _ h => h) fun _ ob h => ⟨ob, h, rfl⟩⟩, next.due, next.cover, next.wait,
     next.binders, next.program, next.final, next.live, next.once, next.released, fun H eq =>
-      ⟨(next.typed H eq).roots, (next.typed H eq).binders, (next.typed H eq).results⟩⟩
+      ⟨(next.typed H eq).roots, (next.typed H eq).binders, (next.typed H eq).results,
+        (next.typed H eq).delivers⟩⟩
 
 /-- `step` of the machine's step, which records what the strand's did. -/
 theorem strand_step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)

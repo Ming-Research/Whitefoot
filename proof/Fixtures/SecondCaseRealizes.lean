@@ -124,15 +124,24 @@ private theorem no_create (env : Env) :
 
 private theorem no_statements {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m)
     (live : m.ended = none) {st : Strand Pt} (mem : st ∈ m.strands) :
-    guardStateFit secondCaseCells secondCaseProg some m st = true ∧ beginCapture secondCaseLowered m st = none := by
+    guardStateFit secondCaseCells secondCaseProg some m st = true ∧
+      deliveredStateFit secondCaseCells secondCaseProg some m st = true ∧
+      beginCapture secondCaseLowered m st = none := by
   have ok := live_node reach live
   simp only [node, Bool.and_eq_true] at ok
-  have absent := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.1.2 st mem)).1
+  have both := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.1.2 st mem)).1
+  have absent := both.1
+  have quiet := both.2
   unfold noStatement at absent
   obtain ⟨noBegin, noWait⟩ := Bool.and_eq_true_iff.mp absent
-  constructor
+  refine ⟨?_, ?_, Option.isNone_iff_eq_none.mp noBegin⟩
   · cases hp : st.pending <;> cases hm : st.mode <;> first | rfl | simp [guardStateFit, hp, hm] at noWait ⊢
-  · exact Option.isNone_iff_eq_none.mp noBegin
+  · unfold noDelivery at quiet
+    unfold deliveredStateFit
+    split
+    · rename_i pending _
+      simp [pending] at quiet
+    · rfl
 
 private theorem objects_live (x : M) (h : node x = true) : statementObjectsLiveB x = true := by
   unfold node at h
@@ -148,11 +157,12 @@ each row was checked. -/
 theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) :
     MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some m := by
   refine ⟨statements_live env m reach, fun s st f fn j run point => ?_,
-    ⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_⟩,
+    ⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_,
+      fun live st mem => (no_statements reach live mem).2.1⟩,
     fun live st mem f after o capture => ?_⟩
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).1
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2
-  · rw [(no_statements reach live mem).2] at capture
+  · rw [(no_statements reach live mem).2.2] at capture
     cases capture
 
 private theorem no_apart {fn j : Nat} {p q : RPlace String}

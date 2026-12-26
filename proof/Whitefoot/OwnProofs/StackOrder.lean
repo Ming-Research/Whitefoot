@@ -2229,10 +2229,10 @@ theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
 /-- The entry and preparation copies cannot point into their activation.
 This holds independently of the body, even between the prepare and transfer
 rows and while another strand is running. -/
-theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
-    ExitFacts.parameterRoots m.store act b := by
+private theorem Refs.parameterRoots {s : Store} (refs : Refs s) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots s act b := by
   intro i x t _ name hn v ts hv ht
-  obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨a, y, eq, lim⟩ := refs _ _ (ov_root?_mem hv) ts ht
   obtain ⟨ea, ey⟩ := Root.binding.inj eq
   subst a y
   have special : (isEntryName name || isArgName name) = true := by
@@ -2247,6 +2247,15 @@ theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWi
   refine ⟨fun q hq => ⟨roots.1 q hq, apart q (List.all_eq_true.mp places q hq)⟩, ?_⟩
   intro q hq
   exact ⟨roots.2 q hq, apart q (List.all_eq_true.mp sup q hq)⟩
+
+theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots m.store act b := (reached h).1.parameterRoots act b
+
+/-- So of the store a row leaves. -/
+theorem parameterRootsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots t act b := (rowRefs h run (reached h).1 res).parameterRoots act b
 
 /-- What a row's control passes and saves, after the row. -/
 private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}

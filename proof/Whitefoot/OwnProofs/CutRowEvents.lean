@@ -336,6 +336,9 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     exact .inl ⟨_, rfl⟩
   | atomicBegin x p g => exact .inl ⟨_, by simpa [evWrites] using mem⟩
+  | close x y =>
+    obtain rfl := List.mem_singleton.mp mem
+    exact .inr fun v => value_owned fun _ eq => by cases eq; rfl
   | _ => simp [evWrites] at mem
 
 end Values

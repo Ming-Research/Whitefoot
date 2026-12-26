@@ -4582,7 +4582,7 @@ def deliveredStateFit {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty)
     match ((nodeOf f.point).bind fun (fn, _) => prog[fn]?).bind (·.decl? x) with
     | some (tx, .own) =>
       match tc.variants tx with
-      | [[], [t]] => holdsFitExcept tc m.store t ⟨.state o, []⟩ []
+      | [[], [t]] => (m.obj? o).all fun ob => holdsFitExcept tc m.store t ⟨ob.kind.root o, []⟩ []
       | _ => true
     | _ => true
   | _, _ => true
