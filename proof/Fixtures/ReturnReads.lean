@@ -221,7 +221,7 @@ def sig (row : RowRegion) : EntrySig (entrySetting row) :=
   { fn := "f", params := [("x", T.ref u64, true), ("v", T.ref (T.arr u64), true), ("i", u64, false)],
     ctx := { params := [("x", T.ref u64), ("v", T.ref (T.arr u64)), ("i", u64)] },
     contract := { params := ["x", "v", "i"], result := "out", requires := [],
-                  ensures := [.rel (.cmp .eq (deref "x") (lit 5))] } }
+                  ensures := [{ route := none, body := .rel (.cmp .eq (deref "x") (lit 5)) }] } }
 
 /-- `comparedApart` of the start, which chapter 9 asks of what an entry
 receives (`EntryMeets`). -/
