@@ -106,16 +106,12 @@ theorem found_through_read (laws : StateLaws σ) {st : State σ} (well : st.Well
 /-- What a read of the value `u` at the place `p` takes of the state and the arrival,
 beside that `q` is the place there (`PlaceAt.Is`).
 
-- `root`: below a root the state knows, that `u` has the type of the path, and that the
-  root may be read. Below the referent of a parameter, that what was passed leads to the
-  place too: the version of the referent has the parts the contract names alone.
+- `root`: below the referent of a parameter, whose version has the parts the contract
+  names alone, what `FormalReadAt` says. Of another root there is nothing to ask.
 - `through`: below a reference alone, that it is valid, selects one target that resolves,
   and that the read finds it. -/
 structure ReadsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (p : Place) (u : Owned) : Prop where
-  root : ∀ r, q.root = some r → (∀ ty, st.versionType r q.path = some ty → σ.typed u ty = true) ∧
-    formalValid st a r = true ∧ holderValid a r = true ∧
-    ∀ d, st.formal? r = some d → a.capture d = contentIn (evalAll σ v st) d.capture ∧
-      formalPlace σ st v a r q.path = some p
+  root : ∀ r, q.root = some r → ∀ d, st.formal? r = some d → FormalReadAt σ st v a r q.path p u d
   through : q.root = none → ∀ ref, q.through = some ref → referenceValid st a v ref = true ∧ ∃ h rty,
     contentIn (evalAll σ v st) (st.canon ref) = some h ∧ (st.tyOf (st.canon ref)).bind σ.referent = some rty ∧
       SelectedSource σ st v a.store ref h rty ∧ TargetKept σ st v ref ∧
@@ -144,7 +140,6 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     subst reading
     have all_ := fun v holds covers =>
       let ⟨is_, reads⟩ := each v holds covers
-      let ⟨fits, valid, holder, captured⟩ := reads.root r root
       root_read_taken laws well formed covers (is_.1 r root) got
         (Option.some_get (by
           have formed := formed
@@ -153,7 +148,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
           unfold State.capturePath at capture
           rw [Bool.and_eq_true] at capture
           exact capture.1)).symm
-        (fits _ (Option.some_get _).symm) valid holder captured
+        (reads.root r root)
     refine ⟨_, taken_one fun v holds covers => (all_ v holds covers).1, fun w from_ => ?_⟩
     obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
     obtain ⟨content, isVal⟩ := (all_ v holds covers).2 batch fresh taken

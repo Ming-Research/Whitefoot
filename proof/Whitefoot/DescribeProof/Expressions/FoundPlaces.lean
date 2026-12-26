@@ -144,6 +144,18 @@ theorem formal_holds (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     unfold RangeSource.read
     simp only [Option.bind_eq_bind, Option.bind_some, value, content, address, part, Option.map_some]
 
+/-- What a read of the value `u` at the place `q` below a parameter's referent takes
+of the arrival, beside that the root's path leads there: that the value has the type of
+the path, that the referent may be read, and that what the parameter captured is what
+was passed, from which the path leads to the place too. -/
+structure FormalReadAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
+    (path : SPath) (q : Place) (u : Owned) (d : FormalReads) : Prop where
+  fits : ∀ ty, st.versionType root path = some ty → σ.typed u ty = true
+  valid : formalValid st a root = true
+  holder : holderValid a root = true
+  captured : a.capture d = contentIn (evalAll σ v st) d.capture
+  leads : formalPlace σ st v a root path = some q
+
 /-- A read below a root is taken and names what the store holds at the place,
 where the root's path leads there both in its version and, below a parameter's
 referent, from what the parameter captured. The value a read of a part that no
@@ -152,10 +164,8 @@ contract names has is an input of its own, which is what the store holds
 theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} {name root : String} {path : SPath} (formed : (Act.read name root path : Act σ).formedIn st = true)
     (covers : CoversUnder σ st a v) {q : Place} {u : Owned} {ty : σ.Ty} (place : placeUnder σ st v root path = some q)
-    (got : a.store.get? q = some (.owned u)) (type : st.versionType root path = some ty) (fits : σ.typed u ty = true)
-    (valid : formalValid st a root = true) (holder : holderValid a root = true)
-    (captured : ∀ d, st.formal? root = some d → a.capture d = contentIn (evalAll σ v st) d.capture ∧
-      formalPlace σ st v a root path = some q)
+    (got : a.store.get? q = some (.owned u)) (type : st.versionType root path = some ty)
+    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d)
     (input : (st.formal? root).isSome = true → st.versionRead root path = false → v.own name = some (.owned u)) :
     ActTaken σ st v a a (.read name root path) ∧
       contentIn (evalAll σ v (st.perform (.read name root path)))
@@ -164,7 +174,8 @@ theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFor
   cases formal : st.formal? root with
   | none => exact read_taken laws well formed covers formal place got
   | some d =>
-    obtain ⟨captured, leads⟩ := captured d formal
+    obtain ⟨fits, valid, holder, captured, leads⟩ := below d formal
+    have fits := fits ty type
     have next : (st.readPlace name root path).WellFormed = true :=
       wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
     simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -280,10 +291,8 @@ whatever value it is taken, its name has what the store holds. -/
 theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} {name root : String} {path : SPath} (formed : (Act.read name root path : Act σ).formedIn st = true)
     (covers : CoversUnder σ st a v) {q : Place} {u : Owned} {ty : σ.Ty} (place : placeUnder σ st v root path = some q)
-    (got : a.store.get? q = some (.owned u)) (type : st.versionType root path = some ty) (fits : σ.typed u ty = true)
-    (valid : formalValid st a root = true) (holder : holderValid a root = true)
-    (captured : ∀ d, st.formal? root = some d → a.capture d = contentIn (evalAll σ v st) d.capture ∧
-      formalPlace σ st v a root path = some q) :
+    (got : a.store.get? q = some (.owned u)) (type : st.versionType root path = some ty)
+    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) :
     (∃ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
       ActTaken σ st (v.supply batch) a a (.read name root path)) ∧
     ∀ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) →
@@ -293,8 +302,11 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       (st.perform (.read name root path)).isVal ((st.perform (.read name root path)).canon name) = true := by
   have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) input =>
     root_read_given (v := v.supply batch) laws well formed (coversUnder_supply batch fresh covers)
-      (by rw [placeUnder_supply fresh]; exact place) got type fits valid holder
-      (by rw [evalAll_supply v st batch fresh, formalPlace_supply fresh]; exact captured) input
+      (by rw [placeUnder_supply fresh]; exact place) got type
+      (fun d formal =>
+        let ⟨fits, valid, holder, captured, leads⟩ := below d formal
+        ⟨fits, valid, holder, by rw [evalAll_supply v st batch fresh]; exact captured,
+          by rw [formalPlace_supply fresh]; exact leads⟩) input
   have new : st.has name = false := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact (fresh_parts formed.1.1).1
@@ -312,7 +324,7 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     rw [unknown, Bool.false_or] at known
     unfold independentRead at known
     dsimp only at known
-    rw [formalPlace_supply fresh, (captured d formal).2, Option.bind_some, got] at known
+    rw [formalPlace_supply fresh, (below d formal).leads, Option.bind_some, got] at known
     simp only [Bool.and_eq_true, Option.any_eq_true] at known
     obtain ⟨_, _, _, _, same⟩ := known
     exact sameHeld_eq same
