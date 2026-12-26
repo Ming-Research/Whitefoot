@@ -61,7 +61,7 @@ def formals : StateSetting :=
       let n ← natAt? w [Layout.len]
       let c ← natAt? w [Layout.cap]
       match sel with
-      | .all => some (List.range n)
+      | .all | .window "filled" => some (List.range n)
       | .window "next" => some (if n < c then [n] else [])
       | .window "last" => some (if n == 0 then [] else [n - 1])
       | .window "free" => some (List.range' n (c - n))
