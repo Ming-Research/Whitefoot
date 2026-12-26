@@ -269,12 +269,31 @@ theorem below_under {st : Store} {x y : Sel} {t : T} {lo hi : Nat} (h : x.rangeB
     · cases h
       exact hq e (List.mem_of_mem_drop (List.mem_of_mem_take he))
 
+/-- `d` is a place of `D`, and in the store `st` a beginning of the path from
+`x` leads to or below it. -/
+def Met (tc : TypeCells T) (val : Valuation) (st : Store) (D : List Place) (x : Sel) (ts : List (StepR T))
+    (d : Place) : Prop :=
+  d ∈ D ∧ ∃ k c, StandsFrom tc val st x (ts.take k) (.one c) ∧ d.covers c = true
+
+theorem Met.front {st : Store} {x : Sel} {ts : List (StepR T)} {d : Place} {n : Nat}
+    (h : Met tc val st D x (ts.take n) d) : Met tc val st D x ts d := by
+  obtain ⟨hd, k, c, hc, cov⟩ := h
+  rw [List.take_take] at hc
+  exact ⟨hd, _, c, hc, cov⟩
+
+theorem Met.append {st : Store} {x : Sel} {ts more : List (StepR T)} {d : Place} (h : Met tc val st D x ts d) :
+    Met tc val st D x (ts ++ more) d := by
+  refine Met.front (n := ts.length) ?_
+  rw [List.take_left]
+  exact h
+
 /-- Steps that lead to a selection in the later store lead there in the
-earlier one, or to below a place written since. -/
+earlier one, or to below a place written since, which the path meets in the
+earlier one. -/
 theorem stands_before :
     ∀ {ts : List (StepR T)} {x y : Sel}, (∀ r ∈ ts, plainStep r = true) →
       KeepsAlong tc val s' (Kept tc s s' D) x ts → VariantsHeld tc val s' x ts → StandsFrom tc val s' x ts y →
-      StandsFrom tc val s x ts y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
+      StandsFrom tc val s x ts y ∨ ∃ d, Met tc val s D x ts d ∧ ∀ e ∈ y.places, d.covers e = true := by
   intro ts
   induction ts with
   | nil => exact fun _ _ _ h => Or.inl h
@@ -284,7 +303,7 @@ theorem stands_before :
       have := plain _ hm
       cases this
     have go : (∀ c, x = .one c → r.baseTy?.isSome = true → SameHead tc s s' c) →
-        StandsFrom tc val s x (r :: ts) y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
+        StandsFrom tc val s x (r :: ts) y ∨ ∃ d, Met tc val s D x (r :: ts) d ∧ ∀ e ∈ y.places, d.covers e = true := by
       intro same
       obtain ⟨held, walk⟩ := h
       simp only [stepsHeld, Bool.and_eq_true] at held
@@ -297,9 +316,10 @@ theorem stands_before :
       | some z =>
         rw [hx] at walk held
         rcases ih (fun r hr => plain r (List.mem_cons_of_mem _ hr)) (agree.2 vs.1 z hx) (vs.2 z hx)
-          ⟨held.2, walk⟩ with h | h
+          ⟨held.2, walk⟩ with h | ⟨d, ⟨hd, k, c, hc, at_⟩, cov⟩
         · exact Or.inl (h.cons (bound.trans held.1.1) (shaped.trans held.1.2) (sel.trans hx))
-        · exact Or.inr h
+        · exact Or.inr ⟨d, ⟨hd, k + 1, c, hc.cons (bound.trans held.1.1) (shaped.trans held.1.2) (sel.trans hx), at_⟩,
+            cov⟩
     cases x with
     | elems b es => exact go fun c hc => by cases hc
     | one c =>
@@ -308,41 +328,43 @@ theorem stands_before :
       | true =>
         rcases agree.1 c rfl base with same | ⟨d, hd, cov⟩
         · exact go fun c' hc _ => by cases hc; exact same
-        · exact Or.inr ⟨d, hd, fun e he => ov_covers_trans cov (stands_under nd h e he)⟩
+        · exact Or.inr ⟨d, ⟨hd, 0, c, ⟨rfl, rfl⟩, cov⟩, fun e he => ov_covers_trans cov (stands_under nd h e he)⟩
 
 /-- `stands_before` of what a path selects now, a range at its end cut at the
 present length. -/
 theorem selects_before {ts : List (StepR T)} {x y : Sel} (plain : ∀ r ∈ ts, plainStep r = true)
     (agree : KeepsAlong tc val s' (Kept tc s s' D) x ts) (vs : VariantsHeld tc val s' x ts)
     (h : SelectsNow tc val s' x ts y) :
-    SelectsNow tc val s x ts y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
+    SelectsNow tc val s x ts y ∨ ∃ d, Met tc val s D x ts d ∧ ∀ e ∈ y.places, d.covers e = true := by
   rcases h with h | ⟨front, t, lo, hi, z, rfl, h, hy⟩
   · exact (stands_before plain agree vs h).imp Or.inl id
   · have vs := variants_front vs
     obtain ⟨along, last⟩ := agree.split h.2 vs
     rcases stands_before (fun r hr => plain r (List.mem_append.2 (Or.inl hr))) along vs h with h | ⟨d, hd, cov⟩
     · have go : (∀ c, z = .one c → SameHead tc s s' c) →
-          SelectsNow tc val s x (front ++ [.range t lo hi]) y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true :=
+          SelectsNow tc val s x (front ++ [.range t lo hi]) y ∨
+            ∃ d, Met tc val s D x (front ++ [.range t lo hi]) d ∧ ∀ e ∈ y.places, d.covers e = true :=
         fun same => Or.inl (Or.inr ⟨front, t, lo, hi, z, rfl, h, (below_same same t _ _).trans hy⟩)
       cases z with
       | elems b es => exact go fun c hc => by cases hc
       | one c =>
         rcases last.1 c rfl rfl with same | ⟨d, hd, cov⟩
         · exact go fun c' hc => by cases hc; exact same
-        · refine Or.inr ⟨d, hd, below_under hy fun e he => ?_⟩
+        · refine Or.inr ⟨d, ⟨hd, front.length, c, by rw [List.take_left]; exact h, cov⟩, below_under hy fun e he => ?_⟩
           rw [List.mem_singleton.1 he]
           exact cov
-    · exact Or.inr ⟨d, hd, below_under hy cov⟩
+    · exact Or.inr ⟨d, hd.append, below_under hy cov⟩
 
 /-- A part of the later store lies on the path in the earlier one, or below a
 place written since. -/
 theorem lies_before {ts : List (StepR T)} {x : Sel} {support : Bool} {z : Place}
     (plain : ∀ r ∈ ts, plainStep r = true) (agree : KeepsAlong tc val s' (Kept tc s s' D) x ts)
-    (h : Lies tc val s' x ts support z) : LiesOn tc val s x ts support z ∨ ∃ d ∈ D, d.covers z = true := by
+    (h : Lies tc val s' x ts support z) :
+    LiesOn tc val s x ts support z ∨ ∃ d, Met tc val s D x ts d ∧ d.covers z = true := by
   rcases h with ⟨hs, k, h, vs⟩ | ⟨y, h, vs, e, he, hc⟩
   · rcases stands_before (fun r hr => plain r (List.mem_of_mem_take hr)) (agree.take k) vs h with h | ⟨d, hd, cov⟩
     · exact Or.inl (Or.inl ⟨hs, k, h⟩)
-    · exact Or.inr ⟨d, hd, cov z List.mem_cons_self⟩
+    · exact Or.inr ⟨d, hd.front, cov z List.mem_cons_self⟩
   · rcases selects_before plain agree vs h with h | ⟨d, hd, cov⟩
     · exact Or.inl (Or.inr ⟨y, h, e, he, hc⟩)
     · exact Or.inr ⟨d, hd, ov_covers_trans (cov e he) hc⟩

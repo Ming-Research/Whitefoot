@@ -252,9 +252,9 @@ theorem word_none {st : Store} {c : Place} (h : ownedAt st c = none) (k : Nat) :
     · rfl
 
 theorem extent_none {st : Store} {c : Place} (h : ownedAt st c = none) (b : T) (i : Nat) :
-    extentAt tc st c b i = none := by
+    MidRow.extentAt tc st c b i = none := by
   unfold ownedAt at h
-  unfold extentAt
+  unfold MidRow.extentAt
   split at h
   · cases h
   · rename_i no
@@ -333,8 +333,8 @@ theorem cut_along (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
   induction typed with
   | nil b => exact fun _ _ => ⟨0, trivial, trivial, Or.inl rfl⟩
   | measure b m =>
-    exact fun _ _ => ⟨1, ⟨fun _ _ _ _ h _ => by cases h, fun _ _ _ => trivial⟩,
-      ⟨fun _ _ h => by cases h, fun _ _ _ => trivial⟩, Or.inl rfl⟩
+    exact fun _ _ => ⟨1, ⟨fun _ _ _ _ h _ => (by cases h), fun _ _ _ => trivial⟩,
+      ⟨fun _ _ h => (by cases h), fun _ _ _ => trivial⟩, Or.inl rfl⟩
   | @field b u i ts plain elem struct_ hf _ ih =>
     intro c under comes
     by_cases free : Clear D c
@@ -430,6 +430,7 @@ section Seen
 
 variable [DecidableEq T] {σ : StateSetting} {Fit : T → Owned → Prop} {idx : String → Option Int}
 
+omit [DecidableEq T] in
 /-- An observation goes the way of the path cut short. -/
 theorem seen_take {ty : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (h : Seen σ tc Fit idx val ty o ts) :
     ∀ k, Seen σ tc Fit idx val ty o (ts.take k) := by
@@ -471,13 +472,20 @@ theorem range_selects {st : Store} {z y : Sel} {b : T} {lo hi : Sym}
   cases z with
   | one c =>
     obtain ⟨⟨n, h', c'⟩, hd, _⟩ := Option.bind_eq_some_iff.1 h
-    exact ⟨_, _, by simp only [selStep, hd, Option.map_some]⟩
+    have e : selStep tc val st (.one c) (.range b lo hi) =
+        some (.elems c.run (slotPlaces (tc.subscript b) c h' c' (offsets (val lo) (val hi)))) := by
+      simp only [selStep, hd, Option.map_some]
+    exact ⟨_, _, e⟩
   | elems base es =>
     simp only [Sel.rangeBelow] at h
     split at h
     · cases h
     · rename_i keyed
-      exact ⟨_, _, by simp only [selStep, keyed, ↓reduceIte]⟩
+      have e : selStep tc val st (.elems base es) (.range b lo hi) =
+          some (.elems base ((es.drop (val lo)).take (val hi - val lo))) := by
+        simp only [selStep]
+        exact ite_eq_right keyed
+      exact ⟨_, _, e⟩
 
 /-- A part that lies on a path in the later store lies on it in the machine's, or
 below a place written since. -/
@@ -486,7 +494,7 @@ theorem cut_before {x : Sel} {ts : List (StepR T)} (plain : ∀ r ∈ ts, plainS
     (ends : ts.take k = ts ∨ ∀ y, VariantsHeld tc val t x (ts.take k) →
       walkFrom tc val t (some x) (ts.take k) = some y → ∃ c, y = .one c ∧ ∃ d ∈ D, d.covers c = true)
     (lies : Lies tc val t x (ts.take k) support z) :
-    LiesOn tc val s x ts support z ∨ ∃ d ∈ D, d.covers z = true := by
+    LiesOn tc val s x ts support z ∨ ∃ d, Met tc val s D x ts d ∧ d.covers z = true := by
   have kept : ∀ {ts : List (StepR T)} {x : Sel}, KeepsAlong tc val t (SameHead tc s t) x ts →
       KeepsAlong tc val t (Kept tc s t D) x ts := by
     intro ts
@@ -502,11 +510,13 @@ theorem cut_before {x : Sel} {ts : List (StepR T)} (plain : ∀ r ∈ ts, plainS
         h | ⟨d, hd, cov⟩
       · rw [List.take_take] at h
         exact Or.inl (Or.inl ⟨hs, _, h⟩)
-      · exact Or.inr ⟨d, hd, cov z List.mem_cons_self⟩
+      · exact Or.inr ⟨d, hd.front.front, cov z List.mem_cons_self⟩
     · rcases h with h | ⟨front, b, lo, hi, w, eq, h, hy⟩
       · obtain ⟨c, rfl, d, hd, cov⟩ := cut y vs h.2
         rw [List.mem_singleton.1 he] at hc
-        exact Or.inr ⟨d, hd, ov_covers_trans cov hc⟩
+        rcases stands_before (D := D) plain' (kept keeps) vs h with h | ⟨d', hd', cov'⟩
+        · exact Or.inr ⟨d, ⟨hd, k, c, h, cov⟩, ov_covers_trans cov hc⟩
+        · exact Or.inr ⟨d', hd'.front, ov_covers_trans (cov' c List.mem_cons_self) hc⟩
       · obtain ⟨base, es, sel⟩ := range_selects hy
         have walk : walkFrom tc val t (some x) (ts.take k) = some (.elems base es) := by
           have first : walkFrom tc val t (some x) front = some w := h.2
@@ -517,22 +527,123 @@ theorem cut_before {x : Sel} {ts : List (StepR T)} (plain : ∀ r ∈ ts, plainS
         obtain ⟨c, bad, _⟩ := cut _ vs walk
         cases bad
 
+/-! ## From what a reference holds -/
+
+/-- The steps from a range of values of type `u`: a subscript or a part by its
+ends counts the range's own elements. -/
+inductive RunTyped (tc : TypeCells T) (u : T) : List (StepR T) → Prop
+  | nil : RunTyped tc u []
+  | index {b : T} {k : Sym} {ts : List (StepR T)} : PathTyped tc u ts → RunTyped tc u (.index b k :: ts)
+  | range (b : T) (lo hi : Sym) : RunTyped tc u [.range b lo hi]
+  | measure (m : Nat) : RunTyped tc u [.measure m]
+
+/-- The steps are typed from what a reference holds, whose places have the type
+`u`. -/
+def FromTyped (tc : TypeCells T) (u : T) : Sel → List (StepR T) → Prop
+  | .one _, ts => PathTyped tc u ts
+  | .elems _ _, ts => RunTyped tc u ts
+
+omit [DecidableEq T] in
+theorem FromTyped.plain {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped tc u x ts) :
+    ∀ r ∈ ts, plainStep r = true := by
+  cases x with
+  | one c => exact PathTyped.plain h
+  | elems b es =>
+    have h : RunTyped tc u ts := h
+    intro r hr
+    cases h with
+    | nil => cases hr
+    | index h =>
+      rcases List.mem_cons.1 hr with rfl | hr
+      · rfl
+      · exact h.plain r hr
+    | range | measure =>
+      rw [List.mem_singleton.1 hr]
+      rfl
+
+omit [DecidableEq T] in
+/-- `cut_along` from what a reference holds. -/
+theorem cut_from (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {x : Sel}
+    (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
+      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
+    {u : T} {ts : List (StepR T)} (typed : FromTyped tc u x ts) (comes : ∀ q ∈ x.places, Comes tc rt s t q u) :
+    CutAt tc val s t D x ts := by
+  cases x with
+  | one c =>
+    exact cut_along lawful w (fit c List.mem_cons_self) typed (ov_covers_refl c) (comes c List.mem_cons_self)
+  | elems b es =>
+    have typed : RunTyped tc u ts := typed
+    cases typed with
+    | nil => exact ⟨0, trivial, trivial, Or.inl rfl⟩
+    | @index b' k ts rest =>
+      refine CutAt.cons (fun _ _ _ h _ _ => by cases h) (fun _ h _ => by cases h) fun _ y hy => ?_
+      obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 (show es[val k]?.map Sel.one = some y from hy)
+      have mem : e ∈ es := List.mem_of_getElem? he
+      exact cut_along lawful w (fit e mem) rest (ov_covers_refl e) (comes e mem)
+    | range | measure =>
+      exact CutAt.cons (fun _ _ _ h _ _ => by cases h) (fun _ h _ => by cases h) fun _ _ _ =>
+        ⟨0, trivial, trivial, Or.inl rfl⟩
+
+omit [DecidableEq T] in
+theorem run_take {ty : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (h : RunSeen σ tc Fit idx val ty o ts)
+    (k : Nat) : RunSeen σ tc Fit idx val ty o (ts.take k) := by
+  cases h with
+  | cut =>
+    rw [List.take_nil]
+    exact .cut _
+  | measure m o => exact .measure m o _
+  | index he h =>
+    cases k with
+    | zero => exact .cut _
+    | succ k => exact .index he (seen_take h k)
+  | interval he hl hh =>
+    cases k with
+    | zero => exact .cut _
+    | succ k =>
+      rw [List.take_succ_cons, List.take_nil]
+      exact .interval he hl hh
+
 /-- Each part a state observes of the value at `c`, words of a layout apart, lies
 on chapter 9's path in the store of the row's machine, or below a place written
-since. -/
-theorem seen_before (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
-    (fit : ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b → ownedAt s c = some v →
-      ∃ m, fitsF tc m b v [] = true)
-    {b : T} {ts : List (StepR T)} (typed : PathTyped tc b ts) {c : Place} (under : q.covers c = true)
-    (comes : Comes tc rt s t c b) {ty : σ.Ty} {o : ObservationPath} (seen : Seen σ tc (Shaped tc) idx val ty o ts)
-    (base : Path) :
+since that the path meets there. -/
+theorem seen_before (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {c : Place}
+    (fit : ∀ q ∈ (Sel.one c).places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
+      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
+    {b : T} {ts : List (StepR T)} (typed : FromTyped tc b (.one c) ts)
+    (comes : ∀ q ∈ (Sel.one c).places, Comes tc rt s t q b) {ty : σ.Ty} {o : ObservationPath}
+    (seen : Seen σ tc (Shaped tc) idx val ty o ts) (base : Path) :
     ∀ x ∈ observePath σ idx o base ty (ownedAt t c) false, x.descriptor = false → x.typed = true →
-      ∃ r, x.path = base ++ r ∧
-        (LiesOn tc val s (.one c) ts x.support (c.below r) ∨ ∃ d ∈ D, d.covers (c.below r) = true) := by
+      ∃ r, x.path = base ++ r ∧ (LiesOn tc val s (.one c) ts x.support (c.below r) ∨
+        ∃ d, Met tc val s D (.one c) ts d ∧ d.covers (c.below r) = true) := by
   intro x hx hd ht
-  obtain ⟨k, fits, keeps, ends⟩ := cut_along (val := val) lawful w fit typed under comes
+  obtain ⟨k, fits, keeps, ends⟩ := cut_from (val := val) lawful w fit typed comes
   obtain ⟨r, hr, lies⟩ := seen_held (seen_take seen k) fits x hx hd ht
   exact ⟨r, hr, cut_before typed.plain keeps ends lies⟩
+
+/-- `seen_before` through a reference to a range. -/
+theorem run_before (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {b : RunBase} {es ks : List Place}
+    (fit : ∀ q ∈ (Sel.elems b es).places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
+      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
+    {u : T} {ts : List (StepR T)} (typed : FromTyped tc u (.elems b es) ts)
+    (comes : ∀ q ∈ (Sel.elems b es).places, Comes tc rt s t q u) {ty : σ.Ty} {o : ObservationPath}
+    (seen : RunSeen σ tc (Shaped tc) idx val ty o ts) (ranged : ∀ c l h, ts = [.range c l h] → b.keyed = false) :
+    ∀ x ∈ observePath σ idx o [] ty (some (projectRange t es)) true, x.descriptor = false → x.typed = true →
+      ∀ z, physicalObservation (.range b es ks) x = some z → LiesOn tc val s (.elems b es) ts x.support z ∨
+        ∃ d, Met tc val s D (.elems b es) ts d ∧ d.covers z = true := by
+  intro x hx hd ht z hz
+  obtain ⟨k, fits, keeps, ends⟩ := cut_from (val := val) lawful w fit typed comes
+  have ranged' : ∀ c l h, ts.take k = [.range c l h] → b.keyed = false := by
+    intro c l h e
+    have typed : RunTyped tc u ts := typed
+    cases k with
+    | zero => cases e
+    | succ k =>
+      cases typed with
+      | nil => cases e
+      | index => cases e
+      | range => exact ranged _ _ _ rfl
+      | measure => rw [List.take_succ_cons, List.take_nil] at e; cases e
+  exact cut_before typed.plain keeps ends (PlacesSeen.run_held (run_take seen k) ranged' fits x hx hd ht z hz)
 
 end Seen
 

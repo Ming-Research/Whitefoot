@@ -203,6 +203,7 @@ import Whitefoot.StateProof.PlacesSeen
 import Whitefoot.StateProof.MidRow
 import Whitefoot.StateProof.TypedPath
 import Whitefoot.StateProof.UnderRow
+import Whitefoot.StateProof.AwayMidRow
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
