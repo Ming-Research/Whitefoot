@@ -320,3 +320,4 @@ import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
 import Fixtures.ReferentTypes
+import Fixtures.WordReferents
