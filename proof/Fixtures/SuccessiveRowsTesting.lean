@@ -17,6 +17,9 @@ fixture records what follows from that (#1993):
   `ReturnsKeepStore` asks for does not exist: it holds the caller's old content
   in the second slot (`CallReturned`), and what the callee left there
   (`BodyKept.settled`).
+- `Vacated`: a call writes a part of an element and takes the element. The
+  values above the part cannot keep their shape, as `CallReturned` asks, and
+  the version after the call has no content.
 -/
 
 namespace SuccessiveRowsTesting
@@ -113,5 +116,56 @@ theorem no_store (a2 : ArrivalAt calls) (same : a2.place = a1.place)
   exact absurd differ (by decide +kernel)
 
 end Appended
+
+/-! ## A written part of an element that the call takes
+
+The row `writes(p.last), writes(p.len), writes(p[i][j])`, whose entries one
+argument supplies, so that EFF-5 compares none of them. The window holds one
+element. The callee writes part `j` of it and then takes it. -/
+
+namespace Vacated
+
+open StateCounter
+open StateCounter.CallWriteGaps (layout arrival values caller params placesOf returned)
+open StateCounter.CallWriteGaps.Within (last inner ty old)
+
+def len : String × RowRegion := ("p", { path := [], selection := .measure "len" })
+def rows : List (String × RowRegion) := [last, len, inner]
+def gone : Owned := .agg false 0 (Parts.ofList [some (u 0), none])
+def st : State (layout rows) := caller rows old ty 0 1
+def info : CallInfo (layout rows) := StateCounter.CallWriteGaps.info rows ty
+def a : ArrivalAt (layout rows) := arrival old
+def a' (post : Owned) : ArrivalAt (layout rows) := StateCounter.CallWriteGaps.after old post
+def covers (post : Owned) : Bool :=
+  WriteGaps.coveredBy (callWritten (layout rows) st info) (a' post)
+    (values.supply ((List.range 3).map fun k => (s!"call write {k}#0", some (.owned post))))
+def places : List Place := (placesOf st info values a).flatMap (·.getD [])
+
+#guard callCompared (layout rows) st info values a.store (params ty 0 1)
+#guard places == [(pl "xs").below [1], (pl "xs").below [0], (pl "xs").below [1, 2]]
+-- With the element still there both hold.
+#guard returned st info values a (a' StateCounter.CallWriteGaps.Within.post) && covers StateCounter.CallWriteGaps.Within.post
+-- Wrong: a lawful end of the callee meets neither.
+#guard !returned st info values a (a' gone)
+#guard !covers gone
+
+/-- `ancestorsKept` of the values that lie in no written place. -/
+def keptBeside (s t : Store) (q : Place) : Bool :=
+  (List.range q.path.length).all fun i =>
+    let p : Place := ⟨q.root, q.path.take i⟩
+    places.any (·.covers p) ||
+      match s.get? p, t.get? p with
+      | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) => h == k && tag == tag' && ps.length == qs.length
+      | _, _ => false
+def overlaid (order : List Place) (post : Owned) : Owned := (order.map (·.path)).foldl (takeFrom post) old
+
+-- What the correction makes of it, in either order of the places.
+#guard places.all fun q => keptBeside a.store (a' gone).store q
+#guard !places.all fun q => ancestorsKept a.store (a' gone).store q
+#guard overlaid places gone == gone && overlaid places.reverse gone == gone
+-- A shape that changes in no written place is still refused.
+#guard !keptBeside a.store (storeOf [("xs", .owned (.agg false 1 (Parts.ofList [some (u 0), none])))]) ((pl "xs").below [0])
+
+end Vacated
 
 end SuccessiveRowsTesting
