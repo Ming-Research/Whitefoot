@@ -39,7 +39,7 @@ def SoloAccessesApart : Prop :=
         z <+: e.origin → w <+: e'.origin → e.kind = .access a → e'.kind = .access d →
         u.objectReleaseAt i = false → v.objectReleaseAt j = false →
         (a.writes = true ∨ d.writes = true) →
-        (∀ cl ∈ b.cells, ¬ (cl.cell.covers a.place = true ∧ cl.cell.covers d.place = true)) →
+        (∀ cl ∈ b.cells, ¬ (cl.places.covers a.place = true ∧ cl.places.covers d.place = true)) →
         d.place.overlaps a.place = false
 
 /-- An access a direct child makes in its run alone is covered by the

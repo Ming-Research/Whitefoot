@@ -128,7 +128,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- The act that writes the found place writes there the value an earlier act
 named, which the acts that find the place keep. -/
-theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree} {tag v : String}
+theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+    {tag v : String}
     {as done : List (Act (R.setting src))} {q : PlaceAt} {act : Act (R.setting src)}
     (found : placeActs rd tag fuel p = some (as, q)) (writes : q.writing (σ := R.setting src) v tag = some act)
     (edge : OnEdge R src f st0 (done ++ as ++ [act])) {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
@@ -219,7 +220,7 @@ theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
     Does strand.reach Post (R.SiteReached src)
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) a.store acc :=
   past_displaced (x := displacedName) row along edge typed written spare unnamed unnamed' displaced_reserved
-    unnamed' ⟨stood.path, stood.valid, stood.entries, .refl _ _⟩ fun b out t acc along' left => rest b out t acc along' fun walk =>
+    unnamed' ⟨stood.path, stood.valid, .refl _ _⟩ fun b out t acc along' left => rest b out t acc along' fun walk =>
       { valid := (left walk).valid
         beside := ⟨fun r ne => (left walk).beside.root r fun y mem => ne y (by simpa using mem),
           fun c n ne => (left walk).beside.act c n fun y mem => ne y (by simpa using mem)⟩

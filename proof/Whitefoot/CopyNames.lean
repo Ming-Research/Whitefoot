@@ -72,6 +72,8 @@ structure OpenName (x : String) : Prop where
 
 theorem openName_of {x : String} (h : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList) : OpenName x := ⟨h⟩
 
+instance (x : String) : Decidable (OpenName x) := decidable_of_iff _ ⟨openName_of, OpenName.apart⟩
+
 theorem OpenName.plain {x : String} (h : OpenName x) : PlainName x :=
   plainName_of (h.apart copyPrefix List.mem_cons_self)
 
