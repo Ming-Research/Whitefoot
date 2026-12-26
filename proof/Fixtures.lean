@@ -232,6 +232,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnReads
+import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
 import Fixtures.OverlapFacts.InOrder
@@ -261,6 +262,8 @@ import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.HeaderInputsTesting
+import Fixtures.HeaderInputsCorners
 import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
 import Fixtures.JoinRunLengths
@@ -324,6 +327,7 @@ import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
+import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
@@ -367,5 +371,8 @@ import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.ReadCoverTesting
+import Fixtures.RowCuts
+import Fixtures.WrittenBack
+import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes

@@ -75,7 +75,7 @@ A loop header whose counted binder has a known formal's referent root is refused
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
 ### decision lean-join-premises-are-asked-at-the-join
-The Lean model's join formation asks more than well-formed inputs: no bound's id or entry version's name taken, `u64` measures, no whole content of a projected root, no alias among the fork's nodes.
+The Lean model's join formation asks more than well-formed inputs: free bound and entry version names, `u64` measures, each known parameter's root, no whole projected root, no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
 - rejected: an agent proposed taking the fork's condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and a merged piece's statement and proof would be reopened.
 
@@ -922,7 +922,7 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 - rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
 
 ### decision joins-and-guards-are-defined-by-acceptance
-The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and of the reader's overlap sites that they are formed and no join stands between two members.
+The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and that the reader's overlap sites are formed, which leaves no join between two members.
 - rejected: an agent proposed that the reader also give, as conditions of its own, that a start calls a function of the source and a guard only reads; the architect rejected it for the owner, because acceptance already judges both.
 
 ### decision lean-warnings-fail-the-proof-check
@@ -950,6 +950,15 @@ In the Lean model `refValid` ends a reference into an atomic statement's state w
 ### decision lean-read-of-a-reference-takes-a-valid-holder
 In the Lean model a symbolic step that reads a reference out of a variable asks that the variable's binding is valid there.
 - rejected: an agent proposed leaving the step as it was and taking the validity from the checker's conclusions in the proof of `ReferencesSelect`; the architect rejected it for the owner, because steps through references would differ and each proof would show it again.
+
+### decision lean-invariant-formation-is-judged-by-acceptance
+The Lean model's acceptance judges that the relation of each loop invariant and invariant statement is formed in the state it is read in.
+- rejected: an agent proposed to take formation as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because every use of that statement would have to prove it, and the model would accept relations the draft refuses.
+- rejected: an agent proposed to ask it in the model's formation of a step, as a header's other conditions are; the architect rejected it for the owner, because that formation says the model cannot express a step, while an unformed relation is one the draft refuses.
+
+### decision lean-header-formation-judges-what-an-iteration-keeps
+The Lean model's formation of a loop header judges that each further iteration keeps the version of every reference the loop does not bind again.
+- rejected: an agent proposed to take it as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because it would stay unproved until an induction over every path of the loop's body gave it, while the check gives it for each accepted program.
 
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.

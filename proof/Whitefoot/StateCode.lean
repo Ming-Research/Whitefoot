@@ -63,13 +63,12 @@ inductive Into (σ : StateSetting) (P : Type) where
 
 /-- A program's symbolic code: how each point's state arises, the points in
 an order in which each comes after the points its state is computed from,
-each loop header's next-header inputs, and the formation of each header's
-invariants [REL-5]. -/
+and each loop header's next-header inputs. Whether its invariants are formed
+[REL-5] is `formationRejections`' to judge. -/
 class SymCode (C : Type) (P : outParam Type) (σ : outParam StateSetting) where
   into : C → P → Into σ P
   order : C → List P
   nextInputs : C → P → List (P × List (Act σ))
-  formed : C → P → Option Failure
 
 /-- The points the state at a point is computed from. -/
 def Into.deps {σ : StateSetting} {P : Type} : Into σ P → List P
@@ -1657,7 +1656,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
       SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
       SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
-        (fun w => ∃ v, out v ∧ w = v.atJoin (st.applyAll acts) a' j i)
+        (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a prior →
@@ -2031,9 +2030,52 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       let i := SymCode.into c p
       !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
+/-- Whether a next-header input keeps the version of each root of a reference's
+type that the header neither summarizes nor overlays, with no root such a
+version's targets name that the entering state does not have. So a reference the
+loop does not bind again has in each iteration the targets it entered with
+[STATE-5], and a target among the bindings of the body has left scope with
+them, which ends the reference [REF-2]. -/
+def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
+  entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
+    h.summaries.any (·.1 == r) || h.overlayRoots.contains r ||
+    (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
+      (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
+
+/-- Whether the counted binder's root is its own: no name the invariants read
+but the binder's names it in the state on entering the loop. The binder is a
+binding of the loop [STATE-5], whose name is no name in scope before it
+[TYPE-6], so a binding from outside the loop has a root of its own. The
+header gives the binder's root another version than that state may have of it,
+which would change what such a name reads. Its type is the lower endpoint's, an
+integer's, so it refers to nothing and no invariant reads through it. -/
+def HeaderInfo.binderOwn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (names : List String) : Bool :=
+  h.counted.all fun b => (names.all fun y => y == b.name || entering.names.lookup y != some b.root) &&
+    (((entering.names.lookup b.lower).bind (entering.versionType · [])).bind σ.referent).isNone
+
+/-- Whether a state has the root of each reference parameter's referent it
+knows: such a referent is a root from the function's entry [STATE-6] to its
+end [STATE-3]. -/
+def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
+  st.known.all fun x => (st.rootVer x.1).isSome
+
+/-- Whether each next-header input keeps what the header takes from the
+entering state: its nodes, and the version of each formal's referent the loop
+does not write [STATE-5]; and that the entering state has the root of each such
+referent, so that both read the referents through the same parameters. A
+header's arrival over a back edge reads all three. -/
+def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
+    Bool :=
+  entering.knownRooted && nexts.all fun s =>
+    entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
+      s.roots.contains x) &&
+      State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
+
 /-- Whether the transfer into a point is formed in the states it is computed
-from: each act in the state the acts before it leave, a join's inputs, a
-loop's header with its next-header inputs' states, and a call. A further
+from: each act in the state the acts before it leave, a join's inputs, each
+with the referents' roots (`State.knownRooted`), a loop's header with its
+next-header inputs' states and what they keep of the entering state
+(`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`), and a call. A further
 iteration reads the endpoints a counted loop took as it was entered, and what
 the invariants read, the counter apart, so the names that read them stand for
 the same roots there. -/
@@ -2045,7 +2087,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
   | .join j f ins =>
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
       match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
-      | some fs, some sts => joinFormed j fs sts
+      | some fs, some sts => joinFormed j fs sts && sts.all (·.knownRooted)
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
@@ -2053,9 +2095,11 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
       ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown reads) &&
-        nexts.all fun s => s.namedPlacesKnown h.endpoints &&
+        (nexts.all fun s => s.namedPlacesKnown h.endpoints &&
           (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
-            s.names.lookup y == (st.applyAll acts).names.lookup y)).getD true
+            s.names.lookup y == (st.applyAll acts).names.lookup y) &&
+        (h.binderOwn (st.applyAll acts) names && nexts.all (h.keptBy (st.applyAll acts))) &&
+        h.keptByNexts (st.applyAll acts) nexts)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&
