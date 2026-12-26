@@ -1873,17 +1873,12 @@ theorem Base.leads_sound (B : Base E v entry now hist) {ty : σ.Ty} {path : SPat
             obtain ⟨⟨⟨hst, hent⟩, hsl⟩, hpats⟩ := hc
             have hent : entering ∈ m := by simpa using hent
             refine ⟨same hst, fun w hw => ?_⟩
-            have hcs : ∀ c ∈ pats, c.word = none ∧ c.above = none ∧ leadsPast path c.path = true := by
-              intro c hcm
-              have h1 := List.all_eq_true.1 hpats c hcm
-              rw [Bool.and_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isNone_iff_eq_none] at h1
-              exact ⟨h1.1.1, h1.1.2, h1.2⟩
+            have hcs : ∀ c ∈ pats, leadsPast path c.known = true := List.all_eq_true.1 hpats
             have hp : ¬ pats.any (·.whole) = true := by
               intro h1
               obtain ⟨c, hcm, h1⟩ := List.any_eq_true.1 h1
-              obtain ⟨hw1, ha1, h2⟩ := hcs c hcm
-              have h3 : c.path = [] := by simpa [ChangedPlace.whole, hw1, ha1] using h1
-              rw [h3] at h2
+              have h2 := hcs c hcm
+              rw [ChangedPlace.eq_of_whole h1] at h2
               exact hpath (past_nil h2)
             by_cases hcase : contentValue (evalAll σ v E.st) entering = none ∨ ∀ x, v.own name ≠ some (.owned x)
             · have h1 := StateProof.Iterations.header_entering B.wf v hn hp hcase

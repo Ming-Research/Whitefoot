@@ -7201,11 +7201,12 @@ open EqualExtents
 def temp := operands.perform (formSlice left 1)
 def original := witnessFor [slot 0] 1
 def other := witnessFor [slot 1] 1
--- Coverage alone cannot tell which length-one range the preceding
--- act formed. The declaration observes that difference.
-#guard covers temp machine original && covers temp machine other
+-- The state gives a length-one range the element its act formed it of, and
+-- no content where the values hold another, wherever the frame's reference is.
+#guard covers temp machine original && !covers temp machine other
 #guard realizesSlice left [slot 0] 1 && !realizesSlice left [slot 1] 1
-#guard !covers (named left) (withBinding 7) original && covers (named left) (withBinding 7) other
+#guard !covers (named left) (withBinding 7) original && !covers (named left) (withBinding 7) other
+#guard covers (named right) (withBinding 7) other
 
 example : ActOutput operands (formSlice left 1) original original :=
   ⟨fun _ _ => rfl, fun _ _ => rfl⟩
