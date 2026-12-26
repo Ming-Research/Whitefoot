@@ -294,9 +294,9 @@ def CutAt (tc : TypeCells T) (val : Valuation) (s t : Store) (D : List Place) (x
 theorem CutAt.cons {x : Sel} {r : StepR T} {ts : List (StepR T)}
     (fits : ∀ q b a, x = .one q → r.baseTy? = some b → ownedAt t q = some a → Shaped tc b a)
     (heads : ∀ c, x = .one c → r.baseTy?.isSome = true → SameHead tc s t c)
-    (next : variantHeld t x r → ∀ y, selStep tc val t x r = some y → CutAt tc val s t D y ts) :
+    (next : tagHeld t x r → ∀ y, selStep tc val t x r = some y → CutAt tc val s t D y ts) :
     CutAt tc val s t D x (r :: ts) := by
-  by_cases go : variantHeld t x r ∧ ∃ y, selStep tc val t x r = some y
+  by_cases go : tagHeld t x r ∧ ∃ y, selStep tc val t x r = some y
   · obtain ⟨vh, y, hy⟩ := go
     obtain ⟨k, f, h, ends⟩ := next vh y hy
     refine ⟨k + 1, ⟨fits, fun _ y' hy' => ?_⟩, ⟨heads, fun _ y' hy' => ?_⟩, ?_⟩

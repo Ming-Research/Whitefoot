@@ -110,7 +110,7 @@ the values hold the variants the path is taken of. -/
 def FitsAlong (Fit : T → Owned → Prop) : Sel → List (StepR T) → Prop
   | _, [] => True
   | x, s :: ss => (∀ q b a, x = .one q → s.baseTy? = some b → ownedAt st q = some a → Fit b a) ∧
-      (variantHeld st x s → ∀ y, selStep tc val st x s = some y → FitsAlong Fit y ss)
+      (tagHeld st x s → ∀ y, selStep tc val st x s = some y → FitsAlong Fit y ss)
 
 /-- The steps lead from `x` to `y`, each within its bounds and shape. -/
 def StandsFrom [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : Sel) : Prop :=
@@ -155,7 +155,7 @@ theorem Lies.on {x : Sel} {ts : List (StepR T)} {support : Bool} {z : Place} (h 
   h.imp (fun ⟨hs, k, h, _⟩ => ⟨hs, k, h⟩) fun ⟨y, h, _, e, he, hc⟩ => ⟨y, h, e, he, hc⟩
 
 omit [DecidableEq T] in
-theorem variants_cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} (variant : variantHeld st x s)
+theorem variants_cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} (variant : tagHeld st x s)
     (hx : selStep tc val st x s = some x') (h : VariantsHeld tc val st x' ts) : VariantsHeld tc val st x (s :: ts) := by
   refine ⟨variant, fun y hy => ?_⟩
   rw [hx] at hy
@@ -163,7 +163,7 @@ theorem variants_cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} (variant 
   exact h
 
 theorem Lies.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {support : Bool} {z : Place}
-    (bound : x.stepBound tc val st s = true) (shaped : x.stepShaped tc val st s = true) (variant : variantHeld st x s)
+    (bound : x.stepBound tc val st s = true) (shaped : x.stepShaped tc val st s = true) (variant : tagHeld st x s)
     (hx : selStep tc val st x s = some x') (h : Lies tc val st x' ts support z) :
     Lies tc val st x (s :: ts) support z := by
   rcases h with ⟨hs, k, h, vs⟩ | ⟨y, h, vs, e, he, hc⟩
@@ -179,7 +179,7 @@ theorem Lies.here (p : Place) (ts : List (StepR T)) : Lies tc val st (.one p) ts
 
 /-- One step that selects the elements below which the place lies. -/
 theorem Lies.last {x y : Sel} {s : StepR T} {support : Bool} {z e : Place} (bound : x.stepBound tc val st s = true)
-    (shaped : x.stepShaped tc val st s = true) (variant : variantHeld st x s) (hx : selStep tc val st x s = some y)
+    (shaped : x.stepShaped tc val st s = true) (variant : tagHeld st x s) (hx : selStep tc val st x s = some y)
     (he : e ∈ y.places) (hc : e.covers z = true) : Lies tc val st x [s] support z :=
   Or.inr ⟨y, Or.inl (StandsFrom.cons bound shaped hx ⟨rfl, rfl⟩), variants_cons variant hx trivial, e, he, hc⟩
 
@@ -320,7 +320,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
     · exact mark _ hx rfl rfl
     · split at hx
       · rename_i tagged
-        have variant : variantHeld st (.one p) (.payload v i : StepR T) := by
+        have variant : tagHeld st (.one p) (.payload v i : StepR T) := by
           have e := beq_iff_eq.1 (Bool.and_eq_true_iff.1 tagged).2
           rw [named] at e
           exact Option.bind_eq_some_iff.1 e.symm

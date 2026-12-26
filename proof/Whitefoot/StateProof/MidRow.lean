@@ -189,7 +189,7 @@ def KeepsAlong (tc : TypeCells T) (val : Valuation) (st : Store) (Keeps : Place 
     Sel → List (StepR T) → Prop
   | _, [] => True
   | x, r :: ts => (∀ c, x = .one c → r.baseTy?.isSome = true → Keeps c) ∧
-      (variantHeld st x r → ∀ y, selStep tc val st x r = some y → KeepsAlong tc val st Keeps y ts)
+      (tagHeld st x r → ∀ y, selStep tc val st x r = some y → KeepsAlong tc val st Keeps y ts)
 
 theorem KeepsAlong.take {tc : TypeCells T} {val : Valuation} {st : Store} {Keeps : Place → Prop} :
     ∀ {ts : List (StepR T)} {x : Sel} (k : Nat), KeepsAlong tc val st Keeps x ts →

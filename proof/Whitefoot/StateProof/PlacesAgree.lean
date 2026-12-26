@@ -334,14 +334,14 @@ theorem step_place (laws : StateLaws σ) (named : ∀ x s, pos x s → idx x = s
 
 /-- Whether the value at a selection holds the variant a payload step is taken
 of, as chapter 7 asks of a place an access names (`Query.variant`). -/
-def variantHeld (st : Store) : Sel → StepR T → Prop
+def tagHeld (st : Store) : Sel → StepR T → Prop
   | .one p, .payload v _ => ∃ a, ownedAt st p = some a ∧ a.tag? = some v
   | _, _ => True
 
 /-- Each payload step of a walk is taken of a value that holds its variant. -/
 def VariantsHeld (tc : TypeCells T) (val : Valuation) (st : Store) : Sel → List (StepR T) → Prop
   | _, [] => True
-  | x, s :: steps => variantHeld st x s ∧ ∀ y, selStep tc val st x s = some y → VariantsHeld tc val st y steps
+  | x, s :: steps => tagHeld st x s ∧ ∀ y, selStep tc val st x s = some y → VariantsHeld tc val st y steps
 
 /-- A path of steps below a value: chapter 9 comes to one place below it, and
 the state goes on from the same part after some support. -/
@@ -376,7 +376,7 @@ theorem path_place [DecidableEq T] (laws : StateLaws σ)
     rw [walk_cons] at hX
     simp only [stepsHeld, Bool.and_eq_true] at held
     obtain ⟨⟨bound, shaped⟩, held⟩ := held
-    obtain ⟨holds, onward⟩ : variantHeld st (.one p) r ∧
+    obtain ⟨holds, onward⟩ : tagHeld st (.one p) r ∧
         ∀ y, selStep tc val st (.one p) r = some y → VariantsHeld tc val st y (steps ++ back) := variants
     cases hx : selStep tc val st (.one p) r with
     | none =>
