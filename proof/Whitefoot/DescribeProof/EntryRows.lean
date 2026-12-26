@@ -40,9 +40,7 @@ theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller 
     execRow r (sourceRowOf (R.params src) (R.source src) posInfo p act) s [] = .ok store events ctl := by
   change execRow r ((R.code src).rowAt p act) s [] = _ at ran
   cases site : (R.code src).siteAt p with
-  | none =>
-    rw [SiteCode.rowAt_base site act] at ran
-    exact ran
+  | none => exact (congrArg (fun row => execRow r row s []) (SiteCode.rowAt_base site act)).symm.trans ran
   | some z =>
     have row : (R.code src).rowAt p act = siteRow (R.params src) (R.source src) z act := by
       simp only [SiteCode.rowAt, site, caller]
@@ -184,13 +182,13 @@ theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises
       given, callee, taken, wellFormed, folds, covers⟩
   rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
   · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
-      (source_begins caller (fun no => no) row.ran), ?_⟩
+      (source_begins caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
     · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state traced store
         events _ row.ran rfl).2
     · cases no
   · refine ⟨true, EntryCalls.row_begins h.accepts h.reads caller state
-      (source_begins caller (fun no => no) row.ran), ?_⟩
+      (source_begins caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨no, _⟩ | ⟨_, starts⟩)
     · cases no
     · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state traced store events
