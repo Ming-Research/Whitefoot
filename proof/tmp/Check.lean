@@ -82,6 +82,17 @@ def main : IO UInt32 := do
           IO.println s!"PROBE {pr.id} {f.2} items {a.items.length} {b.items.length}"
           for (x, y) in a.items.zip b.items do
             unless x == y do IO.println (diffAt (flat (reprStr x)) (flat (reprStr y)))
+        for (x, y) in r.decls.zip got.decls do
+          for a in x.argumentSites do unless y.argumentSites.contains a do IO.println s!"ARG {path} {x.name} {reprStr a.1} {a.2.argument.start} {a.2.argument.stop} R {(y.argumentSites.lookup a.1).map fun b => (b.argument.start, b.argument.stop)}"
+          for a in x.rawArgSites do unless y.rawArgSites.contains a do IO.println s!"RAW {path} {x.name} {a.1} {a.2.start} {a.2.stop}"
+          for a in x.rawQualifierSites do unless y.rawQualifierSites.contains a do IO.println s!"RAWQ {path} {x.name} {a.1} {a.2.start} {a.2.stop}"
+          for (a, b) in (x.header.generics.zip y.header.generics) do
+            unless a.site.isNone || a.site == b.site do IO.println s!"GEN {path} {x.name} {a.name}"
+            unless a.groupSite.isNone || a.groupSite == b.groupSite do IO.println s!"GROUP {path} {x.name} {a.name}"
+          let cn (l : List (Modules.Use × Option String)) := l.map fun (u, f) => (reprStr u.kind, f)
+          unless cn x.clientNames == cn y.clientNames do IO.println s!"CLIENT {path} {x.name} {(cn x.clientNames).length} {(cn y.clientNames).length}"
+        for (u, v) in r.uses.zip got.uses do
+          unless u == v do IO.println s!"USESITE {path} {u.site.start} {u.site.stop} {v.site.start} {v.site.stop}"
         let named (l : List Modules.Use) := l.filterMap fun (u : Modules.Use) => match u.kind with | UseKind.path dom q => some (reprStr dom ++ q.text ++ reprStr u.role) | _ => none
         unless named r.uses == named got.uses do IO.println s!"USES {pr.id} {f.2}\n    T {named r.uses}\n    R {named got.uses}"
   IO.println s!"{ok} transcriptions agree apart from sites"

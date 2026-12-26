@@ -367,6 +367,7 @@ import Fixtures.ViewsGuards
 import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.ReadForms
+import Fixtures.ReadPrograms
 import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns

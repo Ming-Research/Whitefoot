@@ -1,0 +1,164 @@
+import Fixtures.Chapter6
+import Fixtures.ReadForms
+import Whitefoot.ReadRecords.InstanceNames
+
+/-!
+# Programs read from their bytes
+
+`readProgram` and its list of unread forms on small build inputs, the
+judgments of chapter 6 on records the reader gives, and the names of
+instances.
+-/
+
+namespace Kernel.Modules.Fixtures.Forms
+
+open Kernel.Modules
+open Kernel.ReadRecords (readProgram unreadProgram instanceName unitName calledInstance)
+
+/-! ## The bound unit's unread forms -/
+
+def inputOf (main : Main) (dirs : List DirId) (files : List (FileId × String))
+    (given : List (FileId × String) := files) : SourceProgram :=
+  { host := { dirs, files := files.map (·.1) }, stdRoot := stdDir, main,
+    records := given.map fun (f, s) => (f, if f.2 == "modules.wfg" then .graph else .source, bytesOf s) }
+
+def mainFile : FileId := ([], "main.wf")
+def libFile (m n : String) : FileId := (stdDir ++ [m], n)
+
+/-- A bundle whose `main` calls `callee`. -/
+def callerText (callee : String) : FileId × String :=
+  (mainFile, "fn main() -> result: unit pure {\n  " ++ callee ++ "();\n  return unit;\n}\n")
+
+/-- A library of two modules, the second with an `atomic` statement in a
+body. -/
+def library : List (FileId × String) :=
+  [((stdDir, "modules.wfg"), "pkg::a: [];\npkg::b: [];\n"),
+   (libFile "a" "module.wfm", "public fn g() -> result: unit pure doc \"Gives unit.\";\n"),
+   (libFile "b" "module.wfm", "public fn h() -> result: unit pure doc \"Gives unit.\";\n"),
+   (libFile "b" "b.wf", "fn h() -> result: unit pure {\n  atomic x = &y {\n    g();\n  }\n  return unit;\n}\n")]
+
+def libraryDirs : List DirId := [[], stdDir, stdDir ++ ["a"], stdDir ++ ["b"]]
+
+/-- The unread forms of a bundle calling `callee`, each with its file, when
+the build gives the records `keep` leaves. -/
+def leftUnread (callee : String) (given : List (FileId × String) → List (FileId × String) := id) :
+    List (FileId × ReadRecords.Form) :=
+  let files := callerText callee :: library
+  (unreadProgram (inputOf (.bundle [mainFile]) libraryDirs files (given files))).map fun u => (u.site.file, u.form)
+
+def without (f : FileId) (l : List (FileId × String)) : List (FileId × String) := l.filter (·.1 != f)
+def twice (f : FileId) (l : List (FileId × String)) : List (FileId × String) := l ++ l.filter (·.1 == f)
+
+-- a module the bundle does not reach leaves nothing, whatever its records are
+#guard leftUnread "std::a::g" == []
+#guard leftUnread "std::a::g" (without (libFile "b" "b.wf")) == []
+#guard leftUnread "std::a::g" (twice (libFile "b" "module.wfm")) == []
+-- one that it reaches gives its forms and its files without one record
+#guard leftUnread "std::b::h" == [(libFile "b" "b.wf", .atomicStmt)]
+#guard leftUnread "std::b::h" (without (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .missingRecord)]
+#guard leftUnread "std::b::h" (twice (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .repeatedRecord)]
+#guard leftUnread "std::a::g" (without (libFile "a" "module.wfm")) == [(libFile "a" "module.wfm", .missingRecord)]
+#guard leftUnread "std::a::g" (twice (stdDir, "modules.wfg")) == [((stdDir, "modules.wfg"), .repeatedRecord)]
+#guard leftUnread "std::a::g" (twice mainFile) == [(mainFile, .repeatedRecord)]
+#guard leftUnread "std::a::g" (without mainFile) == [(mainFile, .missingRecord)]
+
+/-- A module program of two packages' worth of files: the root module and
+`pkg::b`, whose body has the form. -/
+def moduleInput (given : List (FileId × String) → List (FileId × String) := id) : SourceProgram :=
+  let files : List (FileId × String) :=
+    [(([], "modules.wfg"), "pkg::b: [];\npkg: [pkg::b];\n"),
+     (([], "module.wfm"), "public fn run() -> result: unit pure doc \"Runs.\";\n"),
+     (([], "main.wf"), "fn run() -> result: unit pure {\n  pkg::b::h();\n  return unit;\n}\n"),
+     ((["b"], "module.wfm"), "public fn h() -> result: unit pure doc \"Gives unit.\";\n"),
+     ((["b"], "b.wf"), "fn h() -> result: unit pure {\n  let t = spawn g();\n  return unit;\n}\n")]
+  inputOf (.graph []) (([] : DirId) :: ["b"] :: libraryDirs.drop 1) (files ++ library) (given (files ++ library))
+
+#guard (unreadProgram moduleInput).map (fun u => (u.site.file, u.form)) == [((["b"], "b.wf"), .spawnCall)]
+#guard (unreadProgram (moduleInput (without (["b"], "b.wf")))).map (·.form) == [.missingRecord]
+#guard (readProgram moduleInput).graphs.map (·.1) == [[], stdDir]
+#guard (readProgram moduleInput).records.length == 7
+
+/-- A file at the place of the bundle's interface is no record of it
+[MOD-2]. -/
+def besideInterface : Program :=
+  readProgram (inputOf (.bundle [mainFile]) libraryDirs
+    (callerText "std::a::g" :: (([], "module.wfm"), "struct T {\n  a: u8;\n}\n") :: library))
+
+#guard (besideInterface.view ([], "module.wfm")).items.isEmpty
+#guard (besideInterface.view mainFile).decls.map (·.name) == ["main"]
+
+/-! ## Verdicts on read records -/
+
+def headText : String :=
+  "alias ExitStatus = std::process::ExitStatus; alias exit_status = std::process::exit_status; "
+
+def mainText : String := " fn main() -> status: ExitStatus pure { return exit_status(code: 0_u8); }"
+
+def programOf (src : String) : Program := bundleProgram file (recordOf (headText ++ src ++ mainText))
+
+/-- The rule and the condition a read program is refused by. -/
+def refusal (src : String) : Option (String × Option String) :=
+  match runProbe (programOf src) with
+  | .reject r => some (r.rule, r.payload.head?)
+  | _ => none
+
+def accepted (src : String) : Bool := match runProbe (programOf src) with
+  | .accept => true
+  | _ => false
+
+/-- A function that introduces an interface of `header` with `args`. -/
+def introduces (args : String) (header : String := "T") : String :=
+  s!"interface G<{header}> \{ } struct U \{ a: u8; } fn use_it<interface G<{args}>>() -> result: unit pure \{ return unit; }"
+
+-- an introduction writes fresh names alone [FN-3]
+#guard accepted (introduces "A")
+#guard accepted (introduces "A, n" "T, const n: u8")
+#guard refusal (introduces "Box<u8>") == some ("FN-3", some "condition 3")
+#guard refusal (introduces "pkg::U") == some ("FN-3", some "condition 3")
+#guard refusal (introduces "fn main") == some ("FN-3", some "condition 3")
+#guard refusal (introduces "u8") == some ("FN-3", some "condition 3")
+-- as many names as the header takes do not make up for another argument
+#guard refusal (introduces "A, Box<u8>") == some ("FN-3", some "condition 3")
+
+/-! ## The names of instances [FN-2, FN-6] -/
+
+def namedText : String :=
+  "fn keep<T>(value: T) -> result: T pure { return move value; } " ++
+  "fn through<T>(value: T) -> result: T pure { let kept = keep::<T>(value: move value); return move kept; } " ++
+  "fn both() -> result: unit pure { let a = keep::<u8>(value: 1_u8); let b = keep::<u64>(value: 1_u64); " ++
+  "let c = keep::<u8>(value: 2_u8); let d = through::<u8>(value: 3_u8); let e = main(); return unit; }"
+
+def named : Program := (programOf namedText).typed fixtureParams l3Fixture
+
+def bothRef : DeclRef := .decl rootMod "both"
+def both : Inst := ⟨bothRef, [], []⟩
+
+def reached : List Inst := (closure fixtureParams 100 named bothRef).map (·.1)
+
+/-- The instance each call of an instance's body selects, by the call's
+written place. -/
+def selected (i : Inst) : List (Option Inst) :=
+  let calls := match definitionOf named i.fn with
+    | some (_, _, d) => d.writtenCalls.map (·.2.site)
+    | none => []
+  calls.map (calledInstance fixtureParams named i)
+
+def keepOf (t : String) : Inst := ⟨.decl rootMod "keep", [prim t], []⟩
+def throughOf (t : String) : Inst := ⟨.decl rootMod "through", [prim t], []⟩
+def mainInst : Inst := ⟨.decl rootMod "main", [], []⟩
+
+#guard selected both == [some (keepOf "u8"), some (keepOf "u64"), some (keepOf "u8"), some (throughOf "u8"), some mainInst]
+-- a generic caller's call names the instance its own actuals give
+#guard selected (throughOf "u8") == [some (keepOf "u8")]
+-- each instance reached has a name of its own, and the entry alone is `main`
+#guard [both, keepOf "u8", keepOf "u64", throughOf "u8", mainInst].all reached.contains
+#guard (reached.map (unitName both)).eraseDups.length == reached.length
+#guard reached.filter (unitName both · == "main") == [both]
+#guard unitName mainInst mainInst == "main" && unitName both mainInst != "main"
+-- the functions two modules give one name
+#guard instanceName ⟨.decl ⟨[], ["a"]⟩ "helper", [], []⟩ != instanceName ⟨.decl ⟨[], ["b"]⟩ "helper", [], []⟩
+#guard instanceName ⟨.decl ⟨["a"], []⟩ "helper", [], []⟩ != instanceName ⟨.decl ⟨[], ["a"]⟩ "helper", [], []⟩
+#guard instanceName ⟨.prel "place_back", [prim "u8"], []⟩ != instanceName ⟨.prel "place_back", [prim "u64"], []⟩
+#guard instanceName ⟨bothRef, [], [keepOf "u8"]⟩ != instanceName ⟨bothRef, [], [keepOf "u64"]⟩
+
+end Kernel.Modules.Fixtures.Forms

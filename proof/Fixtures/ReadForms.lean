@@ -16,7 +16,7 @@ a form added to the grammar fails here until a case has it.
 namespace Kernel.Modules.Fixtures.Forms
 
 open Kernel.Modules
-open Kernel.ReadRecords (readItem unreadIn readGraph unreadGraph Form)
+open Kernel.ReadRecords (readItem unreadIn readGraph unreadGraph)
 
 /-- The trees of a source text's items, whatever its layout. -/
 def treeFrom (start src : String) : Option Tree :=
@@ -342,7 +342,7 @@ def bodies : List (String × List StmtW) := [
 /-! ## The forms the view does not hold -/
 
 /-- Each text with the text of every form it leaves unread, in order. -/
-def unreads : List (String × List (Form × String)) := [
+def unreads : List (String × List (ReadRecords.Form × String)) := [
   ("f(); atomic a = &b { f(); } f();", [(.atomicStmt, "atomic a = &b { f(); }")]),
   ("atomic a = &b, c = &d.e when a < c { } atomic a = &b { spawn f(); f(); }",
     [(.atomicStmt, "atomic a = &b, c = &d.e when a < c { }"), (.atomicStmt, "atomic a = &b { spawn f(); f(); }")]),
