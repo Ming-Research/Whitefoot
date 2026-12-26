@@ -2260,16 +2260,27 @@ impl<'unit> DeclarationInventory<'unit> {
                     {
                         return self.issue_origin_node(&field.origin, invalid());
                     }
-                    if let Some(bound) = earlier
+                    // The draft's other results are roots of the clause too;
+                    // the routed one's name is free, as the fields' names
+                    // stand in its place [REL-3].
+                    let others = record
+                        .result_binders
                         .iter()
-                        .find(|bound| bound.candidate.spelling == field.candidate.spelling)
+                        .enumerate()
+                        .filter(|(position, _)| {
+                            self.rule_set() == crate::RuleSet::Draft && *position != ordinal as usize
+                        })
+                        .map(|(_, result)| result);
+                    if let Some(bound) = others
+                        .chain(earlier.iter().map(|bound| &bound.candidate))
+                        .find(|bound| bound.spelling == field.candidate.spelling)
                     {
                         return Checker::issue_origin(
                             SemanticRule::Fn9,
                             &field.candidate.origin,
                             SemanticIssueKind::PostconditionCandidateNotFresh {
                                 spelling: field.candidate.spelling.clone(),
-                                conflicts: vec![bound.candidate.origin.clone()],
+                                conflicts: vec![bound.origin.clone()],
                             },
                         );
                     }
