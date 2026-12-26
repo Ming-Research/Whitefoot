@@ -15,7 +15,8 @@ proved.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
 - `FormsTakeActs`: each form of a statement, from those before it. It is cut
-  after the step that executes the row. `FormsReachEdges` (#2025) says that the
+  after the step that executes the row. `FormsReachEdges` (#2025, and #2122 to
+  #2124 for three groups of forms) says that the
   step takes the acts of an edge, and `EdgesReachArrivals` (#2026) that the
   machine at the next arrival is what they leave. `LEAN-L8/1911.md` says why it
   is cut there. `FormsReachEdges` is proved in four groups of forms
