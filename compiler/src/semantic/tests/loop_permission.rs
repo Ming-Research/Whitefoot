@@ -3203,7 +3203,7 @@ fn indexed_marks_and_record_fields_retain_their_family_contracts() {
     assert_eq!(maps.verdict, Verdict::Granted);
     assert_eq!(maps.indexed.len(), 2);
     let families = loops(&table, "reduce");
-    let judged = families[0];
+    let judged = &families[0];
     assert_eq!(judged.verdict, Verdict::Granted);
     assert_eq!(judged.indexed.len(), 2);
     assert_eq!(judged.indexed[0].root, judged.indexed[1].root);

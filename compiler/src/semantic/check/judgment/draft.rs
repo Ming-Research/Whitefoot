@@ -130,16 +130,14 @@ impl Checker<'_, '_> {
         #[cfg(test)]
         crate::semantic::kernel::permission::recording::record_overlap(&functions, boundaries, &overlap);
         prepare_storage_ledger(&mut overlap, &PermissionLedgerSource { tree: &self.types.declarations.tree })?;
+        #[cfg(test)]
+        let permission =
+            crate::semantic::overlap::table::PermissionTable::of(&functions, boundaries, answered.into_iter(), &overlap);
         Ok(Judged {
             functions,
             postcondition_schedule: PostconditionSchedule::default(),
             #[cfg(test)]
-            permission: crate::semantic::overlap::table::PermissionTable::of(
-                &functions,
-                boundaries,
-                answered.into_iter(),
-                &overlap,
-            ),
+            permission,
             overlap,
             permission_ledger,
         })

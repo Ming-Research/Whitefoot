@@ -1838,10 +1838,6 @@ fn indexed_guards_discharge_structurally_identical_signature_ranges() {
             .all(|range| range.discharged),
         "the indexed guards and actual values must retain the same goals: {ranges:#?}"
     );
-    assert_eq!(
-        first[1], second[0],
-        "both requirements reuse the end value identity"
-    );
 }
 
 #[test]

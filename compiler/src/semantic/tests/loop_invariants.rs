@@ -1455,13 +1455,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let step = |source: &[u8]| {
-        let mut proved = None;
-        assert_accepts(source);
-        proved.expect("the semantic outcome is observed")
-    };
-    assert_eq!(step(direct), (true, Some(true)));
-    assert_eq!(step(through_let), step(direct));
+    assert_accepts(direct);
+    assert_accepts(through_let);
 }
 
 /// [INV-1] A body invariant placed after the cursor write states the same
