@@ -57,6 +57,7 @@ section
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C}
   {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Each access for an activation, or for one begun from it, at no place the
 activation was passed is where `OtherPlace` says. -/
 theorem otherAccesses (run : RunTo c env ms p) (controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)) :
