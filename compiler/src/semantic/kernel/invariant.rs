@@ -206,6 +206,37 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     }))
 }
 
+/// `invariant`, a type's, as a requirement of a function whose one parameter is
+/// its binder [REL-3].
+pub(crate) fn of_parameter(invariant: Contract) -> Contract {
+    let subject = Subject {
+        root: Root::Parameter(0),
+        version: Version::Entry,
+        referent: false,
+    };
+    let lifting = Lifting {
+        subject: &subject,
+        path: &[],
+        shift: 0,
+        clause: false,
+        offsets: RefCell::default(),
+        applications: RefCell::default(),
+    };
+    let mut contract = invariant;
+    contract.formed = contract.formed.map(|formed| formed.map_keys(&mut |read| Linear::term(lifting.read(read))));
+    for (read, _) in &mut contract.reads {
+        *read = lifting.read(read);
+    }
+    for subscript in &mut contract.subscripts {
+        subscript.base = lifting.read(&subscript.base);
+        subscript.offset = lifting.linear(&subscript.offset);
+    }
+    for payload in &mut contract.payloads {
+        payload.base = lifting.read(&payload.base);
+    }
+    contract
+}
+
 /// The read of the part `carried`'s path reaches below `subject`, holding
 /// where the path is defined.
 pub(crate) fn part(carried: &Carried, subject: &Subject) -> Read {

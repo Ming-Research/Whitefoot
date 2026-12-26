@@ -574,6 +574,56 @@ fn a_payload_a_relation_reads_owes_its_variant() {
     assert!(step.contains(at) && failure.to_string().contains("s is Low"), "{at}: {failure}");
 }
 
+/// [REL-3, REL-4] what a type's invariant reads is owed at the type's
+/// declaration, where the type's earlier invariants hold and nothing else
+/// does, at a generic struct's symbolic instance and at each concrete one.
+#[test]
+fn a_type_invariant_s_reads_are_judged_at_its_declaration() {
+    let made = "fn make(i: u64) -> r: Low pure {\n  return Low(value: 1_u64, at: i);\n}\n";
+    let low = |invariants: &str| format!("{TABLE}struct Low {{\n  value: u64;\n  at: u64;\n{invariants}}}\n\n");
+    let generic = |invariants: &str| {
+        format!("{TABLE}struct Low<T: copy> {{\n  tag: T;\n  value: u64;\n  at: u64;\n{invariants}}}\n\nfn keep(low: Low<u8>) -> r: unit pure {{\n  return unit;\n}}\n")
+    };
+    let sized = |invariants: &str| {
+        format!("struct Row<const n: u64> {{\n  cells: Array<u64, n>;\n  at: u64;\n{invariants}}}\n\nfn keep(row: Row<4>) -> r: unit pure {{\n  return unit;\n}}\n")
+    };
+    let rows = |invariants: &str| {
+        format!("struct Rows {{\n  rows: Slots<Slots<u8, 8>, 4>;\n  cells: Array<u8, 8>;\n  at: u64;\n{invariants}}}\n")
+    };
+    let slot = |clause: &str| format!("struct Held {{\n  slot: Option<u64>;\n  invariant low(v): v.slot.Some.value <= {clause};\n}}\n");
+    let read = "  invariant low(v): v.value <= table[v.at];\n";
+    let inside = "  invariant inside(it): it.at < 4_u64;\n";
+    let first = "  invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;\n";
+    let bound = "  invariant inside(it): it.at < it.rows.len;\n";
+    let at = Some(("REL-6", "[v.at]"));
+    hold(&[
+        ("no bound", low(read), at),
+        ("no bound, with a construction", format!("{}{made}", low(read)), at),
+        ("an earlier bound", low(&format!("{inside}{read}")), None),
+        ("a later bound", low(&format!("{read}{inside}")), at),
+        ("an earlier bound that is too weak", low(&format!("  invariant inside(it): it.at <= 4_u64;\n{read}")), at),
+        ("no bound, generic", generic(read), at),
+        ("an earlier bound, generic", generic(&format!("{inside}{read}")), None),
+        ("a const parameter's bound", sized("  invariant inside(it): it.at < n;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n"), None),
+        ("no bound under a const parameter", sized("  invariant low(v): v.cells[v.at] <= 9_u64;\n"), at),
+        ("a payload", slot("table[1_u64]").replace("struct", &format!("{TABLE}struct")), Some(("REL-6", ".Some.value"))),
+        ("a payload in a relation every value satisfies", slot("18446744073709551615_u64"), Some(("REL-6", ".Some.value"))),
+        ("a range's end, bounded", rows(&format!("{bound}{first}")), None),
+        ("a subscript in a conclusion", low("  invariant(v): forall low(k in 0_u64..v^.at): v^.value <= table[k];\n"), None),
+    ]);
+    // A range clause's reads are located at the clause.
+    let (failure, _) = rejected(&program(&rows(first)), RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    // Each invariant's text names the value by its own binder.
+    let two = "  invariant inside(it): it.at < 9_u64;\n  invariant low(v): v.value <= table[v.at];\n";
+    let (failure, _) = rejected(&program(&low(two)), RuleSet::Draft);
+    let text = failure.to_string();
+    assert!(text.contains("v.at < table.len") && !text.contains("it.at <"), "{text}");
+    // The active rules' own rejection of the form is unchanged.
+    let (failure, _) = rejected(&program(&low(read)), RuleSet::Active);
+    assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
+}
+
 /// [REL-1, MSR-3] an entry former around a definition's name reads at entry
 /// what the definition stands for, a reference or a place; one around the name
 /// of anything else is refused at the former.

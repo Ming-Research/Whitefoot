@@ -24,6 +24,7 @@ use crate::semantic::kernel::certificate::recording::{
 };
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
 use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets, Owner};
+use crate::semantic::kernel::invariant::of_parameter;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Bound, Formed as FormedRelation, Linear, Meaning, PayloadRead, RangeClause, Read, Relation, Root,
@@ -97,6 +98,16 @@ impl Contract {
     pub(crate) fn selections(&self) -> Vec<Selection<'_>> {
         selections(&self.subscripts, &self.payloads)
     }
+
+    /// Whether the relation owes a read at an entry it holds from: any it
+    /// selects, or in a range clause one in its ranges, whose guards and
+    /// conclusions owe none [REL-4].
+    fn owes_reads(&self) -> bool {
+        match &self.formed {
+            Ok(FormedRelation::Forall(clause)) => clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()),
+            _ => !self.selections().is_empty(),
+        }
+    }
 }
 
 /// Which clause of a contract, or which invariant of a body, a relation
@@ -137,6 +148,9 @@ pub(crate) struct ContractTable {
     certificates: HashMap<FunctionId, Vec<WrittenCertificate>>,
     /// Each type invariant's name, by the struct that declares it [PRF-2].
     invariant_names: Vec<TypeInvariantName>,
+    /// Whether the requirements here are the invariants of a type, over the
+    /// one parameter of a function ([`Self::invariants_as_requirements`]).
+    of_type: bool,
 }
 
 impl ContractTable {
@@ -179,6 +193,32 @@ impl ContractTable {
             invariant_names: unit.invariant_names.clone(),
             ..self
         }
+    }
+
+    /// The active invariants `nominal` declares as the requirements of `to`, a
+    /// function whose one parameter is their binder, where one of them owes a
+    /// read [REL-3, REL-4]; `None` where none does. The table holds no type's
+    /// invariants, so the parameter carries none: only the earlier ones of the
+    /// type hold where one is judged.
+    pub(crate) fn invariants_as_requirements(&self, nominal: NominalId, to: FunctionId) -> Option<Self> {
+        let invariants = self.invariants(nominal).iter().filter(|invariant| !invariant.inactive);
+        let mut requires = invariants.cloned().map(of_parameter).collect::<Vec<_>>();
+        if !requires.iter().any(Contract::owes_reads) {
+            return None;
+        }
+        for contract in &mut requires {
+            contract.moved = !contract.range;
+        }
+        Some(Self {
+            requires: HashMap::from([(to, requires)]),
+            of_type: true,
+            ..Self::default()
+        })
+    }
+
+    /// The place the relations kept as requirements are written in.
+    pub(crate) const fn entry_place(&self) -> RelationPlace {
+        if self.of_type { RelationPlace::TypeInvariant } else { RelationPlace::Requirement }
     }
 
     /// The name and the declaring struct of the type invariant whose relation
@@ -827,6 +867,12 @@ pub(crate) fn unrecorded_requirement(
     at: Point,
     contract: &Contract,
 ) -> Result<(), StateFailure> {
+    let place = walk.context.contracts.entry_place();
+    if place == RelationPlace::TypeInvariant {
+        // Each invariant names the one value by a binder of its own.
+        walk.spelled.clear();
+        walk.named.clear();
+    }
     let fact = match &contract.formed {
         Err(why) => {
             walk.sources.unformed.push(Unsupported::Unformed(why.clone()));
@@ -863,7 +909,7 @@ pub(crate) fn unrecorded_requirement(
         Ok(FormedRelation::Plain(relation)) => {
             let binder = Binder::Body { at, results: None };
             for selection in contract.selections() {
-                match selection_goal(walk, state, &binder, RelationPlace::Requirement, contract, selection, &[])? {
+                match selection_goal(walk, state, &binder, place, contract, selection, &[])? {
                     Ok(formed) => {
                         let formed = Formed {
                             relation: Some(contract.node.clone()),
@@ -1906,10 +1952,10 @@ pub(crate) fn subscript_at<'c>(walk: &Walk<'c>, place: RelationPlace, site: &Nod
 fn written_in<'c>(walk: &Walk<'c>, place: RelationPlace) -> &'c [Contract] {
     let (contracts, function) = (walk.context.contracts, walk.context.function.id);
     match place {
-        RelationPlace::Requirement => contracts.requirements(function),
+        // A type's invariants are judged as requirements.
+        RelationPlace::Requirement | RelationPlace::TypeInvariant => contracts.requirements(function),
         RelationPlace::Postcondition => contracts.postconditions(function),
         RelationPlace::LoopHeaderInvariant => contracts.headers.get(&function).map_or(&[][..], Vec::as_slice),
         RelationPlace::LocalInvariant => contracts.locals.get(&function).map_or(&[][..], Vec::as_slice),
-        RelationPlace::TypeInvariant => &[],
     }
 }

@@ -52,7 +52,8 @@
 //! the earlier requirements [REL-3, REL-4], and no call owes them again. A
 //! signature has no records, so where its contract has a clause the active
 //! checker has no form of, [`TypeContext::entry_verdict`] judges those reads
-//! by the walk alone. A return without an admitted postcondition datum [FN-9]
+//! by the walk alone, and the reads of a type's invariants too, at the type's
+//! declaration. A return without an admitted postcondition datum [FN-9]
 //! is judged under REL-6 when the new checker decides the function. Otherwise
 //! the active rejection stands.
 
@@ -293,14 +294,16 @@ impl TypeContext<'_> {
         Some(Err(issue.map_or_else(|stop| stop, CheckStop::source_issue)))
     }
 
-    /// The verdict of the reads of the requirements of `member`, a signature
-    /// declared at `declaration`, by `sources`, which judged them at the entry
+    /// The verdict of the reads of the relations written in `place` that
+    /// `member`, a signature or a type declared at `declaration`, has as its
+    /// requirements, by `sources`, which judged them at the entry
     /// [REL-3, REL-4]: the first not proved is rejected, and a clause the walk
     /// has no form of stops as unsupported.
     pub(super) fn entry_verdict(
         &self,
         declaration: NodeId,
         member: &CheckedFunction,
+        place: RelationPlace,
         sources: &Sources,
     ) -> Result<(), CheckStop> {
         let failed = sources
@@ -311,7 +314,10 @@ impl TypeContext<'_> {
             .min_by_key(|drafted| drafted.answer.order);
         if let Some(drafted) = failed {
             let missing = SemanticCompilerFailure::ObligationContract;
-            let (kind, place) = clause_kind(drafted).ok_or(missing)?;
+            let kind = match drafted.kind {
+                DraftKind::RangeEndpoints => RecordKind::RangeEndpoints,
+                _ => RecordKind::RelationBounds(place),
+            };
             let by = drafted.owed.as_ref().ok_or(missing)?;
             let failure = Failure { answer: &drafted.answer, owed: Owed::Clause { place, by }, kind, certificate: None };
             return Err(CheckStop::source_issue(self.draft_issue(member, sources, &failure)?));

@@ -7,13 +7,16 @@
 //! is read by the active rules' judgment, which leaves out the requirements
 //! and the types' invariants, so what that one finds contradictory stops as
 //! unsupported. The reads of a member's requirements are judged here too
-//! where the active checker has no form of one of its clauses.
+//! where the active checker has no form of one of its clauses, and those of a
+//! type's invariants, which are owed in the state of a function whose one
+//! parameter is their binder [REL-3].
 
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use super::schedule::CheckerNames;
 use super::{CheckStop, CheckedFunctionInventory, FunctionSignature, TypeContext};
+use crate::syntax::NodeId;
 use crate::semantic::analysis_form::self_call::{ContractInputs, ContractRun, judge_contract, judge_entry};
 use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, SourceNames};
 use crate::semantic::entailment::EntailmentCallee;
@@ -21,11 +24,12 @@ use crate::semantic::goal::CheckedRequirement;
 use crate::semantic::kernel::sources::contracts::ContractTable;
 use crate::semantic::kernel::sources::contradiction::{Contradicted, DeclaredInvariant, Missing, Route};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedNominalKind, CheckedParameter, CheckedType, FunctionId, MovedClause,
+    BindingId, CheckedFunction, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, FunctionId, MovedClause,
+    NominalId,
 };
 use crate::semantic::postcondition::{CheckedPostconditionSelector, RelationTemplate};
 use crate::semantic::{SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature};
-use crate::RuleSet;
+use crate::{DeclarationRole, RuleSet};
 
 /// The repair of a contract the new checker finds contradictory [DIAG-5].
 const REPAIR: &str = "weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type";
@@ -193,7 +197,7 @@ impl TypeContext<'_> {
         let rows = [row];
         if moved.is_some() {
             contracts.move_requirements(MEMBER);
-            self.judge_member_reads(signature, &member, &contracts, &rows)?;
+            self.judge_entry_reads(signature.node, &member, &contracts, &rows)?;
         }
         if contracts.postconditions(MEMBER).is_empty() {
             return Ok(());
@@ -216,11 +220,62 @@ impl TypeContext<'_> {
         self.verdict_of(signature, &run, written.iter().map(|(selector, relation)| (selector, relation)))
     }
 
-    /// [REL-3, REL-4] Judges what each requirement of `member` reads, where the
-    /// ones written before it hold.
-    fn judge_member_reads(
+    /// [REL-3, REL-4] Judges, under the draft's rules, what each active
+    /// invariant that `nominal`, an instance of the struct at `declaration`,
+    /// declares reads, where the ones written before it hold.
+    /// `invariants` are their nodes.
+    pub(super) fn judge_invariant_reads(
         &self,
-        signature: &FunctionSignature,
+        declaration: NodeId,
+        invariants: &[NodeId],
+        nominal: NominalId,
+    ) -> Result<(), CheckStop> {
+        if self.declarations.rule_set() != RuleSet::Draft {
+            return Ok(());
+        }
+        let contracts = self
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .invariants_as_requirements(nominal, MEMBER);
+        let (Some(contracts), Some(first)) = (contracts, invariants.first()) else {
+            return Ok(());
+        };
+        // Without its fact, a later read could fail for this limit alone.
+        if let Some(limited) = contracts.requirements(MEMBER).iter().find(|contract| contract.formed.is_err()) {
+            let node = self.declarations.tree.node_with_path(&limited.node).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedClause, node);
+        }
+        let binder = self.declarations.declaration_at(*first, DeclarationRole::InvariantBinder)?;
+        let ty = CheckedType::Nominal(nominal);
+        let holder = CheckedFunction {
+            parameters: vec![CheckedParameter {
+                name: binder.spelling().to_owned(),
+                declaration: binder.id(),
+                node_path: self.declarations.tree.path(*first)?.clone(),
+                binding: BindingId(0),
+                mode: CheckedMode::Own,
+                ty,
+                range_element: None,
+            }],
+            ..CheckedFunction::declared(
+                MEMBER,
+                binder.id(),
+                binder.module().unwrap_or(crate::ModuleId::BUNDLE_ROOT),
+                &self.checked_type_name(ty)?,
+                CheckedType::Unit,
+            )
+        };
+        let row = EntailmentCallee::from_signature(std::iter::once((binder.id(), CheckedMode::Own, ty)), &[], None);
+        self.judge_entry_reads(declaration, &holder, &contracts, &[row])
+    }
+
+    /// [REL-3, REL-4] Judges what each requirement `contracts` gives `member`,
+    /// declared at `declaration`, reads, where the ones written before it
+    /// hold.
+    fn judge_entry_reads(
+        &self,
+        declaration: NodeId,
         member: &CheckedFunction,
         contracts: &ContractTable,
         callees: &[EntailmentCallee],
@@ -255,12 +310,12 @@ impl TypeContext<'_> {
                 const_generics: &const_generics,
             },
         };
-        let entry = judge_entry(member, self.declarations.tree.path(signature.node)?, &inputs)?;
+        let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs)?;
         match entry {
-            Some(sources) => self.entry_verdict(signature.node, member, &sources),
+            Some(sources) => self.entry_verdict(declaration, member, contracts.entry_place(), &sources),
             None => self
                 .declarations
-                .unsupported(UnsupportedSemanticFeature::UnjudgedClause, signature.node),
+                .unsupported(UnsupportedSemanticFeature::UnjudgedClause, declaration),
         }
     }
 
