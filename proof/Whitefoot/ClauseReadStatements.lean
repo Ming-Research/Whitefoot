@@ -32,9 +32,7 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
   ∃ w, captureContents s h = some w ∧
     match h with
     | .ref _ _ => typedHeld σ (.owned w) ty = true
-    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ∃ el, σ.element ty = some el ∧
-        ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome ∧
-          ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
+    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
 /-- The root `x` of a state holds a value at an arrival [OWN-17], an owned one
