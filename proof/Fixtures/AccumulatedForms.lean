@@ -124,7 +124,7 @@ def readAfter : Source :=
 def copyBesideMark : Source := calling [] ["    let t = s;", "    if i == 2_u64 {", "      set s = 7_u64;", "    }"]
 
 /-- A difference that nothing reads, of the value itself. -/
-def unreadDifference : Source := twoSides ["    let d = s - 1_u64;", "    set s = imax(s, 3_u64);"]
+def unreadDifference : Source := twoSides ["    let d = s - 1_u64;", "    set s = s +wrap 3_u64;"]
 
 def refused : List Refused := [
   { name := "a callee that compares the referent",
@@ -178,7 +178,7 @@ def refused : List Refused := [
       "  if c == 0_u64 {", "    set s = 7_u64;", "  }"], first := [2], run := true },
   { name := "a difference that nothing reads", source := unreadDifference, first := [2], run := true },
   { name := "the same of a temporary",
-    source := twoSides ["    let t = s;", "    let d = t - 1_u64;", "    set s = imax(s, 3_u64);"],
+    source := twoSides ["    let t = s;", "    let d = t - 1_u64;", "    set s = s +wrap 3_u64;"],
     first := [2], run := true }]
 
 /-! ## The sites -/
@@ -263,7 +263,7 @@ def controls : List (String × Bool) := [
   ("taken they are the copies' first values", elementsAre taking [0, 0, 0, 0]),
   ("a member that copies an unmarked cell stops", stopsAt copyBesideMark [1] (.mark (.int 64 false 7)) [1, 0, 0]),
   ("a member that subtracts from the identity stops", 
-    stopsAt unreadDifference [2] (byRow "imax") [2, 0, 0] (run := true))]
+    stopsAt unreadDifference [2] (byRow "+wrap") [2, 0, 0] (run := true))]
 
 def problems : List String :=
   accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++

@@ -205,7 +205,7 @@ theorem view_placed (bindings : x.through = false) {i : Nat} (distinct : x.cells
     exact List.pairwise_iff_getElem.mp distinct j i _ listed lt (beq_iff_eq.mp same)
   have of : x.cellOf (x.cellPlace x.cells[i]) = some i := by
     unfold cellOf cellPlace cellRoot
-    simp only [bindings, Bool.false_eq_true, if_false]
+    simp only [bindings, Bool.false_eq_true, ite_false]
     exact least
   have use : (x.otherRead x.cells[i]).use = .cellRead i false := by
     show ((x.cellOf (x.cellPlace x.cells[i])).map fun i => otherUse i Use.read).getD Use.read = _
