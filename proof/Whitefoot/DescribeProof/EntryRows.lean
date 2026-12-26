@@ -73,7 +73,22 @@ theorem owed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.s
   split at none'
   · rename_i formed
     simp only [Bool.and_eq_true] at formed
-    exact formed.1.2
+    exact formed.1.1.2
+  · cases none'
+
+/-- No name in scope at an accepted call that has a value is a named
+constant's. -/
+theorem owed_apart (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st) :
+    (st.applyAll before).bindingsApart ((st.applyAll before).names.map (·.1)) = true := by
+  have state : (statesOf (R.symbolic src) (R.derives src)).lookup p = some st := state
+  have none' := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 _ (owed_listed h)
+  simp only [state, Option.any_some] at none'
+  split at none'
+  · rename_i formed
+    simp only [Bool.and_eq_true] at formed
+    exact formed.2
   · cases none'
 
 /-- The acts that evaluate a call's arguments are a transfer the judgments

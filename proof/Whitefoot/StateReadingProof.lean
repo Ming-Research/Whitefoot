@@ -146,7 +146,9 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
     (locals : ∀ f pos, sp.localInvariant f pos = none) (separations : ∀ f pos, sp.separation f pos = none)
     (constants : ∀ x, σ.constant x = none)
-    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true) :
+    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true)
+    (integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
+      ty = σ.int bits signed) :
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
@@ -226,6 +228,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+  integers := integers
 
 end Facts
 
@@ -256,6 +259,33 @@ theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
   simp [inRange] at h
   simp [mtTyped, MT.range]
   omega
+
+/-- An integer is a value of its own type alone. -/
+theorem mtTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
+    (h : mtTyped (.int bits signed z) t = true) : t = .owned (.int bits signed) := by
+  unfold mtTyped at h
+  split at h
+  · rename_i b s z' t u heq
+    cases heq
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, _⟩ := h
+    rfl
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · exact absurd h (by simp)
+
+theorem secondCaseTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
+    (h : secondCaseTyped (.int bits signed z) t = true) : t = .owned (.int bits signed) := by
+  unfold secondCaseTyped at h
+  split at h
+  · exact absurd h (by simp [Owned.arraySlots])
+  · exact mtTyped_integer h
 
 theorem ownedTy_some {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
   cases t with
@@ -467,6 +497,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ _ _ _ => mtTyped_integer)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
@@ -584,6 +615,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ _ _ _ => secondCaseTyped_integer)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩

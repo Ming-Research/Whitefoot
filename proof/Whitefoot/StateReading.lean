@@ -228,7 +228,9 @@ named constants hold at the start of an execution.
   the integer it is folded to where it is folded to one, and its type is no
   reference's [CONST-2].
 - `counts`: each value of `u64` is a value of the type a length is read at
-  [MSR-1]. -/
+  [MSR-1].
+- `integers`: an integer's value is of its own type alone, so that a clause
+  given a literal for a name reads what the literal's node holds [TYPE-1]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -279,6 +281,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
+    ty = σ.int bits signed
 
 end Types
 
