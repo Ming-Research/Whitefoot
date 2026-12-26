@@ -3,6 +3,7 @@ import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRootTypes
+import Whitefoot.ViewsProof.Targets
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -887,6 +888,14 @@ call (`ComparedCallsApart`) of an execution that reached no parallel group.
 `lengths` is the limit on lookups beside a measure (`LookupLengthsRead`), which
 #2070 removes; only the proof of `CallWritesApart` may use it.
 
+`appends` and `summaries` say of chapter 9's view what the reading of a program
+gives (#2081): place resolution takes a path step by step, and no path of a row
+or a contract names an unknown descendant. With them EFF-5's judgment of a
+contract's read says what no write of the call lies above (`ReturnsReadThere`).
+`tails` is a limit, as `RowPremises.modeled` is: the construct table has no row
+for `return musttail f(..)`, so the bodies hand over to no activation in place.
+#1848 writes the row and removes it.
+
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
@@ -912,6 +921,9 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoMember m → ComparedCallsApart w src env m
   lengths : LookupLengthsRead (R.setting src) (R.source src) (R.functions src) = true
+  appends : ∀ fn i, (R.nodeStates src fn i).Appends
+  summaries : ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
+  tails : ∀ b ∈ R.bodies src, ∀ node ∈ b.nodes, node.transfers = false
 
 /-- What a piece takes of one execution that reaches no parallel group: every
 machine before the newest is described. -/
