@@ -863,7 +863,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
           have strands := returned_frames control
           rw [Machine.afterRow_strands] at strands
           have there := SharesKept.own_strand h ((congrArg Machine.strands eq').trans strands)
-            (ExitOthers.strand_id found)
+            (show st.id = _ from ExitOthers.strand_id found)
           have deep := stays _ there
           rw [← at'.depth, under] at deep
           exact (Nat.lt_irrefl _ deep).elim
@@ -1006,7 +1006,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
   have strands := call_strands control
   rw [Machine.afterRow_strands] at strands
   have now := SharesKept.own_strand h ((congrArg Machine.strands eq).trans strands)
-    (ExitOthers.strand_id run₀.2.2.1)
+    (show st₀.id = _ from ExitOthers.strand_id run₀.2.2.1)
   obtain rfl := Option.some.inj (there.symm.trans now)
   obtain rfl := Option.some.inj head
   have pos' : 0 < (m₀.counts g₀.origin).acts := by
