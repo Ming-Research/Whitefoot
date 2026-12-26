@@ -856,40 +856,26 @@ theorem selected {x : Held} (ha : ∀ q ∈ x.targets.getD [], Untouched o act n
     | none => rfl
     | some e => exact own_all_congr (fun q hq => h.fit (p := q) (ha q hq) _ _)
 
-/-- Handles outside the written binding type the frozen values as they did. -/
-theorem reach {ks : List Place} (away : ∀ q ∈ ks, q.root ≠ .binding act name) (tc : TypeCells Ty)
-    (rt : Root → Option Ty) : RowEdit.reachTy tc v rt ks = RowEdit.reachTy tc u rt ks := by
-  funext r
-  obtain rfl := h.stores
-  exact RowEdit.reachTy_kept (RowEdit.frozen_setRoot rfl _)
-    (fun q hq => RowEdit.handleHead_root (Store.root?_setRoot_other _ _ (away q hq)) rfl) fun _ => rfl
-
 theorem binding_type {n : String} {x : Held} (hn : n ≠ name) (hr : u.root? (.binding act n) = some x)
-    (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root) (hs : ∀ q ∈ x.selectors, q.root ≠ .binding act name)
+    (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
     (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
     bindingTyped tc v rt act ty n = bindingTyped tc u rt act ty n := by
   simp only [bindingTyped, h.binding hn, hr]
   cases x with
   | owned => rfl
-  | ref q ks =>
-    show typedAt _ _ (RowEdit.reachTy tc v rt ks) _ _ = _
-    rw [h.reach (ks := ks) hs]
-    exact h.typed (p := q) (ha q List.mem_cons_self) _ _ _
-  | range b es ks =>
+  | ref q => exact h.typed (p := q) (ha q List.mem_cons_self) _ _ _
+  | range b es =>
     cases tc.elem ty with
     | none => rfl
-    | some e =>
-      show es.all (typedAt _ _ (RowEdit.reachTy tc v rt ks) _) = _
-      rw [h.reach (ks := ks) hs]
-      exact own_all_congr (fun q hq => h.typed (p := q) (ha q hq) _ _ _)
+    | some e => exact own_all_congr (fun q hq => h.typed (p := q) (ha q hq) _ _ _)
 
 theorem binding_word {n : String} {x : Held} (hn : n ≠ name) (hr : u.root? (.binding act n) = some x)
-    (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root) (hs : ∀ q ∈ x.selectors, q.root ≠ .binding act name)
+    (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
     (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
     bindingWord tc v rt act ty n = bindingWord tc u rt act ty n :=
   bindingWord_moved hr ((h.binding hn).trans hr) (by
     rintro p ks rfl
-    exact ⟨congrFun (h.reach (ks := ks) hs tc rt) _, h.get (p := ⟨p.root, []⟩) (ha p List.mem_cons_self)⟩)
+    exact ⟨rfl, h.get (p := ⟨p.root, []⟩) (ha p List.mem_cons_self)⟩)
 
 theorem passed_targets {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = true)
     (hx : u.root? (.binding act n) = some x) :
@@ -898,24 +884,13 @@ theorem passed_targets {n : String} {x : Held} (hn : (isEntryName n || isArgName
   | none => simp
   | some ts => exact (h.passed hn hx ht).1
 
-/-- What a passed reference records lies outside the activation. -/
-theorem passed_selectors {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = true)
-    (hx : u.root? (.binding act n) = some x) : ∀ q ∈ x.selectors, q.root ≠ .binding act name := by
-  intro q hq eq
-  have hp : passedOutside act (.binding act n, x) = true :=
-    List.all_eq_true.mp h.outside _ (ov_root?_mem hx)
-  have self : (act != act) = false := by simp
-  simp only [passedOutside, self, hn, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at hp
-  have out := hp.2 q (List.mem_append_right _ hq)
-  simp [outsideAct, eq] at out
-
 theorem passed_type {n : String} (hn : (isEntryName n || isArgName n) = true)
     (hm : machineName n = true) (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
     bindingTyped tc v rt act ty n = bindingTyped tc u rt act ty n := by
   cases hx : u.root? (.binding act n) with
   | none => simp only [bindingTyped, h.machine hm, hx]
   | some x =>
-    apply h.binding_type _ hx (h.passed_targets hn hx) (h.passed_selectors hn hx)
+    apply h.binding_type _ hx (h.passed_targets hn hx)
     intro eq
     rw [eq, h.user] at hm
     cases hm
@@ -926,7 +901,7 @@ theorem passed_word {n : String} (hn : (isEntryName n || isArgName n) = true)
   cases hx : u.root? (.binding act n) with
   | none => simp only [bindingWord, h.machine hm, hx]
   | some x =>
-    apply h.binding_word _ hx (h.passed_targets hn hx) (h.passed_selectors hn hx)
+    apply h.binding_word _ hx (h.passed_targets hn hx)
     intro eq
     rw [eq, h.user] at hm
     cases hm
@@ -988,7 +963,7 @@ itself. In the latter case its referent type is the result type. -/
 theorem reference {n : String} {x : Held} {want : Ty} {marked : Bool}
     (dest : Receiver rootTy b out act name ty) (hv : fitsTy tc ty value = true) (hn : n ≠ name)
     (hr : u.root? (.binding act n) = some x) (ht : x.targets = some ts)
-    (hp : Protected o act name ts x.base) (selectors : ∀ q ∈ x.selectors, q.root ≠ .binding act name)
+    (hp : Protected o act name ts x.base)
     (typed : (bindingTyped tc u rootTy act want n || (marked && bindingWord tc u rootTy act want n)) = true)
     (fit : selFitsExcept tc u [Place.binding act name] want x.sel? = true) :
     (bindingTyped tc v rootTy act want n || (marked && bindingWord tc v rootTy act want n)) = true ∧
@@ -997,7 +972,7 @@ theorem reference {n : String} {x : Held} {want : Ty} {marked : Bool}
   · have away : ∀ q ∈ x.targets.getD [], Untouched o act name q.root := by
       rw [ht]
       exact ha.1
-    rw [h.binding_type hn hr away selectors, h.binding_word hn hr away selectors, h.selected away]
+    rw [h.binding_type hn hr away, h.binding_word hn hr away, h.selected away]
     exact ⟨typed, fit⟩
   cases x with
   | owned => cases ht
@@ -1006,10 +981,9 @@ theorem reference {n : String} {x : Held} {want : Ty} {marked : Bool}
     have hp : p = Place.binding act name := by simpa [Held.targets, he] using ht
     subst p
     have eq : ty = want := by
-      simpa [bindingTyped, bindingWord, wordTyped_root, hr, typedAt, Place.binding, RowEdit.reachTy, dest.stack,
-        typeUnder, Place.covers] using typed
+      simpa [bindingTyped, bindingWord, wordTyped_root, hr, typedAt, Place.binding, dest.stack, typeUnder, Place.covers] using typed
     subst want
-    exact ⟨by simp [bindingTyped, h.binding hn, hr, typedAt, Place.binding, RowEdit.reachTy, dest.stack,
+    exact ⟨by simp [bindingTyped, h.binding hn, hr, typedAt, Place.binding, dest.stack,
       typeUnder, Place.covers], h.fit_result hv⟩
 
 end Installed
@@ -1216,7 +1190,7 @@ theorem holder {after : History} (dest : Receiver rootTy b out act name ty)
     rw [eq, dest.decl] at decl
     cases decl
   simp only [hv, Option.isSome_none, Bool.false_or, holderTyped, decl] at typed
-  obtain ⟨typed', fit'⟩ := h.reference dest resultFit ne hx ht protectedPlaces (fun q hq => (away q hq).2) typed shape
+  obtain ⟨typed', fit'⟩ := h.reference dest resultFit ne hx ht protectedPlaces typed shape
   refine ⟨by simpa only [holderTyped, decl] using typed', x, ts, (h.binding ne).trans hx, ht,
     List.any_eq_true.mpr ⟨l, hl, kept⟩, List.all_eq_true.mpr ?_, valid',
     by simp only [heldFits, decl, fit', live', Bool.and_true]⟩

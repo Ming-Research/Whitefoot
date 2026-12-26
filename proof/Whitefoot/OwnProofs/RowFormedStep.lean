@@ -998,10 +998,11 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
         exact mem
     · obtain ⟨x, hx, rfl⟩ := param z from_
       exact of (entryKeys x hx held root) mem
-  rcases StateLanding.captureSelectors_cases place hq with inh | ⟨y, m, keys, i, rfl, inh | set⟩
+  rcases StateLanding.captureSelectors_cases place hq with (inh | cross) | ⟨y, m, keys, i, _, rfl, set, (inh | cross) | rfl⟩
   · exact through nd (fun r hr => StateLanding.formation_valid clean place hr) (fun z root => by
       obtain ⟨p0, slot, same⟩ := OuterEntry.formed_root d he bound place
       exact slot_param slot (same.trans root)) inh
+  · sorry
   · refine through ?_ (fun r hr => StateLanding.entries_valid clean hr)
       (fun z root => keys_param split root) inh
     have formed := (StateLanding.event_formed d.toRowRun he).1
@@ -1010,6 +1011,7 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     have yes := List.contains_iff_mem.mpr mem
     rw [formed.2] at yes
     cases yes
+  · sorry
   · refine ⟨selecting_held capture set, fun z t decl eq => ?_⟩
     obtain ⟨tk, _, _, _, typed⟩ := d.toRowRun.keys_checked split cut set
     simp only [RowEdit.selectionTyped, beq_iff_eq] at typed

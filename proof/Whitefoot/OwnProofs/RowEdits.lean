@@ -132,8 +132,8 @@ private theorem address_protected (respects : Respects d k)
           cases above
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
-      · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d.toRowContext) prim address
-          ((chain.part (l := []) kept).trans start) key
+      · have no := RowEditClass.primitive_no_selects (RowEditAccess.lawful d.toRowContext) prim address
+          ((chain.part (l := []) kept).trans start) (by rw [TypeCells.selects, key, Bool.true_or])
         rcases cover_one cover with above | same
         · rw [no] at above
           cases above
@@ -178,8 +178,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
       rw [root]
       exact respects.outside z (.inl kept)
     obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry origin
-    obtain ⟨a, mem, rfl, start⟩ := entry_hole d.toRowContext he writes hr []
-    obtain ⟨ty, start⟩ := start (by rw [← (ov_covers_iff.mp cover).1]; exact x.unfrozen nr)
+    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d.toRowContext he writes hr []
     exact ⟨a, respects.under a mem, ov_covers_trans (ov_covers_below _ _) cover, ty, typed a mem ty start⟩
   have clear : ∀ z, k.apart z → x.access.place.overlaps z = false := by
     intro z apart
@@ -220,8 +219,9 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
         obtain ⟨_, _, _, _, operand⟩ := take.takeOperand (op.extend [.part take.windowTy .last]) rfl
         obtain ⟨t, _, at'⟩ := RowEditClass.typed_address operand
           (by rw [take.takeKind]; decide) (by intro write; rw [take.takeKind] at write; cases write)
+        replace at' := (take.take.edit_address (by rw [take.takeKind]; decide) _).symm.trans at'
         rw [← before, ← access] at at'
-        exact address t ((x.edit_address nr _).symm.trans at')
+        exact address t at'
       · obtain ⟨before, access⟩ := RowPop.matching_access (length.trans take.shortenIndex.symm)
         have place : x.access.place = take.window.below [Layout.len] := by
           rw [access]

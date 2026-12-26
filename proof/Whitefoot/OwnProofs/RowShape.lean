@@ -834,7 +834,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         (inside3.trans ((congrArg (· ++ _) cutK).trans (List.append_assoc ..)))
       rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt lt'), start] at here
       exact here
-    obtain ⟨_, records, cut4, length, refs⟩ := read_prefix d.toRowRun path (L.length + 3) static _ (Nat.le_refl _)
+    obtain ⟨_, records, cut4, length, refs, _⟩ := read_prefix d.toRowRun path (L.length + 3) static _ (Nat.le_refl _)
     obtain ⟨_, same⟩ := x4.path.same_cut d.f.point cut4 (by rw [count4, length, ← start]; omega)
     rw [same]
     exact refs

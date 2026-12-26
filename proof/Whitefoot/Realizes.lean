@@ -2569,7 +2569,7 @@ def slotBase (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Sel)
     | .elems q _ => (storageAt tc s rt q).any tc.keyed
   | .content =>
     match z with
-    | .one q => (addressTy tc s rt q).any fun t => (stepTy tc t (.content : StepR Ty)).isSome
+    | .one q => (addressTy tc s rt q).any fun t => tc.handle t && (stepTy tc t (.content : StepR Ty)).isSome
     | .elems .. => false
   | _ =>
     match a.baseTy? with
@@ -2601,7 +2601,7 @@ def parentFits (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Se
     (storageAt tc s rt q).any fun t => tc.boundsPart t i
   | .elems q es, .measure _ => lengthPlace tc s rt (q.below [Layout.lengths, es.length])
   | .one q, .content =>
-    ((addressTy tc s rt q).any fun t => (stepTy tc t (.content : StepR Ty)).isSome) &&
+    ((addressTy tc s rt q).any fun t => tc.handle t && (stepTy tc t (.content : StepR Ty)).isSome) &&
       match s.get? q with
       | some (.owned (.handle _)) => true
       | _ => false
@@ -4151,8 +4151,7 @@ def CapturesCarried (tc : TypeCells Ty) (rebound : List String) (a : AState Ty) 
 
 /-- For a rebound variable the offsets must select its actual places
 through compatible storage bases whenever some assignment of the
-offsets does so, a frozen value typed through the handles the reference
-records (`RowEdit.reachTy`). This condition reads only the known path in one
+offsets does so. This condition reads only the known path in one
 store, independently of any target identity or map. -/
 def holderLocated (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
     (act : ActId) (g : Holder Ty) : Bool :=
@@ -4160,7 +4159,7 @@ def holderLocated (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root �
   | some held =>
     match held.targets with
     | some ts => g.targets.any fun l =>
-      locHolds tc val s act l ts held.base && l.knownTyped tc val s (RowEdit.reachTy tc s rt held.selectors) act
+      locHolds tc val s act l ts held.base && l.knownTyped tc val s rt act
     | none => false
   | none => false
 

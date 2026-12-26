@@ -553,12 +553,11 @@ theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId}
 theorem valid (record : d.m.record = true)
     (last : ∃ i, lastBind (d.m.afterRow d.strand x.before x.prior).trace (.binding d.f.act h.name) =
       some (i, w.targets, w.held.support))
-    (before : RowSelected d.toRowRun h x.before x.prior w)
+    (hv : refValid (d.m.afterRow d.strand x.before x.prior).trace (.binding d.f.act h.name) = true)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (keep : keepsTests d.strand (d.m.originOf d.strand) x.access w = true) :
     refValid (d.m.afterRow d.strand x.after (x.prior ++ x.added)).trace (.binding d.f.act h.name) = true := by
   obtain ⟨i, last⟩ := last
-  have hv := before.valid
   rw [trace_after _ record] at hv last ⊢
   rw [List.map_append, append_more]
   exact valid_advance last hv keep x.advance free
@@ -1113,13 +1112,11 @@ def Covered (d : RowContext C P Ty) (F : Root → Prop) (s : Store) : Prop :=
 def OutsideRoot (act : ActId) (r : Root) : Prop :=
   ∃ a x, r = .binding a x ∧ a ≠ act
 
-/-- What a parameter in the row selects outside every frozen value when the row
-starts is a part of its root's type, or, where no entry writes it, a descriptor
-word. -/
+/-- What a parameter in the row selects when the row starts is a part of its
+root's type, or, where no entry writes it, a descriptor word. -/
 theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     (entries : entriesTyped tc s rt b act = true) (param : (name, u, BindMode.ref) ∈ b.params)
-    (row : b.inRow name = true) (target : q ∈ heldTargets s (.binding act (entryName name)))
-    (nf : q.root.isFrozen = false) :
+    (row : b.inRow name = true) (target : q ∈ heldTargets s (.binding act (entryName name))) :
     ∃ ty, typedAt tc s rt ty q = true ∨ (b.writesParam name = false ∧ wordTyped tc s rt ty q = true) := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
@@ -1129,7 +1126,7 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨p, ks, root, word⟩ := bindingWord_iff.mp word
     obtain rfl : q = p := by simpa [heldTargets, root, Held.targets] using target
-    exact ⟨u, .inr ⟨by simpa using unwritten, (RowEdit.wordTyped_reach nf).symm.trans word⟩⟩
+    exact ⟨u, .inr ⟨by simpa using unwritten, word⟩⟩
   suffices strict : ∃ ty, typedAt tc s rt ty q = true from strict.imp fun _ => .inl
   unfold bindingTyped at typed
   unfold heldTargets at target
@@ -1141,21 +1138,21 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     | ref p =>
       simp [hr, Held.targets] at target
       subst q
-      exact ⟨u, by simpa only [hr, RowEdit.typedAt_reach nf] using typed⟩
+      exact ⟨u, by simpa only [hr] using typed⟩
     | range base es =>
       simp [hr, Held.targets] at target
       cases he : tc.elem u with
       | none => simp [hr, he] at typed
       | some e =>
         simp only [hr, he] at typed
-        exact ⟨e, (RowEdit.typedAt_reach nf).symm.trans (List.all_eq_true.mp typed q target)⟩
+        exact ⟨e, List.all_eq_true.mp typed q target⟩
 
 /-- What a `writes` entry of the row selects lies below an entry target, which
-is typed when the row starts, where it lies outside every frozen value. -/
+is typed when the row starts. -/
 theorem entry_hole (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (writes : e.cat = .writes) {r : Place}
     (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param)))) (dests : List Place) :
     ∃ q ∈ rowHoles d.m.store d.b d.f.act dests, r = q.below e.path.below ∧
-      (r.root.isFrozen = false → ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true) := by
+      ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
   obtain ⟨q, hq, eqr⟩ : ∃ q ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)),
       r = q.below e.path.below := by
     unfold heldTargets
@@ -1177,10 +1174,8 @@ theorem entry_hole (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (
     simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
     exact agree.1.2.1.2.1
   have written : d.b.writesParam e.path.param = true := List.any_eq_true.mpr ⟨e, he, by simp [writes]⟩
-  have typed : r.root.isFrozen = false → ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
-    intro nf
-    rw [eqr] at nf
-    obtain ⟨ty, typed | ⟨unwritten, _⟩⟩ := entry_placed entries hm inRow hq nf
+  have typed : ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
+    obtain ⟨ty, typed | ⟨unwritten, _⟩⟩ := entry_placed entries hm inRow hq
     · exact ⟨ty, typed⟩
     · rw [written] at unwritten
       cases unwritten
@@ -1193,18 +1188,17 @@ under a reached entry target, a typed position of the row's first store. -/
 theorem entry_covered (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (writes : e.cat = .writes)
     {r a : Place}
     (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
-    (cover : r.covers a = true) (nf : a.root.isFrozen = false) :
+    (cover : r.covers a = true) :
     ∃ q ∈ rowHoles d.m.store d.b d.f.act [], q.covers a = true ∧
       ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
   obtain ⟨q, hq, rfl, typed⟩ := entry_hole d he writes hr []
-  exact ⟨q, hq, ov_covers_trans (ov_covers_below _ _) cover,
-    typed (by rw [← (ov_covers_iff.mp cover).1]; exact nf)⟩
+  exact ⟨q, hq, ov_covers_trans (ov_covers_below _ _) cover, typed⟩
 
 theorem entry (d : RowContext C P Ty) : Covered d (OutsideRoot d.f.act) d.m.store := by
   intro a ha hw ho
   obtain ⟨e, he, writes, r, hr, cover⟩ :=
     d.toRowRun.write_cover ha hw ho
-  exact entry_covered d he writes hr cover (by obtain ⟨_, _, eq, _⟩ := ho; rw [eq]; rfl)
+  exact entry_covered d he writes hr cover
 
 theorem nonread_edit {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
     (adv : RowAdvance r row s a added next t) (nr : a.kind ≠ .read) :
@@ -1467,26 +1461,14 @@ theorem fit_held {F : Root → Prop} (cov : Covered d F d.m.store) (x : RowAcces
     {xs : List Place} (sub : ∀ z ∈ rowHoles d.m.store d.b d.f.act [], z ∈ xs) {held : Held}
     (root : x.before.root? (.binding d.f.act h.name) = some held)
     (typed : holderTyped d.R.tc x.before (startTy d) d.b d.f.act h = true)
-    (outside : ∀ q ∈ held.targets.getD [], q.root.isFrozen = false → ∀ ty, placeTyped d.R.tc x.before (startTy d) ty q = true →
+    (outside : ∀ q ∈ held.targets.getD [], ∀ ty, placeTyped d.R.tc x.before (startTy d) ty q = true →
       Guarded F xs q)
     (live : selectorRootsLive x.before held = true → selectorRootsLive x.after held = true)
     (fit : heldFits d.R.tc x.before xs d.b h.name held = true) :
     heldFits d.R.tc x.after xs d.b h.name held = true := by
-  have one : ∀ q ∈ held.targets.getD [], ∀ ty,
-      placeTyped d.R.tc x.before (RowEdit.reachTy d.R.tc x.before (startTy d) held.selectors) ty q = true →
-      holdsFitExcept d.R.tc x.before ty q xs = true → holdsFitExcept d.R.tc x.after ty q xs = true := by
-    intro q mem ty typed fit
-    cases nf : q.root.isFrozen with
-    | false =>
-      rw [placeTyped_reach nf] at typed
-      exact fit_place cov x sub (outside q mem nf ty typed) typed fit
-    | true =>
-      have same : x.after.get? q = x.before.get? q := by
-        cases hr : q.root with
-        | frozen o => exact RowTail.get_congr (by rw [hr]; exact RowEdit.frozen_root (RowEdit.advance_frozen x.advance) o)
-        | _ => rw [hr] at nf; cases nf
-      rw [holdsFitExcept_same same]
-      exact fit
+  have one : ∀ q ∈ held.targets.getD [], ∀ ty, placeTyped d.R.tc x.before (startTy d) ty q = true →
+      holdsFitExcept d.R.tc x.before ty q xs = true → holdsFitExcept d.R.tc x.after ty q xs = true :=
+    fun q mem ty typed fit => fit_place cov x sub (outside q mem ty typed) typed fit
   unfold heldFits at fit ⊢
   unfold holderTyped at typed
   split at fit
@@ -1527,10 +1509,8 @@ gives the state it opens a type. -/
 theorem typed_held {rt' : Root → Option Ty} {b : Body Ty} {act : ActId} {held : Held}
     (before : s.root? (.binding act h.name) = some held)
     (after : t.root? (.binding act h.name) = some held)
-    (pres : ∀ q ∈ held.targets.getD [], ∀ ty, typedAt tc s (RowEdit.reachTy tc s rt held.selectors) ty q = true →
-      typedAt tc t (RowEdit.reachTy tc t rt' held.selectors) ty q = true)
-    (words : ∀ q ∈ held.targets.getD [], ∀ ty, wordTyped tc s (RowEdit.reachTy tc s rt held.selectors) ty q = true →
-      wordTyped tc t (RowEdit.reachTy tc t rt' held.selectors) ty q = true)
+    (pres : ∀ q ∈ held.targets.getD [], ∀ ty, typedAt tc s rt ty q = true → typedAt tc t rt' ty q = true)
+    (words : ∀ q ∈ held.targets.getD [], ∀ ty, wordTyped tc s rt ty q = true → wordTyped tc t rt' ty q = true)
     (old : holderTyped tc s rt b act h = true) : holderTyped tc t rt' b act h = true := by
   unfold holderTyped at old ⊢
   split
@@ -1741,7 +1721,6 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
   · exact .inl rd
   right
   have nread : (x.access.kind == .read) = false := Bool.eq_false_iff.mpr fun e => rd (beq_iff_eq.mp e)
-  have outside : x.access.place.root.isFrozen = false := x.unfrozen rd
   obtain ⟨_, nocover⟩ := no_cover words nread
   cases hp : sa.place with
   | none =>
@@ -1796,8 +1775,9 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp base
         have ht : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t := by
           simp only [Place.below, List.dropLast_concat] at ht
-          exact (RowTail.storageAt_congr rfl (RowEdit.reachTy_of (by
-            rw [show q.root = x.access.place.root by rw [place]; rfl]; exact outside))).symm.trans ht
+          refine (RowTail.storageAt_congr rfl (d.typesAfter_of (p := ⟨root, ys ++ [.measure Layout.len]⟩) ?_)).symm.trans ht
+          rw [show q.root = x.access.place.root by rw [place]; rfl]
+          exact x.unfrozen rd
         refine .inr (.inr ⟨q, t, by simpa using kw, place, ht, ?_⟩)
         rintro step ⟨slot, n, hi, hc⟩
         have reads : q.below [Layout.len] ∈
@@ -1814,7 +1794,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         rw [nocover _ reads] at cover
         contradiction
       · obtain ⟨t, _, ht⟩ := any_witness typed
-        exact .inr (.inl ⟨t, (RowTail.addressTy_congr rfl (RowEdit.reachTy_of outside)).symm.trans ht⟩)
+        exact .inr (.inl ⟨t, x.typed_under rd (p := p) rfl (beq_iff_eq.mp ht)⟩)
     · contradiction
 
 /-! ## The bindings the selection is read through -/

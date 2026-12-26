@@ -269,7 +269,7 @@ theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
     have nm : x.access.kind = .write → ∀ i, p.steps.getLast? ≠ some (.measure i) := fun hw =>
       (cert l' hl').2.2.2 (by rw [← kind]; exact hw) p hp
     obtain ⟨t, _, ad⟩ := RowEditClass.typed_address typed nr nm
-    exact ⟨t, ad⟩
+    exact ⟨t, (x.edit_address nr p).symm.trans ad⟩
 
 /-- An access that writes or consumes is at a typed address, at a whole binding its event writes,
 or at one of the two places of its window an end take edits. -/
@@ -462,7 +462,7 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
       obtain ⟨t', ht', addr⟩ := RowEditClass.typed_address typed nr (fun _ => nm)
       have eq : t' = t := Option.some.inj (ht'.symm.trans ht)
       subst eq
-      exact RowEditAccess.write_primitive (tc := d.R.tc) prim addr typedT typedB
+      exact RowEditAccess.write_primitive (tc := d.R.tc) prim ((k.x.edit_address nr p).symm.trans addr) typedT typedB
     · subst hloc
       have hplace : k.x.access.place = Place.binding d.f.act y0 := RowEditClass.whole_place hx mem
       rcases cls with untyped | ⟨t, decl, prim⟩

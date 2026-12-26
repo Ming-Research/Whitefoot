@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.StatesApart
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallReplay
+import Whitefoot.OwnProofs.ReachRoots
 
 /-!
 # Part L4, block D, part 5c4c4. Windows and covering selections
@@ -258,26 +259,30 @@ theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     ∀ k ≤ n, ∃ row' records, RowPrefix d.st.reach
       d.start d.m.store row' s records ∧
       (RowEvent.accesses records).length = (RowEvent.accesses origin).length + k ∧
-      boundSoFar d.f.act records = boundSoFar d.f.act origin := by
+      boundSoFar d.f.act records = boundSoFar d.f.act origin ∧
+      boundSelectors d.f.act records = boundSelectors d.f.act origin := by
   intro k
   induction k with
-  | zero => intro _; exact ⟨row, origin, start, (Nat.add_zero _).symm, rfl⟩
+  | zero => intro _; exact ⟨row, origin, start, (Nat.add_zero _).symm, rfl, rfl⟩
   | succ k ih =>
     intro le
-    obtain ⟨row', records, path, length, refs⟩ := ih (by omega)
+    obtain ⟨row', records, path, length, refs, supports⟩ := ih (by omega)
     obtain ⟨sa, static, kind⟩ := reads k (by omega)
     obtain ⟨x, count, _, _, matched, _⟩ := access_at_static d static
     obtain ⟨before, prior⟩ := x.path.same_cut d.f.point path (count.trans length.symm)
     obtain ⟨after, added⟩ := read_keeps x.advance ((access_marks matched).1.trans kind)
     have next := RowPrefix.step x.path x.advance
     rw [after, before] at next
-    refine ⟨x.next, x.prior ++ x.added, next, ?_, ?_⟩
+    refine ⟨x.next, x.prior ++ x.added, next, ?_, ?_, ?_⟩
     · unfold RowEvent.accesses
       rw [List.filterMap_append]
       change (RowEvent.accesses x.prior ++ RowEvent.accesses x.added).length = _
       rw [x.advance.one_access, List.length_append, count]
       rfl
     · simpa [added, prior, boundSoFar, List.foldl_append] using refs
+    · rw [added, prior, ← supports]
+      funext r
+      simp [boundSelectors]
 
 omit [DecidableEq Ty] in
 private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s : Store}
@@ -374,7 +379,8 @@ leaves: what `CallReplay.Walk.before` reads. It binds no reference. -/
 private theorem take_clear {d : RowRun C P Ty} (k : RowAccess d) {sa : SAccess Ty} {p : RPlace Ty}
     (operand : k.operandAt sa) (place : sa.place = some p) (kind : k.access.kind = .consume)
     (inside : k.access.place.path ≠ []) :
-    CallReplay.Clear d.R.tc (d.R.rootTy d.st.frames k.after) k.before k.after k.access.place ∧
+    (∀ rt : Root → Option Ty, rt k.access.place.root = d.R.rootTy d.st.frames k.after k.access.place.root →
+      CallReplay.Clear d.R.tc rt k.before k.after k.access.place) ∧
       boundSoFar d.f.act (k.prior ++ k.added) = boundSoFar d.f.act k.prior := by
   obtain ⟨put, ⟨v, get⟩, refs⟩ : k.before.put k.access.place none = some k.after ∧
       (∃ v, k.before.get? k.access.place = some v) ∧
@@ -396,7 +402,7 @@ private theorem take_clear {d : RowRun C P Ty} (k : RowAccess d) {sa : SAccess T
     cases r <;> try rfl
     unfold Realized.rootTy stackRootTy
     simp only [references_kept put inside]
-  refine ⟨⟨put, .inr ?_⟩, refs⟩
+  refine ⟨fun rt here => ⟨put, .inr ?_⟩, refs⟩
   obtain ⟨_, _, _, _, typed⟩ := operand p place
   have notRead : (k.access.kind == .read) = false := by rw [kind]; rfl
   simp only [RowEdit.editTyped, notRead, Bool.false_eq_true, ite_false] at typed
@@ -404,11 +410,11 @@ private theorem take_clear {d : RowRun C P Ty} (k : RowAccess d) {sa : SAccess T
     split at typed
     · simp [kind] at typed
     · obtain ⟨t, _, addr⟩ := any_witness typed
-      exact ⟨t, beq_iff_eq.mp addr⟩
+      exact ⟨t, (k.edit_address (by rw [kind]; decide) p).symm.trans (beq_iff_eq.mp addr)⟩
   obtain ⟨t, addr⟩ := addr
   suffices ∃ w, v = .owned w by
     obtain ⟨w, rfl⟩ := this
-    exact ⟨w, t, get, by rw [types]; exact addr⟩
+    exact ⟨w, t, get, (RowTail.addressTy_congr rfl (by rw [here, types])).trans addr⟩
   unfold Store.get? at get
   split at get
   · contradiction
@@ -498,8 +504,10 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
   lenEvent : len.atEvent pre (.pop p dest) (wordRead (resolve (d.captures pre).input p) p Layout.len)
   lenStore : len.before = s
   lenRefs : boundSoFar d.f.act len.prior = boundSoFar d.f.act prior
+  lenSupports : boundSelectors d.f.act len.prior = boundSelectors d.f.act prior
   takeStore : take.before = s
   takeRefs : boundSoFar d.f.act take.prior = boundSoFar d.f.act prior
+  takeSupports : boundSelectors d.f.act take.prior = boundSelectors d.f.act prior
   accesses : ∀ (x : RowAccess d) (sa : SAccess Ty), x.atEvent pre (.pop p dest) sa →
     sa.kind ≠ .read → sa.place ≠ none →
     (RowEvent.accesses x.prior).length = start + 3 ∨ (RowEvent.accesses x.prior).length = start + 4
@@ -592,12 +600,13 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
         rcases h with h | h | h <;> rw [h] <;> rfl
   have incoming (x : RowAccess d) (i : Nat) (le : i ≤ addr.length + 3)
       (index : (RowEvent.accesses x.prior).length = a.accesses + i) :
-      x.before = s ∧ boundSoFar d.f.act x.prior = boundSoFar d.f.act prior := by
-    obtain ⟨_, records, cut, length, refs⟩ := read_prefix d path _ allReads i le
+      x.before = s ∧ boundSoFar d.f.act x.prior = boundSoFar d.f.act prior ∧
+        boundSelectors d.f.act x.prior = boundSelectors d.f.act prior := by
+    obtain ⟨_, records, cut, length, refs, supports⟩ := read_prefix d path _ allReads i le
     have eq : (RowEvent.accesses x.prior).length = (RowEvent.accesses records).length := by
       omega
     obtain ⟨sameStore, sameRecords⟩ := x.path.same_cut d.f.point cut eq
-    exact ⟨sameStore, by simpa only [sameRecords] using refs⟩
+    exact ⟨sameStore, by simpa only [sameRecords] using refs, by simpa only [sameRecords] using supports⟩
   have six : words.length = 6 := rfl
   obtain ⟨l, lIndex, lAt, lFacts⟩ := access_at_static d ((sequence_at 0 (by omega)).trans rfl)
   obtain ⟨h, hIndex, hAt, hFacts⟩ := access_at_static d ((sequence_at 1 (by omega)).trans rfl)
@@ -605,10 +614,10 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   obtain ⟨k, kIndex, kAt, kFacts⟩ := access_at_static d ((sequence_at 3 (by omega)).trans rfl)
   obtain ⟨w, wIndex, wAt, wFacts⟩ := access_at_static d ((sequence_at 4 (by omega)).trans rfl)
   obtain ⟨u, uIndex, uAt, uFacts⟩ := access_at_static d ((sequence_at 5 (by omega)).trans rfl)
-  obtain ⟨lStore, lRefs⟩ := incoming l addr.length (by omega) (by simpa [n] using lIndex)
-  obtain ⟨hStore, hRefs⟩ := incoming h (addr.length + 1) (by omega) (by simpa [n, Nat.add_assoc] using hIndex)
-  obtain ⟨cStore, cRefs⟩ := incoming c (addr.length + 2) (by omega) (by simpa [n, Nat.add_assoc] using cIndex)
-  obtain ⟨kStore, kRefs⟩ := incoming k (addr.length + 3) (by omega) (by simpa [n, Nat.add_assoc] using kIndex)
+  obtain ⟨lStore, lRefs, lSupports⟩ := incoming l addr.length (by omega) (by simpa [n] using lIndex)
+  obtain ⟨hStore, hRefs, _⟩ := incoming h (addr.length + 1) (by omega) (by simpa [n, Nat.add_assoc] using hIndex)
+  obtain ⟨cStore, cRefs, _⟩ := incoming c (addr.length + 2) (by omega) (by simpa [n, Nat.add_assoc] using cIndex)
+  obtain ⟨kStore, kRefs, kSupports⟩ := incoming k (addr.length + 3) (by omega) (by simpa [n, Nat.add_assoc] using kIndex)
   have lengthHeld := operand_selected lFacts.2.2.2 rfl
   rw [lStore, lRefs] at lengthHeld
   have headHeld := operand_selected hFacts.2.2.2 rfl
@@ -688,11 +697,12 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     rw [wStore, wPrior, refs, kRefs] at fresh
     have law : LawfulCells d.R.tc := typed.2.2.2.2.2.2.2.2.2.2.2.2.2.2
     unfold RowEdit.fresh at fresh
-    have before := resolved_before (p := p.extend [.measure Layout.len]) law clear fresh
+    have before := resolved_before (p := p.extend [.measure Layout.len]) law
+      (clear _ (d.typesAfter_of (k.unfrozen (by rw [takeKind]; decide)))) fresh
     rw [kStore] at before
     exact measure_at resolved ⟨sel, before, mem⟩
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
-    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, kRefs, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
+    kIndex, uIndex, wIndex, atLength, lStore, lRefs, lSupports, kStore, kRefs, kSupports, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
     resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, w.access, u.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,

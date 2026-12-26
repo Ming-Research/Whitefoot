@@ -357,12 +357,6 @@ theorem witness_put (closed : RowEdit.ClosedTypes rt) (law : LawfulCells tc) (hw
 
 /-! ## The key sets of one reference -/
 
-/-- `keysShared` of one reference variable. -/
-def HolderKeys (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
-    (G : TargetMap) (h : Holder Ty) : Prop :=
-  ∀ held, s.root? (.binding act h.name) = some held → ∀ q ∈ held.selectors, EntryKey s b act q ∨
-    ∃ d ∈ h.dependencies, d.selector.stateIn b ∧ KeyAt tc val s rt act G q d.selector
-
 /-- What `frameShared` says of one reference variable: it reads below its
 target, and the analysis holds the key sets it depends on or they are an
 argument's. -/

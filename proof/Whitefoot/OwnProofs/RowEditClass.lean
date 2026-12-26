@@ -216,9 +216,9 @@ theorem ownRoot_root {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p 
 omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no key set: it holds nothing below
 itself, and a key set's type is not primitive [PRE-1]. -/
-theorem primitive_no_keySet {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty}
+theorem primitive_no_selects {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty}
     {a q : Place} {t tq : Ty} (prim : tc.primitive t = true) (ha : RowEdit.addressTy tc s rt a = some t)
-    (typed : RowEdit.addressTy tc s rt q = some tq) (key : tc.keySet tq = true) : a.covers q = false := by
+    (typed : RowEdit.addressTy tc s rt q = some tq) (key : tc.selects tq = true) : a.covers q = false := by
   cases hit : a.covers q with
   | false => rfl
   | true =>
@@ -236,7 +236,8 @@ theorem primitive_no_keySet {tc : TypeCells Ty} (law : LawfulCells tc) {s : Stor
         rw [root, path]
       rw [same, typed] at ha
       cases ha
-      rw [law.primitive_not_keySet _ prim] at key
+      simp only [TypeCells.selects, law.primitive_not_keySet _ prim, law.primitive_not_handle _ prim, Bool.false_and,
+        Bool.or_self] at key
       cases key
 
 /-- A binding's location selects the binding's place. -/

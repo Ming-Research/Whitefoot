@@ -2125,11 +2125,12 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
 /-- The obligations of `RowEventsAgreeShared` with the merged proofs and
 `rowHeldFit_of_occupied` in place of `RowHeldFit`. -/
 theorem rowEventsAgreeShared_of_open (bound : RowLastBinding) (sound : RowInvalidationSound)
-    (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (selected : RowSelectedOccupied)
+    (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (frozenKept : RowFrozenKept)
+    (located : RowFrozenLocated) (selected : RowSelectedOccupied)
     (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowEventsAgreeShared :=
   rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive rowEntriesApart
-    rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept
+    rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept frozenKept located
     (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped boundary)
 
 /-- `rowHeldFit_of_occupied` takes exactly these five statements. -/

@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.ReachRoots
+import Whitefoot.OwnProofs.Overlap
 
 /-!
 # References that select a descriptor word
@@ -313,12 +313,6 @@ def placeTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (want :
 theorem placeTyped_of_typed (h : typedAt tc s rt want q = true) : placeTyped tc s rt want q = true :=
   Bool.or_eq_true_iff.mpr (.inl h)
 
-/-- Outside the frozen values, recorded handles say nothing of a place's type. -/
-theorem placeTyped_reach {hs : List Place} (nf : q.root.isFrozen = false) :
-    placeTyped tc s (RowEdit.reachTy tc s rt hs) want q = placeTyped tc s rt want q := by
-  unfold placeTyped
-  rw [RowEdit.typedAt_reach nf, RowEdit.wordTyped_reach nf]
-
 theorem placeTyped_of_word (h : wordTyped tc s rt want q = true) : placeTyped tc s rt want q = true :=
   Bool.or_eq_true_iff.mpr (.inr h)
 
@@ -416,8 +410,7 @@ variable {act : ActId} {n : String}
 
 /-- A binding that holds a word holds a reference to it. -/
 theorem bindingWord_iff : bindingWord tc s rt act want n = true ↔
-    ∃ p ks, s.root? (.binding act n) = some (.ref p ks) ∧
-      wordTyped tc s (RowEdit.reachTy tc s rt ks) want p = true := by
+    ∃ p ks, s.root? (.binding act n) = some (.ref p ks) ∧ wordTyped tc s rt want p = true := by
   unfold bindingWord
   cases h : s.root? (.binding act n) with
   | none => simp
@@ -425,8 +418,7 @@ theorem bindingWord_iff : bindingWord tc s rt act want n = true ↔
 
 theorem bindingWord_congr (held : u.root? (.binding act n) = s.root? (.binding act n))
     (same : ∀ p ks, s.root? (.binding act n) = some (.ref p ks) →
-      RowEdit.reachTy tc u rt' ks p.root = RowEdit.reachTy tc s rt ks p.root ∧
-        u.get? ⟨p.root, []⟩ = s.get? ⟨p.root, []⟩) :
+      rt' p.root = rt p.root ∧ u.get? ⟨p.root, []⟩ = s.get? ⟨p.root, []⟩) :
     bindingWord tc u rt' act want n = bindingWord tc s rt act want n := by
   unfold bindingWord
   rw [held]
@@ -441,8 +433,7 @@ theorem bindingWord_congr (held : u.root? (.binding act n) = s.root? (.binding a
 /-- Two bindings that hold one reference hold the same word. -/
 theorem bindingWord_moved {m : String} {v : Held} (before : s.root? (.binding act n) = some v)
     (after : u.root? (.binding act m) = some v)
-    (same : ∀ p ks, v = .ref p ks → RowEdit.reachTy tc u rt' ks p.root = RowEdit.reachTy tc s rt ks p.root ∧
-      u.get? ⟨p.root, []⟩ = s.get? ⟨p.root, []⟩) :
+    (same : ∀ p ks, v = .ref p ks → rt' p.root = rt p.root ∧ u.get? ⟨p.root, []⟩ = s.get? ⟨p.root, []⟩) :
     bindingWord tc u rt' act want m = bindingWord tc s rt act want n := by
   unfold bindingWord
   rw [before, after]

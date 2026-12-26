@@ -12,7 +12,7 @@ namespace Kernel
 after its node. -/
 theorem rowEventsAgreeShared : RowEventsAgreeShared :=
   RowHeldFit.rowEventsAgreeShared_of_open rowLastBinding RowInvalidation.rowInvalidationSound
-    RowKeySets.rowSelectorsApart rowSelectionKept rowSelectedOccupied rowOuterEntryOccupied openStateRootTyped
+    RowKeySets.rowSelectorsApart rowSelectionKept rowFrozenKept RowKeySets.rowFrozenLocated rowSelectedOccupied rowOuterEntryOccupied openStateRootTyped
     rowBoundarySelected
 
 end Kernel

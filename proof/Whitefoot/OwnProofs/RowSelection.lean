@@ -47,8 +47,7 @@ theorem state_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (wr : x.a
       ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty q = true) ∨
     ∃ y ∈ d.b.atomicBinders, RootPoints d.m.store d.f.act y (.state o) := by
   cases WriteSource.write_origin d x wr with
-  | entry e mem writes q selected cover => exact .inl (RowKept.entry_covered d mem writes selected cover
-    (by rw [root]; rfl))
+  | entry e mem writes q selected cover => exact .inl (RowKept.entry_covered d mem writes selected cover)
   | own y own => cases root.symm.trans own
   | statement y binder o' here bound =>
     obtain rfl : o = o' := Root.state.inj (root.symm.trans here)
@@ -282,8 +281,9 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       (fun z hz => entry_exempt (List.mem_append_left _ hz)) before.root typed ?_
       (RowKept.rowSelectorRootsKept C P Ty d x h w keep) (before.fits out)
     rw [before.places]
-    intro q hq nf ty tq
-    rcases guarded d begins (traced_here d x survives free before.root before.places q hq nf) (outs q hq) tq with
+    intro q hq ty tq
+    rcases guarded d begins (traced_here d x survives free before.root before.places q hq
+      ((RowEdit.known_outside (RowEdit.selected_known before) fun _ => rfl).1 q hq)) (outs q hq) tq with
       const | ⟨z, hz, cover⟩ | foreign
     · exact .inl const
     · exact .inr (.inl ⟨z, entry_exempt hz, cover⟩)
@@ -344,7 +344,7 @@ theorem rowSelectionKept : RowSelectionKept := by
   have words := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).2
   obtain ⟨i, _, last, _⟩ := ExitHistory.recordedBefore x _ _ _ before.root before.places
   have pathTests := keepsPathTests_of_keepsTests tests
-  have trace := RowKept.valid (ExitHistory.recording d.reached) ⟨i, last⟩ before free tests
+  have trace := RowKept.valid (ExitHistory.recording d.reached) ⟨i, last⟩ before.valid free tests
   have same (eq : x.before = x.after) : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
     refine RowSelected.intro ?_ before.places before.member ?_ ?_ trace ?_ ?_ ?_ ?_
     all_goals rw [← eq]
@@ -386,5 +386,92 @@ theorem rowSelectionKept : RowSelectionKept := by
   · refine RowKept.typed_held before.root root ?_ ?_ typed <;> rw [before.places]
     · exact fun q m _ => edit.typed (safe q m)
     · exact fun q m _ => edit.word (safe q m)
+
+/-- An access keeps a reference into a frozen value: it writes no such value, and
+nothing the reference depends on. -/
+theorem rowFrozenKept : RowFrozenKept := by
+  intro C P Ty _ _ d x h held _ survives free before safe
+  obtain ⟨root, inside, ref, existsAt, valid, typed, fits⟩ := before
+  obtain ⟨z, eq, inside'⟩ := RowBinding.frozen_start inside
+  have wf : rangesWellFormed x.before = true :=
+    (Bool.and_eq_true_iff.mp ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
+  have sibs := RowBinding.stored_sibs (ks := held.selectors) wf (by rw [← eq]; exact root)
+  have frozen : ∀ q ∈ z.places, q.root.isFrozen = true := fun q hq => (ov_place_frozen sibs hq).trans inside'
+  have places : held.targets = some z.places := by
+    rw [eq]
+    cases z <;> rfl
+  have base : ∀ b ∈ held.base, b.root.isFrozen = true := by
+    intro b hb
+    rw [eq] at hb
+    cases z with
+    | one => cases hb
+    | elems c es =>
+      obtain rfl : c = b := Option.some.inj hb
+      exact inside'
+  let w : RowSelection Ty := ⟨held, z.places, .path ⟨.binding h.name, []⟩⟩
+  have apart (nr : x.access.kind ≠ .read) {q : Place} (hq : q.root.isFrozen = true) :
+      x.access.place.covers q = false := by
+    refine Bool.eq_false_iff.mpr fun cover => ?_
+    have same := ov_frozen_covers cover
+    rw [hq, x.unfrozen nr] at same
+    cases same
+  have tests : keepsTests d.strand (d.m.originOf d.strand) x.access w = true := by
+    refine keepsTests_of_path ?_ safe
+    cases hk : x.access.kind with
+    | read => exact RowEditAccess.keeps_read hk _ _ _
+    | write =>
+      have nr : x.access.kind ≠ .read := by rw [hk]; decide
+      exact RowEditAccess.keeps_write (.inl hk) w _ _
+        (fun q hq => RowEditClass.proper_of_covers (apart nr (frozen q hq))) fun b hb => apart nr (base b hb)
+    | consume =>
+      have nr : x.access.kind ≠ .read := by rw [hk]; decide
+      cases hm : x.access.updateTarget with
+      | true =>
+        exact RowEditAccess.keeps_write (.inr ⟨hk, hm⟩) w _ _
+          (fun q hq => RowEditClass.proper_of_covers (apart nr (frozen q hq))) fun b hb => apart nr (base b hb)
+      | false =>
+        exact RowEditAccess.keeps_consume hk hm w _ _ (fun q hq => apart nr (frozen q hq))
+          fun b hb => apart nr (base b hb)
+  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedBefore x _ _ _ root places
+  have trace := RowKept.valid (w := w) (ExitHistory.recording d.reached) ⟨i, last⟩ valid free tests
+  by_cases read : x.access.kind = .read
+  · have same : x.after = x.before := x.advance.read_store read
+    rw [same] at trace ⊢
+    exact ⟨root, inside, ref, existsAt, trace, typed, fits⟩
+  have kept : ∀ q : Place, q.root.isFrozen = true → x.after.root? q.root = x.before.root? q.root := fun q hq =>
+    RowShares.root_after x.advance fun e => by
+      have nf := x.unfrozen read
+      rw [e, hq] at nf
+      cases nf
+  have root' : x.after.root? (.binding d.f.act h.name) = some held :=
+    (RowShares.root_after x.advance (RowInvalidation.binding_kept survives free ref read)).trans root
+  have fits' : heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name
+      held = true := by
+    unfold heldFits at fits ⊢
+    split at fits
+    · simp only [Bool.and_eq_true] at fits ⊢
+      refine ⟨?_, ?_⟩
+      · have sel : held.sel? = some z := by
+          rw [eq]
+          cases z <;> rfl
+        rw [sel, selFitsExcept_same fun q hq => RowTail.get_congr (kept q (frozen q hq)), ← sel]
+        exact fits.1
+      · rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
+        · rw [← same]
+          exact fits.2
+        · exact List.all_eq_true.mpr fun q mem =>
+            (edit.head (RowKept.selector_not_covered tests wr mem)).backed (List.all_eq_true.mp fits.2 q mem)
+    · cases fits
+  refine ⟨root', inside, ref, ?_, trace, ?_, fits'⟩
+  · rw [places] at existsAt ⊢
+    refine List.all_eq_true.mpr fun q hq => ?_
+    rcases RowKept.edit_of_advance x.advance with same | ⟨_, edit, _⟩
+    · rw [← same]
+      exact List.all_eq_true.mp existsAt q hq
+    · refine edit.existsAt (RowKept.protect fun cover => ?_) (List.all_eq_true.mp existsAt q hq)
+      rw [apart read (frozen q hq)] at cover
+      cases cover
+  · rw [eq] at root' fits'
+    exact RowLastBinding.holderTyped_frozen root' frozen fits'
 
 end Kernel

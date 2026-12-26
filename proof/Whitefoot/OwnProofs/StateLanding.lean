@@ -926,10 +926,11 @@ entries formation those its selecting set inherits and the set itself. -/
 theorem captureSelectors_cases {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
     {now : Store} {e : Ev Ty} {x : String} {p : RPlace Ty} {q : Place}
     (hp : e.formedPlace c x = some p) (hq : q ∈ captureSelectors c val act s (some now) e x) :
-    q ∈ pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors)) p ∨
-      ∃ y m keys i, e = .formEntries y m keys i ∧
-        (q ∈ pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors)) keys ∨
-          resolveFormation c val now act s.refs keys = some (.one q)) := by
+    (q ∈ pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors)) p ∨
+      q ∈ crossedHandle c.tc c.body val now now act s.refs p) ∨
+      ∃ y m keys i q', e = .formEntries y m keys i ∧ resolveFormation c val now act s.refs keys = some (.one q') ∧
+        ((q ∈ pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors)) keys ∨
+            q ∈ crossedHandle c.tc c.body val now now act s.refs keys) ∨ q = q') := by
   unfold captureSelectors at hq
   rw [hp] at hq
   cases e
@@ -940,13 +941,40 @@ theorem captureSelectors_cases {c : Ctx Ty} {val : Valuation} {act : ActId} {s :
       cases z with
       | one q' =>
         simp only [hr, List.mem_append, List.mem_singleton] at hq
-        rcases hq with (h1 | h2) | h3
-        · exact .inl h1
-        · exact .inr ⟨y, m, keys, i, rfl, .inl h2⟩
-        · subst h3
-          exact .inr ⟨y, m, keys, i, rfl, .inr hr⟩
+        rcases hq with ((h1 | h1) | (h2 | h2)) | h3
+        · exact .inl (.inl h1)
+        · exact .inl (.inr h1)
+        · exact .inr ⟨y, m, keys, i, q', rfl, hr, .inl (.inl h2)⟩
+        · exact .inr ⟨y, m, keys, i, q', rfl, hr, .inl (.inr h2)⟩
+        · exact .inr ⟨y, m, keys, i, q', rfl, hr, .inr h3⟩
       | elems b es => simp [hr] at hq
-  all_goals exact .inl hq
+  all_goals exact .inl (List.mem_append.mp hq)
+
+/-- A capture depends on what its place's start depends on and on the handle
+the place crosses. -/
+theorem captureSelectors_supports {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
+    {now : Store} {e : Ev Ty} {x : String} {p : RPlace Ty} {q : Place} {made : Store × Sel × List (Nat × Place)}
+    (hp : e.formedPlace c x = some p) (made : captureSelection c val act s (some now) e x = some made)
+    (hq : q ∈ pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors)) p ∨
+      q ∈ crossedHandle c.tc c.body val now now act s.refs p) :
+    q ∈ captureSelectors c val act s (some now) e x := by
+  unfold captureSelectors
+  rw [hp]
+  cases e
+  case formEntries y m keys i =>
+    cases hr : resolveFormation c val now act s.refs keys with
+    | none =>
+      cases hf : resolveFormation c val now act s.refs p <;>
+        cases hl : runLenReads c val now act s.input s.accesses p <;>
+        simp [captureSelection, formationReads, hp, hr, hf, hl] at made
+    | some z =>
+      cases z with
+      | one q' => exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append.mpr hq))
+      | elems b es =>
+        cases hf : resolveFormation c val now act s.refs p <;>
+          cases hl : runLenReads c val now act s.input s.accesses p <;>
+          simp [captureSelection, formationReads, hp, hr, hf, hl] at made
+  all_goals exact List.mem_append.mpr hq
 
 omit [DecidableEq Ty] in
 theorem lookup_none_of_find {f : RefCapture Ty → Option Sel} :
@@ -1592,14 +1620,16 @@ theorem fresh_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
   refine ⟨fun o u => by rw [targets]; exact start_src d tin he h hx snap nd valid (formed_root hp) res u, ?_⟩
   intro q hq o root
   rw [snap] at hq
-  rcases captureSelectors_cases hp hq with hin | ⟨y, m, keys, i, rfl, hk | hk⟩
+  rcases captureSelectors_cases hp hq with (hin | cross) | ⟨y, m, keys, i, _, rfl, hk, (hk | cross) | rfl⟩
   · exact mono (inherited_src d tin he h hx snap nd valid hin root)
+  · sorry
   · have fm := formed.1
     simp only [Ev.referentFormed, Bool.and_eq_true] at fm
     have ndk : .deref ∉ (writtenSteps d.context keys).2 := by simpa using fm.2
     have hy : g.name = y := by simpa [Ev.boundRefs] using hx
     exact keys_src d clean hg hy nonempty
       (inherited_src d tin he h hx snap ndk (fun r hh => entries_valid clean hh) hk root)
+  · sorry
   · have fm := formed.1
     simp only [Ev.referentFormed, Bool.and_eq_true] at fm
     have ndk : .deref ∉ (writtenSteps d.context keys).2 := by simpa using fm.2

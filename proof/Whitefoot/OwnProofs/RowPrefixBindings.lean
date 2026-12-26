@@ -1096,7 +1096,7 @@ private theorem RowAccess.no_untyped_place_write {d : RowRun C P Ty} (w : RowAcc
     have deep := fresh_measure_deep last run w.access.place mem
     simp [eq, Place.binding] at deep
   · have none_ : d.typesAfter w.before w.prior p (.binding d.f.act x) = none :=
-      (RowEdit.reachTy_of rfl).trans root
+      (RowEdit.reachTy_of (r := .binding d.f.act x) rfl).trans root
     simp [RowEdit.addressTy, eq, Place.binding, none_] at typed
 
 end WrittenPlaces
@@ -1554,26 +1554,50 @@ private theorem boundSelectors_entries (act : ActId) (r : String) (es : List Row
   induction es with
   | nil => rfl
   | cons ev es ih =>
-    unfold boundSelectors at ih ⊢
-    rw [List.reverse_cons, List.findSome?_append, ih]
-    cases ev with
-    | access => simp [recordedEntry]
-    | refBind q ts base =>
-      cases q with
-      | binding a x =>
-        by_cases ha : a = act
-        · subst a
-          simp only [recordedEntry, beq_self_eq_true, ite_true, List.filterMap_cons, List.reverse_cons]
-          cases h : ((es.filterMap (recordedEntry recordedSelectors act)).reverse).lookup r with
-          | some v => rw [cert_lookup_append_some h]; rfl
-          | none =>
-            rw [cert_lookup_append_none h]
-            by_cases hx : x = r
-            · subst x
-              simp [recordedSelectors]
-            · simp [List.lookup, hx, Ne.symm hx]
-        · simp [recordedEntry, ha]
-      | _ => simp [recordedEntry]
+    have head : boundSelectors act (ev :: es) r = (boundSelectors act es r).or (boundSelectors act [ev] r) := by
+      unfold boundSelectors
+      rw [List.reverse_cons, List.findSome?_append]
+      rfl
+    rw [head, ih, List.filterMap_cons]
+    cases hr : recordedEntry recordedSelectors act ev with
+    | none =>
+      have none_ : boundSelectors act [ev] r = none := by
+        cases ev with
+        | access => rfl
+        | refBind q ts base =>
+          cases q with
+          | binding a x =>
+            simp only [recordedEntry] at hr
+            split at hr
+            · cases hr
+            · rename_i other
+              simp [boundSelectors, other]
+          | _ => rfl
+      simp [none_]
+    | some e =>
+      simp only [List.reverse_cons]
+      cases h : ((es.filterMap (recordedEntry recordedSelectors act)).reverse).lookup r with
+      | some v =>
+        rw [cert_lookup_append_some h]
+        exact Option.some_or
+      | none =>
+        rw [cert_lookup_append_none h, Option.none_or]
+        cases ev with
+        | access => cases hr
+        | refBind q ts base =>
+          cases q with
+          | binding a x =>
+            simp only [recordedEntry] at hr
+            split at hr
+            · rename_i same
+              cases hr
+              by_cases hx : x = r
+              · subst hx
+                simp [boundSelectors, List.lookup, recordedSelectors, same]
+              · have away : (r == x) = false := by simpa using Ne.symm hx
+                simp [boundSelectors, List.lookup, hx, away]
+            · cases hr
+          | _ => cases hr
 
 private def capturedEntry (g : RefCapture Ty → α) (b : RefCapture Ty) : String × α := (b.name, g b)
 
@@ -1586,11 +1610,19 @@ private theorem selectors_entries (r : String) :
       (l.find? (·.name == r)).map (·.selectors) = (l.map (capturedEntry RefCapture.selectors)).lookup r
   | [] => rfl
   | b :: l => by
+    show Option.map (·.selectors) (match b.name == r with
+        | true => some b
+        | false => l.find? (·.name == r)) =
+      match r == b.name with
+      | true => some b.selectors
+      | false => (l.map (capturedEntry RefCapture.selectors)).lookup r
     by_cases eq : b.name = r
-    · simp [capturedEntry, List.lookup, eq]
-    · have rest := selectors_entries r l
-      simp only [capturedEntry] at rest
-      simp [capturedEntry, List.lookup, eq, Ne.symm eq, rest]
+    · have here : (b.name == r) = true := by simpa using eq
+      have there : (r == b.name) = true := by simpa using eq.symm
+      rw [here, there] <;> rfl
+    · have here : (b.name == r) = false := by simpa using eq
+      have there : (r == b.name) = false := by simpa using Ne.symm eq
+      rw [here, there] <;> exact selectors_entries r l
 
 /-- What `f` reads of a record is what `g` reads of the capture it matches. -/
 private def Agrees (d : RowRun C P Ty) (f : List Place → RefSupport → α) (g : RefCapture Ty → α) : Prop :=

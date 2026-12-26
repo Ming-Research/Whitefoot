@@ -75,15 +75,20 @@ theorem frozen_root (same : u.frozenRoots = s.frozenRoots) (o : ObjId) :
       cases e : x.1 == Root.frozen o with
       | true =>
         have f : x.1.isFrozen = true := by rw [eq_of_beq e]; rfl
-        rw [List.filter_cons_of_pos (by simpa using f), List.find?_cons_of_pos e, List.find?_cons_of_pos e]
+        rw [List.filter_cons_of_pos (by simpa using f)]
+        simp only [List.find?_cons, e]
       | false =>
-        have no : ¬ (x.1 == Root.frozen o) = true := by rw [e]; exact Bool.false_ne_true
-        rw [List.find?_cons_of_neg no, ih]
         cases f : x.1.isFrozen with
-        | true => rw [List.filter_cons_of_pos (by simpa using f), List.find?_cons_of_neg no]
-        | false => rw [List.filter_cons_of_neg (by simp [f])]
+        | true =>
+          rw [List.filter_cons_of_pos (by simpa using f)]
+          simp only [List.find?_cons, e]
+          exact ih
+        | false =>
+          rw [List.filter_cons_of_neg (by simp [f])]
+          simp only [List.find?_cons, e]
+          exact ih
   unfold Store.root?
-  rw [listed, listed]
+  rw [listed u.roots, listed s.roots]
   exact congrArg (fun l => (List.find? (·.1 == Root.frozen o) l).map (·.2)) same
 
 theorem contentTy_kept (same : u.frozenRoots = s.frozenRoots) :
@@ -189,10 +194,25 @@ variable [DecidableEq Ty] {want : Ty} {q : Place}
 theorem typedAt_root (h : rt' q.root = rt q.root) : typedAt tc s rt' want q = typedAt tc s rt want q := by
   unfold typedAt
   cases hr : q.root with
-  | constant => rfl
+  | constant | frozen => rfl
   | _ =>
     rw [hr] at h
     simp only [h]
+
+/-- A place in a frozen value is a typed position: its type is the handle's
+that leads to it. -/
+theorem typedAt_frozen (h : q.root.isFrozen = true) : typedAt tc s rt want q = true := by
+  unfold typedAt
+  cases hr : q.root with
+  | constant | frozen => rfl
+  | _ => rw [hr] at h; cases h
+
+/-- It is of no activation. -/
+theorem outside_frozen {act : ActId} {q : Place} (h : q.root.isFrozen = true) : outsideAct act q = true := by
+  unfold outsideAct
+  cases hr : q.root with
+  | binding => rw [hr] at h; cases h
+  | _ => rfl
 
 theorem wordTyped_types (h : rt' q.root = rt q.root) : wordTyped tc s rt' want q = wordTyped tc s rt want q := by
   unfold wordTyped
@@ -213,6 +233,41 @@ end RowEdit
 
 section
 variable {Ty : Type}
+
+namespace RowTail
+
+/-- Where the resolution of a written place starts: the selection its
+reference variable holds, an earlier binding of the node first, or its root's. -/
+def startSel (c : Ctx Ty) (st : Store) (act : ActId) (refs : List (String × Option Sel))
+    (p : RPlace Ty) : Option Sel :=
+  match holderOf c p with
+  | some r =>
+    match refs.lookup r with
+    | some sel => sel
+    | none => (st.root? (.binding act r)).bind Held.sel?
+  | none => rootSel st act p.root
+
+/-- A resolution is its start followed by the steps written below it. -/
+theorem resolve_split (step : Sel → StepR Ty → Option Sel) (c : Ctx Ty) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (p : RPlace Ty) :
+    resolvePlaceWith step c.body st act refs p =
+      (writtenSteps c p).2.foldl (fun (acc : Option Sel) a => acc.bind fun sel => step sel a)
+        (startSel c st act refs p) := by
+  rcases p with ⟨root, steps⟩
+  cases root
+  case binding r =>
+    cases steps with
+    | nil => rfl
+    | cons a rest =>
+      cases a
+      case deref =>
+        cases hr : c.body.isRef r <;>
+          simp [resolvePlaceWith, writtenSteps, holderOf, startSel, hr] <;>
+          first | rfl | (cases List.lookup r refs <;> rfl)
+      all_goals rfl
+  all_goals rfl
+
+end RowTail
 
 theorem beforeContent_none : ∀ {ss : List (StepR Ty)}, .content ∉ ss → beforeContent ss = none
   | [], _ => rfl
@@ -239,8 +294,6 @@ theorem pathSelectors_extend (st : Store) (act : ActId) (prior : String → Opti
       | cons s ss => cases s <;> first | rfl | exact absurd List.mem_cons_self nd
     | cons s steps => cases s <;> rfl
   | _ => rfl
-
-variable [DecidableEq Ty]
 
 /-- A written place extended by steps that leave no reference and enter no
 frozen value is judged at the types it is. -/
@@ -278,12 +331,35 @@ theorem RowRun.typesIn_of (d : RowRun C P Ty) {s : Store} {a : CaptureState Ty} 
     (nf : r.isFrozen = false) : d.typesIn s a p r = d.R.rootTy d.st.frames s r :=
   RowEdit.reachTy_of nf
 
+/-- The types a written place is judged at are those of the bindings made before it. -/
+theorem RowRun.typesAfter_same (d : RowRun C P Ty) {s : Store} {prior prior' : List RowEvent} (p : RPlace Ty)
+    (refs : boundSoFar d.f.act prior = boundSoFar d.f.act prior')
+    (supports : boundSelectors d.f.act prior = boundSelectors d.f.act prior') :
+    d.typesAfter s prior p = d.typesAfter s prior' p := by
+  unfold RowRun.typesAfter
+  rw [refs, supports]
+
+/-- So is a storage outside the frozen values. -/
+theorem RowRun.storage_after (d : RowRun C P Ty) {s : Store} {prior : List RowEvent} {p : RPlace Ty} {q : Place}
+    (nf : q.root.isFrozen = false) : RowEdit.storageAt d.R.tc s (d.typesAfter s prior p) q =
+      RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) q := by
+  unfold RowEdit.storageAt
+  rw [RowTail.addressTy_congr rfl (d.typesAfter_of nf)]
+
 /-- The place of an edit is judged at the declared types: no edit is in a
 frozen value [SHARE-1]. -/
 theorem RowAccess.edit_address {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read) (p : RPlace Ty) :
     RowEdit.addressTy d.R.tc x.before (d.typesAfter x.before x.prior p) x.access.place =
       RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place :=
   RowTail.addressTy_congr rfl (d.typesAfter_of (x.unfrozen nr))
+
+/-- A type read under the place an access edits, at the types its written
+place reaches, is the one read at the declared types. -/
+theorem RowAccess.typed_under {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read) {p : RPlace Ty}
+    {q : Place} {t : Ty} (root : q.root = x.access.place.root)
+    (typed : RowEdit.addressTy d.R.tc x.before (d.typesAfter x.before x.prior p) q = some t) :
+    RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t :=
+  (RowTail.addressTy_congr rfl (d.typesAfter_of (by rw [root]; exact x.unfrozen nr))).symm.trans typed
 
 end
 

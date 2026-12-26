@@ -363,38 +363,6 @@ theorem fold_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} :
         rw [List.take_succ_cons, List.foldl_cons, Option.bind_some, hy]
         exact hm)) hr
 
-/-- Where the resolution of a written place starts: the selection its
-reference variable holds, an earlier binding of the node first, or its root's. -/
-def startSel (c : Ctx Ty) (st : Store) (act : ActId) (refs : List (String × Option Sel))
-    (p : RPlace Ty) : Option Sel :=
-  match holderOf c p with
-  | some r =>
-    match refs.lookup r with
-    | some sel => sel
-    | none => (st.root? (.binding act r)).bind Held.sel?
-  | none => rootSel st act p.root
-
-omit [DecidableEq Ty] in
-/-- A resolution is its start followed by the steps written below it. -/
-theorem resolve_split (step : Sel → StepR Ty → Option Sel) (c : Ctx Ty) (st : Store) (act : ActId)
-    (refs : List (String × Option Sel)) (p : RPlace Ty) :
-    resolvePlaceWith step c.body st act refs p =
-      (writtenSteps c p).2.foldl (fun (acc : Option Sel) a => acc.bind fun sel => step sel a)
-        (startSel c st act refs p) := by
-  rcases p with ⟨root, steps⟩
-  cases root
-  case binding r =>
-    cases steps with
-    | nil => rfl
-    | cons a rest =>
-      cases a
-      case deref =>
-        cases hr : c.body.isRef r <;>
-          simp [resolvePlaceWith, writtenSteps, holderOf, startSel, hr] <;>
-          first | rfl | (cases List.lookup r refs <;> rfl)
-      all_goals rfl
-  all_goals rfl
-
 theorem freshStep_deref {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root → Option Ty}
     (z : Sel) : RowEdit.freshStep tc val s rt z .deref = none := by
   cases z <;> first | rfl | simp [RowEdit.freshStep, RowEdit.parentFits]

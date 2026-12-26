@@ -224,7 +224,6 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {now : Stor
     have fixed : ∀ c, W.root ≠ .constant c :=
       fun c eq => not_constant d write c ((ov_covers_iff.mp cover).1.symm.trans eq)
     obtain ⟨q, hole, above, _⟩ := RowKept.entry_covered S.row mem writes hz cover
-      (Realized.unfrozen_of_address address)
     by_cases eq : q = W
     · subst eq
       exact target_entry S hole write cover address deep parent

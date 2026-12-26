@@ -1346,6 +1346,25 @@ theorem known_outside {rt : Root → Option Ty} {act : ActId} {b : Body Ty} {h :
     obtain rfl : b = c := by simpa [x, Held.base] using hc
     exact closed.outside (storage_facts base).1
 
+/-- So such a reference is into no frozen value. -/
+theorem known_unfrozen {rt : Root → Option Ty} {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (known : w.Known tc val act s rt b h) (closed : ClosedTypes rt) : w.held.intoFrozen = false := by
+  have out := known_outside known closed
+  have targets := known.2.1
+  cases x : w.held with
+  | owned => rfl
+  | ref p =>
+    rw [x] at targets
+    exact out.1 p (by rw [← Option.some.inj targets]; exact List.mem_singleton_self p)
+  | range b es => exact out.2 b (by rw [x]; rfl)
+
+theorem known_not_frozen {rt : Root → Option Ty} {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (known : w.Known tc val act s rt b h) (closed : ClosedTypes rt) (frozen : HeldFrozen s act b h) : False := by
+  obtain ⟨held, stored, inside, _⟩ := frozen
+  obtain rfl : w.held = held := Option.some.inj (known.1.symm.trans stored)
+  rw [known_unfrozen known closed] at inside
+  cases inside
+
 /-- The steps to such a selection enter no frozen value. -/
 theorem no_content {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
     (hd : .deref ∉ ss) (out : w.Outside)
@@ -2130,6 +2149,57 @@ theorem address_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Ac
   rcases apart with h | apart
   · exact (wr h).elim
   exact addressTy_put put (fun c => by rw [apart] at c; cases c)
+
+omit [DecidableEq Ty] in
+/-- A place of a handle's type has no typed place below it. -/
+theorem handle_leaf {rt : Root → Option Ty} {q : Place} {t b : Ty} {l : Path}
+    (typed : addressTy tc s rt q = some t) (handle : tc.handle t = true)
+    (below : addressTy tc s rt (q.below l) = some b) : l = [] := by
+  unfold addressTy at typed below
+  cases hT : rt q.root with
+  | none => simp [hT] at typed
+  | some T =>
+    simp only [hT, Option.bind_some] at typed
+    simp only [Place.below, hT, Option.bind_some, route_append typed] at below
+    cases l with
+    | nil => rfl
+    | cons i rest => simp [route, handle] at below
+
+omit [DecidableEq Ty] in
+/-- One row advance keeps the handle at a place it does not cover: an edit
+writes a whole binding, a typed place or a word of a storage, and none of these
+lies below a handle. -/
+theorem handle_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
+    {added : List RowEvent} {rt : Root → Option Ty} {q : Place} {t : Ty} (step : RowAdvance reach row s a added next u)
+    (typed : addressTy tc s rt q = some t) (handle : tc.handle t = true) (apart : a.place.covers q = false)
+    (edit : a.place.path = [] ∨ (∃ t', addressTy tc s rt a.place = some t') ∨
+      ∃ b i, a.place = b.below [i] ∧ ∃ t', storageAt tc s rt b = some t') : u.get? q = s.get? q := by
+  rcases edit_effect step with rfl | ⟨v, put, _⟩
+  · rfl
+  rcases put_at_uncovered put apart with same | ⟨_, _, tail, _, _, _, eq, ne, _⟩
+  · exact same
+  exfalso
+  rcases edit with whole | ⟨t', at'⟩ | ⟨b, i, at', t', storage⟩
+  · rw [eq] at whole
+    exact ne (List.append_eq_nil_iff.mp whole).2
+  · rw [eq] at at'
+    exact ne (handle_leaf typed handle at')
+  · obtain ⟨front, last, rfl⟩ := (List.eq_nil_or_concat tail).resolve_left ne
+    rw [eq] at at'
+    have root : q.root = b.root := congrArg Place.root at'
+    have path : (q.path ++ front) ++ [last] = b.path ++ [i] := by
+      have := congrArg Place.path at'
+      simpa [Place.below, List.append_assoc] using this
+    have here : b = q.below front := by
+      cases b
+      cases q
+      simpa only [Place.below, Place.mk.injEq] using And.intro root.symm (List.append_inj_left' path rfl).symm
+    obtain ⟨address, plain, _⟩ := storage_facts storage
+    rw [here] at address
+    obtain rfl := handle_leaf typed handle address
+    rw [show q.below [] = q by simp [Place.below], typed] at address
+    rw [← Option.some.inj address, handle, Bool.or_true] at plain
+    cases plain
 
 /-- One edit keeps what a location selects, whatever holds the selection: no
 binding or declaration is read of it. A key set a reference depends on is

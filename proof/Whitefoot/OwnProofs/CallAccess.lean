@@ -273,7 +273,7 @@ theorem targetAt {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : Lis
       List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
   obtain ⟨x, index, event, facts⟩ := access_at_static r atTarget
-  obtain ⟨_, records, prefixPath, length, refs⟩ := read_prefix r path _ addr _ (Nat.le_refl _)
+  obtain ⟨_, records, prefixPath, length, refs, _⟩ := read_prefix r path _ addr _ (Nat.le_refl _)
   have eq : (RowEvent.accesses x.prior).length = (RowEvent.accesses records).length := by omega
   obtain ⟨same, earlier⟩ := x.path.same_cut r.f.point prefixPath eq
   exact ⟨x, index, event, same, by rw [earlier]; exact refs, facts⟩

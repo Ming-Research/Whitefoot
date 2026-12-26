@@ -52,8 +52,13 @@ theorem RowDone.sharedAtBoundary {C P Ty : Type} [Code C P] [DecidableEq Ty]
   cases hv : h.invalid with
   | some _ => simp
   | none =>
-    obtain ⟨w, ⟨root, places, loc, holds, qual, typed⟩, below⟩ := atCut h member hv
+    rcases atCut h member hv with ⟨held, stored, inside, ref⟩ | ⟨w, ⟨root, places, loc, holds, qual, typed⟩, below⟩
+    · cases held with
+      | owned => cases inside
+      | ref q ks => simp only [stored, Held.targets, inside, ref, Bool.and_self, Bool.true_or, Bool.or_true]
+      | range q es ks => simp only [stored, Held.targets, inside, ref, Bool.and_self, Bool.true_or, Bool.or_true]
     simp only [Option.isSome_none, Bool.false_or, root, places, qual, Bool.true_and]
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
     exact List.any_eq_true.mpr ⟨w.loc, loc, by simp only [holds, typed, below, Bool.true_and]⟩
 
 /-- A write below a selected write cannot replace a parent used by the

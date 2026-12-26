@@ -61,6 +61,11 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
         rotate_left
         · obtain ⟨b, n, t, rfl, storage, _⟩ := lengthPlace_iff.mp len
           obtain ⟨ht, _⟩ := RowEdit.storage_facts storage
+          have ht := x.typed_under nr (p := ⟨root, ys ++ [.measure i]⟩)
+            (show b.root = x.access.place.root by
+              rw [show x.access.place = b.below [Layout.lengths, n] by
+                simpa [Sel.places] using List.contains_iff_mem.mp mem]
+              rfl) ht
           have place : x.access.place = b.below [Layout.lengths, n] := by
             simpa [Sel.places] using List.contains_iff_mem.mp mem
           rw [place]
@@ -70,12 +75,15 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
         obtain ⟨t, ht, _⟩ := measure_word fits
         have place : x.access.place = q.below [i] := by
           simpa [Sel.places] using List.contains_iff_mem.mp mem
+        have ht := x.typed_under nr (p := ⟨root, ys ++ [.measure i]⟩)
+          (show q.root = x.access.place.root by rw [place]; rfl) ht
         have hrt : d.R.rootTy d.st.frames x.before q.root ≠ none := by
           intro hn
           simp [RowEdit.addressTy, hn] at ht
         rw [place]
         exact hrt
       · obtain ⟨t, _, ht⟩ := any_witness typed
+        have ht := x.typed_under nr (p := p) rfl (beq_iff_eq.mp ht)
         intro hn
         simp [RowEdit.addressTy, hn] at ht
     · contradiction

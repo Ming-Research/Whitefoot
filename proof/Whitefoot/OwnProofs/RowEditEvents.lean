@@ -62,11 +62,11 @@ theorem survive (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
   | kill s x ih => exact ih kept
   | withBoundWrites s writes ih => exact ih kept
 
-/-- It passed the key-set test of every invalidating event at each key set it
-depends on, too [PRE-1]. -/
+/-- It passed the key-set test of every invalidating event at each key set and
+handle it stands on, too [PRE-1, SHARE-1]. -/
 theorem survive_keys (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
     (kept : h ∈ b.holders) :
-    ∀ e ∈ evs, ∀ k ∈ h.dependencies, invalidates (RowEditAccess.keyRel c) e k.selector = false := by
+    ∀ e ∈ evs, ∀ k ∈ h.supports, invalidates (RowEditAccess.keyRel c) e k = false := by
   induction s with
   | refl => simp
   | invalidate s e why ih =>
@@ -75,7 +75,7 @@ theorem survive_keys (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = 
     rcases List.mem_append.mp hx with hx | hx
     · exact t0 x hx k hk
     · rw [List.mem_singleton.mp hx]
-      exact RowEditAccess.invalidate_keys c _ e why h valid kept k hk
+      exact RowEditAccess.invalidate_supports c _ e why h valid kept k hk
   | bind s x ih => exact ih kept
   | kill s x ih => exact ih kept
   | withBoundWrites s writes ih => exact ih kept
@@ -631,11 +631,11 @@ theorem leaves_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (ls : List (Leaf Ty
   exact leaf_cert c a e leaf evs (info leaf hleaf) sa hsa l' hl'
 
 /-- The tests every reference valid after the event passed, at its targets
-and at the key sets it depends on. -/
+and at the key sets and handles it stands on. -/
 def Survives (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (evs : List (InvEv (Loc Ty) String)) : Prop :=
   ∀ h : Holder Ty, h.invalid = none → h ∈ (evStep c a e).1.holders →
     ∀ ev ∈ evs, (∀ l ∈ h.targets, invalidates (staticRel c) ev l = false) ∧
-      ∀ k ∈ h.dependencies, invalidates (RowEditAccess.keyRel c) ev k.selector = false
+      ∀ k ∈ h.supports, invalidates (RowEditAccess.keyRel c) ev k = false
 
 theorem Steps.survives {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {evs : List (InvEv (Loc Ty) String)}
     (s : Steps c a (evStep c a e).1 evs) : Survives c a e evs :=
@@ -1277,15 +1277,15 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
 
 
-/-- An end take ends every reference that depends on a key set in the filled
-slots of its window [OP-10, PRE-1]. -/
+/-- An end take ends every reference that depends on a key set or handle in the
+filled slots of its window [OP-10, PRE-1, SHARE-1]. -/
 theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
     (h : Holder Ty) (t : Ty) (valid : h.invalid = none)
     (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
     (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
-    ∀ w ∈ resolve a p, ∀ k ∈ h.dependencies,
-      mayProperPrefixAt c w k.selector = false ∨
-        overlapsLoc c.tc c.proves k.selector (w.extend [.part t .filled]) = false := by
+    ∀ w ∈ resolve a p, ∀ k ∈ h.supports,
+      mayProperPrefixAt c w k = false ∨
+        overlapsLoc c.tc c.proves k (w.extend [.part t .filled]) = false := by
   let event : Loc Ty → InvEv (Loc Ty) String := fun w => .other fun l => intoWindow c t w l && !(false : Bool)
   have window : Steps c a (endWindowRefs c a p t (fun _ _ => false)) ((resolve a p).map event) :=
     (foldl_steps c (resolve a p) event _ a).recordWrite _
@@ -1297,7 +1297,7 @@ theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
   have passed := ((window.trans write).bind dest).survive_keys valid kept
   intro w hw k hk
   have test := passed (event w) (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨w, hw, rfl⟩))) k hk
-  cases above : mayProperPrefixAt c w k.selector with
+  cases above : mayProperPrefixAt c w k with
   | false => exact Or.inl rfl
   | true => exact Or.inr (by simpa [event, invalidates, intoWindow, above] using test)
 

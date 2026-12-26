@@ -1273,23 +1273,14 @@ private theorem arg_index {n j : Nat} (hj : j < n) :
     have same : tempName "arg" k = tempName "arg" j := by simpa using List.find?_some he
     exact congrArg some (Nat.repr_inj.mp ((String.append_right_inj ("$" ++ "arg")).mp same))
 
-private theorem typed_outside {q : Place} (ho : outsideAct d.act q = true) {rt : Root → Option Ty} (ty : Ty) :
-    typedAt d.c.tc d.store rt ty q = typedAt d.c.tc d.m.store rt ty q := by
+private theorem typed_outside {q : Place} (ho : outsideAct d.act q = true) (ty : Ty) :
+    typedAt d.c.tc d.store d.rt ty q = typedAt d.c.tc d.m.store d.rt ty q := by
   have same : ∀ u, typeUnder d.c.tc d.store u ⟨q.root, []⟩ q =
       typeUnder d.c.tc d.m.store u ⟨q.root, []⟩ q := by
     intro u
     simp only [typeUnder, Store.get?_root, d.toTransferRow.outside_root ho]
   unfold typedAt
   cases hr : q.root <;> rw [hr] at same <;> simp only [same]
-
-/-- The handles an argument records outside the activation type the frozen
-values as they did: the row writes only bindings. -/
-private theorem reach_outside {h : Held} (outside : h.support.places.all (outsideAct d.act) = true) :
-    RowEdit.reachTy d.c.tc d.store d.rt h.selectors = RowEdit.reachTy d.c.tc d.m.store d.rt h.selectors := by
-  funext r
-  refine RowEdit.reachTy_kept (execRow_frozen d.toTransferRow.run) (fun q hq => ?_) fun _ => rfl
-  exact RowEdit.handleHead_root
-    (d.toTransferRow.outside_root (List.all_eq_true.mp outside q (List.mem_append_right _ hq))) rfl
 
 /-- Both names of each transferred reference inherit the typed positions
 of the argument, including those of parameters the row does not reach. -/
@@ -1312,27 +1303,22 @@ private theorem typed_copy (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : H
     · exact word
     rintro p ks rfl
     have ho : outsideAct d.act p = true := by simpa [Held.targets] using outside
-    exact ⟨congrFun (d.reach_outside (h := .ref p ks) (d.argument_outside hh).2) _, by simp only [Store.get?_root, d.toTransferRow.outside_root ho]⟩
+    exact ⟨rfl, by simp only [Store.get?_root, d.toTransferRow.outside_root ho]⟩
   refine Bool.or_eq_true_iff.mpr (.inl ?_)
   unfold bindingTyped at typed ⊢
   rw [hh] at typed
   rw [hy]
   cases h with
   | owned => rfl
-  | ref q ks =>
+  | ref q =>
     have ho : outsideAct d.act q = true := by simpa [Held.targets] using outside
-    show typedAt _ _ (RowEdit.reachTy _ _ _ (Held.ref q ks).selectors) _ _ = true
-    rw [d.reach_outside (d.argument_outside hh).2]
     exact (d.typed_outside ho t).trans typed
-  | range b es ks =>
+  | range b es =>
     simp only [Held.targets, Option.getD_some] at outside
     cases he : d.c.tc.elem t with
     | none => simp [he] at typed
     | some u =>
-      simp only [he] at typed ⊢
-      rw [show RowEdit.reachTy d.c.tc d.store d.rt ks = RowEdit.reachTy d.c.tc d.m.store d.rt ks from
-        d.reach_outside (h := .range b es ks) (d.argument_outside hh).2]
-      have ht : es.all (typedAt d.c.tc d.m.store (RowEdit.reachTy d.c.tc d.m.store d.rt ks) u) = true := typed
+      have ht : es.all (typedAt d.c.tc d.m.store d.rt u) = true := by simpa [he] using typed
       exact List.all_eq_true.mpr fun q hm =>
         (d.typed_outside (List.all_eq_true.mp outside _ hm) u).trans (List.all_eq_true.mp ht _ hm)
 

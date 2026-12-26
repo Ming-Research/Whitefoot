@@ -12,26 +12,35 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
   {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
   {G : TargetMap} {h : Holder Ty} {y : Sel}
 
+/-- The window of an end take is of no frozen value: the take writes its length. -/
+theorem window_unfrozen {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
+    {prior : List RowEvent} (k : d.TakeAccesses pre op dest s prior) : k.window.root.isFrozen = false := by
+  have nf := k.shorten.unfrozen (by rw [k.shortenKind]; intro h; cases h)
+  rw [k.shortenPlace] at nf
+  exact nf
+
 /-- The length read of an end take resolves the operand to the window, which
 is a storage at the event's boundary, as the consumption of its last slot
 asks. -/
 theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (operand : k.len.operandAt (wordRead (resolve (d.captures pre).input p) p Layout.len)) :
-    RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesAfter s prior p) d.f.act
       (boundSoFar d.f.act prior) p = some (.one k.window) ∧
     ∃ t, RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) k.window = some t := by
   obtain ⟨_, _, _, fresh, _⟩ := operand (p.extend [.measure Layout.len]) rfl
-  rw [k.lenStore, k.lenRefs] at fresh
+  rw [k.lenStore, k.lenRefs, d.typesAfter_same _ k.lenRefs k.lenSupports,
+    d.typesAfter_extend _ _ _ (by simp) (by simp)] at fresh
   unfold RowEdit.fresh at fresh
   rw [resolve_final_step _ _ _ _ _ p (.measure Layout.len) (by simp)] at fresh
   obtain ⟨z, hz, _⟩ := Option.bind_eq_some_iff.mp fresh
-  have first : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+  have first : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesAfter s prior p) d.f.act
       (boundSoFar d.f.act prior) p = some z := hz
   have same := Option.some.inj ((RowEdit.fresh_resolves first).symm.trans k.resolves)
   subst z
   refine ⟨first, k.windowTy, ?_⟩
   obtain ⟨_, _, _, slot, _⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
-  rw [k.takeStore, k.takeRefs] at slot
+  rw [k.takeStore, k.takeRefs, d.typesAfter_same _ k.takeRefs k.takeSupports,
+    d.typesAfter_extend _ _ _ (by simp) (by simp)] at slot
   unfold RowEdit.fresh at slot
   rw [resolve_final_step _ _ _ _ _ p (.part k.windowTy .last) (by simp)] at slot
   obtain ⟨z, hz', slot⟩ := Option.bind_eq_some_iff.mp slot
@@ -40,14 +49,14 @@ theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
   simp only [RowEdit.freshStep] at slot
   split at slot
   · rename_i fits
-    exact beq_iff_eq.mp fits
+    exact (d.storage_after (window_unfrozen k)).symm.trans (beq_iff_eq.mp fits)
   · contradiction
 
 private theorem entry_witness
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
     (member : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none) :
-    ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G s
+    HeldFrozen s d.f.act d.b h ∨ ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G s
       (d.R.rootTy d.st.frames s) d.b h := by
   have hit := List.all_eq_true.mp shared h member
   rw [valid, Option.isSome_none, Bool.false_or] at hit
@@ -57,9 +66,31 @@ private theorem entry_witness
     cases targets : held.targets with
     | none => simp [stored, targets] at hit
     | some ts =>
-      simp only [stored, targets, Bool.and_eq_true, List.any_eq_true] at hit
-      obtain ⟨qualified, l, member, ⟨holds, typed⟩, below⟩ := hit
-      exact ⟨⟨held, ts, l⟩, ⟨stored, targets, member, holds, qualified, typed⟩, below⟩
+      simp only [stored, targets, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true] at hit
+      rcases hit with frozen | ⟨qualified, l, member, ⟨holds, typed⟩, below⟩
+      · exact .inl ⟨held, stored, frozen⟩
+      exact .inr ⟨⟨held, ts, l⟩, ⟨stored, targets, member, holds, qualified, typed⟩, below⟩
+
+omit [DecidableEq Ty] in
+/-- A place of no frozen value is above none of what a selection in one holds. -/
+theorem frozen_apart {q : Place} (nf : q.root.isFrozen = false) (sibs : SibsO (some y))
+    (frozen : y.inFrozen = true) : NoProper (.one q) y := by
+  refine ⟨fun w hw z hz => ?_, fun w hw b hb => ?_⟩
+  · obtain rfl : w = q := List.mem_singleton.mp hw
+    refine ov_outside_of fun _ => Bool.eq_false_iff.mpr fun hit => ?_
+    simp only [machineRel, Bool.and_eq_true, beq_iff_eq] at hit
+    have := ov_place_frozen sibs hz
+    rw [← hit.1.1, nf, frozen] at this
+    cases this
+  · obtain rfl : w = q := List.mem_singleton.mp hw
+    refine Bool.eq_false_iff.mpr fun hit => ?_
+    cases y with
+    | one => cases hb
+    | elems c es =>
+      obtain rfl : c = b := Option.some.inj hb
+      have same := ov_frozen_covers (Bool.and_eq_true_iff.mp hit).1
+      rw [nf] at same
+      exact Bool.noConfusion (same.symm.trans frozen)
 
 /-- At the operation's entry a surviving reference selects a descriptor word of
 the actual window, or the window is neither a strict ancestor of its selection
@@ -81,8 +112,14 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   obtain ⟨roots, held, grounds⟩ := facts.2.2.2.2
   rw [k.lenStore] at roots held grounds
   have checked := RowBinding.take_checked (d := d) events
-  obtain ⟨l, hl, window⟩ := RowBinding.take_location events boundary k.type roots shared fresh
-  obtain ⟨w, witness⟩ := entry_witness shared member valid
+  obtain ⟨l, hl, window⟩ := RowBinding.take_location events boundary k.type roots shared fresh (window_unfrozen k)
+  rcases entry_witness shared member valid with ⟨held', stored, frozen, _⟩ | ⟨w, witness⟩
+  · rw [stored] at selectedAtEntry
+    have eq : held' = y.capture held'.selectors := by
+      cases held' <;> cases selectedAtEntry <;> rfl
+    exact frozen_apart (window_unfrozen k)
+      (RowBinding.stored_sibs (ks := held'.selectors) (Bool.and_eq_true_iff.mp held).2 (by rw [← eq]; exact stored))
+      ((RowBinding.capture_frozen y held'.selectors).symm.trans (by rw [← eq]; exact frozen))
   have paths := (RowEdit.prefix_good (d := d.toRowRun) boundary.1).holders.paths h member w.loc witness.1.2.2.1
   obtain ⟨y', hy, places, base, holder⟩ := RowEditAccess.selected_witness witness
     (fun hm => paths.known _ hm rfl) paths.suffix
@@ -235,13 +272,6 @@ under the window but a descriptor word of it, and no range base at or under it. 
 def Aside (q : Place) (w : RowSelection Ty) : Prop :=
   (∀ z ∈ w.targets, machineRel.properPrefix q z = false ∨ ∃ i < Layout.slots, z = q.below [i]) ∧
     ∀ b ∈ w.held.base, q.covers b = false
-
-/-- The window of an end take is of no frozen value: the take writes its length. -/
-theorem window_unfrozen {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
-    {prior : List RowEvent} (k : d.TakeAccesses pre op dest s prior) : k.window.root.isFrozen = false := by
-  have nf := k.shorten.unfrozen (by rw [k.shortenKind]; intro h; cases h)
-  rw [k.shortenPlace] at nf
-  exact nf
 
 omit [DecidableEq Ty] in
 /-- The comparison with a selection, read as one of what is held. -/
@@ -410,7 +440,8 @@ theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
   have base := typed.2
   rw [k.shortenPlace] at base
   simp only [Place.below, List.dropLast_concat] at base
-  exact Option.isSome_iff_exists.mp base
+  obtain ⟨t, storage⟩ := Option.isSome_iff_exists.mp base
+  exact ⟨t, (d.storage_after (window_unfrozen k)).symm.trans storage⟩
 
 theorem rowPopShares : RowPopShares := by
   intro C P Ty _ _ d pre e s prior G x sa h w
@@ -452,6 +483,7 @@ theorem rowPopShares : RowPopShares := by
     obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
     obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
       (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
+    replace typed := (k.take.edit_address (by rw [k.takeKind]; decide) _).symm.trans typed
     rw [← before, ← access] at typed
     exact finish (RowEditAccess.keeps_consume kind mark w _ _ targets base)
       (RowEditAccess.typed_bindings_kept events member witness.1 rfl typed)
@@ -520,6 +552,7 @@ theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (bound
     obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
     obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
       (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
+    replace typed := (k.take.edit_address (by rw [k.takeKind]; decide) _).symm.trans typed
     rw [← before, ← access] at typed
     exact finish (RowEditAccess.keeps_consume kind mark w _ _ targets base)
       (RowEditAccess.typed_bindings_kept events member known rfl typed)
