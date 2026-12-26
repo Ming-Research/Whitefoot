@@ -243,8 +243,8 @@ theorem listed_alike : ∀ (q : Path) (g : Path → Bool) (x y : Owned),
             · cases p with
               | nil => exact absurd f whole
               | cons j p =>
-                obtain ⟨rfl, above⟩ := List.cons_prefix_cons.1 above
-                exact .inl ⟨p, above, f⟩
+                obtain ⟨rfl, short⟩ := List.cons_prefix_cons.1 above
+                exact .inl ⟨p, short, f⟩
             · refine .inr ?_
               rw [show x.at? (i :: r) = (x.at? [i]).bind fun v => v.at? r from rel_at?_append x [i] r,
                 show y.at? (i :: r) = (y.at? [i]).bind fun v => v.at? r from rel_at?_append y [i] r, hx, hy] at same
