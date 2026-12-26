@@ -345,7 +345,7 @@ theorem generic_token {g : Generic} (h : SourceRecord.genericParam g = true) :
   · simp only [Bool.and_eq_true, and_assoc] at h
     refine .inr (.inr (.inr ⟨by assumption, ?_⟩))
     intro b hb
-    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h.2.2 b (by simp_all)) with t | t
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h.2.2.1 b (by simp_all)) with t | t
     · exact name_unmarked t
     · exact concrete_unmarked t
   · cases h
