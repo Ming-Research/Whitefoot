@@ -279,16 +279,19 @@ apart. -/
 def truth (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) : Query T → Bool :=
   noApart fun q => q.holds tc val st act
 
+omit [DecidableEq T] in
 theorem truth_facts (cells : LawfulCells tc) (held : heldWellFormed st act = true) :
     RowFacts tc (truth tc val st act) val st st act :=
   ⟨cells, held, fun _ _ yes => (Bool.and_eq_true_iff.mp yes).2, fun _ _ _ _ yes => (Bool.false_ne_true yes).elim⟩
 
+omit [DecidableEq T] in
 theorem truth_clear : RowsClear tc (truth tc val st act) val st act := by
   intro p q k z y says
   exact says.elim (fun says => (Bool.false_ne_true says).elim) fun says => (Bool.false_ne_true says).elim
 
 variable {pr : Query T → Bool} {k : Sym}
 
+omit [DecidableEq T] in
 theorem lenOf_same {b : RPlace T} (off : ∀ i, i ≠ k → w i = val i) (fresh : Fresh k b.steps) :
     lenOf tc w st act b = lenOf tc val st act b := by
   unfold lenOf
