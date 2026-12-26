@@ -78,6 +78,9 @@ theorem setCounts (h : Calm m n) {o : StrandId} {k : Counts} (kept : k.hostCalls
 
 theorem store (h : Calm m n) (t : Store) : Calm m { n with store := t } := h.same rfl fun _ => rfl
 
+theorem noteLaunch (h : Calm m n) (o : StrandId) (site : Nat) (pt : P) : Calm m (n.noteLaunch o site pt) :=
+  h.same rfl fun _ => rfl
+
 theorem emit (h : Calm m n) (y : StrandId) (ks : List EvKind) : Calm m (n.emit y ks) :=
   h.same (Machine.emit_strands _ _ _) fun _ => by rw [StepWalk.counts_emit]
 
@@ -316,9 +319,9 @@ theorem quietControl {env : Env} {st : Strand P} {f : Frame P} {callers : List (
       h.setCounts rfl
     split at ok
     · cases ok
-      exact .inl ⟨Calm.set (g.launch.same rfl fun _ => rfl) (by exact id), id⟩
+      exact .inl ⟨(g.launch.noteLaunch _ _ _).set (by exact id), id⟩
     · cases ok
-      exact .inl ⟨Calm.set ((g.inOrder.emit _ _).same rfl fun _ => rfl) still, id⟩
+      exact .inl ⟨((g.inOrder.emit _ _).noteLaunch _ _ _).set still, id⟩
   case create =>
     split at ok
     · rename_i hc
