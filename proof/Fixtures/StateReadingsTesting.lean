@@ -272,4 +272,146 @@ theorem unranged_not_reading (bound : List (String × Owned)) :
   revert all
   decide +kernel
 
+/-! ## A measure a contract names
+
+`held` states its contract over `a^.len`. The tree writes a measure as it writes
+a field, so a reading that keeps the field reads nothing of an array: the
+signature tells the two apart [TYPE-12]. `below` compares with the length of a
+named constant. -/
+
+def heldLines : List String := [
+  "fn held(a: &Array<u64, 3>) -> made: u64 reads(a.len) contract {",
+  "  requires a^.len > 0_u64;",
+  "  ensures made == a^.len;",
+  "} {",
+  "  let n = a^.len;",
+  "  return n;",
+  "}",
+  "",
+  "fn below(i: u64) -> made: u64 pure contract {",
+  "  requires i < TABLE.len;",
+  "} {",
+  "  return i;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- The items of its derivation tree, as a literal. -/
+def heldItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes heldLines))
+
+/-- Its source. -/
+def heldSource : Source := readSource (.node "program" (CTree.toTreeList heldItems))
+
+/-- The last side of a clause that compares. -/
+def lastSide : Stated → Option Term
+  | .rel (.cmp _ _ b) => some b
+  | _ => none
+
+/-- The first side of it. -/
+def firstSide : Stated → Option Term
+  | .rel (.cmp _ a _) => some a
+  | _ => none
+
+/-- What `held`'s clauses compare: the requirement's first side and the
+postcondition's last. -/
+def compared (c : Contract) : List (Option Term) :=
+  c.requires.map firstSide ++ c.ensures.map fun e => lastSide e.body
+
+local instance : BEq Term := ⟨Term.beq⟩
+
+/-- Whether each of those is a measure. -/
+def measuresAll (c : Contract) : Bool :=
+  (compared c).all fun
+    | some (.measure ..) => true
+    | _ => false
+
+def heldRef : Term := .deref (.name "a")
+def heldLen : List (Option Term) := [some (.measure heldRef "len"), some (.measure heldRef "len")]
+def heldField : List (Option Term) := [some (.field heldRef "len"), some (.field heldRef "len")]
+
+def heldReading : SourceStateParams secondCaseStateSetting := secondCaseStateParams heldSource
+
+/-- The same with each contract as the tree writes it. -/
+def unmeasured : SourceStateParams secondCaseStateSetting :=
+  { heldReading with
+    entry := fun f => (heldReading.entry f).map fun sig =>
+      { sig with contract := ((secondCaseDecl heldSource f.name).bind writtenContract).getD sig.contract } }
+
+/-- What the contract of the function of this name compares in a reading, and
+in what the reading's types make of the declaration. -/
+def contracts (sp : SourceStateParams secondCaseStateSetting) (name : String) :
+    Option (List (Option Term)) × Option (List (Option Term)) :=
+  match secondCaseDecl heldSource name with
+  | some d => ((sp.entry (readFn d)).map fun sig => compared sig.contract, (readContract sp d).map compared)
+  | none => (none, none)
+
+#guard contracts heldReading "held" == (some heldLen, some heldLen)
+#guard contracts unmeasured "held" == (some heldField, some heldLen)
+
+/-- The reading that keeps the field is not true of the program. -/
+theorem unmeasured_not_reading (bound : List (String × Owned)) :
+    ¬ StateReading heldSource secondCaseParams unmeasured bound := by
+  intro reading
+  have found : (heldSource.decls.any fun d => d.prod == "fn_decl" && (readFn d).results.length == 1 &&
+      !(((unmeasured.entry (readFn d)).map (·.contract)).map measuresAll ==
+        (readContract unmeasured d).map measuresAll)) = true := by
+    decide +kernel
+  obtain ⟨d, hd, h⟩ := List.any_eq_true.mp found
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨hp, hr⟩, h⟩ := h
+  rw [(reading.contract d hd hp hr).1] at h
+  simp at h
+
+/-- The second case's types with a named constant `TABLE`, an array. -/
+def tabled : RelSetting :=
+  { secondCaseRelSetting with
+    constant := fun x => if x == "TABLE" then some (MT.owned (arrayTy (.int 64 false) 4), none) else none }
+
+/-- What `below` compares its parameter with, its names typed in `σ`. -/
+def belowSide (σ : RelSetting) (params : List (String × σ.Ty)) : Option Term :=
+  ((secondCaseDecl heldSource "below").bind writtenContract).bind fun c =>
+    (c.measures σ params none).requires.head?.bind lastSide
+
+#guard belowSide tabled [("i", MT.owned (.int 64 false))] == some (.measure (.name "TABLE") "len")
+-- Where no constant has a type, the length is taken for a field.
+#guard belowSide secondCaseRelSetting [("i", MT.owned (.int 64 false))] == some (.field (.name "TABLE") "len")
+
+/-- A setting in which the one type has these measures and a field `top`, and a
+value of it a payload field `kept` of its own type in the variant `Full`. -/
+def measured (names : List String) : RelSetting :=
+  { secondCaseRelSetting with
+    field := fun _ f => if f == "top" then some (0, MT.owned (.int 64 false)) else none
+    payloadField := fun _ v f => if v == "Full" && f == "kept" then some (0, MT.owned Ty.bool) else none
+    hasMeasure := fun t m => MT.agrees t (MT.owned Ty.bool) && names.contains m }
+
+/-- How `x` with these last steps reads, where `x` has the type. -/
+def named (names : List String) (steps : List String) : Term :=
+  Term.measures (measured names) (fun x => if x == "x" then some (MT.owned Ty.bool) else none)
+    (steps.foldl Term.field (Term.name "x"))
+
+-- A ring's measures, a key set's, and a paged window's page count [MSR-1].
+#guard ["len", "cap", "head"].all fun m => named ["len", "cap", "head"] [m] == .measure (.name "x") m
+#guard ["len", "bytes"].all fun m => named ["len", "bytes"] [m] == .measure (.name "x") m
+#guard named ["len", "cap", "pages.len"] ["pages", "len"] == .measure (.name "x") "pages.len"
+-- A name that is no measure of the type stays a field.
+#guard named ["len"] ["cap"] == .field (.name "x") "cap" && named ["len"] ["top"] == .field (.name "x") "top"
+#guard named ["len"] ["pages", "len"] == .field (.field (.name "x") "pages") "len"
+
+/-- What a contract's one postcondition compares last, the result `made` having
+the type. -/
+def promised (route : Option Route) (body : Term) : Option Term :=
+  (((({ params := [], result := "made", requires := [],
+        ensures := [{ route, body := .rel (.cmp .eq (.lit 64 false 0) body) }] } : Contract).measures
+      (measured ["len"]) [] (some (MT.owned Ty.bool))).ensures.head?).map (·.body)).bind lastSide
+
+#guard promised none (.field (.name "made") "len") == some (.measure (.name "made") "len")
+-- What a route binds has the type of its payload field.
+#guard promised (some { result := none, variant := "Full", binds := [{ field := "kept", bound := "k" }] })
+  (.field (.name "k") "len") == some (.measure (.name "k") "len")
+#guard promised (some { result := none, variant := "Empty", binds := [{ field := "kept", bound := "k" }] })
+  (.field (.name "k") "len") == some (.field (.name "k") "len")
+
 end StateReadingsTesting
