@@ -186,6 +186,9 @@ pub(crate) fn payload(
         .as_ref()
         .and_then(|site| match formed.kind {
             RecordKind::RelationBounds(place) => super::contracts::read_place(walk, place, site),
+            // A subscript of an assignment's target has no read around it.
+            RecordKind::Bounds => node_text(walk, state, site)
+                .map(|text| format!("{}{text}", walk.context.names.bases.get(site).map_or("", String::as_str))),
             _ => node_text(walk, state, site),
         })
         .or_else(|| match (formed.kind, &formed.goal.claim, &formed.clause) {
@@ -1059,7 +1062,54 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
     {
         return Ok(name.clone());
     }
+    if let Some(text) = stored_text(walk, state, point, value)? {
+        return Ok(text);
+    }
     Ok(described(&description(walk, state, value)))
+}
+
+/// The path that names `value` at `point`, where a parameter's storage holds
+/// it there or it is a part of a value such a path or a read names: no read
+/// of the body or of a relation need give a part's text, as an equality of
+/// two structs reads each field of both [DIAG-1].
+fn stored_text(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<Option<String>, StateFailure> {
+    let (root, path) = match state.node(value).clone() {
+        Node::Entry { root, path } => (root, path),
+        Node::Leaf { content, path } | Node::Header { content, path } => match state.content_root(content) {
+            Some(root) => (root, path),
+            None => return Ok(None),
+        },
+        Node::Sub { value, path } => {
+            let Some((members, _)) = state.members_of_value(value, &path)? else {
+                return Ok(None);
+            };
+            let whole = spell(walk, state, point, value)?;
+            return Ok(range_text::is_path(&whole).then(|| whole + &members));
+        }
+        _ => return Ok(None),
+    };
+    let key = state.form().analysis.roots.get(root.index()).map(|root| root.key.clone());
+    let parameters = &walk.context.function.parameters;
+    let parameter = (0_u32..).zip(parameters).find(|(_, parameter)| {
+        key == Some(crate::ir::IrRootKey::Storage(crate::semantic::CheckedPlaceRoot::Binding(parameter.binding)))
+    });
+    let (Some((ordinal, parameter)), Some((members, mut steps))) = (parameter, state.members_of_root(root, &path)?) else {
+        return Ok(None);
+    };
+    let mut text = parameter.name.clone();
+    if parameter.mode != CheckedMode::Own {
+        text.push('^');
+        steps.insert(0, ReadStep::Referent);
+    }
+    text.push_str(&members);
+    let read = Read {
+        root: Root::Parameter(ordinal),
+        steps,
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    };
+    let held = (Binder::Body { at: point, results: None }).resolve(state, &read)?;
+    Ok((held == Some(value)).then_some(text))
 }
 
 /// Keeps the text of each of `reads`, a relation's as written, for the value

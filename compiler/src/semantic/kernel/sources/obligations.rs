@@ -682,24 +682,15 @@ fn bounds_goal(
     };
     let offset = state.class(offset)?;
     let goal = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0));
-    let site = match subscripted_read(walk, state, point, index, &site) {
-        Some((read, base)) => {
-            if measure == CheckedMeasure::Length {
-                let text = format!("{base}.{}", measure.spelling());
-                // A requirement writes the same text where the entry names
-                // the same length by it.
-                if let Some(entry) = payloads::entry_point(state)
-                    && prefix_measure(state, entry, place, position, measure)? == Some(length)
-                    && payloads::place_named(walk, state, entry, place, position, 0)?
-                {
-                    walk.spelled.entry((length, entry)).or_insert_with(|| text.clone());
-                }
-                walk.spelled.entry((length, point)).or_insert(text);
-            }
-            read
-        }
-        None => site,
+    let read = subscripted_read(walk, state, point, index, &site);
+    let base = match &read {
+        Some((_, base)) => Some(base.clone()),
+        None => walk.context.names.bases.get(&site).cloned(),
     };
+    if let Some(base) = base.filter(|_| measure == CheckedMeasure::Length) {
+        name_length(walk, state, point, (place, position), length, &base)?;
+    }
+    let site = read.map_or(site, |(read, _)| read);
     Ok(Ok(Formed {
         kind: RecordKind::Bounds,
         goal: Goal::relation(goal),
@@ -709,6 +700,30 @@ fn bounds_goal(
         relation: None,
         stated: None,
     }))
+}
+
+/// Keeps `base.len` as the text of `length`, the length of the place's first
+/// `keep` steps at `point`, which no read of the body need give [DIAG-1].
+fn name_length(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    (place, keep): (IrPlaceId, usize),
+    length: crate::semantic::kernel::state::values::ValueId,
+    base: &str,
+) -> Result<(), StateFailure> {
+    let measure = CheckedMeasure::Length;
+    let text = format!("{base}.{}", measure.spelling());
+    // A requirement writes the same text where the entry names the same
+    // length by it.
+    if let Some(entry) = payloads::entry_point(state)
+        && prefix_measure(state, entry, place, keep, measure)? == Some(length)
+        && payloads::place_named(walk, state, entry, place, keep, 0)?
+    {
+        walk.spelled.entry((length, entry)).or_insert_with(|| text.clone());
+    }
+    walk.spelled.entry((length, point)).or_insert(text);
+    Ok(())
 }
 
 /// The read the subscript at `site` belongs to, as the writer wrote it, and
@@ -766,6 +781,9 @@ fn range_goal(
         let Some(length) = prefix_measure(state, point, place, position, CheckedMeasure::Length)? else {
             return Ok(Err(Unsupported::NoValue(described("the length of the place the range selects from"))));
         };
+        if let Some(base) = walk.context.names.bases.get(&site).cloned() {
+            name_length(walk, state, point, (place, position), length, &base)?;
+        }
         relation(&sum(&[(end, 1)], 0), Written::LessEqual, &sum(&[(length, 1)], 0))
     };
     Ok(Ok(Formed {
@@ -778,4 +796,3 @@ fn range_goal(
         stated: None,
     }))
 }
-

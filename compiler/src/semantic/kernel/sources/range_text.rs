@@ -363,6 +363,10 @@ impl<'t> Substitution<'t> {
         let mut written = String::with_capacity(text.len());
         let mut from = 0;
         for name in names(text) {
+            // A selection already written with the name before it.
+            if name.start < from {
+                continue;
+            }
             let rest = &text[name.end..];
             let mut end = name.end;
             // A value that is a whole subscript or a whole argument needs no
@@ -379,14 +383,39 @@ impl<'t> Substitution<'t> {
                 match argument.strip_prefix('&') {
                     Some(place) => {
                         // The parameter's referent is the place the argument
-                        // names. A slice's is a run of elements no path names.
+                        // names. A slice's is a run of elements no path names,
+                        // but its length and its elements have a text of
+                        // their own.
                         if rest.starts_with('^') {
                             end += 1;
                         }
-                        if is_slice(place) {
-                            described(&format!("the slice {place}"))
-                        } else {
-                            place.to_owned()
+                        match slice(place) {
+                            None => place.to_owned(),
+                            Some((from, (low, high))) => {
+                                let below = &text[end..];
+                                let element = below.strip_prefix('[').and_then(|inside| Some(&inside[..closing(inside)?]));
+                                if below.starts_with(".len") && !below[4..].starts_with(is_word) {
+                                    end += 4;
+                                    factor(if low == "0_u64" {
+                                        high.to_owned()
+                                    } else {
+                                        let (high, low) = (high.to_owned(), super::payloads::grouped(low.to_owned()));
+                                        format!("{high} - {low}")
+                                    })
+                                } else if let Some(offset) = element.filter(|offset| !offset.contains("..")) {
+                                    end += offset.len() + 2;
+                                    let (offset, long) = self.substituted(offset);
+                                    past |= long;
+                                    if low == "0_u64" {
+                                        format!("{from}[{offset}]")
+                                    } else {
+                                        let grouped = super::payloads::grouped;
+                                        format!("{from}[{} + {}]", grouped(low.to_owned()), grouped(offset))
+                                    }
+                                } else {
+                                    described(&format!("the slice {place}"))
+                                }
+                            }
                         }
                     }
                     None => {
@@ -538,8 +567,9 @@ pub(super) fn at_entry(text: &str) -> String {
     plain
 }
 
-/// Whether the last selection of `place` is a range [REF-4].
-fn is_slice(place: &str) -> bool {
+/// Where the last selection of `place` is a range [REF-4]: the place it
+/// selects from, and the range's two ends.
+pub(super) fn slice(place: &str) -> Option<(&str, (&str, &str))> {
     let mut depth = 0_usize;
     let mut last = None;
     for (at, character) in place.char_indices() {
@@ -554,7 +584,27 @@ fn is_slice(place: &str) -> bool {
             _ => {}
         }
     }
-    place.ends_with(']') && last.is_some_and(|open| place[open..].contains(".."))
+    let inside = place[last? + 1..].strip_suffix(']')?;
+    let (low, high) = inside.split_once("..")?;
+    Some((&place[..last?], (low.trim(), high.trim())))
+}
+
+/// Where the bracket closes that opens just before `inside`.
+fn closing(inside: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (at, symbol) in symbols(inside) {
+        match symbol {
+            "[" => depth += 1,
+            "]" if depth == 0 => return Some(at),
+            "]" => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_word(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
 }
 
 /// The conclusion numbered `ordinal` of the range clause `clause`, which has
@@ -682,7 +732,15 @@ mod tests {
         );
         assert_eq!(
             at("need(value: &v[1_u64..3_u64], limit: n)"),
-            "forall small(k in 0_u64..\u{2039}the slice v[1_u64..3_u64]\u{203a}.len): \u{2039}the slice v[1_u64..3_u64]\u{203a}[k] < n"
+            "forall small(k in 0_u64..(3_u64 - 1_u64)): v[1_u64 + k] < n"
+        );
+        assert_eq!(
+            at("need(value: &v[0_u64..end], limit: n)"),
+            "forall small(k in 0_u64..end): v[k] < n"
+        );
+        assert_eq!(
+            at_call("value^[k + 1_u64].len < value^.length", &[], "need(value: &w^.rows[a..b], k: a - b)"),
+            "w^.rows[a + ((a - b) + 1_u64)].len < \u{2039}the slice w^.rows[a..b]\u{203a}.length"
         );
     }
 

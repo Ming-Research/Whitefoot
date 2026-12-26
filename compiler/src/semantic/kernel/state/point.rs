@@ -20,7 +20,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::place_graph::PlaceId;
-use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedNominalKind, CheckedType, IntegerType};
 
 /// The value of each shared application and subscript offset one resolution
 /// has evaluated, so that each is evaluated once however many places name it
@@ -520,6 +520,49 @@ impl State<'_> {
                 }
             }
         }
+    }
+
+    /// The members `path` selects below the storage `root`, as a path writes
+    /// them and as a relation's read takes them; `None` where a step is no
+    /// field, `Box` content or measure.
+    pub(crate) fn members_of_root(&self, root: IrRootId, path: &[Step]) -> Result<Option<(String, Vec<ReadStep>)>, StateFailure> {
+        match self.root_named(root)? {
+            Some(named) => self.members(named, path),
+            None => Ok(None),
+        }
+    }
+
+    /// [`Self::members_of_root`], below a value.
+    pub(crate) fn members_of_value(
+        &self,
+        value: ValueId,
+        path: &[Step],
+    ) -> Result<Option<(String, Vec<ReadStep>)>, StateFailure> {
+        match self.values.named(value) {
+            Some(named) => self.members(named, path),
+            None => Ok(None),
+        }
+    }
+
+    fn members(&self, mut at: Named, path: &[Step]) -> Result<Option<(String, Vec<ReadStep>)>, StateFailure> {
+        let mut text = String::new();
+        let mut steps = Vec::with_capacity(path.len());
+        for step in path {
+            let (name, read) = match (step, at.ty().and_then(|ty| self.types.nominal(ty))) {
+                (Step::Field(field), Some(CheckedNominalKind::Struct { fields })) => match fields.get(*field as usize) {
+                    Some(declared) => (declared.name.as_str(), ReadStep::Field(*field)),
+                    None => return Ok(None),
+                },
+                (Step::Deref, _) => ("inner", ReadStep::Field(0)),
+                (Step::Measure(measure), _) => (measure.spelling(), ReadStep::Measure(*measure)),
+                _ => return Ok(None),
+            };
+            text.push('.');
+            text.push_str(name);
+            steps.push(read);
+            at = self.types.step(at, step, |value| self.values.named(value))?;
+        }
+        Ok(Some((text, steps)))
     }
 
     /// The steps a read's `steps` take below what `at` names, `subscripts`

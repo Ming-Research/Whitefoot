@@ -350,6 +350,9 @@ pub(crate) struct Names {
     pub(crate) functions: HashMap<FunctionId, String>,
     /// The source text of each node of the analysis phase, by node id.
     pub(crate) nodes: Vec<Option<String>>,
+    /// The source text before each subscript and range a record guards, by
+    /// the selection's node: the place it selects from [OP-4, REF-4].
+    pub(crate) bases: HashMap<NodePath, String>,
     /// The callees whose definitions the build supplies [SCOPE-3], which
     /// give no postcondition a body proves [REL-3].
     pub(crate) supplied: HashSet<FunctionId>,
@@ -397,11 +400,50 @@ impl Names {
                 .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
                 .collect(),
             nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
+            bases: function
+                .obligations
+                .iter()
+                .filter(|record| {
+                    matches!(
+                        obligations::kind(function, record),
+                        RecordKind::Bounds | RecordKind::RangeFormation(_)
+                    )
+                })
+                .filter_map(|record| Some((record.site.clone(), selected_from(inputs.names.node, &record.site)?)))
+                .collect(),
             supplied,
             judged_at_template: (inputs.names.judged_at_template)(function.id),
             const_generics: inputs.names.const_generics.clone(),
         }
     }
+}
+
+/// The source text of the place the selection at `site` selects from: the
+/// text of the place it is written in, up to the selection.
+fn selected_from(node: &(dyn Fn(&NodePath) -> Option<String> + Sync), site: &NodePath) -> Option<String> {
+    let (last, above) = site.components.split_last()?;
+    let selection = |ordinal: u32| {
+        let mut components = above.to_vec();
+        components.push(ordinal);
+        node(&NodePath { components })
+    };
+    let own = selection(*last)?;
+    if let Some(formed) = own.strip_prefix('&') {
+        return range_text::slice(formed).map(|(base, _)| base.to_owned());
+    }
+    if !own.starts_with('[') {
+        return None;
+    }
+    let mut place = node(&NodePath {
+        components: above.to_vec(),
+    })?;
+    // The selections written after this one in the same place come first off
+    // its end.
+    let after = (*last + 1..).map_while(selection).collect::<Vec<_>>();
+    for selection in after.iter().rev().chain(std::iter::once(&own)) {
+        place.truncate(place.strip_suffix(selection.as_str())?.trim_end().len());
+    }
+    (!place.is_empty()).then_some(place)
 }
 
 /// What the walk reads beside the state.
