@@ -661,8 +661,8 @@ def resized (ring : Bool) : State (windows ring) := step (before ring) "lengthen
 def taken (ring : Bool) : State (windows ring) := step (before ring) "take_back" shorter
 #guard onBoth taken (upTo (len (n "v")))
 #guard refused taken (upTo (n "n"))
-#guard onBoth (step (before ·) "take_back") (upTo (.add (n "n") (lit (-1))) admitted)
-#guard refused (step (before ·) "take_back") (upTo (n "n") admitted)
+#guard onBoth (fun ring => step (before ring) "take_back") (upTo (.add (n "n") (lit (-1))) admitted)
+#guard refused (fun ring => step (before ring) "take_back") (upTo (n "n") admitted)
 
 -- A new start of a ring moves each of its elements, and a container that is
 -- replaced holds others.

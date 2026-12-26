@@ -921,7 +921,7 @@ theorem len_bound {g : String → Mem} : ∀ (P : List String) (T cty : σ.Ty) (
     have hat : w.at? (i :: t') = (w.at? [i]).bind fun y => y.at? t' := rel_at?_append w [i] t'
     rw [hat] at hc
     obtain ⟨w', hw, hc⟩ := Option.bind_eq_some_iff.1 hc
-    have ih := len_bound P el cty t' w' c h2 hc
+    have ih := len_bound (g := g) P el cty t' w' c h2 hc
     intro x h0 hx
     have hx : x < leaf σ L ((labelStep L (.field f)).getD (.sel L.length) ::
         (stepsOf L g (P.map .field) ++ [.sel ((labelAt L (.measure "len")).getD L.length)])) w T := hx

@@ -1180,6 +1180,9 @@ def Env.rowLinks (E : Env σ) (ty : σ.Ty) (before : String) : Nat → String �
       if b == before && σ.sameTy ty' ty && writesPart row then
         (E.fieldsTo [] src ty).bind fun P => (E.rowLinks ty before n old).map (⟨P, src, row⟩ :: ·)
       else none
+    -- the version of a write through a reference of one target
+    | some ⟨_, .ver (.cond [] none chosen _), ty'⟩ =>
+      if σ.sameTy ty' ty && (E.st.tyOf chosen).any (σ.sameTy ty) then E.rowLinks ty before n chosen else none
     | _ => none
 
 /-- What the effect row of an operation table row's record writes of the window

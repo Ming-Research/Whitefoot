@@ -1952,6 +1952,20 @@ theorem Base.stored_put (B : Base E v entry now hist) {name old : String} {call 
     · cases hput
   · exact .inl (Growing.contentValue_of h3)
 
+/-- A version chosen under no condition is the one it chooses. -/
+theorem Base.only_chosen (B : Base E v entry now hist) {name chosen other : String} {ty : σ.Ty}
+    (hn : (⟨name, .ver (.cond [] none chosen other), ty⟩ : SNode σ) ∈ E.st.nodes) (hty : E.st.tyOf chosen = some ty) :
+    (∀ q, E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) chosen q) ∧
+      ∀ w, contentValue (evalAll σ v E.st) name = some w → contentValue (evalAll σ v E.st) chosen = some w := by
+  have h : ∀ w, contentValue (evalAll σ v E.st) name = some w → contentValue (evalAll σ v E.st) chosen = some w := by
+    intro w hw
+    have h3 : contentIn (evalAll σ v E.st) chosen = some (.owned w) := B.ver_content hn hw
+    exact Growing.contentValue_of h3
+  refine ⟨fun q => ?_, h⟩
+  cases hv : contentValue (evalAll σ v E.st) name with
+  | none => exact (congrFun (B.mem_fallback hn hv) q).trans rfl
+  | some w => exact (B.mem_content hn hv q).trans (B.mem_named (h w hv) hty q).symm
+
 /-- What the versions the entries of a call make hold, from the version before
 the call. A version without a value holds the integers of an older one. -/
 theorem Base.links_held (B : Base E v entry now hist) {T : σ.Ty} {before : String} {w0 : Owned}
@@ -2014,6 +2028,19 @@ theorem Base.links_held (B : Base E v entry now hist) {T : σ.Ty} {before : Stri
             rw [Writes.at_nil] at h2
             cases h2
             exact ⟨r, by rw [h3]; rfl, h4⟩
+        · cases h
+      · next name chosen other ty' hnode =>
+        obtain ⟨hn, hname⟩ := node?_mem hnode
+        have hname : name = x := hname
+        subst hname
+        split at h
+        · next hc =>
+          rw [Bool.and_eq_true] at hc
+          have hty := B.laws.same_ty _ _ hc.1
+          subst hty
+          obtain ⟨h1, h2⟩ := B.only_chosen hn (named_ty B.laws hc.2)
+          obtain ⟨w', ls', hsub, C, hmem, hval⟩ := ih _ _ h
+          exact ⟨w', ls', hsub, C, fun q => (h1 q).trans (hmem q), fun w hw => hval w (h2 w hw)⟩
         · cases h
       · cases h
 
@@ -2131,6 +2158,24 @@ theorem Base.links_none (B : Base E v entry now hist) {T : σ.Ty} {before : Stri
           refine ⟨hv, fun q => (congrFun (B.mem_fallback hn hv) q).trans ?_⟩
           simp only [fallback, Env.copyOf, Option.filter_none]
           exact (ih _ _ hls).2 q
+        · cases h
+      · next name chosen other ty' hnode =>
+        obtain ⟨hn, hname⟩ := node?_mem hnode
+        have hname : name = x := hname
+        subst hname
+        split at h
+        · next hc =>
+          rw [Bool.and_eq_true] at hc
+          have hty := B.laws.same_ty _ _ hc.1
+          subst hty
+          obtain ⟨h1, h2⟩ := B.only_chosen hn (named_ty B.laws hc.2)
+          obtain ⟨h3, h4⟩ := ih _ _ h
+          refine ⟨?_, fun q => (h1 q).trans (h4 q)⟩
+          cases hv : contentValue (evalAll σ v E.st) name with
+          | none => rfl
+          | some w =>
+            rw [h2 w hv] at h3
+            cases h3
         · cases h
       · cases h
 
