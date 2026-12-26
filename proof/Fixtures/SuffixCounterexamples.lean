@@ -58,7 +58,7 @@ def baseA : Place := Place.binding act0 "x"
 
 def slotA : Place := baseA.below [Layout.slots, 0]
 
-def selA : Sel := .elems baseA [slotA, slotA]
+def selA : Sel := .elems baseA.run [slotA, slotA]
 
 def sA : List (StepR Nat) := [.index 0 0]
 
@@ -87,7 +87,7 @@ theorem lawfulA : LawfulCells tcA := by
 
 #guard !selA.wellFormed
 #guard !(Loc.cover anchor0 tid [] false).readsBelow tcA Sym.own storeA (fun _ => some selA)
-  (.range baseA [slotA, slotA])
+  (.range baseA.run [slotA, slotA])
 
 end duplicateElements
 
@@ -194,11 +194,11 @@ An index among captured elements selects at their own level. The suffix's
 level count starts with no preceding step, so it counts the index as a
 descent. The empty suffix already selects the very same slot. -/
 
-def singleSlot : Sel := .elems baseA [slotA]
+def singleSlot : Sel := .elems baseA.run [slotA]
 
 #guard singleSlot.wellFormed
 #guard (Loc.cover anchor0 tid [] false).readsBelow tcA Sym.own storeA (fun _ => some singleSlot)
-  (.range baseA [slotA])
+  (.range baseA.run [slotA])
 #guard (stepsFrom tcA Sym.own storeA singleSlot sA).map Sel.places == some [slotA]
 #guard (stepsFrom tcA Sym.own storeA singleSlot []).map Sel.places == some [slotA]
 #guard levelsOf sA == 1
@@ -233,7 +233,7 @@ The store's only binding holds an empty range based at the binding itself.
 The check on stored ranges tests the elements alone. A referent step reaches
 the range while the empty suffix selects its base. -/
 
-def rangeStore : Store := { roots := [(baseA.root, .range baseA [])] }
+def rangeStore : Store := { roots := [(baseA.root, .range baseA.run [])] }
 
 def referent : List (StepR Nat) := [.deref]
 
@@ -241,7 +241,7 @@ def referent : List (StepR Nat) := [.deref]
 #guard levelsOf referent == 0
 #guard mayProperPrefix tcA (holdsIn tcA rangeStore) (.cover anchor0 tid [] false) (.cover anchor0 tid referent false)
 
-#guard (stepsFrom tcA Sym.own rangeStore (.one baseA) referent).bind Sel.base? == some baseA
+#guard (stepsFrom tcA Sym.own rangeStore (.one baseA) referent).bind Sel.base? == some baseA.run
 #guard (stepsFrom tcA Sym.own rangeStore (.one baseA) []).map Sel.places == some [baseA]
 
 /-! The name used as the prefix judgment's initial base can have a length
@@ -266,7 +266,7 @@ def emptySlice : List (StepR Nat) := [.range 0 0 0]
 #guard mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA false) (.cover anchor0 tid (sA ++ [.field 0]) false)
 #guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid (sA ++ [.field 0]) false) (.cover anchor0 tid [] false)
 #guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).map Sel.places == some []
-#guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).bind Sel.base? == some baseA
+#guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).bind Sel.base? == some baseA.run
 #guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA false) (.cover anchor0 tid emptySlice false)
 
 /-! ## Proper ancestry versus equality [REF-2]

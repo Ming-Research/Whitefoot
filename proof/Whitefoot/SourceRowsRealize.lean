@@ -98,6 +98,11 @@ private theorem countEnds {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) (h :
   simp only [withCount]
   split <;> first | exact hk _ | exact .outside _ (by unfold L6Stuck; decide)
 
+private theorem entriesEnds {k : Place → List Place → Row P} (hk : ∀ q ks, Fine ctl (k q ks)) (h : Held) :
+    Fine ctl (withEntriesLength k h) := by
+  simp only [withEntriesLength]
+  split <;> first | exact hk _ _ | exact .outside _ (by unfold L6Stuck; decide)
+
 private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
@@ -126,12 +131,19 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
       · exact place _ _ fun q => .consume q _ hk
       · rename_i p _
         cases runBorrow? p with
-        | none => exact place _ _ fun q => hk (.ref q)
+        | none =>
+          dsimp only
+          split
+          · split
+            · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
+            · exact .outside _ (by unfold L6Stuck; decide)
+          · exact place _ _ fun q => hk (.ref q)
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by unfold L6Stuck; decide)
           | exact place _ _ fun q => .read _ _ hk
           | exact place _ _ fun q => .read _ _ (countEnds hk)
+          | exact place _ _ fun q => .read _ _ (entriesEnds fun _ _ => .read _ _ hk)
           | exact place _ _ fun _ => hk _
           | exact runOf _ _ (countEnds hk)
           | split

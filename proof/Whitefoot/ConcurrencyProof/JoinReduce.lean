@@ -26,11 +26,11 @@ private theorem flipApart {p q : Place} (h : p.overlaps q = false) : q.overlaps 
   simpa only [Place.overlaps, Bool.or_comm] using h
 
 private theorem ownWrite {s : Store} {p : Place} (existsP : s.placeExists p = true) (x : Owned)
-    (fits : s.selectsEntry p = true → ∃ e, Sparse.pack (some x) = some e) :
+    (fits : s.takesAt p x = true) :
     ∃ t, s.put p (some (.owned x)) = some t ∧ t.get? p = some (.owned x) ∧ t.acts = s.acts ∧
       ∀ q : Place, q.overlaps p = false → Agrees s t q := by
   obtain ⟨t, put⟩ := StorePut.putDefined (x := some x) existsP
-    (fun v eq entry => Option.some.inj eq ▸ fits entry)
+    (fun v eq => Option.some.inj eq ▸ fits)
   exact ⟨t, put, StateProof.get?_put_self put, PlaceFrame.put_acts put,
     fun _ apart => Agrees.apart put (flipApart apart)⟩
 
@@ -133,7 +133,7 @@ private theorem emit (m : Machine P) (y : StrandId) (ks : List EvKind) :
 private theorem write (m : Machine P) (y : StrandId) (ks : List EvKind) (holding : List ObjId)
     (p : Place) (v : Owned)
     (ok : ({kind := .write, place := p} : Access).defined m.store holding = true)
-    (fits : m.store.selectsEntry p = true → ∃ e, Sparse.pack (some v) = some e) :
+    (fits : m.store.takesAt p v = true) :
     ∃ n, lifecycleWrite (m.emit y ks) y holding p (.owned v) = .ok n ∧ Preserved m n ∧
       n.store.get? p = some (.owned v) ∧
       (∀ q : Place, q.overlaps p = false → Agrees m.store n.store q) ∧
@@ -165,7 +165,7 @@ private structure Available (T : Place → Owned → Prop) (st : Strand P) (ids 
   write : ({kind := .write, place := st.reached cl.cell} : Access).defined s st.writes = true
   separate : ∀ z ∈ ids, ∀ name, (st.reached cl.cell).root ≠ .binding (z, 0) name
   copies : ∀ h ∈ returnedCopies s ids i, cl.family.Holds (T cl.cell) h
-  entries : s.selectsEntry (st.reached cl.cell) = true → cl.family.WritesEntries (T cl.cell)
+  entries : cl.family.WritesTaken (s.takesAt (st.reached cl.cell)) (T cl.cell)
 
 private def Endpoint (T : Place → Owned → Prop) (st : Strand P) (ids : List StrandId)
     (s t : Store) (i : Nat) (cl : Cell) : Prop :=
@@ -215,7 +215,7 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
     have result : T cell (copies.foldl op v) :=
       foldClosed a.lawful.2.1 copies v current typed
     obtain ⟨n, step, keep, read, frame, shape⟩ :=
-      write m y ks st.writes p (copies.foldl op v) a.write fun h => a.entries h _ result
+      write m y ks st.writes p (copies.foldl op v) a.write (a.entries _ result)
     refine ⟨n, ?_, keep, ?_, frame, shape⟩
     · simp only [reduceCell]
       change m.store.get? (cell.redirectBy st.reach.redirect) = _ at hv
@@ -268,7 +268,10 @@ private theorem compose {s t u : Store} {p : Place} (a : PlaceAgrees s t p)
 private theorem Available.move {s t : Store} (a : Available T st ids s i cl)
     (target : Agrees s t (st.reached cl.cell))
     (col : returnedCopies s ids i = returnedCopies t ids i) : Available T st ids t i cl := by
-  refine ⟨a.lawful, ?_, ?_, a.separate, ?_, fun h => a.entries (target.2.trans h)⟩
+  have takes : s.takesAt (st.reached cl.cell) = t.takesAt (st.reached cl.cell) := by
+    funext v
+    simp only [Store.takesAt, target.2]
+  refine ⟨a.lawful, ?_, ?_, a.separate, ?_, by rw [← takes]; exact a.entries⟩
   · rw [← readEq target.1]
     exact a.holds
   · have h := a.write

@@ -45,10 +45,10 @@ private theorem memberCallRow_straight (prm : RowParams) (src : Source) (pt : So
 one that launches none. -/
 theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Straight (Code.rowAt c pt act) ∨
-      ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧
+      ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧
         (Code.rowAt c pt act : Row SourcePt) = siteRow c.base.params c.base.source s act := by
   show RowFinishes Control.Straight (c.rowAt pt act) ∨
-    ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧
+    ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧
       c.rowAt pt act = siteRow c.base.params c.base.source s act
   cases site : c.siteAt pt with
   | none =>
@@ -60,16 +60,12 @@ theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     | some a =>
       left
       simp only [SiteCode.rowAt, site, caller]
-      exact memberCallRow_straight _ _ _ _
+      split
+      · exact .finish _ True.intro
+      · exact memberCallRow_straight _ _ _ _
     | none =>
-      by_cases phase : pt.phase = memberReturnPhase
-      · left
-        simp only [SiteCode.rowAt, site, caller, phase, beq_self_eq_true, ↓reduceIte]
-        exact .finish _ True.intro
-      · right
-        refine ⟨s, rfl, rfl, phase, ?_⟩
-        have other : (pt.phase == memberReturnPhase) = false := by simpa using phase
-        simp only [SiteCode.rowAt, site, caller, other, Bool.false_eq_true, ↓reduceIte]
+      right
+      exact ⟨s, rfl, rfl, by simp only [SiteCode.rowAt, site, caller]⟩
 
 /-- The row of a site stops for a reason of its own or launches the entries
 `siteMember` gives its statements, with no cell. -/
@@ -92,11 +88,11 @@ launch whatever the store holds. -/
 theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {act : ActId} {t t' : Store}
     {evs : List RowEvent} {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
     (h : execRow r (Code.rowAt c pt act) t [] = .ok t' evs (.overlap members cells next)) :
-    ∃ s f, c.siteAt pt = some s ∧ pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧
+    ∃ s f, c.siteAt pt = some s ∧ pt.caller = none ∧
       c.base.source.fn? s.fn = some f ∧
       s.positions.mapM (siteMember c.base.params c.base.source s f act) = .ok members ∧ cells = [] ∧
       (Code.rowAt c pt act : Row SourcePt) = .finish (.overlap members cells next) := by
-  rcases c.rowAt_straight pt act with straight | ⟨s, site, caller, phase, row⟩
+  rcases c.rowAt_straight pt act with straight | ⟨s, site, caller, row⟩
   · exact (own_execRow_finishes r straight h).elim
   · rcases siteRow_launches c.base.params c.base.source s act with
       ⟨why, stop⟩ | ⟨f, ms, next', fn, entries, launch⟩
@@ -104,20 +100,20 @@ theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {ac
       cases h
     · rw [row, launch] at h
       cases h
-      exact ⟨s, f, site, caller, phase, fn, entries, rfl, row.trans launch⟩
+      exact ⟨s, f, site, caller, fn, entries, rfl, row.trans launch⟩
 
 theorem siteCode_sitesAnyStore (c : SiteCode) : SitesAnyStore (P := SourcePt) c := by
   intro r pt act s s' evs members cells next h t
-  obtain ⟨_, _, _, _, _, _, _, _, row⟩ := SiteCode.launch_row h
+  obtain ⟨_, _, _, _, _, _, _, row⟩ := SiteCode.launch_row h
   rw [row]
   exact ⟨t, [], rfl⟩
 
 /-! ## A member's first frame -/
 
 /-- A point of a member's own: its entry, or the point its call comes back
-to. -/
+to. Both carry the activation that reached the site. -/
 def SiteCode.MemberPoint (c : SiteCode) (pt : SourcePt) : Prop :=
-  ∃ s, c.siteAt pt = some s ∧ (pt.caller ≠ none ∨ pt.phase = memberReturnPhase)
+  (∃ s, c.siteAt pt = some s) ∧ pt.caller ≠ none
 
 private theorem mapM_ok_from {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
@@ -159,7 +155,7 @@ member's call, which comes back to one, or returns. -/
 theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c c.MemberPoint := by
   constructor
   · intro pt act
-    rcases c.rowAt_straight pt act with straight | ⟨s, site, _, _, row⟩
+    rcases c.rowAt_straight pt act with straight | ⟨s, site, _, row⟩
     · exact straight.mono fun ctl no => by cases ctl <;> first | exact True.intro | exact no.elim
     · rw [row]
       rcases siteRow_launches c.base.params c.base.source s act with
@@ -175,41 +171,42 @@ theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c c.MemberPoint :=
           rw [List.find?_isSome]
           exact ⟨s, List.mem_of_find?_eq_some site, by simp [SourceSite.entry, hp]⟩
         obtain ⟨t, there⟩ := Option.isSome_iff_exists.mp found
-        exact ⟨t, there, .inl (by simp [SourceSite.entry])⟩
-  · rintro pt act ⟨s, site, own⟩
+        exact ⟨⟨t, there⟩, by simp [SourceSite.entry]⟩
+  · rintro pt act ⟨⟨s, site⟩, own⟩
     show RowFinishes _ (c.rowAt pt act)
     have at_ := List.find?_some site
     cases called : pt.caller with
-    | none =>
-      have phase : pt.phase = memberReturnPhase := own.resolve_left fun no => no called
-      simp only [SiteCode.rowAt, site, called, phase, beq_self_eq_true, ↓reduceIte]
-      exact .finish _ True.intro
+    | none => exact absurd called own
     | some caller =>
       simp only [SiteCode.rowAt, site, called]
       simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
         List.contains_iff_mem] at at_
-      have back : c.MemberPoint { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase } := by
-        have found : (c.siteAt { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }).isSome = true := by
+      have back : c.MemberPoint { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller } := by
+        have found : (c.siteAt { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }).isSome =
+            true := by
           unfold SiteCode.siteAt
           rw [List.find?_isSome]
           exact ⟨s, List.mem_of_find?_eq_some site, by simp [at_.1, at_.2.2]⟩
-        obtain ⟨t, there⟩ := Option.isSome_iff_exists.mp found
-        exact ⟨t, there, .inr rfl⟩
-      unfold memberCallRow
+        exact ⟨Option.isSome_iff_exists.mp found, by simp⟩
       split
-      · exact .outside _
-      · split
-        · split
-          · unfold callRow
-            apply RowFinishes.of_withArgs
-            intro args
-            split
-            · rename_i resumed
-              obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
-              exact .finish _ back
-            · exact .outside _
-          · exact .outside _
+      · exact .finish _ True.intro
+      · unfold memberCallRow
+        split
         · exact .outside _
+        · split
+          · split
+            · exact .outside _
+            · split
+              · unfold callRow
+                apply RowFinishes.of_withArgs
+                intro args
+                split
+                · rename_i resumed
+                  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
+                  exact .finish _ back
+                · exact .outside _
+              · exact .outside _
+          · exact .outside _
 
 /-- A member's first frame makes no self-tail transfer, whatever the views. -/
 theorem firstFramesMakeNoTail {Q : Type} (c : SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
@@ -254,10 +251,10 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
-  obtain ⟨s, _, here, caller, phase, _, entries, none, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, here, caller, _, entries, none, _⟩ := SiteCode.launch_row row
   subst none
   rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
-  obtain ⟨⟨ms, view, length⟩, plain⟩ := read f.point s here caller phase
+  obtain ⟨⟨ms, view, length⟩, plain⟩ := read f.point s here caller
   have two := (formed s (List.mem_of_find?_eq_some here)).1
   have count : members.length = s.count := by
     rw [mapM_ok_length entries]

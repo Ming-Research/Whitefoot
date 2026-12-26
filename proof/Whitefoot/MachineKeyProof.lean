@@ -97,19 +97,19 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
   split
   · exact sourceRowOf_fixed hw posInfo pt act
   · split
-    · unfold memberCallRow
-      repeat' first
-        | exact .outside _
-        | exact .finish _ True.intro
-        | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-        | split
     · split
       · exact .finish _ True.intro
-      · unfold siteRow
+      · unfold memberCallRow
         repeat' first
           | exact .outside _
           | exact .finish _ True.intro
+          | (unfold callRow; apply RowFinishes.of_withArgs; intro)
           | split
+    · unfold siteRow
+      repeat' first
+        | exact .outside _
+        | exact .finish _ True.intro
+        | split
 
 namespace MachineKey
 
