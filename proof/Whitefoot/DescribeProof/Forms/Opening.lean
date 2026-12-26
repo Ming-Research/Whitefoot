@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.AtomicPhases
+import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.SyntaxProof.ReferentOperand
 
@@ -7,7 +8,8 @@ import Whitefoot.SyntaxProof.ReferentOperand
 
 One edge gives the state the root of an object: the edge of an atomic
 statement's first row (`atomic_opens`), and every other edge's acts open none
-(`symEdges_closed`). So the places the symbolic code records at a point
+(`symEdges_shut`), and declare only roots that are bindings of their own
+(`symEdges_own`). So the places the symbolic code records at a point
 (`SrcCode.opens`) are there only at the statement itself, one pair that names the
 statement's binding (`opens_at`), and none elsewhere (`opens_away`).
 
@@ -25,12 +27,20 @@ variable {σ : StateSetting}
 
 /-! ## Lists of acts that open no state -/
 
-/-- Whether an act opens an atomic statement's state. -/
+/-- Whether an act gives the state a root that is another place's: the state an
+atomic statement opens, or a root declared by a name that stands for a
+referent. -/
 def opening : Act σ → Bool
   | .atomic .. => true
+  | .declare _ root _ _ => (referentBinding root).isSome
   | _ => false
 
-/-- No act of a list opens a state. -/
+/-- A declaration of a binding gives the state a root of its own. -/
+theorem opening_binder (x y : String) (pos : SPos) (v ver : String) :
+    opening (.declare (σ := σ) y (binderName x pos) v ver) = false := by
+  simp [opening, FormsProof.binder_own]
+
+/-- No act of a list gives the state a root of another place. -/
 def Closed (acts : List (Act σ)) : Prop := ∀ a ∈ acts, opening a = false
 
 theorem closed_append {xs ys : List (Act σ)} (h : Closed xs) (h' : Closed ys) : Closed (xs ++ ys) :=
@@ -169,17 +179,18 @@ theorem partMove_closed {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMo
   dsimp only
   refine gives_bind (gives_any _) fun _ _ => ?_
   exact gives_bind ((walks_rootless rd fuel).atom _ _) fun ⟨_, _⟩ ha =>
-    gives_some (closed_append (closed_rootless ha) (closed_cons rfl closed_nil))
+    gives_some (closed_append (closed_rootless ha) (closed_cons (opening_binder _ _ _ _ _) closed_nil))
 
 /-- What an arm binds its payloads from holds and drops with acts that open no
 state. -/
 def HoldsClosed (m : Option (Matched σ)) : Prop := Gives m fun m => Closed m.hold ∧ Closed m.drop
 
-theorem value_holds (root v : String) : HoldsClosed (σ := σ) (some (.value root v)) :=
-  gives_some ⟨closed_cons rfl closed_nil, closed_cons rfl closed_nil⟩
+theorem value_holds (x : String) (pos : SPos) (v : String) :
+    HoldsClosed (σ := σ) (some (.value (binderName x pos) v)) :=
+  gives_some ⟨closed_cons (opening_binder _ _ _ _ _) closed_nil, closed_cons rfl closed_nil⟩
 
-theorem matched_holds (rd : ActReads σ) (refOf : σ.Ty → Option σ.Ty) (fuel : Nat) (tmp v : String) (e : Tree) :
-    HoldsClosed (matchedOf rd refOf fuel tmp v e) := by
+theorem matched_holds (rd : ActReads σ) (refOf : σ.Ty → Option σ.Ty) (fuel : Nat) (x : String) (pos : SPos)
+    (v : String) (e : Tree) : HoldsClosed (matchedOf rd refOf fuel (binderName x pos) v e) := by
   have plain : ∀ m : Matched σ, m.hold = [] → m.drop = [] → HoldsClosed (some m) := fun m hh hd =>
     gives_some ⟨hh ▸ closed_nil, hd ▸ closed_nil⟩
   have place : ∀ p : Tree, HoldsClosed ((placeActs rd v fuel p).bind fun (_, q) =>
@@ -203,8 +214,8 @@ theorem matched_holds (rd : ActReads σ) (refOf : σ.Ty → Option σ.Ty) (fuel 
   · exact place _
   · split
     · exact place _
-    · exact value_holds _ _
-  · exact value_holds _ _
+    · exact value_holds _ _ _
+  · exact value_holds _ _ _
 
 theorem bind_closed {m : Matched σ} {nm : String → String} {blk : SPos} {arm : Tree} {after : List (Act σ)}
     (held : Closed m.hold ∧ Closed m.drop) (h : Closed after) : Gives (bindPayloads m nm blk arm after) Closed := by
@@ -221,7 +232,7 @@ theorem bind_closed {m : Matched σ} {nm : String → String} {blk : SPos} {arm 
   split
   · refine gives_bind (Q := fun ys => ∀ y ∈ ys, opening y.1 = false ∧ opening y.2 = false)
       (gives_mapM _ fun ⟨_, _⟩ _ => ?one) fun takes each => ?all
-    case one => exact gives_bind (payload _ _ _) fun _ ha => gives_some ⟨ha, rfl⟩
+    case one => exact gives_bind (payload _ _ _) fun _ ha => gives_some ⟨ha, opening_binder _ _ _ _ _⟩
     case all => exact gives_some (closed_append (closed_append (closed_append (closed_append held.1
         (closed_pairs fun y hy => (each y hy).1)) h) (closed_pairs fun y hy => (each y hy).2)) held.2)
   · exact gives_some h
@@ -322,7 +333,8 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     · exact closed_map fun _ => rfl
     · exact closed_nil
   have hSucceeded : ∀ v, Closed (succeeded v) := fun v => closed_flat fun x _ =>
-    closed_cons rfl (closed_cons rfl (closed_cons rfl (closed_cons rfl (closed_cons rfl closed_nil))))
+    closed_cons rfl (closed_cons (opening_binder _ _ _ _ _) (closed_cons rfl
+      (closed_cons (opening_binder _ _ _ _ _) (closed_cons rfl closed_nil))))
   have hFailed : ∀ v, Closed (failed v) := by
     intro v
     simp only [failed]
@@ -331,7 +343,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     | none => exact closed_nil
     | some p =>
       obtain ⟨ty, k⟩ := p
-      exact closed_cons rfl (closed_cons rfl (closed_cons rfl (closed_cons rfl closed_nil)))
+      exact closed_cons (opening_binder _ _ _ _ _) (closed_cons rfl (closed_cons rfl (closed_cons rfl closed_nil)))
   have hEnding : ∀ (k : Nat) acts call, Closed acts → Shut (ending k acts call) := by
     intro k acts call h e he
     simp only [ending] at he
@@ -388,7 +400,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
           · refine closed_pairs (gives_use (Q := fun ys => ∀ y ∈ ys, opening y.2 = false) (by assumption)
               (gives_mapM _ fun ⟨_, _⟩ _ => ?_))
             dsimp only
-            split <;> first | exact gives_some rfl | exact gives_none
+            split <;> first | exact gives_some (opening_binder _ _ _ _ _) | exact gives_none
         · exact shut_nil
       · exact shut_nil
     · cases h
@@ -420,8 +432,8 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | with_reducible exact closed_rootless (atom_rootless (by assumption))
       | with_reducible exact closed_rootless (target_rootless (by assumption))
       | with_reducible exact update_closed (by assumption)
-      | with_reducible exact matched_holds _ _ _ _ _ _
-      | with_reducible exact value_holds _ _
+      | exact matched_holds _ _ _ _ _ _ _
+      | exact value_holds _ _ _
       | with_reducible refine hBranches _ _ ?_
       | with_reducible refine hArms _ _ _ _ ?_ ?_ ?_
       | with_reducible refine hEnding _ _ _ ?_
@@ -438,6 +450,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
          rintro ⟨_, _⟩ _ ⟨_, _⟩ found
          exact closed_rootless (expr_rootless found))
       | exact closed_map fun _ => rfl
+      | refine closed_cons (opening_binder _ _ _ _ _) ?_
       | refine closed_cons rfl ?_
       | split
       | (dsimp only)
@@ -502,6 +515,15 @@ theorem symEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
             · exact inner
             · exact closed_append inner (closed_map fun _ => rfl)
           · exact stmtEdges_shut _ _ _ _ _ _ fun kind => absurd kind plain
+
+/-- A root an edge's acts declare is a binding of its own, but where the point is
+an atomic statement's first. -/
+theorem symEdges_own (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+    (away : prodAt f.body pt.pos = some "atomic_stmt" → pt.phase ≠ 0) {e : SymEdge σ}
+    (edge : e ∈ symEdgesOf prm sp src f pt) {x root v ver : String} (act : Act.declare x root v ver ∈ e.acts) :
+    referentBinding root = none := by
+  have own : (referentBinding root).isSome = false := symEdges_shut prm sp src away e edge _ act
+  simpa using own
 
 /-! ## The edge that opens one -/
 

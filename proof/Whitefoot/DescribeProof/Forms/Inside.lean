@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Began
+import Whitefoot.DescribeProof.Forms.Came
 import Whitefoot.DescribeProof.Forms.Opening
 
 /-!
