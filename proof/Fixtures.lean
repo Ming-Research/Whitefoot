@@ -260,6 +260,7 @@ import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
+import Fixtures.UntypedInvariantReadings
 import Fixtures.StatePlacesTesting
 import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting

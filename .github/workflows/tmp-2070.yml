@@ -1,0 +1,18 @@
+# Temporary (#2070): the verdicts of both checkers on rows that name a part or a measure alone. Removed before merge.
+name: tmp-2070
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        run: |
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --example tmp_2070 > "$RUNNER_TEMP/b" 2>&1 || { tail -40 "$RUNNER_TEMP/b"; exit 1; }
+          compiler/target/gate/examples/tmp_2070

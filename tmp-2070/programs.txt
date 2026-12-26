@@ -1,0 +1,233 @@
+=== a_head_beside_element
+fn keep(w: &Ring<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn turn(w: &Ring<u64, 4>) -> result: unit writes(w.head)>(a: &Ring<u64, 4>, b: &Ring<u64, 4>, i: u64) -> result: u64 reads(a[i]), writes(b.head) contract {
+  requires i < a^.len;
+} {
+  turn(w: b);
+  return a^[i];
+}
+--- main
+  let r = ring_new::<u64, 4>();
+  place_back(window: &r, value: 2_u64);
+  let got = both::<fn keep>(a: &r, b: &r, i: 0_u64);
+=== a_cap_beside_element
+fn keep(w: &Ring<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn turn(w: &Ring<u64, 4>) -> result: unit writes(w.cap)>(a: &Ring<u64, 4>, b: &Ring<u64, 4>, i: u64) -> result: u64 reads(a[i]), writes(b.cap) contract {
+  requires i < a^.len;
+} {
+  turn(w: b);
+  return a^[i];
+}
+--- main
+  let r = ring_new::<u64, 4>();
+  place_back(window: &r, value: 2_u64);
+  let got = both::<fn keep>(a: &r, b: &r, i: 0_u64);
+=== a_front_under_head
+fn turn(w: &Ring<u64, 4>) -> result: unit writes(w.head), writes(w.len) contract {
+  requires w^.len < w^.cap;
+} {
+  place_front(window: w, value: 1_u64);
+  return unit;
+}
+=== b_recursive_head
+fn again(w: &Ring<u64, 4>, n: u64) -> result: unit writes(w.head) {
+  if n > 0_u64 {
+    let m = n - 1_u64;
+    again(w: w, n: m);
+  }
+  return unit;
+}
+=== b_recursive_filled
+fn again(w: &Slots<u64, 4>, n: u64) -> result: unit writes(w.filled) {
+  if n > 0_u64 {
+    let m = n - 1_u64;
+    again(w: w, n: m);
+  }
+  return unit;
+}
+=== c_filled_beside_growth
+fn idle(w: &Slots<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(w: &Slots<u64, 4>) -> result: unit writes(w.filled)>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit writes(a.filled), writes(b.len), writes(b.next) contract {
+  requires b^.len < b^.cap;
+} {
+  place_back(window: b, value: 7_u64);
+  visit(w: a);
+  return unit;
+}
+--- main
+  let s = slots_new::<u64, 4>();
+  place_back(window: &s, value: 2_u64);
+  both::<fn idle>(a: &s, b: &s);
+=== c_last_read_beside_growth
+fn idle(w: &Slots<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(w: &Slots<u64, 4>) -> result: unit reads(w.last)>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit reads(a.last), writes(b.len), writes(b.next) contract {
+  requires b^.len < b^.cap;
+} {
+  place_back(window: b, value: 7_u64);
+  visit(w: a);
+  return unit;
+}
+--- main
+  let s = slots_new::<u64, 4>();
+  place_back(window: &s, value: 2_u64);
+  both::<fn idle>(a: &s, b: &s);
+=== c_next_beside_clear
+fn idle(w: &Slots<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(w: &Slots<u64, 4>) -> result: unit writes(w.next)>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit writes(a.next), writes(b.filled), writes(b.len) {
+  clear(window: b);
+  visit(w: a);
+  return unit;
+}
+--- main
+  let s = slots_new::<u64, 4>();
+  place_back(window: &s, value: 2_u64);
+  both::<fn idle>(a: &s, b: &s);
+=== c_free_beside_clear
+fn idle(w: &Slots<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(w: &Slots<u64, 4>) -> result: unit writes(w.free)>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit writes(a.free), writes(b.filled), writes(b.len) {
+  clear(window: b);
+  visit(w: a);
+  return unit;
+}
+--- main
+  let s = slots_new::<u64, 4>();
+  place_back(window: &s, value: 2_u64);
+  both::<fn idle>(a: &s, b: &s);
+=== c_page_beside_growth
+fn idle(p: &Paged<u64>, k: u64) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(p: &Paged<u64>, k: u64) -> result: unit writes(p.pages[k])>(a: &Paged<u64>, b: &Paged<u64>, k: u64) -> result: unit writes(a.pages[k]), writes(b.len), writes(b.next) contract {
+  requires b^.len < b^.cap;
+} {
+  place_back(window: b, value: 7_u64);
+  visit(p: a, k: k);
+  return unit;
+}
+--- main
+  let p = box_paged_new::<u64>(capacity: 2_u64);
+  place_back(window: &p.inner, value: 2_u64);
+  if p.inner.len < p.inner.cap {
+    both::<fn idle>(a: &p.inner, b: &p.inner, k: 0_u64);
+  }
+=== c_segment_beside_length
+const widths: Array<u64, 2> =[1_u64, 2_u64];
+
+fn idle(s: &Segments<u64>, i: u64) -> result: unit pure {
+  return unit;
+}
+
+fn still(s: &Segments<u64>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(s: &Segments<u64>, i: u64) -> result: unit writes(s[i]), fn turn(s: &Segments<u64>) -> result: unit writes(s.len)>(a: &Segments<u64>, b: &Segments<u64>, i: u64) -> result: unit writes(a[i]), writes(b.len) {
+  turn(s: b);
+  visit(s: a, i: i);
+  return unit;
+}
+--- main
+  let s = box_segments_filled::<u64>(lengths: &widths[0_u64..2_u64], value: 7_u64);
+  both::<fn idle, fn still>(a: &s.inner, b: &s.inner, i: 0_u64);
+=== c_filled_with_length_beside_growth
+fn idle(w: &Slots<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(w: &Slots<u64, 4>) -> result: unit reads(w.len), writes(w.filled)>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit reads(a.len), writes(a.filled), writes(b.len), writes(b.next) contract {
+  requires b^.len < b^.cap;
+} {
+  place_back(window: b, value: 7_u64);
+  visit(w: a);
+  return unit;
+}
+--- main
+  let s = slots_new::<u64, 4>();
+  both::<fn idle>(a: &s, b: &s);
+=== d_element_write_under_filled
+fn touch(w: &Slots<u64, 4>, i: u64) -> result: unit writes(w.filled) contract {
+  requires i < w^.len;
+} {
+  set w^[i] = 1_u64;
+  return unit;
+}
+=== d_element_read_under_filled
+fn touch(w: &Slots<u64, 4>, i: u64) -> result: u64 reads(w.filled) contract {
+  requires i < w^.len;
+} {
+  return w^[i];
+}
+=== d_take_back_under_last
+fn drop_last(w: &Slots<u64, 4>) -> result: u64 writes(w.last) contract {
+  requires w^.len > 0_u64;
+} {
+  let got = take_back(window: w);
+  return got;
+}
+=== d_page_formed_without_length
+fn width(p: &Paged<u64>, k: u64) -> result: u64 reads(p.pages[k]) contract {
+  requires k < p^.pages.len;
+} {
+  let page = &p^.pages[k];
+  return page^.len;
+}
+=== d_page_read_directly_without_length
+fn first(p: &Paged<u64>, k: u64) -> result: u64 reads(p.pages[k]) contract {
+  requires k < p^.pages.len;
+  requires 0_u64 < p^.pages[k].len;
+} {
+  return p^.pages[k][0_u64];
+}
+=== d_page_in_dead_code_without_length
+fn width(p: &Paged<u64>, k: u64) -> result: u64 reads(p.pages[k]) contract {
+  requires k < p^.pages.len;
+  requires k < 0_u64;
+} {
+  let page = &p^.pages[k];
+  return page^.len;
+}
+=== d_page_at_a_local_under_filled
+fn mark(p: &Paged<u64>, k: u64) -> result: unit reads(p.len), writes(p.filled) contract {
+  requires k < 1_u64;
+} {
+  let at = k + 0_u64;
+  if at < p^.pages.len {
+    let page = &p^.pages[at];
+    if 0_u64 < page^.len {
+      set page^[0_u64] = 1_u64;
+    }
+  }
+  return unit;
+}
+=== d_actual_that_clears_under_filled
+fn run<fn visit(w: &Slots<u64, 4>) -> result: unit writes(w.filled)>(a: &Slots<u64, 4>) -> result: unit writes(a.filled) {
+  visit(w: a);
+  return unit;
+}
+
+fn empty(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) {
+  clear(window: w);
+  return unit;
+}
+--- main
+  let s = slots_new::<u64, 4>();
+  run::<fn empty>(a: &s);
