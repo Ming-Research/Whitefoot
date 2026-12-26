@@ -64,7 +64,7 @@ def runOf (t : Whitefoot.Ty) : Option Whitefoot.Ty := (runTy t).bind refTy
 #guard meets [("q^.cells[0_u64..2_u64][1_u64]", some .bool)] == some (false, true)
 -- The run read at no type, and the run and the element at a type of other elements.
 #guard meets [(run, none)] == some (false, true)
-#guard (runOf .bool).all fun t => meets [(run, some t), (element, some .bool), ("a", some .bool), ("b", some .bool),
+#guard (runOf .bool).any fun t => meets [(run, some t), (element, some .bool), ("a", some .bool), ("b", some .bool),
   ("&" ++ element, refTy .bool)] == some (true, false)
 
 /-! ## Fields and pages below an element, and a second range step -/
