@@ -242,7 +242,7 @@ theorem transfer_typed (reach : R.Reached m) (typed : Typed R H m) (running : Ru
       rw [place'] at get
       have tys : (paramTys R.prog fn)[i]? = some ty := by simp [paramTys, body, par]
       have there := earlier k (by omega) v before_ (.binding f.act (tempName "arg" i)) ty
-        ⟨st, mem, f, inStack, rfl, fn, j, point, .inr ⟨i, rfl, tys⟩⟩
+        (Or.inl ⟨st, mem, f, inStack, rfl, fn, j, point, .inr ⟨i, rfl, tys⟩⟩)
       exact Good.read (q := Place.binding f.act (tempName "arg" i)) there
         (by simp [Place.binding, RowKept.walk]) get
 
