@@ -8,6 +8,7 @@ import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
 import Whitefoot.StateStatements
+import Whitefoot.StateTypes
 import Whitefoot.ViewsStatements
 
 /-!
@@ -118,6 +119,15 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 
 /-! ## Chapter 7 -/
 
+/-- The steps of each certified loop that acceptance judges are those of a
+separation certificate the source writes, as the symbolic code reads it
+[PAR-3]. A reader gives the loops apart from its source, so without this it
+could judge a step whose reads no body lists. Which of the source's loops it is
+stays open, since a certified loop names its place by a text alone. -/
+def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams σ) (fns : List SourceFn)
+    (loops : List (CertifiedLoop Q)) : Prop :=
+  ∀ l ∈ loops, ∃ f ∈ fns, ∃ x ∈ statementsOf f, ∃ c, sp.separation f x.1 = some c ∧ l.steps = c.steps
+
 /-- What chapter 7's statements take (part L4).
 
 - `views`: chapter 7's bodies and chapter 9's functions describe one program,
@@ -185,8 +195,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   handle (`HostValuesHoldNoHandle`; #1225, from the declared types of the
   host functions, none of which holds one).
 - `invariantReads`: the bodies list what the loops' invariants and the local
-  invariants read, their certificates' steps included, which chapter 7 judges
-  there (`InvariantReadsListed`; #2081, under #762).
+  invariants read, their certificates' steps and those of the loops'
+  separation certificates included, which chapter 7 judges there
+  (`InvariantReadsListed`; #2081, under #762).
+- `certifiedSteps`: the steps of the certified loops acceptance judges are
+  steps the source writes, whose reads `invariantReads` lists
+  (`CertifiedStepsWritten`; #762, and #2108 for which loop each is).
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
@@ -223,6 +237,7 @@ structure OwnershipPremises : Prop where
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
+  certifiedSteps : CertifiedStepsWritten (R.stateParams src) (R.source src).fns (R.certified src)
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true

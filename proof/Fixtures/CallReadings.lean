@@ -112,6 +112,7 @@ def paramsAt {d : TypeDecls} (rows : Option Rows) (sp : SourceStateParams (sourc
     stateOf := sp.stateOf
     headerInvariants := sp.headerInvariants
     localInvariant := sp.localInvariant
+    separation := sp.separation
     rowReading := fun _ _ _ => none }
 
 /-- What a boundary of the function `name` of a program does not meet, and
