@@ -239,15 +239,9 @@ pub(crate) enum Unsupported {
     /// unit's table does not hold, or a form the checker reports it cannot
     /// judge yet [PRF-1].
     Certificate(String),
-    /// A write beside the protected regions of a block's observation, which
-    /// no rule of the draft judges [HOLD-1].
-    HeldSeparation,
     /// A place a judgment of places compares, at a point the walk reaches,
     /// that the state does not name [EFF-5, OP-11, REF-2]: at which node.
     UnresolvedPlace(NodePath),
-    /// Two targets of one atomic statement, whose places the draft does not
-    /// compare [SHARE-2].
-    AtomicTargets,
 }
 
 /// A fact a source could not form, or a goal with no shared record that the

@@ -8,9 +8,8 @@
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
 };
-use crate::semantic::kernel::certificate::recording::{
-    NotPosed, Records, Recording as Certificates, Retired, TypeInvariantName, WrittenPremise,
-};
+use crate::semantic::kernel::certificate::recording::{Records, Recording as Certificates};
+use crate::semantic::kernel::certificate::written::{NotPosed, Retired, TypeInvariantName, WrittenPremise};
 use crate::semantic::kernel::certificate::rejection::{
     Alternative, Condition, Disposition, Lookup, Rejection, Rel6,
 };
@@ -18,7 +17,8 @@ use crate::semantic::kernel::certificate::{
     self, Multiplicity, Named, Outcome, Premise, STEPS, Step, Target, over_values,
 };
 use crate::semantic::kernel::derive::{Outcome as Derived, Shortcuts, contradictory};
-use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
+use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
+use crate::semantic::kernel::relation::Site;
 use crate::semantic::kernel::relation::{
     Arguments, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, WrittenComparison, compare,
 };

@@ -17,7 +17,7 @@ use crate::{CompilationFailure, CompilerLimits, ModuleEntry, OverlapLowering, Ru
 type Permitted = (ProgramOverlap, Vec<String>);
 
 fn permitted(checked: &crate::CheckedProgram) -> Permitted {
-    let ledger = checked.data.permission_ledger.iter().map(|line| line.text.clone()).collect();
+    let ledger = checked.data.permission_ledger.clone();
     (checked.data.overlap.clone(), ledger)
 }
 

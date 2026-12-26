@@ -67,8 +67,6 @@ pub(super) fn separation_sites(function: &CheckedFunction) -> [HashMap<&NodePath
                 bound: CheckedPreservation::WindowBound,
                 ..
             } => &mut after,
-            // No answer of the new checker's is asked for these.
-            CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => continue,
         };
         sites.entry(&separation.site).or_default().push(index);
     }

@@ -16,7 +16,7 @@ use std::rc::Rc;
 use super::super::goal::{GoalExpression, GoalProjection};
 use super::super::model::{
     BindingId, CheckedArgumentWindow, CheckedCallAccess, CheckedCallSeparation,
-    CheckedCallSeparationPositions, CheckedCallStep, CheckedHeldProtectionUse,
+    CheckedCallSeparationPositions, CheckedCallStep,
     CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
     CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
@@ -187,19 +187,6 @@ pub(super) enum OpenRule {
         used: NodePath,
         binder: String,
     },
-    /// A write beside each protected region of one observation [HOLD-1].
-    Held {
-        write: Places,
-        regions: Vec<Places>,
-        unstable: Rc<HashSet<CapturedValue>>,
-        held: CheckedHeldProtectionUse,
-    },
-    /// The handle places of two targets of one statement [SHARE-2].
-    Atomic {
-        prior: Places,
-        later: Places,
-        target: NodePath,
-    },
 }
 
 /// One judgment that left pairs of places open.
@@ -236,8 +223,6 @@ impl OpenPairs {
                     PreservationRule::WindowBound => CheckedPreservation::WindowBound,
                 },
             },
-            OpenRule::Held { .. } => CheckedSeparationJudgment::Held,
-            OpenRule::Atomic { .. } => CheckedSeparationJudgment::AtomicTargets,
         };
         CheckedSeparation {
             site: self.site.clone(),
@@ -270,46 +255,6 @@ pub(super) fn call_comparison(
         (comparison, |meeting| !meeting.exchange_safe())
     } else {
         (comparison, |_| true)
-    }
-}
-
-/// [HOLD-1] a step as the complete block reads it: a captured value that may
-/// change in the block names none, and a cover ends the path, since only its
-/// containing owned cover is stable across the block's states.
-pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> Option<PlaceStep> {
-    let stable = |value: CapturedValue| {
-        if unstable.contains(&value) {
-            CapturedValue::unknown()
-        } else {
-            value
-        }
-    };
-    Some(match step {
-        PlaceStep::Descendant(_) => return None,
-        PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
-        PlaceStep::Entries(value) => PlaceStep::Entries(stable(value)),
-        PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
-        PlaceStep::Range(range) => PlaceStep::Range(super::super::places::CapturedRange {
-            start: stable(range.start),
-            end: stable(range.end),
-            all: range.all,
-        }),
-        other => other,
-    })
-}
-
-/// [HOLD-1] whether a proof may still separate a met region and write.
-pub(super) const fn held_open(meeting: Meeting) -> bool {
-    !meeting.reaches_support() && meeting.admitted() && !meeting.beside_part()
-}
-
-/// [SHARE-2] the comparison of two targets' handle places.
-pub(super) fn atomic_comparison() -> Comparison<'static> {
-    Comparison {
-        admits: &|position| {
-            !super::control::atomic::one_value_where_the_statement_begins(&position)
-        },
-        ..Comparison::of(Known::OneState)
     }
 }
 
@@ -467,7 +412,6 @@ impl TypeContext<'_> {
                 site: pairs.site.clone(),
                 occasion,
                 reference_use: None,
-                held_use: None,
                 positions,
                 contract_indices: Vec::new(),
                 window,
@@ -565,73 +509,6 @@ impl TypeContext<'_> {
                         }),
                         ..question(occasion, positions, left, right)
                     });
-                }
-            }
-            OpenRule::Held {
-                write,
-                regions,
-                unstable,
-                held,
-            } => {
-                let reading = |step| block_step(unstable, step);
-                let comparison = Comparison {
-                    reading: Some(&reading),
-                    support: true,
-                    ..Comparison::of(Known::Block)
-                };
-                let found = regions.iter().map(|region| {
-                    region.pairs(
-                        write,
-                        &comparison,
-                        Side::Right,
-                        held_open,
-                        false,
-                        Listing::Questions,
-                    )
-                });
-                let read = |place: &ResolvedPlace| ResolvedPlace {
-                    path: place.path.iter().map_while(|step| reading(*step)).collect(),
-                    ..place.clone()
-                };
-                for (_, region, write) in beside_each(found, Side::Right) {
-                    let (region, write) = (&region.path.place, &write.path.place);
-                    let Some(positions) = separable_by_position(&read(region), &read(write)) else {
-                        continue;
-                    };
-                    questions.push(CheckedCallSeparation {
-                        held_use: Some(held.clone()),
-                        ..question(
-                            CheckedSeparationOccasion::Call,
-                            positions,
-                            spelled(region)?,
-                            spelled(write)?,
-                        )
-                    });
-                }
-            }
-            OpenRule::Atomic {
-                prior,
-                later,
-                target,
-            } => {
-                for (one, other) in prior.pairs(
-                    later,
-                    &atomic_comparison(),
-                    Side::Left,
-                    Meeting::admitted,
-                    false,
-                    Listing::Questions,
-                ) {
-                    let (one, other) = (&one.path.place, &other.path.place);
-                    let Some(positions) = separable_by_position(one, other) else {
-                        continue;
-                    };
-                    questions.push(question(
-                        CheckedSeparationOccasion::AtomicTargets(target.clone()),
-                        positions,
-                        spelled(one)?,
-                        spelled(other)?,
-                    ));
                 }
             }
         }

@@ -12,11 +12,6 @@
 //! test can read a type under a table with one cell or one row membership
 //! changed.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
-)]
-pub(crate) mod recording;
 #[cfg(test)]
 #[path = "property/source.rs"]
 pub(crate) mod source;

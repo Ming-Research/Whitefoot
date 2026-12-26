@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::model::{CheckedNominalKind, CheckedShared, CheckedType};
-use super::super::kernel::property::recording::Question;
 use super::{CheckContext, CheckStop, Checker, LocalBinding, TypeContext};
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticIssueKind, SemanticRule};
@@ -40,7 +39,7 @@ impl TypeContext<'_> {
     /// parameters are checked again at each concrete instantiation.
     pub(super) fn first_unfrozen_part(&self, ty: CheckedType) -> Result<Option<String>, CheckStop> {
         let map_entries = self.declarations.rule_set() == crate::RuleSet::Draft;
-        let part = self.first_part(ty, map_entries, false, |types, ty| {
+        self.first_part(ty, map_entries, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -54,11 +53,7 @@ impl TypeContext<'_> {
                     .is_some_and(|host| host.fieldless),
                 _ => false,
             })
-        })?;
-        self.record_property(Question::FrozenContent, ty, None, part.is_none(), |r| {
-            r.first_filled_shared_access(ty).map(|part| part.is_none())
-        });
-        Ok(part)
+        })
     }
 
     /// [SHARE-2, PRE-2] the first part of `ty`, `ty` included, that is a
@@ -71,7 +66,7 @@ impl TypeContext<'_> {
         &self,
         ty: CheckedType,
     ) -> Result<Option<String>, CheckStop> {
-        let part = self.first_part(ty, true, false, |types, ty| {
+        self.first_part(ty, true, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -83,11 +78,7 @@ impl TypeContext<'_> {
                 .is_some_and(|host| {
                     crate::library::is_self_changing_host_handle(host.module, host.name)
                 }))
-        })?;
-        self.record_property(Question::Guard, ty, None, part.is_none(), |r| {
-            r.first_changing_part(ty).map(|part| part.is_none())
-        });
-        Ok(part)
+        })
     }
 
     /// [PAR-1] the first part of `ty`, `ty` included, that is a handle of a
@@ -122,14 +113,9 @@ impl TypeContext<'_> {
         handle: super::super::model::NominalId,
     ) -> Result<Option<String>, CheckStop> {
         let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
-        let part = self.first_part(state, draft, true, |_, ty| {
+        self.first_part(state, draft, true, |_, ty| {
             Ok(ty == CheckedType::Nominal(handle))
-        })?;
-        self.record_property(Question::OwnHandle, state, None, part.is_none(), |r| {
-            r.reaches_through_states(state, CheckedType::Nominal(handle))
-                .map(|found| !found)
-        });
-        Ok(part)
+        })
     }
 
     /// The host module, name and fieldlessness of an opaque nominal a host

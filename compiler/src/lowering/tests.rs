@@ -1844,7 +1844,7 @@ fn main() -> status: std::process::ExitStatus pure {
             .expect("impossible declaration");
         assert!(matches!(
             impossible.body_disposition,
-            crate::semantic::CheckedBodyDisposition::Uninhabited { .. }
+            crate::semantic::CheckedBodyDisposition::Uninhabited
         ));
         assert!(impossible.body.iter().flatten().any(|statement| matches!(
             statement,

@@ -645,7 +645,7 @@ impl<'unit> Checker<'_, 'unit> {
         if !mutation.admission.admits(places) {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
-        self.record_held_write(node, places);
+        self.body.note_atomic_write(node, places);
         self.types.invalidate_references_with_separation(
             bindings,
             places,

@@ -38,7 +38,6 @@ impl Checker<'_, '_> {
             declared_effects: EffectRow::default(),
             contract_reads: None,
             waits: false,
-            held_parameters: Vec::new(),
             formal_parameter: None,
             substitution: GenericSubstitution::default(),
         };

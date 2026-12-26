@@ -9,7 +9,6 @@ use super::super::super::places::{
 };
 use super::super::expressions::calls::user::WAIT1_DECLARE_THE_CALLER_WAITING;
 use super::super::references::{HandleWatch, ReferenceInfo, ReferenceKind};
-use super::super::separations::{OpenPairs, OpenRule, atomic_comparison};
 use super::super::types::SelectedPlaceType;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::{ControlCounters, ControlScope, StatementResult};
@@ -45,22 +44,6 @@ const DRAFT_SHARE2_ONE_TARGET: &str = "name one target beside any targets on can
 const DRAFT_SHARE2_SELECT_ENTRIES_IN_THE_BLOCK: &str = "name the handle alone, `s = &h`, and select entries in the guard or the block through the binding: `s^.m[k]` for the entry under a key of a map the state holds in a field, `&s^.m[keys]` for the entries under a key set, and `s^[k]` when the state is the map itself";
 struct IndexHeader {
     atom: Option<NodeId>,
-}
-/// [SHARE-2] whether a position pair of two targets' handle places holds one
-/// value on every execution. The statement reads every index atom when it
-/// begins, and no atom writes [GRAM-5], so two reads of one binding among its
-/// targets read one value, as two equal literals do; the occurrence that
-/// distinguishes them elsewhere, in `CapturedValue::provably_same`, names
-/// no write between them here.
-pub(in crate::semantic::check) fn one_value_where_the_statement_begins(position: &CheckedCallSeparationPositions) -> bool {
-    let CheckedCallSeparationPositions::Indices(left, right) = position else {
-        return false;
-    };
-    left.provably_same(*right)
-        || matches!(
-            (left.term, right.term),
-            (CapturedTerm::Binding(first), CapturedTerm::Binding(second)) if first == second
-        )
 }
 impl Checker<'_, '_> {
     pub(super) fn check_atomic(
@@ -229,46 +212,6 @@ impl Checker<'_, '_> {
                 }
                 unsettled = true;
             }
-            // [SHARE-2, OWN-7] two overlapping handle places each have an
-            // index step. A pair that overlaps only unless its positions
-            // differ, such as `&shards^[i]` beside `&shards^[j]`, is the fixed
-            // families' question where the statement begins. A pair whose
-            // every differing position holds one value there, such as
-            // `&shards^[i]` beside `&shards^[i]`, is one handle place, which
-            // no proof separates.
-            for (prior, prior_target) in handles.iter().zip(&targets).filter(|_| !draft) {
-                if atom.is_some()
-                    && !matches!(
-                        prior_target.kind,
-                        CheckedTargetKind::Object | CheckedTargetKind::MapWhole
-                    )
-                {
-                    continue;
-                }
-                let ends = Places::ends(prior, &paths, &atomic_comparison());
-                if ends.iter().any(|meeting| !meeting.admitted()) {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Share2,
-                        *place,
-                        SemanticIssueKind::AtomicTargetNotShared {
-                            found: "a whole target beside another target on an overlapping handle place".to_owned(),
-                            mechanical_fix: SHARE2_HOLD_A_HANDLE_ONCE,
-                        },
-                    );
-                }
-                if !ends.is_empty() {
-                    let open = OpenPairs {
-                        site: node_path.clone(),
-                        names: self.types.event_names([prior, &paths], &block_bindings),
-                        rule: OpenRule::Atomic {
-                            prior: prior.clone(),
-                            later: paths.clone(),
-                            target: self.types.declarations.tree.path(*place)?.clone(),
-                        },
-                    };
-                    self.body.open_pairs.push(open);
-                }
-            }
             // [SHARE-1, SHARE-2] a handle place that only the statement's own
             // guard and block can reach keeps the object live while they leave
             // it alone. Every such place is rooted at a binding: storage of
@@ -374,7 +317,6 @@ impl Checker<'_, '_> {
                 rebound: None,
                 parts: None,
             });
-            handles.push(paths);
             statement_roots.push(declaration.id());
         }
         // Pairwise root relation, never a transitive class [SHARE-2].
@@ -403,10 +345,7 @@ impl Checker<'_, '_> {
             })
             .collect::<Vec<_>>();
         self.body.atomic_depth += 1;
-        self.body.held_atomic_roots = targets.iter().map(|target| target.binding).collect();
-        self.body.held_atomic_node = Some(node_path.clone());
-        let held_call_start = self.body.held_calls.len();
-        let held_write_start = self.body.held_writes.len();
+        let first_write = self.body.atomic_writes.len();
         let keys = if draft {
             state_parts::watch_keys(&mut block_bindings)
         } else {
@@ -414,14 +353,8 @@ impl Checker<'_, '_> {
         };
         let checked = self.check_atomic_parts(context, node, &mut block_bindings, counters, scope);
         self.body.atomic_depth -= 1;
-        self.body.held_atomic_roots.clear();
-        self.body.held_atomic_node = None;
         let (mut guard, mut checked) = checked?;
-        let held_calls = self.body.held_calls[held_call_start..].to_vec();
-        let held_writes = self.body.held_writes[held_write_start..].to_vec();
-        self.check_held_protection(&held_writes, &block_bindings, &held_calls)?;
-        self.body.held_calls.truncate(held_call_start);
-        self.body.held_writes.truncate(held_write_start);
+        let writes = self.body.atomic_writes.split_off(first_write);
         let keys = state_parts::unchanged_keys(keys, &checked.statements, &mut block_bindings);
         let named_bindings = self.atomic_part_mentions(node)?;
         for ((((target, place), aliases), declaration), watch) in targets
@@ -486,7 +419,7 @@ impl Checker<'_, '_> {
                     target,
                     declaration.id(),
                     &checked.statements,
-                    &held_writes,
+                    &writes,
                     effects,
                     keys.clone(),
                 )?));
@@ -836,11 +769,7 @@ impl Checker<'_, '_> {
             .first_child_with(node, Production::Expr)?
         {
             Some(expression_node) => {
-                self.body.held_guard = true;
-                let condition =
-                    self.check_condition(context, expression_node, bindings, scope.loops.len());
-                self.body.held_guard = false;
-                let condition = condition?;
+                let condition = self.check_condition(context, expression_node, bindings, scope.loops.len())?;
                 if self.guard_has_decision_cell(&condition.expression)? {
                     return self.types.declarations.issue_node(
                         SemanticRule::Share2,

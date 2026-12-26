@@ -15,7 +15,7 @@ use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::derive::join::AFFINE_COMPUTED;
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
-use crate::semantic::kernel::relation::recording::Site;
+use crate::semantic::kernel::relation::Site;
 use crate::semantic::kernel::sources::payloads::{ENTRY_READS, entry_held};
 use crate::semantic::kernel::state::Trial;
 

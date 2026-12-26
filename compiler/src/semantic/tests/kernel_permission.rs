@@ -20,7 +20,6 @@ use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
 use crate::semantic::kernel::permission::report::texts;
-use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::permission::{
     AccessSite, Accumulation, Apart, Disposition, LoopPermission, Overlapping, Permissions, Verdict,
 };
@@ -55,9 +54,6 @@ fn judged(source: &str) -> (String, Vec<GroupRecord>) {
 }
 
 fn judged_under(source: &str, rule_set: RuleSet) -> (String, Vec<GroupRecord>) {
-    // The unit's contract table is filled, as the corpus fills it, for the
-    // certificates judged in a state the fact sources have been run over.
-    let _contracts = Relations::contracts_only();
     let recording = Recording::start();
     let outcome = with_semantics_under(source.as_bytes(), rule_set, |outcome| match outcome {
         SemanticOutcome::Complete(_) => "accepted".to_owned(),

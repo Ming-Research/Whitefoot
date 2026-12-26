@@ -1925,9 +1925,7 @@ impl<'unit> TypeContext<'unit> {
                 _ => None,
             }
         }
-        let refused = visit(self, ty, position, &mut HashSet::new());
-        self.record_placement(node, ty, position, refused);
-        let Some((found, refused_position)) = refused else {
+        let Some((found, refused_position)) = visit(self, ty, position, &mut HashSet::new()) else {
             return Ok(());
         };
         // Compiler-owned generic records are checked at their concrete call below.

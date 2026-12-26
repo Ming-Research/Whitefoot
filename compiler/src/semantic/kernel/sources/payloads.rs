@@ -181,8 +181,6 @@ pub(crate) fn payload(
         RecordKind::CallSeparation => ("EFF-5", None),
         RecordKind::ExchangeSeparation => ("OP-11", None),
         RecordKind::ReferencePreservation => ("REF-2", None),
-        RecordKind::HeldSeparation => ("HOLD-1", None),
-        RecordKind::AtomicTargets => ("SHARE-2", None),
         RecordKind::RelationBounds(RelationPlace::TypeInvariant) => {
             ("REL-6", Some(Place::TypeInvariant(TypeSite::Declaration)))
         }

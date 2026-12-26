@@ -20,7 +20,7 @@ use super::{Claim, Context, Goal, Unsupported, Walk};
 use crate::ir::IrValueId;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof};
 use crate::semantic::RelationPlace;
-use crate::semantic::kernel::certificate::recording::{
+use crate::semantic::kernel::certificate::written::{
     Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate,
 };
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};

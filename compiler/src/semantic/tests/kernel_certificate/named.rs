@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::{Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record};
 use crate::NodePath;
 use crate::ir::IrBlockId;
-use crate::semantic::kernel::certificate::recording::WrittenPremise;
+use crate::semantic::kernel::certificate::written::WrittenPremise;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;

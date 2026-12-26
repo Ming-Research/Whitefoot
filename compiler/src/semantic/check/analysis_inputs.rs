@@ -227,3 +227,21 @@ fn standard_cancel_state(types: &TypeContext<'_>) -> Option<crate::semantic::mod
 const fn records_states() -> bool {
     false
 }
+
+#[cfg(test)]
+impl TypeContext<'_> {
+    /// Gives the permission recording the source text of each node it names.
+    pub(super) fn spell_permission_nodes(&self) {
+        use crate::semantic::kernel::permission::recording::{Spelling, module_of, spell};
+        let tree = &self.declarations.tree;
+        spell(|node| {
+            let text = tree.path_spelling(node).ok()?;
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let (display_path, line) = tree.source_line(node).ok()?;
+            Some(Spelling {
+                module: module_of(&display_path),
+                text: format!("`{text}` (line {line})"),
+            })
+        });
+    }
+}

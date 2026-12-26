@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 
 use super::super::model::{CheckedNominalKind, CheckedType, FunctionId, NominalId};
-use super::super::kernel::property::recording::{self, Question};
 use super::{CheckStop, TypeContext};
 
 impl TypeContext<'_> {
@@ -43,14 +42,6 @@ impl TypeContext<'_> {
             for argument in signature.substitution.function_arguments() {
                 functions.push(self.function_argument_instance(argument)?);
             }
-            if recording::active() {
-                for &ty in &boundary {
-                    let old = self.reaches_decision_cell(ty, &mut HashSet::new())?;
-                    self.record_property(Question::OneWordCell, ty, None, old, |r| {
-                        r.reaches_one_word_cell(ty)
-                    });
-                }
-            }
             for ty in boundary {
                 if self.reaches_decision_cell(ty, &mut seen_types)? {
                     return Ok(true);
@@ -66,7 +57,7 @@ impl TypeContext<'_> {
     /// [TYPE-12] and visited once, a type it cannot answer counted as reaching
     /// one: the exclusion the new checker's permission reads.
     pub(super) fn one_word_boundary(&self, root: FunctionId) -> Result<bool, CheckStop> {
-        let view = super::property_shadow::PropertyView(self);
+        let view = super::property_view::PropertyView(self);
         let resolver = super::super::kernel::property::Resolver {
             table: &super::super::kernel::property::TABLE,
             types: &view,

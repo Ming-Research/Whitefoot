@@ -1,4 +1,4 @@
-//! A recorder of the state of each function the active checker builds an
+//! A recorder of the state of each function the checker builds an
 //! analysis phase for, for the compiler's tests: the corpus test that the
 //! state answers for every form, and the tests that read one function's
 //! state.
@@ -51,9 +51,6 @@ pub(crate) struct StateRecord {
     /// The sources judged by the one derivation through the new checker's
     /// one path, where the recording forms them.
     pub(crate) judged: Option<Result<JudgedSources, StateFailure>>,
-    /// What the active checker answered for each record, once its
-    /// acceptance judged the function.
-    pub(crate) active: Option<ActiveAnswers>,
 }
 
 /// One forming of a function's fact sources, the derivation it ran under
@@ -90,17 +87,6 @@ impl JudgedSources {
             locals,
         }
     }
-}
-
-/// The active checker's answer to each record of one function.
-#[derive(Clone, Debug)]
-pub(crate) struct ActiveAnswers {
-    /// For each record, whether the engine discharged it; `None` where it
-    /// gave the record no answer.
-    pub(crate) discharged: Vec<Option<bool>>,
-    /// The record whose rejection the active checker reports for the
-    /// function, with the rejection's kind as it reads.
-    pub(crate) refused: Option<(usize, String)>,
 }
 
 /// One function a test asked to keep, with what its state is formed from.
@@ -292,12 +278,10 @@ impl Recording {
     }
 
     /// A recording that judges each function's fact sources once through the
-    /// new checker's one path, and records what the active checker answers
-    /// for each record, with no state exercise, summary or audit, no form
-    /// kept and no question whether a proved goal's state is contradictory:
-    /// what a comparison of the two checkers reads, at a fraction of what
-    /// the corpus recording costs. [`Self::judging_asked`] asks that question
-    /// where the comparison needs it.
+    /// checker's one path, with no state exercise, summary or audit, no form
+    /// kept and no question whether a proved goal's state is contradictory,
+    /// at a fraction of what the corpus recording costs.
+    /// [`Self::judging_asked`] asks that question.
     pub(crate) fn judging_sources() -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             sources: true,
@@ -389,7 +373,6 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             derivation: Err(StateFailure("not exercised".to_owned())),
             sources: Vec::new(),
             judged,
-            active: None,
         });
         return;
     }
@@ -488,7 +471,6 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         derivation,
         sources: runs,
         judged,
-        active: None,
     });
 }
 
@@ -561,34 +543,6 @@ fn judge_twice(
         }
     }
     Ok((JudgedSources::of(function, first, locals), audit))
-}
-
-/// Records what the active checker answered for each record of `function`
-/// once its acceptance judged it, where a test records with the fact
-/// sources, and the record whose rejection it reports, with that
-/// rejection's kind as it reads.
-pub(crate) fn answered(function: &CheckedFunction, refused: Option<(usize, String)>) {
-    let Some(Sink(recorded)) = current() else {
-        return;
-    };
-    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-    if !recorded.sources {
-        return;
-    }
-    let entailment = &function.entailment;
-    let discharged = entailment
-        .answers
-        .iter()
-        .map(|answer| answer.map(|answer| answer.discharged(entailment)))
-        .collect();
-    if let Some(record) = recorded
-        .records
-        .iter_mut()
-        .rev()
-        .find(|record| record.id == function.id && record.function == function.name)
-    {
-        record.active = Some(ActiveAnswers { discharged, refused });
-    }
 }
 
 /// Forms the function's fact sources under the corpus derivation whose

@@ -729,13 +729,6 @@ impl<'unit> Checker<'_, 'unit> {
         CheckStop,
     > {
         let bound_actual = actual.clone();
-        if actual.held_parameters.iter().any(|ordinal| !formal.held_parameters.contains(ordinal)) {
-            return self.types.declarations.behavior_mismatch(
-                SemanticRule::Fn4,
-                node,
-                "the actual held requirement is a subset of the formal held requirement",
-            );
-        }
         if formal.parameters.len() != actual.parameters.len()
             || formal.results.len() != actual.results.len()
         {
@@ -849,27 +842,17 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let row: [&[CheckedStatePath]; 2] = [&boundary.reads, &boundary.writes];
-        let contract = if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-            let bound = supplied::Bound::of(formal, actual)?;
-            match self.types.bound_contracts.get(&bound) {
-                Some(judged) => judged.clone(),
-                None => {
-                    // [FN-4] what the function's contract reads is judged
-                    // before what it states [REL-6].
-                    self.check_supplied_contract_reads(check_context, node, formal, actual, row)?;
-                    let judged = self.check_behavior_contracts(check_context, node, instance, formal, &bound_actual)?;
-                    self.types.bound_contracts.insert(bound, judged.clone());
-                    judged
-                }
+        let bound = supplied::Bound::of(formal, actual)?;
+        let contract = match self.types.bound_contracts.get(&bound) {
+            Some(judged) => judged.clone(),
+            None => {
+                // [CALL-6] what the function's contract reads is judged
+                // before what it states [REL-6].
+                self.check_supplied_contract_reads(check_context, node, formal, actual, row)?;
+                let judged = self.check_behavior_contracts(check_context, node, formal, &bound_actual)?;
+                self.types.bound_contracts.insert(bound, judged.clone());
+                judged
             }
-        } else {
-            let contract =
-                self.check_behavior_contracts(check_context, node, instance, formal, &bound_actual)?;
-            if self.keeps_contracts() {
-                self.types.bound_contracts.insert(supplied::Bound::of(formal, actual)?, contract.clone());
-            }
-            self.check_supplied_contract_reads(check_context, node, formal, actual, row)?;
-            contract
         };
         // [FN-5] the immediate call judgment stays wholly in the formal
         // parameter namespace, including its row roots. Keep a second copy of

@@ -9,7 +9,7 @@
 //! judgment owes those its comparison steps read [PRF-1], so its verdict
 //! answers their records; one with no verdict leaves them unanswered.
 
-use super::super::certificate::recording::NotPosed;
+use super::super::certificate::written::NotPosed;
 use super::super::certificate::{self, Outcome as Certificate, Target};
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};

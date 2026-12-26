@@ -37,9 +37,9 @@ use super::super::range_facts::{
     CheckedRangeRoute, CheckedRangeShape, CheckedRangeStep, CheckedRangeTerm, CheckedRangeUse,
     RangeComparison,
 };
-use super::super::kernel::relation::recording::Site;
+use super::super::kernel::relation::Site;
 use super::ensures::ResultDatum;
-use super::relation_shadow::{Judged, RelationSite, range_formed};
+use super::relation_shadow::{Judged, RelationSite};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -290,7 +290,7 @@ impl Checker<'_, '_> {
                     self.check_range_clause(context, range, bindings)
                 };
                 let settled =
-                    self.postcondition_outcome(context, selector, bindings, range_formed(shadow, formed), moved)?;
+                    self.postcondition_outcome(context, selector, bindings(shadow, formed), moved)?;
                 if let Some(clause) = settled.flatten() {
                     out.push(CheckedRangePostcondition {
                         clause,
@@ -633,157 +633,6 @@ impl Checker<'_, '_> {
             fact: declaration,
             arguments,
         }))
-    }
-
-    /// The diagnostic one range judgment failure reports [RANGE-3, RANGE-5].
-    pub(super) fn range_issue(
-        &self,
-        issue: &crate::semantic::range_judgment::RangeIssue,
-    ) -> CheckStop {
-        use crate::semantic::range_judgment::{ApartFailure, RangeIssue};
-        let tree = &self.types.declarations.tree;
-        // A source spelling with its line, for one access or relation.
-        let spell = |path: &crate::NodePath| self.types.declarations.quoted(path);
-        let (path, rule, kind) = match issue {
-            RangeIssue::Undischarged {
-                node,
-                fact,
-                site,
-                relation,
-                capacity,
-            } => (
-                node,
-                // [TYPE-11] owns a construction's or leaving edge's failure;
-                // a structural ceiling cites RANGE-3 wherever it is reached.
-                if capacity.is_none()
-                    && matches!(*site, "a construction" | "an atomic leaving edge")
-                {
-                    SemanticRule::Type11
-                } else {
-                    SemanticRule::Range3
-                },
-                SemanticIssueKind::UndischargedRangeFact {
-                    fact: fact.clone(),
-                    site,
-                    missing: match (relation, capacity) {
-                        (_, Some(ceiling)) => format!("the derivation reached {ceiling}"),
-                        (Some(relation), None) => spell(relation),
-                        (None, None) => {
-                            "a place the clause names, which the judgment cannot view here"
-                                .to_owned()
-                        }
-                    },
-                    mechanical_fix: if capacity.is_some() {
-                        "split the obligation: state fewer facts over the storage this site reads, or move part of the work into a callee with its own range requirements"
-                    } else {
-                        "establish the fact before this site: a range `requires`, a range invariant of the enclosing counted loop, or a guard that excludes the uncovered elements"
-                    },
-                },
-            ),
-            RangeIssue::NoSelectedExit { node } => (
-                node,
-                SemanticRule::Range3,
-                SemanticIssueKind::NoSelectedNormalExit {
-                    residual: "no selected normal exit",
-                    mechanical_fix: super::repairs::NO_SELECTED_RANGE_EXIT,
-                },
-            ),
-            // A checker gap, not a verdict.
-            RangeIssue::Unsupported { node, feature } => {
-                return match self.types.declarations.node_location(node) {
-                    Ok(location) => CheckStop::Unsupported(crate::semantic::SemanticUnsupported {
-                        feature: *feature,
-                        node: location,
-                    }),
-                    Err(stop) => stop,
-                };
-            }
-            RangeIssue::Apart { node, failure } => {
-                let (pair, mechanical_fix) = match failure {
-                    ApartFailure::Overlap {
-                        write,
-                        other,
-                        other_write,
-                        unproved,
-                        steps,
-                    } => {
-                        let mut pair = format!(
-                            "the write {} and the {} {} of another iteration",
-                            spell(write),
-                            if *other_write { "write" } else { "read" },
-                            spell(other)
-                        );
-                        if unproved.is_empty() && steps.is_empty() {
-                            (
-                                pair,
-                                "add `use` steps whose instances separate the two accesses, or remove `apart` to leave the loop sequential",
-                            )
-                        } else {
-                            let named = unproved
-                                .iter()
-                                .map(spell)
-                                .chain(
-                                    steps
-                                        .iter()
-                                        .map(|step| format!("what {} requires", spell(step))),
-                                )
-                                .collect::<Vec<_>>();
-                            pair.push_str("; one iteration by itself does not prove ");
-                            pair.push_str(&named.join(", nor "));
-                            let repair = if steps.is_empty() {
-                                super::repairs::APART_UNPROVED_INVARIANT
-                            } else {
-                                super::repairs::APART_UNPROVED_REQUIREMENT
-                            };
-                            (pair, repair)
-                        }
-                    }
-                    ApartFailure::Unplaced { access } => (
-                        format!(
-                            "{} reaches storage another iteration writes, at no one element",
-                            spell(access)
-                        ),
-                        "pass one element or no written storage to the call, or remove `apart` to leave the loop sequential",
-                    ),
-                    ApartFailure::Use { step, reason } => (
-                        format!("the step {}: {reason}", spell(step)),
-                        "name a range `requires` or a range invariant of an enclosing loop, with arguments over the loop's own state",
-                    ),
-                    ApartFailure::Capacity {
-                        write,
-                        other,
-                        ceiling,
-                    } => (
-                        format!(
-                            "the write {} and the access {} reached {ceiling}",
-                            spell(write),
-                            spell(other)
-                        ),
-                        "give the certificate fewer accesses to separate: hoist reads that do not depend on the iteration out of the loop",
-                    ),
-                    ApartFailure::BodyCapacity { fact, ceiling } => (
-                        format!(
-                            "the proof of {} in one iteration by itself reached {ceiling}",
-                            spell(fact)
-                        ),
-                        super::repairs::APART_BODY_CAPACITY,
-                    ),
-                };
-                (
-                    node,
-                    self.types.declarations.cited(SemanticRule::Range5, SemanticRule::Par3),
-                    SemanticIssueKind::UndischargedApart {
-                        pair,
-                        disposition: None,
-                        mechanical_fix: Some(mechanical_fix.to_owned()),
-                    },
-                )
-            }
-        };
-        match tree.node_with_path(path) {
-            Some(node) => self.types.declarations.issue_value(rule, node, kind),
-            None => CheckStop::Compiler(SemanticCompilerFailure::InvalidResolution),
-        }
     }
 
     fn invalid_range<Value>(

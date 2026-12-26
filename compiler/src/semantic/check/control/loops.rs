@@ -20,8 +20,8 @@ use super::super::super::places::{CaptureId, PlaceStep};
 use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
-use super::super::super::kernel::relation::recording::Site;
-use super::super::relation_shadow::{Decided, Judged, RelationSite, Shadow, range_formed, recorded};
+use super::super::super::kernel::relation::Site;
+use super::super::relation_shadow::{Decided, Judged, RelationSite, Shadow, recorded};
 use super::super::separations::Preservation;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::proofs::AffineProofOwner;
@@ -522,8 +522,7 @@ impl<'unit> Checker<'_, 'unit> {
                         clause,
                     );
                     let formed = self.check_range_clause(context, clause, bindings);
-                    let (shadow, formed) = range_formed(shadow, formed);
-                    match self.header_outcome(context, clause, bindings, shadow, formed, &mut ranges)? {
+                                        match self.header_outcome(context, clause, bindings, shadow, formed, &mut ranges)? {
                         Decided::Active(clause) => ranges.invariants.extend(clause),
                         Decided::Moves(_) | Decided::Inactive(_) => self.leave_range_fact(clause)?,
                     }
@@ -779,7 +778,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 // Every step is kept before the active checker judges any,
                 // since it stops at the first that fails.
-                if self.keeps_contracts() || crate::semantic::kernel::certificate::recording::active() {
+                if self.keeps_contracts() {
                     self.shadow_apart_certificate(context, apart, &body_bindings);
                 }
                 Some(self.check_apart_clause(context, apart, &body_bindings, &facts)?)

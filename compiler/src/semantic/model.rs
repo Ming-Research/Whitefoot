@@ -12,7 +12,7 @@ pub(crate) use atomic::{
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedArgumentWindow, CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation,
-    CheckedCallStep, CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedCallStep, CheckedPreservation, CheckedReferenceEvent,
     CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
@@ -23,12 +23,6 @@ pub(crate) struct FunctionId(pub(crate) u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct BindingId(pub(crate) u32);
-
-/// Checked-program-private identity of one exact instantiated FN-4
-/// implication query. It names the retained query record, never a dense term,
-/// goal, or derivation identity inside that query's isolated proof arena.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct ContractQueryId(pub(crate) u32);
 
 /// The three checked value and reference kinds [GRAM-3].
 ///
@@ -3332,14 +3326,6 @@ pub(crate) enum CheckedEffectStep {
     Measure(CheckedMeasure),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedHeldCall {
-    pub(crate) site: NodePath,
-    pub(crate) requirement: NodePath,
-    /// None denotes the enclosing callable's symbolic caller statement.
-    pub(crate) atomic: Option<NodePath>,
-}
-
 /// A clause of a function's contract, or an invariant of its body, that the
 /// active formation refuses or stops at and the draft's formation forms, under
 /// the draft's rules. The active checker judges it nowhere, so only the new
@@ -3399,9 +3385,6 @@ pub(crate) struct CheckedFunction {
     pub(crate) declared_state_reads: Vec<CheckedStatePath>,
     /// Callable-boundary predicates in `requires_clause` source order.
     pub(crate) requirements: Vec<super::goal::CheckedRequirement>,
-    /// [HOLD-1] normalized callable requirement and accepted call judgments.
-    pub(crate) held_parameters: Vec<u32>,
-    pub(crate) held_calls: Vec<CheckedHeldCall>,
     /// [ENT-2, FN-8] the clause (b) places each requirement forms, index-
     /// aligned with `requirements`: its own, and those of every definition
     /// whose expansion it is the first requirement to reach. Each is formed
@@ -3455,9 +3438,6 @@ pub(crate) struct CheckedFunction {
     pub(crate) call_separations: Vec<CheckedCallSeparation>,
     /// The judgments those questions list the pairs of paths of, each once.
     pub(crate) separations: Vec<CheckedSeparation>,
-    /// Finite optional [PAR-1] range questions planned from the complete
-    /// structural footprints before entailment walks their first statements.
-    pub(crate) permission_separation_queries: Vec<super::permission::PermissionSeparationQuery>,
     /// [WAIT-1, WAIT-3] whether this function waits, which of its calls
     /// wait, and which of its statements spawn.
     pub(crate) waiting: CheckedWaiting,
@@ -3465,10 +3445,6 @@ pub(crate) struct CheckedFunction {
     /// analysis answers one by one and acceptance requires discharged.
     /// Formed once the call requirements are installed; empty before.
     pub(crate) obligations: Vec<super::obligations::ObligationRecord>,
-    /// Retained [ENT] analysis summary [DIAG-2]. Semantic acceptance and
-    /// diagnostics read it; lowering deliberately does not.
-    #[allow(dead_code)]
-    pub(crate) entailment: super::entailment::FunctionEntailment,
 }
 
 impl CheckedFunction {
@@ -3499,8 +3475,6 @@ impl CheckedFunction {
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),
-            held_parameters: Vec::new(),
-            held_calls: Vec::new(),
             requirement_places: Vec::new(),
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
@@ -3515,10 +3489,8 @@ impl CheckedFunction {
             allocates: false,
             call_separations: Vec::new(),
             separations: Vec::new(),
-            permission_separation_queries: Vec::new(),
             waiting: CheckedWaiting::default(),
             obligations: Vec::new(),
-            entailment: super::entailment::FunctionEntailment::default(),
         }
     }
 }
@@ -3665,11 +3637,7 @@ impl CheckedCallSeparationPositions {
 pub(crate) enum CheckedBodyDisposition {
     #[default]
     Inhabited,
-    Uninhabited {
-        /// The derivation of it, in the retained derivations of the active
-        /// checker's analysis; the new checker keeps none.
-        contradiction: Option<super::entailment::DerivationId>,
-    },
+    Uninhabited,
 }
 
 /// The one source-canonical symbolic requirement retained for a generic
@@ -3752,15 +3720,6 @@ pub(crate) struct CheckedProgramData {
     /// The ordinary view in source discovery order. Other retained function
     /// identities belong to symbolic judgments and are not executable roots.
     pub(crate) executable_functions: Vec<FunctionId>,
-    /// Each successful FN-4 implication, in its own declaration-only proof
-    /// namespace. Lowering reads no contract query; this is retained DIAG-2
-    /// evidence for the binding decision.
-    #[allow(dead_code)]
-    pub(crate) contract_queries: Vec<CheckedContractQuery>,
-    /// Concrete ordinary-call SCCs in deterministic callee-before-caller
-    /// order, with component-atomic verified FN-9 summary publication.
-    #[allow(dead_code)]
-    pub(crate) postcondition_schedule: super::entailment::PostconditionSchedule,
     /// One symbolic requirement per source generic that declares one. These
     /// entries survive symbolic validation without entering the concrete
     /// function inventory or executable lowering path.
@@ -3783,7 +3742,7 @@ pub(crate) struct CheckedProgramData {
     /// whole report to `whitefootc --par-ledger` and the marked subset to every
     /// compile, and no mandatory record, no normative output, and no lowering
     /// decision reads it.
-    pub(crate) permission_ledger: Vec<super::permission_ledger::LedgerLine>,
+    pub(crate) permission_ledger: Vec<String>,
     /// Source nodes beneath executable atomic statements, including statement
     /// and expression carriers, rendered as one-based `path:line:column`.
     /// Lowering uses these only to present its non-normative lock ledger;
@@ -3811,33 +3770,6 @@ impl CheckedProgramData {
     }
 }
 
-/// One accepted function-kind contract implication. Clause paths are source
-/// identities; the proof carries its own dense term, goal and DAG namespace.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedContractQuery {
-    /// Concrete containing function instance whose bound call uses this
-    /// implication. Declaration-only FN-4 validation carries `None`; only
-    /// `Some` identities are referenced by checked calls.
-    pub(crate) instance: Option<FunctionId>,
-    pub(crate) site: NodePath,
-    pub(crate) premises: Vec<NodePath>,
-    pub(crate) goal: NodePath,
-    /// [FN-4] authority for identifying this frame equality's entry and
-    /// exit datums in a zero-premise query. Other queries keep them distinct.
-    pub(crate) frame: Option<CheckedContractFrame>,
-    pub(crate) proof: super::entailment::FunctionEntailment,
-}
-
-/// The actual row leaves this place unwritten; each call's contract-read
-/// footprint separates it from other arguments' writes [EFF-5]. This is
-/// binding evidence, not an actual FN-9 summary or a runtime snapshot.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedContractFrame {
-    pub(crate) actual: FunctionId,
-    /// Root and index bindings are parameter ordinals of the actual.
-    pub(crate) unwritten: super::places::ResolvedPlace,
-}
-
 /// The authoritative contract surface of one bound call [FN-5].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallContract {
@@ -3845,20 +3777,4 @@ pub(crate) struct CheckedCallContract {
     /// where the unit keeps one.
     pub(crate) formal: Option<super::kernel::sources::contracts::FormalContractId>,
     pub(crate) requirements: Vec<super::goal::CheckedRequirement>,
-    pub(crate) held_parameters: Vec<u32>,
-    /// One accepted formal-requires => actual-requires implication for every
-    /// actual requirement, in that declaration's source order.
-    pub(crate) requirement_queries: Vec<ContractQueryId>,
-    /// Formal relations callers may observe, in formal source order.
-    pub(crate) postconditions: Vec<CheckedBoundPostcondition>,
-}
-
-/// One formal relation plus the exact accepted implication and actual premise
-/// ordinals that authorize publishing it at a bound call.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedBoundPostcondition {
-    pub(crate) selector: super::postcondition::CheckedPostconditionSelector,
-    pub(crate) relation: super::postcondition::RelationTemplate,
-    pub(crate) query: ContractQueryId,
-    pub(crate) actual_premises: Vec<u32>,
 }

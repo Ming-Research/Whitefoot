@@ -7,7 +7,6 @@ use super::{MAIN, judge};
 use crate::semantic::kernel::permission::recording::{FunctionRecord, Recording};
 use crate::semantic::kernel::permission::report::texts;
 use crate::semantic::kernel::permission::{Apart, LoopPermission, Verdict};
-use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::tallies::{Counting, Tally};
 use crate::{CompilerLimits, RuleSet, SourceInput};
 
@@ -15,7 +14,6 @@ use crate::{CompilerLimits, RuleSet, SourceInput};
 /// under the draft's rules, whether or not the program is accepted.
 fn judged(items: &str, name: &str) -> FunctionRecord {
     let source = format!("{items}{MAIN}");
-    let _contracts = Relations::contracts_only();
     let recording = Recording::start();
     let checked = with_checked_program_using(
         &[SourceInput::new("draft.wf", source.as_bytes())],

@@ -10,15 +10,14 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
-use super::super::active_rules::ActiveRules;
 use super::super::analysis_form::self_call::{self, ContractInputs};
 use super::super::kernel::derive::Outcome;
 use super::super::kernel::derive::instances::Ceiling;
 use super::super::kernel::invariant::constant::{self, Constructed, Found, Owing, Part};
 use super::super::kernel::state::Types;
-use super::super::kernel::certificate::recording::{self as certificate_recording, TypeInvariantName};
+use super::super::kernel::certificate::written::TypeInvariantName;
 use super::super::kernel::relation::Selected;
-use super::super::kernel::relation::recording::Site;
+use super::super::kernel::relation::Site;
 use super::relation_shadow::{Decided, Judged, RelationSite, Shadow, recorded};
 use super::requires::{ClauseKind, ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
@@ -146,19 +145,12 @@ impl<'unit> Checker<'_, 'unit> {
                     return self.repeated_type_invariant_name(invariant);
                 }
                 names.push(name.clone());
-                if (certificate_recording::active() || self.keeps_contracts())
-                    && let Ok(node) = self.types.declarations.tree.path(invariant)
-                {
-                    let named = TypeInvariantName {
-                        declaration: template.declaration,
-                        name: name.clone(),
-                        node: node.clone(),
-                    };
-                    if self.keeps_contracts() {
-                        self.keep_invariant_name(named.clone());
-                    }
-                    certificate_recording::record_type_invariant(named);
-                }
+                let node = self.types.declarations.tree.path(invariant)?.clone();
+                self.keep_invariant_name(TypeInvariantName {
+                    declaration: template.declaration,
+                    name: name.clone(),
+                    node,
+                });
                 let shadow = self.shadow_type_invariant(check_context, invariant, range, nominal);
                 // [REL-1, REL-2] the draft's relations are wider than the
                 // active ones: one that it forms and the active formation
@@ -383,7 +375,6 @@ impl<'unit> Checker<'_, 'unit> {
             declared_effects: EffectRow::default(),
             contract_reads: None,
             waits: false,
-            held_parameters: Vec::new(),
             formal_parameter: None,
             substitution: GenericSubstitution::default(),
         };
@@ -840,10 +831,6 @@ impl Checker<'_, '_> {
     /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
-        let active = ActiveRules::of(self.types.declarations.rule_set());
-        if self.types.type_invariants.is_empty() && active.is_some() {
-            return Ok(());
-        }
         for node in self.types.declarations.constant_order(items)? {
             let declaration = self
                 .types
@@ -864,173 +851,9 @@ impl Checker<'_, '_> {
                 .tree
                 .first_child_with(node, Production::Cvalue)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            match active {
-                Some(active) => self.judge_constant_value(active, value_node, &constant.value)?,
-                None => self.types.judge_constructions(value_node, constant)?,
-            }
+            self.types.judge_constructions(value_node, constant)?;
         }
         Ok(())
-    }
-
-    /// One written `cvalue` and its value: nested constructions first, then
-    /// this one's own invariants. A `cvalue` naming another constant writes
-    /// no construction here; that constant's declaration judged its own.
-    fn judge_constant_value(&self, active: ActiveRules, node: NodeId, value: &CheckedValue) -> Result<(), CheckStop> {
-        let (
-            nested,
-            CheckedValue::Struct {
-                fields: nested_values,
-                ..
-            }
-            | CheckedValue::Array {
-                elements: nested_values,
-                ..
-            },
-        ) = (
-            self.types
-                .declarations
-                .tree
-                .children_with(node, Production::Cvalue)?,
-            value,
-        )
-        else {
-            return Ok(());
-        };
-        if nested.len() != nested_values.len() {
-            return Ok(());
-        }
-        for (child, child_value) in nested.iter().zip(nested_values) {
-            self.judge_constant_value(active, *child, child_value)?;
-        }
-        let CheckedValue::Struct {
-            ty: CheckedType::Nominal(nominal),
-            ..
-        } = value
-        else {
-            return Ok(());
-        };
-        for clause in self
-            .types
-            .range_type_invariants
-            .get(nominal)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(issue) = crate::semantic::range_judgment::judge_constant_invariant(
-                active,
-                clause,
-                value,
-                self.types.declarations.tree.path(node)?,
-            ) {
-                return Err(self.range_issue(&issue));
-            }
-        }
-        for invariant in self
-            .types
-            .type_invariants
-            .get(nominal)
-            .into_iter()
-            .flatten()
-        {
-            let terms = invariant
-                .relation
-                .operands
-                .iter()
-                .map(|term| {
-                    self.constant_datum(&term.datum, value)
-                        .map(|datum| datum + term.displacement)
-                })
-                .collect::<Option<Vec<_>>>();
-            let holds = terms
-                .as_deref()
-                .is_some_and(|terms| match invariant.relation.normalized {
-                    NormalizedRelation::Equal => terms[0] == terms[1],
-                    NormalizedRelation::NotEqual => terms[0] != terms[1],
-                    NormalizedRelation::UpperBound {
-                        left,
-                        right,
-                        strict,
-                    } => {
-                        let (left, right) = (terms[usize::from(left)], terms[usize::from(right)]);
-                        if strict { left < right } else { left <= right }
-                    }
-                });
-            if holds {
-                continue;
-            }
-            let text = match terms.as_deref() {
-                Some([left, right]) => format!(
-                    "{left} {} {right}",
-                    comparison_spelling(invariant.relation.operation)
-                ),
-                _ => {
-                    let tree = &self.types.declarations.tree;
-                    let clause = tree
-                        .node_with_path(&invariant.clause)
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    let expression = tree
-                        .relation(clause)?
-                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                    tree.source_spelling(expression)?
-                }
-            };
-            return self.types.declarations.issue_node(
-                SemanticRule::Type11,
-                node,
-                SemanticIssueKind::UndischargedTypeInvariant {
-                    type_invariant: self.types.declarations.node_location(&invariant.clause)?,
-                    mechanical_fix: super::repairs::constant_construction_invariant(&text),
-                    instantiated_goal: text,
-                    disposition: if terms.is_some() {
-                        crate::CallRequirementDisposition::Refuted
-                    } else {
-                        crate::CallRequirementDisposition::Unproved
-                    },
-                },
-            );
-        }
-        Ok(())
-    }
-
-    /// One relation datum's mathematical value over a constant struct value
-    /// in place of parameter zero.
-    fn constant_datum(&self, datum: &RelationDatum, value: &CheckedValue) -> Option<i128> {
-        let read = match datum {
-            RelationDatum::Parameter {
-                ordinal: 0,
-                projections,
-                ..
-            } => constant_projection(value, projections)?,
-            RelationDatum::NamedConst {
-                declaration,
-                projections,
-                ..
-            } => {
-                let id = self.types.constants.get(declaration)?;
-                let constant = self.types.checked_constants.get(id.0 as usize)?;
-                constant_projection(&constant.value, projections)?
-            }
-            RelationDatum::Literal { value, .. } => value,
-            RelationDatum::Measure(
-                crate::semantic::model::CheckedMeasure::Length,
-                PostconditionPlace {
-                    root: PostconditionPlaceRoot::ExitParameter { ordinal: 0 },
-                    projections,
-                    ..
-                },
-            ) => {
-                let CheckedValue::Array { elements, .. } = constant_projection(value, projections)?
-                else {
-                    return None;
-                };
-                return i128::try_from(elements.len()).ok();
-            }
-            _ => return None,
-        };
-        let CheckedValue::Integer { ty, bits } = read else {
-            return None;
-        };
-        Some(crate::semantic::constant_conversion::integer_value(*ty, *bits))
     }
 }
 
@@ -1151,35 +974,6 @@ impl TypeContext<'_> {
                 instance,
             },
         )
-    }
-}
-
-/// The field a projection of struct-field steps reaches in a constant value.
-fn constant_projection<'value>(
-    value: &'value CheckedValue,
-    projections: &[GoalProjection],
-) -> Option<&'value CheckedValue> {
-    projections
-        .iter()
-        .try_fold(value, |value, projection| match (projection, value) {
-            (GoalProjection::Field(field), CheckedValue::Struct { fields, .. }) => {
-                fields.get(*field as usize)
-            }
-            _ => None,
-        })
-}
-
-/// The source spelling of a relation's comparison.
-const fn comparison_spelling(
-    operation: crate::semantic::model::CheckedIntegerOperation,
-) -> &'static str {
-    match operation {
-        crate::semantic::model::CheckedIntegerOperation::Equal => "==",
-        crate::semantic::model::CheckedIntegerOperation::NotEqual => "!=",
-        crate::semantic::model::CheckedIntegerOperation::Less => "<",
-        crate::semantic::model::CheckedIntegerOperation::LessEqual => "<=",
-        crate::semantic::model::CheckedIntegerOperation::Greater => ">",
-        _ => ">=",
     }
 }
 

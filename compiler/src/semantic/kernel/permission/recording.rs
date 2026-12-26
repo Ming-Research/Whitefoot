@@ -1,16 +1,15 @@
 //! A recorder of what the overlap permission reads, for the compiler's
-//! tests, and of the active permission's verdicts and footprints beside it.
+//! tests.
 //!
 //! Recording is off unless a test starts it on its thread. Each analysis of
 //! a function inventory then opens a group, which keeps that inventory's
-//! callee rows, types and boundaries, and every analysis phase `check_form`
-//! builds for it: function ids are unique within one inventory only. The
-//! concrete inventory's group also takes the source spelling of each node
-//! and the active checker's verdicts and footprints. When the recording
-//! finishes, every group's functions are judged, twice, and a difference
-//! between the two judgments is a failure. Nothing here changes a verdict. A
-//! worker that [`crate::in_parallel`] starts records into the group of the
-//! thread that started it.
+//! callee rows, types and boundaries, and every analysis phase built for it:
+//! function ids are unique within one inventory only. The concrete
+//! inventory's group also takes the source spelling of each node. When the
+//! recording finishes, every group's functions are judged, twice, and a
+//! difference between the two judgments is a failure. Nothing here changes a
+//! verdict. A worker that [`crate::in_parallel`] starts records into the
+//! group of the thread that started it.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -22,15 +21,12 @@ use super::super::sources::contracts::ContractTable;
 use super::super::state::{StateFailure, Types, facts};
 use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::{Answers, Summaries};
-use super::coverage::{Coverage, coverage};
 use super::judge::permissions;
 use super::{Bodies, Boundary, Permissions, Program, Read};
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::calls::EntailmentCallee;
-use crate::semantic::permission::own_footprints::OwnFootprint;
 use crate::semantic::overlap::storage::CalleeBoundary;
-use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
 /// An obligation's identity across the two checkers: the README's KEY.
@@ -48,17 +44,6 @@ pub(crate) struct Key {
 pub(crate) struct Spelling {
     pub(crate) module: String,
     pub(crate) text: String,
-}
-
-/// One verdict of the active checker: a permission granted or not, or a
-/// separation certificate that holds or rejects.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct OldVerdict {
-    pub(crate) key: Key,
-    pub(crate) granted: bool,
-    /// The kind of a permission's denial, with the statement form it does
-    /// not judge where that is why; empty for any other verdict.
-    pub(crate) denial: String,
 }
 
 /// One recorded function: its checked form, its analysis phase and what its
@@ -101,30 +86,15 @@ struct Group {
     handles: Vec<bool>,
     bodies: BTreeMap<u32, Body>,
     contracts: Option<Arc<ContractTable>>,
-    spellings: HashMap<NodePath, Spelling>,
-    old: Option<Vec<OldVerdict>>,
-    /// The active checker's runs of each function, by its id.
-    old_runs: Option<BTreeMap<u32, Vec<Vec<NodePath>>>>,
-    /// Each function's statements' own footprints, by its id.
-    footprints: BTreeMap<u32, Vec<OwnFootprint>>,
-    lowered: Option<Lowered>,
-}
-
-/// What lowering's table was formed from for the active checker, and that
-/// table.
-struct Lowered {
-    functions: Vec<CheckedFunction>,
+    /// Each callee's storage boundary, where the inventory is lowered.
     rows: Vec<CalleeBoundary>,
-    overlap: ProgramOverlap,
+    spellings: HashMap<NodePath, Spelling>,
 }
 
 /// One inventory's functions as judged.
 #[derive(Debug)]
 pub(crate) struct GroupRecord {
     pub(crate) functions: Vec<FunctionRecord>,
-    /// The active checker's verdicts, where this is the concrete inventory:
-    /// under the draft's rules, which it judges nothing by, no verdict.
-    pub(crate) old: Option<Vec<OldVerdict>>,
 }
 
 /// What judging one function's permissions once took.
@@ -174,16 +144,6 @@ pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
     pub(crate) counts: Counts,
-    /// The runs the active checker gives the function, each statement by its
-    /// node; none where it did not judge them.
-    pub(crate) old_runs: Option<Vec<Vec<NodePath>>>,
-    /// How the access list covers the active checker's footprints, where
-    /// the group recorded them.
-    pub(crate) coverage: Option<Result<Coverage, StateFailure>>,
-    /// The table lowering reads for the function, formed from the active
-    /// checker's permission and from this one's; none where the active
-    /// checker did not judge it.
-    pub(crate) overlaps: Option<[FunctionOverlap; 2]>,
     /// Each node's spelling, where the group was spelled.
     pub(crate) spellings: HashMap<NodePath, Spelling>,
 }
@@ -345,54 +305,14 @@ pub(crate) fn spell(spell: impl Fn(&NodePath) -> Option<Spelling>) {
     group.spellings.extend(spellings);
 }
 
-/// Adds the active checker's verdicts to this thread's group.
-pub(crate) fn record_old(verdicts: Vec<OldVerdict>) {
+/// Keeps the storage boundaries this thread's group is lowered with.
+pub(crate) fn record_rows(rows: &[CalleeBoundary]) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
-        group.old.get_or_insert_with(Vec::new).extend(verdicts);
-    }
-}
-
-/// Adds the active checker's runs of each function, by its id, to this
-/// thread's group.
-pub(crate) fn record_old_runs(runs: BTreeMap<u32, Vec<Vec<NodePath>>>) {
-    let Some(Sink(recorded, Some(group))) = current() else {
-        return;
-    };
-    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(group) = recorded.groups.get_mut(group) {
-        group.old_runs.get_or_insert_with(BTreeMap::new).extend(runs);
-    }
-}
-
-/// Adds each function's statements' own footprints, by its id, to this
-/// thread's group.
-pub(crate) fn record_footprints(footprints: BTreeMap<u32, Vec<OwnFootprint>>) {
-    let Some(Sink(recorded, Some(group))) = current() else {
-        return;
-    };
-    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(group) = recorded.groups.get_mut(group) {
-        group.footprints.extend(footprints);
-    }
-}
-
-/// Keeps the table lowering reads in this thread's group, with the functions
-/// and the boundaries it was formed from.
-pub(crate) fn record_overlap(functions: &[CheckedFunction], rows: &[CalleeBoundary], overlap: &ProgramOverlap) {
-    let Some(Sink(recorded, Some(group))) = current() else {
-        return;
-    };
-    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(group) = recorded.groups.get_mut(group) {
-        group.lowered = Some(Lowered {
-            functions: functions.to_vec(),
-            rows: rows.to_vec(),
-            overlap: overlap.clone(),
-        });
+        group.rows = rows.to_vec();
     }
 }
 
@@ -449,7 +369,7 @@ fn judge_group(group: Group) -> GroupRecord {
         bodies: &group.bodies,
         boundaries: &group.boundaries,
         handles: &group.handles,
-        rows: group.lowered.as_ref().map_or(&[], |lowered| &lowered.rows),
+        rows: &group.rows,
     };
     let mut functions = Vec::new();
     let (answers, answers_again) = (Answers::default(), Answers::default());
@@ -469,32 +389,10 @@ fn judge_group(group: Group) -> GroupRecord {
             function: body.function.name.clone(),
             permissions,
             counts,
-            old_runs: group.old_runs.as_ref().map(|runs| runs.get(id).cloned().unwrap_or_default()),
-            coverage: group
-                .footprints
-                .get(id)
-                .map(|footprints| coverage(read, footprints)),
-            overlaps: None,
             spellings,
         });
     }
-    if let Some(lowered) = &group.lowered {
-        let mut permitted = vec![Permitted::default(); lowered.functions.len()];
-        for (id, record) in group.bodies.keys().zip(&functions) {
-            if let (Some(permitted), Ok(permissions)) = (permitted.get_mut(*id as usize), &record.permissions) {
-                *permitted = permissions.permitted();
-            }
-        }
-        let formed = ProgramOverlap::of(&lowered.functions, &lowered.rows, permitted);
-        for (id, record) in group.bodies.keys().zip(&mut functions) {
-            let table = |overlap: &ProgramOverlap| overlap.functions.get(*id as usize).cloned();
-            record.overlaps = table(&lowered.overlap).zip(table(&formed)).map(|(active, new)| [active, new]);
-        }
-    }
-    GroupRecord {
-        functions,
-        old: group.old,
-    }
+    GroupRecord { functions }
 }
 
 #[cfg(test)]

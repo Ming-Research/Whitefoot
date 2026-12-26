@@ -20,7 +20,6 @@ pub(in crate::semantic) mod floats;
 mod frozen;
 mod generics;
 mod goal_instances;
-mod held;
 mod index_write_repairs;
 mod inventory;
 mod judgment;
@@ -30,9 +29,7 @@ mod match_diagnostics;
 mod nominal_instances;
 mod nominals;
 mod obligations;
-#[cfg(test)]
-mod permission_shadow;
-mod property_shadow;
+mod property_view;
 pub(crate) mod publication;
 mod range_clauses;
 mod range_type_invariants;
@@ -41,11 +38,8 @@ mod receipts;
 mod references;
 pub(in crate::semantic) mod repairs;
 mod requires;
-mod schedule;
 mod separations;
-mod shared_handles;
 mod spawn;
-mod summary_repairs;
 mod support;
 mod tail_calls;
 mod taken_names;
@@ -197,8 +191,6 @@ struct FunctionSignature {
     /// [WAIT-1] whether the declaration writes `waits`: a waiting function,
     /// whose calls are admitted only in the body of another waiting function.
     waits: bool,
-    /// Normalized reference parameter ordinals of the ordinary held contract.
-    held_parameters: Vec<usize>,
     /// A callable hypothesis used only while checking generic source spelling.
     /// Concrete calls always select a verified source function instead.
     formal_parameter: Option<generics::GenericParameterKey>,
@@ -782,14 +774,9 @@ struct BodyChecker {
     /// checked: inside one, a waiting call or another atomic statement is
     /// refused.
     atomic_depth: u32,
-    /// Current atomic target origins and protection obligations before framing.
-    held_atomic_roots: Vec<BindingId>,
-    /// Each observation with the places of each held argument.
-    held_calls: Vec<(NodeId, Vec<Places>)>,
-    held_writes: Vec<(NodeId, Places)>,
-    checked_held_calls: Vec<super::model::CheckedHeldCall>,
-    held_atomic_node: Option<crate::NodePath>,
-    held_guard: bool,
+    /// Every place a write, a move or a call inside an atomic statement being
+    /// checked writes, with where it does.
+    atomic_writes: Vec<(NodeId, Places)>,
     table_set_borrow: Option<NodeId>,
     /// [RANGE-1] the range clauses of the function being checked, published
     /// with its finished body. Every retry starts empty.
@@ -821,6 +808,16 @@ struct BodyChecker {
     range_alias_sources: HashMap<BindingId, BindingId>,
 }
 
+impl BodyChecker {
+    /// Keeps what a statement of an atomic block writes at `node`, before
+    /// the block's effects are framed out of the function's [SHARE-2].
+    fn note_atomic_write(&mut self, node: NodeId, places: &Places) {
+        if self.atomic_depth > 0 {
+            self.atomic_writes.push((node, places.clone()));
+        }
+    }
+}
+
 /// Program-wide judgments and reuse records, published after checking succeeds.
 #[derive(Default)]
 struct AnalysisState {
@@ -829,10 +826,6 @@ struct AnalysisState {
     /// [DIAG-1, FN-10] retain tail-condition failures until ordinary call
     /// checking, including FN-8 proofs, can establish a prior same-node rule.
     musttail_rejections: Vec<SemanticIssue>,
-    /// Successful declaration-only FN-4 queries. A complete member check
-    /// stages its batch before publishing here, and the whole checker remains
-    /// failure-atomic with the prospective checked program [DIAG-2].
-    contract_queries: Vec<super::model::CheckedContractQuery>,
     /// [EFF-2] the body-syntactic contribution of each generic template's
     /// written body, recorded by its symbolic validation instance and reused
     /// by every concrete instance of the same declaration; see
@@ -843,13 +836,6 @@ struct AnalysisState {
     schema_written_instances: Vec<FunctionId>,
     postcondition_selectors: Vec<CheckedPostconditionSelector>,
     postcondition_unavailable_declarations: Vec<DeclarationId>,
-    /// Per concrete function: whether its analysis stands on a receipt
-    /// rather than a fresh run [FN-9].
-    reused_analyses: Vec<bool>,
-    /// Per symbolic instance: whether it took the summary of a renamed
-    /// instance's analysis rather than analyzing its body [FN-2]. Such a
-    /// summary is already settled and is not finalized again.
-    renamed_summaries: Vec<bool>,
     /// During symbolic validation only: each generic declaration's canonical
     /// symbolic instance with its renaming class, and the const parameters'
     /// written types the class reads [FN-2].
@@ -861,9 +847,6 @@ struct AnalysisState {
     /// schema summaries. An instance taking that instance's outcomes admits
     /// the same positions, so the two postcondition lists align.
     symbolic_admitted: HashMap<FunctionId, Vec<usize>>,
-    /// The receipt key of each function analyzed afresh, recorded once its
-    /// analysis is accepted.
-    receipt_keys: Vec<(usize, Vec<u8>)>,
 }
 
 struct Checker<'check, 'unit> {
@@ -1050,7 +1033,6 @@ fn check_semantics_attempt(
         let result = checker.analysis.finish_musttail_checks(result);
         // A test's recording of type properties reads what this attempt
         // formed, on a stop as on success.
-        types.record_property_types();
         result
     })
 }
@@ -1507,7 +1489,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.form_generic_invariants(check_context)?;
         let Judged {
             functions,
-            postcondition_schedule,
             #[cfg(test)]
             permission,
             overlap,
@@ -1580,8 +1561,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             derived_consts,
             functions,
             executable_functions,
-            contract_queries: self.analysis.contract_queries.clone(),
-            postcondition_schedule,
             generic_requirements: self.analysis.generic_requirements.clone(),
             #[cfg(test)]
             permission,
@@ -1825,11 +1804,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             repair_calls: self.types.effect_repairs.is_capture().then(Vec::new),
             ..BodyChecker::default()
         };
-        let queries = self.analysis.contract_queries.len();
         let tail_rejections = self.analysis.musttail_rejections.len();
         let match_rejections = self.analysis.match_diagnostics.len();
         loop {
-            self.analysis.contract_queries.truncate(queries);
             // Only the settled body may contribute FN-10 refusals. Keep the
             // position checks and earlier functions outside this attempt.
             self.analysis.musttail_rejections.truncate(tail_rejections);
@@ -2380,8 +2357,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             // its own allocation here.
             allocates: exhibited.allocates,
             requirements,
-            held_parameters: signature.checked_held_parameters()?,
-            held_calls: std::mem::take(&mut self.body.checked_held_calls),
             requirement_places,
             routed_requirements,
             postconditions,
@@ -2397,45 +2372,15 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
             call_separations: questions,
             separations,
-            permission_separation_queries: Vec::new(),
             waiting: super::model::CheckedWaiting {
                 waits: signature.waits,
                 ..std::mem::take(&mut self.body.waiting)
             },
             obligations: Vec::new(),
-            entailment: super::entailment::FunctionEntailment::default(),
         };
         Ok(CheckedFunctionInventory {
             function,
             binding_names,
-        })
-    }
-
-    fn statements_contain_value_if(statements: &[CheckedStatement]) -> bool {
-        statements.iter().any(|statement| match statement {
-            CheckedStatement::ValueMatchLet { kind, arms, .. } => {
-                *kind == ValueInitializerKind::ValueIf
-                    || arms
-                        .iter()
-                        .any(|arm| Checker::statements_contain_value_if(&arm.body))
-            }
-            CheckedStatement::Match { arms, .. } => arms
-                .iter()
-                .any(|arm| Checker::statements_contain_value_if(&arm.body)),
-            CheckedStatement::Loop { body, .. }
-            | CheckedStatement::CountedRange { body, .. }
-            | CheckedStatement::Atomic { body, .. } => Checker::statements_contain_value_if(body),
-            CheckedStatement::Let { .. }
-            | CheckedStatement::DestructuringLet { .. }
-            | CheckedStatement::PropagateLet { .. }
-            | CheckedStatement::Set { .. }
-            | CheckedStatement::Evaluate { .. }
-            | CheckedStatement::DropExpression { .. }
-            | CheckedStatement::Proof(_)
-            | CheckedStatement::Return { .. }
-            | CheckedStatement::Give { .. }
-            | CheckedStatement::Break { .. }
-            | CheckedStatement::Continue { .. } => false,
         })
     }
 

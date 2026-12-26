@@ -74,10 +74,6 @@ pub(crate) enum RecordKind {
     ExchangeSeparation,
     /// [REF-2] a reference valid at its use through an event before it.
     ReferencePreservation,
-    /// [HOLD-1] a write beside a block's protected regions.
-    HeldSeparation,
-    /// [SHARE-2] two targets of one atomic statement.
-    AtomicTargets,
     /// [OP-5] an `if`'s condition, judged at the end of its block.
     Condition,
 }
@@ -102,8 +98,6 @@ impl RecordKind {
             | Self::CallSeparation
             | Self::ExchangeSeparation
             | Self::ReferencePreservation
-            | Self::HeldSeparation
-            | Self::AtomicTargets
             | Self::Condition => false,
         }
     }
@@ -127,8 +121,6 @@ impl RecordKind {
             Self::CallSeparation
                 | Self::ExchangeSeparation
                 | Self::ReferencePreservation
-                | Self::HeldSeparation
-                | Self::AtomicTargets
         )
     }
 }
@@ -312,17 +304,9 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
-            ObligationFamily::CallSeparation(query) => {
-                // A held region's question is of the same family.
-                let held = function
-                    .call_separations
-                    .get(*query as usize)
-                    .is_some_and(|question| question.held_use.is_some());
-                if held { RecordKind::HeldSeparation } else { RecordKind::CallSeparation }
-            }
+            ObligationFamily::CallSeparation(_) => RecordKind::CallSeparation,
             ObligationFamily::ExchangeSeparation(_) => RecordKind::ExchangeSeparation,
             ObligationFamily::ReferencePreservation(_) => RecordKind::ReferencePreservation,
-            ObligationFamily::AtomicTargetSeparation(_) => RecordKind::AtomicTargets,
         },
         // [TYPE-11] a construction's type invariants are requirements the
         // function owes itself.
@@ -479,8 +463,6 @@ pub(crate) fn record_goal(
         | RecordKind::CallSeparation
         | RecordKind::ExchangeSeparation
         | RecordKind::ReferencePreservation
-        | RecordKind::HeldSeparation
-        | RecordKind::AtomicTargets
         | RecordKind::Condition => Ok(Err(Unsupported::NoInstruction)),
     }
 }

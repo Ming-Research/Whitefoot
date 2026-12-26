@@ -1164,9 +1164,6 @@ impl<'unit> Checker<'_, 'unit> {
             template.node,
             crate::TerminalPredicate::Fixed(crate::FixedTerminal::Waits),
         )?.is_some();
-        let held_parameters = self.form_held_parameters(
-            template.node, &parameters, waits, &declared_effects,
-        )?;
         // [MOD-3] functions of different modules may share a name, so a
         // module other than the root prefixes its path; a source bundle's
         // root-module symbols keep their plain names.
@@ -1241,7 +1238,6 @@ impl<'unit> Checker<'_, 'unit> {
             declared_effects,
             contract_reads: None,
             waits,
-            held_parameters,
             formal_parameter: None,
             substitution,
         })
@@ -2647,25 +2643,6 @@ pub(super) fn renames_canonical_parameters(
         })
 }
 
-/// What a symbolic instance's callers read of another instance's analysis:
-/// its body disposition, invariant outcomes and postcondition proofs, with
-/// no published summary until this instance's own component publishes one.
-pub(super) fn summary_entailment(
-    entailment: &super::super::entailment::FunctionEntailment,
-) -> super::super::entailment::FunctionEntailment {
-    let mut postconditions = entailment.postconditions.clone();
-    for proof in &mut postconditions {
-        proof.summary = None;
-    }
-    super::super::entailment::FunctionEntailment {
-        body_disposition: entailment.body_disposition,
-        operation_intervals: entailment.operation_intervals.clone(),
-        loop_invariants: entailment.loop_invariants.clone(),
-        postconditions,
-        ..super::super::entailment::FunctionEntailment::default()
-    }
-}
-
 /// The supported part of a generic linked boundary has one ABI even at its
 /// symbolic instance. Nominal references are pointer slots irrespective of
 /// their fields or type arguments; owned aggregates and generic bare types
@@ -2688,6 +2665,40 @@ pub(super) fn generic_host_abi_type(mode: super::super::model::CheckedMode, ty: 
                 | CheckedType::KeySet
         ),
         CheckedMode::Range | CheckedMode::Run => false,
+    }
+}
+
+impl Checker<'_, '_> {
+    /// A linked generic boundary can own an aggregate whose representation
+    /// is fixed independently of its symbolic parameters. Pointer slots
+    /// remain fixed; inline generic payloads do not.
+    pub(super) fn fixed_host_abi_type(&self, mode: CheckedMode, ty: CheckedType) -> Result<bool, CheckStop> {
+        if generic_host_abi_type(mode, ty) { return Ok(true); }
+        if mode != CheckedMode::Own { return Ok(false); }
+        self.fixed_host_layout(ty, &mut HashSet::new())
+    }
+
+    fn fixed_host_layout(&self, ty: CheckedType, seen: &mut HashSet<CheckedType>) -> Result<bool, CheckStop> {
+        if !seen.insert(ty) { return Ok(true); }
+        Ok(match ty {
+            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => false,
+            CheckedType::Nominal(id) => match &self.types.nominal(id)?.kind {
+                CheckedNominalKind::Struct { fields } => {
+                    for field in fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } }
+                    true
+                }
+                CheckedNominalKind::Enum { variants } => {
+                    for variant in variants { for field in &variant.fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } } }
+                    true
+                }
+                CheckedNominalKind::Box { .. } | CheckedNominalKind::Shared { .. } | CheckedNominalKind::Opaque => true,
+            },
+            CheckedType::Array { element, length } => length.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
+            CheckedType::Window { element, capacity: Some(capacity), .. } => capacity.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
+            // Runtime storage owns descriptors, independently of slot layout.
+            CheckedType::Buffer { .. } | CheckedType::Window { capacity: None, .. } | CheckedType::Segments { .. } | CheckedType::Entries { .. } | CheckedType::KeySet => true,
+            CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_) => true,
+        })
     }
 }
 

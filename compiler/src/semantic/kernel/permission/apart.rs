@@ -27,7 +27,7 @@
 use std::collections::HashSet;
 
 use super::super::super::check::repairs::apart_overlap_repair;
-use super::super::certificate::recording::NotPosed;
+use super::super::certificate::written::NotPosed;
 use super::super::certificate::rejection::{Condition, Rejection as Prf};
 use super::super::certificate::{self, Owed};
 use super::super::derive::{self, Shortcuts};

@@ -2,7 +2,6 @@
 //! ordinary typed FN-8/FN-9/RANGE-1 clauses and TYPE-11 templates; no body,
 //! runtime effect, reference invalidation or caller fact depends on these.
 
-use super::relation_shadow::Shadow;
 use super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::{RelationPlace, SemanticUnsupported, UnsupportedSemanticFeature};
@@ -223,7 +222,7 @@ impl Checker<'_, '_> {
                 // is kept in the unit's contract table here, with no record,
                 // and with no rejection where the active formation expands it,
                 // which the body's own check gives.
-                let shadow = self.shadow_postcondition(context, &selector, &bindings).map(Shadow::unrecorded);
+                let shadow = self.shadow_postcondition(context, &selector, &bindings);
                 let expanded = self.expand_postcondition_clause(
                     context,
                     &selector,

@@ -534,8 +534,6 @@ impl TypeContext<'_> {
             | RecordKind::CallSeparation
             | RecordKind::ExchangeSeparation
             | RecordKind::ReferencePreservation
-            | RecordKind::HeldSeparation
-            | RecordKind::AtomicTargets
             | RecordKind::Condition => return Err(SemanticCompilerFailure::ObligationContract.into()),
         };
         Ok(SemanticIssue {
@@ -645,7 +643,6 @@ impl TypeContext<'_> {
                 let event = if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened };
                 unpreserved_use(used, event)
             }
-            CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
         };
         Ok(SemanticIssue {
             rule: record.rule,
@@ -950,9 +947,7 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::Construction
         | RecordKind::AtomicExit
         | RecordKind::Condition => true,
-        RecordKind::RelationBounds(RelationPlace::TypeInvariant)
-        | RecordKind::HeldSeparation
-        | RecordKind::AtomicTargets => false,
+        RecordKind::RelationBounds(RelationPlace::TypeInvariant) => false,
     }
 }
 

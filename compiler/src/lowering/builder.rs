@@ -674,32 +674,6 @@ fn lower_nominals(
         .collect()
 }
 
-/// What a body of `function`, whose symbol is `symbol`, actualizes of
-/// `overlap`, noting the narrowing in `context`'s ledger when it is less.
-///
-/// Held calls share their caller's native executor preparation and deferred
-/// activation. Keep both their ordinary forwarding bodies and atomic owners
-/// on that executor, including conditional calls and nested counted loops.
-/// The checked inventory includes calls through function-kind formals; this
-/// chooses a sequential actualization without changing PAR permission.
-pub(super) fn function_overlap(
-    function: &crate::semantic::CheckedFunction,
-    symbol: &str,
-    context: &LoweringContext<'_>,
-    overlap: OverlapLowering,
-) -> OverlapLowering {
-    if overlap == OverlapLowering::On
-        && (!function.held_parameters.is_empty() || !function.held_calls.is_empty())
-    {
-        context.synthesis.borrow_mut().note_narrowing(format!(
-            "PAR actualization  {symbol}  narrowed: held contracts retain the caller's native executor"
-        ));
-        OverlapLowering::Off
-    } else {
-        overlap
-    }
-}
-
 pub(super) fn lower_function<'program>(
     function: &crate::semantic::CheckedFunction,
     physical_index: usize,
@@ -714,7 +688,7 @@ pub(super) fn lower_function<'program>(
     let compiler_owned = function.body.is_none() && prelude::compiler_owned_row(&function.name);
     let uninhabited = matches!(
         function.body_disposition,
-        crate::semantic::CheckedBodyDisposition::Uninhabited { .. }
+        crate::semantic::CheckedBodyDisposition::Uninhabited
     );
     if function.body.is_some() && !uninhabited {
         // A body with statements is rewritten from its analysis phase.

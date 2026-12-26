@@ -5,23 +5,19 @@
 //! language feature not implemented yet is reported as an unsupported compiler
 //! capability, never as a source-language rejection.
 
-mod active_rules;
+mod affine;
 mod analysis_form;
 mod calls;
 mod cell_content;
 mod check;
 mod constant_conversion;
-mod entailment;
 mod entry;
 mod explanations;
 mod goal;
 pub(crate) mod kernel;
-mod loop_permission;
 pub(crate) mod model;
 mod obligations;
 pub(crate) mod overlap;
-pub(crate) mod permission;
-mod permission_ledger;
 mod place_graph;
 mod place_render;
 mod places;
@@ -35,7 +31,6 @@ pub(crate) use places::{
 };
 mod postcondition;
 mod range_facts;
-mod range_judgment;
 mod storage_depth;
 mod tree;
 
@@ -2229,7 +2224,7 @@ pub struct CheckedProgram {
 }
 
 impl CheckedProgram {
-    /// [ENT-4] every judgment in the named functions that succeeded only
+    /// [STATE-1] every judgment in the named functions that succeeded only
     /// because the state it was asked in is contradictory, so that a test can
     /// show a repaired program succeeds where its construct runs [DIAG-1].
     #[cfg(test)]
@@ -2240,41 +2235,15 @@ impl CheckedProgram {
             .executable_functions()
             .filter(|function| functions.contains(&function.name))
         {
-            let summary = &function.entailment;
-            if matches!(
-                summary.body_disposition,
-                CheckedBodyDisposition::Uninhabited { .. }
-            ) {
+            if matches!(function.body_disposition, CheckedBodyDisposition::Uninhabited) {
                 found.push(format!("the body of `{}`", function.name));
             }
-            for obligation in &summary.obligations {
-                if obligation.discharged && obligation.contradictory {
-                    found.push(format!(
-                        "a {:?} obligation in `{}`",
-                        obligation.family, function.name
-                    ));
-                }
-            }
-            for call in &summary.call_goals {
-                if call.disposition == entailment::CallGoalDisposition::Discharged
-                    && call
-                        .evidence
-                        .contains(&entailment::CallGoalEvidence::AllDerivable)
-                {
-                    found.push(format!(
-                        "the call requirement `{}` in `{}`",
-                        call.rendered_goal, function.name
-                    ));
-                }
-            }
         }
-        // Under the draft's rules, the goals the new checker proved only in a
-        // contradictory state, in the functions it decided.
         for (id, goal) in &self.data.draft_contradictions {
             if let Some(function) = self.data.functions.iter().find(|function| function.id == *id)
                 && functions.contains(&function.name)
             {
-                found.push(format!("{goal} in `{}`, by the new checker", function.name));
+                found.push(format!("{goal} in `{}`", function.name));
             }
         }
         found

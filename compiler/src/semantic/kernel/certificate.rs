@@ -25,14 +25,15 @@
 //! under no condition its instance holds with it, and the step owes only that
 //! its written values' own reads are defined [PRF-1].
 //!
-//! - [`recording`] holds each certificate the active checker meets, as
-//!   written, which the unit's contract table keeps for the walk and a
-//!   recording for the compiler's tests.
+//! - [`written`] holds each certificate as written, which the unit's contract
+//!   table keeps for the walk.
 //! - [`rejection`] holds the payloads PRF-1, PRF-2 and REL-6 carry, and each
 //!   condition's repair.
 
+#[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod rejection;
+pub(crate) mod written;
 
 use super::derive::Outcome as Derived;
 use super::number::Num;

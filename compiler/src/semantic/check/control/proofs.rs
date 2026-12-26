@@ -12,7 +12,7 @@ use crate::{
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
 };
 
-use super::super::super::entailment::affine::{
+use super::super::super::affine::{
     AffineCheckError, AffineCheckState, AffineExpression, AffineTermId,
     normalize_bounded_less_equal,
 };
@@ -25,10 +25,10 @@ use super::super::super::{RelationPlace, SemanticUnsupported};
 use super::super::references::RequiredReferent;
 use super::super::types::SelectedPlaceType;
 use super::super::super::kernel::certificate::Multiplicity;
-use super::super::super::kernel::certificate::recording::{
-    self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
+use super::super::super::kernel::certificate::written::{
+    Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
-use super::super::super::kernel::relation::recording::Site;
+use super::super::super::kernel::relation::Site;
 use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
 use super::super::relation_shadow::{Decided, Judged, RelationSite, Shadow};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
@@ -138,7 +138,7 @@ impl<'unit> Checker<'_, 'unit> {
         let allowed_values = bindings.keys().copied().collect::<HashSet<_>>();
         // Every step is kept before the active checker judges the target or
         // any step, since it stops at the first that fails.
-        if certificate_recording::active() || self.keeps_contracts() {
+        if self.keeps_contracts() {
             self.shadow_certificate(context, node, &name, bindings, None);
         }
         let site = RelationSite {
@@ -373,10 +373,7 @@ impl<'unit> Checker<'_, 'unit> {
             concrete: !self.at_symbolic_instance(&site),
             steps,
         };
-        if self.keeps_contracts() {
-            self.keep_certificate(context.function.id, certificate.clone());
-        }
-        certificate_recording::record_certificate(certificate);
+        self.keep_certificate(context.function.id, certificate);
     }
 
     /// One `proof_use` as written: its premise formed in the local

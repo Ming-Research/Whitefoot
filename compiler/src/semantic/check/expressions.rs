@@ -1195,7 +1195,7 @@ impl<'unit> Checker<'_, 'unit> {
                         .types
                         .places
                         .one(&ResolvedPlace::fields(local.binding, fields.clone()));
-                    self.record_held_write(use_node, &moved);
+                    self.body.note_atomic_write(use_node, &moved);
                     self.types.invalidate_references(
                         bindings,
                         &moved,

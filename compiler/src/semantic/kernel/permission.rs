@@ -24,20 +24,15 @@
 //!   obligations rest on more [PAR-1].
 //! - [`layers`] finds which statements and loops may be overlapped together,
 //!   and answers for them what lowering asks beside.
-//! - `coverage` compares the access list with the active checker's
-//!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
 //!
-//! Under the draft's rules the verdict of each separation certificate
-//! ([`layers::certificates`]) decides acceptance, and lowering reads the
-//! permissions of the accepted functions. Under the active rules only the
-//! compiler's tests run them, beside the active checker's.
+//! The verdict of each separation certificate ([`layers::certificates`])
+//! decides acceptance, and lowering reads the permissions of the accepted
+//! functions.
 
 pub(crate) mod accumulate;
 pub(crate) mod alone;
 pub(crate) mod apart;
-#[cfg(test)]
-pub(crate) mod coverage;
 pub(crate) mod judge;
 pub(crate) mod layers;
 pub(crate) mod members;

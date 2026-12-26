@@ -21,7 +21,7 @@
 use std::collections::BTreeSet;
 
 use super::certificate::Outcome as Certificate;
-use super::certificate::recording::NotPosed as CertificateNotPosed;
+use super::certificate::written::NotPosed as CertificateNotPosed;
 use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rejection};
 use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;

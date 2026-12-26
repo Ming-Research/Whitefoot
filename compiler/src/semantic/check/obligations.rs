@@ -69,20 +69,10 @@ fn obligation_records(
                 use_site.site.clone(),
                 ObligationFamily::ReferencePreservation(query),
             ),
-            (None, _) if separation.held_use.is_some() => (
-                SemanticRule::Hold1,
-                separation.held_use.as_ref().expect("held diagnostic site").site.clone(),
-                ObligationFamily::CallSeparation(query),
-            ),
             (None, CheckedSeparationOccasion::Exchange) => (
                 SemanticRule::Op11,
                 separation.site.clone(),
                 ObligationFamily::ExchangeSeparation(query),
-            ),
-            (None, CheckedSeparationOccasion::AtomicTargets(target)) => (
-                SemanticRule::Share2,
-                target.clone(),
-                ObligationFamily::AtomicTargetSeparation(query),
             ),
             (None, CheckedSeparationOccasion::WindowBound) => {
                 unreachable!("window bounds always belong to a reference use")

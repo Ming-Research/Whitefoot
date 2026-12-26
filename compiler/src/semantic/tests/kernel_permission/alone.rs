@@ -785,7 +785,6 @@ fn a_loop_writes_the_entries_formed_before_it_each_at_its_binder() {
 /// and the values copied for members judged alone, and the calls of the
 /// derivation's theory step and the literals handed to it.
 fn work(source: &str) -> ([usize; 4], Vec<FunctionRecord>) {
-    let _contracts = Relations::contracts_only();
     let recording = Recording::start();
     with_semantics(format!("{source}{MAIN}").as_bytes(), |outcome| {
         assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}\n{source}");

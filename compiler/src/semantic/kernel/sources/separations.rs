@@ -329,7 +329,6 @@ fn posed(
             });
             Ok(Some(Posed { pairs, at: made.after }))
         }
-        CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => Ok(None),
     }
 }
 
@@ -689,17 +688,8 @@ pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
     let judged = std::mem::take(&mut walk.separations);
     for (index, record) in function.obligations.iter().enumerate() {
         let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
-        match obligations::kind(function, record) {
-            RecordKind::HeldSeparation => {
-                walk.stop(number, Unsupported::HeldSeparation);
-                continue;
-            }
-            RecordKind::AtomicTargets => {
-                walk.stop(number, Unsupported::AtomicTargets);
-                continue;
-            }
-            RecordKind::CallSeparation | RecordKind::ExchangeSeparation | RecordKind::ReferencePreservation => {}
-            _ => continue,
+        if !obligations::kind(function, record).separation() {
+            continue;
         }
         let Some(judgments) = judgments(function, record).filter(|judgments| !judgments.is_empty()) else {
             return Err(StateFailure(format!("the separation record {number} has no judgment")));

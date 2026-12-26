@@ -635,9 +635,7 @@ const fn record_name(kind: RecordKind) -> &'static str {
         RecordKind::LocalInvariant => "a local invariant",
         RecordKind::CallSeparation
         | RecordKind::ExchangeSeparation
-        | RecordKind::ReferencePreservation
-        | RecordKind::HeldSeparation
-        | RecordKind::AtomicTargets => "a separation",
+        | RecordKind::ReferencePreservation => "a separation",
         RecordKind::Condition => "a condition",
     }
 }
@@ -670,9 +668,7 @@ const fn unjudged_for(why: &Unsupported) -> &'static str {
         Unsupported::Unreached => "no block the walk reaches holds the construct that owes a goal",
         Unsupported::RangeClause => "a range clause has no form in the derivation",
         Unsupported::Certificate(_) => "a certificate is not judged",
-        Unsupported::HeldSeparation => "a write beside a protected region is not judged",
         Unsupported::UnresolvedPlace(_) => "a place a separation compares is not named",
-        Unsupported::AtomicTargets => "two targets of one atomic statement are not compared",
     }
 }
 

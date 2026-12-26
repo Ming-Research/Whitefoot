@@ -834,9 +834,8 @@ impl<'unit> Checker<'_, 'unit> {
             &compared,
             bindings,
         )?;
-        self.check_held_call(node, function, signature, &actual_paths, bindings)?;
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
-            self.record_held_write(node, &entry.place);
+            self.body.note_atomic_write(node, &entry.place);
         }
         let taken_from = self
             .body

@@ -2151,7 +2151,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(
         contradictions
             .iter()
-            .any(|found| found.starts_with("a IntegerDomain goal") && found.ends_with("in `bump`, by the new checker")),
+            .any(|found| found.starts_with("a IntegerDomain goal") && found.ends_with("in `bump`")),
         "the operation inside the contradictory state is proved by contradiction: {contradictions:?}"
     );
 }

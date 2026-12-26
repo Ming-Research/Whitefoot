@@ -32,14 +32,13 @@ use crate::{
 
 use super::super::constant_conversion::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
-use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
-use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
+use super::super::kernel::certificate::written::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Oversized, Parts, Read, ReadWhole, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
+    Arguments, Oversized, Parts, Read, ReadWhole, Refusal, Root, Selected, SelectedRow, Site, StepForm, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 use super::super::{
@@ -64,8 +63,6 @@ use super::{
 pub(super) struct Shadow {
     /// Whether the new formation formed it.
     formed: bool,
-    /// What a test's recording keeps, where a test records.
-    record: Option<Recorded>,
     /// The draft's rejection of a refused form, under the draft's rules.
     draft: Option<DraftStop>,
     /// The rejection of the place [TYPE-7] rejects, which the draft defines
@@ -77,8 +74,6 @@ pub(super) struct Shadow {
     /// Whether the relation is refused at a concrete instance of its generic
     /// declaration, where it states nothing [REL-3].
     inactive: bool,
-    /// Whether the active formation left the relation unformed.
-    unformed: bool,
     /// What the relation reads, as far as the new formation reached.
     met: Vec<Met>,
 }
@@ -171,42 +166,12 @@ impl DraftStop {
     }
 }
 
-/// One relation as a test's recording keeps it, but the active outcome.
-struct Recorded {
-    site: Site,
-    home: Option<(String, String)>,
-    range: bool,
-    spelling: String,
-    node: Option<crate::NodePath>,
-    new: Result<Formed<Read>, FormationFailure>,
-    type_bound: Option<Box<Bound<Read>>>,
-    elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
-}
-
 impl Shadow {
-    /// This formation, which no test's recording keeps.
-    pub(super) fn unrecorded(self) -> Self {
-        Self { record: None, ..self }
-    }
-
     /// Records this relation with the active formation's outcome `old`, and
     /// gives the outcome of the rules the unit is judged under: the draft's
     /// rejection where it has one and `active` is no rejection it yields to,
     /// else `active`.
-    fn settled<T>(self, old: OldOutcome, active: Result<T, CheckStop>) -> Result<T, CheckStop> {
-        if let Some(recorded) = self.record {
-            recording::record(FormationRecord {
-                site: recorded.site,
-                home: recorded.home,
-                range: recorded.range,
-                spelling: recorded.spelling,
-                node: recorded.node,
-                old,
-                new: recorded.new,
-                type_bound: recorded.type_bound,
-                elsewhere: recorded.elsewhere,
-            });
-        }
+    fn settled<T>(self, active: Result<T, CheckStop>) -> Result<T, CheckStop> {
         match (self.draft, self.preceded, active) {
             (Some(draft), _, active) if !draft.yields_to(&active) => Err(draft.stop),
             (_, Some(stop), Err(CheckStop::Issue(issue)))
@@ -219,31 +184,13 @@ impl Shadow {
     }
 }
 
-fn outcome<T>(old: &Result<T, CheckStop>) -> OldOutcome {
-    match old {
-        Ok(_) => OldOutcome::Formed,
-        Err(CheckStop::Issue(issue)) => OldOutcome::Refused(issue.rule.id()),
-        Err(_) => OldOutcome::Stopped,
-    }
-}
-
 /// Settles `shadow` with the active formation's outcome `old`: recorded where
 /// a test records, and replaced by the draft's rejection where it has one.
 pub(super) fn recorded<T>(shadow: Option<Shadow>, old: Result<T, CheckStop>) -> Result<T, CheckStop> {
     match shadow {
-        Some(shadow) => shadow.settled(outcome(&old), old),
+        Some(shadow) => shadow.settled(old),
         None => old,
     }
-}
-
-/// The formations of a range clause, which the active one may leave unformed
-/// at a concrete instance.
-pub(super) fn range_formed<T>(
-    shadow: Option<Shadow>,
-    active: Result<Option<T>, CheckStop>,
-) -> (Option<Shadow>, Result<Option<T>, CheckStop>) {
-    let unformed = matches!(active, Ok(None));
-    (shadow.map(|shadow| Shadow { unformed, ..shadow }), active)
 }
 
 /// What the site of one relation binds.
@@ -309,8 +256,7 @@ impl Checker<'_, '_> {
         selector: Option<&CheckedPostconditionSelector>,
     ) -> Option<Shadow> {
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
-        let recording = recording::records();
-        if !draft && !recording::active() {
+        if !draft {
             return None;
         }
         let met = RefCell::default();
@@ -332,26 +278,22 @@ impl Checker<'_, '_> {
         } else {
             None
         };
-        let record = if recording {
-            // The same scope under every other site's environment, which
-            // differs only in the versions and results it binds.
-            let elsewhere = Site::ALL
-                .into_iter()
-                .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut WrittenText::default(), None)))
-                .collect();
-            Some(self.recorded_relation(site, node, new, text.type_bound, elsewhere))
-        } else {
-            None
-        };
-        Some(Shadow { formed, record, draft, preceded, inactive, unformed: false, met: met.into_inner() })
+        #[cfg(test)]
+        super::super::kernel::relation::recording::record(super::super::kernel::relation::recording::FormationRecord {
+            site: site.site,
+            spelling: relation_spelling(&self.types.declarations.tree, node),
+            node: self.types.declarations.tree.path(node).ok().cloned(),
+            new,
+            type_bound: text.type_bound,
+        });
+        Some(Shadow { formed, draft, preceded, inactive, met: met.into_inner() })
     }
 
     /// Whether the unit's contract table is filled for the new checker's
     /// sources: under the draft's rules, or where a test records the
     /// relation formation.
     pub(super) fn keeps_contracts(&self) -> bool {
-        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
+        self.types.declarations.rule_set() == crate::RuleSet::Draft
     }
 
     /// What decides the relation written at `judged.node`, where the active
@@ -377,8 +319,7 @@ impl Checker<'_, '_> {
         let met = std::mem::take(&mut shadow.met);
         let (formed, inactive) = (shadow.formed, shadow.inactive);
         let refused = shadow.draft.is_some();
-        let old = if shadow.unformed { OldOutcome::Unformed } else { outcome(&active) };
-        let stop = match shadow.settled(old, active) {
+        let stop = match shadow.settled(active) {
             Ok(value) => return Ok(Decided::Active(value)),
             Err(stop @ CheckStop::Compiler(_)) => return Err(stop),
             Err(stop) => stop,
@@ -501,11 +442,9 @@ impl Checker<'_, '_> {
         };
         Ok(Some(Shadow {
             formed: formed.is_ok(),
-            record: None,
             draft,
             preceded,
             inactive: !self.at_symbolic_instance(&site) && matches!(formed, Err(FormationFailure::Refused { .. })),
-            unformed: false,
             met: met.into_inner(),
         }))
     }
@@ -722,6 +661,8 @@ impl Checker<'_, '_> {
     /// Keeps the certificate written after a local invariant of `function`
     /// in the unit's contract table [PRF-1].
     pub(super) fn keep_certificate(&self, function: crate::semantic::model::FunctionId, certificate: WrittenCertificate) {
+        #[cfg(test)]
+        super::super::kernel::certificate::recording::record_certificate(certificate.clone());
         self.types
             .contracts
             .lock()
@@ -732,6 +673,8 @@ impl Checker<'_, '_> {
     /// Keeps a type invariant's name in the unit's contract table, for a
     /// named step's type lookup [PRF-2].
     pub(super) fn keep_invariant_name(&self, name: TypeInvariantName) {
+        #[cfg(test)]
+        super::super::kernel::certificate::recording::record_type_invariant(name.clone());
         self.types
             .contracts
             .lock()
@@ -812,42 +755,6 @@ impl Checker<'_, '_> {
         };
         if let Some(function) = site.function {
             contracts.add(function.id, clause, contract(function.result_list.is_some()));
-        }
-    }
-
-    /// What a test's recording keeps of the relation at `node`, formed `new`
-    /// at its own site and `elsewhere` at the others.
-    fn recorded_relation(
-        &self,
-        site: RelationSite<'_>,
-        node: NodeId,
-        new: Result<Formed<Read>, FormationFailure>,
-        type_bound: Option<Box<Bound<Read>>>,
-        elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
-    ) -> Recorded {
-        let tree = &self.types.declarations.tree;
-        let range = self.is_range(node);
-        let home = site.function.and_then(|function| {
-            match self
-                .types
-                .declarations
-                .declaration_home(function.declaration)?
-            {
-                (crate::PackageKey::Standard, module) => {
-                    Some((module.join("::"), function.name.clone()))
-                }
-                _ => None,
-            }
-        });
-        Recorded {
-            site: site.site,
-            home,
-            range,
-            spelling: relation_spelling(tree, node),
-            node: tree.path(node).ok().cloned(),
-            new,
-            type_bound,
-            elsewhere,
         }
     }
 
@@ -1174,7 +1081,7 @@ impl Checker<'_, '_> {
         selector: &CheckedPostconditionSelector,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<Shadow> {
-        if !recording::active() && self.types.declarations.rule_set() != crate::RuleSet::Draft {
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
             return None;
         }
         let records = self.types.declarations.resolved.postconditions();

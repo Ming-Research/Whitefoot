@@ -23,13 +23,7 @@
 
 mod equality;
 mod form;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the recording serves the corpus test, and the checker records only while a test records"
-    )
-)]
+#[cfg(test)]
 pub(crate) mod recording;
 mod shared;
 #[cfg(test)]
@@ -51,6 +45,16 @@ pub(crate) use form::{
     Unanswered, Untyped, WrittenText, computed, form_atoms, form_with_text, selections, value_failure, written_comparison,
 };
 pub(crate) use shared::{Shared, written_whole};
+
+/// The place a relation is written.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Site {
+    Requires,
+    Ensures,
+    TypeInvariant,
+    HeaderInvariant,
+    LocalInvariant,
+}
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
