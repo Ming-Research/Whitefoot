@@ -96,6 +96,7 @@ while todo or running:
             if not finish(m, p.returncode, time.time() - t):
                 failed.add(m); print(f'NO OLEAN {m} (exit {p.returncode})', flush=True)
             done.add(m)
+            if len(failed) and compiled == len([f for f in failed if files(f)[2].exists()]) and compiled >= 3: sys.exit('the driver fails: ' + files(m)[2].read_text()[:3000])
     if time.time() - last > 30:
         last = time.time(); save()
         print(f'{len(done)} done, {len(todo)} left; running ' + ' '.join(running), flush=True)

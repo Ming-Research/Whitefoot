@@ -3,13 +3,18 @@ import Lean
 -- the module has errors, so that the modules importing it can be judged too.
 open Lean Elab
 
-def interfaceHash (env : Environment) : UInt64 := Id.run do
-  let mut h : UInt64 := 0
-  h := env.constants.foldStage2 (init := h) fun h n c =>
-    match c with
-    | .thmInfo t => if n.isInternalDetail then h else h + mixHash n.hash t.type.hash
-    | c => h + mixHash (mixHash n.hash c.type.hash) ((c.value? true).map (·.hash) |>.getD 7)
-  return h
+def constantHash (h : UInt64) (n : Name) (c : ConstantInfo) : UInt64 :=
+  match c with
+  | .thmInfo t => if n.isInternalDetail then h else h + mixHash n.hash t.type.hash
+  | c =>
+    let value : UInt64 := match c.value? (allowOpaque := true) with
+      | some (v : Expr) => v.hash
+      | none => 7
+    h + mixHash (mixHash n.hash c.type.hash) value
+
+/-- What a module importing this one can see of its declarations. -/
+def interfaceHash (env : Environment) : UInt64 :=
+  env.constants.foldStage2 constantHash 0
 
 unsafe def main (args : List String) : IO UInt32 := do
   let [mod, file, olean, hashFile] := args | throw (IO.userError "MODULE FILE OLEAN HASH")
