@@ -79,6 +79,29 @@ theorem there_of_live (h : m.liveAt o = true) : ∃ ob, m.obj? o = some ob ∧ o
 theorem live_of_there {ob : Obj} (found : m.obj? o = some ob) (live : ob.live = true) :
     m.liveAt o = true := by simp [Machine.liveAt, found, live]
 
+/-- An event of a step has an index, no older than the step. -/
+theorem step_index (mem : e ∈ stepEvents m m') : ∃ i, m.trace.size ≤ i ∧ m'.trace[i]? = some e := by
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem mem
+  unfold stepEvents at hi
+  rw [List.getElem?_drop, Array.getElem?_toList] at hi
+  exact ⟨m.trace.size + i, Nat.le_add_right _ _, hi⟩
+
+/-- An object that had a record before a step and lives after it lived before
+it. -/
+theorem live_before (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
+    (live : m'.liveAt o = true) (there : m.obj? o ≠ none) : m.liveAt o = true := by
+  cases found : m.obj? o with
+  | none => exact absurd found there
+  | some ob =>
+    cases lives : ob.live with
+    | true => exact live_of_there found lives
+    | false =>
+      obtain ⟨ob', later, dead⟩ := OtherStep.deadStays_step reach step o ob found lives
+      obtain ⟨ob'', later', alive⟩ := there_of_live live
+      cases Option.some.inj (later.symm.trans later')
+      rw [dead] at alive
+      cases alive
+
 /-! ## Where a use comes from -/
 
 /-- The source of an event of a step that uses an object. -/
@@ -492,6 +515,20 @@ theorem none_at_life (t : Turn c env J V den m m' src) {s : StrandId} {x : Stran
   cases Option.some.inj (found.symm.trans hb)
   exact no_holder (t.before.counted m ⟨t.reach, .refl _⟩) t.running found live zero h
 
+/-- What is seen at the holders of an object, or comes before the end of a
+handle, happens before the end of the object's life, when no holder is left. -/
+theorem life_from (t : Turn c env J V den m m' src)
+    (keep : m.liveAt o = true → (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
+      ∃ (k : Nat) (d : Event), m.trace[k]? = some d ∧ d.kind = .handleEnd o ∧ AtOrBefore m.trace i k)
+    (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') {b : Bool} (ends : e'.kind = .endOfLife o b) :
+    HappensBefore m'.trace i j := by
+  obtain ⟨s', x, r, rest, ob, _, look, owes, found, live⟩ := life_new t.reach t.step low hj ends
+  rcases keep (live_of_there found live) with ⟨h, held, _⟩ | ⟨k, d, hk, kind, before⟩
+  · rw [none_at_life t look owes found live h] at held
+    cases held
+  · exact (before.longer t.pre).to
+      (end_before_life (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low) kind ends)
+
 /-- A leading use of a step that used an object happens before the later end
 of the object's life. -/
 theorem leading_life (g : Premises) (t : Turn c env J V den m m' src) {s : StepSource}
@@ -499,13 +536,8 @@ theorem leading_life (g : Premises) (t : Turn c env J V den m m' src) {s : StepS
     (uses : ∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) (low : m.trace.size ≤ j)
     (hj : m'.trace[j]? = some e') {b : Bool} (ends : e'.kind = .endOfLife o b) :
     HappensBefore m'.trace i j := by
-  obtain ⟨s', x, r, rest, ob, _, look, owes, found, live⟩ := life_new t.reach t.step low hj ends
-  rcases (g.keeps C P Q c env J V den m t.sound t.permitted t.values t.reach t.before t.free t.order t.running o
-    (live_of_there found live)).2 m₀ m₁ s i on uses lead with ⟨h, held, _⟩ | ⟨k, d, hk, kind, before⟩
-  · rw [none_at_life t look owes found live h] at held
-    cases held
-  · exact (before.longer t.pre).to
-      (end_before_life (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low) kind ends)
+  exact life_from t (fun live => (g.keeps C P Q c env J V den m t.sound t.permitted t.values t.reach t.before t.free
+    t.order t.running o live).2 m₀ m₁ s i on uses lead) low hj ends
 
 /-- The creation of an object happens before the end of its life. -/
 theorem create_life (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
