@@ -501,6 +501,48 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
+        name: "draft-relation-binder-operand.wf",
+        rejected: br#"fn low(cells: &[u64], high: u64) -> result: unit pure contract {
+  requires forall fits(k in 0_u64..cells^.len): imin(k, high) <= 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: BinderOperand\n",
+            "\n  mechanical_fix: apply the operation to an element the range variable selects, such as `v^[k]`, or compare the range variable itself: it has no integer type, so it is no operand of an operation\n",
+        ],
+        repaired: &[
+            br#"fn low(cells: &[u64], high: u64) -> result: unit pure contract {
+  requires forall fits(k in 0_u64..cells^.len): imin(cells^[k], high) <= 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn low(cells: &[u64], high: u64) -> result: unit pure contract {
+  requires forall fits(k in 0_u64..cells^.len) when 4_u64 < high: k <= 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
         name: "draft-relation-conflicting-variants.wf",
         rejected: br#"enum Instr {
   Jump(t: u64);

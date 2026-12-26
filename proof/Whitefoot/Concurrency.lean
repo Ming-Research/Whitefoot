@@ -88,6 +88,19 @@ sites that origin reached before; part L2 gives it from the construct-table
 rows of the program. -/
 abbrev Views (Q : Type) := StrandId → Nat → SiteView Q
 
+/-- What the places of a view stand for: `place k q x` holds of the places `x`
+that place `q` of member `k`'s view stands for, and `words k q w` of the
+descriptor words `w` that say which places those are, such as the `head` and
+`cap` of the ring that holds `r[i]` (`StepR.positionWords`). An access at a
+place reads its words first and no row names them [EFF-2]. The two are apart
+because separate places may be found through one word: `r[0]` and `r[1]`
+through the one `head`. As a function it is `place`. -/
+structure PlaceReading (Q : Type) where
+  place : Nat → Q → Place → Prop
+  words : Nat → Q → Place → Prop
+
+instance {Q : Type} : CoeFun (PlaceReading Q) fun _ => Nat → Q → Place → Prop := ⟨PlaceReading.place⟩
+
 /-- Which concrete places a view's place stands for, at a site and for one
 of its members by its place among them. `den o n k p x` holds of the places
 `x` that member `k` may reach at the view place `p` when it runs alone from
@@ -95,8 +108,9 @@ its launch [PAR-1]. For a member that is a call, `p` is a path of the call's
 row, read in the launch's store with a last `next` or `last` as every slot
 the call's steps may reach there (`launchDenotes`), since those steps move
 what `p` names; read in the store before each access instead, what the
-judgment separates may be one slot (`Fixtures/LaunchPlaces.lean`). -/
-abbrev Denotes (Q : Type) := StrandId → Nat → Nat → Q → Place → Prop
+judgment separates may be one slot (`Fixtures/LaunchPlaces.lean`).
+`(den o n).words k p` are the position words, read in the same store. -/
+abbrev Denotes (Q : Type) := StrandId → Nat → PlaceReading Q
 
 /-- Machine `m₀` is one that an execution under `env` reaching `m` passes
 through: the execution reaches `m₀` from the start and `m` from `m₀`. -/
@@ -146,6 +160,24 @@ def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : 
         J.separateWith rels p q = .proved) →
     x.overlaps y = false
 
+/-- No write a member's view lists touches a word another member's reads
+depend on. The first part speaks of two places of distinct members that the
+derivation proves apart, as `SeparationSound` does, where the second is one
+its member's view writes; what a certificate's relations separate, they
+separate in both orders. The second speaks of one place: what it stands for
+overlaps none of its own words, which is what two uses of one accumulated
+cell need, whose places are not separated [PAR-4]. `word_of_pair`
+(`ConcurrencyProof/Judgments.lean`) joins them over the pairs the judgment
+permits. -/
+def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
+  (∀ o n k k' p q w y, k ≠ k' → (den o n).words k p w → den o n k' q y →
+    (∃ v ∈ ((V o n).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true) →
+    (J.separate p q = .proved ∨
+      ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
+        J.separateWith rels p q = .proved ∧ J.separateWith rels q p = .proved) →
+    w.overlaps y = false) ∧
+  ∀ o n k p x w, den o n k p x → (den o n).words k p w → x.overlaps w = false
+
 /-- Storage member `y` owns: a binding of an activation that an origin under
 `y` began, or the root of an object that such an origin created. A member's
 copy of a cell is a binding new to that member [WAIT-2], and storage that an
@@ -156,19 +188,48 @@ def ownRootB (y : StrandId) : Root → Bool
 
 def OwnRoot (y : StrandId) (r : Root) : Prop := ownRootB y r = true
 
+/-- Whether access `u` of member `k`'s view covers access `a` of the machine,
+the view's places read by `R`: `u` is not of the member's own storage, it
+writes where `a` consumes or writes, and its place is unresolved, or stands
+for a place that covers `a`'s, or `a` only reads and is of a word that says
+where that place is [EXEC-5]. A row that names `r[i]` says nothing of the
+ring's `head`, which finding the element reads [EFF-2]; a write of `head`,
+and a read of `len`, are no such reads. A use of an accumulated cell stands
+for the cell, one place, so its words count only where it stands for one. -/
+def FootAccess.Covers {Q : Type} (u : FootAccess Q) (R : PlaceReading Q) (k : Nat) (a : Access) : Prop :=
+  u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
+    (u.place = none ∨ (∃ q x, u.place = some q ∧ R k q x ∧ x.covers a.place = true) ∨
+      a.writes = false ∧ ∃ q w, u.place = some q ∧ R.words k q w ∧ w.covers a.place = true ∧
+        (u.use.cell? = none ∨ ∃ x, R k q x))
+
 /-- Private storage belongs to the accessing member. Otherwise the concrete
 root must predate the members, even for an unresolved path [PAR-1]. Only
-non-private view accesses enter the pair comparison, with a write needed
-to cover a consumption or write. -/
+non-private view accesses enter the pair comparison, and one of them covers
+the access (`FootAccess.Covers`). -/
 def AccessCovered {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) (y : StrandId)
     (k : MemberKey) (a : Access) : Prop :=
   OwnRoot y a.place.root ∨
     (∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin →
       k'.site = k.site → ¬ OwnRoot y' a.place.root) ∧
-    ∃ u ∈ ((V k.origin k.site).member k.index).accesses,
-      u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
-      (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
-        x.covers a.place = true)
+    ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.Covers (den k.origin k.site) k.index a
+
+/-- A write is covered only by a place the view names, never as a read of a
+word. -/
+theorem AccessCovered.ofWrite {P Q : Type} {V : Views Q} {den : Denotes Q} {m : Machine P} {y : StrandId}
+    {k : MemberKey} {a : Access} (h : AccessCovered V den m y k a) (writes : a.writes = true) :
+    OwnRoot y a.place.root ∨
+      (∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin →
+        k'.site = k.site → ¬ OwnRoot y' a.place.root) ∧
+      ∃ u ∈ ((V k.origin k.site).member k.index).accesses,
+        u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
+        (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
+          x.covers a.place = true) := by
+  rcases h with own | ⟨others, u, mem, notOwn, wr, unknown | placed | ⟨reads, _⟩⟩
+  · exact .inl own
+  · exact .inr ⟨others, u, mem, notOwn, wr, .inl unknown⟩
+  · exact .inr ⟨others, u, mem, notOwn, wr, .inr placed⟩
+  · rw [writes] at reads
+    cases reads
 
 /-- Only the whole root of an object whose life has ended can be owed
 as object cleanup [EXEC-2, EXEC-6]. A binding holding its handle is a
@@ -836,13 +897,15 @@ def CopiesUnnamedIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
   ∀ n y, StepTaken c env m n y → CopyNamesApart c n y
 
 /-- What the execution under `env` reaching `m` gives chapter 12's
-statements, each a fact of its own steps: the effect cover of its trace, the
-sites it passed, the places its steps named, the count of handles at every
+statements, each a fact of its own steps: the effect cover of its trace, that
+the words its members read to find a place are written by no other member's
+view, the sites it passed, the places its steps named, the count of handles at every
 machine it passed through, tail transfers of a member's first frame only where
 its view may leave, and no step that names a member's copy of a cell. -/
 structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (m : Machine P) : Prop where
   covered : CoveredIn V den m
+  positions : PositionReadsApart J V den
   sites : SitesFaithfulIn c J V den env m
   stayLocal : RowsStayLocalIn c env m
   counted : ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
@@ -1440,7 +1503,7 @@ in `ChapterTwelveRaceFree`. -/
 def PermissionSeparates : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
-    SeparationSound J V den → PermittedChoice J V env →
+    SeparationSound J V den → PositionReadsApart J V den → PermittedChoice J V env →
     Reaches c env (Machine.start c) m → CoveredIn V den m → SitesFaithfulIn c J V den env m →
     CopiesUnnamedIn c env m →
     ∀ (i j : Nat) (e e' : Event), m.trace[i]? = some e → m.trace[j]? = some e' →
@@ -1822,7 +1885,8 @@ def NoLinearSelfHandle : Prop :=
 /-- The piece of SAFE-3 that chapter 12 gives (part L14 composes it): under a
 permitted choice, a sound derivation and starts that pass only values, an
 execution whose own steps are faithful (`StepsFaithful`: views that cover
-its members' accesses, the code's sites, steps that name only their frames'
+its members' accesses and write no word another member finds a place through,
+the code's sites, steps that name only their frames'
 places and no member's copy, counted handles, and tail transfers of members'
 first frames only where their views may leave) has no race. -/
 def ChapterTwelveRaceFree : Prop :=

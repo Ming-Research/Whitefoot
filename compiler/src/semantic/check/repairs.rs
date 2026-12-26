@@ -102,6 +102,9 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::NotAnEqualityType => {
             "compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own"
         }
+        RelationRefusal::BinderOperand => {
+            "apply the operation to an element the range variable selects, such as `v^[k]`, or compare the range variable itself: it has no integer type, so it is no operand of an operation"
+        }
         RelationRefusal::BinderUnread => {
             "read the invariant's binder in its relation, such as a field of it, or delete an invariant that states nothing about the type's values"
         }

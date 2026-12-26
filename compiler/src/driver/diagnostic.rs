@@ -1195,8 +1195,8 @@ variant_names! {
     }
     RelationRefusal {
         Product, NotAValue, NotAnInteger, NotARelation, BareTruth, RelationAsValue, TooManyNodes, NoSuchStep,
-        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
-        ConflictingVariants,
+        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderOperand,
+        BinderUnread, ManyBinders, ConflictingVariants,
     }
     ReservedDeclarationRole {
         Function, NamedConst, Parameter, Let, ContractDefinition, ForBinder, AtomicBinder,

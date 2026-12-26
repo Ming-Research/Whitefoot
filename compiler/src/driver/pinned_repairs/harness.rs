@@ -543,6 +543,7 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NoTwoVersions => "NoTwoVersions",
         RelationRefusal::NotAVariant => "NotAVariant",
         RelationRefusal::NotAnEqualityType => "NotAnEqualityType",
+        RelationRefusal::BinderOperand => "BinderOperand",
         RelationRefusal::BinderUnread => "BinderUnread",
         RelationRefusal::ManyBinders => "ManyBinders",
         RelationRefusal::ConflictingVariants => "ConflictingVariants",
