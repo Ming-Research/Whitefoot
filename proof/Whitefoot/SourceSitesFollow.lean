@@ -72,11 +72,11 @@ private theorem named_once : ∀ {fs : List SourceFn}, (fs.map (·.name)).Nodup 
   | [], _, _, _, hf, _, _ => by cases hf
   | x :: xs, once, f, g, hf, hg, same => by
     rw [List.map_cons, List.nodup_cons] at once
-    rcases List.mem_cons.mp hf with rfl | hf <;> rcases List.mem_cons.mp hg with rfl | hg
-    · rfl
-    · exact absurd (List.mem_map.mpr ⟨g, hg, same.symm⟩) once.1
-    · exact absurd (List.mem_map.mpr ⟨f, hf, same⟩) once.1
-    · exact named_once once.2 hf hg same
+    rcases List.mem_cons.mp hf with here | inF <;> rcases List.mem_cons.mp hg with there | inG
+    · exact here.trans there.symm
+    · exact absurd (List.mem_map.mpr ⟨g, inG, same.symm.trans (congrArg _ here)⟩) once.1
+    · exact absurd (List.mem_map.mpr ⟨f, inF, same.trans (congrArg _ there)⟩) once.1
+    · exact named_once once.2 inF inG same
 
 /-- The sites a source's code derives hold no join between two members, where
 no two functions of the source have one name. -/

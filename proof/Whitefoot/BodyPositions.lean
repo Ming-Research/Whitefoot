@@ -92,10 +92,7 @@ theorem mem_positionsIn : ∀ (fuel : Nat) (ss : List Tree) (b pos : SPos) {s : 
     have none : ss = [] := by
       cases ss with
       | nil => rfl
-      | cons x _ =>
-        have := enough x List.mem_cons_self
-        have := size_pos x
-        omega
+      | cons x _ => exact absurd (enough x List.mem_cons_self) (Nat.not_le.mpr (size_pos x))
     subst none
     cases tail <;> simp [stmtAt] at found
   | fuel + 1, ss, b, [i], s, _, found => by
