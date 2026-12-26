@@ -210,7 +210,7 @@ structure SourceFormed (prm : RowParams) (src : Source) : Prop where
     judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids
   functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f
   main : (src.fn? "main").isSome = true
-  placed : ∀ f ∈ src.fns, ∀ pos ∈ positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body [],
+  placed : ∀ f ∈ src.fns, ∀ pos ∈ bodyPositions f.body,
     (stmtAt f.body pos).all (fun s => statementPlaced f pos s.stmt) = true
   callee : ∀ (path : List String) (why : String), prm.callee src path = .unresolved why → stuckOwner why ≠ some .form
   operation : ∀ (row : String) (targs : List String) (vs : List Owned) (why : String),

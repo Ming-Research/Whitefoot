@@ -269,7 +269,7 @@ theorem formed_of {bytes : Bytes} {tree : Tree} {toks : List Tok}
     (parses : judgeRecord .source bytes = .derived tree toks)
     (main : ((readSource tree).fn? "main").isSome = true)
     (placed : ((readSource tree).fns.all fun f =>
-      (positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []).all fun pos =>
+      (bodyPositions f.body).all fun pos =>
         (stmtAt f.body pos).all fun s => statementPlaced f pos s.stmt) = true) :
     SourceFormed prm (readSource tree) where
   derived := by
