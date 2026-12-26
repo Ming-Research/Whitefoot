@@ -87,9 +87,9 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfer
     {prior acc : List RowEvent} (split : d.node.evs = pre ++ e :: post) (F : BoundaryFacts d pre s trace prior)
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
     (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) :
-    Holds d (d.after pre) s prior ∧ Joins.Good (RowBinding.StateRoot d.b) (d.after pre) ∧
+    EventCut.Holds d (d.after pre) s prior ∧ Joins.Good (RowBinding.StateRoot d.b) (d.after pre) ∧
       (∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) ∧
-      ∃ b gone p, Judges d.context (d.after pre) b gone p ∧ Bridge d gone p s u prior acc ∧
+      ∃ b gone p, EventCut.Judges d.context (d.after pre) b gone p ∧ Bridge d gone p s u prior acc ∧
         Names (keyWidths d.val) d.context (d.after pre) p sa := by
   have J := event_judged h ordinary split
   have under := fun {x : SAccess T} (mem : x ∈ left ++ sa :: right) => site_under h split (sa := x) (made ▸ mem)
@@ -124,7 +124,7 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ d.input.live, d.b.isOwn y =
     (saved : d.entry.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩ [])) (decl : d.b.decl? x = some (t, .ref))
     (stateTy : d.types d.entry (.state o) = some t) (fit : holdsFitExcept d.tc d.entry t ⟨.state o, []⟩ [] = true)
     (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) :
-    Holds d (d.input.bindRef x [.path ⟨.state x, []⟩]) d.entry [] := by
+    EventCut.Holds d (d.input.bindRef x [.path ⟨.state x, []⟩]) d.entry [] := by
   have agree := h.agrees
   obtain ⟨G, shared⟩ := h.shared
   have parts := agree
@@ -168,12 +168,12 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ d.input.live, d.b.isOwn y =
 /-- What the judgment says of a place a guard reads. -/
 theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]) {q : RPlace T} (hq : q ∈ guard) :
     Joins.Good (RowBinding.StateRoot d.b) (d.input.bindRef x [.path ⟨.state x, []⟩]) ∧
-      Judges d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) (d.input.bindRef x [.path ⟨.state x, []⟩]) [] q := by
+      EventCut.Judges d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) (d.input.bindRef x [.path ⟨.state x, []⟩]) [] q := by
   obtain ⟨node, ins⟩ := node_parts h
   have here : Ev.atomicBegin x p guard ∈ d.node.evs := by rw [only]; exact List.mem_singleton_self _
   obtain ⟨start, okEv⟩ := RowOwners.state_facts h.bodies.accepted h.bodies.formed h.bodies.calls h.bodies.names h.body node ins
   have inv : RowOwners.RInv d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) :=
-    start.events (prog := d.prog) (fn := d.fn) (es := [.atomicBegin x p guard]) fun e he => by
+    start.events (prog := d.prog) (fn := d.fn) (evs := [.atomicBegin x p guard]) fun e he => by
       rw [List.mem_singleton.mp he]
       exact okEv _ here rfl
   have good : Joins.Good (RowBinding.StateRoot d.b) (d.input.bindRef x [.path ⟨.state x, []⟩]) :=
@@ -203,20 +203,21 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
     · refine Bool.or_eq_true_iff.mpr (.inr ?_)
       by_cases eq : y = x
       · subst eq
-        simp only [AState.bindRef, List.find?_append, List.find?_filter]
-        have none_ : d.input.holders.find? (fun z => z.name != y && z.name == y) = none := by
-          refine List.find?_eq_none.mpr fun z _ => ?_
-          by_cases name : z.name = y <;> simp [name]
-        simp [none_]
+        have none_ : (d.input.holders.filter (·.name != y)).find? (·.name == y) = none := by
+          refine List.find?_eq_none.mpr fun z hz => ?_
+          have other := (List.mem_filter.mp hz).2
+          simpa using other
+        simp only [AState.bindRef, List.find?_append, none_, Option.none_or]
+        simp
       · obtain ⟨z, found, ok⟩ := any_witness valid
-        have same : d.input.holders.find? (fun z => z.name != x && z.name == y) = some z := by
-          rw [← found]
+        have same : (d.input.holders.filter (·.name != x)).find? (·.name == y) = some z := by
+          rw [List.find?_filter, ← found]
           refine congrArg (fun f : Holder T → Bool => d.input.holders.find? f) (funext fun z => ?_)
           by_cases name : z.name = y
           · simp [name, eq]
           · simp [name]
-        simp only [AState.bindRef, List.find?_append, List.find?_filter]
-        simpa [same] using ok
+        simp only [AState.bindRef, List.find?_append, same, Option.some_or]
+        exact ok
   have syms : ∀ e ∈ q.steps, ∀ i ∈ e.syms, ∀ y, d.b.syms.find? (·.1 == i) = some y →
       (d.input.bindRef x [.path ⟨.state x, []⟩]).readable y.2 = true := by
     intro e he i hi y hy

@@ -147,7 +147,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     reads_roots (I.recut path) shape size fun s hs => resolveAccesses_read hs
   have kind : a.kind = .consume := (RowOwners.match_loc matched).1
   -- the locations that select the place taken and what the reference holds
-  obtain ⟨_, _, typed⟩ := consume_address (d := d.cut path) kind held
+  obtain ⟨_, _, _, _, _, _, typed⟩ := consumed_address kind held
   obtain ⟨t, top, _⟩ := Option.bind_eq_some_iff.mp typed
   have types : d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames I.s₁ :=
     types_since (d := d) (gone := []) (by simp) fun R _ => same R
