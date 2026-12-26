@@ -70,7 +70,8 @@ theorem member_launched (run : RunTo c env ms n) {y : StrandId} {key : MemberKey
     have R : Launch.Running c env (ms n) st g callers store evs (.overlap members cells next) :=
       ⟨live, here, active, room, pend, mode, frames, row⟩
     have starts : ((Launch.prepare (ms n) st.id g.origin store evs).counts g.origin).started =
-        ((ms n).counts g.origin).started := congrArg Counts.started (Launch.preparedCount _ _ _ _ _)
+        ((ms n).counts g.origin).started := by
+      rw [Launch.preparedCount]
     -- A new member is one of those the launch lists.
     have listed : ∀ taken', (y, key) ∈ Launch.records g.origin ((ms n).counts g.origin).sites taken'
         ((ms n).counts g.origin).started 0 members.length →
@@ -143,8 +144,9 @@ theorem launched_together (run : RunTo c env ms n) {j j' : Nat} {st st' : Strand
       ¬ i < i' := by
     intro i i' st st' g g' members members' cells cells' next next' y z key key' h h' one site less
     have grown := (LaunchViews.launch_recorded h.site h.begins.begins.step).sites g.origin
-    rw [if_pos rfl] at grown
-    have rise := sites_rise (run.reaches less (Nat.le_of_lt h'.begins.lt)) g.origin
+    rw [ite_eq_left rfl] at grown
+    have rise : ((ms (i + 1)).counts g.origin).sites ≤ ((ms i').counts g.origin).sites :=
+      sites_rise (run.reaches less (Nat.le_of_lt h'.begins.lt)) g.origin
     have eq := h.count.symm.trans (site.trans h'.count)
     rw [← one] at eq
     omega

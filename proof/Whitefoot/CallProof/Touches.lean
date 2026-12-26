@@ -284,7 +284,7 @@ theorem reaches_touches {o : OverlapAt T} {val : Valuation} {st : Store} {act : 
   constructor
   · rintro ⟨l, x, held, target, sel, ⟨res, there⟩ | ⟨t, q, last, res, rfl⟩⟩
     · exact ⟨l, res, l, [], x, (extend_nil l).symm, List.not_mem_nil, held, target, sel, .inl ⟨rfl, there⟩⟩
-    · exact ⟨_, res, l, [.part t q], _, rfl, fun m => by cases List.mem_singleton.mp m, held, target, sel,
+    · exact ⟨_, res, l, [.part t q], _, rfl, fun m => (by cases List.mem_singleton.mp m), held, target, sel,
         .inr ⟨t, q, rfl, last, rfl⟩⟩
   · rintro ⟨_, res, c, us, x, rfl, _, held, target, sel, ⟨rfl, there⟩ | ⟨t, q, rfl, last, rfl⟩⟩
     · rw [extend_nil] at res
@@ -442,7 +442,7 @@ theorem Linked.touch {k : Bool} (L : Linked ok og vg S ga tg callee args o v s a
     obtain ⟨us, rfl, shapes, nd, go⟩ := L.goes (.row en he) (row_cover he) rfl res hu hl held target sel pre hl'
     obtain ⟨X', held', target', sel', pX⟩ := go n X hX
     obtain ⟨e, shown, is⟩ := row_access he arg (L.chosen _ _ arg)
-    refine ⟨e, shown, fun no => by cases no, ⟨en.root, paths, arg, by rw [is]⟩, _, by rw [is]; exact hl',
+    refine ⟨e, shown, fun no => (by cases no), ⟨en.root, paths, arg, by rw [is]⟩, _, by rw [is]; exact hl',
       l.extend (us.take n), us.drop n, X', ?_, fun m => nd (List.mem_of_mem_drop m), held', target', sel', ?_,
       meets.begins pX, ?_⟩
     · rw [extend_append, List.take_append_drop]

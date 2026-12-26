@@ -252,6 +252,7 @@ theorem _root_.Kernel.ReferencesKept.before (h : ReferencesKept c env prog r ms 
   members j s st g act gn k gf gb x u begins lt :=
     h.members j s st g act gn k gf gb x u begins (Nat.lt_of_lt_of_le lt le)
 
+omit [TypeSys T] in
 theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
     RunsRead c env prog r J R ms q where
   viewed j lt := h.viewed j (Nat.lt_of_lt_of_le lt le)
@@ -443,7 +444,6 @@ theorem Given.named_context (G : Given prog c r J R env e ms p) {t : Nat} (le : 
       cases here
     · cases hv
 
-omit [DecidableEq T] in
 /-- A point of a supplied definition is of a function with no body. -/
 theorem supplied_bodiless (laid : Laid prog c r env) {pt : P} {fn fn' : String} (at_ : At prog r pt fn)
     (supplied : r.supplied pt = some fn') : ∃ f, prog.fn? fn = some f ∧ f.body = none := by

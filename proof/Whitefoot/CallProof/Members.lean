@@ -73,7 +73,6 @@ theorem Began.launched (run : RunTo c env ms n) {t j : Nat} {act : ActId} {fn gn
   · obtain ⟨_, _, rfl⟩ := begins_once run begins lt begins₁ (Nat.lt_of_lt_of_le lt₁ le)
     exact (at₀.same at₁).1
 
-omit [DecidableEq T] in
 /-- A frame that launches a taken run stands at a node that makes no call. -/
 theorem MemberLaunch.node (laid : Laid prog c r env) (paths : PathsResolveByStep prog r) (run : RunTo c env ms n)
     {j : Nat} {st : Strand P} {g : Frame P} {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
