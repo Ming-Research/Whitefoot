@@ -1,5 +1,6 @@
 import Fixtures.OwnershipCounterexamples
 import Fixtures.ViewsAgree
+import Whitefoot.Attempts
 
 /-!
 # A function with several results
