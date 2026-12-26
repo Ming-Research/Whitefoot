@@ -102,7 +102,7 @@ def besideSuffix (target : String) (field : String) : Option Eff5Fail :=
 #guard (besideSuffix "q" "count").isSome
 
 /-- Whether steps appended to a path are appended to its location, as
-`OverlapAt.Appends` asks of a resolver. -/
+`PathsResolveByStep.appended` asks of a resolver. -/
 def appended (steps more : List RStep) : Bool :=
   let o := Probe.Calls.overlapAt []
   o.resolve (Probe.Calls.loc "x" (steps ++ more)) ==

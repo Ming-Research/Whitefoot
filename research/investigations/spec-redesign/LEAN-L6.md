@@ -66,21 +66,23 @@ the one the trusted base owes among the trusted base's conditions.
 
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
-| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places and is bound to its parameter's entry target as well (`entryName`); and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`) |
-| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, or where a member of the function ends (`Realization.memberEnd`), each overlapped run's member entry is at a node of the same function or at such an end [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachableVertices`) closes within `vertices` rounds |
+| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places and is bound to its parameter's entry target as well (`entryName`); and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`). A match's selection finds no arm only for an owned value none selects (`NoArmFor`), and the guard of an atomic statement a row begins has a test that may be undefined only for a reason chapter 9's judgments do not exclude (`TestEnds`). The integer a call passes by value is the value of the position that names it (`ValueArgsRealized`) |
+| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, or where a member of the function ends (`Realization.memberEnd`), each overlapped run's member entry is at a node of the same function that the body's entry reaches (`reachableVertices`) or at such an end [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachableVertices`) closes within `vertices` rounds |
 | `MembersRealized` | L2, WAIT-2, GRAM-13 | an overlapped run's members stay at their run's points and end where the layout says. A member's end is at no node and its row returns nothing; a point members execute at is a node's, its rows go on only at such points or at a member's end, and none leaves the activation; a run's members start at one of the two; and no activation of a function starts at either or reaches either from its other points, so none returns there without its results |
-| `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
+| `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result; and the guard of an atomic statement it begins has a test that may be undefined only for a reason chapter 9's judgments do not exclude (`TestEnds`) |
 | `ValuesWellTyped` | L3, TYPE rules | the value a match's or a forwarding's evaluation hands its dispatch is a value of its operand's type |
 | `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
 | `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
 | `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
-| `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judgeLoc` over the state's own answers is true of the places the two paths name at a running frame, for paths that meet L4's conditions there (`Realization.standsAt`); `viewsOverlapSound` proves it at a machine from `LawfulCells`, the answers' truth and well-formed held references (#814) |
-| `RowCoverHyp` | L4, the effect-cover lemma (read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; `viewsCoverWrites` proves the write half where the two views agree, and #508 owes the read half (`ViewsCoverReads`) |
+| `ResolvedOverlapSoundAt` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judgeLoc` over the state's own answers is true at a running frame of one machine: what the two paths select is apart, the bases of ranges and the numbers of selected map entries included (`Sel.Apart`), for paths that meet L4's conditions there (`Realization.standsAt`); `viewsOverlapSound` proves it from `LawfulCells`, the answers' truth and well-formed held references (#814) |
+| `RowCoverHyp` | L4, the effect-cover lemma (read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; `viewsCoverWrites` proves the write half where the two views agree, and #2065 owes the read half (`ViewsCoverReads`) |
 | `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`); `constArgs_of_const2` gives it from CONST-2's judgment of a const program that lists `constWritesOf` of the calls, which #762's reading fills |
-| `CoversSelectCallPlaces` | #762's reading and L4's valuation; EFF-1, REF-1, STATE-6 | a cover of a function's own paths (`comparedCovers`) selects, at every running frame of an activation a call, a start or a self-tail transfer began, within the places of the paths EFF-5 compared for it at the call (`coverCompared`); in the entry's first activation within the places it selected at the body's entry node; and in an overlapped run's member, an activation begun at a node that is no call node and run at nodes of the starter's function, within the places the same cover selected at the starter's frame at that step (`coversWithin`) |
-| `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, at its body's entry node, two places the entry's row and contract hold apart select no overlapping places |
-| `ParametersMissOpenedStates` | #1225, from #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, no path rooted at a reference parameter of its function selects a place that a path rooted at the state one of the function's atomic statements opens selects, neither path with a referent step (`besideOpened`) |
+| `PathsResolveByStep` | #762's reading; REF-1, EFF-1, FN-6 | place resolution takes a path step by step: the points read one table of cells, a path keeps its root, holds no referent step and is cut short as it is written, a cover of a function resolves alike at each of its nodes, and the path a call compares for it goes on from the argument's location with steps of the same shapes. A step from a range may name the range's own base type (`SameFrom`) |
+| `CoverPositionsKeptAt` | #762's valuation and L4's; EFF-1, STATE-6 | at a running frame, each position of a cover of its function has the value it had where the activation began: the caller's for the position the call put for it, the starter's for an overlapped member, the entry node's in the entry's first activation |
+| `ArgumentsStillSelectAt` | `ArgumentsStillSelect` ([S5-PREMISES/508.md](S5-PREMISES/508.md)); EFF-5, REF-1, WAIT-3 | the path of each reference argument still selects what was passed, while the activation or one it began has a frame |
+| `EntryReferentsApartAt` | the trusted base that starts the entry with its invocation inputs [PROG-3], for `EntryCallMade`; #508's record for `EntryCallKeptAt` | the start is an ordinary call: EFF-5 accepts it of the paths of its caller, those paths select what the entry was passed, and it writes no named constant (`EntryCall.Made`); and the paths still select it in the store of the machine in question. `entry_apart` proves from the two what the call of any other activation gives (`CoversApart`) |
+| `ParametersMissOpenedStatesAt` | #1225, from #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, what a reference parameter of its function refers to has other roots than the state one of the function's atomic statements opens (`besideOpened`) |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `ResultUntouched` | L2 (GRAM-13, ERR-3), L4 (OWN-1, OWN-7, REF-3, STOR-3), L12 (WAIT-2, WAIT-3, PAR-1) | between the exit's write and the return sink's consumption, no step of this path accesses any place overlapping the reached temporary or begins or ends its binding's activation [EXEC-2, EXEC-3] |
@@ -94,7 +96,7 @@ the one the trusted base owes among the trusted base's conditions.
 Both premises use L4's places (`OverlapAt.places`) under the realization's
 valuation. Applying L4's results takes the agreement of the two views of a
 program (`ViewsAgree`; [LEAN-L4/1877.md](LEAN-L4/1877.md)). For
-`ResolvedOverlapSound`, L4's frame invariant supplies `heldWellFormed` and L3
+`ResolvedOverlapSoundAt`, L4's frame invariant supplies `heldWellFormed` and L3
 supplies `LawfulCells` through `RealizesProgram`. Its paths stand within
 bounds and shapes in the current store (`boundsHold`, `shapedAlong`), as L4's
 `OverlapSound` asks: a row may name an element the body reads only under a
@@ -132,7 +134,7 @@ answer is given only for a reference parameter of the function beside the
 binding of one of its own statements, neither path with a referent step
 (`besideOpened`), the pairs L4's `apartGround` accepts: a parameter may name a
 state its caller opened. The premise speaks of the same pairs
-(`ParametersMissOpenedStates`, which part L4's `ParameterStateApart` proves of a
+(`ParametersMissOpenedStatesAt`, which part L4's `ParameterStateApart` proves of a
 step of a realized run, from the run alone: it takes no fact of
 `MachineFacts`). Chapter 9's judgments read this answer through `OverlapAt.withRow`; L4's validity
 relations and L12's permission judgment take their answers as a parameter,
@@ -140,23 +142,33 @@ with no boundary in reach. `ViewsAgree` asks that chapter 7's answers at a
 node be `(r.states fn i).withRow` of its function, which #762 gives when it
 reads a node's answers. The answer is true by
 `RowApartSound`, an induction over activations whose base is
-`EntryReferentsApart` at the entry node, carried to the entry's other nodes
-and to every begun activation by `CoversSelectCallPlaces`: an activation a
-call, a start or a self-tail transfer begins, and an overlapped run's member,
-which runs the starter's body with the starter's reference arguments.
+`EntryReferentsApartAt` at the entry: the start is one more call, judged as
+the others are.
 
-`RowApartSound` does not yet speak of an activation that writes what a
-cover's step reads: a step that reads the store (an index or a range from the
-stored `head` and `cap`, a page, `all` and a window part from the stored
-`len`, a segment from the stored value, a referent step from a stored
-reference) selects other places later than at the call, so
-`CoversSelectCallPlaces` is false of such correct code, `two(v: &Slots<u8,
-4>)` with the row `writes(v.len), writes(v.next)` calling `place_back` twice
-among it, and the statement says nothing of a program that reaches one. The
-restated premise and statement, the compared side read as the argument's
-referent fixed at the call with the cover's steps in the later store, an
-L4 statement that OWN-7's judgment stays sound over the stores of a call,
-and the induction over the call's span, are asked of an item of their own.
+A callee may move what a step of its cover reads: `two(v: &Slots<u8, 4>)` with
+the row `writes(v.len), writes(v.next)` calls `place_back` twice, and at the
+second call `v.next` is another slot than at the call of `two`. So the
+induction compares nothing across stores. It reads every place in the store of
+one machine `m` and applies each call's judgment to that store:
+
+- the paths the caller passed still select there what was passed, under the
+  caller's values at the call and with its references as they were
+  (`ArgumentsStillSelectAt`, `Store.recall`), as long as the activation, or
+  one it began, has a frame (`InUse`);
+- a cover of the callee goes on from its parameter as the compared path goes
+  on from the argument (`PathsResolveByStep`), with the same positions
+  (`CoverPositionsKeptAt`).
+
+Part L4's judgment holds in a later store than the one its answers were given
+in (`RowComparison.Facts`), so the callee's covers are apart in the store of
+`m` (`CoversApart`), a window part that moved since included. An overlapped
+run's member has its starter's covers and reference arguments.
+`Fixtures/ArgumentPaths.lean` follows a call that passes one element of a
+window and the window, whose callee appends twice.
+
+`ArgumentsStillSelect` is the statement that gives the first of the two from
+the program. It takes no judgment of chapter 7: its rows end before a window
+part, so it refuses that call, which chapter 9 accepts.
 
 An overlapped run's member ends by a return of nothing, whether the run is
 overlapped or executed in order [WAIT-2]. `RealizesCalls` judges only the
@@ -167,9 +179,10 @@ member's end is at no node: the realization names those points
 (`Realization.inMember`), and `MembersRealized` says how the code moves among
 them. A mark in the body's view would be something chapter 9's judgments must
 be shown to ignore, and a return of nothing admitted at every node would let
-a function return without its results. Six statements take
+a function return without its results. Eight statements take
 `MembersRealized` beside `ControlCellsStructural`: `CallStepsProgress`,
-`CompletesByReturn`, `RowApartSound`, `WaitingOnlyUnderWaiting`,
+`CompletesByReturn`, `CallRowComposes`, `RowApartSound`,
+`ArgumentsStillSelect`, `WaitingOnlyUnderWaiting`,
 `ForwardedFailureReturned` and `PureLicenceSound`. `Fixtures/MemberEnds.lean` proves the premises of two
 programs whose members complete: one member that ends where it starts, and
 two members that write bindings first. No member there makes a call. It also proves what they refuse: a member's end the
@@ -209,7 +222,10 @@ start and makes no shared access gives no step taken there one.
     a result binder, in a requirement or not, and formed from literals and
     the names fixed at the call or not. A call substitutes the callee's
     parameter names in a kept position as it does in its row
-    (`FootStep.rename`, in `RelLink.lean`, applied by `footprint`).
+    (`FootStep.rename`, in `RelLink.lean`, applied by `footprint`). The length
+    of a range-reference parameter becomes a value of its argument and no read
+    of the argument's path (`Boundary.capturedLength`): two references to one
+    page may have captured two lengths [REF-4].
   - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
     types, the reference parameters whose row writes the referent, the
     result binders and whether the build supplies the definition.
@@ -283,7 +299,7 @@ start and makes no shared access gives no step taken there one.
   stated over two views of a body (L4's `Program`
   of event nodes numbered from the entry, L6's `Prog` of chapter 9's node
   kinds by function name), which `ViewsAgree` relates and #762 reads;
-  `ResolvedOverlapSound`
+  `ResolvedOverlapSoundAt`
   and `RowCoverHyp` are L4's `OverlapSound` and `EffectCover` read through
   L6's view for the same reason. The machine's return and call now carry
   result lists: a return carries one value per declared result, a value and
@@ -524,7 +540,7 @@ against the host's production of an outcome:
   success's payload to the success continuation and the failure, unchanged,
   to the failure continuation.
 - **Returning the failure (ERR-3, FN-1).** `ForwardedFailureReturned` in
-  `CallStatements.lean` is open for #508. At the step executing the row,
+  `CallStatements.lean` is open for #2066. At the step executing the row,
   `Passes` fixes the operand in that step's store. The strand may have
   reached the same point earlier with work still queued. `ReturnsWith`
   allows immediate return or a write followed by a scope exit. In the
