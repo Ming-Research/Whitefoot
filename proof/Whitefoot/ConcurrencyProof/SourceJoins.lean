@@ -85,7 +85,7 @@ theorem member_owed (formed : SitesFormed c) (follow : SitesFollow c) {s : Sourc
   cases fn'
   have at_ : ∀ j, j < s.count → ∃ t, stmtAt f.body (s.member j) = some t ∧ spawnBinding? t = none := by
     intro j lt
-    obtain ⟨e, ok⟩ := entries [] (s.member j) (List.mem_map.2 ⟨j, List.mem_range.2 lt, rfl⟩)
+    obtain ⟨e, ok⟩ := entries ([], 0) (s.member j) (List.mem_map.2 ⟨j, List.mem_range.2 lt, rfl⟩)
     obtain ⟨_, pi, _, _, _, info, _, kind, _⟩ := siteMember_call ok
     unfold posInfo at info
     obtain ⟨t, there, eq⟩ := Option.map_eq_some_iff.1 info
@@ -127,7 +127,7 @@ theorem site_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Sourc
     cases eq
     obtain ⟨j, lt, rfl⟩ := List.mem_map.1 (List.mem_of_getLast? end_)
     obtain ⟨⟨t, there, other⟩, same⟩ := members j (List.mem_range.1 lt)
-    have goes : Goes f.body (s.member j) (stmtContinuation posInfo f (s.member j) a).1 := by
+    have goes : Goes f.body (s.member j) (stmtContinuation posInfo f (s.member j) target).1 := by
       unfold stmtContinuation
       split
       · exact goes_next there other next
@@ -147,9 +147,10 @@ theorem site_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Sourc
       rw [(siteMember_call ok).1]
       rintro k ⟨none_, _⟩
       cases none_
-    · rw [owes_point fn' plain ten, owes_point (n := { fn := s.fn, pos := _, phase := _ }) fn rfl goes.runs.2.2, zero,
-        ← first]
-      exact and_congr_left fun _ => (goes.owed k.1).trans (same k.1)
+    · refine Iff.trans (owes_point fn rfl goes.runs.2.2) (Iff.trans ?_ (owes_point fn' plain ten).symm)
+      refine and_congr_left fun _ => ?_
+      rw [zero, ← first]
+      exact (goes.owed k.1).trans (same k.1)
     · obtain ⟨_, _, _, _, f', found, starts⟩ := whole
       rw [fn'] at found
       cases found
