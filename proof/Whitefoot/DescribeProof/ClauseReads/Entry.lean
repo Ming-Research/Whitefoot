@@ -68,6 +68,23 @@ private theorem requirement_rooted (laws : StateLaws σ)
     · simp [PlaceCtx.ofKind] at hq
   · exact const hx
 
+/-- Each read of a clause a type carries begins at its binder or at a named
+constant, and each through a reference at a binder of a reference's type. -/
+theorem carried_rooted (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) {s : Stated} {binder : String} {bt : σ.Ty}
+    {ctx : PlaceCtx σ.toRelSetting}
+    (h : statedFailure σ.toRelSetting { ctx with binder := some (binder, bt) } .typeInvariant s = none) :
+    StatedRooted (fun y => y = binder ∨ (σ.constant y).isSome = true)
+      (fun y => y = binder ∧ (σ.referent bt).isSome = true) s := by
+  refine rooted_of_formed laws (fun y t hy => ?_) h
+  rcases rootTy_source hy with hy | ⟨c, hc⟩
+  · have hq : (y, t) = (binder, bt) := by simpa [PlaceKind.row, PlaceCtx.ofKind] using hy
+    cases hq
+    exact ⟨Or.inl rfl, fun href => ⟨rfl, href⟩⟩
+  · refine ⟨Or.inr (by rw [hc]; rfl), fun href => ?_⟩
+    rw [plain y t c hc] at href
+    cases href
+
 private theorem invariant_rooted (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) {sig : EntrySig σ}
     (hf : sig.formed = true) {s : Stated} {binder x : String} {ty bt : σ.Ty} {r : Bool}
@@ -76,16 +93,7 @@ private theorem invariant_rooted (laws : StateLaws σ)
     (h : statedFailure σ.toRelSetting { ctx with binder := some (binder, bt) } .typeInvariant s = none) :
     StatedRooted (EntryName σ sig) (EntryReference σ sig)
       (s.substMany [(binder, if r then Term.deref (.name x) else .name x)]) := by
-  have formed : StatedRooted (fun y => y = binder ∨ (σ.constant y).isSome = true)
-      (fun y => y = binder ∧ (σ.referent bt).isSome = true) s := by
-    refine rooted_of_formed laws (fun y t hy => ?_) h
-    rcases rootTy_source hy with hy | ⟨c, hc⟩
-    · have hq : (y, t) = (binder, bt) := by simpa [PlaceKind.row, PlaceCtx.ofKind] using hy
-      cases hq
-      exact ⟨Or.inl rfl, fun href => ⟨rfl, href⟩⟩
-    · refine ⟨Or.inr (by rw [hc]; rfl), fun href => ?_⟩
-      rw [plain y t c hc] at href
-      cases href
+  have formed := carried_rooted laws plain h
   refine rooted_subst (fun y => ?_) s formed
   by_cases hy : y = binder
   · subst hy
@@ -170,7 +178,8 @@ theorem holds_root {f : RelFrame σ.toRelSetting} {x : String} (bound : f.bound 
 
 /-! ## The reads of an entry's clauses -/
 
-private theorem count_held (counts : ∀ z : Int, inRange 64 false z = true →
+/-- A length below 2^64 is a value of its type. -/
+theorem count_held (counts : ∀ z : Int, inRange 64 false z = true →
       σ.typed (.int 64 false z) (σ.int 64 false) = true) (laws : StateLaws σ) {n : Nat} (h : n < 2 ^ 64) :
     inTypeRange σ (.owned (.int 64 false (Int.ofNat n))) (σ.int 64 false) = true := by
   refine inTypeRange_of_typed laws (counts _ ?_)

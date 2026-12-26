@@ -1,0 +1,338 @@
+import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.StateProof.CallReads
+
+/-!
+# What the clauses of a call's return read (part L8)
+
+A call's continuation adds the callee's postconditions and the type invariants
+its results and written references carry (`CallInfo.returnClauses`). Each read of
+such a clause begins at a parameter, at the result or at a named constant, and
+one through a reference at a reference parameter (`return_rooted`): a route's
+binders stand for fields of the result, and no result is a reference.
+
+So the reads are available where each reference parameter that a clause reads
+through is there (`PassedThere`): it is valid in the return's history, and the
+store the read selects holds a value of its type at what it names
+(`return_available`). Where every parameter is passed by value nothing is left
+to show (`return_available_values`), as for a call that a row makes in place.
+-/
+
+namespace Kernel
+
+namespace ClauseReads
+
+open StateProof ClauseRoots RelSubst ReadMapProof
+
+variable {σ : StateSetting} {info : CallInfo σ}
+
+/-! ## Where the clauses' reads begin -/
+
+/-- A name a return's clause reads: the result, a parameter, or a named
+constant. -/
+def ReturnName (σ : StateSetting) (info : CallInfo σ) (x : String) : Prop :=
+  x = info.contract.result ∨ (∃ ty, (x, ty) ∈ info.ctx.params) ∨ (σ.constant x).isSome = true
+
+/-- A name a return's clause reads through: a reference parameter. -/
+def ReturnReference (σ : StateSetting) (info : CallInfo σ) (x : String) : Prop :=
+  ∃ ty, (x, ty) ∈ info.ctx.params ∧ (σ.referent ty).isSome = true
+
+/-- What the clauses of a call are formed in: its callee takes no route's
+binder from the context, and gives back no reference. -/
+structure ReturnShape (info : CallInfo σ) : Prop where
+  clauses : info.clausesFormed = true
+  fields : info.ctx.routeFields = []
+  result : σ.referent info.resultTy = none
+
+private theorem post_rooted (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (result : σ.referent info.resultTy = none)
+    {A D : String → Prop} {ctx : PlaceCtx σ.toRelSetting} {s : Stated} (names : ∀ y, ReturnName σ info y → A y)
+    (references : ∀ y, ReturnReference σ info y → D y)
+    (h : statedFailure σ.toRelSetting ctx .postcondition s = none) (params : ctx.params = info.ctx.params)
+    (results : ∀ p ∈ ctx.results, p = (info.contract.result, info.resultTy))
+    (fields : ∀ p ∈ ctx.routeFields, A p.1 ∧ D p.1) : StatedRooted A D s := by
+  refine rooted_of_formed laws (fun x ty hx => ?_) h
+  have const : (∃ c, σ.constant x = some (ty, c)) → A x ∧ ((σ.referent ty).isSome = true → D x) := by
+    rintro ⟨c, hc⟩
+    refine ⟨names x (.inr (.inr (by rw [hc]; rfl))), fun href => ?_⟩
+    rw [plain x ty c hc] at href
+    cases href
+  rcases rootTy_source hx with hx | hx
+  · obtain ⟨kd, hk, hq⟩ := List.mem_flatMap.1 hx
+    have hk' : kd = .parameter ∨ kd = .constant ∨ kd = .definition ∨ kd = .result ∨ kd = .routeField := by
+      simpa [PlaceKind.row] using hk
+    rcases hk' with rfl | rfl | rfl | rfl | rfl
+    · have hq' : (x, ty) ∈ ctx.params := hq
+      rw [params] at hq'
+      exact ⟨names x (.inr (.inl ⟨ty, hq'⟩)), fun href => references x ⟨ty, hq', href⟩⟩
+    · exact const (rootTy_source.constant_of_ofKind hq)
+    · simp [PlaceCtx.ofKind] at hq
+    · obtain ⟨hx, ht⟩ := Prod.mk.inj (results (x, ty) hq)
+      refine ⟨names x (.inl hx), fun href => ?_⟩
+      rw [ht, result] at href
+      cases href
+    · have here := fields (x, ty) hq
+      exact ⟨here.1, fun _ => here.2⟩
+  · exact const hx
+
+private theorem routed_shape (ctx : PlaceCtx σ.toRelSetting) (rt : Route) :
+    routedCtx σ.toRelSetting ctx rt = ctx ∨ ∃ x ty, routedCtx σ.toRelSetting ctx rt =
+      { ctx with
+        results := ctx.results.filter (·.1 != x),
+        routeFields := rt.binds.filterMap fun b =>
+          (σ.payloadField ty rt.variant b.field).map fun (_, fty) => (b.bound, fty) } := by
+  unfold routedCtx
+  dsimp only
+  repeat' split
+  all_goals first
+    | exact Or.inl rfl
+    | exact Or.inr ⟨_, _, rfl⟩
+
+private theorem postcondition_rooted (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info) {e : Ensures}
+    (he : e ∈ info.contract.ensures) :
+    StatedRooted (ReturnName σ info) (ReturnReference σ info) (e.atResult info.contract.result).1 := by
+  have formed := shape.clauses
+  simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at formed
+  have form := formed.1 e he
+  have results : ∀ p ∈ info.returnCtx.results, p = (info.contract.result, info.resultTy) :=
+    fun p hp => List.mem_singleton.1 hp
+  have none_ : info.returnCtx.routeFields = [] := shape.fields
+  obtain ⟨route, body⟩ := e
+  cases route with
+  | none =>
+    have form : (statedFailure σ.toRelSetting info.returnCtx .postcondition body).isNone = true := form
+    refine post_rooted laws plain shape.result (fun _ h => h) (fun _ h => h) (Option.isNone_iff_eq_none.1 form) rfl
+      results (fun p hp => ?_)
+    rw [none_] at hp
+    cases hp
+  | some rt =>
+    have form : ((routeFailure σ.toRelSetting info.returnCtx rt).isNone &&
+        (statedFailure σ.toRelSetting (routedCtx σ.toRelSetting info.returnCtx rt) .postcondition body).isNone) = true :=
+      form
+    have form' := Option.isNone_iff_eq_none.1 (Bool.and_eq_true_iff.1 form).2
+    have rooted : StatedRooted (fun y => (∃ b ∈ rt.binds, b.bound = y) ∨ ReturnName σ info y)
+        (fun y => (∃ b ∈ rt.binds, b.bound = y) ∨ ReturnReference σ info y) body := by
+      rcases routed_shape info.returnCtx rt with eq | ⟨x, ty, eq⟩
+      · rw [eq] at form'
+        refine post_rooted laws plain shape.result (fun _ h => .inr h) (fun _ h => .inr h) form' rfl results
+          (fun p hp => ?_)
+        rw [none_] at hp
+        cases hp
+      · rw [eq] at form'
+        refine post_rooted laws plain shape.result (fun _ h => .inr h) (fun _ h => .inr h) form' rfl
+          (fun p hp => results p (List.mem_filter.1 hp).1) (fun p hp => ?_)
+        obtain ⟨b, hb, made⟩ := List.mem_filterMap.1 hp
+        obtain ⟨f, _, rfl⟩ := Option.map_eq_some_iff.1 made
+        exact ⟨.inl ⟨b, hb, rfl⟩, .inl ⟨b, hb, rfl⟩⟩
+    show StatedRooted _ _ (body.substMany
+      (rt.binds.map fun b => (b.bound, Term.payload (.name info.contract.result) rt.variant b.field)))
+    refine rooted_subst (fun y => ?_) body rooted
+    cases look : List.lookup y
+        (rt.binds.map fun b => (b.bound, Term.payload (.name info.contract.result) rt.variant b.field)) with
+    | some u =>
+      rw [img_some look]
+      obtain ⟨b, _, eq⟩ := List.mem_map.1 (RelSubst.mem_of_lookup look)
+      obtain ⟨_, rfl⟩ := Prod.mk.inj eq
+      exact ⟨fun _ => Or.inr (Or.inl rfl), fun _ z hz => by cases hz⟩
+    | none =>
+      rw [img_none look]
+      have other : ¬ ∃ b ∈ rt.binds, b.bound = y := by
+        rintro ⟨b, hb, rfl⟩
+        exact RelSubst.not_mem_of_lookup_none look (List.mem_map.2 ⟨_, List.mem_map.2 ⟨b, hb, rfl⟩, rfl⟩)
+      refine ⟨fun ha => Or.inr (ha.resolve_left other), fun hd z hz => ?_⟩
+      cases hz
+      exact hd.resolve_left other
+
+private theorem rooted_single {A' D' : String → Prop} {b : String} {t : Term} {s : Stated} {refers : Prop}
+    (h : StatedRooted (fun y => y = b ∨ (σ.constant y).isSome = true) (fun y => y = b ∧ refers) s)
+    (constants : ∀ y, (σ.constant y).isSome = true → A' y) (begins : Rooted A' D' [] t)
+    (through : refers → ∀ x, bareName t = some x → D' x) : StatedRooted A' D' (s.substMany [(b, t)]) := by
+  refine rooted_subst (fun y => ?_) s h
+  by_cases hy : y = b
+  · subst hy
+    rw [img_some (u := t) (by simp [List.lookup])]
+    exact ⟨fun _ => begins, fun hd => through hd.2⟩
+  · have differs : (y == b) = false := beq_eq_false_iff_ne.2 hy
+    rw [img_none (by simp [List.lookup, differs])]
+    exact ⟨fun ha => Or.inr (constants y (ha.resolve_left hy)), fun hd => absurd hd.1 hy⟩
+
+private theorem given_rooted (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info) {s : Stated}
+    (hs : s ∈ info.carriedPosts) : StatedRooted (ReturnName σ info) (ReturnReference σ info) s := by
+  have formed := shape.clauses
+  simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at formed
+  unfold CallInfo.carriedPosts at hs
+  obtain ⟨⟨x, c, k⟩, hm, rfl⟩ := List.mem_map.1 hs
+  obtain ⟨hm, hk⟩ := List.mem_filter.1 hm
+  have hk' : k = .postcondition := beq_iff_eq.1 hk
+  subst hk'
+  have form : (PlaceKind.postcondition != PlaceKind.postcondition ||
+      (if x == info.contract.result then some info.resultTy
+        else (info.returnCtx.params.lookup x).bind σ.referent).any
+        fun bt => carriedFormed σ info.returnCtx bt c) = true := formed.2 (x, c, .postcondition) hm
+  rw [show (PlaceKind.postcondition != PlaceKind.postcondition) = false from rfl, Bool.false_or] at form
+  dsimp only
+  by_cases same : (x == info.contract.result) = true
+  · rw [if_pos same] at form ⊢
+    have form : carriedFormed σ info.returnCtx info.resultTy c = true := form
+    refine rooted_single (carried_rooted laws plain (binder := (σ.carriedClause c).1) (ctx := info.returnCtx)
+      (Option.isNone_iff_eq_none.1 form)) (fun y hy => .inr (.inr hy)) (Or.inr (Or.inl (beq_iff_eq.1 same)))
+      fun refers => ?_
+    rw [shape.result] at refers
+    cases refers
+  · rw [if_neg same] at form ⊢
+    cases look : info.returnCtx.params.lookup x with
+    | none =>
+      rw [look] at form
+      cases form
+    | some rty =>
+      cases refers : σ.referent rty with
+      | none =>
+        rw [look, Option.bind_some, refers] at form
+        cases form
+      | some bt =>
+        rw [look, Option.bind_some, refers] at form
+        have form : carriedFormed σ info.returnCtx bt c = true := form
+        have mem : (x, rty) ∈ info.ctx.params := RelSubst.mem_of_lookup look
+        refine rooted_single (carried_rooted laws plain (binder := (σ.carriedClause c).1) (ctx := info.returnCtx)
+          (Option.isNone_iff_eq_none.1 form)) (fun y hy => .inr (.inr hy))
+          ⟨fun z hz => ?_, Or.inr (Or.inr (Or.inl ⟨rty, mem⟩))⟩ (fun _ z hz => by cases hz)
+        cases hz
+        exact ⟨by simp, rty, mem, by rw [refers]; rfl⟩
+
+/-- Each read of a clause a return adds begins at the result, a parameter or a
+named constant, and each through a reference at a reference parameter. -/
+theorem return_rooted (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info) {s : Stated}
+    {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) :
+    StatedRooted (ReturnName σ info) (ReturnReference σ info) s := by
+  rcases List.mem_append.1 hs with hs | hs
+  · obtain ⟨e, he, eq⟩ := List.mem_map.1 hs
+    have rooted := postcondition_rooted laws plain shape he
+    rw [eq] at rooted
+    exact rooted
+  · obtain ⟨s', hs', eq⟩ := List.mem_map.1 hs
+    obtain ⟨rfl, _⟩ := Prod.mk.inj eq
+    exact given_rooted laws plain shape hs'
+
+/-! ## What a call was given -/
+
+/-- A parameter of a return's frame holds a reference where its type is one,
+and a value elsewhere. -/
+theorem parameter_held {st st' : State σ} (formed : info.formedIn st = true) {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} (args : ReturnArgs σ st' info v params) {e : RootEntry σ.toRelSetting}
+    (he : e ∈ params) :
+    (σ.referent e.ty = none → ∃ w, e.held = .owned w) ∧
+      ((σ.referent e.ty).isSome = true → ∀ w, e.held ≠ .owned w) := by
+  obtain ⟨names, _, each⟩ := args
+  rcases (each e he).2 with ⟨x, w, given, held, _⟩ | ⟨r, rty, _, _, _, refers, held⟩
+  · refine ⟨fun _ => ⟨w, held⟩, fun refers => ?_⟩
+    have parts := CallReads.formed_of formed
+    have mem : (e.name, e.ty) ∈ info.ctx.params := by
+      rw [← names]
+      exact List.mem_map.2 ⟨e, he, rfl⟩
+    obtain ⟨y, passed, _⟩ := parts.args _ _ mem
+    rw [if_pos refers] at passed
+    exact absurd (List.mem_map.2 ⟨_, RelSubst.mem_of_lookup passed, rfl⟩)
+      (CallReads.nodup_apart parts.keys e.name (List.mem_map.2 ⟨_, RelSubst.mem_of_lookup given, rfl⟩))
+  · refine ⟨fun none_ => ?_, fun _ w eq => ?_⟩
+    · rw [refers] at none_
+      cases none_
+    · rcases held with ⟨p, ks, held⟩ | ⟨b, es, ks, held⟩
+      · rw [held] at eq
+        cases eq
+      · rw [held] at eq
+        cases eq
+
+/-! ## The reads of a return's clauses -/
+
+/-- What a reference parameter of a return's frame names is there, for a read
+that selects its referent at the entry, or at the end: the reference is valid
+in the return's history, and in the store the read selects its place holds a
+value of the referent type, or each element it names one of the element type,
+of which there are no more than a length counts. -/
+def PassedThere (σ : StateSetting) (before after : Store) (history : σ.History) (atEntry : Bool)
+    (e : RootEntry σ.toRelSetting) : Prop :=
+  σ.refValid history e.root = true ∧ ∃ rty, σ.referent e.ty = some rty ∧
+    ((∃ p ks w, e.held = .ref p ks ∧ ownedAt (if atEntry then before else after) p = some w ∧
+        σ.typed w rty = true) ∨
+      ∃ b es ks, e.held = .range b es ks ∧ es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+        ElementsHeld σ (if atEntry then before else after) rty es ∧
+        inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true)
+
+/-- What the clauses of a return read is available in its frame, where what
+each reference they read through names is there. -/
+theorem return_available (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {before after : Store}
+    {history : σ.History} (names : params.map (fun e => (e.name, e.ty)) = info.ctx.params)
+    (nodup : (info.contract.result :: params.map (·.name)).Nodup) (named : result.name = info.contract.result)
+    (value : ∃ w, result.held = .owned w)
+    (stand : ∀ x, (σ.constant x).isSome = true → (after.get? ⟨.constant x, []⟩).isSome = true)
+    (values : ∀ e ∈ params, σ.referent e.ty = none → ∃ w, e.held = .owned w)
+    (there : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
+      ∀ e ∈ params, e.name = u.root → (σ.referent e.ty).isSome = true →
+        PassedThere σ before after history atEntry e) :
+    ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      u.available σ (returnFrame σ params result before after history) := by
+  intro s tag hs u hu
+  obtain ⟨begins, through⟩ := stated_uses (return_rooted laws plain shape hs) u hu
+  have whole : ((result :: params).map (·.name)).Nodup := by
+    rw [List.map_cons, named]
+    exact nodup
+  have found : ∀ e ∈ result :: params,
+      (returnFrame σ params result before after history).lookup e.name = some e :=
+    fun e he => CallReads.lookup_named whole he
+  have param : ∀ x ty, (x, ty) ∈ info.ctx.params → ∃ e ∈ params, e.name = x ∧ e.ty = ty := by
+    intro x ty h
+    rw [← names] at h
+    obtain ⟨e, he, eq⟩ := List.mem_map.1 h
+    exact ⟨e, he, (Prod.mk.inj eq).1, (Prod.mk.inj eq).2⟩
+  cases sel : u.selection with
+  | none =>
+    unfold ReadUse.available
+    rw [sel]
+    refine ⟨holds_root rfl ?_, fun e he none_ => ?_⟩
+    · rcases begins with h | ⟨ty, h⟩ | h
+      · refine .inl ⟨result, ?_⟩
+        rw [h, ← named]
+        exact found result List.mem_cons_self
+      · obtain ⟨e, he, eq, _⟩ := param _ _ h
+        refine .inl ⟨e, ?_⟩
+        rw [← eq]
+        exact found e (List.mem_cons_of_mem _ he)
+      · obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 h
+        exact .inr ⟨ty, k, hk, stand _ h⟩
+    · have he' : (result :: params).find? (·.name == u.root) = some e := he
+      rcases List.mem_cons.1 (List.mem_of_find?_eq_some he') with rfl | hm
+      · exact value
+      · exact values e hm none_
+  | some atEntry =>
+    obtain ⟨ty, hp, refers⟩ := through (by rw [sel]; rfl)
+    obtain ⟨e, he, eq, rfl⟩ := param _ _ hp
+    obtain ⟨valid, rty, hr, held⟩ := there s tag hs u hu atEntry sel e he eq refers
+    have look := found e (List.mem_cons_of_mem _ he)
+    rw [eq] at look
+    rcases held with ⟨p, ks, w, held, content, typed⟩ | ⟨b, es, ks, held, distinct, covered, elements, counted⟩
+    · exact available_place laws sel look valid hr held content typed
+    · exact available_range laws sel look valid hr held distinct covered elements counted
+
+/-- Where every parameter of the return holds a value, no clause reads through
+a reference. -/
+theorem return_available_values (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {st st' : State σ} (formed : info.formedIn st = true) {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {before after : Store}
+    {history : σ.History} (args : ReturnArgs σ st' info v params) (given : ResultEntry σ info result)
+    (stand : ∀ x, (σ.constant x).isSome = true → (after.get? ⟨.constant x, []⟩).isSome = true)
+    (owned : ∀ e ∈ params, ∃ w, e.held = .owned w) :
+    ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      u.available σ (returnFrame σ params result before after history) := by
+  obtain ⟨named, _, w, held, _⟩ := given
+  refine return_available laws plain shape args.1 args.2.1 named ⟨w, held⟩ stand (fun e he _ => owned e he) ?_
+  intro _ _ _ _ _ _ _ e he _ refers
+  obtain ⟨x, value⟩ := owned e he
+  exact absurd value ((parameter_held formed args he).2 refers x)
+
+end ClauseReads
+end Kernel
