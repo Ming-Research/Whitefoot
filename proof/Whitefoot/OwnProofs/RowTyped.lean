@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.TypedRoots
+import Whitefoot.OwnProofs.RowFound
 
 /-!
 # A row keeps the types of the handles it moves
@@ -19,7 +19,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 /-- The store a row leaves and the values its control carries hold only
 handles of the list, at their types. -/
 theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
-    (registry : Registry m) (typed : Typed R H m) (running : RunningFrame R.code R.env m s st f)
+    (run : R.AgreedRun m) (registry : Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t')
+    (typed : Typed R H m) (running : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store evs ctl) :
     (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
       ∀ fn j b node e, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
