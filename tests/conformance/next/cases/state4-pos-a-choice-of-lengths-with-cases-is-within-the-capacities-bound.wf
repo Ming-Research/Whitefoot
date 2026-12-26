@@ -1,0 +1,34 @@
+fn probe(rows: &Array<Box<Slots<u64>>, 4>, i: u64, r: u64, t: u64, taking: Bool, f1: Bool, f2: Bool, f3: Bool) -> result: unit writes(rows) contract {
+  requires i < 4_u64;
+  requires r < 4_u64;
+  requires t < 4_u64;
+  requires rows^[r].inner.cap <= 100_u64;
+  requires rows^[t].inner.cap <= 100_u64;
+} {
+  if taking {
+    let count = rows^[i].inner.len;
+    if 1_u64 <= count {
+      let gone = take_back(window: &rows^[i].inner);
+    }
+  }
+  let left = rows^[r].inner.len;
+  let right = rows^[t].inner.len;
+  let m1 = left;
+  if f1 {
+    set m1 = right;
+  }
+  let m2 = left;
+  if f2 {
+    set m2 = right;
+  }
+  let most = m1;
+  if f3 {
+    set most = m2;
+  }
+  invariant last: most <= 100_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

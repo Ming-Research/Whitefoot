@@ -920,7 +920,7 @@ transfer's node forms none and copies what its argument temporaries held on
 entry. -/
 private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
-    (h : R.Reached m) (run : RunningFrame R.code R.env m sid st f) (refs : Refs m.store)
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (refs : Refs m.store)
     (res : R.result m st f = .ok t evs ctl) : Refs t := by
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 run
   have res' := res
@@ -935,7 +935,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     exact runRefs (StepRow.whole
       { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b
         node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
-        reached := h, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
+        runs := h.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
         out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
         result := res }) refs
@@ -1844,7 +1844,7 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- A step of one strand keeps the invariant; the other strands keep their
 frames while their origins' counts grow. -/
-private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} (h : R.Reached m)
+private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} {K : Machine P → Prop} (h : R.ReachedWith K m)
     (inv : Inv m) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts) (pos : ∀ y, 0 < (u.counts y).acts)
     (hu : stepStrand R.code R.env m sid = .next u e) : Inv u := by
   have shape := reached_strands h.1 h.2.2.1
@@ -1932,7 +1932,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · exact stacks_set rfl old (stk'.congr hf' hres)
       · exact stacks_set rfl old (stk'.top hfr hf' rfl rfl rfl hres)
 
-private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
+private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) : Inv m := by
   refine h.invariant Inv (inv_start R.code) ?_
   intro m m' src hr _ inv step
   have hrm := hr.2.2.1
@@ -1961,23 +1961,23 @@ private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
 
 /-- Moving an object's contents at the end of its life cannot install a
 reference without a binding event. -/
-theorem object_owned {m : Machine P} (h : R.Reached m) {k : ObjKind} {o : ObjId} {v : Held}
+theorem object_owned {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {k : ObjKind} {o : ObjId} {v : Held}
     (hg : m.store.get? ⟨k.root o, []⟩ = some v) : v.targets = none :=
   (reached h).1.object hg
 
 /-- The activation numbers strictly decrease along a strand's stack. -/
-theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+theorem activationOrder {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
 
 /-- A frame's origin is its activation's. -/
-theorem frameOrigin {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+theorem frameOrigin {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.origin = g.act.1 :=
   ((reached h).2 st mem).frames.origins
 
 /-- The places a frame saves for its return lie strictly below its
 activation: they are reachable from it and no binding of it. -/
-theorem destsBelow {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+theorem destsBelow {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, ∀ d ∈ g.dests,
       ExitFacts.accessible g.act d.root ∧ ∀ x, d.root ≠ .binding g.act x :=
   fun g hg d hd => ((reached h).2 st mem).frames.dests g hg d hd
@@ -1991,7 +1991,7 @@ private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : Str
 
 /-- The bound includes a range's base even if the range is empty, and the
 key sets the reference depends on. -/
-theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
+theorem targetsAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
@@ -2005,20 +2005,20 @@ theorem refsIn {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : Lis
   exact ⟨a, x, eq, lim.roots⟩
 
 /-- Only bindings hold references. -/
-theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+theorem refsAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {r : Root} {v : Held} {ts : List Place}
     (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
   obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
   exact ⟨b, x, e⟩
 
 /-- Even a location referring to an entry copy by name, without the
 parameter's position, reads a selection outside this activation. -/
-theorem passedOutsideAt {m : Machine P} (h : R.Reached m) (act : ActId) :
+theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) :
     passedRefsOutside m.store act = true := (reached h).1.passed act
 
 /-- The entry and preparation copies cannot point into their activation.
 This holds independently of the body, even between the prepare and transfer
 rows and while another strand is running. -/
-theorem parameterRoots {m : Machine P} (h : R.Reached m) (act : ActId) (b : Body Ty) :
+theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
     ExitFacts.parameterRoots m.store act b := by
   intro i x t _ name hn v ts hv ht
   obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
@@ -2095,11 +2095,11 @@ theorem refsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame
 
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/
-theorem counted {m : Machine P} (h : R.Reached m) {x : Strand P} (hx : x ∈ m.strands)
+theorem counted {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {x : Strand P} (hx : x ∈ m.strands)
     {f : Frame P} (hf : f ∈ x.frames) : f.act.2 < (m.counts f.act.1).acts :=
   ((reached h).2 x hx).counted f hf
 
-theorem result_plain {m : Machine P} (h : R.Reached m) :
+theorem result_plain {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) :
     ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none :=
   fun x hx => ((reached h).2 x hx).result
 
@@ -2109,14 +2109,14 @@ theorem life_plain {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : O
   (reached h).1.life he
 
 /-- The frames of a strand of a reached machine are in stack order. -/
-theorem atStrand {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+theorem atStrand {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
     StackOrdered m.store st.frames :=
   ((reached h).2 st mem).frames.ordered (reached h).1
 
 /-- The frames of a running strand are in stack order in the store its row
 leaves. -/
 theorem afterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
-    {evs : List RowEvent} {ctl : Control P} (h : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+    {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) : StackOrdered t st.frames :=
   ((reached h).2 st (List.mem_of_find?_eq_some run.2.2.1)).frames.ordered (rowRefs h run (reached h).1 res)
 
@@ -2125,7 +2125,7 @@ end StackOrder
 
 /-- Block F (#1146): `WaitingStackOrder`, by induction over execution. -/
 theorem waitingStackOrder : WaitingStackOrder := by
-  intro C P Ty _ _ R m h
+  intro C P Ty _ _ R _ m h
   exact ⟨fun _ mem => StackOrder.atStrand h mem, fun _ _ _ _ _ _ => StackOrder.afterRow h⟩
 
 end Kernel

@@ -545,6 +545,9 @@ single reduction was split.
   need, and each proof reads its own part.
 - **Along each sequence of steps** it carries how far the shared state has
   got (`firstCasePhase`): 1 once it has held 1, then 2 once it has held 2.
+  Since #1943 it also carries the creations its path ran and whether each
+  begin was at its object's creation type (`Created.next`), which the test at
+  the ends reads and the realization's facts of the machines passed take.
 - **At each machine where no strand has a step** it tests
   `firstCaseEndsWell`: the execution ended with status 0;
   `lifeEndsBeforeEnd` holds of its trace; `racesE`

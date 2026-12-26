@@ -749,7 +749,12 @@ fn hold_iterations(former: &mut Former<'_, '_>, iterations: &CountedLoop) -> Res
         binders.push(binder);
     }
     former.set_copy(0);
-    former.hold(vec![vec![Literal::unequal(&binders[0], &binders[1])]], true);
+    let apart = if iterations.ordered {
+        Literal::below(&binders[0], &binders[1])
+    } else {
+        Literal::unequal(&binders[0], &binders[1])
+    };
+    former.hold(vec![vec![apart]], true);
     Ok(())
 }
 

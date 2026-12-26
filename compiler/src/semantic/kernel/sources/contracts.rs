@@ -600,6 +600,34 @@ impl Binder<'_> {
         }
     }
 
+    /// The point `read` is read at: a call's exit and result reads after it.
+    fn read_at(&self, read: &Read) -> Point {
+        match self {
+            Self::Call { after, .. } if read.version == Version::Exit || matches!(read.root, Root::Result(_)) => *after,
+            _ => self.at(),
+        }
+    }
+
+    /// [STATE-2] adds what a measure's cell states at each measure among
+    /// `reads`, read under the binder. A read of the payload a route names is
+    /// one only where the result holds it, and adds nothing.
+    pub(crate) fn state_measures(&self, state: &mut State<'_>, mut reads: Vec<Read>) -> Result<(), StateFailure> {
+        if let Some((routed, _)) = self.results().and_then(|results| results.route) {
+            reads.retain(|read| {
+                let mut below = Vec::new();
+                read_reads(read, &mut below);
+                below.iter().all(|read| read.root != Root::Result(routed))
+            });
+        }
+        let mut evaluated = Evaluated::new();
+        super::measures::relation_reads(
+            state,
+            &reads,
+            |read| self.read_at(read),
+            |state, read| self.resolve_in(state, read, &mut evaluated),
+        )
+    }
+
     /// The value of each subscript of `read`, in order.
     fn subscripts(
         &self,
@@ -656,6 +684,7 @@ impl Binder<'_> {
         state: &mut State<'_>,
         relation: &Relation<Read>,
     ) -> Result<Result<Relation<ValueId>, Unsupported>, StateFailure> {
+        self.state_measures(state, relation_measures(relation))?;
         let mut keys = Vec::new();
         relation_keys(relation, &mut keys);
         let mut values: HashMap<Read, ValueId> = HashMap::new();
@@ -767,6 +796,7 @@ pub(crate) fn unrecorded_requirement(
             return Ok(());
         }
         Ok(FormedRelation::Forall(clause)) => {
+            Binder::Body { at, results: None }.state_measures(state, clause_measures(clause))?;
             if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) {
                 let formed = Formed {
                     kind: RecordKind::RangeEndpoints,
@@ -1133,6 +1163,7 @@ fn subscript_values(
     state: &mut State<'_>,
     subscript: &Subscript,
 ) -> Result<Result<(Sum<ValueId>, ValueId), Read>, StateFailure> {
+    binder.state_measures(state, linear_measures(&subscript.offset))?;
     let measured = length_read(subscript);
     let Some(length) = binder.resolve(state, &measured)? else {
         return Ok(Err(measured));
@@ -1447,27 +1478,9 @@ pub(crate) fn clause_roots(
     binder: &Binder<'_>,
     clause: &RangeClause<Read>,
 ) -> Result<Result<ClauseRoots, Unsupported>, StateFailure> {
-    let mut reads = Vec::new();
-    for (start, end) in &clause.binders {
-        linear_reads(start, &mut reads);
-        linear_reads(end, &mut reads);
-    }
-    for read in clause.path_reads.iter()
-        .chain(clause.endpoints.iter().flat_map(|endpoint| &endpoint.reads))
-        .chain(&clause.guard_reads)
-        .chain(clause.conclusion_reads.iter().flatten())
-    {
-        read_reads(read, &mut reads);
-    }
-    for relation in clause.guards.iter().chain(&clause.conclusions) {
-        let mut keys = Vec::new();
-        relation_keys(relation, &mut keys);
-        for key in &keys {
-            read_reads(key, &mut reads);
-        }
-    }
+    binder.state_measures(state, clause_measures(clause))?;
     let mut roots: ClauseRoots = Vec::new();
-    for read in reads {
+    for read in clause_reads(clause) {
         let named = matches!(
             (&read.root, binder),
             (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_), _)
@@ -1500,6 +1513,69 @@ pub(crate) fn clause_roots(
         }
     }
     Ok(Ok(roots))
+}
+
+/// Each read `clause` makes, those of its subscripts and operands among them.
+fn clause_reads(clause: &RangeClause<Read>) -> Vec<Read> {
+    let mut reads = Vec::new();
+    for (start, end) in &clause.binders {
+        linear_reads(start, &mut reads);
+        linear_reads(end, &mut reads);
+    }
+    for read in clause.path_reads.iter()
+        .chain(clause.endpoints.iter().flat_map(|endpoint| &endpoint.reads))
+        .chain(&clause.guard_reads)
+        .chain(clause.conclusion_reads.iter().flatten())
+    {
+        read_reads(read, &mut reads);
+    }
+    for relation in clause.guards.iter().chain(&clause.conclusions) {
+        let mut keys = Vec::new();
+        relation_keys(relation, &mut keys);
+        for key in &keys {
+            read_reads(key, &mut reads);
+        }
+    }
+    reads
+}
+
+/// The measures `clause` reads outside its ranges' variables.
+pub(crate) fn clause_measures(clause: &RangeClause<Read>) -> Vec<Read> {
+    measures(clause_reads(clause))
+}
+
+/// The measures `relation` reads.
+pub(crate) fn relation_measures(relation: &Relation<Read>) -> Vec<Read> {
+    let (mut keys, mut reads, mut walked) = (Vec::new(), Vec::new(), HashSet::new());
+    relation_keys(relation, &mut keys);
+    for key in &keys {
+        read_reads_in(key, &mut reads, &mut walked);
+    }
+    measures(reads)
+}
+
+/// The measures `linear` reads.
+pub(crate) fn linear_measures(linear: &Linear<Read>) -> Vec<Read> {
+    let mut reads = Vec::new();
+    linear_reads(linear, &mut reads);
+    measures(reads)
+}
+
+/// Those of `reads` that read a measure and are one read, defined wherever
+/// the relation is: one below a range's variable or a certificate's iteration
+/// is many, and one below a payload is one only where its variant is held.
+fn measures(mut reads: Vec<Read>) -> Vec<Read> {
+    reads.retain(|read| {
+        matches!(read.steps.last(), Some(ReadStep::Measure(_))) && {
+            let mut below = Vec::new();
+            read_reads(read, &mut below);
+            below.iter().all(|read| {
+                !matches!(read.root, Root::Bound(_) | Root::Iteration(_))
+                    && !read.steps.iter().any(|step| matches!(step, ReadStep::Payload { .. }))
+            })
+        }
+    });
+    reads
 }
 
 /// Each read `linear` names, the reads of its subscripts and operands after
