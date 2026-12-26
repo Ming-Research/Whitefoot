@@ -283,7 +283,7 @@ structure Passing (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (m
   old : ∀ d i, w.root = .binding d i → FrameStep.Allocated (ms j) d
   const : ∀ k, w.root ≠ .constant k
 
-omit [DecidableEq T] [TypeSys T] in
+omit [DecidableEq T] in
 theorem Passing.has {n j : Nat} {act : ActId} {f : Fn T K} {x : String} {u : Sel} {w : Place}
     (P' : Passing prog r c env ms n j act f x u w) : (ms (j + 1)).hasFrame act := by
   obtain ⟨_, _, _, _, _, _, _, _, begins, _⟩ := P'.begins

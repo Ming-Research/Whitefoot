@@ -504,7 +504,7 @@ def ringCall : Lowered :=
         nd [.formRef "y" (B "spare")] [6],
         nd [.branch (B "again")] [7, 13],
         nd [.formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0])] [8],
-        nd [.call 1 [.ref (B "flag")] [B "flag"] none false] [9],
+        nd [.call 1 [.ref (B "flag")] [B "flag"] [] false] [9],
         nd [.assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))), .scopeExit []] [10],
         nd [.read (via "y")] [11],
         nd [.formRef "x" (at_ "top" [.field 1])] [12],
@@ -534,7 +534,7 @@ def ringArgument : Lowered :=
         nd [.formRef "y" (B "spare")] [6],
         nd [.branch (B "again")] [7, 13],
         nd [.formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0])] [8],
-        nd [.call 1 [.ref (via "x" [.index "Ring<Outer>" 1])] [via "x" [.index "Ring<Outer>" 1]] none false] [9],
+        nd [.call 1 [.ref (via "x" [.index "Ring<Outer>" 1])] [via "x" [.index "Ring<Outer>" 1]] [] false] [9],
         nd [.assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))), .scopeExit []] [10],
         nd [.read (via "y")] [11],
         nd [.formRef "x" (at_ "top" [.field 1])] [12],
@@ -1252,7 +1252,7 @@ private def pageTemporaryRecords : Option (List Bool × List Bool) := do
   let prepare := fun es => store.setRoot root (some (.range w.run es))
   let check := fun p es =>
     preparedRefsMatch c Sym.own act [.ref p] store (prepare es)
-  let call : Ev T := .call 0 [.ref direct] [] none true
+  let call : Ev T := .call 0 [.ref direct] [] [] true
   let evs := [call, call]
   let first := (evAccesses (keyWidths Sym.own) c a 0 call).length
   let second := (nodeAccesses (keyWidths Sym.own) c a evs).length
@@ -1585,7 +1585,7 @@ private def emptyAtTake (same answer : Bool) (compareBoth : Bool := false) : Low
       nodes := [
         nd [.init "x" (.leaf (lit (full [u 1])))] [1],
         nd [.init "y" (.leaf (lit (full [u 2])))] [2],
-        nd [.call 1 [.ref (B "x"), .ref (B (if same then "x" else "y"))] [B "x"] none false] [3],
+        nd [.call 1 [.ref (B "x"), .ref (B (if same then "x" else "y"))] [B "x"] [] false] [3],
         nd [.scopeExit [["x", "y"]]] [4],
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("q", "Slots<u64>", .ref)],
@@ -1660,7 +1660,7 @@ private def adjacentRanges : Lowered :=
       locals := [("a", "Array<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 [.ref left, .ref right] [left] none false] [2],
+        nd [.call 1 [.ref left, .ref right] [left] [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Range<u64>", .ref), ("q", "Range<u64>", .ref)],
@@ -1757,13 +1757,13 @@ private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | row => row
 
 private def twicePrepared (change : Bool) (rebind : Bool := false) : Lowered :=
-  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "cur"), .ref (via "p")] [] none true
+  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "cur"), .ref (via "p")] [] [] true
   let between : List (Ev T) := if rebind then [.formRef "cur" (via "p" [.field 1])] else []
   { prog := [{
       locals := [("x", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
-        nd [.call 1 [.own (lit (bool true)), .ref (at_ "x" [.field 0]), .ref (B "x")] [] none false] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (at_ "x" [.field 0]), .ref (B "x")] [] [] false] [2],
         nd [.scopeExit [["x"]]] [3], nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("r", "u64", .ref), ("p", "Pair", .ref)],
       locals := [("cur", "u64", .ref)], row := [rowReads "p"],
@@ -1845,7 +1845,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let l := sliceArgument .tail 2
   let b := l.prog.getD 1 {}
   let prepare (lo hi : Nat) : Ev T :=
-    .call 1 [.own (lit (bool false)), .ref (via "cur" [.range "Range<u64>" lo hi])] [] none true
+    .call 1 [.own (lit (bool false)), .ref (via "cur" [.range "Range<u64>" lo hi])] [] [] true
   let node := nd [prepare 0 1, prepare 2 2, prepare 0 2, prepare 0 1,
     .scopeExit [["x", "cur"], ["more", "p"]]] [5]
   let change (_ : Place) (h : Held) : Held := match h with

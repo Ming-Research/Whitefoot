@@ -44,7 +44,7 @@ def body (reached : Bool) : Body T :=
       nd [] [3],
       nd [.atomicEnd "x"] [4],
       nd [.scopeExit [["x"]]] [5],
-      nd [.ret none none] []] }
+      nd [.ret [] none] []] }
 
 def lowered (reached : Bool) : Lowered := { prog := [body reached] }
 
