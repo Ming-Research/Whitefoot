@@ -11,7 +11,7 @@ bindings and subscripts give what the change that followed does.
 Before (run 51514165313): 40 functions of the standard library, and
 `prepare_inner` in Halo and in Firn, kept the active verdict. 38 of the 40 did
 so for this reason alone. `grow_vector_truncate` and
-`priority_queue_sift_sink_indexed` also have a `use` step the draft's grammar
+`priority_queue_sift_sink_indexed` also had a `use` step the draft's grammar
 drops: a decimal multiple, and in the first a bare name.
 
 The trial gave each bound call's instantiated formal contract a key of its own
@@ -125,9 +125,8 @@ interface member or the argument.
   `function_parameters::a_function_that_writes_many_places_keeps_the_lengths_it_promises`
   copies the two members' contracts and rows and is accepted.
 
-`grow_vector_truncate` and `priority_queue_sift_sink_indexed` are accepted with
-their one `use` step each removed, which item 480 has to do at the switch: the
-active rules need the steps.
+`grow_vector_truncate` and `priority_queue_sift_sink_indexed` are accepted as
+`lib/std` writes them since item 2101, with no `use` step in either.
 
 ## Against the draft's fourth condition of FN-4
 
