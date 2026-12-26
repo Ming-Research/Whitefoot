@@ -50,7 +50,6 @@ structure Start where
 def starts (text : String) (change : List (String × Held) → List (String × Held) := id) : List Start :=
   (treeOf text).toList.flatMap fun tree =>
     let σ := sourceStateSettingOf (typeDeclsOf tree)
-    letI : DecidableEq σ.Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
     let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
     let F : FactsSpec σ :=
       { src := readSource tree, sym := symOf tree, derives := srcDerives, hist := fun _ => ()
@@ -76,7 +75,7 @@ def starts (text : String) (change : List (String × Held) → List (String × H
           let seen : List (Bool × Bool) :=
             (F.sym.starts.filter (·.1 == SPt.of g.point)).filterMap fun (_, before, info) => do
               let st ← stateAt F.sym F.derives (SPt.of g.point)
-              let (a1, v1) ← StatementInstances.takeActs later st before a v
+              let (a1, v1) ← StatementInstances.takeActs (σ := sourceStateSettingOf (typeDeclsOf tree)) later st before a v
               let here := st.applyAll before
               return (
                 info.values.map (·.1) == args.map (·.1) && info.refs.isEmpty &&
