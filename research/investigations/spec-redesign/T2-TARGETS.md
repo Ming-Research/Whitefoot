@@ -267,7 +267,7 @@ observation of this item).
 | Pair | Accept | Reject | Where |
 | --- | --- | --- | --- |
 | 4096 atoms of one problem | `rel6-pos-atoms-within-the-ceiling` (an array of 300 elements, at most 2500 atoms under the widest reading) | `rel6-neg-atoms-past-the-ceiling` (4097 elements, at least 4097 under the narrowest) | both in the ledger |
-| 4096 atoms, an aggregate equality over a range of 10^9 elements | `range3-pos-vacuous-aggregate-expansion` (the empty range forms no instance, though the array has 4097 elements; not owed) | `der2-neg-an-equality-of-more-parts-than-a-problem-holds-atoms` (a struct of 4097 integers; `range3-neg-aggregate-atom-ceiling` was this row's until an array of more than 512 parts became one part [REL-1]) | in the ledger |
+| 4096 atoms of one value equality | `der2-pos-an-equality-of-the-one-part-relied-on` (one field of the same struct) | `der2-neg-an-equality-of-more-parts-than-a-problem-holds-atoms` (a struct of 4097 integers, all but one in arrays of 512; `range3-neg-aggregate-atom-ceiling` was this row's until an array of more than 512 parts became one part [REL-1]) | in the ledger |
 | 256 instances of one fact | `rel6-pos-instances-at-the-ceiling` (255 guarded reads of `cells^[j]` for j = 0 to 254 and the owed binder: 256 values) | `rel6-neg-instances-past-the-ceiling` (256 guarded reads and the owed binder: 257) | both in the ledger |
 | 256 instances over two rounds | `rel6-pos-instances-of-two-rounds-at-the-ceiling` (127 guarded reads and the owed binder: 128 tuples of `known` in the first round, as many more in the second through `cells^[next^[k]]`: 256) | `rel6-neg-instances-of-two-rounds-past-the-ceiling` (128 guarded reads: 129 and 129, 258) | both in the ledger |
 
@@ -284,7 +284,6 @@ follows; each line's verdict and cause are those of run 51188427275.
 
 | Group | Lines | Stopped by | Waits for |
 | --- | --- | --- | --- |
-| A, reject at [REL-6] | 3 | `range2-neg-call-formal-row-not-narrowed` and the two `range3-neg-unrelated-formal-*`: a function formal's contract keeps the active verdict. | the switch (item 480) |
 | B, reject at [REL-5] | 5 | the active formation refuses the entry former at [MSR-3] | the switch |
 | C, verdict changes | 6 | the active formation refuses five at RANGE-1, and the active operation rule refuses `range2-neg-ordinary-variable-product` at [OP-17] | the switch |
 | E, new cases | 2 | the active formation refuses the guard's field read at RANGE-1 | the switch |

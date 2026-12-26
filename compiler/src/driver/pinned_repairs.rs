@@ -38,6 +38,7 @@ mod draft_bindings;
 mod draft_carried_limit;
 mod draft_certificates;
 mod draft_contradictory_contracts;
+mod draft_equalities;
 mod draft_expansion;
 mod draft_loop_headers;
 mod draft_relations;

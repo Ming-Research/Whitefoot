@@ -12,6 +12,9 @@ use crate::semantic::kernel::tallies::{Counting, Tally};
 
 /// An array's length, with the parameter list that declares it.
 const LISTED: (&str, &str) = ("", "512");
+/// A listed length of few parts, where a program is about the form alone:
+/// a rejection judges each part again for its payload.
+const SHORT: (&str, &str) = ("", "4");
 const WHOLE: [(&str, &str); 5] = [("", "513"), ("", "2048"), ("", "2049"), ("", "4097"), ("<const n: u64>", "n")];
 
 fn assert_programs(programs: Vec<(String, String, Expected)>) {
@@ -42,23 +45,34 @@ const ALIKE: &str = "fn alike(x: u8, y: u8) -> r: unit pure contract {
 
 ";
 
+/// `probe` with the call of `same` under each of three tests: the equality,
+/// none, and the difference.
+fn calls(length: (&str, &str)) -> [(String, String, Expected); 3] {
+    let call = if length.0.is_empty() { "same(a: a, b: b)" } else { "same::<n>(a: a, b: b)" };
+    let of = |body: &str| probe(length, &same(length), "", body);
+    [
+        (format!("{length:?} tested"), of(&format!("  if a == b {{\n    {call};\n  }}\n")), Accepted),
+        (format!("{length:?} untested"), of(&format!("  {call};\n")), Rejected("REL-6", call)),
+        (
+            format!("{length:?} tested to differ"),
+            of(&format!("  if a != b {{\n    {call};\n  }}\n")),
+            Rejected("REL-6", call),
+        ),
+    ]
+}
+
 /// [REL-1, REL-6] the equality a test found is what a call requires, however
 /// long the array, and nothing else gives it.
 #[test]
 fn an_equality_of_arrays_is_proved_by_the_same_equality() {
-    let mut programs = Vec::new();
-    for length in std::iter::once(LISTED).chain(WHOLE) {
-        let call = if length.0.is_empty() { "same(a: a, b: b)" } else { "same::<n>(a: a, b: b)" };
-        let of = |body: &str| probe(length, &same(length), "", body);
-        programs.push((format!("{length:?} tested"), of(&format!("  if a == b {{\n    {call};\n  }}\n")), Accepted));
-        programs.push((format!("{length:?} untested"), of(&format!("  {call};\n")), Rejected("REL-6", call)));
-        programs.push((
-            format!("{length:?} tested to differ"),
-            of(&format!("  if a != b {{\n    {call};\n  }}\n")),
-            Rejected("REL-6", call),
-        ));
-    }
-    assert_programs(programs);
+    assert_programs(std::iter::once(SHORT).chain(WHOLE).flat_map(calls).collect());
+}
+
+/// [REL-1, REL-6] the same of the longest array an equality lists.
+#[test]
+fn an_equality_of_the_longest_listed_arrays_is_proved_by_the_same_equality() {
+    let [tested, untested, _] = calls(LISTED);
+    assert_programs(vec![tested, untested]);
 }
 
 /// [DER-2, OP-17] an equality of two arrays leaves the obligations beside it
