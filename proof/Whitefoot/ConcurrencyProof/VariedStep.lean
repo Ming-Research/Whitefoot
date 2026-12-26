@@ -924,7 +924,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
       have origin : m.originOf s = f.origin := by
         simp only [Machine.originOf, found, Strand.origin, frames]
       have control := (Goes.walk c env s _).controls (Goes.refl _) found frames raw hid rfl rfl origin rfl
-        rfl rfl (fun _ all => own_execRow_finishes _ all row) active rfl rfl
+        rfl rfl (fun _ all => own_execRow_finishes _ all row) rfl rfl rfl
         (fun y => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl) owed mode rfl
       have quiet₁ := quiet.back control (opened.goes step)
       have free : ∀ z ∈ RowEvent.accesses evs, V z.place.root = false := by
@@ -944,6 +944,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
           exact quiet₁
         exact emitted.new ⟨opened.record, opened.old⟩ (List.mem_map.mpr ⟨_, hv, rfl⟩)
       obtain ⟨u, row', al⟩ := h.store.row _ row free
+      simp only [frames] at raw row'
       rw [row']
       have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
       refine controlAlike base raw (opened.goes step) quiet fits.binds ?_ live ?_ inOrder
