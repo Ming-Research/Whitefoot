@@ -33,38 +33,29 @@ def StepsTo (σ : StateSetting) (t : σ.Ty) (v : Owned) : SStep → Nat → Prop
     (σ.variants t).bind (indexIn variant) = v.tag? ∧ (σ.payloadField t variant g).map (·.1) = some i
   | .index _, _ => False
 
-/-- The act that reads what the path `more` leads to below the place, by its
-root where the code knows it. -/
-def _root_.Kernel.PlaceAt.partRead (q : PlaceAt) (name : String) (more : SPath) : Option (Act σ) :=
-  match q.root, q.through with
-  | some root, _ => some (.read name root (q.path ++ more))
-  | none, some ref => some (.readThrough name ref (q.path ++ more))
-  | none, none => none
+/-- The act that reads the part a step leads to below the place. -/
+def _root_.Kernel.PlaceAt.partRead (q : PlaceAt) (name : String) (step : SStep) : Option (Act σ) :=
+  ({ q with path := q.path ++ [step] } : PlaceAt).reading name
 
-theorem reading_rootless {q : PlaceAt} {name : String} {more : SPath} {act : Act σ}
-    (h : q.partRead name more = some act) : rooting act = false := by
-  unfold PlaceAt.partRead at h
-  split at h
-  · cases h
-    rfl
-  · cases h
-    rfl
-  · cases h
+theorem partRead_rootless {q : PlaceAt} {name : String} {step : SStep} {act : Act σ}
+    (h : q.partRead name step = some act) : rooting act = false :=
+  Formed.reading_rootless _ _ _ h
 
 /-- Forming the read of a place asks that the root it reads is in the state, so
-the place is in use. -/
-theorem reading_inUse {q : PlaceAt} {name : String} {more : SPath} {act : Act σ} (h : q.partRead name more = some act)
-    {st : State σ} (formed : act.formedIn st = true) (later : List (Act σ)) : q.InUse st (act :: later) := by
+the place is in use, and the read names the place as its walk does. -/
+theorem reading_inUse {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) {st : State σ}
+    (formed : act.formedIn st = true) (later : List (Act σ)) :
+    q.InUse st (act :: later) ∧ ∃ path ∈ q.paths, act.place? = some path := by
   cases root : q.root with
   | some r =>
-    simp only [PlaceAt.partRead, root, Option.some.injEq] at h
+    simp only [PlaceAt.reading, root, Option.some.injEq] at h
     subst h
-    refine ⟨fun _ r' same => ?_, .inr ⟨_, List.mem_cons_self, ⟨.root r, q.path⟩, by simp [PlaceAt.paths, root], more,
-      by simp [Act.place?]⟩⟩
+    have listed : (⟨.root r, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, root]
+    refine ⟨⟨fun _ r' same => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩⟩, _, listed, rfl⟩
     rw [root] at same
     cases same
-    have typed : st.capturePath r (q.path ++ more) = true := by
-      cases there : st.capturePath r (q.path ++ more) with
+    have typed : st.capturePath r q.path = true := by
+      cases there : st.capturePath r q.path with
       | true => rfl
       | false => simp [Act.formedIn, there] at formed
     cases now : st.rootVer r with
@@ -72,12 +63,13 @@ theorem reading_inUse {q : PlaceAt} {name : String} {more : SPath} {act : Act σ
     | none => simp [State.capturePath, State.versionType, now] at typed
   | none =>
     cases through : q.through with
-    | none => simp [PlaceAt.partRead, root, through] at h
+    | none => simp [PlaceAt.reading, root, through] at h
     | some ref =>
-      simp only [PlaceAt.partRead, root, through, Option.some.injEq] at h
+      simp only [PlaceAt.reading, root, through, Option.map_some, Option.some.injEq] at h
       subst h
-      exact ⟨fun own => absurd (through.symm.trans own) (by simp), .inr ⟨_, List.mem_cons_self, ⟨.through ref, q.path⟩,
-        by simp [PlaceAt.paths, through], more, by simp [Act.place?]⟩⟩
+      have listed : (⟨.through ref, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, through]
+      exact ⟨⟨fun own => absurd (through.symm.trans own) (by simp),
+        .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩⟩, _, listed, rfl⟩
 
 end Part
 
@@ -115,7 +107,7 @@ structure PlaceReads : Prop where
   whole : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Rootless mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
-    ∀ {v}, b.store.get? place = some (.owned v) → ∀ {name act}, q.partRead name [] = some act →
+    ∀ {v}, b.store.get? place = some (.owned v) → ∀ {name act}, q.reading name = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [act] b b out last ∧
       ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ [act])) b w →
@@ -125,7 +117,7 @@ structure PlaceReads : Prop where
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Rootless mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
     ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place = some (.owned v) →
-    ∀ {step i}, StepsTo (R.setting src) t v step i → ∀ {name act}, q.partRead name [step] = some act →
+    ∀ {step i}, StepsTo (R.setting src) t v step i → ∀ {name act}, q.partRead name step = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     ∃ u, (partsOf v)[i]? = some (some u) ∧
       ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [act] b b out last ∧
@@ -149,9 +141,10 @@ theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd f
     (found : Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc)
     {t : (R.setting src).Ty} (type : rd.exprTy (placeExpr p) = some t) {v : Owned}
     (got : b.store.get? place = some (.owned v)) :
-    ∀ (xs : List (PartTaken (R.setting src))) (mid : List (Act (R.setting src))) {out : SValuation → Prop}, Rootless mid →
+    ∀ (xs : List (PartTaken (R.setting src))) (mid : List (Act (R.setting src))) {out : SValuation → Prop},
+      Rootless mid →
       ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
-      (∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index ∧ q.partRead y.name [y.step] = some y.act) →
+      (∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index ∧ q.partRead y.name y.step = some y.act) →
       OnEdge R src f st0 (done ++ mid ++ xs.map PartTaken.act) →
       ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) (xs.map PartTaken.act) b b out last ∧
         ∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧
@@ -165,10 +158,11 @@ theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd f
     have all_ : done ++ mid ++ (y :: xs).map PartTaken.act = done ++ (mid ++ [y.act]) ++ xs.map PartTaken.act := by simp
     rw [all_] at edge
     have first := edge.before
-    obtain ⟨u, at_, l1, one, value⟩ := reads.part found rootless taken type got steps reading (by rw [one_]; exact first)
+    obtain ⟨u, at_, l1, one, value⟩ := reads.part found rootless taken type got steps reading
+      (by rw [one_]; exact first)
     have still : Rootless (mid ++ [y.act]) := rootless_append rootless fun act mem => by
       rw [List.mem_singleton.1 mem]
-      exact reading_rootless reading
+      exact partRead_rootless reading
     have after : ActsTaken (R.setting src) (st0.applyAll done) (mid ++ [y.act]) b b held l1 := by
       refine taken.append ?_
       rw [State.applyAll_append] at one
@@ -193,7 +187,7 @@ theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd f
           (fun act mem => by
             obtain ⟨z, inside, eq⟩ := List.mem_map.1 mem
             rw [← eq]
-            exact reading_rootless (each z (List.mem_cons_of_mem _ inside)).2) value w holds covers
+            exact partRead_rootless (each z (List.mem_cons_of_mem _ inside)).2) value w holds covers
       · exact values z mem
 
 /-- A consumption of a whole binding is taken by the act that consumes it. -/
@@ -241,7 +235,8 @@ theorem does_consumed (row : AtReads R src env m prior s f st0 strand fn stmt rd
           p none store (fun w holds covers => ⟨placed w holds covers, rfl⟩)
           (fun _ => .inl ⟨_, _, _, _, _, _, stood.path, move, by simp, rfl⟩) hp
         have valid := left _ store (Or.inl ⟨_, _, _, _, stood.path, move, by simp, rfl⟩) (keepsReferences_refl _ _ _)
-        have rest := rest value b out (acc ++ [.access { kind := .consume, place := p } none]) hg (along.step taken) taken
+        have rest := rest value b out (acc ++ [.access { kind := .consume, place := p } none]) hg (along.step taken)
+          taken
           ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩ places
         rw [eqs] at rest
         refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hg, hp] at eq
