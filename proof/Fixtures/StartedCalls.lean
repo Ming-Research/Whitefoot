@@ -143,7 +143,7 @@ private def headersRejected {σ : StateSetting} (c : SrcCode σ) (derives : Stat
     match SymCode.into c q with
     | .header e acts h =>
       match states.lookup e with
-      | some st => (headerRejection derives h (SymCode.formed c q) (st.applyAll acts)
+      | some st => (headerRejection derives h (st.applyAll acts)
           ((SymCode.nextInputs c q).filterMap fun (p, acts) => (states.lookup p).map (·.applyAll acts))).isSome
       | none => true
     | _ => false
