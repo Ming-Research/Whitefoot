@@ -8756,7 +8756,7 @@ def env : StateSetting :=
   { cx with
     rowSlots := slotsOf
     layoutSupport := fun _ _ q => match q with
-      | .rowSlots _ => [[Layout.cap], [Layout.head]]
+      | .rowSlots _ | .segment _ => [[Layout.cap], [Layout.head]]
       | _ => [] }
 /-- One filled slot of two. -/
 def window : Owned := .agg false 0 (Parts.ofList
@@ -10162,7 +10162,7 @@ namespace Layouts
 
 def has (w : Owned) (ty : T) (s : ObservationStep) : Bool := (s.part cx w ty).isSome
 def apart (w : Owned) (ty : T) (s t : ObservationStep) : Bool :=
-  [LayoutQuery.slot 0, .slot 1, .slot 9, .measure "len", .rowSlots .all, .rowSlots .whole].all fun q =>
+  [LayoutQuery.slot 0, .slot 1, .slot 9, .segment 0, .measure "len", .rowSlots .all, .rowSlots .whole].all fun q =>
     layoutApart cx w ty s t q && layoutApart cx w ty t s q && layoutApart cx w ty s s q
 
 #guard [T.arr u64, T.wordStorage].all fun ty =>
@@ -10256,7 +10256,7 @@ def slotsGood (next : Nat) : Bool :=
 -- With `next` the slot past the last element, the setting has the law and the
 -- declared write gives the write of the length no authority.
 #guard slotsGood 2 && !Length.taken 2 (.window "next") 9 true
-#guard [LayoutQuery.slot 0, .measure "len", .rowSlots .all].all fun q =>
+#guard [LayoutQuery.slot 0, .segment 1, .measure "len", .rowSlots .all].all fun q =>
   [(RowStorage.window, SRowSelection.window "next"), (RowStorage.ring, .window "next"), (RowStorage.segments, .all)].all
     fun (w, sel) => slotsApart RowStorage.env w T.wordStorage sel (fun _ => none) q
 

@@ -149,16 +149,22 @@ use std::collections::BTreeMap;
 
 use super::entailment::{PermissionEvidence, PermissionRangePartition, ProvedAffineIndexMap};
 use super::model::{
-    BindingId, CheckedArrayRoot, CheckedBooleanOperation, CheckedContainerRoot, CheckedExpression,
-    CheckedFunction, CheckedIntegerOperation, CheckedLoopId, CheckedMeasure, CheckedPlaceStep,
-    CheckedRangeElementPlace, CheckedRangeSource, CheckedSetTarget, CheckedStatement, CheckedType,
-    CheckedValue, FunctionId, WindowShape, expression_children,
+    BindingId, CheckedArrayRoot, CheckedContainerRoot, CheckedExpression, CheckedFunction,
+    CheckedLoopId, CheckedMeasure, CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeSource,
+    CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue, FunctionId, WindowShape,
+    expression_children,
 };
+use super::overlap::recognize::{
+    CallProjection, argument_places, boolean_combine, call_projection, collect_introduced,
+    combine_of, container_steps, field_steps, indexed_parts, integer_combine, named_binding,
+    nested_bodies, operation_arguments, reference_root, same_element_root, same_update_atom,
+    same_update_path, statement_value, visit_read_bindings,
+};
+use super::overlap::storage::entered_maps;
+use super::overlap::{IndexedCall, IndexedFamilyKind, IndexedReduction, LoopCombine, SharedWrite};
 use super::permission::{
-    CallProjection, Footprint, HandleWrite, Program, argument_places, binding_read_projection,
-    call_projection, collect_operand_reads, container_steps, entered_maps, field_steps, key_places,
-    match_referents, named_binding, place_offsets, set_target_place, target_offsets,
-    visit_read_bindings,
+    Footprint, HandleWrite, Program, binding_read_projection, collect_operand_reads, key_places,
+    match_referents, place_offsets, set_target_place, target_offsets,
 };
 use super::places::{CaptureId, CapturedTerm, CapturedValue, PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
@@ -179,17 +185,16 @@ pub(crate) struct LoopPermission {
     /// It is never anything but [`SplitAdvice::None`] for a permitted loop,
     /// which needs no rewrite.
     pub(crate) split_advice: SplitAdvice,
-    /// What actualizing this permission needs from the judgment, present for
-    /// a permitted independent map or one-accumulator reduction.
-    ///
-    /// The judgment does not decide that anything is emitted: lowering reads
-    /// this, applies its own emission conditions, and may still decline.
-    pub(crate) actualization: Option<LoopActualization>,
+    /// Whether a permitted loop carries an indexed root.
+    pub(crate) indexed: bool,
+    /// The writes of a permitted loop to a cell two iterations may both
+    /// write.
+    pub(crate) shared: Vec<SharedWrite>,
+    /// Whether the body writes storage that is not its iteration's own.
+    pub(crate) outlives: bool,
     /// Resolved places written by the body, retained for capture permissions
     /// in the context executing an actualized chunk.
     pub(crate) written_places: Vec<ResolvedPlace>,
-    /// Indexed roots live through the structured join; lengths are read at entry.
-    pub(crate) indexed: Vec<IndexedReduction>,
 }
 
 /// The ledger's statement about a hand-written split of a refused loop.
@@ -223,93 +228,6 @@ impl LoopPermission {
     pub(crate) fn deny(&mut self, denial: LoopDenial) {
         self.verdict = LoopVerdict::Denied(denial);
         self.split_advice = SplitAdvice::None;
-        self.actualization = None;
-    }
-
-    /// Retained writes conservatively overlap this resolved selection using
-    /// the ordinary place relation; lowering adds no separation proof.
-    pub(crate) fn writes_overlap(&self, place: &ResolvedPlace) -> bool {
-        self.written_places
-            .iter()
-            .any(|written| super::places::places_overlap(&UnprovedSeparations, place, written))
-    }
-}
-
-/// The two disjoint actualization shapes produced by the counted judgment.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum LoopActualization {
-    IndependentMap,
-    Reduction {
-        accumulator: BindingId,
-        combine: LoopCombine,
-    },
-}
-
-/// A checked indexed family and its scalar cell projection. The root is
-/// borrowed until the split joins; private cells acquire no cleanup authority.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct IndexedReduction {
-    pub(crate) root: CheckedContainerRoot,
-    pub(crate) fields: Vec<u32>,
-    pub(crate) value_type: CheckedType,
-    pub(crate) kind: IndexedFamilyKind,
-    /// Calls updating this family; phase 2 uses their referent substitutions.
-    pub(crate) calls: Vec<IndexedCall>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct IndexedCall {
-    pub(crate) call: NodePath,
-    pub(crate) function: FunctionId,
-    pub(crate) argument: usize,
-    /// This family's storage path relative to the callee parameter's referent.
-    pub(crate) callee_root: CheckedContainerRoot,
-    /// The actual reference's resolved prefix in the caller. Appending the
-    /// callee root path yields the enclosing IndexedReduction's root; its
-    /// fields are the unchanged callee-to-caller cell projection.
-    pub(crate) actual: ResolvedPlace,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum IndexedFamilyKind {
-    Reduce { op: LoopCombine },
-    Mark { constant: CheckedValue },
-}
-
-/// The closed set of operations an accumulator may be combined under: exactly
-/// those [PAR-2] admits, named once so the judgment, the ledger, and the
-/// emitted combination tree cannot hold three drifting copies of it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum LoopCombine {
-    AddWrap,
-    AddSaturating,
-    MultiplyWrap,
-    BitAnd,
-    BitOr,
-    BitXor,
-    Minimum,
-    Maximum,
-    And,
-    Or,
-    ExclusiveOr,
-}
-
-impl LoopCombine {
-    /// The [OP-1] spelling the ledger prints.
-    pub(crate) const fn spelling(self) -> &'static str {
-        match self {
-            Self::AddWrap => "+wrap",
-            Self::AddSaturating => "+sat",
-            Self::MultiplyWrap => "*wrap",
-            Self::BitAnd => "iand",
-            Self::BitOr => "ior",
-            Self::BitXor => "ixor",
-            Self::Minimum => "imin",
-            Self::Maximum => "imax",
-            Self::And => "band",
-            Self::Or => "bor",
-            Self::ExclusiveOr => "bxor",
-        }
     }
 }
 
@@ -678,17 +596,24 @@ fn judge<'check>(
     );
     survey.introduce(body);
     survey.select_indexed_roots(body);
+    let reduced = |root: &IndexedAccumulator| {
+        root.needs_reduction
+            || survey.indexed.iter().any(|other| {
+                same_element_root(&other.origin, &root.origin) && other.map != root.map
+            })
+    };
+    let shared = survey
+        .indexed
+        .iter()
+        .filter(|root| reduced(root))
+        .flat_map(|root| root.writes.iter().cloned())
+        .collect::<Vec<_>>();
     // Selecting one family claims the entire root, including affine sibling
     // fields. Otherwise those siblings would still write shared storage.
     let selected = survey
         .indexed
         .iter()
-        .filter(|root| {
-            root.needs_reduction
-                || survey.indexed.iter().any(|other| {
-                    same_element_root(&other.origin, &root.origin) && other.map != root.map
-                })
-        })
+        .filter(|root| reduced(root))
         .flat_map(|root| survey.places.resolve(PlaceRoot::Binding(root.binding), &[]))
         .collect::<Vec<_>>();
     let remap = survey
@@ -719,6 +644,7 @@ fn judge<'check>(
                 .overlaps(&UnprovedSeparations, origin, &root.origin)
         })
     });
+    survey.shared_updates = shared;
     survey.walk(body, 0);
     survey.finish(statement)
 }
@@ -844,6 +770,8 @@ struct IndexedAccumulator {
     kind: Option<IndexedFamilyKind>,
     updates: usize,
     statement: NodePath,
+    /// Every write that updates it.
+    writes: Vec<SharedWrite>,
     calls: Vec<IndexedCall>,
 }
 
@@ -894,6 +822,8 @@ struct Survey<'check, 'run> {
     reads: Vec<ReadOccurrence>,
     accumulates: Vec<Accumulate>,
     indexed: Vec<IndexedAccumulator>,
+    /// The updates of the indexed roots whose cells two iterations may share.
+    shared_updates: Vec<SharedWrite>,
     indexed_denial: Option<LoopDenial>,
     indexed_temporaries: Vec<(BindingId, NodePath, bool)>,
     /// Unlike the retained write set, this records repeated commits too.
@@ -945,6 +875,7 @@ impl<'check, 'run> Survey<'check, 'run> {
             reads: Vec::new(),
             accumulates: Vec::new(),
             indexed: Vec::new(),
+            shared_updates: Vec::new(),
             indexed_denial: None,
             indexed_temporaries: Vec::new(),
             write_events: Vec::new(),
@@ -1000,6 +931,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                 }) {
                     let existing = &mut self.indexed[position];
                     existing.needs_reduction |= map.is_none() || existing.map != map;
+                    existing.writes.push(SharedWrite { node: node_path.clone(), argument: None });
                     self.retain_indexed_owner(position, root, binding);
                 } else {
                     self.indexed.push(IndexedAccumulator {
@@ -1013,6 +945,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                         kind: None,
                         updates: 0,
                         statement: node_path.clone(),
+                        writes: vec![SharedWrite { node: node_path.clone(), argument: None }],
                         calls: Vec::new(),
                     });
                 }
@@ -1180,12 +1113,17 @@ impl<'check, 'run> Survey<'check, 'run> {
                             kind: None,
                             updates: 0,
                             statement: call.call.clone(),
+                            writes: Vec::new(),
                             calls: Vec::new(),
                         });
                         self.indexed.len() - 1
                     });
                 self.retain_indexed_owner(position, root, binding);
                 self.indexed[position].needs_reduction = true;
+                self.indexed[position].writes.push(SharedWrite {
+                    node: call.call.clone(),
+                    argument: Some(argument),
+                });
                 self.indexed[position].calls.push(mapping);
                 mapped.push((position, family.kind));
             }
@@ -2980,26 +2918,6 @@ impl<'check, 'run> Survey<'check, 'run> {
             } else {
                 SplitAdvice::None
             };
-        // A stateless loop is not a map merely because it is permitted. An
-        // admitted element family is the positive witness which selects
-        // IndependentMap; an accumulator selects Reduction, including a
-        // reduction whose body also contains independent element maps.
-        let actualization = if denial.is_some() {
-            None
-        } else if let Some(accumulate) = self.accumulates.first() {
-            Some(LoopActualization::Reduction {
-                accumulator: accumulate.binding,
-                combine: accumulate.combine,
-            })
-        } else if self.indexed.is_empty()
-            && self.element_writes.is_empty()
-            && self.certified_writes.is_empty()
-            && !self.range_references.iter().any(|range| range.written)
-        {
-            None
-        } else {
-            Some(LoopActualization::IndependentMap)
-        };
         let permitted = denial.is_none();
         let verdict = match denial {
             Some(denial) => LoopVerdict::Denied(denial),
@@ -3010,9 +2928,20 @@ impl<'check, 'run> Survey<'check, 'run> {
             verdict,
             combines,
             split_advice,
-            actualization,
-            indexed: if permitted {
-                self.indexed_payload()
+            indexed: permitted && !self.indexed.is_empty(),
+            outlives: self
+                .written_places
+                .iter()
+                .any(|place| !self.is_iteration_own(place)),
+            shared: if permitted {
+                self.accumulates
+                    .into_iter()
+                    .map(|accumulate| SharedWrite {
+                        node: accumulate.statement,
+                        argument: None,
+                    })
+                    .chain(self.shared_updates)
+                    .collect()
             } else {
                 Vec::new()
             },
@@ -3470,18 +3399,6 @@ fn range_element_subscripts(place: &CheckedRangeElementPlace) -> Vec<(&NodePath,
         .collect()
 }
 
-/// Whether two mapped roots positively name the same storage.
-///
-/// Raw captured-value equality includes the source occurrence even for
-/// literals and named constants. [OWN-7]'s positive identity deliberately
-/// ignores that occurrence for value-determined indices while retaining it
-/// for binding and opaque captures, which is the distinction `contains`
-/// already implements. Equal depth keeps this from treating a prefix as the
-/// same mapped collection.
-fn same_element_root(left: &ResolvedPlace, right: &ResolvedPlace) -> bool {
-    left.path.len() == right.path.len() && left.contains(right)
-}
-
 /// Whether a checked type is a `Ring` [TYPE-9].
 ///
 /// A `Ring` subscript selects the slot `(r.head + i) mod r.cap` [WIN-1], a
@@ -3498,307 +3415,6 @@ const fn checked_type_is_ring(ty: CheckedType) -> bool {
     )
 }
 
-/// Typed atom identity within a single set statement. Unlike a stored
-/// reference capture, both evaluations occur before the same commit and
-/// GRAM-9 admits no intervening call. This is not an index injectivity proof.
-fn same_update_atom(left: &CheckedExpression, right: &CheckedExpression) -> bool {
-    match (left, right) {
-        (
-            CheckedExpression::Binding { binding: a, .. },
-            CheckedExpression::Binding { binding: b, .. },
-        ) => a == b,
-        (CheckedExpression::Constant(a), CheckedExpression::Constant(b)) => a == b,
-        (
-            CheckedExpression::DerefAddressed { binding: a, .. },
-            CheckedExpression::DerefAddressed { binding: b, .. },
-        ) => a == b,
-        (
-            CheckedExpression::ContainerMeasure {
-                measure: am,
-                root: a,
-            },
-            CheckedExpression::ContainerMeasure {
-                measure: bm,
-                root: b,
-            },
-        ) => am == bm && a.root == b.root && same_update_path(&a.path, &b.path),
-        (
-            CheckedExpression::ArrayMeasure {
-                measure: am,
-                root: a,
-                ..
-            },
-            CheckedExpression::ArrayMeasure {
-                measure: bm,
-                root: b,
-                ..
-            },
-        ) => am == bm && a == b,
-        (
-            CheckedExpression::RangeMeasure {
-                measure: am,
-                root: a,
-            },
-            CheckedExpression::RangeMeasure {
-                measure: bm,
-                root: b,
-            },
-        ) => am == bm && a == b,
-        (
-            CheckedExpression::BufferMeasure {
-                measure: am,
-                root: a,
-            },
-            CheckedExpression::BufferMeasure {
-                measure: bm,
-                root: b,
-            },
-        ) => am == bm && a.binding == b.binding && same_update_path(&a.path, &b.path),
-        (
-            CheckedExpression::RangeElementMeasure {
-                measure: am,
-                place: a,
-                ..
-            },
-            CheckedExpression::RangeElementMeasure {
-                measure: bm,
-                place: b,
-                ..
-            },
-        ) => {
-            am == bm
-                && a.root == b.root
-                && same_update_atom(&a.offset, &b.offset)
-                && same_update_path(&a.path, &b.path)
-        }
-        (
-            CheckedExpression::NamedConstant { declaration: a, .. },
-            CheckedExpression::NamedConstant { declaration: b, .. },
-        ) => a == b,
-        (
-            CheckedExpression::Project {
-                binding: a,
-                fields: ap,
-                ..
-            },
-            CheckedExpression::Project {
-                binding: b,
-                fields: bp,
-                ..
-            },
-        ) => a == b && ap == bp,
-        (
-            CheckedExpression::ReadStorage { root: a, .. },
-            CheckedExpression::ReadStorage { root: b, .. },
-        ) => a.root == b.root && same_update_path(&a.path, &b.path),
-        (
-            CheckedExpression::ArrayIndex {
-                root: a,
-                offset: ai,
-                ..
-            },
-            CheckedExpression::ArrayIndex {
-                root: b,
-                offset: bi,
-                ..
-            },
-        ) => a == b && same_update_atom(ai, bi),
-        (
-            CheckedExpression::BufferIndex {
-                root: a,
-                offset: ai,
-                ..
-            },
-            CheckedExpression::BufferIndex {
-                root: b,
-                offset: bi,
-                ..
-            },
-        ) => {
-            a.binding == b.binding && same_update_path(&a.path, &b.path) && same_update_atom(ai, bi)
-        }
-        (
-            CheckedExpression::RangeIndex { place: a, .. },
-            CheckedExpression::RangeIndex { place: b, .. },
-        ) => {
-            a.root == b.root
-                && same_update_atom(&a.offset, &b.offset)
-                && same_update_path(&a.path, &b.path)
-        }
-        _ => false,
-    }
-}
-
-fn same_update_path(left: &[CheckedPlaceStep], right: &[CheckedPlaceStep]) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|(a, b)| match (a, b) {
-            (CheckedPlaceStep::Subscript(a), CheckedPlaceStep::Subscript(b)) => {
-                a.base_type == b.base_type && same_update_atom(&a.offset, &b.offset)
-            }
-            _ => a == b,
-        })
-}
-
-/// The value evaluated by a statement; nested blocks are surveyed separately.
-fn statement_value(statement: &CheckedStatement) -> Option<&CheckedExpression> {
-    match statement {
-        CheckedStatement::Let { value, .. }
-        | CheckedStatement::DestructuringLet { value, .. }
-        | CheckedStatement::Set { value, .. }
-        | CheckedStatement::Evaluate { value, .. }
-        | CheckedStatement::DropExpression { value, .. }
-        | CheckedStatement::Return { value, .. }
-        | CheckedStatement::Give { value, .. } => Some(value),
-        CheckedStatement::PropagateLet { scrutinee, .. }
-        | CheckedStatement::Match { scrutinee, .. }
-        | CheckedStatement::ValueMatchLet { scrutinee, .. } => Some(scrutinee),
-        CheckedStatement::Proof(_)
-        | CheckedStatement::Continue { .. }
-        | CheckedStatement::Break { .. }
-        | CheckedStatement::CountedRange { .. }
-        | CheckedStatement::Loop { .. }
-        | CheckedStatement::Atomic { .. } => None,
-    }
-}
-
-fn reference_root(value: &CheckedExpression, places: &PlaceMap) -> Option<CheckedContainerRoot> {
-    match value {
-        CheckedExpression::BorrowAddressed { root, .. } => Some(root.clone()),
-        CheckedExpression::Binding { binding, ty, .. } if places.is_reference(*binding) => {
-            Some(CheckedContainerRoot {
-                root: PlaceRoot::Binding(*binding),
-                path: Vec::new(),
-                ty: *ty,
-                proof_base: None,
-            })
-        }
-        _ => None,
-    }
-}
-
-fn operation_arguments(value: &CheckedExpression) -> Option<&[CheckedExpression]> {
-    match value {
-        CheckedExpression::IntegerOperation { arguments, .. }
-        | CheckedExpression::BooleanOperation { arguments, .. } => Some(arguments),
-        _ => None,
-    }
-}
-
-/// The combine of `set acc = <op>(acc, rest)`, when `op` is one of those
-/// [PAR-2] admits and `rest` reaches `acc` nowhere.
-fn combine_of(accumulator: BindingId, value: &CheckedExpression) -> Option<LoopCombine> {
-    let (combine, arguments) = match value {
-        CheckedExpression::IntegerOperation {
-            operation,
-            operand_type,
-            arguments,
-            ..
-        } => (integer_combine(*operation, *operand_type)?, arguments),
-        CheckedExpression::BooleanOperation {
-            operation,
-            arguments,
-            ..
-        } => (boolean_combine(*operation)?, arguments),
-        _ => return None,
-    };
-    let [left, right] = arguments.as_slice() else {
-        return None;
-    };
-    // Exactly one operand is the accumulator read, and the other reaches it
-    // nowhere: `acc = acc + f(acc)` is not a reduction. Both operand
-    // positions are accepted, which is sound only because every admitted
-    // operation is commutative as well as associative; admitting a
-    // non-commutative associative operation would silently turn a right fold
-    // into a left fold and must fix the position instead.
-    let carried = [(left, right), (right, left)]
-        .into_iter()
-        .find(|(operand, _)| reads_only(operand, accumulator))?;
-    let mut mentioned = false;
-    visit_read_bindings(carried.1, &mut |binding| {
-        mentioned |= binding == accumulator;
-    });
-    if mentioned {
-        return None;
-    }
-    Some(combine)
-}
-
-/// Whether one operand is exactly a read of this binding.
-fn reads_only(operand: &CheckedExpression, binding: BindingId) -> bool {
-    matches!(operand, CheckedExpression::Binding { binding: read, .. } if *read == binding)
-}
-
-/// The integer operations [PAR-2] admits at this operand type.
-///
-/// The list is closed and every entry is here for the same stated reason:
-/// each is total, associative, and commutative on the complete value set of
-/// its type and carries a two-sided identity, so regrouping its applications
-/// produces the same bits. `+`, `+defined`, and `+checked` are associative in
-/// Z and are still absent, because each application attaches a domain
-/// obligation or a `Result` route that regrouping moves. Unsigned `+sat`
-/// computes min(sum, max); signed `+sat` can move its clamp under regrouping.
-const fn integer_combine(
-    operation: CheckedIntegerOperation,
-    ty: CheckedType,
-) -> Option<LoopCombine> {
-    Some(match operation {
-        CheckedIntegerOperation::AddWrap => LoopCombine::AddWrap,
-        CheckedIntegerOperation::AddSaturating if matches!(ty, CheckedType::Integer(integer) if !integer.signed()) => {
-            LoopCombine::AddSaturating
-        }
-        CheckedIntegerOperation::MultiplyWrap => LoopCombine::MultiplyWrap,
-        CheckedIntegerOperation::BitAnd => LoopCombine::BitAnd,
-        CheckedIntegerOperation::BitOr => LoopCombine::BitOr,
-        CheckedIntegerOperation::BitXor => LoopCombine::BitXor,
-        CheckedIntegerOperation::Minimum => LoopCombine::Minimum,
-        CheckedIntegerOperation::Maximum => LoopCombine::Maximum,
-        _ => return None,
-    })
-}
-
-/// The three boolean operations [PAR-2] admits. `not` is unary and no
-/// combine.
-const fn boolean_combine(operation: CheckedBooleanOperation) -> Option<LoopCombine> {
-    Some(match operation {
-        CheckedBooleanOperation::And => LoopCombine::And,
-        CheckedBooleanOperation::Or => LoopCombine::Or,
-        CheckedBooleanOperation::ExclusiveOr => LoopCombine::ExclusiveOr,
-        CheckedBooleanOperation::Not => return None,
-    })
-}
-
-/// Every binding one block and its nested blocks introduce, appended in
-/// source order.
-pub(super) fn collect_introduced(statements: &[CheckedStatement], out: &mut Vec<BindingId>) {
-    for statement in statements {
-        match statement {
-            CheckedStatement::Let { binding, .. }
-            | CheckedStatement::PropagateLet { binding, .. }
-            | CheckedStatement::ValueMatchLet { binding, .. } => out.push(*binding),
-            CheckedStatement::DestructuringLet { bindings, .. } => {
-                out.extend(bindings.iter().map(|(binding, _, _)| *binding));
-            }
-            CheckedStatement::CountedRange { binder, .. } => out.push(*binder),
-            CheckedStatement::Atomic { targets, .. } => {
-                out.extend(targets.iter().map(|t| t.binding))
-            }
-            _ => {}
-        }
-        if let CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } =
-            statement
-        {
-            for arm in arms {
-                for arm_binder in &arm.binders {
-                    out.push(arm_binder.binding);
-                }
-            }
-        }
-        for nested in nested_bodies(statement) {
-            collect_introduced(nested, out);
-        }
-    }
-}
-
 /// Every loop one block opens inside itself, by loop identity.
 fn collect_inner_loops(statements: &[CheckedStatement], out: &mut Vec<u32>) {
     for statement in statements {
@@ -3813,37 +3429,3 @@ fn collect_inner_loops(statements: &[CheckedStatement], out: &mut Vec<u32>) {
     }
 }
 
-/// Every block a statement owns.
-fn nested_bodies(statement: &CheckedStatement) -> Vec<&[CheckedStatement]> {
-    match statement {
-        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
-            arms.iter().map(|arm| arm.body.as_slice()).collect()
-        }
-        CheckedStatement::Loop { body, .. }
-        | CheckedStatement::CountedRange { body, .. }
-        | CheckedStatement::Atomic { body, .. } => vec![body.as_slice()],
-        _ => Vec::new(),
-    }
-}
-
-/// Exactly one subscript, followed only by record fields. Keeping the root
-/// separate from its projection makes sibling families share one read policy.
-fn indexed_parts(
-    target: &CheckedContainerRoot,
-) -> Option<(usize, &super::model::CheckedPlaceSubscript, Vec<u32>)> {
-    let position = target
-        .path
-        .iter()
-        .position(|step| matches!(step, CheckedPlaceStep::Subscript(_)))?;
-    let CheckedPlaceStep::Subscript(index) = &target.path[position] else {
-        return None;
-    };
-    let fields = target.path[position + 1..]
-        .iter()
-        .map(|step| match step {
-            CheckedPlaceStep::Field(field) => Some(*field),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some((position, index, fields))
-}

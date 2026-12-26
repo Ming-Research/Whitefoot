@@ -272,7 +272,7 @@ def ArrivalAt.capture {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) :
 
 /-- A write can replace neither an observed value nor the prefix
 supporting it. A sibling field can still be written. At a call the length an
-element is looked up by is passed over, since it overlaps no element [WIN-2]:
+element or a segment is looked up by is passed over, since it overlaps neither [WIN-2]:
 `lookupsKept` says that the lookup finds what it found. A write of the
 function's own is compared with it, since no such write reaches a measure
 [TYPE-2]. -/
@@ -794,9 +794,16 @@ substitution. In particular the spellings i and j are distinct
 even when their arguments happen to hold the same integer. -/
 abbrev DeclaredStep := Sum SStep SRowSelection
 
+/-- The step a selection is in a declared path. A segment is written as an
+element is, and two of them are compared by their positions as two elements
+are. -/
+def SRowSelection.declared : SRowSelection → List DeclaredStep
+  | .whole => []
+  | .segment i => [.inl (.index i)]
+  | sel => [.inr sel]
+
 def RowRegion.declared (r : RowRegion) : List DeclaredStep :=
-  r.path.map Sum.inl ++ (if r.selection == .whole then [] else [Sum.inr r.selection]) ++
-    r.suffix.map Sum.inl
+  r.path.map Sum.inl ++ r.selection.declared ++ r.suffix.map Sum.inl
 
 def DeclaredStep.fixedOverlap : DeclaredStep → DeclaredStep → Bool
   | .inl (.payload x _), .inl (.payload y _) => x != y
@@ -1191,11 +1198,12 @@ def shownAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arri
             partAlike (contentValue (evalAll σ v st) ver) (captureContents a.store h) part
     | _, _ => false
 
-/-- Whether each element the state looks up in a formal's referent after a call
-is found where it was found before, or was not found then either. A call may
-write the length by which another reference's element is looked up, which
-`protectedApart` passes over: the element read there lies below the length at
-every point, or the call would bring it into view or take it away. A length
+/-- Whether each element and segment the state looks up in a formal's referent
+after a call is found where it was found before, or was not found then either.
+A call may write the length by which another reference's element or segment is
+looked up, which `protectedApart` passes over: what is read there lies below
+the length at every point, or the call would bring it into view or take it
+away. A length
 the call writes through the same reference is what that reference's version has
 after the call, so the lookup may change with it. -/
 def lookupsKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (written : List (String × Place)) : Bool :=
@@ -1732,7 +1740,8 @@ is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
 measure `len`, outside which a subscript selects no slot, the length lies where
-the type says and bears on a subscript only by whether it admits the position,
+the type says and bears on a subscript, of an element or a segment, only by
+whether it admits the position,
 a measure lies in a word inside its value, the parts of a value lie apart from one another and
 from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
@@ -1809,6 +1818,12 @@ structure StateLaws (σ : StateSetting) : Prop where
     (∀ p, σ.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) →
     (∀ p ∈ layoutPaths σ ty a (.slot z), σ.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) →
     SameLayout σ ty a b (.slot z)
+  /-- So does the count of the segments on the lookup of a segment: the slots
+  of a position below it are told by the boundaries [OP-13] (L3). -/
+  segment_admitted : ∀ (ty : σ.Ty) (a b : Owned) (z : Int), a.tag? = b.tag? → a.partCount = b.partCount →
+    (∀ p, σ.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) →
+    (∀ p ∈ layoutPaths σ ty a (.segment z), σ.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) →
+    SameLayout σ ty a b (.segment z)
   /-- L3 lays the parts of a value out apart from one another and from the
   words a lookup reads, so a write of a part changes no other part and
   no layout; and it gives a type with elements neither fields nor payload

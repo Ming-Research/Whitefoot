@@ -1454,7 +1454,7 @@ and a measure overlaps no slot [WIN-2]. The places the entries declare are
 compared, those of a measure included, so a row that writes an element and a
 length inside the same element is refused. With what a call writes,
 `PlaceApart` compares such a word where it is not the length of an element's
-lookup; [1997.md](LEAN-L8/1997.md) gives the limit this leaves. Widening grants no new symbolic read.
+or a segment's lookup ([1997.md](LEAN-L8/1997.md), [2070.md](LEAN-L8/2070.md)). Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
 arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
@@ -2399,11 +2399,11 @@ formal, a length or a value with another tag.
   call is made (L4's validity of a reference), so no other argument leads to
   that slot or below it. Another argument can still name the whole window and
   write the slot as `next`. That entry's lookup reads the length the call
-  writes. `callCompared` does not refuse the pair for that word, so here the
-  limit `LookupLengthsRead` is needed until #2070 where the part is a window
-  part, a page or a segment. The limit asks that the other
-  argument's row or contract read the length openly, and `callCompared` then
-  compares the two declared places and refuses the pair.
+  writes. `callCompared` does not refuse the pair for that word. Where the part
+  is a window part or a page, the other argument's row names the length too
+  (`rowLengths`, `StateCallLengths.lean`), and `callCompared` then compares the
+  two declared places and refuses the pair. Of an element or a segment the
+  lookup takes only whether the length admits it (`lookupsKept`).
 - After a new tag, the part lies below a value the row writes through the
   formal, and `callCompared` refuses another argument's write at or below it.
 
