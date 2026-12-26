@@ -20,13 +20,11 @@ open DescribeProof DescribeProof.Formed
 
 /-- A name given at phase 0 is the one an exit gives. -/
 theorem zero_name (pos : SPos) (tag : String) : s!"{pos}.{0} {tag}" = s!"{pos}.0 {tag}" := by
-  have zero : (toString (0 : Nat)).toList = ['0'] := by decide +kernel
-  have digit : "0".toList = ['0'] := by decide +kernel
-  have both : ".0 ".toList = ['.', '0', ' '] := by decide +kernel
-  have dot : ".".toList = ['.'] := by decide +kernel
-  have gap : " ".toList = [' '] := by decide +kernel
-  refine String.toList_injective ?_
-  simp [String.toList_append, zero, digit, both, dot, gap]
+  have digit : toString (0 : Nat) = "0" := by decide +kernel
+  have joined : "." ++ "0" ++ " " = ".0 " := by decide +kernel
+  show toString pos ++ "." ++ toString (0 : Nat) ++ " " ++ tag = toString pos ++ ".0 " ++ tag
+  rw [digit, ← joined]
+  simp only [String.append_assoc]
 
 /-- No named constant's root is a hidden binding. -/
 theorem constant_hidden (c x : String) (pos : SPos) : State.constRootName c ≠ hiddenName x pos := by
@@ -131,13 +129,12 @@ theorem one_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "return_stmt
     stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
       withExpr prm src act pi.scope pi.fuel e fun h =>
         returningRow prm src fn ⟨name, pos, 0, caller⟩ act pi.stmt [h] := by
-  have zero : ((0 == 0) || (0 == 16)) = true := rfl
   have first : (0 == 1) = false := rfl
   unfold returningRow
   first
-    | (simp only [stmtRow, early0, kind, one, tail, call, object, library, zero, first, Bool.true_or,
+    | (simp only [stmtRow, early0, kind, one, tail, call, object, library, first, Bool.true_or,
         beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; done)
-    | (simp only [stmtRow, early0, kind, one, tail, call, object, library, zero, first, Bool.true_or,
+    | (simp only [stmtRow, early0, kind, one, tail, call, object, library, first, Bool.true_or,
         beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; rfl)
 
 end Edges

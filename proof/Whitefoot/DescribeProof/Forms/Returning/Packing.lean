@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.StateProof.Extend
+import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.Values
 
 /-!
@@ -48,7 +49,7 @@ theorem construct_content (laws : StateLaws σ) {st : State σ} (wf : st.WellFor
       some (.owned (.agg false tag (Parts.ofList (ws.map some)))) := by
   have formed' : (st.fresh name && fields.all fun f => st.readsVal f.2) = true := formed
   have fresh : st.fresh name = true := (Bool.and_eq_true_iff.1 formed').1
-  have wf' := (perform_wf transfersExtend laws wf formed).2
+  have wf' := (ValueActs.perform_wf transfersExtend laws wf formed).2
   have nodes : (st.perform (.construct name tag fields ty)).nodes =
       ⟨name, .val (.construct tag (fields.map fun (s, x) => (s, st.canon x))), ty⟩ :: st.nodes :=
     addValue_new_nodes st name _ ty (fresh_parts fresh).1
@@ -194,9 +195,14 @@ theorem does_exprs (expressions : ExpressionsTake R src env m prior) (laws : Sta
           (R.setting src).truth fuel (nm i) e) fun ps => ∀ p ∈ ps, Rootless p.1 :=
         gives_mapM l fun ⟨_, _⟩ _ y found => expr_rootless (x := y.2) found
       exact all _ others p mem
-    refine does_expr (k := fun h => withExprs (R.params src) (R.source src) f.readAct rd.names fuel (l.map (·.1))
-      fun hs => k (h :: hs)) expressions ready at_ fn_ reads (inside (e, i) List.mem_cons_self) one along edge.before
-      stood ?_
+    have here : (pos, w e) ∈ typedExprs fn := inside (e, i) List.mem_cons_self
+    have stood : Stood R src m s f st0 strand (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e
+        fun h => withExprs (R.params src) (R.source src) f.readAct rd.names fuel (l.map fun x => x.1)
+          fun hs => k (h :: hs)) acc done a := stood
+    show Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e
+      fun h => withExprs (R.params src) (R.source src) f.readAct rd.names fuel (l.map fun x => x.1)
+        fun hs => k (h :: hs)) a.store acc
+    refine does_expr expressions ready at_ fn_ reads here one along edge.before stood ?_
     intro h b out acc along' taken stood says
     refine does_exprs expressions laws wf formed ready at_ fn_ reads nm l
       (fun x mem => inside x (List.mem_cons_of_mem _ mem)) others along' edge stood ?_
@@ -220,7 +226,7 @@ theorem does_exprs (expressions : ExpressionsTake R src env m prior) (laws : Sta
       obtain ⟨after, there⟩ := edge
       have all := formed _ _ there
       rw [actsFormed_append, Bool.and_eq_true] at all
-      have parts_ := StateProof.Identities.acts_ok laws (done ++ acts) st0 wf
+      have parts_ := Identities.acts_ok laws (done ++ acts) st0 wf
         (formed (done ++ acts) (more.flatMap (·.1) ++ after) (by rw [← List.append_assoc]; exact there))
       have formed' : (st0.applyAll (done ++ acts)).actsFormed (more.flatMap (·.1)) = true := all.2
       have kept := rootless_kept laws taken' parts_.2 formed' (rootless_flat rootless) says v holds

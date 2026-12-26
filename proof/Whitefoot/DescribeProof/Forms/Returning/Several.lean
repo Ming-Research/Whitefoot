@@ -99,12 +99,11 @@ theorem several_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "return_
     stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
       withExprs prm src act pi.scope pi.fuel es
         (returningRow prm src fn ⟨name, pos, 0, caller⟩ act pi.stmt) := by
-  have zero : ((0 == 0) || (0 == 16)) = true := rfl
   rcases es with _ | ⟨e1, _ | ⟨e2, rest⟩⟩
-  · simp only [stmtRow, early0, kind, listed, zero, Bool.true_or, beq_self_eq_true, ↓reduceIte]
+  · simp only [stmtRow, early0, kind, listed, Bool.true_or, beq_self_eq_true, ↓reduceIte]
     all_goals rfl
   · exact absurd rfl (several e1)
-  · simp only [stmtRow, early0, kind, listed, zero, Bool.true_or, beq_self_eq_true, ↓reduceIte]
+  · simp only [stmtRow, early0, kind, listed, Bool.true_or, beq_self_eq_true, ↓reduceIte]
     all_goals rfl
 
 end Edges
