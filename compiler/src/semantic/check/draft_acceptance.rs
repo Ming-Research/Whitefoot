@@ -449,7 +449,7 @@ impl TypeContext<'_> {
 
     /// [REL-5] the rejection at `node` of a postcondition no exit selects.
     fn unselected_at(&self, node: &NodePath) -> CheckStop {
-        match self.no_selected_exit(SemanticRule::Rel5, node) {
+        match self.no_selected_exit(node) {
             Ok(issue) => CheckStop::source_issue(issue),
             Err(stop) => stop,
         }
@@ -607,6 +607,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -665,6 +666,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -720,6 +722,7 @@ impl TypeContext<'_> {
             location: self.declarations.node_location(&record.site)?,
             kind,
             request: None,
+            unformed: None,
         })
     }
 
@@ -772,7 +775,7 @@ impl TypeContext<'_> {
         let Some((place, clause)) = relation_of(record) else {
             return Ok(issue);
         };
-        let SemanticIssue { rule, location, kind, request } = issue;
+        let SemanticIssue { rule, location, kind, request, unformed } = issue;
         Ok(match kind {
             SemanticIssueKind::UndischargedBoundsObligation {
                 residual,
@@ -793,8 +796,9 @@ impl TypeContext<'_> {
                     mechanical_fix,
                 },
                 request,
+                unformed: None,
             },
-            kind => SemanticIssue { rule, location, kind, request },
+            kind => SemanticIssue { rule, location, kind, request, unformed },
         })
     }
 
@@ -816,6 +820,7 @@ impl TypeContext<'_> {
                 mechanical_fix: repair,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -852,6 +857,7 @@ impl TypeContext<'_> {
                     .join("; or "),
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -906,6 +912,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 

@@ -41,7 +41,7 @@ use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
+    Arguments, Oversized, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 use super::super::{
@@ -69,6 +69,9 @@ pub(super) struct Shadow {
     record: Option<Recorded>,
     /// The draft's rejection of a refused form, under the draft's rules.
     draft: Option<DraftStop>,
+    /// The place [TYPE-7] rejects, which the draft defines before [REL-5] and
+    /// which is the one such rule the formation finds itself.
+    preceded: Option<SemanticLocation>,
     /// Whether the relation is refused at a concrete instance of its generic
     /// declaration, where it states nothing [REL-3].
     inactive: bool,
@@ -204,9 +207,13 @@ impl Shadow {
                 elsewhere: recorded.elsewhere,
             });
         }
-        match self.draft {
-            Some(draft) if !draft.yields_to(&active) => Err(draft.stop),
-            _ => active,
+        match (self.draft, self.preceded, active) {
+            (Some(draft), _, active) if !draft.yields_to(&active) => Err(draft.stop),
+            (_, Some(location), Err(CheckStop::Issue(mut issue))) if issue.unformed.is_some() => {
+                (issue.rule, issue.location, issue.unformed) = (SemanticRule::Type7, location, None);
+                Err(CheckStop::Issue(issue))
+            }
+            (_, _, active) => active,
         }
     }
 }
@@ -320,9 +327,13 @@ impl Checker<'_, '_> {
             _ => None,
         };
         let draft = if draft && symbolic {
-            self.draft_rejection(site.site, &new)
+            self.draft_rejection(site.site, &new, text.oversized)
         } else {
             None
+        };
+        let preceded = match &new {
+            Err(FormationFailure::Preceded { node, .. }) => self.types.declarations.source_location(node).ok(),
+            _ => None,
         };
         let record = if recording {
             // The same scope under every other site's environment, which
@@ -336,7 +347,7 @@ impl Checker<'_, '_> {
         } else {
             None
         };
-        Some(Shadow { formed, record, draft, inactive, unformed: false, limit, met: met.into_inner() })
+        Some(Shadow { formed, record, draft, preceded, inactive, unformed: false, limit, met: met.into_inner() })
     }
 
     /// Whether the unit's contract table is filled for the new checker's
@@ -504,6 +515,7 @@ impl Checker<'_, '_> {
             formed: formed.is_ok(),
             record: None,
             draft,
+            preceded: None,
             inactive: !self.at_symbolic_instance(&site) && matches!(formed, Err(FormationFailure::Refused { .. })),
             unformed: false,
             limit: match formed {
@@ -625,7 +637,13 @@ impl Checker<'_, '_> {
                 Some(FormationFailure::Rangeless { node, base }) => Some(self.rangeless(node, *base)),
                 _ => None,
             });
-            return rangeless.map_or(Ok(None), Err);
+            return Err(match rangeless {
+                Some(stop) => stop,
+                None => match self.definition_not_formed(formations.map(|(failure, _)| failure), stop) {
+                    Some(stop) => stop,
+                    None => return Ok(None),
+                },
+            });
         };
         self.judge_reads(
             Judged {
@@ -652,6 +670,27 @@ impl Checker<'_, '_> {
             .declarations
             .unsupported_at(UnsupportedSemanticFeature::UnjudgedClause, at)
             .map(Some)
+    }
+
+    /// The draft's [REL-5] rejection of a contract definition the new
+    /// formation refuses in a requirement and in a postcondition, for the
+    /// active one's `stop` that says no more than that it is not formed. The
+    /// place is a requirement, whose roots a definition reads [REL-3].
+    fn definition_not_formed(&self, failures: [Option<FormationFailure>; 2], stop: &CheckStop) -> Option<CheckStop> {
+        let CheckStop::Issue(issue) = stop else {
+            return None;
+        };
+        // How a definition of too many nodes is made smaller is chosen where
+        // a clause names it.
+        let refused = |failure: &Option<FormationFailure>| {
+            matches!(failure, Some(FormationFailure::Refused { reason, .. }) if *reason != Refusal::TooManyNodes)
+        };
+        if issue.unformed.is_none() || !failures.iter().all(refused) {
+            return None;
+        }
+        let [failure, _] = failures;
+        let draft = self.draft_rejection(Site::Requires, &Err(failure?), None)?;
+        Some(draft.stop)
     }
 
     /// Why the new formation gives the contract definition written as
@@ -864,6 +903,7 @@ impl Checker<'_, '_> {
         &self,
         site: Site,
         new: &Result<Formed<Read>, FormationFailure>,
+        oversized: Option<Oversized>,
     ) -> Option<DraftStop> {
         let (node, reason, pending) = match new {
             Err(FormationFailure::Untyped { node, operand }) => {
@@ -905,6 +945,10 @@ impl Checker<'_, '_> {
             Site::HeaderInvariant => RelationPlace::LoopHeaderInvariant,
             Site::LocalInvariant => RelationPlace::LocalInvariant,
         };
+        let mechanical_fix = match oversized {
+            Some(form) => super::repairs::relation_too_large(form, place),
+            None => Some(super::repairs::relation_not_formed(reason)),
+        };
         let stop = self.types.declarations.issue_value(
             SemanticRule::Rel5,
             refused,
@@ -916,7 +960,7 @@ impl Checker<'_, '_> {
                 binding: pending.map(|read| read.binding.clone()),
                 declared_at: pending.map(|read| read.declaration.clone()),
                 join: pending.map(|read| read.join.clone()),
-                mechanical_fix: super::repairs::relation_not_formed(reason).map(str::to_owned),
+                mechanical_fix: mechanical_fix.map(str::to_owned),
             },
         );
         Some(DraftStop {
@@ -1956,8 +2000,7 @@ impl Env for Environment<'_, '_> {
 
     // The switch to the draft's rules (#480) makes this always false: it
     // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
-    // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
-    // repair of a relation of too many nodes (`repairs::relation_not_formed`).
+    // truth value, `kernel/sources/tests/truths.rs` among them.
     fn admits_bare_truth(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Active
     }

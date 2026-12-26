@@ -80,6 +80,7 @@ impl Checker<'_, '_> {
                 other_sites: Vec::new(),
             },
             request: None,
+            unformed: None,
         };
         let stop = self
             .types

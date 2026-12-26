@@ -45,6 +45,7 @@ mod permissions;
 mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
+mod relation_places;
 mod relation_shape_corners;
 mod relation_subscripts;
 mod requirement_subscripts;
@@ -1417,7 +1418,7 @@ fn the_draft_cites_the_specific_pending_read() {
             "let seen = pending;",
         ),
         (
-            "next/cases/wait3-neg-pending-target-before-step-comparison-step",
+            "cases/wait3-neg-pending-target-before-step",
             "pending",
             "let seen = pending;",
         ),

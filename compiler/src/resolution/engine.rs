@@ -298,7 +298,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     // [DIAG-1] fixes this order: complete unit-wide FN-8 admission precedes
     // declaration inventory, and only complete inventory permits lexical
     // resolution.
-    if let Some(issue) = check_clause_blocks(topology, &scopes)? {
+    if let Some(issue) = check_clause_blocks(topology, &scopes, syntax.classified_bundle().source_bundle().rule_set())? {
         return Err(BuildStop::Issue(Box::new(issue)));
     }
     // [GRAM-2]'s whole-unit heap-declaration position rule. The parser is
@@ -583,7 +583,8 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
                     set_target_attribution(topology, &scopes, &roles, &bare_set_targets, issue)?
                 }
                 crate::RuleSet::Draft => {
-                    function_binding_attribution(topology, &scopes, &roles, issue)?
+                    let issue = function_binding_attribution(topology, &scopes, &roles, issue)?;
+                    invariant_read_attribution(topology, &roles, issue)
                 }
             };
             return Err(BuildStop::Issue(Box::new(issue)));
@@ -973,6 +974,7 @@ fn set_target_attribution(
             ),
             spelling,
         },
+        unformed: None,
     })
 }
 
@@ -1027,6 +1029,30 @@ fn function_binding_attribution(
             },
             ..issue
         });
+    }
+}
+
+/// The draft's [REL-5] condition 1 names the place of the invariant whose
+/// read's root the lookup does not find.
+fn invariant_read_attribution(
+    topology: &FinalizedTopology,
+    roles: &[ClassifiedRole],
+    issue: ResolutionIssue,
+) -> ResolutionIssue {
+    if issue.rule != super::ResolutionRule::Rel5 {
+        return issue;
+    }
+    let mut at = roles.iter().find(|role| role.origin == issue.origin).map(|role| role.owner);
+    let mut place = None;
+    while let Some(record) = at.and_then(|node| topology.node(node))
+        && place.is_none()
+    {
+        place = crate::semantic::Unformed::place(record.production);
+        at = record.parent;
+    }
+    ResolutionIssue {
+        unformed: Some(crate::semantic::Unformed { place, condition: 1 }),
+        ..issue
     }
 }
 

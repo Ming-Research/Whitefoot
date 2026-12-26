@@ -459,6 +459,7 @@ impl<'unit> Checker<'_, 'unit> {
                     ),
                     kind: SemanticIssueKind::ReturnMismatch,
                     request: None,
+                    unformed: None,
                 }));
             }
             // [REF-3] a result ordinal is owned, so a reference written at

@@ -4,7 +4,8 @@
 //! reason a relation is not formed, its rejected source a conformance case
 //! the active checker refuses at the same relation where one writes it, or
 //! a source of its own where the case also declares a row its body does not
-//! need [EFF-2], which the alternatives could not keep. The last pairs are of a
+//! need [EFF-2], which the alternatives could not keep. A relation of too many
+//! nodes has its pairs in `draft_oversized`. The last pairs are of a
 //! range step over a base with no range kind [REF-4].
 
 use super::RepairPair;
@@ -215,61 +216,6 @@ fn main() -> status: std::process::ExitStatus pure {
         repaired: &[br#"fn agree(low: u64, high: u64, flag: Bool) -> result: unit pure contract {
   define below = low < high;
   requires bnot(bxor(below, flag is True));
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    // No repair: the active rules accept the relation. The accepted
-    // program names a smaller definition, which has 2047 nodes.
-    RepairPair {
-        name: "draft-relation-too-many-nodes.wf",
-        rejected: br#"fn doubled(i: u64) -> result: unit pure contract {
-  define d0 = i;
-  define d1 = d0 + d0;
-  define d2 = d1 + d1;
-  define d3 = d2 + d2;
-  define d4 = d3 + d3;
-  define d5 = d4 + d4;
-  define d6 = d5 + d5;
-  define d7 = d6 + d6;
-  define d8 = d7 + d7;
-  define d9 = d8 + d8;
-  define d10 = d9 + d9;
-  define d11 = d10 + d10;
-  requires d11 <= d11;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "REL-5",
-        sentences: &[
-            "]: RelationNotFormed\n",
-            "\n  condition: 1\n",
-            "\n  reason: TooManyNodes\n",
-            "\n  form: d11\n",
-        ],
-        repaired: &[br#"fn doubled(i: u64) -> result: unit pure contract {
-  define d0 = i;
-  define d1 = d0 + d0;
-  define d2 = d1 + d1;
-  define d3 = d2 + d2;
-  define d4 = d3 + d3;
-  define d5 = d4 + d4;
-  define d6 = d5 + d5;
-  define d7 = d6 + d6;
-  define d8 = d7 + d7;
-  define d9 = d8 + d8;
-  define d10 = d9 + d9;
-  requires d10 <= d10;
 } {
   return unit;
 }

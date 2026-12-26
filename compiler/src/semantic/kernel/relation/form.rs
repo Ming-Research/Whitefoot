@@ -9,7 +9,7 @@
 //! refusal names how the form fails a condition of [REL-5], at the smallest
 //! node that fails it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
@@ -33,6 +33,27 @@ use super::{
 /// The expression nodes a relation, or one part of a range clause, is formed
 /// over at most, its definitions substituted [REL-2].
 pub(super) const NODES: usize = 4096;
+
+/// What of a relation is over [`NODES`], which decides the source change
+/// that brings it within them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Oversized {
+    /// The values an atom reads, or an end of a range.
+    Value,
+    /// A conjunction, each of whose conjuncts is within the count by itself.
+    Conjunction(Conjoined),
+    /// Another truth combination.
+    Truth,
+}
+
+/// Where a conjunction stands, which decides how its conjuncts are split.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Conjoined {
+    /// The whole relation of a clause or an invariant.
+    Relation,
+    Guard,
+    Conclusion,
+}
 
 /// What a site supplies to formation.
 pub(crate) trait Env {
@@ -221,6 +242,8 @@ pub(crate) struct WrittenText {
     pub(crate) subscripts: Vec<Subscript>,
     /// Each payload selection the relation's reads write, the same.
     pub(crate) payloads: Vec<PayloadRead>,
+    /// What is over the count of nodes, where the formation is refused for it.
+    pub(crate) oversized: Option<Oversized>,
 }
 
 /// One subscript of a relation's read, which owes its bound [REL-4] even
@@ -300,9 +323,10 @@ pub(crate) fn form_with_text(
     text: &mut WrittenText,
 ) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
-    let formed = former
-        .formed(node)
-        .map_err(|failure| failure.at(env.tree(), node))?;
+    let formed = former.formed(node).map_err(|failure| {
+        text.oversized = former.oversized;
+        failure.at(env.tree(), node)
+    })?;
     // [REL-5] condition 4: a type invariant's relation reads its binder, as
     // written: a read multiplied by zero is still read.
     if former.binder.is_some() && !former.binder_read {
@@ -317,6 +341,7 @@ pub(crate) fn form_with_text(
         names: former.names,
         subscripts: former.subscripts,
         payloads: former.payloads,
+        oversized: None,
     };
     Ok(formed)
 }
@@ -433,6 +458,10 @@ impl Failure {
             node: Some(node),
             kind: FailureKind::Malformed,
         }
+    }
+    /// Whether the form is refused for its count of nodes.
+    fn over_the_count(&self) -> bool {
+        matches!(self.kind, FailureKind::Refused(Refusal::TooManyNodes))
     }
     /// The environment's answer at `node` that gave no value.
     fn unanswered(node: NodeId, answer: Unanswered) -> Self {
@@ -609,6 +638,8 @@ struct Former<'env> {
     /// The expression nodes formed so far of the relation or the part of a
     /// range clause being formed, where they are limited [REL-2].
     nodes: Option<usize>,
+    /// What went over that count.
+    oversized: Option<Oversized>,
 }
 
 impl<'env> Former<'env> {
@@ -635,6 +666,7 @@ impl<'env> Former<'env> {
             subscripts: Vec::new(),
             payloads: Vec::new(),
             nodes: env.limits_nodes().then_some(0),
+            oversized: None,
         }
     }
 
@@ -727,7 +759,64 @@ impl Former<'_> {
             // step's comparison.
             _ => return Err(Failure::malformed(node)),
         };
-        Ok(Formed::Plain(self.clause(relation)?))
+        let formed = self.clause(relation);
+        Ok(Formed::Plain(self.sized(formed, relation, Conjoined::Relation)?))
+    }
+
+    /// `formed`, the formation of the relation at `node`, keeping what of it
+    /// is over the count of nodes where it is refused for that.
+    fn sized<T>(&mut self, formed: Formation<T>, node: NodeId, place: Conjoined) -> Formation<T> {
+        if formed.as_ref().is_err_and(Failure::over_the_count) {
+            self.oversized = Some(self.oversized_relation(node, place)?);
+        }
+        formed
+    }
+
+    /// What of the relation at `node`, which is over the count, is over it: a
+    /// conjunction where each conjunct is within the count by itself, else
+    /// the first conjunct that is not.
+    fn oversized_relation(&self, node: NodeId, place: Conjoined) -> Formation<Oversized> {
+        let (mut met, mut pending) = (HashSet::new(), vec![node]);
+        let mut conjoined = false;
+        while let Some(node) = pending.pop() {
+            let node = self.named_relation(node)?;
+            // A definition named twice is one conjunct.
+            if !met.insert(node) {
+                continue;
+            }
+            let form = self.tree().relation_form(node)?;
+            if let RelationForm::Truth { operation: TruthOperation::And, operands } = form {
+                conjoined = true;
+                pending.extend(operands.into_iter().rev());
+                continue;
+            }
+            let mut alone = Former::new(self.env);
+            alone.binders = self.binders.clone();
+            alone.domain = self.domain;
+            if !alone.clause(node).is_err_and(|failure| failure.over_the_count()) {
+                continue;
+            }
+            return Ok(match form {
+                RelationForm::Truth { .. } => Oversized::Truth,
+                _ => Oversized::Value,
+            });
+        }
+        // A relation that is one conjunct was refused as a whole above.
+        Ok(if conjoined { Oversized::Conjunction(place) } else { Oversized::Value })
+    }
+
+    /// The relation at `node`, or the one it stands for where it is a
+    /// definition's name alone.
+    fn named_relation(&self, mut node: NodeId) -> Formation<NodeId> {
+        while let RelationForm::Affine(expression) = self.tree().relation_form(node)?
+            && let Some(place) = self.tree().sole_place(expression)?
+            && let &[pbase] = self.tree().children(place)?
+            && let Ok(Name::Define(relation)) = self.env.name(place, pbase)
+            && self.tree().production(relation)? == Production::Relation
+        {
+            node = relation;
+        }
+        Ok(node)
     }
 
     /// `left operator right`, the comparison written at `node`.
@@ -997,9 +1086,13 @@ impl Former<'_> {
         self.defined.clear();
         self.read_checks = Some(Vec::new());
         let value = match self.tree().production(node)? {
-            Production::Atom => self.atom(node)?,
-            _ => self.expression(node)?,
+            Production::Atom => self.atom(node),
+            _ => self.expression(node),
         };
+        if value.as_ref().is_err_and(Failure::over_the_count) {
+            self.oversized = Some(Oversized::Value);
+        }
+        let value = value?;
         let checks = self.read_checks.take().expect("an endpoint cannot contain a range clause");
         let reads = std::mem::take(&mut self.range_reads);
         if !reads.is_empty() {
@@ -1021,7 +1114,9 @@ impl Former<'_> {
         self.in_range_relation = true;
         self.in_conclusion = !is_guard;
         self.variants = Variants::default();
+        let place = if is_guard { Conjoined::Guard } else { Conjoined::Conclusion };
         let formed = self.range_relation_parts(node, is_guard);
+        let formed = self.sized(formed, node, place);
         self.in_range_relation = false;
         self.in_conclusion = false;
         let variants = std::mem::take(&mut self.variants);
@@ -1596,7 +1691,7 @@ impl Former<'_> {
                 // The nodes a definition stands for are past the count where
                 // the relation names it.
                 let value = value.map_err(|mut failure| {
-                    if matches!(failure.kind, FailureKind::Refused(Refusal::TooManyNodes)) {
+                    if failure.over_the_count() {
                         failure.node = Some(place);
                     }
                     // What has no value at entry is refused at the former.
