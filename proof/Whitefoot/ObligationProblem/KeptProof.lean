@@ -657,28 +657,112 @@ theorem steps_lies {pj : Bool} {ty t : σ.Ty} {S : SPath} {q : Path} (h : StepsT
     subst hpj
     exact Or.inl ⟨σ.slotsPath _ ++ [k], _, _, ⟨he, k, rfl⟩, by simp, ih rfl S2 r hr⟩
 
-theorem parts_lies (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path} (hw : c.word = none)
+/-- A part at or below one that a place leads to is at or below one that the
+start of the place leads to. -/
+theorem lies_prefix : ∀ (R T : SPath) (ty : σ.Ty) (p : Path), Lies σ ty (R ++ T) p → Lies σ ty R p
+  | [], _, _, _, _ => trivial
+  | s :: R, T, ty, p, h => by
+    rw [List.cons_append] at h
+    rcases h with ⟨t, el, p', ht, hp, hl⟩ | ⟨hS, hx, he, hp⟩
+    · exact Or.inl ⟨t, el, p', ht, hp, lies_prefix R T el p' hl⟩
+    · exact Or.inr ⟨(List.append_eq_nil_iff.1 hS).1, hx, he, hp⟩
+
+theorem parts_lies (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
     (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty) : Lies σ ty c.path p := by
-  by_cases hl : ∃ x, c.path.getLast? = some (.index x)
-  · obtain ⟨x, hl⟩ := hl
-    rw [HeaderPlaces.partsFrom_slots hw hl] at h
-    obtain ⟨y, hy, hp⟩ := List.mem_filterMap.1 h
-    obtain ⟨el, he, hp⟩ := Option.map_eq_some_iff.1 hp
-    have hp' : y.1 ++ σ.slotsPath y.2 = p := hp
-    have hst := HeaderPlaces.wildParts_steps _ _ _ _ y hy
-    have hel : (σ.element y.2).isSome = true := by
-      rw [he]
-      rfl
-    have h1 := steps_lies hst rfl [.index x] (σ.slotsPath y.2)
-      (Or.inr ⟨rfl, ⟨x, rfl⟩, hel, rfl, steps_slots laws hst hs hel⟩)
-    obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.1 hl
-    rw [hp', hys, List.dropLast_concat, ← hys] at h1
-    exact h1
-  · have hl : ∀ x, c.path.getLast? ≠ some (.index x) := fun x hx => hl ⟨x, hx⟩
-    rw [HeaderPlaces.partsFrom_path hw hl] at h
-    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
-    have h1 := steps_lies (HeaderPlaces.wildParts_steps _ _ _ _ y hy) rfl [] [] trivial
-    rwa [List.append_nil, List.append_nil] at h1
+  cases hw : c.word with
+  | some m =>
+    rw [HeaderPlaces.partsFrom_word hw] at h
+    obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 h
+    obtain ⟨q, _, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
+    have h1 := steps_lies (HeaderPlaces.wildParts_steps _ _ _ _ x hx) rfl [] q trivial
+    rwa [List.append_nil] at h1
+  | none =>
+    by_cases hl : ∃ x, c.path.getLast? = some (.index x)
+    · obtain ⟨x, hl⟩ := hl
+      rw [HeaderPlaces.partsFrom_slots hw hl] at h
+      obtain ⟨y, hy, hp⟩ := List.mem_filterMap.1 h
+      obtain ⟨el, he, hp⟩ := Option.map_eq_some_iff.1 hp
+      have hp' : y.1 ++ σ.slotsPath y.2 = p := hp
+      have hst := HeaderPlaces.wildParts_steps _ _ _ _ y hy
+      have hel : (σ.element y.2).isSome = true := by
+        rw [he]
+        rfl
+      have h1 := steps_lies hst rfl [.index x] (σ.slotsPath y.2)
+        (Or.inr ⟨rfl, ⟨x, rfl⟩, hel, rfl, steps_slots laws hst hs hel⟩)
+      obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.1 hl
+      rw [hp', hys, List.dropLast_concat, ← hys] at h1
+      exact h1
+    · have hl : ∀ x, c.path.getLast? ≠ some (.index x) := fun x hx => hl ⟨x, hx⟩
+      rw [HeaderPlaces.partsFrom_path hw hl] at h
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
+      have h1 := steps_lies (HeaderPlaces.wildParts_steps _ _ _ _ y hy) rfl [] [] trivial
+      rwa [List.append_nil, List.append_nil] at h1
+
+theorem rooms_lies {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (h : p ∈ c.roomsFrom σ false o ty) : Lies σ ty c.path p := by
+  unfold ChangedPlace.roomsFrom at h
+  cases hw : c.word with
+  | none =>
+    rw [hw] at h
+    cases h
+  | some m =>
+    rw [hw] at h
+    obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 h
+    by_cases hel : (σ.element x.2).isSome = true
+    · rw [ite_eq_left hel] at hp
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hp
+      have h1 := steps_lies (HeaderPlaces.wildParts_steps _ _ _ _ x hx) rfl [] (σ.slotsPath x.2) trivial
+      rwa [List.append_nil] at h1
+    · rw [ite_eq_right hel] at hp
+      cases hp
+
+/-- What a changed place names lies at or below the path the place gives from
+the root: below an unknown tail, the known prefix. -/
+theorem each_lies {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path} {f : Bool → Owned → σ.Ty → List Path}
+    (hf : p ∈ f false o ty → Lies σ ty c.path p) (h : p ∈ c.fromEach σ f false o ty) : Lies σ ty c.known p := by
+  unfold ChangedPlace.fromEach at h
+  unfold ChangedPlace.known
+  cases ha : c.above with
+  | none =>
+    rw [ha] at h
+    exact hf h
+  | some R =>
+    rw [ha] at h
+    obtain ⟨y, hy, h⟩ := List.mem_flatMap.1 h
+    obtain ⟨q, _, rfl⟩ := List.mem_map.1 h
+    obtain ⟨T, hT⟩ := HeaderPlaces.valuesBelow_steps hy
+    have h1 := steps_lies hT rfl [] q trivial
+    rw [List.append_nil] at h1
+    exact lies_prefix R T ty _ h1
+
+theorem Changed.trans {P : Path → Prop} {o m w : Owned} (h : Changed P o m) (h2 : Changed P m w) : Changed P o w := by
+  induction h with
+  | refl => exact h2
+  | set hp hne hw _ ih => exact .set hp hne hw (ih h2)
+  | whole hp _ ih => exact .whole hp (ih h2)
+
+/-- A slot sequence made longer is a part replaced. -/
+theorem room_changed {P : Path → Prop} {h w : Owned} {q : Path} (hq : P q) : Changed P w (roomFrom h w q) := by
+  unfold roomFrom
+  split
+  · next hp t ps hp' t' qs _ _ =>
+    split
+    · cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
+      | none => exact .refl w
+      | some z =>
+        refine .set hq ?_ hs (.refl z)
+        intro he
+        rw [he, HeaderPlaces.setAt_nil] at hs
+        cases hs
+    · exact .refl w
+  · exact .refl w
+
+theorem rooms_changed {P : Path → Prop} {h : Owned} : ∀ (l : List Path) (w : Owned), (∀ p ∈ l, P p) →
+    Changed P w (l.foldl (roomFrom h) w)
+  | [], w, _ => .refl w
+  | q :: l, w, hl =>
+    (room_changed (hl q List.mem_cons_self)).trans
+      (rooms_changed l (roomFrom h w q) fun p hp => hl p (List.mem_cons_of_mem _ hp))
 
 theorem takes_changed {P : Path → Prop} {h : Owned} : ∀ (l : List Path) (w : Owned), (∀ p ∈ l, P p) →
     Changed P w (l.foldl (takeFrom h) w)
@@ -698,20 +782,18 @@ theorem takes_changed {P : Path → Prop} {h : Owned} : ∀ (l : List Path) (w :
 changed place. -/
 theorem overlay_lead (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ ty) {h : Owned} {path : SPath} :
     ∀ (pats : List ChangedPlace) (o : Owned),
-      (∀ c ∈ pats, c.word = none ∧ c.above = none ∧ leadsPast path c.path = true) →
+      (∀ c ∈ pats, leadsPast path c.known = true) →
       leadPath σ val (some (headerOverlay σ false o h ty pats)) ty path = leadPath σ val (some o) ty path
   | [], _, _ => rfl
   | c :: pats, o, hc => by
-    obtain ⟨hw, ha, hp⟩ := hc c List.mem_cons_self
     refine (overlay_lead laws hs pats (overlayPlace σ false o h ty c) fun c' h' =>
       hc c' (List.mem_cons_of_mem _ h')).trans ?_
-    have h1 : c.roomsIn σ false o ty = [] := by
-      simp only [ChangedPlace.roomsIn, ChangedPlace.fromEach, ha, ChangedPlace.roomsFrom, hw]
-    have h2 : c.partsIn σ false o ty = c.partsFrom σ false o ty := by
-      simp only [ChangedPlace.partsIn, ChangedPlace.fromEach, ha]
     unfold overlayPlace
-    rw [h1, h2, List.foldl_nil]
-    exact changed_lead laws hp (fun _ hp => hp) (takes_changed _ o fun p hp => parts_lies laws hw hs hp)
+    refine changed_lead laws (P := Lies σ ty c.known) (hc c List.mem_cons_self) (fun _ hp => hp) (Changed.trans
+      (rooms_changed (c.roomsIn σ false o ty) o fun p hp => ?_)
+      (takes_changed (c.partsIn σ false o ty) _ fun p hp => ?_))
+    · exact each_lies (f := fun pj o ty => c.roomsFrom σ pj o ty) rooms_lies hp
+    · exact each_lies (f := fun pj o ty => c.partsFrom σ pj o ty) (parts_lies laws hs) hp
 
 /-- A path starts with the fields before its first other step. -/
 theorem fieldSteps_split : ∀ path : SPath, ∃ S, path = (fieldSteps path).map .field ++ S

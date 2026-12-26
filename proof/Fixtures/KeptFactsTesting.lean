@@ -105,7 +105,7 @@ def pairs : St := params .pair (eq (deref "a") (deref "b") :: los)
 #guard derived pairs (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived pairs (.rel (eq (hi (deref "r")) (lit 6)))
 -- Clauses that read `a^.lo` alone say nothing of the whole of `a^`, which is
--- what `r^` reads (#2074).
+-- what `r^` reads.
 #guard limit (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived (params .pair los) (.rel (eq (hi (deref "r")) (lit 6)))
 
@@ -223,11 +223,11 @@ def word (m : String) : ChangedPlace := { path := [], word := some m }
 #guard derived (inWindow .ring (loop .ring { path := [.index "*"] } true)) element
 #guard derived (inWindow .ring (loop .ring (word "head") true) false) element
 #guard !derived (inWindow .ring (loop .ring (word "head") true)) element
--- A plain window's lookup reads no capacity, and reads the length only to refuse
--- a subscript, but the reference is not followed past a change of any measure of
--- the container (#2074).
+-- The reference is not followed past a change of any measure of the container. A
+-- plain window's lookup reads no capacity.
 #guard limit (inWindow .plain (loop .plain (word "cap") false)) element
 #guard limit (inWindow .plain (loop .plain (word "cap") false)) length
+-- It reads the length only to refuse a subscript (#2074).
 #guard limit (inWindow .plain (loop .plain (word "len") true)) element
 #guard !derived (inWindow .plain (loop .plain (word "len") true)) own
 #guard !derived (inWindow .plain (loop .plain (word "len") false)) length
@@ -242,6 +242,48 @@ def swappedOnce (st : State (win .ring)) : State (win .ring) :=
   join (win .ring) "J" st [st.applyAll (.branch "small" true "then" :: replace), st.applyAll [.branch "small" false "else"]]
 #guard derived (inWindow .ring swappedOnce false) element
 #guard !derived (inWindow .ring swappedOnce) element
+
+/-- A struct of two windows, `ws` and `log`. -/
+def twoRel : RelSetting :=
+  { HeaderFactsTesting.Windows.rel .plain with
+    field := fun (t : T) f => match t, f with
+      | .pair, "ws" => some (0, T.arr u64)
+      | .pair, "log" => some (1, T.arr u64)
+      | _, _ => none }
+def twoWindows : StateSetting :=
+  { win .plain with
+    toRelSetting := twoRel
+    partSteps := fun (t : T) => match t with
+      | .pair => [(.field "ws", T.arr u64), (.field "log", T.arr u64)]
+      | _ => []
+    theoryContra := ObligationProblem.contra twoRel
+    theorySup := ObligationProblem.sup twoRel }
+def ws : Term := .field (n "s") "ws"
+/-- `let r = &s.ws[i];`, the header of a loop that changes the places `cs` of `s`,
+then `setSecond(q: r);` where `calls`. -/
+def besideLoop (cs : List ChangedPlace) (calls := true) : State twoWindows :=
+  let st := header twoWindows (fun _ _ => false) ((stateAtEntry twoWindows
+    { fn := "f", ctx := {}, params := [("s", T.pair, false), ("i", u64, false), ("j", u64, false)]
+      contract := { params := ["s", "i", "j"], result := "result", ensures := [],
+                    requires := [.rel (lt (n "i") (len ws)), .rel (lt (n "j") (len ws)), .rel (.cmp .ne (n "i") (n "j")),
+                      .rel (eq (.index ws (n "j")) (lit 5)), .rel (eq (.index ws (n "i")) (lit 5)),
+                      .rel (eq (len ws) (lit 2))] } }).applyAll
+    [.read "vi" "i" [], .form "re" "s" [.field "ws", .index "vi"] (.ref u64) none])
+    { name := "L", writes := cs.map fun c => ("s", c) }
+  if !calls then st else callContinuation twoWindows st
+    { callee := "setSecond", values := [], refs := [("q", "re")], ctx := { params := [("q", .ref u64)], written := ["q"] },
+      contract := { params := ["q"], result := "result", requires := [], ensures := [] },
+      result := "got", resultTy := u64, site := "call" }
+/-- `push(&s.log, x);`: a slot and the length of the other window. -/
+def pushed : List ChangedPlace := [{ path := [.field "log", .index "*"] }, { path := [.field "log"], word := some "len" }]
+/-- The length of some window at or below `R`. -/
+def someLength (R : SPath) : List ChangedPlace := [{ path := [], word := some "len", above := some R }]
+def besideFacts : List Stated := [.rel (eq (.index ws (n "j")) (lit 5)), .rel (eq (len ws) (lit 2))]
+#guard [pushed, someLength [.field "log"]].all fun cs =>
+  besideFacts.all (derived (besideLoop cs)) && derived (besideLoop cs false) (.rel (eq (.index ws (n "i")) (lit 5))) &&
+    !derived (besideLoop cs) (.rel (eq (.index ws (n "i")) (lit 5)))
+#guard [someLength [], [{ path := [.field "ws"] }]].all fun cs =>
+  (besideLoop cs).WellFormed && besideFacts.all (!derived (besideLoop cs) ·)
 
 end Element
 
