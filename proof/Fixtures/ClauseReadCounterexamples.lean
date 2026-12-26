@@ -376,7 +376,7 @@ theorem fails_unlisted :
     ¬ InvariantReadsListed code (fun _ => some named) [] nodeOf InBody.ended.prog := by
   intro h
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) edge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
-    through (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
+    through (List.mem_cons_self) (by intro b hb; cases hb) (by decide) "r" rfl
   rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat; cases hb; cases hn; cases mem
   · cases hat; cases hb; cases hn; cases mem
@@ -393,7 +393,7 @@ theorem holds_listed :
   | 0 =>
     simp only [edge, List.getElem?_cons_zero, Option.some.injEq] at hr
     subst hr
-    intro st hst u hu _ x hx _
+    intro st hst u hu _ _ x hx
     cases hst
     have hu' : u ∈ [through, through] := hu
     have : u = through := by simpa using hu'
@@ -419,7 +419,7 @@ theorem fails_other_mode :
       (InBody.listing InBody.ended 3 [{ place := B "r" }]).prog := by
   intro h
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) valueEdge (List.mem_singleton.2 rfl)).1 0 _ rfl typed rfl
-    ⟨[], "r", .name "r", none⟩ (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
+    ⟨[], "r", .name "r", none⟩ (List.mem_cons_self) (by intro b hb; cases hb) (by decide) "r" rfl
   rcases at_ with ⟨i, j, b, node, hat, hb, hn, -, mode⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat
     obtain rfl := Option.some.inj hb
@@ -455,7 +455,7 @@ theorem fails_without_step :
     rw [site_uses]
     simp
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) stepEdge (List.mem_singleton.2 rfl)).1 0 site rfl both rfl
-    through mem_ (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
+    through mem_ (by intro b hb; cases hb) (by decide) "r" rfl
   rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat
     obtain rfl := Option.some.inj hb
@@ -478,7 +478,7 @@ theorem holds_with_step :
   | 0 =>
     simp only [stepEdge, List.getElem?_cons_zero, Option.some.injEq] at hr
     subst hr
-    intro st hst u hu _ x hx _
+    intro st hst u hu _ _ x hx
     cases hst
     rw [site_uses] at hu
     have hu' : u = readX ∨ u = through := by simpa using hu
@@ -548,7 +548,7 @@ theorem holds_between :
   | i + 1 => simp [betweenEdge] at hr
   | 0 =>
     obtain rfl := Option.some.inj hr
-    intro st hst u hu _ x hx _
+    intro st hst u hu _ _ x hx
     have hst : some inBoth = some st := hst
     cases hst
     have hu' : u ∈ [through, through] := hu
@@ -576,7 +576,7 @@ theorem fails_before_both :
     ¬ InvariantReadsListed betweenCode betweenState [] nodeOf (endsBefore 0).prog := by
   intro h
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) betweenEdge (List.mem_singleton.2 rfl)).1 0 _ rfl inBoth rfl
-    through (List.mem_cons_self) (by intro b hb; cases hb) "r" (by decide) (by intro e; cases e)
+    through (List.mem_cons_self) (by intro b hb; cases hb) (by decide) "r" (by decide)
   rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, -, judged⟩
   · cases hat
     obtain rfl := Option.some.inj hb
@@ -626,7 +626,7 @@ open Kernel
 
 /-- A range of as many elements as a length above `u64`'s values counts is
 excluded. -/
-theorem beyond_u64 (b : Place) (es : List Place) (n : Nat) (len : es.length = n) (big : 2 ^ 64 ≤ n) :
+theorem beyond_u64 (b : RunBase) (es : List Place) (n : Nat) (len : es.length = n) (big : 2 ^ 64 ≤ n) :
     ¬ (Held.range b es).counted := by
   intro h
   have h' : es.length < 2 ^ 64 := h

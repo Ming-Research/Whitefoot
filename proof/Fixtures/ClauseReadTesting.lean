@@ -81,7 +81,7 @@ def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf 
     | some st => r.readUses.filterMap fun u =>
       if u.scope.any (·.var == u.root) then none else
       ((st.applyAll r.input.2).names.lookup u.root).bind fun x =>
-        if counter == some x || listed x u.selection.isSome ((st.applyAll r.input.2).modeOf x) then none
+        if counter == some u.root || listed x u.selection.isSome ((st.applyAll r.input.2).modeOf x) then none
         else some (edge, i, x, u.selection.isSome)
   ((c.arrivals.flatMap fun (e, edges) => edges.flatMap fun a =>
       let edge := s!"{pointText e.1}>{pointText e.2}"
@@ -261,6 +261,98 @@ def pointed (ended : List (Ev T)) : Lowered := body [.formRef r (B t)] ended
   (reads.map fun (n, c) => if n == 9 then (n, { c with after := 1 }) else (n, c)))
 
 end Loops
+
+/-! ## A range invariant: its endpoints, guards and conclusions -/
+
+namespace Ranged
+
+/-- The endpoint, the guard and a conclusion of `kept` each go through a
+reference of their own. -/
+def text : String := DeclaredPlaces.program "" [
+  "  let a = 1_u64;",
+  "  let b = 2_u64;",
+  "  let c = 3_u64;",
+  "  let hi = &a;",
+  "  let g = &b;",
+  "  let v = &c;",
+  "  for (",
+  "    i in 0_u64..2_u64,",
+  "    invariant forall kept(k in 0_u64..hi^, m in k..a) when g^ <= k: k <= v^, m <= b",
+  "  ) {",
+  "    let t = i;",
+  "    let s = t;",
+  "  }",
+  "  let z = a;"]
+
+def a := binderName "a" [0]
+def b := binderName "b" [1]
+def c := binderName "c" [2]
+def hi := binderName "hi" [3]
+def g := binderName "g" [4]
+def v := binderName "v" [5]
+def i := binderName "i" [6, 0]
+def t := binderName "t" [6, 0, 0]
+def s := binderName "s" [6, 0, 1]
+def z := binderName "z" [7]
+
+/-- The loop's own endpoints. -/
+def lower := hiddenName "lower" [6]
+def upper := hiddenName "upper" [6]
+
+def ps : List (SPos × Nat) :=
+  [([0], 0), ([1], 0), ([2], 0), ([3], 0), ([4], 0), ([5], 0), ([6], 0), ([6], 2), ([6, 0, 0], 0), ([6, 0, 1], 0),
+    ([6], 3), ([6], leavePhase 1), ([7], 0), ([8], 0)]
+
+/-- `main`, a node for each point of `ps`. Node 7 is the loop's head, and
+`last` ends its body. -/
+def body (last : List (Ev T)) : Lowered := {
+  prog := [{
+    locals := [(a, "u64", .own), (b, "u64", .own), (c, "u64", .own), (hi, "u64", .ref), (g, "u64", .ref),
+      (v, "u64", .ref), (i, "u64", .own), (t, "u64", .own), (s, "u64", .own), (z, "u64", .own),
+      ("more", "bool", .own), (lower, "u64", .own), (upper, "u64", .own)],
+    nodes := [
+      nd [.init a (.leaf (lit (u 1)))] [1],
+      nd [.init b (.leaf (lit (u 2)))] [2],
+      nd [.init c (.leaf (lit (u 3))), .init "more" (.leaf (lit (bool false)))] [3],
+      nd [.formRef hi (B a)] [4],
+      nd [.formRef g (B b)] [5],
+      nd [.formRef v (B c)] [6],
+      nd [.init lower (.leaf (lit (u 0))), .init upper (.leaf (lit (u 2))), .init i (.leaf (lit (u 0)))] [7],
+      nd [.branch (B "more")] [8, 11] none (some i),
+      nd [.init t (.leaf (bare (B i)))] [9],
+      nd ([.init s (.leaf (bare (B t)))] ++ last ++ [.scopeExit [[t, s]]]) [10],
+      nd [] [] (some 7),
+      nd [.scopeExit [[i, upper, lower]]] [12],
+      nd [.init z (.leaf (bare (B a)))] [13],
+      nd [.scopeExit [[a, b, c, hi, g, v, z, "more"]]] [14],
+      nd [retStatus 0] []] }] }
+
+/-- What `kept` reads: the endpoints' `hi^` and `a`, the guard's `g^` and the
+conclusions' `v^` and `b`, but neither bound variable, not even `k` where it is
+an endpoint of `m`. -/
+def names : List (String × Bool) := [(hi, true), (a, false), (g, true), (v, true), (b, false)]
+
+/-- What the loop counts by, read at its header beside what `kept` reads. -/
+def counts : List (String × Bool) := [(lower, false), (upper, false), (i, false)]
+
+def reads : List (Nat × ClauseRead T) :=
+  (names ++ counts).map fun (x, through) => (7, { place := if through then via x else B x })
+
+def asked : List Asked :=
+  ["[6].0>[6].2", "[6].3>[6].2"].flatMap fun edge => (names ++ counts).map fun (x, through) => (edge, 0, x, through)
+
+#eval report "a range invariant" (differencesOf text "main" ps (body []) reads asked)
+#eval report "a range invariant, accepted" ((rules (withReads (body []) reads)).map toString)
+
+-- The body points one of the three references at its own `t`, so the reference
+-- has ended where the loop goes round. A range's reads are judged as any
+-- other's: the draft's `REF-2`, by the answer to `range_invalid_reference`.
+#guard [hi, g, v].all fun r => ok (body [.formRef r (B t)])
+#guard [hi, g, v].all fun r => rules (withReads (body [.formRef r (B t)]) reads) == [("REF-2", 7)]
+-- Pointed at a binding outside the loop, it is valid at every input.
+#guard [hi, g, v].all fun r => ok (withReads (body [.formRef r (B c)]) reads)
+
+end Ranged
 
 /-! ## Blocks, a function's entry and a certificate -/
 

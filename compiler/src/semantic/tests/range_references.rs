@@ -304,7 +304,9 @@ fn a_joined_range_element_measure_checks_every_possible_target() {
   return unit;
 }}
 
-fn examine(flag: Bool) -> result: unit pure {{
+fn examine(flag: Bool, end: u64) -> result: unit pure contract {{
+  requires end <= 1_u64;
+}} {{
   let left_row = slots_new::<u64, 2>();
   place_back(window: &left_row, value: 11_u64);
   let right_row = slots_new::<u64, 2>();
@@ -315,7 +317,7 @@ fn examine(flag: Bool) -> result: unit pure {{
   let items = if flag {{
     give &left[0_u64..1_u64];
   }} else {{
-    give &right[0_u64..1_u64];
+    give &right[0_u64..end];
   }}
 {check}
   return unit;

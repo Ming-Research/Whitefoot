@@ -160,11 +160,12 @@ theorem OnWalk.same {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   obtain ⟨_, fn', caller', _⟩ := edge_at prm sp src f he'
   have eqTag : t = t' := congrArg SPt.tag eq
   have eqPos : e.src.pos = e'.src.pos := congrArg SPt.pos eq
-  have eqPhase : e.src.phase = e'.src.phase := congrArg SPt.phase eq
+  have eqPhase : e.src.phase = e'.src.phase := by
+    have same := congrArg SPt.phase eq
+    simpa [SPt.of_plain caller, SPt.of_plain caller'] using same
   subst eqTag
   have source : e.src = e'.src := of_inj caller caller' (fn.trans fn'.symm) (by
-    unfold SPt.of
-    rw [fn, fn', eqPos, eqPhase])
+    rw [SPt.of_plain caller, SPt.of_plain caller', fn, fn', eqPos, eqPhase])
   have number := chainTag_same tag tag'
   exact same_of_nodup_map (edges_apart prm sp src f) e he e' he' (Prod.ext source number)
 
@@ -304,8 +305,7 @@ theorem header_dst {e e' : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (he' 
   obtain ⟨good', fn', caller', _⟩ := live_arrives prm sp src f e' he'
   obtain ⟨pos, phase⟩ := header_target (good.1.symm.trans h) (good'.1.symm.trans h')
   refine of_inj caller caller' (fn.trans fn'.symm) ?_
-  unfold SPt.of
-  rw [fn, fn', show e.dst.pos = e'.dst.pos from pos, show e.dst.phase = e'.dst.phase from phase]
+  rw [SPt.of_plain caller, SPt.of_plain caller', fn, fn', show e.dst.pos = e'.dst.pos from pos, show e.dst.phase = e'.dst.phase from phase]
 
 theorem toward_class {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) :
     tagClass x.tag = 1 ∨ tagClass x.tag = 2 ∨ tagClass x.tag = 3 ∨ tagClass x.tag = 4 := by
@@ -314,13 +314,22 @@ theorem toward_class {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) :
   | edge _ _ on => rcases on.class with c | c <;> simp [c]
   | header _ _ _ c => simp [c]
 
+/-- The machine point is the function's, and no member's. -/
+theorem toward_plain {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) : d.fn = f.name ∧ d.caller = none := by
+  cases h with
+  | entry _ => exact ⟨(entry_point f).1, (entry_point f).2.1⟩
+  | edge e he _ => exact ⟨(live_arrives _ _ _ f e he).2.1, (live_arrives _ _ _ f e he).2.2.1⟩
+  | header e he _ _ => exact ⟨(live_arrives _ _ _ f e he).2.1, (live_arrives _ _ _ f e he).2.2.1⟩
+
 /-- The end of an edge's walk goes on to where the edge does. -/
 theorem last_toward {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) {e : SymEdge σ}
     (he : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f))
     (from_ : x = SPt.of e.src ∨ OnWalk e x) : e ∈ liveEdges prm sp src f ∧ OnWalk e x ∧ d = e.dst := by
   have untagged : x ≠ SPt.of e.src := by
     rintro rfl
-    have zero : tagClass (SPt.of e.src).tag = 0 := tagClass_empty
+    obtain ⟨_, _, caller, _⟩ := edge_at prm sp src f he
+    have zero : tagClass (SPt.of e.src).tag = 0 :=
+      (congrArg (fun p : SPt => tagClass p.tag) (SPt.of_plain caller)).trans tagClass_empty
     rcases toward_class h with c | c | c | c <;> rw [zero] at c <;> cases c
   have on := from_.resolve_left untagged
   cases h with
@@ -702,13 +711,14 @@ theorem way_ends (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src)
     have zero : tagClass y.tag = 0 := by rw [none']; exact tagClass_empty
     rcases toward_class h with c | c | c | c <;> rw [zero] at c <;> cases c
   induction way with
+  | here _ _ _ tagged _ => exact fun none' => absurd none' tagged
   | last p q a b before after step _ =>
     intro none' d named h
     exact (step_toward reads hf named h step).resolve_right fun t => machine none' t.2
   | more p q r a b e before here after step _ tagged _ ih =>
     intro none' d named h
     rcases step_toward reads hf named h step with rfl | ⟨own, t⟩
-    · exact absurd rfl tagged
+    · exact absurd (congrArg SPt.tag (SPt.of_plain (toward_plain h).2)) tagged
     · exact ih none' own t
 
 end Source
