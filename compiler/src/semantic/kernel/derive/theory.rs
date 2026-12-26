@@ -7,11 +7,12 @@
 //! value, an equality solved with the others. The set is contradictory when
 //! the equalities have no integer solution, a disequality's two sides agree
 //! at every solution, an excluded expression is fixed to a member of its set
-//! (or an included one outside it), a domain atom holds with both
-//! polarities, or the inequalities, each tightened over the integers as it
-//! is written and made strict where its end value is excluded, have no
-//! rational solution: Fourier-Motzkin elimination, in any order, tightening
-//! nothing it derives.
+//! (or an included one outside it), one expression is excluded from a set and
+//! included in it, two domain atoms of one row and opposite polarities have
+//! operands that agree at every solution, or the
+//! inequalities, each tightened over the integers as it is written and made
+//! strict where its end value is excluded, have no rational solution:
+//! Fourier-Motzkin elimination, in any order, tightening nothing it derives.
 //!
 //! Ported from the range judgment's solver (`range_judgment/solver.rs`),
 //! over exact numbers. Each literal carries the trials it rests on, so a
@@ -20,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use super::literal::{AtomId, Lin, Literal, Rel};
+use super::literal::{AtomId, DomainOf, Lin, Literal, Rel};
 use super::points::Trail;
 use super::super::number::Num;
 
@@ -267,6 +268,26 @@ impl Solved {
         }
     }
 
+    /// What it rests on that `left` and `right` are one domain atom, of one
+    /// row and with operands that agree at every solution; `None` where they
+    /// are two.
+    pub(super) fn one(&self, left: &DomainOf, right: &DomainOf) -> Option<Tags> {
+        if left.row != right.row || left.operands.len() != right.operands.len() {
+            return None;
+        }
+        let mut why = Tags::default();
+        for (left, right) in left.operands.iter().zip(right.operands.iter()) {
+            if left != right {
+                let (difference, used) = self.substituted(&left.minus(right));
+                if !(difference.is_constant() && difference.constant.is_zero()) {
+                    return None;
+                }
+                why.union(&used);
+            }
+        }
+        Some(why)
+    }
+
     /// Whether `lin`, written over the atoms not solved when it was, names
     /// one solved since.
     pub(super) fn moves(&self, lin: &Lin) -> bool {
@@ -317,7 +338,7 @@ impl Theory<'_> {
         if let Some(why) = solved.contradiction {
             return Some(why);
         }
-        let mut domains: BTreeMap<(u32, bool), Tags> = BTreeMap::new();
+        let mut domains: Vec<(&DomainOf, bool, Tags)> = Vec::new();
         let mut inequalities = Vec::new();
         let mut exclusions = Exclusions::default();
         let mut inclusions = Vec::new();
@@ -345,12 +366,15 @@ impl Theory<'_> {
                     }
                     inclusions.push((lin, set, why));
                 }
-                Rel::Domain { key, positive } => {
-                    if let Some(other) = domains.get(&(*key, !positive)) {
-                        why.union(other);
-                        return Some(why);
+                Rel::Domain { atom, positive } => {
+                    for (other, held, other_why) in &domains {
+                        if held != positive && let Some(used) = solved.one(atom, other) {
+                            why.union(other_why);
+                            why.union(&used);
+                            return Some(why);
+                        }
                     }
-                    domains.entry((*key, *positive)).or_insert(why);
+                    domains.push((atom, *positive, why));
                 }
                 Rel::Le => inequalities.push((tightened(lin), why)),
             }
@@ -375,7 +399,7 @@ impl Theory<'_> {
         if solved.contradiction.is_some() {
             return None;
         }
-        let mut domains: BTreeSet<(u32, bool)> = BTreeSet::new();
+        let mut domains: Vec<(&DomainOf, bool)> = Vec::new();
         let mut inequalities = Vec::new();
         let mut exclusions = Exclusions::default();
         let mut inclusions = Vec::new();
@@ -401,11 +425,11 @@ impl Theory<'_> {
                     }
                     inclusions.push((lin, set));
                 }
-                Rel::Domain { key, positive } => {
-                    if domains.contains(&(*key, !positive)) {
+                Rel::Domain { atom, positive } => {
+                    if domains.iter().any(|(other, held)| held != positive && solved.one(atom, other).is_some()) {
                         return None;
                     }
-                    domains.insert((*key, *positive));
+                    domains.push((atom, *positive));
                 }
                 Rel::Le => inequalities.push((tightened(lin), Tags::default())),
             }
