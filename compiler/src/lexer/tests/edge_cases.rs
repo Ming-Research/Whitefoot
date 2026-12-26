@@ -34,7 +34,7 @@ fn upper_word_underscore_fix_keeps_the_form1_byte() {
     let LexOutcome::SourceIssue(issue) = crate::lex(&source, generous_limits()) else {
         panic!("an upper word followed by underscore must reject");
     };
-    assert_eq!(issue.kind().rule_id(), "FORM-1");
+    assert_eq!(issue.kind().rule_id(crate::RuleSet::Active), "FORM-1");
     assert_eq!(issue.span().start().value(), 9);
     assert_eq!(issue.span().end().value(), 10);
     assert_eq!(
@@ -88,7 +88,7 @@ fn boolean_disjunction_fix_keeps_the_first_illegal_pipe() {
         let LexOutcome::SourceIssue(issue) = crate::lex(&source, generous_limits()) else {
             panic!("a pipe has no raw token spelling: {bytes:?}");
         };
-        assert_eq!(issue.kind().rule_id(), "FORM-1");
+        assert_eq!(issue.kind().rule_id(crate::RuleSet::Active), "FORM-1");
         assert_eq!(issue.span().start().value(), start);
         assert_eq!(issue.span().end().value(), start + 1);
         assert_eq!(
@@ -180,7 +180,7 @@ fn an_apostrophe_opens_a_character_form() {
         issue(b"a 'Upper"),
         (SourceIssueKind::UnterminatedText, 2, 8)
     );
-    assert_eq!(SourceIssueKind::UnterminatedText.rule_id(), "FORM-5");
+    assert_eq!(SourceIssueKind::UnterminatedText.rule_id(crate::RuleSet::Active), "FORM-5");
     // Each quoted form escapes its own quote and not the other's.
     assert_eq!(
         issue(br#"'\"'_u8"#),

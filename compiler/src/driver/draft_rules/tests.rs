@@ -842,15 +842,15 @@ fn main() -> status: std::process::ExitStatus pure {
 /// [OWN-13] a match through a reference reads a map entry whose value is not
 /// copy in place and binds its payload as a reference, in a statement's
 /// block and in a callee, under either rule set; a match on a local map's
-/// entry is an own-mode place, which [OWN-1] refuses since it would take the
-/// value out of the map.
+/// entry is an own-mode place, whose bare use [OWN-16] refuses since it would
+/// take the value out of the map.
 #[test]
 fn a_match_through_a_reference_reads_an_entry_in_place() {
     let source = format!("{ENTRY_MATCHED_THROUGH_A_REFERENCE}{MAIN}");
     assert_accepted(&source, RuleSet::Active);
     assert_accepted(&source, RuleSet::Draft);
     let (failure, at) = rejected(ENTRY_MATCHED_AS_AN_OWN_PLACE, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("OWN-1"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("OWN-16"), "{failure}");
     assert!(at.starts_with("table[a]"), "{failure}");
 }
 

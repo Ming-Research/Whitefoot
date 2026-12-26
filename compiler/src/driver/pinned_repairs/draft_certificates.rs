@@ -28,7 +28,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "RANGE-5",
+        rule: "PAR-3",
         sentences: &[
             "]: UndischargedApart\n",
             "\n  pair: the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration\n",
@@ -72,7 +72,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "RANGE-5",
+        rule: "PAR-3",
         sentences: &[
             "]: UndischargedApart\n",
             // The first access is the lower iteration's: a read of element 0
