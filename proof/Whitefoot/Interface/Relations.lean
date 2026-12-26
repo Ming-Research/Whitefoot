@@ -143,7 +143,9 @@ reference parameter always; `live` the other bindings, an own-mode local
 while it is live and every reference variable in scope; and `counted` the
 binder of the counted loop whose head `j` is [OWN-11], which `live` then
 leaves out. Each takes its type in the setting by `tyIn`; every other field
-is `c`'s. -/
+is `c`'s. These are the names a relation may be formed over, a reference that
+is not valid among them; `clauseRejections` judges what an invariant's relation
+and its certificate's steps read through one [REF-2]. -/
 def PlaceCtx.atNode {σ : RelSetting} (c : PlaceCtx σ) (tyIn : Ty → σ.Ty) (b : Body Ty)
     (a : Analysis Ty) (j : Nat) : PlaceCtx σ :=
   let st := ((a.pass.ins[j]?).bind id).getD {}

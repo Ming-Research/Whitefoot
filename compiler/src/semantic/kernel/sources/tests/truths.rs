@@ -109,6 +109,17 @@ fn a_domain_query_is_its_atom_wherever_it_is_read() {
     }
 }
 
+/// [REL-2, STATE-3] a requirement over a float row, a float literal or a
+/// reinterpretation reads the value the body's same application gives, and
+/// one at another literal, operand or row is its own.
+#[test]
+fn a_float_row_in_a_requirement_is_the_bodys_application() {
+    truths(
+        "fn cap(v: f64) -> result: unit pure contract {\n  requires fle(v, 1.0_f64);\n} {\n  return unit;\n}\n\nfn capped(bits: u64) -> result: unit pure contract {\n  define v = reinterpret::<u64, f64>(bits);\n  requires fle(v, 1.0_f64);\n} {\n  return unit;\n}\n\nfn probe(x: f64, y: f64, bits: u64) -> result: unit pure {\n  let one = fle(x, 1.0_f64);\n  if one {\n    cap(v: x);\n    cap(v: y);\n  } else {\n    cap(v: x);\n  }\n  let two = fle(x, 2.0_f64);\n  if two {\n    cap(v: x);\n  }\n  let below = flt(y, 1.0_f64);\n  if below {\n    cap(v: y);\n  }\n  let read = reinterpret::<u64, f64>(bits);\n  let low = fle(read, 1.0_f64);\n  if low {\n    capped(bits: bits);\n  }\n  return unit;\n}\n",
+        &[T, None, F, None, None, T],
+    );
+}
+
 /// [OP-16] `==` of two `Bool`s relates their variants, on both edges.
 #[test]
 fn an_equality_of_truth_values_carries_one_to_the_other() {
