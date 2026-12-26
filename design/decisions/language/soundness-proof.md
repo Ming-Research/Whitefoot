@@ -847,6 +847,10 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 - rejected: an agent proposed the place in the program as the key throughout chapter 12; the architect rejected it for the owner, because nearly every merged statement and proof of the chapter would change, and other concurrency proofs would have to stop and wait.
 - rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
 
+### decision view-answers-on-handles-take-two-typings-as-premises
+The Lean proof that sites' views tell where shared handles lie takes two premises: member writes are covered at their types, and shared handles lie only at places of a shared handle's type.
+- rejected: an agent proposed proving both premises in the same work; the architect rejected it for the owner, because the proofs of the views' cover and of what steps do to handles already make the same inductions.
+
 ### decision derivation-soundness-takes-where-references-point
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.

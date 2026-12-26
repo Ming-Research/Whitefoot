@@ -1344,11 +1344,10 @@ theorem word_head_same (law : LawfulCells tc) {s : Store} {q : Place} {K : List 
   | agg | keyed => simp [prim] at fits
   | _ => exact ⟨_, value, fun b h => by cases h; rfl⟩
 
-/-- A value of the word's type fits it whatever the holes are. -/
-theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Place} (L : List Place)
-    (fit : holdsFitExcept tc s tc.word q K = true) (no : (exemptUnder q K).contains [] = false) :
-    holdsFitExcept tc s tc.word q L = true := by
-  have prim : tc.primitive tc.word = true := law.word_primitive
+/-- A value of a primitive type fits it whatever the holes are. -/
+theorem primitive_fit_any (law : LawfulCells tc) {s : Store} {t : Ty} {q : Place} {K : List Place} (L : List Place)
+    (prim : tc.primitive t = true) (fit : holdsFitExcept tc s t q K = true)
+    (no : (exemptUnder q K).contains [] = false) : holdsFitExcept tc s t q L = true := by
   obtain ⟨v, value, fits⟩ := holdsFit_get fit no
   refine holdsFit_mk (k := v.size + 1) value ?_
   simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at fits
@@ -1356,6 +1355,12 @@ theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Pl
   | agg | keyed => simp [prim] at fits
   | handle => simp [law.primitive_not_handle _ prim] at fits
   | _ => simp [fitsF, prim]
+
+/-- `primitive_fit_any` of the word's type. -/
+theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Place} (L : List Place)
+    (fit : holdsFitExcept tc s tc.word q K = true) (no : (exemptUnder q K).contains [] = false) :
+    holdsFitExcept tc s tc.word q L = true :=
+  primitive_fit_any law L law.word_primitive fit no
 
 /-- A place of a valid reference's selection that lies in its activation is
 under a location rooted at the binding it lies in: a reference parameter's

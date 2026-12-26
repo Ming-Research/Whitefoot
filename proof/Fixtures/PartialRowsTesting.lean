@@ -534,6 +534,53 @@ def updatesBeside : Lowered :=
       { params := [("old", "Slots<Box<u64>>", .own), ("n", "u64", .own)], results := ["Slots<Box<u64>>"],
         nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
+/-- An entry of a map read under a key whose bytes are in one of the two windows
+of `x`, by `use` after a loop that forms the key's reference again. The
+reference names either window there, so its location is the loop head's cover of
+`x`, which holds the place of each byte also once `x` was taken. `made` are the
+bindings `use` initializes. -/
+def keyAfterLoop (use : Leaf T → Ev T) (made : List String := []) : Lowered :=
+  let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
+  let shelves : Src T := .leaf (lit (strct [bytes, bytes]))
+  { prog := [
+      { result := some "Status",
+        locals := [("m", "Map<u8>", .own), ("x", "ByteShelves", .own), ("v", "ByteShelves", .own),
+          ("more", "bool", .own), ("k", "Range<u8>", .ref), ("y", "ByteShelves", .own)],
+        syms := [(5, "k")],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.init "x" shelves, .init "v" shelves] [2],
+          nd [.init "more" (.leaf (lit (bool true)))] [3],
+          nd [.formRange "k" (at_ "x" [.field 0]) 0 2] [4],
+          nd [.branch (B "more")] [5, 7],
+          nd [.formRange "k" (at_ "x" [.field 1]) 0 2] [6],
+          nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 4),
+          nd [use (bare (at_ "m" [.key 5]))] [8],
+          nd [.scopeExit [["m", "x", "v", "more", "k"] ++ made]] [9],
+          nd [retStatus 0] []] },
+      { params := [("old", "ByteShelves", .own), ("n", "Option<u8>", .own)], result := some "ByteShelves",
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (at_ "x" [.field 0])), (0, .leLen 2 (at_ "x" [.field 1]))] }
+
+/-- An update of `target` whose second argument reads the entry. An update of
+`x` takes the key's bytes before the argument reads them, and the analysis alone
+refuses it: the read is at the place its node names, and holds no value. -/
+def updatesLoopKeySource (target : String) : Lowered :=
+  keyAfterLoop fun entry => .update (B target) 1 [.own entry] []
+
+/-- A call that moves `moved` and then reads the entry. -/
+def movesLoopKeySource (moved : String) : Lowered :=
+  keyAfterLoop (fun entry => .call 1 [.own (mv (B moved)), .own entry] [] (some "y") false) ["y"]
+
+-- The key's reference is at the loop head's cover of the whole of `x`.
+#eval expectEq "the location of a key's reference after a loop"
+  ([updatesLoopKeySource "x", movesLoopKeySource "x"].map fun L =>
+    ((sitesOf L).filter (·.frame.point == (0, 7))).map fun s =>
+      (s.input.holders.filter (·.name == "k")).map fun h => h.targets.map fun
+        | .cover anchor (_, name) suffix _ => anchor == B "x" && name == "k" && suffix.isEmpty
+        | .path _ => false)
+  [[[[true]]], [[[true]]]]
+
 /-- Each suspect with the reason it is stuck for and the premises that refuse
 it. -/
 def moreSuspects : List (String × Lowered × String × List String) :=
@@ -547,13 +594,17 @@ def moreSuspects : List (String × Lowered × String × List String) :=
    ("a guard that reads another variant's payload", guardPayload, noGuardRead, ["HeadersMatchTheirStatements"]),
    ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"]),
    ("an update that takes the bytes of an argument's key", updatesKeySource "w", noRead,
-      ["accepted", "RowsAttemptTheirNode"])]
+      ["accepted", "RowsAttemptTheirNode"]),
+   ("an update that takes the bytes of a key formed in a loop", updatesLoopKeySource "x", noRead, ["accepted"]),
+   ("a call that first moves the bytes of a key formed in a loop", movesLoopKeySource "x", noRead, ["accepted"])]
 
 /-- The same programs without the fault. -/
 def moreSound : List (String × Lowered) :=
   [("end take", takes (full [u 1, u 2]) ["x"]), ("no statement within", beginsWithin false),
    ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true),
-   ("an update beside the key's bytes", updatesKeySource "v"), ("an update beside its argument", updatesBeside)]
+   ("an update beside the key's bytes", updatesKeySource "v"), ("an update beside its argument", updatesBeside),
+   ("an update beside the bytes of a key formed in a loop", updatesLoopKeySource "v"),
+   ("a call that moves another binding than the key's bytes", movesLoopKeySource "v")]
 
 #eval expectEq "the further faultless programs"
   (moreSound.filterMap fun (n, L) =>

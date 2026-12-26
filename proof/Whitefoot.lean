@@ -647,6 +647,7 @@ import Whitefoot.OwnStatements
 import Whitefoot.StatementHeaders
 import Whitefoot.HandlePremises
 import Whitefoot.HandlePremiseForms
+import Whitefoot.SourceHandles
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Strands

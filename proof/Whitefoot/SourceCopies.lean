@@ -944,7 +944,7 @@ end Rows
 
 /-! ## The rows of a code with sites -/
 
-private theorem mapM_ok_mem {A B E : Type} {f : A → Except E B} :
+theorem mapM_ok_mem {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
   | [], ys, h => by
     rw [List.mapM_nil] at h
