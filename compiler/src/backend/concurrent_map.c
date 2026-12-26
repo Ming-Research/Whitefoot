@@ -157,7 +157,7 @@ static _Noreturn void wf_cmap_refuse(const char *reason) {
  * a bound and not a path the map takes under ordinary contention. The map's
  * test sets it per user. A mover waits as long over the cells of one block
  * of a map of entries before it leaves the rest of the block to a whole
- * hold (move_block). */
+ * hold (move_block). Neither wait yields the processor (wait_for_cell). */
 #define PATIENCE (1ull << 16)
 #ifndef WF_CMAP_PATIENCE
 #define WF_CMAP_PATIENCE(u) PATIENCE
@@ -183,7 +183,8 @@ static inline void pause_once(void) {
 }
 
 /* Waits a little longer each round, then yields the processor. Answers the
- * pauses it waited. */
+ * pauses it waited. For a wait on a step of a running thread, which no
+ * patience bounds: a yield lasts as long as the host likes. */
 static inline unsigned back_off(unsigned *round) {
     unsigned spins = *round < 6 ? 1u << *round : 64u;
     for (unsigned i = 0; i < spins; i++)
@@ -195,7 +196,9 @@ static inline unsigned back_off(unsigned *round) {
     return spins;
 }
 
-/* A writer that finds its key's cell locked waits 16 pauses, then twice as
+/* The wait that keeps the processor, which every wait that patience bounds
+ * makes, so that a bound counted in pauses bounds how long its thread waits.
+ * A writer that finds its key's cell locked waits 16 pauses, then twice as
  * long each time up to 1024, about 0.2 to 12 microseconds on the measuring
  * host and as long as a sleep and wake by the system: the holder then makes
  * many changes in a row rather than handing the cell's line to a waiter on
@@ -208,7 +211,6 @@ static inline unsigned wait_for_cell(unsigned *round) {
         pause_once();
     if (*round < 6)
         ++*round;
-    WF_CMAP_PAUSED(1u << shift);
     return 1u << shift;
 }
 
@@ -552,10 +554,10 @@ static void list_block(wf_cmap *map, uint64_t block, uint64_t index) {
  * successor, waiting out the writers that hold a cell; a writer that locks a
  * cell after this read sees the move and leaves the cell as it was. A
  * statement that holds a cell of a map of entries may compute or be
- * suspended for as long as it likes, so past a bounded wait the mover lists
- * the rest of the block and answers 0; t then stays the current table, whose
- * cells name every entry, until the list is done. Answers 1 with the block
- * copied to its end. */
+ * suspended for as long as it likes, so past a bounded wait, which keeps the
+ * mover's processor (wait_for_cell), the mover lists the rest of the block and
+ * answers 0; t then stays the current table, whose cells name every entry,
+ * until the list is done. Answers 1 with the block copied to its end. */
 static int move_block(wf_cmap *map, table *t, table *nt, uint64_t block, uint64_t i) {
     uint64_t end = (block + 1) * BLOCK < t->capacity ? (block + 1) * BLOCK : t->capacity;
     uint64_t waited = 0;
@@ -568,7 +570,7 @@ static int move_block(wf_cmap *map, table *t, table *nt, uint64_t block, uint64_
                 list_block(map, block, i);
                 return 0;
             }
-            waited += back_off(&round);
+            waited += wait_for_cell(&round);
             k = atomic_load_explicit(&c->key, memory_order_seq_cst);
         }
         if (k == EMPTY || k == REMOVED)
@@ -583,7 +585,7 @@ static int move_block(wf_cmap *map, table *t, table *nt, uint64_t block, uint64_
                     list_block(map, block, i);
                     return 0;
                 }
-                waited += back_off(&round);
+                waited += wait_for_cell(&round);
                 value = atomic_load_explicit(&c->value, memory_order_seq_cst);
             }
         }
@@ -827,6 +829,14 @@ static inline int impatient(attempt *a, uint64_t pauses) {
     return 1;
 }
 
+/* A keyed statement's wait for a locked cell, counted against its patience
+ * where the caller then asks impatient(). */
+static inline void wait_on_cell(attempt *a, unsigned *round) {
+    unsigned pauses = wait_for_cell(round);
+    a->waited += pauses;
+    WF_CMAP_PAUSED(pauses);
+}
+
 /* Waits until no reader of a cell its caller has locked is under way: none
  * begins once the lock is set, but one under way may compute or be suspended
  * for as long as it likes, so the wait counts against the attempt's
@@ -834,7 +844,7 @@ static inline int impatient(attempt *a, uint64_t pauses) {
 static int wait_for_readers(attempt *a, cell *c) {
     unsigned round = 0;
     while (atomic_load_explicit(&c->value, memory_order_seq_cst) >> READER_SHIFT) {
-        unsigned pauses = back_off(&round);
+        unsigned pauses = wait_for_cell(&round);
         WF_CMAP_PAUSED(pauses);
         if (impatient(a, pauses))
             return 0;
@@ -962,7 +972,7 @@ static int try_entry(attempt *a, table *t, cell *c, uint64_t k, const unsigned c
     if (k & LOCKED) {
         if (a->own != NULL && holds_cell(a->own, c))
             return -3;
-        a->waited += wait_for_cell(round);
+        wait_on_cell(a, round);
         return -1;
     }
     WF_CMAP_BEFORE_LOCK(c);
@@ -1032,7 +1042,7 @@ static int settle_claim(attempt *a, table *t, uint64_t start, uint64_t at, uint6
                         atomic_store_explicit(&claimed->key, REMOVED, memory_order_release);
                         return YIELDED;
                     }
-                    a->waited += wait_for_cell(&round);
+                    wait_on_cell(a, &round);
                 } else {
                     r = try_entry(a, t, c, k, key, length, &round);
                     if (r > 0) {
@@ -1491,7 +1501,7 @@ static int read_in(attempt *a, table *t, uint64_t tag, const unsigned char *key,
                 continue;
             }
             if (k & LOCKED) {
-                a->waited += wait_for_cell(&round);
+                wait_on_cell(a, &round);
                 if (impatient(a, 0))
                     return IMPATIENT;
                 continue;
@@ -1500,7 +1510,7 @@ static int read_in(attempt *a, table *t, uint64_t tag, const unsigned char *key,
                                   & READERS_FULL) != 0, 0)) {
                 /* Suspended readers are as many as the program has contexts. */
                 atomic_fetch_sub_explicit(&c->value, READER_ONE, memory_order_release);
-                a->waited += wait_for_cell(&round);
+                wait_on_cell(a, &round);
                 if (impatient(a, 0))
                     return IMPATIENT;
                 continue;

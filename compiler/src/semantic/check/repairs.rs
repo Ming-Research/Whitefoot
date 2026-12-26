@@ -2055,6 +2055,9 @@ pub(in crate::semantic) fn certificate_repair(
         } => format!(
             "compute the product of `{multiplicity}` with the value of term {term} of `{step}` in a `let` before the invariant, on every path to it, where both operands are bounded so that the product is proved within its type"
         ),
+        Alternative::BindBodyProduct { multiplicity } => format!(
+            "compute the product of `{multiplicity}` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins"
+        ),
         Alternative::AddStep { clause } => format!(
             "add a step that, with the entering state, derives `{clause}`, or establish what it reads by an earlier invariant or a `requires` clause"
         ),

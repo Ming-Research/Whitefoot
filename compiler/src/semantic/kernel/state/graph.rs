@@ -51,6 +51,9 @@ pub(super) struct Graph {
     /// The key or the key set an atomic statement selected each root it
     /// holds by, for a target with one [SHARE-2].
     pub(super) held_keys: HashMap<IrRootId, IrValueId>,
+    /// The states atomic statements hold. Two targets of one statement may
+    /// name one object, whose state is then two of these roots.
+    pub(super) held_states: HashSet<IrRootId>,
     /// The content a root held just before a write, call, rebinding or hold
     /// gave it this one.
     pub(super) previous: HashMap<IrValueId, IrValueId>,
@@ -206,6 +209,7 @@ impl Graph {
             content_roots: HashMap::new(),
             binders: HashSet::new(),
             held_keys: HashMap::new(),
+            held_states: HashSet::new(),
             previous: HashMap::new(),
             entry: Rc::default(),
             resumed_entry: HashMap::new(),
@@ -352,8 +356,11 @@ impl Graph {
                 let IrInstruction::Analysis(analysis) = instruction else {
                     continue;
                 };
-                if let IrAnalysisInstruction::Hold { root, key: Some(key), .. } = analysis {
-                    self.held_keys.insert(*root, *key);
+                if let IrAnalysisInstruction::Hold { root, key, .. } = analysis {
+                    self.held_states.insert(*root);
+                    if let Some(key) = key {
+                        self.held_keys.insert(*root, *key);
+                    }
                 }
                 for write in analysis.new_contents() {
                     let entry = running.get_mut(write.root.index()).ok_or_else(|| {

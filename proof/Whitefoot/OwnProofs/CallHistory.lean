@@ -936,7 +936,7 @@ private theorem start_values {entry n : P} {args : List (String × Held)} {dest 
   · cases last
 
 /-- The saved call as a fact of the induction over a run. -/
-private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
   At u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
@@ -1046,7 +1046,7 @@ private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
 
 /-- Each strand of a machine a realized run reaches keeps the calls that began
 its frames, in every program. -/
-theorem Realized.Reached.stack (h : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st) :
+theorem Realized.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended = none) (hs : m.strand? s = some st) :
     StackBelow R m.store (m.counts st.id).acts st.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   refine stackBelow (StackOrder.activationOrder h mem) (StackOrder.frameOrigin h mem) (fun g hg => ?_)

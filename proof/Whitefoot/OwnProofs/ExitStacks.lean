@@ -79,9 +79,9 @@ the object, but the strand acquires it only on taking effect. After the
 end, the binding may remain in the store until its scope exits [SHARE-2].
 Only the open statement owns the holding, exclusive across strands. -/
 def AtomicStackHolds : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
-    R.Reached m → m.ended = none → m.strand? s = some st →
+    R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ExitFacts.stackHolding R m.store st.frames st.holding ∧
     (∀ o h seen next, st.mode = .atomic o h seen next → st.holding = []) ∧
     ∀ t other, t ≠ s → m.strand? t = some other → ∀ o ∈ st.holding, o ∉ other.holding
@@ -90,9 +90,9 @@ def AtomicStackHolds : Prop :=
 its valid references, entry and argument selections and saved destinations
 (including the return of an in-place update). -/
 def StateRootsHeld : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
-    R.Reached m → m.ended = none → m.strand? s = some st →
+    R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ∀ f ∈ st.frames,
       (∀ d ∈ f.dests, ExitFacts.stateHeld st.holding d.root) ∧
       ExitFacts.atFrame R f (ExitFacts.frameStatesHeld m.store st.holding f.act)
