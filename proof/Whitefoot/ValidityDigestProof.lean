@@ -169,7 +169,7 @@ theorem Keeps.ended {d : ValidityDigest} {t : History} (k : Keeps d t) {e : Even
     obtain ⟨⟨j, own⟩, _⟩ := k.sound x mem
     rw [own] at bound
     cases bound
-    have now := after x j own
+    have now := after x _ own
     cases he : gone x with
     | false => exact ⟨x, List.mem_filterMap.mpr ⟨x, mem, by rw [leave_eq, he]; rfl⟩, rfl⟩
     | true =>
