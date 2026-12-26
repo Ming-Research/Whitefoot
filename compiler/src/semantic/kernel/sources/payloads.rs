@@ -115,20 +115,8 @@ pub(crate) struct Payload {
     /// endpoint condition, the first residual relation or the obligation
     /// where the judgment has no finer residual.
     pub(crate) first_not_derived: Option<String>,
-    /// The read in a range clause's ranges that fails before the clause's
-    /// conclusions are judged [REL-4], where one does.
-    pub(crate) range_read: Option<RangeRead>,
     /// The repair's alternatives [DIAG-5].
     pub(crate) repairs: Vec<String>,
-}
-
-/// The condition of a read in a range clause's ranges that is not derived.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct RangeRead {
-    /// The condition, in the clause's own names.
-    pub(crate) bound: String,
-    /// Whether it names a variable an earlier range of the clause binds.
-    pub(crate) of_binder: bool,
 }
 
 /// The payload of `formed`'s rejection, where `judged` does not prove it.
@@ -230,13 +218,6 @@ pub(crate) fn payload(
         }
         (true, None, None) => Some(conclusion.unwrap_or_else(|| obligation.clone())),
     };
-    let range_read = judged.endpoint.as_ref().map(|bound| {
-        let bound_names = range_text::bound_names(&obligation);
-        RangeRead {
-            bound: bound.clone(),
-            of_binder: range_text::free_names(bound).iter().any(|name| bound_names.contains(name)),
-        }
-    });
     let repairs = match disposition {
         // A read under an earlier bound variable is defined by that
         // variable's range, which no requirement changes.
@@ -284,7 +265,6 @@ pub(crate) fn payload(
         clause: formed.clause.clone(),
         instance: instance(walk, state, formed),
         first_not_derived,
-        range_read,
         repairs,
     }))
 }
