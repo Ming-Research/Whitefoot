@@ -1,6 +1,7 @@
 import Fixtures.DerivedSites
 import Fixtures.SiteCertificates
 import Whitefoot.PremiseForms
+import Whitefoot.RaceByEvents
 import Whitefoot.WalkTests
 
 /-! # Derived sites on the machine

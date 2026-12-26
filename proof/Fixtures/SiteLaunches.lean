@@ -1,4 +1,6 @@
 import Fixtures.DerivedSites
+import Fixtures.RowsRealized
+import Whitefoot.Literal
 import Whitefoot.RaceByEvents
 import Whitefoot.SiteLaunches
 
@@ -14,10 +16,18 @@ namespace SiteLaunches
 
 open Kernel
 
+/-- The program, read from its lines. -/
+def program : Source :=
+  DerivedSites.mainOf (DerivedSites.array "a" 3 ::
+    DerivedSites.times 2 ["    let k = i + 1_u64;", "    set a[k] = i;"])
+
+open Lean Elab Term in
+/-- The program as a term, so that the kernel does not parse the lines again. -/
+elab "program_source%" : term => return Probe.RowsRealized.sourceExpr program
+
 /-- The loop's code, with its derived site. -/
 def code : SiteCode :=
-  ⟨{ source := DerivedSites.mainOf (DerivedSites.array "a" 3 :: DerivedSites.times 2 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
-     params := secondCaseParams }, [{ fn := "main", first := [1], form := .loop }]⟩
+  ⟨{ source := program_source%, params := secondCaseParams }, [{ fn := "main", first := [1], form := .loop }]⟩
 
 #guard sitesOf secondCaseParams code.base.source == code.sites
 
@@ -74,14 +84,14 @@ theorem atSite_of_launches {m : Machine SourcePt} (h : launches m = true) :
 
 /-- How many steps the root's strand takes to the launch, and the second
 iteration's to its write. -/
-def toLaunch : Nat := ((List.range 20).find? fun n => launches (ahead n (Machine.start code))).getD 0
+def toLaunch : Nat := lit% ((List.range 20).find? fun n => launches (ahead n (Machine.start code))).getD 0
 
 def atLaunch : Machine SourcePt := ahead toLaunch (Machine.start code)
 
 def started : Machine SourcePt := (stepBy code env atLaunch []).getD atLaunch
 
 /-- The strand of the second iteration. -/
-def second : StrandId := ((started.members.find? (·.2.index == 1)).map (·.1)).getD []
+def second : StrandId := lit% ((started.members.find? (·.2.index == 1)).map (·.1)).getD []
 
 /-- The place the view of an iteration names. -/
 def element : SitePlace :=
@@ -108,7 +118,7 @@ theorem alone_seen : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option N
 
 def firstSeen : List (Option Nat) := seenAt second element.fn element.offsets started []
 
-def toWrite : Nat :=
+def toWrite : Nat := lit%
   ((List.range 20).find? fun n => lastRead second element.fn element.offsets (alone n started firstSeen).1).getD 0
 
 def writing : Machine SourcePt × List (Option Nat) := alone toWrite started firstSeen
