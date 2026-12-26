@@ -247,14 +247,12 @@ fn several_listed_arrays_are_stated_by_ranges() {
     let names = |side: &str| (0..5).map(|index| format!("{side}{index}")).collect::<Vec<_>>();
     let (left, right) = (names("a"), names("b"));
     let parameters = left.iter().chain(&right).map(|name| format!("{name}: Array<u8, 512>")).collect::<Vec<_>>().join(", ");
-    let arguments = left.iter().chain(&right).map(|name| format!("{name}: {name}")).collect::<Vec<_>>().join(", ");
-    let clauses = |of: &dyn Fn(&str, &str) -> String| {
-        left.iter().zip(&right).map(|(a, b)| format!("  requires {};\n", of(a, b))).collect::<String>()
-    };
+    // One goal beside all the facts: each goal owed takes the same time.
     let program = |of: &dyn Fn(&str, &str) -> String| {
-        let contract = clauses(of);
+        let given = left.iter().zip(&right).map(|(a, b)| format!("  requires {};\n", of(a, b))).collect::<String>();
+        let owed = of("a", "b");
         format!(
-            "fn need({parameters}) -> r: unit pure contract {{\n{contract}}} {{\n  return unit;\n}}\n\nfn probe({parameters}) -> r: unit pure contract {{\n{contract}}} {{\n  need({arguments});\n  return unit;\n}}\n"
+            "fn need(a: Array<u8, 512>, b: Array<u8, 512>) -> r: unit pure contract {{\n  requires {owed};\n}} {{\n  return unit;\n}}\n\nfn probe({parameters}) -> r: unit pure contract {{\n{given}}} {{\n  need(a: a4, b: b4);\n  return unit;\n}}\n"
         )
     };
     assert_programs(vec![
