@@ -96,7 +96,7 @@ theorem advanceAt
       (t.completed = true → ReplayReturned b z q current rest w' ∧
         ∀ a : ActId, z <+: a.1 → a ∈ u'.store.acts → a = (z, 0)))
     (counts : ∀ o, w'.counts o = if z.isPrefixOf o then u'.counts o else q.counts o)
-    (storage : ReplayStorage b z v q current u' w') :
+    (storage : ReplayStorage c env b z v q current u' w') :
     ReplayAt c env b z varied v q current rest u' w' :=
   ⟨ReplayControl.snoc pos.begun trivial step,
     ReplayControl.remaining_next pos.remaining step given.input.complete, child, counts, pos.entry,
