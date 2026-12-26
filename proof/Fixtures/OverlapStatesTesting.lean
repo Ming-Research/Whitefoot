@@ -97,10 +97,10 @@ def main (ps : List SPos) : List (String × SPos) := ps.map ("main", ·)
 #eval show IO Unit from do
   let bad := derived "three members" threeText [at_ [3] 3] (main [[3], [4], [5]]) ++
     derived "two sites in a row" adjacentText [at_ [2], at_ [4]] (main [[2], [3], [4], [5]]) ++
-    derived "a site after sites in both arms, the first taken" (armsText "0_u64") [at_ [2, 0, 0], at_ [2, 1, 0], at_ [3]]
+    derived "a site after sites in both arms, the first taken" (armsText "0_u64") [at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]]
       (main [[2, 0, 0], [2, 0, 1], [3], [4]]) ++
     derived "a site after sites in both arms, the second taken" (armsText "1_u64")
-      [at_ [2, 0, 0], at_ [2, 1, 0], at_ [3]] (main [[2, 1, 0], [2, 1, 1], [3], [4]]) ++
+      [at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]] (main [[2, 1, 0], [2, 1, 1], [3], [4]]) ++
     derived "a site before a trailing invariant" trailingText [at_ [1, 0, 2]] (main [[1, 0, 2], [1, 0, 3]]) ++
     derived "a site in an arm that ends a loop's body" armInLoopText [at_ [2, 0, 0, 0, 0]]
       (main [[2, 0, 0, 0, 0], [2, 0, 0, 0, 1]]) ++
