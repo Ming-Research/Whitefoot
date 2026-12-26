@@ -517,10 +517,10 @@ theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
     have user := (free ea).2
     rw [en, Creation.argument_machine i] at user
     exact absurd user (by decide)
-  · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atomic
     obtain ⟨ea, en⟩ := Root.binding.inj eq
     subst y
-    exact ((free ea).1 (List.mem_flatMap.mpr ⟨_, Ev.mem_of_getLast? last, by simp [refWrites]⟩)).elim
+    exact ((free ea).1 (List.mem_flatMap.mpr ⟨e, Ev.mem_of_getLast? last, List.mem_append_right _ begun⟩)).elim
   · obtain ⟨ea, en⟩ := Root.binding.inj eq
     subst y
     exact ((free ea).1 (List.mem_flatMap.mpr ⟨e, by simp [split],
@@ -532,20 +532,6 @@ theorem inherited (d : RowWhole C P Ty) {a : ActId} {name : String}
     ∀ r, RootPoints d.store a name r → RootPoints d.m.store a name r := by
   rintro r ⟨held, ts, get, ht, sel⟩
   exact ⟨held, ts, inherited_held d.toRowRun free held ts get ht, ht, sel⟩
-
-/-- The holder an atomic begin binds selects the state of its statement. -/
-private theorem atomic_holder {c : Ctx Ty} {st : AState Ty} {x : String} {p : RPlace Ty}
-    {gs : AtomicHead Ty} {g : Holder Ty}
-    (hg : g ∈ (evStep c st (.atomicBegin x p gs)).1.holders) (name : g.name = x) :
-    g.targets = [Loc.path ⟨.state x, []⟩] := by
-  have bound : g ∈ (st.bindRef x [Loc.path ⟨.state x, []⟩]).holders := by
-    first
-    | exact hg
-    | (simp only [evStep] at hg; exact hg)
-  simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at bound
-  rcases bound with ⟨_, ne⟩ | rfl
-  · simp [name] at ne
-  · rfl
 
 /-- A surviving holder either selects what the last source capture recorded,
 names shared state or was carried unchanged from the input. -/
@@ -560,14 +546,12 @@ theorem run_tracks (d : RowWhole C P Ty) (input : RootTracks d.m.store d.f.act d
     · exact from_capture d hg valid (List.mem_flatMap.mpr ⟨e, mem, source⟩) p
     cases e
     case atomicBegin y path guards =>
-      have same : g.name = y := List.mem_singleton.mp atomic
-      subst y
       have acts := d.stepChecks.1
       simp only [stepActs, Bool.and_eq_true] at acts
       have only := d.atomic_only mem
-      have last : d.node.evs.getLast? = some (.atomicBegin g.name path guards) := by
+      have last : d.node.evs.getLast? = some (.atomicBegin y path guards) := by
         rw [only]; rfl
-      obtain ⟨o, state⟩ := RowOwners.atomic_held acts.2 last
+      obtain ⟨o, state⟩ := RowOwners.atomic_held acts.2 last atomic
       obtain ⟨held, ts, get, ht, sel⟩ := p
       rw [state] at get
       cases get
@@ -581,8 +565,7 @@ theorem run_tracks (d : RowWhole C P Ty) (input : RootTracks d.m.store d.f.act d
       have out := d.output_after
       rw [only] at out
       rw [out] at hg
-      have bound : g ∈ (evStep d.context d.input (.atomicBegin g.name path guards)).1.holders := hg
-      have targets := atomic_holder bound rfl
+      have targets := (RowBegins.begin_holder d.context d.input y path guards).1 g hg atomic
       rw [targets]
       refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
       exact ⟨o, kind⟩

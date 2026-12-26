@@ -114,7 +114,7 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
   have released : d.ctl.releasedPlaces = [] := by
     rw [ctl]
     rfl
-  have binder : d.ctl.waitingBinder d.node = none := by
+  have binder : d.ctl.waitingBinder d.node = [] := by
     rw [ctl]
     rfl
   have put : d.store.put (Place.binding d.f.act name) (some (.owned v)) = some m'.store := by

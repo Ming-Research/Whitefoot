@@ -705,7 +705,8 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   | start _ args _ => exact (leaves names ha args hw ok).only (Adds.same _ _)
   | joinOne x | input x _ => exact .empty (Adds.bind c a x)
   | handle x _ => exact .empty (Adds.bind c a x)
-  | atomicBegin | atomicEnd => exact .empty (Adds.of_live rfl)
+  | atomicBegin => exact .empty (Adds.of_live (AState.bindStates_live _ _))
+  | atomicEnd => exact .empty (Adds.of_live rfl)
   | read | test | branch | storeRef | transfer | join => exact .empty (Adds.same _ _)
   | formRef =>
     apply EventParts.empty

@@ -257,10 +257,10 @@ private theorem reserved_record (d : RowWhole C P Ty) {x : String} {ts : List Pl
     contradiction
   · rcases Bool.or_eq_true_iff.mp other with tr | atm
     · exact tr
-    · obtain ⟨y, p, g, last, eq⟩ := atomicBindMatches_root atm
+    · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atm
       obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
       have hy : machineName y = false := ReleaseOwners.event_names names (List.mem_of_getElem? d.body)
-        _ (List.mem_of_getElem? d.atNode) _ (Ev.mem_of_getLast? last) y (by simp [Ev.names])
+        _ (List.mem_of_getElem? d.atNode) _ (Ev.mem_of_getLast? last) y (Ev.begun_names begun)
       rw [← (Root.binding.inj eq).2, reserved] at hy
       contradiction
 

@@ -613,7 +613,7 @@ named when the row started. -/
 theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d.b.atomicBinders) {q : Place}
     {ks : List Place} (bound : d.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     d.m.store.root? (.binding d.f.act y) = some (.ref q ks) := by
-  refine WriteSource.binder_start S.row.toRowRun binder (fun p guard mem => ?_) S.row.finalBoundary ?_
+  refine WriteSource.binder_start S.row.toRowRun binder (fun _ p guard mem => ?_) S.row.finalBoundary ?_
   · have goes := S.goes mem
     simp [Ev.endsStep] at goes
   · exact (S.kept.stores.root _ (CutRow.Standing.named_lasting d

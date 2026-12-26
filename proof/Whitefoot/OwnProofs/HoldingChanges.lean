@@ -420,6 +420,19 @@ theorem holds_target {store : Store} {act : ActId} {b : Body Ty} {x : String} {o
     ∃ o ∈ objs, store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) :=
   h.each x (b.target_binder x)
 
+/-- The objects the bindings of the statement open on entry to a node name are
+those whose states are open there. -/
+theorem open_state {store : Store} {act : ActId} {b : Body Ty} {j : Nat} {x : String} {objs : List ObjId}
+    (label : (b.opensOnEntry[j]?).bind id = some (some x))
+    (h : ExitFacts.NamesAll store act x (b.statementBinders x) objs) {o : ObjId} (mem : o ∈ objs) :
+    (⟨.state o, []⟩ : Place) ∈ b.openState j store act := by
+  obtain ⟨y, hy, saved⟩ := h.all o mem
+  unfold Body.openState
+  rw [Body.openBinders_of_label label]
+  refine List.mem_filterMap.mpr ⟨y, hy, ?_⟩
+  unfold boundState
+  rw [saved]
+
 /-- Frames that account for no object in one store account for none in any
 store: no frame of such a stack is open, so every object a stack of the same
 frames accounts for is none. -/

@@ -186,7 +186,7 @@ section Row
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false) :
-    d.ctl.waitingBinder d.node = none := by
+    d.ctl.waitingBinder d.node = [] := by
   unfold Control.waitingBinder
   split
   · split
@@ -397,22 +397,12 @@ theorem open_at (F : Before d pre s) {l : Place}
     (hl : l ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames s l.root = some t ∧
       holdsFitExcept d.R.tc s t l [] = true := by
-  cases hopen : d.b.openState d.j d.m.store d.f.act with
-  | none => simp [hopen] at hl
-  | some z =>
-    simp only [hopen, Option.toList_some, List.mem_singleton] at hl
-    subst hl
-    have parts := hopen
-    unfold Body.openState at parts
-    obtain ⟨y, hb, hs⟩ := Option.bind_eq_some_iff.mp parts
-    obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
-    have binder := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 y
-      (OpenStateRootTyped.label_of_open hb)
-    obtain ⟨t, hd⟩ := RowEditEvents.atomic_ref d.toRowRun binder
-    refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
-    have last := openStateRootTyped C P Ty d y t _ hb hd hs
-    rw [F.types]
-    exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
+  obtain ⟨y, o, hb, binder, hs, rfl, _⟩ := OpenStateRootTyped.opened_binding d.toRowRun hl
+  obtain ⟨t, hd⟩ := RowEditEvents.atomic_ref d.toRowRun binder
+  refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hs⟩
+  have last := openStateRootTyped C P Ty d y t _ hb hd hs
+  rw [F.types]
+  exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
 
 /-- The entry target of a reached reference parameter is among the row's
 reached entry targets. -/
@@ -786,7 +776,8 @@ theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.n
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
     transfer | atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
   · simp [d.source_not_transfer (RowFormed.bound_user d.toRowRun mem) ts support] at transfer
-  · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
     rw [only] at mem
     simp [Ev.boundRefs] at mem

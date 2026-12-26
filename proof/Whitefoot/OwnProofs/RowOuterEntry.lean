@@ -862,7 +862,8 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
   rcases (rowPrefixBindings C P Ty d).1.2 ⟨row, u0, acc, a, added, next, t, path, step, rest⟩ _ ts base new with
     transfer | atomic | ⟨pre, e, post, i, name, split, slot, _, source⟩
   · simp [d.source_not_transfer user ts base] at transfer
-  · obtain ⟨y, q0, g0, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape atomic
     have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩
     refine ⟨fun q hq => ?_, fun _ _ => .inl begins⟩

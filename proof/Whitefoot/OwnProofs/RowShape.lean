@@ -1061,22 +1061,10 @@ theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
   · have fit := rowLiveFit C P Ty d
     rw [d.output_after, ← (d.capturePositions d.node.evs).2.2.1] at fit
     exact fit
-  · have ofit := d.toRowWhole.open_state d.reached
-    have hs : boundState d.m.store d.f.act x = some q := by
-      unfold Body.openState at ho
-      rw [hb] at ho
-      exact ho
-    unfold openStateFit at ofit
-    simp only [RowRun.context, ctxAt, hb, hd, hs] at ofit
-    refine holdsFit_mono (fun z hz => ?_) ofit
-    split at hz
-    · rename_i hc
-      rw [hc]
-      exact mem_of_guard hz
-    · rename_i hc
-      rw [hc]
-      exact mem_of_guard hz
-    · cases hz
+  · obtain ⟨t', q', hd', ho', fit⟩ := RowHeldFit.open_fit (d.toRowWhole.open_state d.reached) hb
+    obtain rfl : t = t' := (Prod.mk.inj (Option.some.inj (hd.symm.trans hd'))).1
+    obtain rfl := Option.some.inj (ho.symm.trans ho')
+    exact fit
 
 /-- The end of a completed row is shaped. -/
 theorem endShaped (d : RowDone C P Ty) : EndShaped d.toRowContext := .inr fun _ _ cut => shaped_end d cut

@@ -262,6 +262,35 @@ theorem Body.binders_nodup {Ty : Type} {b : Body Ty} (formed : b.atomicsFormed =
   simp only [Body.atomicsFormed, Bool.and_eq_true, decide_eq_true_eq] at formed
   exact formed.1.1.1.1
 
+/-- Each state open on entry to a node is the whole state of the object a
+binding of the open statement references. -/
+theorem Body.mem_openState {Ty : Type} {b : Body Ty} {j : Nat} {s : Store} {act : ActId} {l : Place}
+    (mem : l ∈ b.openState j s act) :
+    ∃ x ∈ b.openBinders j, boundState s act x = some l ∧
+      ∃ o, l = ⟨.state o, []⟩ ∧ s.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
+  obtain ⟨x, hx, bound⟩ := List.mem_filterMap.mp mem
+  refine ⟨x, hx, bound, ?_⟩
+  unfold boundState at bound
+  split at bound
+  · rename_i o held
+    exact ⟨o, (Option.some.inj bound).symm, held⟩
+  · cases bound
+
+/-- The bindings open on entry to a node are those of the statement the pass
+labels it with. -/
+theorem Body.openBinders_of_label {Ty : Type} {b : Body Ty} {j : Nat} {x : String}
+    (label : (b.opensOnEntry[j]?).bind id = some (some x)) : b.openBinders j = b.statementBinders x := by
+  have opens : b.openBinder j = some x := by
+    unfold Body.openBinder
+    cases h : b.opensOnEntry[j]? with
+    | none => rw [h] at label; cases label
+    | some l =>
+      rw [h] at label
+      obtain rfl : l = some (some x) := label
+      rfl
+  unfold Body.openBinders
+  rw [opens]
+
 /-- What each binding of a statement keeps, all of them keep. -/
 theorem AState.bindStates_keeps {Ty : Type} {I : AState Ty → Prop} {a : AState Ty} {ns : List (String × RPlace Ty)}
     (start : I a) (step : ∀ s, I s → ∀ y ∈ ns, I (s.bindRef y.1 [.path ⟨.state y.1, []⟩])) :

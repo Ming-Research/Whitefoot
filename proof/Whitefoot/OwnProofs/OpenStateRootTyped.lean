@@ -85,6 +85,16 @@ theorem open_no_begin (d : RowContext C P Ty) {x : String}
     case atomicBegin y h g => exact ((quiet _ (d.mem_whole he)).1 y h g rfl).elim
     all_goals simp at hbe
 
+/-- A state open on entry to the running frame's node is the whole state of the
+object a statement binding of the body references. -/
+theorem opened_binding (d : RowRun C P Ty) {l : Place} (mem : l ∈ d.b.openState d.j d.m.store d.f.act) :
+    ∃ x o, x ∈ d.b.openBinders d.j ∧ x ∈ d.b.atomicBinders ∧ boundState d.m.store d.f.act x = some l ∧
+      l = ⟨.state o, []⟩ ∧ d.m.store.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩) := by
+  obtain ⟨x, hx, bound, o, eq, saved⟩ := Body.mem_openState mem
+  obtain ⟨z, label, hz⟩ := label_of_opened hx
+  exact ⟨x, o, hx, Body.statementBinders_atomic (BinderSet.label_binder d.j (Pr.label_lt label) z label) hz,
+    bound, eq, saved⟩
+
 end Row
 
 end OpenStateRootTyped

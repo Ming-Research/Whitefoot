@@ -671,7 +671,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
     · obtain ⟨_, _, _, _, ctl⟩ := h.control
       rcases d.hostState ctl (List.mem_cons_of_mem _ (h.mem_writes mem)) root with opens | named
       · obtain ⟨T, o', eq, typed, fits⟩ := RowHeldFit.open_target d openStateRootTyped (x := ⟨.state o, []⟩)
-          (by rw [opens]; exact List.mem_singleton_self _)
+          opens
         have address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) ⟨.state o, []⟩ = some T := by
           simp only [RowEdit.addressTy, typed, Option.bind_some, RowEdit.route]
         exact EntryOccupancy.filled_of_fit address fits free (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) same occ

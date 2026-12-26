@@ -235,7 +235,7 @@ theorem state_source (same : CallScope.EntriesFrom d.m.store d.store d.f.act)
         have eq := root'.symm.trans root
         cases eq
         rfl
-      have start := WriteSource.binder_start d.toRowRun (binder y known) (none_begun plain y) d.finalBoundary bound
+      have start := WriteSource.binder_start d.toRowRun (binder y known) plain d.finalBoundary bound
       exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body (binder y known)
         ⟨_, [⟨.state o', []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩
         (StateHeld.ordinary_names d (.inl named))).elim
