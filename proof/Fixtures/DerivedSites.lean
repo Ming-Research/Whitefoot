@@ -231,6 +231,22 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
 #guard writesUnplaced (rows ["  set r^[0_u64] = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [0]
 #guard writesUnplaced (rows ["  let e = &r^[1_u64];", "  set e^ = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [1]
 
+/-- A state whose value `n` is the sum of value `n - 1` with itself, and value 0
+one of kind `first`: written out, value 64 names value 0 more than 10^19 times. -/
+def doubled (first : NodeKind) : State (siteStateSetting (mainOf [])) :=
+  { nodes := (List.range 65).reverse.map fun n =>
+      { name := toString n, ty := MT.owned (.int 64 false)
+        kind := if n == 0 then first else .val (.row "+wrap" [toString (n - 1), toString (n - 1)]) } }
+
+def lastOf (first : NodeKind) (shared : Bool) : ValueKind :=
+  Id.run (StateT.run' (valueKind (fun x => shared && x == "0") (doubled first) 66 "64") {})
+
+-- Each value is gone through once, whatever the first of them is.
+#guard lastOf (.val .own) true == .one 64
+#guard lastOf (.val (.lit (.int 64 false 1))) false == .one 64
+#guard lastOf (.val .own) false == .own
+#guard lastOf (.ver .base) false == .unfollowed
+
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>
     let got := derived src

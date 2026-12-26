@@ -154,7 +154,8 @@ def fieldIndex (src : Source) (x : String) : Option Nat :=
     | [(_, fields)] => fields.findIdx? (· == x)
     | _ => none
 
-/-- Whether a step is one `MemberCtx.readPlace` gives. -/
+/-- Whether a step is a field or an element of an array. The places of
+`MemberCtx.readPlace` have ranges of elements besides. -/
 def isPlain : StepR String → Bool
   | .field _ => true
   | .index t _ => t == arrayCell
@@ -311,9 +312,9 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
 below the target of a parameter, or below the place the variable was formed from
 (`formedFrom`), where no assignment rebinds either. The offsets of a reference
 declared outside the member, as in `let r = &a[k];` before a loop, are those its
-formation captured [REF-1]. Through a variable that a `match` or an atomic
-statement binds, and one some statement rebinds, it names none (#2149). `fuel`
-bounds the chain of references. -/
+formation captured [REF-1]. It names none through a parameter that is a run,
+through a variable that a `match` or an atomic statement binds, or through one
+that some statement rebinds (#2149). `fuel` bounds the chain of references. -/
 def readPlace : Nat → SPos → Tree → Option ResolvedPlace
   | 0, _, _ => none
   | fuel + 1, p, t =>
@@ -326,11 +327,10 @@ def readPlace : Nat → SPos → Tree → Option ResolvedPlace
         | [] => some { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
         | s :: rest =>
           if isReferentStep s then
-            if rebindsRoot c.f (fnPositions c.f) r then none
+            if rebindsRoot c.f (fnPositions c.f) r || c.f.rangeParams.contains r then none
             else if c.f.refParams.contains r then
               c.selectSteps p { place := ⟨.refParam r, []⟩, ty := (c.tys.lookup r).bind fun
                 | .ref (.one u) => some (.owned u)
-                | .ref (.run paged e) => some (.owned (.run paged e))
                 | _ => none } rest
             else
               (formedFrom c.f r).bind fun (q, borrowed) =>

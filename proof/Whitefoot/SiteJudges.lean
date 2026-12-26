@@ -23,9 +23,9 @@ of the two is lower a certificate says, by its names' order [PAR-3]; without one
 each order is asked, and the answer is yes when both give it [PAR-2].
 
 Steps below two ranges are compared only where the ranges are one [OWN-7], that
-is where their ends are values that [STATE-3] makes one with no proof. Each end
-has a key for that (`valueKey`), and two offsets of one key have one symbol
-(`sameOffsets`).
+is where their ends are values that [STATE-3] makes one with no proof. Each
+value gets a number for that (`valueKind`), and two offsets of one number have
+one symbol (`sameOffsets`).
 
 `separate` is OWN-7's `judgeLoc` with these answers, so that the premise of
 part L12's race statement that says so (`SeparatesAsOwn7`) holds of it by its
@@ -119,6 +119,11 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
     | _, _ => none
   | none => none
 
+/-- Whether a name is one the launch gives both members: any its state has but
+the binder's value and version, which each iteration has its own of. -/
+def shares {σ : StateSetting} (launch : State σ × Option (String × String)) (x : String) : Bool :=
+  launch.1.has x && !(launch.2.any fun (v, ver) => x == v || x == ver)
+
 /-- The binding that names offset `i` of a place of one of the two. -/
 def offsetName (second : Bool) (i : Nat) : String := s!"{sideTag second}offset {i}"
 
@@ -135,10 +140,7 @@ the beginning of its body. `lower` says which iteration's binder is the lower.
 It is none where a point has no state. -/
 def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteStateSetting src)) := do
   let (st, binder) ← s.launch prm src
-  let own := match binder with
-    | some (v, ver) => [v, ver]
-    | none => []
-  let shared := fun x => st.has x && !own.contains x
+  let shared := shares (st, binder)
   let header : List SPt := match s.first.getLast? with
     | some (.iteration q) => [{ fn := s.f.name, pos := q, tag := "header" }]
     | _ => []
@@ -200,7 +202,7 @@ def products : List (String × List (String × Bool)) :=
   | some (st, some (binder, ver)) =>
     let states := s.states prm src false
     let begins := states.lookup { fn := l.f.name, pos := l.loop ++ [0, 0] }
-    let shared := fun x => st.has x && x != binder && x != ver
+    let shared := SitePair.shares (st, some (binder, ver))
     ((states.filter fun x => (SoloMember.iteration l.loop).holds l.f.name x.1).flatMap fun (_, here) =>
       here.nodes.filterMap fun n =>
         match n.kind with
@@ -263,54 +265,80 @@ def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
 
 /-! ## Offsets that are one value -/
 
-/-- What makes a value of a state the one it is, for [STATE-3]: a literal; one
-row's result at operands, in either order where the row takes them so; the
-read of a version the launch has along one path; or a value the launch has
-(`shared`). Two values with one key are one value, with no proof. It is
-none of a value of its own, as a binder is, and of one this reading does not
-follow (`unfollowed`). Each part begins with its kind and the number of what
-follows, so that no two values have one key by their spelling. -/
-def valueKey {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Option (List String)
-  | 0, _ => none
-  | fuel + 1, x =>
-    let x := here.canon x
-    let known := if shared x then some ["launch", x] else none
-    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
-    match kind with
-    | some (.val (.lit (.int bits signed n))) => some ["literal", toString bits, toString signed, toString n]
-    | some (.val (.row r args)) =>
-      (args.mapM (valueKey shared here fuel)).map fun ks =>
-        let ks := if σ.commutes r then ks.mergeSort fun a b => a == b || decide (a < b) else ks
-        "row" :: r :: toString ks.length :: ks.flatten
-    | some (.val (.read ver path)) =>
-      if !shared ver then known
-      else
-        let step : SStep → Option (List String) := fun
-          | .field f => some ["field", f]
-          | .payload v f => some ["payload", v, f]
-          | .index i => (valueKey shared here fuel i).map ("index" :: ·)
-        (path.mapM step).map fun ks => "read" :: ver :: toString ks.length :: ks.flatten
-    | _ => known
+/-- What a value of a member is beside those of another member: one with each
+value of its number, with no proof [STATE-3]; a value of its own, one with no
+value of the other; or one this reading does not follow, as a join's is, which
+may be one with another. -/
+inductive ValueKind where
+  | one (number : Nat)
+  | own
+  | unfollowed
+  deriving DecidableEq, Repr
 
-/-- Whether a value may be one with another though it has no key: something it
-is made of is no value the launch has and none this reading follows, as a
-join's is. A value of its own is one with no other. -/
-def unfollowed {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Bool
-  | 0, _ => true
-  | fuel + 1, x =>
-    let x := here.canon x
-    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
-    !shared x &&
-      match kind with
-      | some (.val (.lit (.int ..))) | some (.val .own) => false
-      | some (.val (.row _ args)) => args.any (unfollowed shared here fuel)
-      | _ => true
+/-- The number of a value that has one. -/
+def ValueKind.number? : ValueKind → Option Nat
+  | .one n => some n
+  | _ => none
 
-/-- What the launch of a site gives each member, with the binder's value and
-version left out, which each iteration has its own of. -/
+/-- What a numbering of values has so far: what each value of the state read now
+is, and what makes each numbered value the one it is, by its number. That speaks
+of other values by their numbers, so it stays as short as what is written. -/
+structure Numbering where
+  kinds : List (String × ValueKind) := []
+  made : List (List String) := []
+
+/-- The number of the values that `made` describes: the one it has, or the
+next. -/
+def numberOf (made : List String) : StateM Numbering ValueKind :=
+  modifyGet fun s =>
+    match s.made.idxOf? made with
+    | some n => (.one n, s)
+    | none => (.one s.made.length, { s with made := s.made ++ [made] })
+
+/-- What a value of a state is. It has a number where it is a literal, one row's
+result at numbered operands, in either order where the row takes them so, the
+read of a version the launch has along a numbered path, or a value the launch
+has (`shared`). The launch may have two results of one row at two literals that
+are equal, so what a value is made of comes before the launch's name for it. Each
+value is gone through once, however many others it is an operand of. -/
+def valueKind {σ : StateSetting} (shared : String → Bool) (here : State σ) :
+    Nat → String → StateM Numbering ValueKind
+  | 0, _ => pure .unfollowed
+  | fuel + 1, x => do
+    let x := here.canon x
+    if let some known := (← get).kinds.lookup x then return known
+    let given : ValueKind → StateM Numbering ValueKind := fun k =>
+      if shared x then numberOf ["launch", x] else pure k
+    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
+    let found ← match kind with
+      | some (.val (.lit (.int bits signed n))) =>
+        numberOf ["literal", toString bits, toString signed, toString n]
+      | some (.val (.row r args)) => do
+        let ks ← args.mapM (valueKind shared here fuel)
+        match ks.mapM ValueKind.number? with
+        | some ns =>
+          let ns := if σ.commutes r then ns.mergeSort fun a b => decide (a ≤ b) else ns
+          numberOf ("row" :: r :: ns.map toString)
+        | none => given (if ks.contains .unfollowed then .unfollowed else .own)
+      | some (.val (.read ver path)) => do
+        let step : SStep → StateM Numbering (Option (List String)) := fun
+          | .field f => pure (some ["field", f])
+          | .payload v f => pure (some ["payload", v, f])
+          | .index i => do
+            let k ← valueKind shared here fuel i
+            return k.number?.map fun n => ["index", toString n]
+        let steps ← path.mapM step
+        match steps.mapM id with
+        | some ks => if shared ver then numberOf ("read" :: ver :: ks.flatten) else given .unfollowed
+        | none => given .unfollowed
+      | some (.val .own) => given .own
+      | _ => given .unfollowed
+    modify fun s => { s with kinds := (x, found) :: s.kinds }
+    return found
+
+/-- What the launch of a site gives each member (`SitePair.shares`). -/
 def SitePair.sharedAt (prm : RowParams) (src : Source) (s : SitePair) : Option (String → Bool) :=
-  (s.launch prm src).map fun (launch, binder) x =>
-    launch.has x && !(binder.any fun (v, ver) => x == v || x == ver)
+  (s.launch prm src).map SitePair.shares
 
 /-- What the launch gives the member a place is of (`SitePair.sharedAt`), and
 the states of that member's points; none for a place whose offsets are all
@@ -333,16 +361,15 @@ def SiteOffset.valueWith {A : Type} {σ : StateSetting} (states : Option ((Strin
   let here ← states.lookup { fn := p.fn, pos := at_ }
   return f shared here (here.nodes.length + 1) (← o.value? p.fn states)
 
-/-- The key of an offset of a place (`valueKey`). -/
-def SiteOffset.key {σ : StateSetting} (states : Option ((String → Bool) × List (SPt × State σ))) (p : SitePlace)
-    (o : SiteOffset) : Option (List String) :=
-  match o with
-  | .lit n => some ["literal", toString 64, toString false, toString (n : Int)]
-  | _ => (o.valueWith states p valueKey).join
-
-/-- The keys of the offsets of a place. -/
-def SitePlace.keys (prm : RowParams) (src : Source) (p : SitePlace) : List (Option (List String)) :=
-  p.offsets.map (SiteOffset.key (p.states prm src) p)
+/-- What each offset of a place is (`valueKind`), each in the state it is
+evaluated in. -/
+def SitePlace.kinds (prm : RowParams) (src : Source) (p : SitePlace) : StateM Numbering (List ValueKind) :=
+  let states := p.states prm src
+  p.offsets.mapM fun
+    | .lit n => numberOf ["literal", toString 64, toString false, toString (n : Int)]
+    | o => do
+      modify fun s => { s with kinds := [] }
+      (o.valueWith states p valueKind).getD (pure .unfollowed)
 
 /-- Whether a place goes through a range. -/
 def SitePlace.ranged (p : SitePlace) : Bool := p.place.steps.any selectsRun
@@ -352,17 +379,19 @@ one that is the same value, if one is. It is read only of two places through
 ranges: at any other step OWN-7's judgment separates nothing by it. -/
 def sameOffsets (prm : RowParams) (src : Source) (p q : SitePlace) : List (Option Nat) :=
   if p.ranged && q.ranged then
-    let keys := p.keys prm src
-    (q.keys prm src).map fun key => key.bind fun k => keys.findIdx? (· == some k)
+    let both : StateM Numbering (List ValueKind × List ValueKind) := do
+      let ps ← p.kinds prm src
+      return (ps, ← q.kinds prm src)
+    let (ps, qs) := Id.run (StateT.run' both {})
+    qs.map fun k => k.number?.bind fun n => ps.findIdx? (· == .one n)
   else []
 
 /-- Whether an end of a range of a place may be one value with another though it
-has no key (`unfollowed`). -/
+has no number (`ValueKind.unfollowed`). -/
 def rangeUnfollowed (prm : RowParams) (src : Source) (p : SitePlace) : Bool :=
-  let states := p.states prm src
+  let kinds := Id.run (StateT.run' (p.kinds prm src) {})
   p.place.steps.any fun
-    | .range _ lo hi => p.offsets.zipIdx.any fun (o, i) =>
-        (lo == .at i || hi == .at i) && (o.valueWith states p unfollowed).getD (o matches .value .. | .captured ..)
+    | .range _ lo hi => kinds.zipIdx.any fun (k, i) => (lo == .at i || hi == .at i) && k == .unfollowed
     | _ => false
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
@@ -413,10 +442,7 @@ def pairState (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePla
     Option (State (siteStateSetting src)) := do
   let s ← sitePairOf src p q
   let (launch, binder) ← s.launch prm src
-  let own := match binder with
-    | some (v, ver) => [v, ver]
-    | none => []
-  let shared := fun x => launch.has x && !own.contains x
+  let shared := SitePair.shares (launch, binder)
   let st ← s.state prm src (fun second => (if second then q else p).points) lower
   let st ← nameOffsets shared false (s.states prm src false) p st
   let st ← nameOffsets shared true (s.states prm src true) q st
@@ -682,15 +708,12 @@ def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
       match s.launch prm src with
       | none => true
       | some (launch, binder) =>
-        let own := match binder with
-          | some (v, ver) => [v, ver]
-          | none => []
         (pairState prm src true p q false).isNone ||
           (p.ranged && q.ranged && (rangeUnfollowed prm src p || rangeUnfollowed prm src q)) ||
           [(p, false), (q, true)].any fun (x, second) =>
             let states := s.states prm src second
             x.points.any fun at_ => (states.lookup at_).all fun here =>
-              omits (fun y => launch.has y && !own.contains y) launch here
+              omits (SitePair.shares (launch, binder)) launch here
                 (x.offsets.filterMap (·.value? x.fn states))
 
 namespace CertifiedAt
