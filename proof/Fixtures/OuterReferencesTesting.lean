@@ -85,6 +85,13 @@ def grid (body : List String) : Source :=
   programOf (["fn pour(m: &Array<Array<u64, 3>, 2>, k: u64) -> result: unit writes(m) contract {",
     "  requires k < 2_u64;", "} {"] ++ body ++ ["  return unit;", "}"])
 
+/-- Two iterations write the elements 0 and 1 of a run of four at least, which
+each forms again, and read the one at `k`, given by the line `offset`, of the
+run formed before the loop. -/
+def formedAgain (offset : String) : Source :=
+  inside (["  let m = lo + 1_u64;", "  let r = &a[m..6_u64];"] ++ times 2 ["    let n = lo + 1_u64;",
+    "    let q = &a[n..6_u64];", offset, "    let v = r^[k];", "    set q^[i] = v;"])
+
 def questions : List (String × Source × Asked × Bool) := [
   -- [STATE-3]: which starts are one value.
   ("products in the two orders", starts ["  let x = lo * hi;", "  let y = hi * lo;"] 0 1, .pair [10], true),
@@ -99,12 +106,9 @@ def questions : List (String × Source × Asked × Bool) := [
     starts [array "b" 3, "  let x = b[0_u64];", "  set b[0_u64] = 1_u64;", "  let y = b[0_u64];"] 1 0, .pair [12], false),
   ("starts one row gives of two operands, one element",
     starts ["  let x = lo + 1_u64;", "  let y = lo + 2_u64;"] 1 0, .pair [10], false),
-  ("a run formed before the loop and again in each iteration",
-    inside (["  let m = lo + 1_u64;", "  let r = &a[m..hi];"] ++ times 2 ["    let n = lo + 1_u64;", "    let q = &a[n..hi];",
-      "    let v = r^[i];", "    set q^[i] = v;"]), .loop [6], true),
-  ("the same, the element after the binder's read",
-    inside (["  let m = lo + 1_u64;", "  let r = &a[m..hi];"] ++ times 1 ["    let n = lo + 1_u64;", "    let q = &a[n..hi];",
-      "    let k = i + 1_u64;", "    let v = r^[k];", "    set q^[i] = v;"]), .loop [6], false),
+  ("a run formed before the loop and again in each iteration", formedAgain "    let k = i;", .loop [6], true),
+  ("the same, the element after the binder's read", formedAgain "    let k = i + 1_u64;", .loop [6], false),
+  ("the same, an element after every one written read", formedAgain "    let k = i + 2_u64;", .loop [6], true),
   -- [REF-1]: an offset keeps the value of the formation, past a loop's header too.
   ("two elements of a run formed before a loop and in it", moving "lo", .pair [6, 0, 2], true),
   ("the same from the binding the loop moves", moving "k", .pair [6, 0, 2], false),
