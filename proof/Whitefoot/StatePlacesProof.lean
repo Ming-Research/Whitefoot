@@ -255,6 +255,12 @@ theorem secondCasePlaceFacts :
   noParts := by decide +kernel
   single := by decide +kernel
 
+theorem runOf?_array {t : MT} {x : Ty × Nat} (h : arrayOf? t = some x) : runOf? t = none := by
+  unfold arrayOf? at h
+  split at h
+  · rfl
+  · cases h
+
 /-- The slot the second case's setting gives an offset of an array is the one
 its rows select. -/
 theorem secondCase_slots {t : MT} (array : (arrayOf? t).isSome = true) :
@@ -271,9 +277,9 @@ theorem secondCase_slots {t : MT} (array : (arrayOf? t).isSome = true) :
     simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq] at typed
     refine ⟨n, 0, 0, ?_, fun h => absurd h (by simp [directSubscript]), fun _ => ⟨rfl, rfl⟩, fun z hz => ⟨z, ?_, rfl⟩⟩
     · show secondCaseRelSetting.measure t "len" w = some (n : Int)
-      simp [secondCaseRelSetting, ha]
+      simp [secondCaseRelSetting, lengthOf?, runOf?_array ha, ha]
     · show secondCaseRelSetting.slot t w (z : Int) = some z
-      simp [secondCaseRelSetting, ha, hs, typed.1, hz]
+      simp [secondCaseRelSetting, lengthOf?, runOf?_array ha, ha, hz]
 
 /-- The second case's rows and its setting select the same places. -/
 theorem secondCasePlaces_read :

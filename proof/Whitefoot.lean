@@ -1279,6 +1279,7 @@ import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.WholeCaseSettings
 
 /-!
 The model of the redesigned specification in `spec/next/`

@@ -1,7 +1,7 @@
 import Whitefoot.FirstCase
 import Whitefoot.StateSourceCode
 import Whitefoot.Typing
-import Whitefoot.ObligationProblem.Derives
+import Whitefoot.ChapterSetting
 
 /-!
 # The first concurrent case's symbolic code
@@ -64,7 +64,7 @@ def mtTyped : Owned → MT → Bool
 /-- What the relation language reads of the first case's types. -/
 def firstCaseRelSetting : RelSetting where
   Ty := MT
-  sameTy := MT.agrees
+  sameTy := MT.same
   named s := (intSuffixes.find? (·.1 == s)).map fun (_, bits, signed) => MT.owned (.int bits signed)
   int b s := MT.owned (.int b s)
   float w := some (MT.owned (.float w))
@@ -96,8 +96,8 @@ def firstCaseRelSetting : RelSetting where
   slot _ _ _ := none
   hasMeasure _ _ := false
   measure _ _ _ := none
-  History := Unit
-  refValid _ _ := true
+  History := ValidityDigest
+  refValid := ValidityDigest.valid
   rowType r targs tys :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
     | some ts, some us => (opRowType (Inventory.of []) [] r ts us).map MT.owned
@@ -119,6 +119,7 @@ def firstCaseRelSetting : RelSetting where
 def firstCaseStateSetting : StateSetting :=
   { toRelSetting := firstCaseRelSetting
     truth := MT.owned Ty.bool
+    rangeBinding := ValidityDigest.range
     typed := mtTyped
     range := mtRange
     rowCmp := cmpOfRow
@@ -139,6 +140,8 @@ def firstCaseStateSetting : StateSetting :=
     -- No type of the first case has a field, a payload field or a `Box`'s content.
     partSteps := fun _ => []
     partDepth := 0 }
+
+instance : DecidableEq firstCaseStateSetting.History := inferInstanceAs (DecidableEq ValidityDigest)
 
 /-- The integer a term of a state is where it is a constant: a literal, a
 value that is one, or a name the source reads, or a root, whose version

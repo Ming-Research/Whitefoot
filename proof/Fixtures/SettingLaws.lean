@@ -1,18 +1,18 @@
 import Fixtures.ReferenceCounterexamples
-import Whitefoot.SecondCaseState
+import Whitefoot.WholeCaseSettings
 
 /-!
-# What the two whole programs' settings lack of `StateLaws`
+# Settings of the whole programs that fail a law of `StateLaws`
 
-The settings of `FirstCaseState.lean` and `SecondCaseState.lean` meet neither
-`ReadsTrace` nor `StateLaws`. Each law they fail has its control here, so a
-setting filled from the chapters' definitions is built without the same faults:
+`WholeCaseSettings.lean` proves the laws the settings of the two whole
+programs meet. Each control here changes one field to a form that looks like
+the right one and shows the law it breaks:
 
 - `same_ty`: `MT.agrees` answers true wherever one of the types does not read;
-- `layout_stable`: the slot of an array reads how many slots the value has,
-  which no path of `layoutPaths` names;
-- `projection_slots`: a range's private projection has the array's own type,
-  whose slots are not those of a plain sequence.
+- `layout_stable`: a slot that reads how many slots an array has reads a word
+  that no path of `layoutPaths` names;
+- `projection_slots`: a range's private projection that keeps the array's own
+  type has the slots of the array and not those of the elements selected.
 
 The last part is the other side of `ReadsTrace`: a reference an entry receives
 is valid in the trace, for its binding is recorded (`bindEvents`).
@@ -22,15 +22,18 @@ namespace SettingLaws
 
 open Kernel RelProbe StateProbe
 
-theorem firstCase_not_lawful : ¬ StateLaws firstCaseStateSetting := by
+/-- The first program's setting with types that do not read taken for any. -/
+def agreeing : StateSetting := { firstCaseStateSetting with sameTy := MT.agrees }
+
+theorem agreeing_not_lawful : ¬ StateLaws agreeing := by
   intro laws
   have e : MT.unread true = MT.owned .unit :=
     laws.same_ty (MT.unread true) (MT.owned .unit) (show MT.agrees (.unread true) (.owned .unit) = true by decide +kernel)
   cases e
 
-/-- The second case's setting with another answer to whether two types are
-one, so that `same_ty` is not what it fails. -/
-def withSame (same : MT → MT → Bool) : StateSetting := { secondCaseStateSetting with sameTy := same }
+-- The setting's own answer tells the two apart.
+#guard !firstCaseStateSetting.sameTy (MT.unread true) (MT.owned .unit)
+#guard !secondCaseStateSetting.sameTy (MT.unread true) (MT.owned .unit)
 
 def oneByte : MT := .owned (arrayTy (.int 8 false) 1)
 
@@ -38,27 +41,29 @@ def oneByte : MT := .owned (arrayTy (.int 8 false) 1)
 def whole : Owned := .arrayParts 1 (.full (.int 8 false 5) .nil)
 def hollow : Owned := .arrayParts 1 .nil
 
-theorem slots_differ (same : MT → MT → Bool) :
-    (withSame same).slot oneByte whole 0 = some 0 ∧ (withSame same).slot oneByte hollow 0 = none :=
-  show secondCaseRelSetting.slot oneByte whole 0 = some 0 ∧ secondCaseRelSetting.slot oneByte hollow 0 = none by
-    decide +kernel
+/-- A slot map that asks an array for all its slots. -/
+def countedSlot (t : MT) (w : Owned) (z : Int) : Option Nat :=
+  match arrayOf? t, w.arraySlots with
+  | some (_, n), some ps => if decide (0 ≤ z) && decide (z < (n : Int)) && ps.length == n then some z.toNat else none
+  | _, _ => none
 
-theorem layout_not_stable (same : MT → MT → Bool) : ¬ StateLaws (withSame same) := by
+def counting : StateSetting := { secondCaseStateSetting with slot := countedSlot }
+
+theorem counting_not_lawful : ¬ StateLaws counting := by
   intro laws
   have stable := laws.layout_stable oneByte whole hollow (.slot 0) rfl rfl
     fun p mem => nomatch (show p ∈ ([] : List Path) from mem)
-  have e : (withSame same).slot oneByte whole 0 = (withSame same).slot oneByte hollow 0 := stable.2
-  rw [(slots_differ same).1, (slots_differ same).2] at e
-  cases e
+  have e : countedSlot oneByte whole 0 = countedSlot oneByte hollow 0 := stable.2
+  exact absurd e (by decide +kernel)
 
-theorem projection_not_plain (same : MT → MT → Bool) :
-    ¬ ∀ ps : Parts, ((withSame same).slot ((withSame same).projectionTy oneByte) (.agg false 0 ps) 0).isSome =
-      decide (0 < ps.length) := by
-  intro plain
-  have e := plain (.full (.int 8 false 5) .nil)
-  have none : (secondCaseRelSetting.slot oneByte (.agg false 0 (.full (.int 8 false 5) .nil)) 0).isSome = false := by
-    decide +kernel
-  exact absurd (none.symm.trans e) (by decide)
+/-- The second program's setting with no type of its own for a projection. -/
+def unprojected : StateSetting := { secondCaseStateSetting with projectionTy := id }
+
+theorem unprojected_not_lawful : ¬ StateLaws unprojected := by
+  intro laws
+  have e := (laws.projection_slots oneByte (MT.owned (.int 8 false)) rfl).2.2.2 .nil 0
+  have e' : some ([Layout.slots, 0] : Path) = none := e
+  cases e'
 
 /-! ## The references an entry receives -/
 
