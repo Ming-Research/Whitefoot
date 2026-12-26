@@ -1,0 +1,14 @@
+enum Span {
+  Range(low: u64, high: u64);
+  Empty();
+}
+
+fn span(a: u64) -> result: Span pure contract {
+  ensures when Range(low: first, low: second): first <= second;
+} {
+  return Span::Range(low: a, high: a);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

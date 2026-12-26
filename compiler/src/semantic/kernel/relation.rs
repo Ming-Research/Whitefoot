@@ -47,7 +47,7 @@ use super::number::Num;
 
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
-    Arguments, CallForm, Connective, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
+    Arguments, CallForm, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
     Unanswered, Untyped, WrittenText, form_atoms, form_with_text, selections, value_failure, written_comparison,
 };
 pub(crate) use shared::Shared;
@@ -575,6 +575,14 @@ pub(crate) enum Root {
     Parameter(u32),
     /// A result of the function, by ordinal, as an `ensures` names it.
     Result(u32),
+    /// A field a routed `ensures` binds: the payload field `field`, of the
+    /// variant whose number is `variant`, of the result at `ordinal` [REL-5].
+    /// The clause is judged only where the result holds that variant.
+    Routed {
+        ordinal: u32,
+        variant: u32,
+        field: u32,
+    },
     /// A binding live where an invariant is written.
     Local(BindingId),
     /// A range clause's bound variable, by position.

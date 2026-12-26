@@ -11,7 +11,7 @@ proved.
 
 - `ExpressionsTakeActs` (#2033): one walk, from an arrival part of the way
   along an edge, and the walk of a call's arguments.
-- `ReferencesSelect` (`DescribeStatements.lean`, #2009): one reference.
+- `ReferencesSelect` (`DescribeStatements.lean`, #2096): one reference.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
 - `FormsTakeActs`: each form of a statement, from those before it. It is cut
@@ -22,12 +22,10 @@ proved.
   is (`RowWrites`, `RowReleases`, `RowPrefix`), that the arrival has the
   complete values the row can read (`KeepsComplete`), and that the acts so far
   keep the references valid that the row does (`InRow`).
-- `SelectedReadsAvailable` (#2001): what the clauses read, from
-  `ReferencesSelect`.
 
-`DescribeProof/Rows.lean` proves that they give `RowTakesActs` and
-`ClauseReadsAvailable`, and `FormsTakeActs` from its two halves. A walk and a write are stated apart from the
-statement's form, so no part but `FormsTakeActs` speaks of forms.
+`DescribeProof/Rows.lean` proves that they give `RowTakesActs`, and
+`FormsTakeActs` from its two halves. A walk and a write are stated apart from
+the statement's form, so no part but `FormsTakeActs` speaks of forms.
 
 A walk is said of the expressions and places that the reading types, each at
 the position it types them at (`typedExprs`, `Walked`): the steps of a place
@@ -466,13 +464,16 @@ def Reader.StartGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
 /-- Strand `s`, whose record a step leaves as `st1` in the machine `m1`, took an
 edge from the point of its frame `f` to that of `g`: the acts of an edge that
 makes no call are taken from the reading of the machine `m` before the step.
-The edge ends with the acts `gone`, by which roots leave scope. Those before
+The edge ends with the acts `gone`, by which bindings leave scope. Those before
 them leave the validity of the trace `t`, and each arrival from there on has it
 with the ends of `ends` so far (`LeavesIn`). `gone` is every such act at the
 edge's end, since the way may pass an invariant statement between any two of
 them. An earlier one is among `made`: a failed propagation ends the root that
 holds its outcome before it constructs what it returns and consumes the owners
-the return releases, and no statement stands between those acts.
+the return releases, and no statement stands between those acts. The leaving of
+a root placed at an object's state is among `made` too: it is the completion of
+an atomic statement, which is in the trace `t` and ends the references into the
+state [SHARE-2], so the arrival before it need not agree with `t`.
 
 What they leave, `b`, has each root where that reading has it, but for the
 state of an atomic statement the edge enters, which is the state of the object
@@ -493,8 +494,10 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
     R.stateAt src (SPt.of f.point) = some st0 ∧
     R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
     R.StartedHold src (m :: prior) s f inputs ∧ R.StartGives src m s f (st0.applyAll e.acts) out ∧
-    e.acts = made ++ gone ∧ (∀ root, made.getLast? ≠ some (.leave root)) ∧
+    e.acts = made ++ gone ∧
     ActsTaken (R.setting src) st0 made (R.reading src m prior s f) a inputs mid ∧
+    (∀ root, made.getLast? = some (.leave root) → ∃ o, a.place root = some { root := .state o, path := [] }) ∧
+    (∀ root, .leave root ∈ gone → ∀ o, a.place root ≠ some { root := .state o, path := [] }) ∧
     LeavesIn g.readAct t ends (st0.applyAll made) gone a mid b out ∧
     (∀ r, e.opens.any (·.1 == r) = false → b.place r = (R.reading src m prior s f).place r) ∧
     (∀ r ∈ e.opens, ∃ o ∈ st1.holding, b.place r.1 = some { root := .state o, path := [] }) ∧
@@ -574,11 +577,5 @@ arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
     OthersAndAtomic → EveryDescribed FormsTake
-
-/-! ## The reads of the clauses (#2001) -/
-
-/-- What the clauses read is there, each reference among it having the one
-target it selects. -/
-def SelectedReadsAvailable : Prop := ReferencesSelect → ClauseReadsAvailable
 
 end Kernel

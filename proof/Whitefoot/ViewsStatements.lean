@@ -12,7 +12,9 @@ limit of what is proved (`coarseCallsOk`, `RowAloneSeparates`) and the source
 was read as typing judged it (`ViewPremises`). `RealizesRest` is what is left
 for the run and the code. `ViewsCoverWrites` and `ViewsCoverReads` are the
 two halves of the effect cover chapter 9 takes of part L4 (`RowCoverHyp`),
-and `ViewsOverlapSound` its overlap answers.
+and `ViewsOverlapSound` its overlap answers. `GuardReadsCovered`
+(`ViewsProof/Guarded.lean`) says what `ViewsCoverReads` does of an atomic
+statement's guard, whose reads are accesses of no row.
 -/
 
 namespace Kernel
@@ -24,8 +26,9 @@ condition of acceptance.
   proves it of the two views it gives.
 - `calls` and `rows`: the program is within the limit #1891 removes.
 - `read`: each call is a written one chapters 4, 6 and 8 accept (#762).
-- `events`: every other event is typed (#762), and the places a formation or
-  a selection through a reference selects are formed (#2065).
+- `formations`: each formation and each selection through a reference is a
+  written one chapter 6 types (#762).
+- `events`: the rest of what is asked of an event's places and types (#762).
 - `parts`: the types of a written place and of its locations agree (#762).
 - `constants`: no event writes a named constant itself [SET-1] (#762).
 - `exchanges`: OP-11 admits every exchange [OP-11] (#762 reads which operands
@@ -39,6 +42,7 @@ structure ViewPremises {T K : Type} [DecidableEq T] [ContractReads K] (tc : Type
   calls : coarseCallsOk prog states = true
   rows : RowAloneSeparates prog states
   read : CallsRead tc bodies
+  formations : FormationsRead tc bodies
   events : otherEventsTyped tc bodies = true
   parts : writtenStructural tc pr bodies = true
   constants : constantsUnwritten tc pr bodies = true
@@ -66,7 +70,7 @@ def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (
 
 /-- Code that realizes the rest realizes an accepted program whose two views
 agree: `programArgsApart` and `refArgsApart` follow from EFF-5 and OP-11,
-`callsTyped` from GRAM-8, TYPE-5, OP-12, WAIT-3, FN-1 and FN-10,
+`callsTyped` from GRAM-8, TYPE-5, TYPE-8, OP-12, OWN-13, WAIT-3, FN-1 and FN-10,
 `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1, EFF-2 and CONST-2,
 and `apartGround` from the function's row. No judgment gives
 `writesFromRows`: it is a clause of the views' agreement (`viewsAgree`), which
@@ -79,23 +83,23 @@ def ViewsRealize : Prop :=
     accepted tc pr bodies = true → Accepted prog states → ViewPremises tc pr bodies prog states vm →
     RealizesRest c env tc pr bodies nodeOf val → RealizesProgram c env tc pr bodies nodeOf val
 
-/-- The write half of `RowCoverHyp`: each write of a step at another
-activation's place lies under a written path of chapter 9's body. -/
+/-- The write half of `RowCoverHyp`: each write of a step at a place its
+activation was passed (`PassedIn`) lies under a written path of chapter 9's
+body. -/
 def ViewsCoverWrites : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
-    FormedBefore true R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowWritesCovered R.code R.env prog r
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowWritesCovered R.code R.env prog r
 
-/-- The read half. No statement of part L4 speaks of a step's reads yet;
-#2065 proves it with that statement. -/
+/-- The read half: each read of a step at a place its activation was passed
+lies under a path of chapter 9's body, or is of a descriptor word that says which place a
+position of such a path selects. -/
 def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
-    FormedBefore false R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowReadsCovered R.code R.env prog r
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowReadsCovered R.code R.env prog r
 
 /-- Two paths chapter 9 holds disjoint select places that share no storage, at
 each machine whose cells are lawful, whose state answers truly and whose

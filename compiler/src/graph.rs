@@ -89,7 +89,7 @@ impl ModuleGraph {
     #[must_use]
     pub(crate) fn library() -> Self {
         Self {
-            modules: crate::library::modules(0),
+            modules: crate::library::modules(0, crate::RuleSet::Active),
             entries: Vec::new(),
             package_roots: Vec::new(),
         }

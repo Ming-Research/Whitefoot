@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.InvariantReads
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
@@ -122,7 +123,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   strand holds nothing and names no state, are no fields:
   `reached_of_realizes` proves them with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks`,
-  `starts`, `waits` and `contents`. In `CutEntriesApart`, #814 owes that the compared paths' places do
+  `starts`, `waits`, `contents`, `types` and `literals`, and with it that a
+  begin names its object at the type it was created with. In `CutEntriesApart`, #814 owes that the compared paths' places do
   not overlap, and #1891 that both select and neither covers the other's range
   base. The relation admits no overlapped run, self-tail transfer, host call,
   host input or end of the execution (#1888), and no closing of a shared
@@ -143,6 +145,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads; #1880 owes its premises).
+- `counted`: each range a machine holds has a count that is a `u64`, whether
+  or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
@@ -152,17 +156,21 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).
-- `transfers`, `named`, `states`, `results` and `owners`: the bodies'
+- `transfers`, `named`, `states`, `results`, `owners` and `literals`: the bodies'
   transfers follow self-tail calls, their places and their guards' name
   bindings the state holds, their statements on a read-only handle write
-  nothing of its state, a result no binding receives owns nothing, and their
-  edges leave no owner to a return or a scope's end. Each is decided on
+  nothing of its state, a result no binding receives owns nothing, their
+  edges leave no owner to a return or a scope's end, and no literal they write
+  holds a handle (`literalsWithoutHandles`). Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
   statements read on these bodies (#762), and `results` needs the releases
   of a call statement's results: the table's `expr_stmt` row gives them
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
+- `invariantReads`: the bodies list what the loops' invariants and the local
+  invariants read, their certificates' steps included, which chapter 7 judges
+  there (`InvariantReadsListed`; #762).
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
@@ -170,15 +178,17 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
   `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
+- `types`: a row writes and hands on a handle only at a type it found it at
+  (`RowsKeepHandleTypes`; part L2, #1225). No realization says it, since a
+  step's realization judges the shapes of the values it moves, and every
+  handle has one shape.
 - `waits`: the source says which of its functions wait, and its bodies begin
   statements and call such functions only where WAIT-1 and SHARE-2 let them
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
-- `contents`: the states of the shared objects fit the types they were
-  created with where statements read them and hand them back
-  (`ContentsFit`): the type of the object a begin names (`beginType`, #1952),
-  and the state a guard reads and a row leaves (`guardFit` and `openFit`,
-  #1953). Whichever of the two merges last removes this field.
+- `contents`: the states of the shared objects fit their statements' types
+  where a guard reads them and where a row leaves them (`StatesFit`:
+  `guardFit` and `openFit`, #1953).
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
@@ -188,12 +198,14 @@ structure OwnershipPremises : Prop where
     RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →
     ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  counted : RaceFreeRuns (R.code src) env → RangesCounted (P := SourcePt) (R.code src) env
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.code src) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.code src) env → RowsAttemptTheirNode (w.realized src env)
   headers : RaceFreeRuns (R.code src) env → HeadersMatchTheirStatements (w.realized src env)
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
+  invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
@@ -204,6 +216,8 @@ structure OwnershipPremises : Prop where
   edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)
   waits : ∃ waits, WaitsFormed waits (R.bodies src)
   contents : RaceFreeRuns (R.code src) env → StateContentsFit (w.realized src env)
+  types : RaceFreeRuns (R.code src) env → RowsKeepHandleTypes (w.realized src env)
+  literals : literalsWithoutHandles (R.bodies src) = true
 
 /-! ## Chapter 9 -/
 
@@ -295,7 +309,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   reached them (`PointReading`; #1881, from the same statements). What a sound
   derivation asks of an arrival is among them: that each reference the clauses
   of a loop's header or of an invariant statement read through points where the
-  state records (`ReadSources`, `ClauseReadsAvailable`, #2001), and each that an
+  state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
   exit's clauses read through (`ExitSources`, #2063); that each write leaves a
   value (`WriteGives`, #2033 and #2025 for a row's writes, #2063 and #1995 about
   a call); and that each value whose measure a relation of the state reads has
@@ -330,9 +344,10 @@ structure StatePremises : Prop where
   view says so (#1922).
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
-  (#1225), the source says which functions wait (`WaitsFormed`, #762) and the
-  states' contents fit (`StateContentsFit`, #1952 and #1953); #827 proves the
-  liveness of held objects from that count.
+  and their types (#1225), the source says which functions wait (`WaitsFormed`,
+  #762), no literal of the bodies holds a handle (#762) and the states'
+  contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
+  objects from that count.
 - `sites` and `views`: the reader's sites are of call statements, and the view
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`). No row makes a self-tail transfer yet
