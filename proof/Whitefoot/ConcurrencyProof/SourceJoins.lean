@@ -294,7 +294,7 @@ theorem run_statement (formed : SitesFormed c) (follow : SitesFollow c) {fn : St
   obtain ⟨pi, info, _⟩ := siteMember_entry made
   unfold posInfo at info
   obtain ⟨t, at', _⟩ := Option.map_eq_some_iff.mp info
-  have member : c.hasMember ⟨fn, p, ([], 0), [], []⟩ = true := by
+  have member : c.hasMember ⟨fn, p, ([], 0), [], [], []⟩ = true := by
     show (c.inRun fn p || _) = true
     rw [run, Bool.true_or]
   exact ⟨t, at', (follow.startless _ member f hf p t (List.prefix_refl _) at').1⟩
@@ -772,7 +772,7 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
       show Goes f.body pt.pos (s.first, loopLaunchPhase)
       rw [first]
       exact goes_own (others_at here other) launch_quiet))
-  have region : ∀ pi, c.hasMember (loopMember f s.fn pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
+  have region : ∀ pi, c.hasMember (loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
     intro pi
     unfold SiteCode.hasMember loopMember
     rw [Bool.or_eq_true]
@@ -783,7 +783,7 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
   have row : RowFinishes (fun ctl => (siteOwing c.base.source).Keeps pt act ctl ∧ ctl.Onto c.Good)
       (match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
         | some pi, some (first, _), some (.launch (some (lower, upper)) _ _) =>
-          let w := loopMember f s.fn pt.inside act s.first pi (pt.refs.map (·.1))
+          let w := loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))
           .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
               (w.next { fn := s.fn, pos := first.1, phase := first.2 },
                 (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []

@@ -204,11 +204,11 @@ private theorem member_begins {prm : RowParams} {src : Source} {s : SourceSite} 
           exact ⟨rfl, rfl, rfl, rfl⟩
         · cases h
           refine ⟨memberOf_next _ _, ?_⟩
-          have within : (runMember f s.fn inside act p ‹PosInfo› (refs.map (·.1))).region.isPrefixOf p = true :=
+          have within : (runMember s.fn f inside act p ‹PosInfo› (refs.map (·.1))).region.isPrefixOf p = true :=
             List.isPrefixOf_iff_prefix.mpr (List.prefix_refl p)
-          have here : (runMember f s.fn inside act p ‹PosInfo› (refs.map (·.1))).next { fn := s.fn, pos := p } =
+          have here : (runMember s.fn f inside act p ‹PosInfo› (refs.map (·.1))).next { fn := s.fn, pos := p } =
               { fn := s.fn, pos := p,
-                caller := some (.member (runMember f s.fn inside act p ‹PosInfo› (refs.map (·.1)))) } := by
+                caller := some (.member (runMember s.fn f inside act p ‹PosInfo› (refs.map (·.1)))) } := by
             unfold MemberAt.next
             exact ite_eq_left within
           rw [here]
@@ -353,7 +353,7 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
       obtain ⟨own, there⟩ := reads act point rfl
       refine loop_stack (fn := s.fn) (p := s.first ++ [0]) (base := reaching f.point.inside f.act)
         (.finish s hs form rfl rfl own there) ⟨onward linked act point rfl, rest⟩
-        (memberOf_next (loopMember body s.fn f.point.inside f.act s.first pi (f.point.refs.map (·.1)))
+        (memberOf_next (loopMember s.fn body f.point.inside f.act s.first pi (f.point.refs.map (·.1)))
           { fn := s.fn, pos := first.1, phase := first.2 })
         (fun h at_ => ?_) f.origin _ d fun e he => ?_
       · refine .iterate s body _ hs form rfl rfl fn entered ?_ ?_

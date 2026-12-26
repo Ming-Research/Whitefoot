@@ -300,7 +300,7 @@ def namesOutside (f : SourceFn) (region : SPos) (scope : List String) : List Str
 inside `inside`. The bindings declared outside it are those in scope at the
 statement, with what it declares itself: a statement after the site names
 them. `refs` are the reference variables it is given the values of. -/
-def runMember (f : SourceFn) (fn : String) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
+def runMember (fn : String) (f : SourceFn) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
   ⟨fn, p, reaching inside act, outerNames inside act pi.here, refs,
     seenNames inside act (namesOutside f p pi.here)⟩
@@ -324,12 +324,12 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) 
       if !s.leadsOn f p then .error "a member that the next does not directly follow"
       else if inside.isNone && callStatement prm src pi.stmt then .ok (s.entry act p, memberBindings act pi ++ refs)
       else
-        let w := runMember f s.fn inside act p pi (refs.map (·.1))
+        let w := runMember s.fn f inside act p pi (refs.map (·.1))
         .ok (w.next { fn := s.fn, pos := p }, w.inputs ++ refs)
 
 /-- The member an iteration of the counted loop at `q` is. Its binder is its
 own; the bindings outside it are the others in scope at the loop's header. -/
-def loopMember (f : SourceFn) (fn : String) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
+def loopMember (fn : String) (f : SourceFn) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
   let scope := pi.header.filter (· != loopBinder pi.stmt q)
   ⟨fn, q ++ [0], reaching inside act, outerNames inside act scope, refs,
@@ -374,7 +374,7 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
     | _ =>
       match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
       | some pi, some (first, _), some (.launch (some (lower, upper)) _ _) =>
-        let w := loopMember f s.fn pt.inside act s.first pi (pt.refs.map (·.1))
+        let w := loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))
         .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
             (w.next { fn := s.fn, pos := first.1, phase := first.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []
