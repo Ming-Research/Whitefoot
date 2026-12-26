@@ -719,12 +719,15 @@ place of it has not (`pairState`): one that holds neither where the iteration
 begins nor where an offset of the place is evaluated. The condition of a branch
 the access lies in is one, where the offsets are literals or were evaluated for
 a reference formed before the branch. Two iterations that take the branch may
-then be told apart by it [PAR-1]. -/
+then be told apart by it [PAR-1]. The fact that gives the length of a run its
+number where a reference to it is formed [REF-4] is none: it is all that is said
+of a value of its own, so no relation of other values follows from it. -/
 def knowsMore (states : List (SPt × State (siteStateSetting src))) (p : SPos) (x : SitePlace) : Bool :=
   let s : SitePair := { f := l.f, first := l.path, second := l.path }
   let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ x.points
   let ids := (compared.filterMap fun q => states.lookup q).flatMap fun st => st.facts.map (·.id)
-  (states.lookup { fn := l.f.name, pos := p }).all fun here => here.facts.any fun f => !ids.contains f.id
+  (states.lookup { fn := l.f.name, pos := p }).all fun here =>
+    here.facts.any fun f => !(f.source matches .formation) && !ids.contains f.id
 
 /-- Whether something the draft judges a certificate by is left out where it
 could change the verdict: a step names a range fact or a type's invariant, whose

@@ -142,6 +142,9 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] ["if i == 1_u64 {", "  set a^[0_u64] = i;", "}"], [("left out", false)]),
   ("the same reached through a reference formed before the branch (#2148)",
     fill [] ["let r = &a^[0_u64];", "if i == 1_u64 {", "  set r^ = i;", "}"], [("left out", false)]),
+  ("the same of a run formed before the branch (#2148)",
+    fill [] ["let q = &c[0_u64..64_u64];", "if i == 1_u64 {", "  set q^[0_u64] = i;", "}"] (first := outer),
+    [("left out", false)]),
   ("a step that names a range fact (#2148)",
     fill (row ++ ["use small(p);"]) ("let o = words * i;" :: guarded "o")
       (clause := ["  requires forall small(k in 0_u64..count): k < count;"]), [("left out", false)]),
