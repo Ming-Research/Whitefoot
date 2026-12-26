@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.Beside
+import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.StateProof.CallWrites.Mixed
 
 /-!
@@ -8,9 +8,9 @@ A reference's target names its place by steps (`RefTarget.path`), and the place
 they reach in the store is found again at each use (`selectedPlace`). A write
 elsewhere in the same value leaves it the same place where it replaces no value
 the steps pass and no word of a layout they look a slot up by (`Clear`,
-`walk_put`). A write of a place that steps lead to is such a write of every path
-it does not end [REF-2]: the parts of a layout lie apart from its words
-(`clear_of_walk`).
+`walk_put`). A write of a place that steps of the value's type lead to (`Leads`)
+is such a write of every path it does not end [REF-2]: the parts of a layout lie
+apart from its words (`walk_led`).
 -/
 
 namespace Kernel
@@ -147,16 +147,16 @@ theorem setAt_ne_nil {a b : Owned} {q : Path} {y : Option Owned} (h : a.setAt q 
   cases a <;> simp [Owned.setAt] at h
 
 theorem walk_put (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : SPath) (a b : Owned) (ty tp : σ.Ty)
-    (q r : Path) (y : Owned), Clear σ idx a ty p q → a.setAt q (some y) = some b →
+    (q r : Path) (y : Option Owned), (y = none → ¬ q <+: r) → Clear σ idx a ty p q → a.setAt q y = some b →
       walkPath σ idx a ty p = some (r, tp) → walkPath σ idx b ty p = some (r, tp)
-  | [], _, _, _, _, _, _, _, _, _, h => by
+  | [], _, _, _, _, _, _, _, _, _, _, h => by
     simp only [walkPath] at h ⊢
     exact h
-  | s :: p, a, b, ty, tp, q, r, y, hclear, hset, hwalk => by
+  | s :: p, a, b, ty, tp, q, r, y, held, hclear, hset, hwalk => by
     obtain ⟨o, t, el, ho, hpart, words, way⟩ := hclear
     have hq := setAt_ne_nil hset
     obtain ⟨i, rest, hqe⟩ := List.exists_cons_of_ne_nil hq
-    have hset' : a.setAt (i :: rest) (some y) = some b := hqe ▸ hset
+    have hset' : a.setAt (i :: rest) y = some b := hqe ▸ hset
     have hb : ObservationStep.part σ b ty o = some (t, el) := by
       cases o with
       | payload vn f =>
@@ -205,110 +205,78 @@ theorem walk_put (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : 
             · simp only [Option.some.injEq, Prod.mk.injEq] at hwalk
               exact ⟨hwalk.1.symm, hwalk.2.symm⟩
             · cases hwalk
+        obtain ⟨y, rfl⟩ : ∃ w, y = some w := by
+          cases y with
+          | some w => exact ⟨w, rfl⟩
+          | none => exact absurd (by rw [he.1, List.append_nil]; exact List.prefix_refl t) (held rfl)
         rw [hy, he.1, he.2]
         simp only [walkPath, Option.map_some, List.append_nil]
       · rw [hc] at hwalk
         rw [hd]
         dsimp only at hwalk ⊢
         obtain ⟨⟨r', t'⟩, h1, h2⟩ := Option.map_eq_some_iff.1 hwalk
-        rw [walk_put laws p c d el t' q' r' y (below c hc) hin h1]
+        have eq : t ++ r' = r := congrArg Prod.fst h2
+        rw [walk_put laws p c d el t' q' r' y
+          (fun none pre => held none (by rw [← eq]; exact (List.prefix_append_right_inj t).2 pre)) (below c hc) hin h1]
         exact congrArg some h2
 
-/-! ## A write of a place steps lead to -/
+/-! ## A write of a place that steps of the type lead to -/
 
-theorem apart_symm {p q : Path} (h : pathsApart p q = true) : pathsApart q p = true :=
-  pathsApart_iff.2 (pathsApart_iff.1 h).symm
-
-/-- What lies apart from a path lies apart from every path below it. -/
-theorem apart_below {t w : Path} (u : Path) (h : pathsApart t w = true) : pathsApart (t ++ u) w = true := by
-  obtain ⟨h1, h2⟩ := pathsApart_iff.1 h
-  refine pathsApart_iff.2 ⟨fun h3 => h1 ((List.prefix_append t u).trans h3), fun h3 => ?_⟩
-  rcases List.prefix_or_prefix_of_prefix (List.prefix_append t u) h3 with h4 | h4
-  · exact h1 h4
-  · exact h2 h4
-
-/-- A write of a place that steps lead to in a value leaves the steps of every
-path whose place it does not replace a proper ancestor of. -/
-theorem clear_of_walk (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p place : SPath) (a : Owned)
-    (ty tq tp : σ.Ty) (q r : Path), place ≠ [] → walkPath σ idx a ty place = some (q, tq) →
-      walkPath σ idx a ty p = some (r, tp) → (q <+: r → q = r) → Clear σ idx a ty p q
-  | [], _, _, _, _, _, _, _, _, _, _, _ => True.intro
-  | _ :: _, [], _, _, _, _, _, _, hne, _, _, _ => absurd rfl hne
-  | s :: p, s' :: place, a, ty, tq, tp, q, r, _, hw, hp, hn => by
-    obtain ⟨o', t', el', _, hpart', hq⟩ := walk_uncons hw
+/-- A write of a part that steps of a value's type lead to leaves the steps of
+every path whose place it does not replace a proper ancestor of. -/
+theorem clear_of_leads (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : SPath) (a : Owned)
+    (ty tq tp : σ.Ty) (q r : Path), Leads σ (tagsIn a) ty q tq → walkPath σ idx a ty p = some (r, tp) →
+      (q <+: r → q = r) → Clear σ idx a ty p q
+  | [], _, _, _, _, _, _, _, _, _ => True.intro
+  | s :: p, a, ty, tq, tp, q, r, way, hp, hn => by
     obtain ⟨o, t, el, ho, hpart, hr⟩ := walk_uncons hp
-    obtain ⟨u, hu⟩ : ∃ u, q = t' ++ u := by
-      rcases hq with ⟨_, u, _, _, h⟩ | ⟨_, h, _⟩
-      · exact ⟨u, h⟩
-      · exact ⟨[], by rw [h, List.append_nil]⟩
     obtain ⟨v, hv⟩ : ∃ v, r = t ++ v := by
       rcases hr with ⟨_, v, _, _, h⟩ | ⟨_, h, _⟩
       · exact ⟨v, h⟩
       · exact ⟨[], by rw [h, List.append_nil]⟩
-    refine ⟨o, t, el, ho, hpart, fun z _ w hw' => ?_, ?_⟩
-    · rw [hu]
-      exact apart_below u ((step_apart laws hpart').2.1 (.slot z) w hw')
-    rcases (step_apart laws hpart).1 o' t' el' hpart' with ⟨rfl, rfl⟩ | apart
-    · refine .inr ⟨u, hu, fun hnil => ?_, fun c hc => ?_⟩
-      · rcases hr with ⟨c, v', _, hwalk, h⟩ | ⟨h, _, _⟩
+    have step : PartStep σ (tagsIn a []) ty t el := partStep_of_part hpart
+    cases way with
+    | nil =>
+      have e := hn List.nil_prefix
+      rw [hv] at e
+      exact absurd (List.append_eq_nil_iff.1 e.symm).1 (part_ne_nil hpart)
+    | cons t' u _ _ step' rest =>
+      refine ⟨o, t, el, ho, hpart, fun z hz w hw => ?_, ?_⟩
+      · subst hz
+        exact apart_below u (partStep_word laws step' (part_element hpart) hw)
+      rcases partStep_apart laws step step' with ⟨rfl, rfl⟩ | apart
+      · refine .inr ⟨u, rfl, fun hnil => ?_, fun c hc => ?_⟩
         · subst hnil
-          rw [List.append_nil] at hu
-          have he := hn (by rw [hu, h]; exact List.prefix_append t v')
-          have hv' : v' = [] := by
-            rw [hu, h] at he
-            exact List.append_right_eq_self.1 he.symm
-          by_cases hpe : p = []
-          · exact hpe
-          · exact absurd hv' (walk_ne_nil hpe hwalk)
-        · exact h
-      · rcases hr with ⟨c', v', hc', hwalk, h⟩ | ⟨h, _, _⟩
-        · obtain rfl : c = c' := Option.some.inj (hc.symm.trans hc')
-          rcases hq with ⟨c'', u', hc'', hwalk', h'⟩ | ⟨_, h', _⟩
-          · obtain rfl : c = c'' := Option.some.inj (hc.symm.trans hc'')
-            obtain rfl : u = u' := List.append_cancel_left (hu.symm.trans h')
-            by_cases hpl : place = []
-            · subst hpl
-              simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at hwalk'
-              obtain ⟨rfl, _⟩ := hwalk'
-              have he := hn (by rw [hu, h, List.append_nil]; exact List.prefix_append t v')
-              have hv' : v' = [] := by
-                rw [hu, h, List.append_nil] at he
-                exact List.append_right_eq_self.1 he.symm
-              by_cases hpe : p = []
-              · subst hpe
-                exact True.intro
-              · exact absurd hv' (walk_ne_nil hpe hwalk)
-            · refine clear_of_walk laws p place c el tq tp u v' hpl hwalk' hwalk fun hpre => ?_
-              have he := hn (by rw [hu, h]; exact (List.prefix_append_right_inj t).2 hpre)
-              rw [hu, h] at he
-              exact List.append_cancel_left he
-          · have hnil : u = [] := List.append_right_eq_self.1 (hu.symm.trans h')
-            subst hnil
-            have he := hn (by rw [h', h]; exact List.prefix_append t v')
-            have hv' : v' = [] := by
-              rw [h', h] at he
-              exact List.append_right_eq_self.1 he.symm
+          rw [List.append_nil] at hn
+          have he := hn (by rw [hv]; exact List.prefix_append t v)
+          have hv' : v = [] := by
+            rw [hv] at he
+            simpa using he.symm
+          subst hv'
+          rcases hr with ⟨c, v', _, hwalk, h⟩ | ⟨h, _, _⟩
+          · obtain rfl : v' = [] := by simpa using h.symm.trans hv
             by_cases hpe : p = []
-            · subst hpe
-              exact True.intro
-            · exact absurd hv' (walk_ne_nil hpe hwalk)
-        · subst h
-          exact True.intro
-    · refine .inl ?_
-      rw [hu]
-      exact apart_symm (apart_below u (apart_symm apart))
+            · exact hpe
+            · exact (walk_ne_nil hpe hwalk rfl).elim
+          · exact h
+        · rcases hr with ⟨c', v', hc', hwalk, h⟩ | ⟨h, _, _⟩
+          · obtain rfl : c = c' := Option.some.inj (hc.symm.trans hc')
+            refine clear_of_leads laws p c el tq tp u v' (by rw [← tagsIn_below hc]; exact rest) hwalk fun hpre => ?_
+            have he := hn (by rw [h]; exact (List.prefix_append_right_inj t).2 hpre)
+            rw [h] at he
+            exact List.append_cancel_left he
+          · subst h
+            exact True.intro
+      · exact .inl (apart_symm (apart_below u (apart_symm apart)))
 
-/-- A write of a place that steps lead to leaves each other path its place
-unless it replaces a proper ancestor of it. -/
-theorem walk_beside (laws : StateLaws σ) {idx : String → Option Int} {p place : SPath} {a b y : Owned}
-    {ty tq tp : σ.Ty} {q r : Path} (hw : walkPath σ idx a ty place = some (q, tq))
-    (hp : walkPath σ idx a ty p = some (r, tp)) (hset : a.setAt q (some y) = some b) (hn : q <+: r → q = r) :
-    walkPath σ idx b ty p = some (r, tp) := by
-  have hne : place ≠ [] := by
-    rintro rfl
-    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at hw
-    exact setAt_ne_nil hset hw.1.symm
-  exact walk_put laws p a b ty tp q r y (clear_of_walk laws p place a ty tq tp q r hne hw hp hn) hset hp
+/-- A write or a consumption of a part that steps of a value's type lead to
+leaves each path its place unless it replaces a proper ancestor of that, or
+consumes the place. -/
+theorem walk_led (laws : StateLaws σ) {idx : String → Option Int} {p : SPath} {a b : Owned} {y : Option Owned}
+    {ty tq tp : σ.Ty} {q r : Path} (way : Leads σ (tagsIn a) ty q tq) (hp : walkPath σ idx a ty p = some (r, tp))
+    (hset : a.setAt q y = some b) (hn : q <+: r → q = r) (held : y = none → ¬ q <+: r) :
+    walkPath σ idx b ty p = some (r, tp) :=
+  walk_put laws p a b ty tp q r y held (clear_of_leads laws p a ty tq tp q r way hp hn) hset hp
 
 end ReferencesSelect
 end DescribeProof
