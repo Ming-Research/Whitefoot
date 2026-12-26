@@ -29,7 +29,7 @@ theorem taken_leaves {σ : StateSetting} {hist : Array Event → σ.History} (re
     obtain ⟨h, one⟩ := taken_leave reads st r a prior
     obtain ⟨h', out, rest⟩ := taken_leaves reads roots { a with history := h } (st.applyAll [.leave r])
       (FromAct st (.leave r) a { a with history := h } prior)
-    exact ⟨h', out, taken_append one rest⟩
+    exact ⟨h', out, one.append rest⟩
 
 theorem normalExit_apart : stuckOwner whyNormalExit ≠ some .operations := by decide +kernel
 
@@ -114,7 +114,7 @@ theorem Went.untouched (reads : ReadsTrace (R.setting src) (R.history src)) {es 
   obtain ⟨h, out, leaves⟩ := taken_leaves reads roots a (st0.applyAll made) mid
   let b : ArrivalAt (R.setting src) := { a with history := h }
   have beside : Beside f.readAct b.store t := beside
-  refine ⟨e, mem, call, leads, b, out, by rw [acts]; exact taken_append along.taken leaves, fun v apart =>
+  refine ⟨e, mem, call, leads, b, out, by rw [acts]; exact along.taken.append leaves, fun v apart =>
     ⟨?_, fun _ _ _ _ => (beside.root _ fun same => by cases same).symm⟩⟩
   refine List.all_eq_true.2 fun q read => ?_
   show sameHeld (b.store.get? q) (t.get? q) = true
@@ -224,7 +224,7 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Sour
   ready : Ready m s f
   at_ : m.strand? s = some strand
   fn_ : (R.source src).fn? f.point.fn = some fn
-  reads : (pi.stmt, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
+  reads : (pi.stmt, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
   plain : strand.reach.redirect = []
   named : pt.fn = fn.name
   scope : pi.scope = rd.names

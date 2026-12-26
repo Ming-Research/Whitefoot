@@ -133,12 +133,15 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
 the step that applies it: the row's result facts at its operands. The
 result of one row at operands that are one, which for the exact
 multiplication row may stand in either order, is one value
-(`StateSetting.sameOperands`), so `name` then names the older result. -/
+(`StateSetting.sameOperands`), so where an older result of that row and those
+operands has the same type, `name` names it. The row, its written type
+arguments and its operands' types fix the type of its result [OP-17], so a
+reading that gives two is of no program. -/
 def applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty) : State σ :=
   let args := args.map st.canon
   let same := st.nodes.find? fun m =>
     match m.kind with
-    | .val (.row s ys) => s == r && σ.sameOperands (· == ·) r ys args
+    | .val (.row s ys) => s == r && σ.sameOperands (· == ·) r ys args && σ.sameTy ty m.ty
     | _ => false
   match same with
   | some m => st.alias name m.name

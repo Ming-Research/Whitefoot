@@ -28,17 +28,6 @@ section Acts
 
 variable {σ : StateSetting}
 
-theorem applyAll_append (st : State σ) (xs ys : List (Act σ)) :
-    st.applyAll (xs ++ ys) = (st.applyAll xs).applyAll ys := by
-  simp only [State.applyAll, List.foldl_append]
-
-theorem taken_append {st : State σ} {xs ys : List (Act σ)} {a b c : ArrivalAt σ} {prior mid out : SValuation → Prop}
-    (first : ActsTaken σ st xs a b prior mid) (second : ActsTaken σ (st.applyAll xs) ys b c mid out) :
-    ActsTaken σ st (xs ++ ys) a c prior out := by
-  induction first with
-  | nil => exact second
-  | cons st act acts a a' a'' prior out here _ ih => exact .cons st act (acts ++ ys) a a' c prior _ here (ih second)
-
 theorem taken_split {st : State σ} (xs : List (Act σ)) {ys : List (Act σ)} {a c : ArrivalAt σ}
     {prior out : SValuation → Prop} (h : ActsTaken σ st (xs ++ ys) a c prior out) :
     ∃ b mid, ActsTaken σ st xs a b prior mid ∧ ActsTaken σ (st.applyAll xs) ys b c mid out := by
@@ -102,7 +91,7 @@ theorem Along.step (h : Along R src m prior s f st0 inputs done a held) {acts : 
     {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
     (more : ActsTaken (R.setting src) (st0.applyAll done) acts a b held out) :
     Along R src m prior s f st0 inputs (done ++ acts) b out :=
-  ⟨h.state, h.stands, taken_append h.taken more⟩
+  ⟨h.state, h.stands, h.taken.append more⟩
 
 theorem _root_.Kernel.ValidAs.validWith {st : State (R.setting src)} {act : ActId} {acc : List RowEvent}
     (h : ValidAs m s act acc st a) : ValidWith m s act acc st a := by
@@ -143,15 +132,6 @@ theorem keepsComplete_refl (t : Store) : KeepsComplete t t := fun _ _ h _ => h
 
 theorem keepsReferences_refl {σ : StateSetting} (st : State σ) (act : ActId) (t : Store) :
     KeepsReferences st act t t := fun _ _ _ h _ => h
-
-/-- A site that is undefined after the acts of a walk is so after all the acts
-of the edge up to it: the walk's last act is the last of those. -/
-theorem undefined_after {σ : StateSetting} {st : State σ} {v : SValuation} {pre rest : List (Act σ)} {act : Act σ}
-    (before : List (Act σ)) (h : UndefinedBefore σ st v pre rest act) :
-    UndefinedBefore σ st v (before ++ pre) rest act := by
-  rcases h with here | ⟨names, past, ⟨init, last, eq, gives⟩, apart⟩
-  · exact .inl here
-  · exact .inr ⟨names, past, ⟨before ++ init, last, by rw [eq, List.append_assoc], gives⟩, apart⟩
 
 /-- An act of the edge that no store admits after those taken is a site the
 program reaches, whatever the acts `rest` between them are. -/
@@ -219,6 +199,7 @@ theorem Does.ok {row : Row P} (h : Does r Post Site row t acc) {t' : Store} {eve
 section Rules
 
 variable {strand : Strand SourcePt} {fn : SourceFn} {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+  {pos : SPos} {w : Tree → Tree}
   {acts : List (Act (R.setting src))} {Post : Store → List RowEvent → Control SourcePt → Prop} {acc : List RowEvent}
 
 /-- What a walk's end says of its acts, for the edge they are on: a value,
@@ -236,25 +217,25 @@ theorem walked {α : Type} {leaves : List RowEvent → ArrivalAt (R.setting src)
   refine ⟨fun t' events x eq => ?_, fun why eq owner => ?_⟩
   · subst eq
     obtain ⟨b, out, taken, store, left, value⟩ := took
-    exact ⟨b, out, along.step taken, taken, store, left, by rw [applyAll_append]; exact value⟩
+    exact ⟨b, out, along.step taken, taken, store, left, by rw [State.applyAll_append]; exact value⟩
   · subst eq
     rcases took owner with ⟨pre, rest, act, post, b, out, rfl, taken, undefined⟩ |
         ⟨pre, rest, b, out, rfl, taken, ne, undefined⟩
     · refine (along.step taken).site (rest := rest) (act := act) ?_ (by
-        rw [applyAll_append]
-        exact fun v holds covers => undefined_after done (undefined v holds covers))
+        rw [State.applyAll_append]
+        exact fun v holds covers => (undefined v holds covers).later done)
       exact OnEdge.before (ys := post) (by simpa using edge)
     · obtain ⟨act, p, mem, place, used⟩ := uses ne
       refine (along.step taken).site (rest := rest) (act := act) (by simpa using used) ?_
-      rw [applyAll_append]
-      exact fun v holds covers => undefined_after done (undefined v holds covers act p mem place)
+      rw [State.applyAll_append]
+      exact fun v holds covers => (undefined v holds covers act p mem place).later done
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value has it. -/
 theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reads : (tree, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
-    (inside : WalkedIn tree e) {name x : String}
+    (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
+    (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e =
       some (acts, x))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
@@ -272,8 +253,8 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
   obtain ⟨fin, walk, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel e a.store
   obtain ⟨value, stop⟩ := walked along edge (fun ne => absurd rfl ne)
-    (expressions.values s f strand ready at_ fn fn_ tree rd fuel reads e inside name acts x gives _ a held
-      acc (along.inRow stood.valid.validWith edge) ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
+    ((expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside name acts x gives _ a held
+      acc (along.inRow stood.valid.validWith edge)).2 ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
   refine does_walk walk (fun t' events h eq => ?_) stop
   obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
   subst eq
@@ -282,17 +263,18 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) a.store (k h) b.store events := passes
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
-    ⟨prefix_after stood.path (passes k), by rw [applyAll_append]; exact left.2 stood.valid⟩
-    (by rw [applyAll_append] at says ⊢; exact says)
+    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
+    (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A place of the statement, found: its acts are taken, and it is the storage
-they name where the store has one there. The act after them uses it. -/
+they name where the store has one there and the acts `later`, which follow on
+the edge, use it. The act after them does. -/
 theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reads : (tree, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {p : Tree}
-    (inside : p ∈ tree.own) (place : p.prod = "place") {name : String} {q : PlaceAt}
+    (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {p : Tree}
+    (inside : Walked fn pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
     (gives : placeActs rd name fuel p = some (acts, q)) (along : Along R src m prior s f st0 inputs done a held)
-    (edge : OnEdge R src f st0 (done ++ acts))
+    {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
     {k : Place → Row SourcePt}
@@ -301,15 +283,17 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        b.store.placeExists h = true → q.Is (st0.applyAll (done ++ acts)) b v h) →
+        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc := by
   obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel p a.store
-  obtain ⟨value, stop⟩ := walked along edge uses
-    (expressions.places s f strand ready at_ fn fn_ tree rd fuel reads p inside place name acts q gives _ a held
-      acc (along.inRow stood.valid.validWith edge) ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
+  obtain ⟨value, stop⟩ := walked along edge.before uses
+    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads p place inside name acts q gives later _ a
+      held acc (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
+      ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
   refine does_walk walk (fun t' events h eq => ?_) stop
   obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
   subst eq
@@ -318,8 +302,8 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) a.store (k h) b.store events := passes
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
-    ⟨prefix_after stood.path (passes k), by rw [applyAll_append]; exact left.2 stood.valid⟩
-    (by rw [applyAll_append] at says ⊢; exact says)
+    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
+    (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A write whose act names its place, where the store has one there, and its
 content. -/
@@ -361,7 +345,7 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
         (fun _ => .inl ⟨_, _, _, _, _, _, stood.path, move, by simp, rfl⟩) hp
       have valid := left _ store (Or.inl ⟨_, _, _, _, stood.path, move, by simp, rfl⟩) (keepsReferences_refl _ _ _)
       have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) (along.step taken)
-        ⟨by rw [eqs]; exact .step stood.path move, by rw [applyAll_append]; exact valid.2 stood.valid⟩
+        ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩
         (by rw [eqs]; exact hp)
       rw [eqs] at rest
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
