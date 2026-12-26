@@ -9,6 +9,8 @@ each outcome of a host call and each other input is of its declared type as the
 chapters' setting judges it (`typedHeld`). That judgment of an owned type is
 `fitsTy` over part L3's cells (`ChapterInput.typed`), so each is a value
 chapter 7 admits at the type, its words, flags, tags and boundaries included.
+Chapter 7's premise `HostValuesFit` reads the types from the called body; that
+they are the declared ones is the construct table's (#1225).
 -/
 
 namespace Kernel
