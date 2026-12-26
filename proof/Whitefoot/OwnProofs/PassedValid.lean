@@ -82,6 +82,37 @@ theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached 
     exact .inl (.inr ⟨b, Option.mem_toList.mp hb, eq⟩)
   · exact .inr ⟨q, key, eq⟩
 
+/-- A frame that runs directly above the caller's, at a machine the call has not
+returned by, is of the activation the call began. -/
+theorem callee_act {callers others : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
+    {callee : Nat} {writes : List (RPlace Ty)} {under : Strand P} {k below : Frame P}
+    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (stack : st₀.frames = g₀ :: callers)
+    (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
+    (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
+    (called : e.callee = some (callee, writes)) (path : ReachesAbove R.code R.env s st₀.frames.length m₁ n)
+    (reach : R.Reached n) (found : n.strand? s = some under) (frames : under.frames = k :: below :: others)
+    (waits : below.act = g₀.act) : k.act = (g₀.origin, (m₀.counts g₀.origin).acts) := by
+  have run₀ := SharesKept.running_of made pending mode stack
+  have after : R.Reached m₁ := made.next_reached
+  obtain ⟨_, _, _, at₁⟩ := calling_at run₀ point row caller node last called made.2.2.2.1 after stack
+  obtain ⟨atEnd, _⟩ := at₁.steps after.2.2.1 path reach
+  obtain ⟨above, g, shape, act, _⟩ := atEnd.parts found
+  have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some found)
+  rw [frames] at shape order
+  cases above with
+  | nil =>
+    obtain ⟨rfl, _⟩ := List.cons.inj shape
+    exact act
+  | cons z above =>
+    obtain ⟨rfl, tail⟩ := List.cons.inj shape
+    have order := order.tail
+    have old := (front_order (above := above) (g := g) tail order).1 { g₀ with point := resume } List.mem_cons_self
+    have lt := ((List.pairwise_cons.mp order).1 _ old).2
+    exact absurd (Nat.lt_of_lt_of_eq lt (congrArg Prod.snd waits)) (Nat.lt_irrefl _)
+
 /-- **A passed reference is valid at the callee's return.** `m₀` makes the call
 and `m₁` is the machine after it; `n` is the machine whose row is the callee's
 last, with no return of the call between. The entry binding of a reference the

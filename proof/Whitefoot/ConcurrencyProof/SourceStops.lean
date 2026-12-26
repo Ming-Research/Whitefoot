@@ -40,6 +40,17 @@ structure RowsSettle [Code C P] (c : C) (G : P → Prop) : Prop where
   entry : G (Code.entry c)
   rows : ∀ pt act, G pt → RowEnds (Control.Settled G) Fine (Code.rowAt c pt act)
 
+/-- Each row a running frame at a point of `G` executes ends settled, and the
+code starts at one. It speaks of the rows an execution runs alone, where
+`RowsSettle` speaks of every row and store. -/
+structure RunsSettle [Code C P] (c : C) (env : Env) (G : P → Prop) : Prop where
+  entry : G (Code.entry c)
+  rows : ∀ (m : Machine P) s st f store evs ctl, RunningFrame c env m s st f → G f.point →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl → ctl.Settled G
+
+theorem RowsSettle.runs [Code C P] {c : C} {env : Env} {G : P → Prop} (rows : RowsSettle c G) : RunsSettle c env G :=
+  ⟨rows.entry, fun _ _ _ _ _ _ _ _ here row => (rows.rows _ _ here).exec row⟩
+
 theorem siteCode_rowsSettle {c : Started SiteCode} (formed : SitesFormed c.code)
     (texts : ReaderTexts c.code.base.params c.code.base.source) : RowsSettle c c.code.Placed :=
   ⟨c.code.entry_placed, fun _ act placed => SiteCode.rowAt_ends (c := c.code) formed texts placed act⟩
@@ -238,20 +249,22 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 
 variable [Code C P] {c : C} {env : Env}
 
-private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
-    (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
+private theorem own (rows : RunsSettle c env G) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+    {e : List Effect} (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · exact owed h hm hst
   · split at h
-    · simp only [rowStep] at h
+    · have pending : st.pending = [] := by assumption
+      have running : st.mode = .run := by assumption
+      simp only [rowStep] at h
       split at h
       · cases h
       · rename_i f callers eq
+        have eq : st.frames = f :: callers := eq
         have frames : ∀ g ∈ f :: callers, G g.point := by
-          have eq : st.frames = f :: callers := eq
           rw [← eq]
           exact hst.1
         split at h
@@ -259,7 +272,8 @@ private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
         · rename_i row
           refine control h (keep hm ?_) hst (frames f List.mem_cons_self)
             (fun g hg => frames g (List.mem_cons_of_mem _ hg))
-            ((rows.rows _ _ (frames f List.mem_cons_self)).exec row)
+            (rows.rows m s st f _ _ _ ⟨reach, live, hs, pending, running, callers, eq⟩
+              (frames f List.mem_cons_self) row)
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
       have mode : cells = [] ∧ G next := by
@@ -313,13 +327,14 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
       exact mode.elim
     · cases h
 
-/-- Every strand of a reached machine is settled. -/
-theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
+/-- Every strand of a reached machine is settled, where each row the execution
+runs ends so. -/
+theorem settled_runs (rows : RunsSettle c env G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
   · intro st hst
     obtain rfl := List.mem_singleton.mp hst
     exact ⟨cons rows.entry (fun _ mem => by cases mem), True.intro⟩
-  intro m n src _ hm step
+  intro m n src before hm step
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -338,8 +353,12 @@ theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own rows next hm) rfl
+      exact keep (own rows before next hm) rfl
     · cases step
+
+/-- Every strand of a reached machine is settled. -/
+theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G :=
+  settled_runs rows.runs reach
 
 /-! ## The reasons of the machine's own steps -/
 
