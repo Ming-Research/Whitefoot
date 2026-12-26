@@ -272,8 +272,7 @@ theorem pop_goes (I : Inside d pre post (.pop b x)) (eq : accs d pre (.pop b x) 
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
     GoesOn d acc := by
   obtain ⟨ready, parts, named, t, ty, typed⟩ := pop_ready I.judged
-  have whole := eq
-  rw [pop_shape (c := d.context) ty] at whole
+  have whole := (pop_shape (c := d.context) (a := d.after pre) (x := x) ty d.widths _).symm.trans eq
   rcases resolve_split ready parts named (l₀ := []) rfl (by simp) whole (T.handles I eq count) with
     go | ⟨l, rfl, rest⟩
   · exact go

@@ -393,7 +393,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
     have quiet : ∀ kw, resolveAccesses kw d.context (d.after pre) (wholeOf x) = [] := by
       intro kw
       simp [resolveAccesses, writtenSteps, holderOf, wholeOf]
-    rcases leaves_split I.judged s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
+    rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
       (fun kw k => by
         simp only [evAccesses, judged, same, resolve_same same, quiet, List.append_assoc, List.nil_append]
         rfl) ok places eq H with go | ⟨l, _, rest⟩
@@ -410,7 +410,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
               ⟨.write, resolve (d.after pre) p, false, some p, none⟩]) := by
       intro kw k
       simp only [evAccesses, judged, same, resolve_same same, List.append_assoc, List.cons_append, List.nil_append]
-    rcases leaves_split I.judged s.leaves _ made ok places eq H with go | ⟨l, before, tail⟩
+    rcases leaves_split s.leaves _ made ok places eq H with go | ⟨l, before, tail⟩
     · exact go
     have made' : ∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
         (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++

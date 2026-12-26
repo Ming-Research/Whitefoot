@@ -498,7 +498,7 @@ theorem args_split (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAc
 
 /-- The operands of the values an event computes, and what it does after
 them. -/
-theorem leaves_split (J : EventJudged c a e) (ls : List (Leaf Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
+theorem leaves_split (ls : List (Leaf Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
     (made : ∀ kw k, evAccesses kw c a k e =
       ls.flatMap (leafAccesses kw c a) ++ rest kw k)
     (clean : (useLeaves c a ls).2 = []) (places : ∀ p m, .use p m ∈ ls → p ∈ e.places)
@@ -595,17 +595,17 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
   | swap p q => exact absurd rfl (swap p q)
   | pop b x => exact absurd rfl (pop b x)
   | init x s =>
-    rcases leaves_split J s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, none, none⟩]) (fun _ _ => rfl) clean
+    rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, none, none⟩]) (fun _ _ => rfl) clean
       (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (whole_one x)
   | share x s t =>
-    rcases leaves_split J s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
+    rcases leaves_split s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
       (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (by simp)
   | start f args x =>
-    rcases leaves_split J args (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
+    rcases leaves_split args (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
       (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (by simp)
@@ -614,7 +614,7 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
       cases r with
       | none => exact clean
       | some r => simp [evStep] at clean
-    rcases leaves_split J (ss.flatMap Src.leaves) (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) ok
+    rcases leaves_split (ss.flatMap Src.leaves) (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) ok
       (fun p m mem => by
         obtain ⟨s, hs, inside⟩ := List.mem_flatMap.mp mem
         exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨s, hs, source_place inside⟩)) eq H with
@@ -623,7 +623,7 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
     · exact writes_go H rest (by simp)
   | select l v bs cov =>
     simp only [evStep, List.append_eq_nil_iff] at clean
-    rcases leaves_split J [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++
+    rcases leaves_split [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++
       (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ else []))
       (fun _ _ => by simp only [evAccesses, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc])
       (by simpa [useLeaves] using clean.1)
@@ -634,7 +634,7 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
     · exact writes_go H rest (whole_append (whole_map (fun x => x.1) bs) (whole_if (whole_map (coverName _) cov)))
   | destructure l bs cov =>
     simp only [evStep, List.append_eq_nil_iff] at clean
-    rcases leaves_split J [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++
+    rcases leaves_split [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++
       (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ else []))
       (fun _ _ => by simp only [evAccesses, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc])
       (by simpa [useLeaves] using clean.1)
@@ -1032,7 +1032,7 @@ theorem judged_place (J : EventJudged c a e) (eq : evAccesses kw c a n e = left 
       have none_ : ∀ kw, resolveAccesses kw c a (wholeOf x) = [] := by
         intro kw
         simp [resolveAccesses, writtenSteps, holderOf, wholeOf]
-      rcases leaves_split J s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
+      rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
         (fun kw k => by
           simp only [evAccesses, judged, same, resolve_same same, none_, List.append_assoc, List.nil_append]
           rfl) ok places eq H with go | ⟨l, _, rest⟩
