@@ -1347,6 +1347,8 @@ import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.RootsFrom
+import Whitefoot.DescribeProof.FormalsApart
+import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals

@@ -51,7 +51,8 @@ theorem passChain_plain (f : SourceFn) (inv : SPos → Option LocalInvariant) (b
       refine passChain_plain f inv base label rest _ (j + 1) _ fun x mem => ?_
       rcases List.mem_append.1 mem with old | new
       · exact plain x old
-      · exact Plain.one trivial x new
+      · obtain rfl := List.mem_singleton.1 new
+        exact trivial
 
 theorem chainOf_plain (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymEdge σ) :
     Plain (chainOf f inv e).2.1 := by
@@ -92,7 +93,8 @@ theorem exit_plain {e : SymEdge σ} {r} (h : e.exitPoints = some r) : Plain r.1 
       intro x mem
       rcases List.mem_cons.1 mem with rfl | later
       · exact trivial
-      · exact Plain.one trivial x later
+      · obtain rfl := List.mem_singleton.1 later
+        exact trivial
 
 /-! ## The counters the source gives -/
 
