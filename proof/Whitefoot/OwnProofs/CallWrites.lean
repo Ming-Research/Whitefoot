@@ -97,6 +97,7 @@ def Allowed (w : Ongoing R) (p : Place) : Prop :=
 structure Spares (w : Ongoing R) (e : Event) : Prop where
   binds : ∀ r ts base, e.kind = .refBind r ts base → ¬ w.Kept r
   ends : ∀ rs, e.kind = .scopeEnd rs → ∀ r ∈ rs, ¬ w.Kept r
+  completes : ∀ o, e.kind = .atomicEnd o → ¬ w.Kept (.state o)
   changes : ∀ a, e.kind = .access a → a.kind ≠ .read → w.Old a.place.root →
     ∃ c, w.chosen c ∧ c.covers a.place = true ∧
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length)
@@ -104,7 +105,8 @@ structure Spares (w : Ongoing R) (e : Event) : Prop where
 omit [Code C P] [DecidableEq Ty] in
 theorem Spares.of_apart {e : Event} (h : EvApart w.Kept e) : w.Spares e where
   binds r ts base kind := h.1 r ts base kind
-  ends rs kind := h.2.2 rs kind
+  ends rs kind := h.2.2.1 rs kind
+  completes o kind := h.2.2.2 o kind
   changes a kind ne old := (h.2.1 a kind ne (.inl old)).elim
 
 omit [Code C P] [DecidableEq Ty] in
@@ -113,6 +115,7 @@ private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .acce
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length)) : w.Spares e where
   binds r ts base eq := by rw [kind] at eq; cases eq
   ends rs eq := by rw [kind] at eq; cases eq
+  completes o eq := by rw [kind] at eq; cases eq
   changes b eq := by
     rw [kind] at eq
     cases eq
@@ -997,9 +1000,34 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
               cases take⟩
             obtain ⟨c, hc, over⟩ := saved f List.mem_cons_self d hd old
             exact ⟨c, hc, over, fun no => by cases no⟩
-    · have un := control_unread at' h pending mode stack res fun r eq => returns ⟨r, eq⟩
+    · by_cases completes : ∃ next, ctl = .atomicEnd next
+      · -- The statement that ends was opened in this frame: none that waits has one open.
+        obtain ⟨next, rfl⟩ := completes
+        have closed := (row_leaves atomicStackHolds reach run stack res).ends next rfl
+        have waiting : ∀ x ∈ w.below, x ∈ callers := by
+          intro x hx
+          rw [stack] at frames
+          cases above with
+          | nil =>
+            obtain ⟨_, rfl⟩ := List.cons.inj frames
+            exact hx
+          | cons k above =>
+            obtain ⟨_, rfl⟩ := List.cons.inj frames
+            exact List.mem_append_right _ (List.mem_cons_of_mem _ hx)
+        have none_ : ∀ o, ¬ w.Kept (.state o) := by
+          rintro o (⟨_, x, hx, opened⟩ | ⟨_, _, no⟩)
+          · exact closed_opened (closed x (waiting x hx)) opened
+          · cases no
+        simp only [applyControl] at control
+        split at control
+        · rename_i done
+          cases control
+          obtain ⟨new, after, apart⟩ := OtherStrands.Quiet.completed_events quiet.record (fun o _ => none_ o) done
+          exact ⟨new, after, fun e he => .of_apart (apart e he)⟩
+        · cases control
+      have un := control_unread at' h pending mode stack res fun r eq => returns ⟨r, eq⟩
       obtain ⟨new, after, apart⟩ := (quiet.control
-        (st := { st with steps := st.steps + 1, frames := f :: callers }) kind shape.redirect un control).events
+        (st := { st with steps := st.steps + 1, frames := f :: callers }) kind shape.redirect un (fun next eq => (completes ⟨next, eq⟩).elim) control).events
       exact ⟨new, after, fun e he => .of_apart (apart e he).1⟩
   · refine calm (OtherStrands.joining_apart reach found join pending joins ?_ ?_ taken)
     · intro x source
@@ -1056,10 +1084,11 @@ theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
       obtain ⟨new, grows, apart⟩ :=
         (OtherStrands.step_quiet h pending same there (by rw [frames]; simp)).events
       refine ⟨new, grows, fun e he => .of_apart ?_⟩
-      obtain ⟨binds, changes, ends⟩ := (apart e he).1
+      obtain ⟨binds, changes, ends, completes⟩ := (apart e he).1
       exact ⟨fun r ts b kind kept => binds r ts b kind (kept_readable at' h.1 live there kept),
         fun a kind ne kept => changes a kind ne (kept_readable at' h.1 live there kept),
-        fun rs kind r hr kept => ends rs kind r hr (kept_readable at' h.1 live there kept)⟩
+        fun rs kind r hr kept => ends rs kind r hr (kept_readable at' h.1 live there kept),
+        fun o kind kept => completes o kind (kept_readable at' h.1 live there kept)⟩
 
 /-- At each machine from one of the call to one of the call, the call is under
 way, and each event between them spares what was there before the call. -/
@@ -1264,7 +1293,16 @@ theorem Ongoing.valid_through {r : Root} (kept : w.Kept r) {ts : List Place} {ba
         simp [other]
       · rfl
     have still := Creation.valid_push bound valid e same
-      (ends_nothing spares kept roots places targets support)
+      (ends_nothing spares kept roots places targets support) (by
+        unfold completesState
+        split
+        · rename_i o kind
+          have none_ : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
+            List.any_eq_false.mpr fun q hq hit => spares.completes o kind (.inl (by
+              rw [← beq_iff_eq.mp hit]
+              exact (List.mem_append.mp hq).elim (roots q) (places q)))
+          rw [none_, Bool.and_false]
+        · rfl)
     rw [ConsumeKeeps.append_cons_toArray]
     exact ih (same.trans bound) still fun x hx => all x (List.mem_cons_of_mem _ hx)
 
