@@ -265,7 +265,7 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
     ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
-    (by rw [State.applyAll_append] at says ⊢; exact says)
+    (by rw [State.applyAll_append] at says ⊢; exact fun v holds covers => (says v holds covers).1)
 
 /-- A place of the statement, found: its acts are taken, and it is the storage
 they name where the store has one there and the acts `later`, which follow on
