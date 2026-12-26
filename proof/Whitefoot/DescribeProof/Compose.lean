@@ -88,15 +88,6 @@ theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (rea
     exact ih rfl (.along _ p q a b before here traced step run)
       ⟨start, a0, from0, begins, SymChain.snoc since step ⟨between, valid⟩⟩ settles
 
-theorem stepWay_mono {ok ok' : SPt → ArrivalAt (R.setting src) → Prop} (weaker : ∀ p a, ok p a → ok' p a) {p q : SPt}
-    {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop} (way : R.StepWay src ok p a before q b after) :
-    R.StepWay src ok' p a before q b after := by
-  induction way with
-  | here p a inputs tagged valid => exact .here p a inputs tagged (weaker p a valid)
-  | last p q a b before after step valid => exact .last p q a b before after step (weaker q b valid)
-  | more p q r a b d before here after step valid between _ ih =>
-    exact .more p q r a b d before here after step (weaker q b valid) between ih
-
 /-- The last arrival of a step's way is one it passes. -/
 theorem stepWay_last {ok : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
     {before after : SValuation → Prop} (way : R.StepWay src ok p a before q b after) : ok q b := by

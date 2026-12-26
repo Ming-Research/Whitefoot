@@ -20,7 +20,7 @@ the references would stray, which the last check shows.
 
 namespace KeptWays
 
-open Kernel ChapterSettingCases PreludeCallsTesting
+open Kernel Kernel.Prelude ChapterSettingCases PreludeCallsTesting
 
 def u8T : Ty := .int 8 false
 def ringT (n : Nat) : Ty := Ty.prelude "Ring" [u8T] [.lit n]
@@ -41,7 +41,7 @@ structure Case where
   name : String
   types : List Ty
   roots : List (String × Ty × Owned)
-  args : List (Actual (Prelude.CallPoint Nat))
+  args : List (Actual PC)
 
 /-- What a call does to each reference to an element of a window its caller
 holds: whether an event of the call ends it, and whether its offset leads to

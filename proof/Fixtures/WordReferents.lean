@@ -104,8 +104,9 @@ theorem through_slot {idx : String → Option Int} {path : SPath} {w : Owned} {q
     ∃ k r, q = σ.toRelSetting.slotPath (T.arr u64) k ++ r := by
   cases path with
   | nil =>
-    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
-    exact absurd walk.2 (by decide)
+    simp only [walkPath] at walk
+    have same : T.arr u64 = u64 := congrArg Prod.snd (Option.some.inj walk)
+    exact absurd same (by decide)
   | cons s rest =>
     obtain ⟨o, tp, el, first, part, ends⟩ := StateProof.Writes.walk_uncons walk
     have slot : ∃ k, tp = σ.toRelSetting.slotPath (T.arr u64) k := by
@@ -118,15 +119,17 @@ theorem through_slot {idx : String → Option Int} {path : SPath} {w : Owned} {q
         exact nomatch (show (none : Option (Path × σ.Ty)) = some (tp, el) from part)
       | index x =>
         obtain ⟨z, _, rfl⟩ := Option.map_eq_some_iff.1 first
-        have shown : ObservationStep.part σ w (T.arr u64) (.index z) =
-            (σ.slot (T.arr u64) w z).map fun k => (σ.toRelSetting.slotPath (T.arr u64) k, u64) := by
-          show (match (some u64 : Option T), σ.slot (T.arr u64) w z with
-            | some el, some k => some (σ.toRelSetting.slotPath (T.arr u64) k, el)
-            | _, _ => none) = _
-          cases σ.slot (T.arr u64) w z <;> rfl
-        rw [shown] at part
-        obtain ⟨k, _, eq⟩ := Option.map_eq_some_iff.1 part
-        exact ⟨k, (congrArg Prod.fst eq).symm⟩
+        have elem : σ.element (T.arr u64) = some u64 := rfl
+        cases at_ : σ.slot (T.arr u64) w z with
+        | none =>
+          have shown : ObservationStep.part σ w (T.arr u64) (.index z) = none := by
+            simp only [ObservationStep.part, elem, at_]
+          exact nomatch shown.symm.trans part
+        | some k =>
+          have shown : ObservationStep.part σ w (T.arr u64) (.index z) =
+              some (σ.toRelSetting.slotPath (T.arr u64) k, u64) := by
+            simp only [ObservationStep.part, elem, at_]
+          exact ⟨k, (congrArg Prod.fst (Option.some.inj (shown.symm.trans part))).symm⟩
     obtain ⟨k, rfl⟩ := slot
     rcases ends with ⟨_, r, _, _, eq⟩ | ⟨_, eq, _⟩
     · exact ⟨k, r, eq⟩
