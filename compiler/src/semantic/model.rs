@@ -2782,6 +2782,32 @@ pub(crate) enum CheckedExpression {
 }
 
 impl CheckedExpression {
+    /// [ENT-3] whether this is a computed value of an integer type that an
+    /// ordinary `let` relates to its operands: an exact integer conversion
+    /// [ENT-3.S5], an integer operation with an integer result or an integer
+    /// `reinterpret` [ENT-3.S7]. A `give` binds such an expression to its
+    /// given value [GIVE-1] and a `return` to its returned value [FN-9]; a
+    /// place, literal or named const is handled as itself.
+    pub(crate) const fn computes_an_integer(&self) -> bool {
+        matches!(
+            self,
+            Self::NumericConversion {
+                mode: CheckedConversionMode::Exact,
+                source: CheckedNumericType::Integer(_),
+                destination: CheckedNumericType::Integer(_),
+                ..
+            } | Self::IntegerOperation {
+                operand_type: CheckedType::Integer(_),
+                result: CheckedType::Integer(_),
+                ..
+            } | Self::Reinterpret {
+                source: CheckedNumericType::Integer(_),
+                destination: CheckedNumericType::Integer(_),
+                ..
+            }
+        )
+    }
+
     /// Whether a measure's place is an [ENT-2] term, as one with a computed
     /// subscript offset is not; true for an expression that is no measure.
     pub(crate) fn measures_a_term(&self) -> bool {

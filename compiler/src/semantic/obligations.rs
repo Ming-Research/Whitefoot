@@ -118,13 +118,29 @@ pub(crate) enum ObligationSubject {
     },
     /// One source-written loop invariant's induction [INV-1].
     LoopInvariant {
-        inputs: Vec<super::entailment::LoopInductionInput>,
+        inputs: Vec<LoopInductionInput>,
     },
     /// One local invariant, proved by AUTO or by its written certificate
     /// [INV-1, PRF-1].
     SourceProof,
     /// One ensures relation, proved at every selected normal exit [FN-9].
     Postcondition { relation_ordinal: u32 },
+}
+
+/// How control reaches the next header of a loop [INV-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum LoopInductionRoute {
+    Fallthrough,
+    Continue { statement: NodePath },
+}
+
+/// One edge into the next header of a loop, at which its invariants are
+/// owed again [INV-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LoopInductionInput {
+    pub(crate) site: NodePath,
+    pub(crate) branch: String,
+    pub(crate) route: LoopInductionRoute,
 }
 
 /// The judgment that answered one record, by its position in the engine's

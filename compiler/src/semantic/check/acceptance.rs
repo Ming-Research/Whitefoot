@@ -295,8 +295,8 @@ impl<'unit> DeclarationInventory<'unit> {
             if let Some(input) = failing {
                 let (_, line) = self.tree.source_line(&input.input.site)?;
                 let route = match input.input.route {
-                    crate::semantic::entailment::LoopInductionRoute::Fallthrough => "fallthrough",
-                    crate::semantic::entailment::LoopInductionRoute::Continue { .. } => "continue",
+                    crate::semantic::obligations::LoopInductionRoute::Fallthrough => "fallthrough",
+                    crate::semantic::obligations::LoopInductionRoute::Continue { .. } => "continue",
                 };
                 if input.input.branch.is_empty() {
                     format!("{route} at line {line}")
@@ -481,8 +481,8 @@ impl<'unit> TypeContext<'unit> {
     /// records alone, or a judgment answering none, are the checker and the
     /// engine disagreeing, and the function is not accepted.
     ///
-    /// This is the active checker's verdict under either rule set: a bodyless
-    /// [FN-4] query and the replay of a callee's rejection read it.
+    /// Only the active rules' judgment asks for it: a bodyless [FN-4] query
+    /// and the replay of a callee's rejection.
     pub(super) fn entailment_rejection(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
         self.active_rejection(function, &[], &[])
     }

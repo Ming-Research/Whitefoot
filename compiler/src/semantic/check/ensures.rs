@@ -2,7 +2,6 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use crate::semantic::constant_conversion::integer_value;
-use crate::semantic::entailment::computed_integer_image;
 use std::collections::{HashMap, HashSet};
 
 use crate::FixedTerminal;
@@ -1636,7 +1635,7 @@ fn evaluated_return_datum(
     let CheckedType::Integer(ty) = value.ty() else {
         return None;
     };
-    computed_integer_image(value).then_some(PostconditionReturnDatum::Evaluated { ordinal, ty })
+    value.computes_an_integer().then_some(PostconditionReturnDatum::Evaluated { ordinal, ty })
 }
 
 /// [FN-9, CALL-4] whether one selected return's value, projected by a

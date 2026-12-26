@@ -55,7 +55,7 @@ use crate::diagnostic_repairs::redundant::condition_fix;
 use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
 use crate::{DeclarationRecord, DeclarationRole, NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
-use crate::semantic::entailment::CountedElementRelation;
+use crate::semantic::explanations::CountedElementRelation;
 use crate::semantic::explanations::LostHeaderRelationNote;
 use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::kernel::certificate::Outcome as Certificate;

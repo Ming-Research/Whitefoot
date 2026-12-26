@@ -1754,10 +1754,10 @@ pub(super) fn loop_invariant_formation(name: &str) -> String {
 /// it: the length of a run the binder itself selects has no name there.
 pub(super) fn counted_element_invariant(
     name: &str,
-    element: &crate::semantic::entailment::CountedElementRelation,
+    element: &crate::semantic::explanations::CountedElementRelation,
     extent: Option<&str>,
 ) -> String {
-    let crate::semantic::entailment::CountedElementRelation {
+    let crate::semantic::explanations::CountedElementRelation {
         binder_name,
         lower,
         variable,

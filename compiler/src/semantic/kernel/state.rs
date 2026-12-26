@@ -18,8 +18,9 @@
 //! another is a new value, which is always sound, so the state answers every
 //! form.
 //!
-//! The new checker is built beside the active one; until it reads the state,
-//! the compiler's tests are its only consumer.
+//! The new checker reads the state to judge under the draft's rules
+//! [`crate::RuleSet::Draft`]; under the active rules only the compiler's
+//! tests build it.
 
 pub(crate) mod accesses;
 pub(crate) mod compare;

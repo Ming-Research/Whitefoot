@@ -308,9 +308,9 @@ type Stating<'a> = &'a dyn Fn(&Walk<'_>, &mut State<'_>) -> Result<Option<obliga
 /// One local invariant's written certificate, as the walk judged it at the
 /// invariant's point [PRF-1].
 #[derive(Clone, Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the certificate comparison and the certificate tests read each certificate's verdict"))]
 pub(crate) struct Certified {
     /// The local invariant's name.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the certificate tests find a certificate by its name"))]
     pub(crate) name: String,
     /// The local invariant's statement.
     pub(crate) node: NodePath,

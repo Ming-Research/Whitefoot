@@ -43,12 +43,12 @@ impl fmt::Display for SpecHash {
 /// The rules a unit is formed and judged under.
 ///
 /// The active specification's rules are the acceptance path: the command
-/// line, every cache and every public entry use them. The redesigned
-/// specification drafted in `spec/next/` has no authority before the switch;
-/// its rules run beside the active ones only where a test or the verdict
-/// ledger names them, through entries that take no cache. Each reads its own
-/// specification's grammar. Today the two also
-/// differ in shared state, in relation formation and in one effect. In shared state an
+/// line and every documented entry use them. The redesigned specification
+/// drafted in `spec/next/` has no authority before the switch; its rules run
+/// only where a test or the verdict ledger names them. A build cache may
+/// serve both: the key of every verdict and receipt holds the rule set it was
+/// judged under [MOD-8]. Each rule set reads its own
+/// specification's grammar. Today the two also differ in shared state, in relation formation and in one effect. In shared state an
 /// atomic statement holds one shared object beside any cancellation states, a `ConcurrentHashMap<V>` is an
 /// ordinary value made by `map_new`, and an atomic block that rebinds its
 /// binding leaves the state's type invariants unproved at each edge that
