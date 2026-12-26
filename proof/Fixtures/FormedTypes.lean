@@ -41,7 +41,8 @@ def cx : TCtx where
 
 /-- `&b`, `&a[0_u64..1_u64]` and `&o`. -/
 def borrowB : PlaceW := { base := "b", site := default }
-def borrowA : PlaceW := { base := "a", steps := [.range (.lit 0 "u64" default) (.lit 1 "u64" default)], site := default }
+def borrowA : PlaceW :=
+  { base := "a", steps := [.range (.lit "0" [.prim "u64"] default) (.lit "1" [.prim "u64"] default)], site := default }
 def borrowO : PlaceW := { base := "o", site := default }
 
 def formed (w : PlaceW) : Option MT := ((atomTy cx (some 0) (.borrow w)).run {}).1
