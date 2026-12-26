@@ -103,9 +103,24 @@ ids. 64 of them, those that go from FN-8, FN-9, INV-1, RANGE-1, TYPE-11 or
 CALL-4 to a REL rule, come from the active formation judging a clause first,
 which #1946 changed; the other 196 are citations alone, which #2079 changed.
 
+Item 2146 had the draft's rules cite REL-5 for a relation the active code finds
+not formed, with the relation's place and the condition it fails. With #1955's
+judgment of function parameters, no rejection meets its target only through the
+map any more.
+
 22 ready lines wait for a front end that reads the draft's grammar. Under
 `RuleSet::Draft` the compiler still parses with the active grammar. #2101 changes
 that.
+
+## A certificate step over the node limit
+
+A step's relation is formed over at most 4096 nodes [REL-2]. The active checker
+refuses a step of 2050 terms or more first, both sides counted together, and
+that rejection, "exceeds the fixed formation capacity", still stands under the
+draft's rules. A step of 2049 terms is the one size the draft refuses itself:
+its rejection says how to write the sum as one product. When #480 deletes the
+active checker, a longer step must print that repair too
+(`driver/pinned_repairs/draft_oversized.rs`).
 
 ## What lowering reads from code the switch deletes
 

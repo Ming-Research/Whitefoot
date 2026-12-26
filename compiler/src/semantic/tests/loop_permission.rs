@@ -981,7 +981,7 @@ fn an_unproved_source_premise_cannot_authorize_a_loop_subscript() {
     let source = br#"fn tally(src: &Slots<u64, 64>, limit: u64) -> result: u64 reads(src) {
   let spare = src^.len;
   invariant scaled_limit_fits: 4_u64 * limit <= 4_u64 * spare {
-    use 4 times (limit <= spare);
+    use (limit <= spare);
   }
   let total = 0_u64;
   for @sum (i in 0_u64..limit) {

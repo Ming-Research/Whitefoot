@@ -241,11 +241,11 @@ theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
       exact beq_iff_eq.1 (Bool.and_eq_true_iff.1 passes).1
   · cases h
 
-/-- The inputs of a point no header's walk ends at are the last points of the
-walks of the edges that arrive there. -/
-theorem joined_whole {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
-    ∀ d ∈ r.1.2.incoming, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
-      d = (chainOf f (sp.localInvariant f) e).2.2.1.1 := by
+/-- The acts a point no header's walk ends at takes, each with its point, are the
+last of the walks of the edges that arrive there. -/
+theorem joined_last {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
+    ∀ d ∈ takes r.1.2, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
+      d = (chainOf f (sp.localInvariant f) e).2.2.1 := by
   have each : ∀ c ∈ (fnChains prm sp src f).filter (fun (e, _, _, hdr) => e.dst == t && hdr.isNone),
       ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
         c.2.2.1 = (chainOf f (sp.localInvariant f) e).2.2.1 := by
@@ -275,18 +275,45 @@ theorem joined_whole {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp
       exact mem)
     cases h
     intro d hd
-    have hd : d = last1.1 := by simpa [Into.incoming, Into.deps] using hd
+    have hd : d = last1 := List.mem_singleton.1 hd
     refine ⟨e, he, dst, headed, ?_⟩
     rw [← last]
     exact hd
   · split at h
     · cases h
       intro d hd
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hd
-      obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hx
-      obtain ⟨e, he, dst, headed, last⟩ := each c hc
-      exact ⟨e, he, dst, headed, congrArg Prod.fst last⟩
+      obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hd
+      exact each c hc
     · cases h
+
+theorem incoming_taken {i : Into σ SPt} {x : SPt} (h : x ∈ i.incoming) : ∃ acts, (x, acts) ∈ takes i := by
+  cases i with
+  | entry => cases h
+  | join j fk ins =>
+    obtain ⟨⟨_, acts⟩, hy, rfl⟩ := List.mem_map.1 h
+    exact ⟨acts, hy⟩
+  | step | header | continuation | invariant =>
+    cases List.mem_singleton.1 h
+    exact ⟨_, List.mem_singleton.2 rfl⟩
+
+theorem taken_incoming {i : Into σ SPt} {x : SPt} {acts : List (Act σ)} (h : (x, acts) ∈ takes i) :
+    x ∈ i.incoming := by
+  cases i with
+  | entry => cases h
+  | join j fk ins => exact List.mem_map.2 ⟨_, h, rfl⟩
+  | step | header | continuation | invariant =>
+    cases List.mem_singleton.1 h
+    exact List.mem_singleton.2 rfl
+
+/-- The inputs of a point no header's walk ends at are the last points of the
+walks of the edges that arrive there. -/
+theorem joined_whole {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
+    ∀ d ∈ r.1.2.incoming, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
+      d = (chainOf f (sp.localInvariant f) e).2.2.1.1 := by
+  intro d hd
+  obtain ⟨acts, taken⟩ := incoming_taken hd
+  obtain ⟨e, he, dst, headed, last⟩ := joined_last h _ taken
+  exact ⟨e, he, dst, headed, congrArg Prod.fst last⟩
 
 /-! ## The direction of a point -/
 
