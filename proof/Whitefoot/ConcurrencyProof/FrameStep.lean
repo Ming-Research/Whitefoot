@@ -141,6 +141,33 @@ theorem put_overlaps {s s' : Store} {p q : Place} {w : Option Held}
   | true => rfl
   | false => exact absurd (get?_put_apart hp ho) hq
 
+/-- What is looked at of a place's content, and the places a write must stand
+at to change it at `q`: `over p q`, which a write of all of `q`'s root meets. -/
+structure Sight where
+  Seen : Type
+  see : Option Held → Seen
+  over : Place → Place → Bool
+  put : ∀ {s s' : Store} {p q : Place} {w : Option Held}, s.put p w = some s' →
+    see (s'.get? q) ≠ see (s.get? q) → over p q = true
+  whole : ∀ {r : Root} {q : Place}, q.root = r → over ⟨r, []⟩ q = true
+
+/-- The whole content, which a write that overlaps the place may change. -/
+def Sight.content : Sight where
+  Seen := Option Held
+  see := id
+  over := Place.overlaps
+  put := put_overlaps
+  whole := fun hr => by simp [Place.overlaps, Place.covers, hr, List.isPrefixOf]
+
+/-- Place `q` is one at which the step from `m` to `m'` may change what the
+view sees: one of the step's writes or consumptions stands over it, or it is a
+binding of an activation the step begins or ends (`InFootprint`, of the whole
+content). -/
+def Sight.Footprint (V : Sight) {P : Type} (m m' : Machine P) (q : Place) : Prop :=
+  (∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ V.over a.place q = true) ∨
+    ∃ (act : ActId) (name : String), q.root = .binding act name ∧
+      ¬ (act ∈ m.store.acts ↔ act ∈ m'.store.acts)
+
 theorem get?_of_root {t t' : Store} {q : Place} (h : t'.root? q.root = t.root? q.root) :
     t'.get? q = t.get? q := by
   simp only [Store.get?, h]
@@ -410,7 +437,7 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
   counts : ∀ y, y ≠ a.originOf s → m.counts y = a.counts y
   grow : ∀ y, (a.counts y).acts ≤ (m.counts y).acts ∧ (a.counts y).started ≤ (m.counts y).started
   members : ∀ y ∈ a.members, y ∈ m.members
-  store : ∀ q, m.store.get? q ≠ a.store.get? q → InFootprint a m q
+  store : ∀ (V : Sight) q, V.see (m.store.get? q) ≠ V.see (a.store.get? q) → V.Footprint a m q
   numbered : ∀ act ∈ m.store.acts, act ∈ a.store.acts ∨ ¬ Allocated a act
   /-- A release walk is recorded only for an object the step's origin
   creates: the identity of an object is its creating origin and a count. -/
@@ -456,7 +483,7 @@ theorem Rel.refl (h : Inv a) : Rel s a a where
   counts := fun _ _ => rfl
   grow := fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩
   members := fun _ hy => hy
-  store := fun _ ne => absurd rfl ne
+  store := fun _ _ ne => absurd rfl ne
   numbered := fun _ h => .inl h
   walks := fun _ ne => absurd rfl ne
 
@@ -466,9 +493,9 @@ theorem stepEvents_extend {a m n : Machine P} (pre : a.trace.toList <+: m.trace.
   rw [ext, List.drop_append_of_le_length]
   simpa using pre.length_le
 
-/-- The events of a list that write or consume a place overlapping `q`. -/
-def Written (new : List Event) (q : Place) : Prop :=
-  ∃ e ∈ new, ∃ x, e.kind = .access x ∧ x.writes = true ∧ x.place.overlaps q = true
+/-- The events of a list that write or consume a place over `q`. -/
+def Written (V : Sight) (new : List Event) (q : Place) : Prop :=
+  ∃ e ∈ new, ∃ x, e.kind = .access x ∧ x.writes = true ∧ V.over x.place q = true
 
 /-- The relation goes on from `m` to `n` where `n` appends the events `new`,
 changes another strand's record only by appending one the events start, an
@@ -485,7 +512,7 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
     (members : ∀ y ∈ m.members, y ∈ n.members)
     (kept : ∀ act ∈ m.store.acts, act ∈ n.store.acts)
     (fresh : ∀ act ∈ n.store.acts, act ∉ m.store.acts → ¬ Allocated a act)
-    (store : ∀ q, n.store.get? q ≠ m.store.get? q → Written new q ∨
+    (store : ∀ (V : Sight) q, V.see (n.store.get? q) ≠ V.see (m.store.get? q) → Written V new q ∨
       ∃ act name, q.root = .binding act name ∧ act ∉ a.store.acts ∧ act ∈ n.store.acts)
     (walks : ∀ o, n.walk? o ≠ m.walk? o → o.1 = a.originOf s) :
     Rel s a n := by
@@ -511,13 +538,13 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
   · intro y
     exact ⟨Nat.le_trans (h.grow y).1 (grow y).1, Nat.le_trans (h.grow y).2 (grow y).2⟩
   · exact fun y hy => members y (h.members y hy)
-  · intro q hne
-    by_cases same : n.store.get? q = m.store.get? q
-    · rcases h.store q (by rwa [same] at hne) with ⟨e, he, x, hk, hw, ho⟩ | ⟨act, name, hr, hiff⟩
+  · intro V q hne
+    by_cases same : V.see (n.store.get? q) = V.see (m.store.get? q)
+    · rcases h.store V q (by rwa [same] at hne) with ⟨e, he, x, hk, hw, ho⟩ | ⟨act, name, hr, hiff⟩
       · exact .inl ⟨e, by rw [ev]; exact List.mem_append_left _ he, x, hk, hw, ho⟩
       · refine .inr ⟨act, name, hr, fun iff => hiff ⟨fun ha => ?_, fun hm => iff.mpr (kept act hm)⟩⟩
         exact Classical.byContradiction fun hm => fresh act (iff.mp ha) hm (h.old.acts act ha)
-    · rcases store q same with ⟨e, he, x, hk, hw, ho⟩ | ⟨act, name, hr, na, nn⟩
+    · rcases store V q same with ⟨e, he, x, hk, hw, ho⟩ | ⟨act, name, hr, na, nn⟩
       · exact .inl ⟨e, by rw [ev]; exact List.mem_append_right _ he, x, hk, hw, ho⟩
       · exact .inr ⟨act, name, hr, fun iff => na (iff.mpr nn)⟩
   · intro act ha
@@ -546,7 +573,7 @@ theorem Rel.congr (h : Rel s a m) (trace : n.trace = m.trace) (record : n.record
     exact absurd (by unfold Machine.strand?; rw [strands]) hne
   · intro o hne
     exact absurd (by unfold Machine.obj?; rw [objects]) hne
-  · intro q hne
+  · intro V q hne
     exact absurd (by rw [store]) hne
 
 theorem Rel.emit (h : Rel s a m) (y : StrandId) (ks : List EvKind) : Rel s a (m.emit y ks) := by
@@ -554,13 +581,13 @@ theorem Rel.emit (h : Rel s a m) (y : StrandId) (ks : List EvKind) : Rel s a (m.
   exact h.extend (emitted m y ks) (trace_toList_append _ _) (h.now.congr rfl rfl rfl rfl)
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) (fun _ _ => rfl)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (fun _ hne => absurd rfl hne)
+    (fun _ ha hm => absurd ha hm) (fun _ _ hq => absurd rfl hq) (fun _ hne => absurd rfl hne)
 
 /-- A store that changes only under places the events `ks` write. -/
 theorem Rel.stores (h : Rel s a m) (t : Store) (y : StrandId) (ks : List EvKind)
     (acts : t.acts = m.store.acts) (bound : Bound t)
-    (changed : ∀ q, t.get? q ≠ m.store.get? q →
-      ∃ x, EvKind.access x ∈ ks ∧ x.writes = true ∧ x.place.overlaps q = true) :
+    (changed : ∀ (V : Sight) q, V.see (t.get? q) ≠ V.see (m.store.get? q) →
+      ∃ x, EvKind.access x ∈ ks ∧ x.writes = true ∧ V.over x.place q = true) :
     Rel s a (({ m with store := t } : Machine P).emit y ks) := by
   have hr : ({ m with store := t } : Machine P).record = true := h.now.record
   rw [emit_eq _ y ks hr]
@@ -571,8 +598,8 @@ theorem Rel.stores (h : Rel s a m) (t : Store) (y : StrandId) (ks : List EvKind)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy)
     (fun act ha => by show act ∈ t.acts; rw [acts]; exact ha)
     (fun act ha hm => absurd (by rw [← acts]; exact ha) hm) ?_ (walks := fun _ hne => absurd rfl hne)
-  intro q hq
-  obtain ⟨x, hx, hw, ho⟩ := changed q hq
+  intro V q hq
+  obtain ⟨x, hx, hw, ho⟩ := changed V q hq
   obtain ⟨e, he, hk⟩ := emitted_kind (m := ({ m with store := t } : Machine P)) (y := y) hx
   exact .inl ⟨e, he, x, hk, hw, ho⟩
 
@@ -586,7 +613,7 @@ theorem Rel.touch (h : Rel s a m) (o : ObjId) (v : Obj) (y : StrandId) (ks : Lis
   refine h.extend (emitted (m.setObj o v) y ks) (trace_toList_append _ _) (h.now.congr rfl rfl rfl rfl)
     (fun _ _ hne => absurd rfl hne) ?_ (fun _ _ => rfl)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
+    (fun _ ha hm => absurd ha hm) (fun _ _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
   intro o' hne
   by_cases e : o' = o
   · subst e
@@ -601,7 +628,7 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
   rename_i t dfd put
   cases ok
   exact h.stores t y _ (put_acts put) (put_bound put h.now.bound (.inr (defined_root dfd)))
-    (fun q hq => ⟨_, access_mem_ofWrite _ _ _, rfl, put_overlaps put hq⟩)
+    (fun V q hq => ⟨_, access_mem_ofWrite _ _ _, rfl, V.put put hq⟩)
 
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
     Rel s a (m.dropActivation act) := by
@@ -618,20 +645,21 @@ theorem Rel.drop (h : Rel s a m) (act : ActId) :
         exact mem_drop.mpr ⟨h.now.bound act' name hs, e⟩
     · intro x hx
       exact h.now.acts x (mem_drop.mp hx).1
-  · intro q hne
+  · intro V q hne
     by_cases hq : ∃ name, q.root = .binding act name
     · obtain ⟨name, hr⟩ := hq
       have gone : (m.store.dropActivation act).get? q = none :=
         get?_of_root?_none (by rw [hr]; exact root?_drop_self _ _ _)
       have some : (a.store.root? (.binding act name)).isSome = true := by
         cases hg : a.store.root? (.binding act name) with
-        | none => exact absurd ((get?_of_root?_none (by rw [hr]; exact hg)).trans gone.symm) (Ne.symm hne)
+        | none =>
+          exact absurd (congrArg V.see ((get?_of_root?_none (by rw [hr]; exact hg)).trans gone.symm)) (Ne.symm hne)
         | some _ => rfl
       refine .inr ⟨act, name, hr, fun iff => ?_⟩
       exact (mem_drop.mp (iff.mp (h.old.bound act name some))).2 rfl
     · have same : (m.store.dropActivation act).get? q = m.store.get? q :=
         get?_of_root (root?_drop_other _ _ (fun n e => hq ⟨n, e⟩))
-      rcases h.store q (by rw [← same]; exact hne) with w | ⟨act', name, hr, hiff⟩
+      rcases h.store V q (by rw [← same]; exact hne) with w | ⟨act', name, hr, hiff⟩
       · exact .inl w
       · refine .inr ⟨act', name, hr, fun iff => hiff ?_⟩
         have ne : act' ≠ act := fun e => hq ⟨name, by rw [hr, e]⟩
@@ -681,7 +709,7 @@ theorem Rel.setCounts (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (k 
       fun y hy g hg => res _ (h.now.frames y hy g hg),
       fun x => Nat.lt_of_lt_of_le (h.now.first x) (grow x).1⟩
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) ?_ grow (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
+    (fun _ ha hm => absurd ha hm) (fun _ _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
   · obtain ⟨lt, r⟩ := h.now.acts act hact
     exact ⟨Nat.lt_of_lt_of_le lt (grow _).1, res _ r⟩
   · intro y hy
@@ -758,11 +786,11 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
     rcases List.mem_cons.mp ha with rfl | ha
     · exact fresh
     · exact absurd ha hm
-  · intro q hq
+  · intro V q hq
     by_cases hb : ∃ name, q.root = .binding act name
     · obtain ⟨name, hr⟩ := hb
       exact .inr ⟨act, name, hr, fun mem => fresh (h.old.acts act mem), by rw [nacts]; exact List.mem_cons_self⟩
-    · exact absurd (by rw [store]; exact get?_of_root (hroots _ (fun n e => hb ⟨n, e⟩))) hq
+    · exact absurd (congrArg V.see (by rw [store]; exact get?_of_root (hroots _ (fun n e => hb ⟨n, e⟩)))) hq
 
 /-- The activation `(o, k)` of the step's origin numbered by `m`'s count is
 not in `a`. -/
@@ -1005,14 +1033,14 @@ theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List O
         rw [find?_append_none hf]
         have miss : (o == o') = false := by simp [Ne.symm e]
         simp [List.find?, miss]
-  · intro q hq
+  · intro V q hq
     have hr' : q.root = k.root o :=
-      Classical.byContradiction fun ne => hq (Store.get?_setRoot_other _ _ ne)
+      Classical.byContradiction fun ne => hq (congrArg V.see (Store.get?_setRoot_other _ _ ne))
     obtain ⟨ev, hev, hk⟩ := emitted_kind (m := N) (y := y)
       (List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl) :
         EvKind.access { kind := .write, place := ⟨k.root o, []⟩ } ∈
           [.create o, .access { kind := .write, place := ⟨k.root o, []⟩ }])
-    exact .inl ⟨ev, hev, _, hk, rfl, by simp [Place.overlaps, Place.covers, hr', List.isPrefixOf]⟩
+    exact .inl ⟨ev, hev, _, hk, rfl, V.whole hr'⟩
 
 theorem Rel.create (h : Rel s a m) {hs : List ObjId} {o : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
@@ -1087,7 +1115,7 @@ theorem Rel.close (h : Rel s a m) {hs : List ObjId} {hd d : Place} {ps : List Pe
   split at ok
   · rename_i x t dfd adm get put
     exact (h.stores t y _ (put_acts put) (put_bound put h.now.bound (.inl rfl))
-      (fun q hq => ⟨_, List.mem_cons_self, rfl, put_overlaps put hq⟩)).endOne ok
+      (fun V q hq => ⟨_, List.mem_cons_self, rfl, V.put put hq⟩)).endOne ok
   · cases ok
   · cases ok
 
@@ -1098,7 +1126,7 @@ theorem Rel.release (h : Rel s a m) {walk : Owned → List ObjId} {p : Place} {p
   · rename_i x t get put
     have base := h.stores t y [.access { kind := .consume, place := p }] (put_acts put)
       (put_bound put h.now.bound (.inl rfl))
-      (fun q hq => ⟨_, List.mem_singleton.mpr rfl, rfl, put_overlaps put hq⟩)
+      (fun V q hq => ⟨_, List.mem_singleton.mpr rfl, rfl, V.put put hq⟩)
     cases x with
     | owned v =>
       simp only at ok
@@ -1118,12 +1146,12 @@ theorem Rel.receive (h : Rel s a m) {root : Root} (nb : ∀ act name, root ≠ .
   refine h.stores t y _ ((put_acts hput).trans (setRoot_acts _ _ _))
     (put_bound hput (setRoot_bound h.now.bound none nb)
       (.inr (by rw [rootExists_setRoot]; exact placeExists_root ex))) ?_
-  intro q hq
-  by_cases same : t.get? q = (m.store.setRoot root none).get? q
+  intro V q hq
+  by_cases same : V.see (t.get? q) = V.see ((m.store.setRoot root none).get? q)
   · have hr : q.root = root :=
-      Classical.byContradiction fun ne => hq (same.trans (Store.get?_setRoot_other _ _ ne))
-    exact ⟨_, List.mem_cons_self, rfl, by simp [Place.overlaps, Place.covers, hr, List.isPrefixOf]⟩
-  · exact ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl), rfl, put_overlaps hput same⟩
+      Classical.byContradiction fun ne => hq (same.trans (congrArg V.see (Store.get?_setRoot_other _ _ ne)))
+    exact ⟨_, List.mem_cons_self, rfl, V.whole hr⟩
+  · exact ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl), rfl, V.put hput same⟩
 
 theorem Rel.life (h : Rel s a m) {o : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endOfLife m y o r = .ok (n, ps)) : Rel s a n := by
@@ -1230,7 +1258,7 @@ theorem Rel.claims : ∀ (accs : List Access) {m : Machine P}, Rel s a m →
       · intro o hne
         obtain ⟨e, he, hw⟩ := named x List.mem_cons_self o (hobj o hne)
         exact ⟨e, List.mem_append_left _ he, hw⟩
-      · intro q hq
+      · intro V q hq
         exact absurd (by rw [hs]) hq
     have same : stepEvents a (m.noteClaims [x]) = stepEvents a m := by
       unfold stepEvents
@@ -1245,8 +1273,8 @@ writes or consumptions. -/
 theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : List RowEvent) (t' : Store)
     (evs : List RowEvent) (c : Control P), execRow r row t acc = .ok t' evs c → Bound t →
       Bound t' ∧ t'.acts = t.acts ∧
-      ∀ q, t'.get? q ≠ t.get? q → ∃ x v, RowEvent.access x v ∈ evs ∧ x.writes = true ∧
-        x.place.overlaps q = true := by
+      ∀ (V : Sight) q, V.see (t'.get? q) ≠ V.see (t.get? q) → ∃ x v, RowEvent.access x v ∈ evs ∧ x.writes = true ∧
+        V.over x.place q = true := by
   intro row
   induction row with
   | read p k ih =>
@@ -1261,14 +1289,14 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
     split at ok
     · rename_i hv t1 dfd get put
       obtain ⟨b', ha, ch⟩ := ih _ _ _ _ _ _ ok (put_bound put b (.inl rfl))
-      refine ⟨b', ha.trans (put_acts put), fun q hq => ?_⟩
-      by_cases same : t'.get? q = t1.get? q
-      · have over := put_overlaps put (by rw [← same]; exact hq)
+      refine ⟨b', ha.trans (put_acts put), fun V q hq => ?_⟩
+      by_cases same : V.see (t'.get? q) = V.see (t1.get? q)
+      · have over := V.put put (by rw [← same]; exact hq)
         obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ _ ok
         exact ⟨_, _, by
           rw [hmore]
           exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)), rfl, over⟩
-      · exact ch q same
+      · exact ch V q same
     · cases ok
   | write p v next ih =>
     intro t acc t' evs c ok b
@@ -1276,14 +1304,14 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
     split at ok
     · rename_i t1 dfd put
       obtain ⟨b', ha, ch⟩ := ih _ _ _ _ _ ok (put_bound put b (.inr (defined_root dfd)))
-      refine ⟨b', ha.trans (put_acts put), fun q hq => ?_⟩
-      by_cases same : t'.get? q = t1.get? q
-      · have over := put_overlaps put (by rw [← same]; exact hq)
+      refine ⟨b', ha.trans (put_acts put), fun V q hq => ?_⟩
+      by_cases same : V.see (t'.get? q) = V.see (t1.get? q)
+      · have over := V.put put (by rw [← same]; exact hq)
         obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ _ ok
         exact ⟨_, _, by
           rw [hmore]
           exact List.mem_append_left _ (List.mem_append_right _ (rowAccess_mem_ofWrite _ _ _)), rfl, over⟩
-      · exact ch q same
+      · exact ch V q same
     · cases ok
   | claim p u k ih =>
     intro t acc t' evs c ok b
@@ -1295,14 +1323,14 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
       · split at ok
         · rename_i t1 put
           obtain ⟨b', ha, ch⟩ := ih _ _ _ _ _ _ ok (put_bound put b (.inr (defined_root dfd)))
-          refine ⟨b', ha.trans (put_acts put), fun q hq => ?_⟩
-          by_cases same : t'.get? q = t1.get? q
-          · have over := put_overlaps put (by rw [← same]; exact hq)
+          refine ⟨b', ha.trans (put_acts put), fun V q hq => ?_⟩
+          by_cases same : V.see (t'.get? q) = V.see (t1.get? q)
+          · have over := V.put put (by rw [← same]; exact hq)
             obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ _ ok
             exact ⟨_, _, by
               rw [hmore]
               exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)), rfl, over⟩
-          · exact ch q same
+          · exact ch V q same
         · cases ok
     · cases ok
   | outside why =>
@@ -1312,15 +1340,15 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
     intro t acc t' evs c' ok b
     simp only [execRow, RowResult.ok.injEq] at ok
     obtain ⟨rfl, rfl, rfl⟩ := ok
-    exact ⟨b, rfl, fun q hq => absurd rfl hq⟩
+    exact ⟨b, rfl, fun _ q hq => absurd rfl hq⟩
 
 theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} (ok : execRow r code a.store [] = .ok t evs ctl) :
     Rel s a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
       (RowEvent.accesses evs)) := by
   obtain ⟨bound, acts, changed⟩ := execRow_frame code a.store [] t evs ctl ok h.now.bound
-  have base := h.stores t y (evs.map RowEvent.toEvKind) acts bound (fun q hq => by
-    obtain ⟨x, v, hx, hw, ho⟩ := changed q hq
+  have base := h.stores t y (evs.map RowEvent.toEvKind) acts bound (fun V q hq => by
+    obtain ⟨x, v, hx, hw, ho⟩ := changed V q hq
     exact ⟨x, List.mem_map.mpr ⟨_, hx, rfl⟩, hw, ho⟩)
   refine Rel.claims _ base ?_
   intro x hx w hw
@@ -1443,8 +1471,8 @@ theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
   · intro o hne
     obtain ⟨e, he, ho⟩ := h.objects o hne
     exact ⟨{ e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, ho⟩
-  · intro q hne
-    rcases h.store q hne with ⟨e, he, x, hk, hw, ho⟩ | right
+  · intro V q hne
+    rcases h.store V q hne with ⟨e, he, x, hk, hw, ho⟩ | right
     · exact .inl ⟨{ e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, x, hk, hw, ho⟩
     · exact .inr right
 
@@ -1458,7 +1486,7 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
     (h.now.congr rfl rfl rfl rfl)
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) (fun _ _ => rfl)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
+    (fun _ ha hm => absurd ha hm) (fun _ _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
   show (if m.record then m.trace.push _ else m.trace).toList = _
   rw [ite_eq_left h.now.record, Array.toList_push]
 
@@ -1493,6 +1521,6 @@ open FrameStep in
 /-- A step changes what a place holds only under its footprint. -/
 theorem frameWrites : FrameWrites := by
   intro C P _ c env m m' s q reach step hq
-  exact (stepAt_rel (inv_reaches reach (inv_start c)) step).store q hq
+  exact (stepAt_rel (inv_reaches reach (inv_start c)) step).store .content q hq
 
 end Kernel
