@@ -112,21 +112,21 @@ private theorem RowDone.qualifiedAfter (d : RowDone C P Ty) :
   exact hw.1.2.2.2.2.1
 
 private theorem clearOfComparison {x : Held} {left right : Sel} {dest : Place}
-    (mem : dest ∈ left.places) (held : x.sel? = some right)
+    (mem : dest ∈ left.places) (nf : dest.root.isFrozen = false) (held : x.sel? = some right)
     (no : RowComparison.NoProper left right) : x.selectsInside dest = false := by
   cases x with
   | owned => rfl
   | range b es =>
     change some (Sel.elems b es) = some right at held
     cases held
-    exact no.2 dest mem b rfl
+    exact ov_unfrozen nf (no.2 dest mem b rfl)
   | ref q =>
     change some (Sel.one q) = some right at held
     cases held
     cases cover : dest.covers q with
     | false => simp [Held.selectsInside, cover]
     | true =>
-      have test := no.1 dest mem q (by simp [Sel.places])
+      have test := ov_unfrozen nf (no.1 dest mem q (by simp [Sel.places]))
       obtain ⟨root, pre⟩ := ov_covers_iff.mp cover
       have len : q.path.length ≤ dest.path.length := by
         apply Nat.le_of_not_lt
@@ -182,7 +182,7 @@ private theorem RowDone.updateClear (d : RowDone C P Ty)
       have after : (d.store.root? (.binding d.f.act z.name)).bind Held.sel? = some y := by
         rw [found]; exact sel
       have before := RowDone.holderBefore (d := d) last callee cut after
-      exact clearOfComparison mem (sel.trans (before.symm.trans held)) test
+      exact clearOfComparison mem (Realized.unfrozen_of_address addr) (sel.trans (before.symm.trans held)) test
 
 /-- No reference the caller holds valid at its resume node selects
 strictly inside the result binding. For a primitive the physical route

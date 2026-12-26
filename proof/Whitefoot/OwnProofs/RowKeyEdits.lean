@@ -474,14 +474,15 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
   obtain ⟨tq, typedQ, _⟩ := reads_typed reads
   have law := RowEditAccess.lawful d
   have apart : ∀ {l0 : Loc Ty} {y0 : Sel} {a : Place}, l0.selectsUnder d.R.tc v x.before d.f.act (G.atKey q) y0 →
-      a ∈ y0.places → mayPrefixOrSelf d.R.tc d.context.proves l0 k.selector = false → a.covers q = false :=
-    fun h0 ha static => ((compare.2 _ _ _ _ _ h0 key).2.1 static).1 _ ha q (by simp [Sel.places])
+      a ∈ y0.places → a.root.isFrozen = false →
+      mayPrefixOrSelf d.R.tc d.context.proves l0 k.selector = false → a.covers q = false :=
+    fun h0 ha nf static => ov_unfrozen nf (((compare.2 _ _ _ _ _ h0 key).2.1 static).1 _ ha q (by simp [Sel.places]))
   have misses : x.access.place.covers q = false := by
     have writeLike : (sa.kind = .write ∨ (sa.kind = .consume ∧ sa.updateTarget = true)) →
         x.access.place.covers q = false := by
       intro w
       rcases answers.1 w with m | ⟨p, t, hp, ht, prim, nm⟩ | ⟨y0, hnone, hloc, cls⟩
-      · exact apart mine here (passed _ m)
+      · exact apart mine here (x.unfrozen nonread) (passed _ m)
       · obtain ⟨_, _, _, _, typed⟩ := facts.2.2.2.1 p hp
         obtain ⟨t', ht', addr⟩ := RowEditClass.typed_address typed nonread (fun _ => nm)
         obtain rfl : t' = t := Option.some.inj (ht'.symm.trans ht)
@@ -501,10 +502,10 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
       | true => exact writeLike (.inr ⟨hs, hm⟩)
       | false =>
         rcases answers.2.1 ⟨hs, hm⟩ with m | ⟨y1, p1, _, own, rfl, m⟩
-        · exact apart mine here (passed _ m)
+        · exact apart mine here (x.unfrozen nonread) (passed _ m)
         · have owner := RowEditAccess.owner_covers (entry := d.m.store) (RowEditClass.ownRoot_root own) selects here
           have clear := apart (a := Place.binding d.f.act y1)
-            (RowEditClass.bindingLoc_selects d.R.tc v x.before d.f.act (G.atKey q) y1) (by simp [Sel.places])
+            (RowEditClass.bindingLoc_selects d.R.tc v x.before d.f.act (G.atKey q) y1) (by simp [Sel.places]) rfl
             (passed _ m)
           cases hit : x.access.place.covers q with
           | false => rfl
@@ -556,7 +557,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
       obtain rfl := ov_cell_one.mp ha
       rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) typed] at covers
       contradiction)
-  exact clear.1 _ (by simp [Sel.places]) q (by simp [Sel.places])
+  exact ov_unfrozen (RowPop.window_unfrozen take) (clear.1 _ (by simp [Sel.places]) q (by simp [Sel.places]))
 
 /-- An end take's two edits of its window cover no key set of a reference the
 take leaves valid, and keep what selects it. -/

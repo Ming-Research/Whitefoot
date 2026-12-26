@@ -586,7 +586,7 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
     (xz : b.Starts z k) (xw : b.Starts w l) (different : z ≠ w)
     (ac : AccessCovered V den m z k a) (dc : AccessCovered V den m w l d)
     (aw : a.writes = true) (dw : d.writes = true)
-    (ha : Hits b z a p) (hd : Hits b w d p) : False := by
+    (ha : Hits b z a p) (hd : Hits b w d p) (plain : p.root.isFrozen = false) : False := by
   have same : d.place.root = a.place.root := hd.root.trans ha.root.symm
   have oldA : ¬ OwnRoot z a.place.root := fun own => ownApart members xz xw different own dc same
   have oldD : ¬ OwnRoot w d.place.root :=
@@ -648,7 +648,7 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
   have proof : sep q r = .proved := by simpa [hq, hr] using ok
   have disjoint := apart_of_proved facts.separation valid ne dx dt proof
     (proved_of_pairOk ownU ownV (by rw [left, Bool.true_or]) noAcc hq hr back)
-  have bad := ov_apart_of_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp)
+  have bad := ov_unfrozen plain (ov_clear_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp))
   simp [Place.overlaps, ov_covers_refl] at bad
 
 /-- Two places that cover a common place overlap. -/
@@ -671,8 +671,8 @@ theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c
     (xz : b.Starts z k) (xw : b.Starts z' l) (different : z ≠ z')
     (ac : AccessCovered V den n₁ z k a) (dc : AccessCovered V den n₂ z' l d)
     (aw : a.writes = true) (dw : d.writes = true)
-    (reach : OwnRoot z' d.place.root ∨ ∀ cl ∈ b.cells, cl.cell.covers d.place ≠ true) :
-    a.place.overlaps d.place = false := by
+    (reach : OwnRoot z' d.place.root ∨ ∀ cl ∈ b.cells, cl.cell.covers d.place ≠ true)
+    (plain : d.place.root.isFrozen = false) : a.place.overlaps d.place = false := by
   cases over : a.place.overlaps d.place with
   | false => rfl
   | true =>
@@ -744,7 +744,8 @@ theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c
   have proof : sep q r = .proved := by simpa [hq, hr] using ok
   have disjoint := apart_of_proved facts.separation valid ne dx dt proof
     (proved_of_pairOk ownU ownV (by rw [left, Bool.true_or]) noAcc hq hr back)
-  have bad := ov_apart_of_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp)
+  have bad := ov_unfrozen (by rw [ov_frozen_covers dp]; exact plain)
+    (ov_clear_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp))
   simp [Place.overlaps, ov_covers_refl] at bad
 
 /-- A path on which the endpoints disagree has a step that fails to
@@ -769,6 +770,7 @@ private theorem protectedTarget (facts : MemberFacts c env J V den T m)
     (internal : ∀ u v (s : StepSource), Reaches c env b.start u → stepAt c env u s = some v →
       Reaches c env v m → y <+: u.originOf s.concerns → ¬ PlaceAgrees u.store v.store p →
       Change V den m b ids p (u.originOf s.concerns))
+    (plain : p.root.isFrozen = false)
     (alone : ∀ z ∈ ids, OutsidePreserves c env b.start m z p →
       PlaceAgrees m.store b.start.store p) : PlaceAgrees m.store b.start.store p := by
   apply Classical.byContradiction
@@ -792,7 +794,7 @@ private theorem protectedTarget (facts : MemberFacts c env J V den T m)
     exact diff' (outside u' v' s' pre' step' post' h)
   obtain ⟨w, l, d, _, xw, under, dc, dw, hd⟩ :=
     (internal u' v' s' pre' step' post' inside' diff').witness
-  exact incompatible facts launch members xz xw (fun e => other (e ▸ under)) ac dc aw dw ha hd
+  exact incompatible facts launch members xz xw (fun e => other (e ▸ under)) ac dc aw dw ha hd plain
 
 /-- Facts from a completed child's comparison and the contribution law
 at its actual initial copies. -/
@@ -1721,7 +1723,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     have outside : OutsidePreserves c env b.start m y (b.starter.reached cl.cell) :=
       ready.targets cl hc _ (writeAt _ _)
     have same := protectedTarget facts wait.launch members outside (internal facts ready hc)
-      (by
+      (targetKind (V := V) (den := den) (T := T) ready.targets hc).1.not_frozen (by
         intro z hz kept
         obtain ⟨key, child, u, h⟩ := returned facts ready z hz
         obtain ⟨t, seen, _, compare⟩ := h.position.control
@@ -1868,6 +1870,7 @@ theorem outsideChild (facts : MemberFacts c env J V den T m)
         have different : z ≠ z' := fun eq => notZ (eq ▸ under)
         have apart := writesApart facts launch atOne
           (membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2) xz xz' different ac dc aw dw reach
+          (OrdinaryRoot.not_frozen (same ▸ ord))
         rw [overlapsOfCover cover over] at apart
         cases apart
       · rw [ov_overlaps_of_root same] at over

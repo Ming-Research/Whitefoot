@@ -759,7 +759,16 @@ theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
     (root : d.m.store.root? (.binding g.act (entryName x)) = some w) {z : Place} (hz : z ∈ w.targets.getD []) :
     Protected q z := by
   rcases src with ⟨e, he, writes, t, ht, cover⟩ | ⟨x', root', _⟩ | ⟨o, root', opened⟩
-  · exact EntriesTyped.entry_protected apart wf row root hz he writes ht cover
+  · by_cases same : q.root = z.root
+    · obtain ⟨ts, targets, mem⟩ := targets_mem hz
+      have foot := entry_foot d.reached d.running h.suf root targets mem
+      have nf : q.root.isFrozen = false := by
+        rw [same]
+        cases hr : z.root with
+        | frozen o => rw [hr] at foot; exact (foot : False).elim
+        | _ => rfl
+      exact EntriesTyped.entry_protected apart wf row root hz he writes ht cover nf
+    · exact EntriesTyped.protect_apart same
   · exact EntriesTyped.protect_apart fun same =>
       ov_entry_outside (Bool.and_eq_true_iff.mp wf).1 x root z hz x' (same.symm.trans root')
   · by_cases same : q.root = z.root

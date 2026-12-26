@@ -328,7 +328,7 @@ entry may take the length of the elements the right path selects (`L`), so has
 a place that is above none of them. -/
 private structure Cuts (c : Ctx Ty) (val : Valuation) (now : Store) (R : Place → Place → Prop)
     (kind : Bool) (L : Prop) : Prop where
-  apart : ∀ w z, w.overlaps z = false → R w z
+  apart : ∀ w z, w.clashes z = false → R w z
   deep : ∀ p s t extra same, judgeSteps c.tc c.proves p s (t ++ extra) same = .disjoint →
     judgeSteps c.tc c.proves p s t same = .disjoint ∨ Passed c.tc val now R kind s t
   clear : L → ∀ w z, machineRel.properPrefix w z = false → R w z
@@ -477,11 +477,11 @@ theorem projected {b : RunBase} {es : List Place}
     (dx : l.suffixResolved) (dy : r.suffixResolved)
     (hj : judgeLoc c.tc c.proves l (r.extend extra) = .disjoint)
     (w : Place) (hw : w ∈ x.places) (z : Place) (hz : z ∈ es) :
-    machineRel.properPrefix w z = false :=
-  comparedCut (R := fun w z => machineRel.properPrefix w z = false) (L := True)
-    ⟨fun _ _ h => (ov_no_prefix_of_apart h).1, fun _ _ _ _ _ h => (depth_or_apart h).imp_right
-      fun le _ _ _ _ _ sibs hd hd' ha hb _ hw hz => walks f.ranges sibs hd hd' ha hb le hw hz,
-      fun _ _ _ h => h⟩
+    (machineRel.properPrefix w z && !w.root.isFrozen) = false :=
+  comparedCut (R := fun w z => (machineRel.properPrefix w z && !w.root.isFrozen) = false) (L := True)
+    ⟨fun _ _ h => (ov_no_prefix_of_clear h).1, fun _ _ _ _ _ h => (depth_or_apart h).imp_right
+      fun le _ _ _ _ _ sibs hd hd' ha hb _ hw hz => ov_outside (walks f.ranges sibs hd hd' ha hb le hw hz),
+      fun _ _ _ h => ov_outside h⟩
     f roots ground opened hx hy dx dy (fun _ _ hy _ _ _ _ _ h sel => shorter roots hy h sel) hj w hw z hz
 
 omit [DecidableEq Ty] in
@@ -502,10 +502,10 @@ theorem before_slot {q₀ : Place} {a : StepR Ty}
     (hx : Selected c.tc val now act G l x) (hy : Selected c.tc val now act G r (.one q₀))
     (dx : l.suffixResolved) (dy : r.suffixResolved) (slot : a.isSlot = true)
     (hj : judgeLoc c.tc c.proves l (r.extend (a :: extra)) = .disjoint)
-    (w : Place) (hw : w ∈ x.places) : w.covers q₀ = false := by
-  refine comparedCut (y := .one q₀) (R := fun w z => w.covers z = false) (L := False)
-    ⟨fun _ _ h => (ov_no_prefix_of_apart h).2, fun _ _ _ _ _ h => (deeper_or_apart h).imp_right
-      fun lt _ _ _ _ _ sibs hd hd' ha hb one hw hz => walksDeeper f.ranges sibs hd hd' ha hb lt one hw hz,
+    (w : Place) (hw : w ∈ x.places) : w.strikes q₀ = false := by
+  refine comparedCut (y := .one q₀) (R := fun w z => w.strikes z = false) (L := False)
+    ⟨fun _ _ h => (ov_no_prefix_of_clear h).2, fun _ _ _ _ _ h => (deeper_or_apart h).imp_right
+      fun lt _ _ _ _ _ sibs hd hd' ha hb one hw hz => ov_outside (walksDeeper f.ranges sibs hd hd' ha hb lt one hw hz),
       fun none => none.elim⟩
     f roots ground opened hx hy dx dy ?_ hj w hw q₀ (by simp [Sel.places])
   intro q tail _ inner name write e v cover _
@@ -640,6 +640,9 @@ theorem heldApart {e e' : RowPath} {v v' : Held}
     cases a <;> cases ha
   apply List.all_eq_true.mpr
   intro w hw
+  cases nf : w.root.isFrozen with
+  | true => simp [rowApartFrom, nf]
+  | false =>
   change w ∈ ((rowSels e.steps v.sel?).map Sel.places).getD [] at hw
   rw [sx] at hw
   cases hx' : rowSels e.steps (some x) with
@@ -660,9 +663,12 @@ theorem heldApart {e e' : RowPath} {v v' : Held}
         have ry : Selected c.tc val now act G (r.extend (e'.steps.map RowStep.toStepR)) y' :=
           hy.extend (noDeref _) ((stepsFrom_row _ _ _ _ _).trans (rowReach_of_sels hy'))
         have beside := (compare f lx ry).2.2 (by simp [overlapsLoc, hj])
-        simp only [beside.1 w hw' z hz', Bool.not_false]
+        simp only [ov_unfrozen nf (beside.1 w hw' z hz'), Bool.not_false]
     cases v' with
-    | owned | ref => exact apart
+    | owned | ref =>
+      unfold rowApartFrom
+      rw [nf, Bool.false_or]
+      exact apart
     | range base es =>
       have eq : Sel.elems base es = y := Option.some.inj sy
       subst y
@@ -670,8 +676,9 @@ theorem heldApart {e e' : RowPath} {v v' : Held}
         apply List.all_eq_true.mpr
         intro z hz
         have miss := projected f roots ground opened lx hy (extendSuffix dx _) dy hj w hw' z hz
-        simp only [miss, Bool.not_false]
+        simp only [ov_unfrozen nf miss, Bool.not_false]
       unfold rowApartFrom
+      rw [nf, Bool.false_or]
       cases heq : e'.steps with
       | nil => exact apart
       | cons => exact safe

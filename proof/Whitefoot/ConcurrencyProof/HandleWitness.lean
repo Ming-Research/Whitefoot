@@ -209,6 +209,7 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
   · rw [ok, ← oi] at apart
     have none := permissionSeparates C P Q c env J V den m sound permitted reach faithful.covered
       faithful.sites faithful.names i j e e' hi' hj apart (program i e a hi' ki root) (program j e' a' hj kj root')
+      (fun b kb => by cases EvKind.access.inj (ki.symm.trans kb); rw [root]; rfl)
     rw [clash] at none
     cases none
 

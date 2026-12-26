@@ -2341,9 +2341,8 @@ private theorem CheckedCall.argumentKeysLive
         (RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp reads)))).2.2
           (RowDone.consumedApart (d := d) last callee body passed hk consumed l hl)
       have one := clear.1 _ mem q (List.mem_singleton_self _)
-      cases hit : a.access.place.covers q with
-      | false => rfl
-      | true => simp [Place.overlaps, hit] at one
+      have nf := a.advance.unfrozen (Access.not_read writes)
+      exact (ov_no_prefix_of_apart (ov_unfrozen nf one)).2
     rcases CallAccess.classify (r := d.toRowRun) (split_last last) callee a lo with
       read | ⟨index, _, _, r, f, xs', ws', eq, mark, take⟩ | ⟨r, member, _, take⟩
     · exact absurd read same
@@ -2729,62 +2728,6 @@ theorem RowDone.argumentKeys (d : RowDone C P Ty) {entry resume : P} {bindings :
     call.argumentKeysLive (d := d) last callee body cut (backed before prior cut)
       good actual typed arg
 
-/-- A structural write a callee may make through its row is a proper prefix
-of no selection of a holder that survives the call. The call checks REF-2's
-question between their locations, and both locations select what the row left
-in the store at the boundary before the call. The program may run atomic
-statements and start strands. -/
-theorem rowCallApart : RowCallApart := by
-  intro C P Ty _ _ d e fa off i cb args ws entry bindings dest resume r p v h held c a
-    ctl last callee body shape actual bound mem _ _ before _ valid root _ tests q hq
-  obtain ⟨rfl, rfl⟩ := callee_actuals shape
-  obtain ⟨⟨fresh, bind⟩, call⟩ := d.checkedCall ctl last callee body
-  obtain ⟨_, formed, _⟩ := d.reached.1
-  have rows : rowsOnRefParams d.R.prog = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
-  obtain ⟨i', p', v', row, _, bound'⟩ :=
-    call.rowActual (e := r) bind (rowParameter rows (List.mem_of_getElem? body) mem)
-  have index : i' = i := by
-    have names : (bindings.map Prod.fst).Nodup := bind.names.symm ▸ bind.distinct
-    have left : (bindings.map Prod.fst)[i' + callOffset e]? = some r.path.param := by
-      rw [List.getElem?_map, bound']
-      rfl
-    have right : (bindings.map Prod.fst)[i + callOffset e]? = some r.path.param := by
-      rw [List.getElem?_map, bound]
-      rfl
-    have eq := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp left).1 names).mp
-      (left.trans right.symm)
-    omega
-  subst i'
-  have place : p' = p := Arg.ref.inj (Option.some.inj (row.actual.symm.trans actual))
-  subst p'
-  have value : v' = v := (Prod.mk.inj (Option.some.inj (bound'.symm.trans bound))).2
-  subst v'
-  obtain ⟨G, u, prior, _, cut, good, shared, facts, roots⟩ :=
-    d.sharedBeforeLast last
-  have atBoundary := call.rowBefore (d := d) last callee body cut r i p v row
-  obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared atBoundary hq
-  obtain ⟨t, ht, z, now, right⟩ := RowComparison.holder good shared before valid
-  cases sel : held.sel? with
-  | none =>
-    cases held with
-    | owned => exact ⟨fun _ m => by simp [Held.targets] at m, fun _ m => by simp [Held.base] at m⟩
-    | ref => cases sel
-    | range => cases sel
-  | some z' =>
-    have earlier := RowDone.holderBefore (d := d) (root := .binding d.f.act h.name) (y := z')
-      last callee cut (by rw [root]; exact sel)
-    have eq : z = z' := Option.some.inj (now.symm.trans earlier)
-    subst z'
-    have apart := RowComparison.noProper_at facts (d.grounded · ·) roots left right (tests l hl t ht)
-    have same : held.targets.getD [] = z.places ∧ held.base = z.base? := by
-      cases held with
-      | owned => cases sel
-      | ref => cases sel; exact ⟨rfl, rfl⟩
-      | range => cases sel; exact ⟨rfl, rfl⟩
-    rw [same.1, same.2]
-    exact ⟨apart.1 q hy, apart.2 q hy⟩
-
 omit [Code C P] [DecidableEq Ty] in
 /-- A place a call writes through its arguments is one its event names. -/
 private theorem called_place {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {p : RPlace Ty}
@@ -2838,6 +2781,112 @@ private theorem RowDone.passedStored (d : RowDone C P Ty) {e : Ev Ty} {fa i : Na
   | some ts =>
     rw [ht] at checks
     exact FirstEvent.extend_stored ht checks through (FirstEvent.row_places hq)
+
+/-- What a callee writes through an argument is of no frozen value: the
+caller's row covers it, so it lies under a place an entry of that row writes,
+in a binding of the caller, or in the state of an object [SHARE-1, EFF-5]. -/
+theorem RowDone.calleeWriteUnfrozen (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : Body Ty}
+    {ws : List (RPlace Ty)} {p : RPlace Ty} {r : RowEntry} {v : Held} {q : Place}
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some cb) (entry : r ∈ cb.row) (writes : r.cat = .writes)
+    (row : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb (callActuals e) (callOffset e) r i p v)
+    (hq : q ∈ heldRowPlaces r.path (some v)) : q.root.isFrozen = false := by
+  have sub : e.calledRow d.R.prog = some (substRow cb (callActuals e) (callOffset e), ws) := by
+    cases e with
+    | call _ _ _ _ tail =>
+      cases tail with
+      | true => simp [Ev.callee] at callee
+      | false =>
+        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+        obtain ⟨rfl, rfl⟩ := callee
+        simp [Ev.calledRow, body, callActuals, callOffset]
+    | update =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+      obtain ⟨rfl, rfl⟩ := callee
+      simp [Ev.calledRow, body, callActuals, callOffset]
+    | _ => simp [Ev.callee] at callee
+  obtain ⟨ts, l, targets, loc, checks⟩ := row.selection.location
+  have stored := d.passedStored last callee body entry writes row loc (by rw [targets]; exact checks) hq
+  have written := row.substituted entry
+  rw [writes] at written
+  have loc' : l.extend (r.path.steps.map RowStep.toStepR) ∈
+      resolve (stateBeforeLast d.context d.input d.node.evs) (r.path.subst p) := by
+    rw [RowComparison.resolve_row_subst]
+    exact List.mem_map_of_mem loc
+  obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
+  unfold rowsCover at covered
+  have check := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
+    (Realized.ins_of_stateAt d.body d.state) (split_last last)
+  simp only [sub, Bool.and_eq_true] at check
+  have under : underRow d.context.tc d.context.proves d.b.row true
+      (l.extend (r.path.steps.map RowStep.toStepR)) = true :=
+    underRow_of_entry (List.all_eq_true.mp (List.all_eq_true.mp check.1.2 _ written) _ loc')
+  rcases WriteSource.location_source d.toRowRun under stored
+      (fun name _ => (d.comparisonAt d.finalBoundary).2 name) with
+    ⟨e', he, cat, w, hw, covers⟩ | ⟨x, _, own⟩ | ⟨x, o, _, inState, _⟩
+  · rw [ov_frozen_covers covers]
+    exact d.toRowContext.entry_unfrozen he cat hw
+  · rw [own]; rfl
+  · rw [inState]; rfl
+
+/-- A structural write a callee may make through its row is a proper prefix
+of no selection of a holder that survives the call. The call checks REF-2's
+question between their locations, and both locations select what the row left
+in the store at the boundary before the call. The program may run atomic
+statements and start strands. -/
+theorem rowCallApart : RowCallApart := by
+  intro C P Ty _ _ d e fa off i cb args ws entry bindings dest resume r p v h held c a
+    ctl last callee body shape actual bound mem writes _ before _ valid root _ tests q hq
+  obtain ⟨rfl, rfl⟩ := callee_actuals shape
+  obtain ⟨⟨fresh, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨_, formed, _⟩ := d.reached.1
+  have rows : rowsOnRefParams d.R.prog = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
+  obtain ⟨i', p', v', row, _, bound'⟩ :=
+    call.rowActual (e := r) bind (rowParameter rows (List.mem_of_getElem? body) mem)
+  have index : i' = i := by
+    have names : (bindings.map Prod.fst).Nodup := bind.names.symm ▸ bind.distinct
+    have left : (bindings.map Prod.fst)[i' + callOffset e]? = some r.path.param := by
+      rw [List.getElem?_map, bound']
+      rfl
+    have right : (bindings.map Prod.fst)[i + callOffset e]? = some r.path.param := by
+      rw [List.getElem?_map, bound]
+      rfl
+    have eq := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp left).1 names).mp
+      (left.trans right.symm)
+    omega
+  subst i'
+  have place : p' = p := Arg.ref.inj (Option.some.inj (row.actual.symm.trans actual))
+  subst p'
+  have value : v' = v := (Prod.mk.inj (Option.some.inj (bound'.symm.trans bound))).2
+  subst v'
+  obtain ⟨G, u, prior, _, cut, good, shared, facts, roots⟩ :=
+    d.sharedBeforeLast last
+  have atBoundary := call.rowBefore (d := d) last callee body cut r i p v row
+  obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared atBoundary hq
+  obtain ⟨t, ht, z, now, right⟩ := RowComparison.holder good shared before valid
+  cases sel : held.sel? with
+  | none =>
+    cases held with
+    | owned => exact ⟨fun _ m => by simp [Held.targets] at m, fun _ m => by simp [Held.base] at m⟩
+    | ref => cases sel
+    | range => cases sel
+  | some z' =>
+    have earlier := RowDone.holderBefore (d := d) (root := .binding d.f.act h.name) (y := z')
+      last callee cut (by rw [root]; exact sel)
+    have eq : z = z' := Option.some.inj (now.symm.trans earlier)
+    subst z'
+    have apart := RowComparison.noProper_at facts (d.grounded · ·) roots left right (tests l hl t ht)
+    have same : held.targets.getD [] = z.places ∧ held.base = z.base? := by
+      cases held with
+      | owned => cases sel
+      | ref => cases sel; exact ⟨rfl, rfl⟩
+      | range => cases sel; exact ⟨rfl, rfl⟩
+    rw [same.1, same.2]
+    have nf : q.root.isFrozen = false :=
+      RowDone.calleeWriteUnfrozen (d := d) last callee body mem writes row hq
+    exact ⟨fun y hy' => ov_unfrozen nf (apart.1 q hy y hy'), fun b hb => ov_unfrozen nf (apart.2 q hy b hb)⟩
 
 /-- What a callee writes through an argument is under a place an entry of the
 caller's row writes, in a binding of the caller, or in the state of an object.
@@ -2982,7 +3031,14 @@ private theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : N
     have clear := (RowComparison.compare factsAt (RowKeyEdits.selected_plain plain vals y left)
       (RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp reads)))).2.1
         (tests _ within k hk)
-    have miss := clear.1 q hx y (List.mem_singleton_self _)
+    have nf : q.root.isFrozen = false := by
+      rcases source with ⟨e', he, cat, z, hz, covers⟩ | ⟨x, own⟩ | ⟨o, state, _⟩
+      · rw [KeySetCalls.entries_same d] at hz
+        rw [ov_frozen_covers covers]
+        exact d.toRowContext.entry_unfrozen he cat hz
+      · rw [own]; rfl
+      · rw [state]; rfl
+    have miss := ov_unfrozen nf (clear.1 q hx y (List.mem_singleton_self _))
     rw [hit] at miss
     cases miss
 
@@ -3100,7 +3156,8 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
           (by rw [stEq]; exact loc')) stored entry
     exact KeySetCalls.argument_missed shared (RowDone.callNoBegin (d := d) last callee) events cut
       passed (KeySetCalls.typed_direct typed.referent) nd (by rw [stEq]; exact valid) (final := d.store)
-      (fun _ _ _ get ref => RowDone.referenceBefore (d := d) last callee cut get ref) sub written within left hy clear hq
+      (fun _ _ _ get ref => RowDone.referenceBefore (d := d) last callee cut get ref) sub written within left hy
+      (RowDone.calleeWriteUnfrozen (d := d) last callee body hr writes row hp) clear hq
 
 /-- Part 5c4e: the node induction's witnesses, the running frame's map, the
 tests at two covers of one identity and the call projection. -/
@@ -3524,6 +3581,7 @@ private theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
     (hz : z ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
     {E : Place} (hole : E ∈ rowHoles d.m.store d.b d.f.act []) (cover : z.covers E = true) :
     E.covers z = true := by
+  have nf : z.root.isFrozen = false := d.toRowContext.entry_unfrozen he hw hz
   have ag := d.agrees
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at ag
   have apart := ag.1.2.1.1
@@ -3593,6 +3651,7 @@ private theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
         have ok : rowApartFrom z (some (.ref E ks)) e'.path =
             (heldRowPlaces e'.path (some (.ref E ks))).all fun w => !z.overlaps w := by
           unfold rowApartFrom
+          rw [nf, Bool.false_or]
           cases e'.path.steps <;> rfl
         rw [ok, heldRowPlaces_ref] at h3
         have h4 := List.all_eq_true.mp h3 _ List.mem_cons_self
@@ -3604,7 +3663,7 @@ private theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
         | nil =>
           have ok : rowApartFrom z (some (.range b es ks)) e'.path = es.all fun w => !z.overlaps w := by
             unfold rowApartFrom
-            simp [hs, heldRowPlaces_range]
+            simp [nf, hs, heldRowPlaces_range]
           rw [ok] at h3
           have h4 := List.all_eq_true.mp h3 E here
           rw [overlaps_of_covers cover (ov_covers_refl _)] at h4
@@ -3613,7 +3672,7 @@ private theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
           have ok : rowApartFrom z (some (.range b es ks)) e'.path =
               es.all fun w => !machineRel.properPrefix z w := by
             unfold rowApartFrom
-            rw [hs]
+            rw [nf, Bool.false_or, hs]
           rw [ok] at h3
           have h4 := List.all_eq_true.mp h3 E here
           by_cases len : z.path.length = E.path.length

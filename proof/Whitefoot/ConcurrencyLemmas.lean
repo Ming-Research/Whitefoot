@@ -1759,6 +1759,9 @@ def OrdinaryRoot : Root → Prop
   | .binding .. | .constant _ | .state _ => True
   | .frozen _ | .word _ => False
 
+theorem OrdinaryRoot.not_frozen {r : Root} (h : OrdinaryRoot r) : r.isFrozen = false := by
+  cases r <;> first | rfl | exact h.elim
+
 /-- A root that is not ordinary, a frozen value or a word, is no binding. -/
 theorem OrdinaryRoot.not_binding {r : Root} (h : ¬ OrdinaryRoot r) (act : ActId) (name : String) :
     r ≠ .binding act name := by

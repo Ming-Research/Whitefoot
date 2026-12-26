@@ -61,7 +61,11 @@ other target's type walk. This also covers a projected range with no
 selected storage. A write to the slot itself is harmless for this walk. -/
 theorem rowApartFrom_protected {w edit z : Place} {v : Held} {path : RowPath}
     (apart : rowApartFrom w (some v) path = true) (below : w.covers edit = true)
+    (nf : edit.root.isFrozen = false)
     (target : z ∈ v.targets.getD []) : RowKept.Protected edit z := by
+  have wnf : w.root.isFrozen = false := by
+    rw [← ov_frozen_covers below]
+    exact nf
   apply RowKept.protect
   intro cover
   have wz := ov_covers_trans below cover
@@ -74,7 +78,7 @@ theorem rowApartFrom_protected {w edit z : Place} {v : Held} {path : RowPath}
     subst q
     apply False.elim
     apply miss _ (ov_covers_below z path.below)
-    simpa [rowApartFrom, heldRowPlaces_ref] using apart
+    simpa [rowApartFrom, heldRowPlaces_ref, wnf] using apart
   | range b es =>
     have mem : z ∈ es := by simpa [Held.targets] using target
     cases path with
@@ -83,10 +87,13 @@ theorem rowApartFrom_protected {w edit z : Place} {v : Held} {path : RowPath}
       | nil =>
         apply False.elim
         apply miss _ (ov_covers_refl z)
-        exact List.all_eq_true.mp (show es.all (fun q => !w.overlaps q) = true from apart) z mem
+        have apart : (w.root.isFrozen || es.all fun q => !w.overlaps q) = true := apart
+        rw [wnf, Bool.false_or] at apart
+        exact List.all_eq_true.mp apart z mem
       | cons step rest =>
-        have safe := List.all_eq_true.mp
-          (show es.all (fun q => !machineRel.properPrefix w q) = true from apart) z mem
+        have apart : (w.root.isFrozen || es.all fun q => !machineRel.properPrefix w q) = true := apart
+        rw [wnf, Bool.false_or] at apart
+        have safe := List.all_eq_true.mp apart z mem
         obtain ⟨root, pref⟩ := ov_covers_iff.mp wz
         have len : z.path.length ≤ w.path.length := by
           apply Nat.le_of_not_lt

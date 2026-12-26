@@ -976,7 +976,7 @@ def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
   | a :: as, b :: bs => if a == b then a :: commonPrefix as bs else []
   | _, _ => []
 
--- spec REF-1 0cf440c725fd4c9a
+-- spec REF-1 a75aa79a52f26266
 -- spec REF-1 b8289ea7315928aa
 -- spec REF-1 dbeb98a099542fcd
 /-- A step as the description of reference variable `g` at loop head `h`
@@ -1083,7 +1083,7 @@ def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
   | .cover a t suf measured => .cover a tgt [] (Loc.cover a t suf measured).throughMeasure
   | l => l
 
--- spec REF-1 0cf440c725fd4c9a
+-- spec REF-1 a75aa79a52f26266
 -- spec REF-1 3f5b9ed83ebd7953
 /-- One incoming location joined into a header's description of one
 reference variable, `tgt` naming the header and the variable. A shape already

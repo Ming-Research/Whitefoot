@@ -472,7 +472,7 @@ theorem RunsRow.covered (match' : MemberPrefixesMatch) (facts : MemberFacts c en
     cases this
 
 /-- Rows run at one machine under two members of a taken site make no two
-overlapping accesses one of which writes. -/
+overlapping accesses one of which writes, outside the value of a frozen object. -/
 theorem rowsApart (match' : MemberPrefixesMatch) (facts : MemberFacts c env J V den T m)
     {V₁ : Views Q} {den₁ : Denotes Q} (facts₁ : MemberFacts c env J V₁ den₁ T m₁)
     (running : m.ended = none) {s t : StrandId} {x : Strand P} (runs : RunsRow m z s st)
@@ -481,7 +481,8 @@ theorem rowsApart (match' : MemberPrefixesMatch) (facts : MemberFacts c env J V 
     (site : k.site = l.site) (ne : k.index ≠ l.index) (step : stepBy c env m s = some m₁)
     (step' : stepBy c env m t = some m₂) {e e' : Event} {a d : Access} (he : e ∈ stepEvents m m₁)
     (he' : e' ∈ stepEvents m m₂) (kind : e.kind = .access a) (kind' : e'.kind = .access d)
-    (writing : a.writes = true ∨ d.writes = true) : d.place.overlaps a.place = false := by
+    (writing : a.writes = true ∨ d.writes = true) (plain : a.place.root.isFrozen = false) :
+    d.place.overlaps a.place = false := by
   obtain ⟨n, memberR, covA⟩ := runs.covered match' facts running mem taken mem' taken' origin site step
     he kind
   obtain ⟨n', memberL, covD⟩ := runs'.covered match' facts running mem' taken' mem taken origin.symm
@@ -496,7 +497,7 @@ theorem rowsApart (match' : MemberPrefixesMatch) (facts : MemberFacts c env J V 
     starts facts.reached step (.refl _) kept runs.look runs.under runs.empty).2 e he a kind
   exact JoinSiblingsApart.viewsApart facts.separation facts.faithful.sites facts.permitted launch starts
     starts' ne memberR memberL covA covD writing
-    fun own cl hc both => far.resolve_left own cl hc both.1
+    (fun own cl hc both => far.resolve_left own cl hc both.1) plain
 
 end MemberRowPairs
 end Kernel

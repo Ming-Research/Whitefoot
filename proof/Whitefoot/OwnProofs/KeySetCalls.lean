@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.RowTailSelections
 import Whitefoot.OwnProofs.WriteSource
+import Whitefoot.OwnProofs.WrittenUnfrozen
 
 /-!
 # Part L4, block D. What a callee may write covers no key set of an argument [PRE-1, EFF-5]
@@ -76,7 +77,7 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (events : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) {p : RPlace Ty} (place : p ∈ e.places)
     {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) {y : Sel}
     (left : RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l y) {q : Place} (hq : q ∈ y.places)
-    {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d.toRowContext G s z r)
+    (nf : q.root.isFrozen = false) {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d.toRowContext G s z r)
     (test : overlapsLoc d.R.tc d.context.proves l r = false) : q.covers z = false := by
   obtain ⟨_, w, vals, reads⟩ := selects
   obtain ⟨facts, roots⟩ := d.comparisonAt cut
@@ -90,7 +91,7 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (SelectorIdentities.headName_place (RowKeyEdits.node_named d.toRowRun e mem) place) _ hl
   have beside := (RowComparison.compare factsAt (RowKeyEdits.selected_plain plain vals z left)
     (RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp reads)))).2.2 test
-  exact (RowComparison.noPrefix beside).1 q hq z (List.mem_singleton_self _)
+  exact ov_unfrozen nf ((RowComparison.noPrefix beside).1 q hq z (List.mem_singleton_self _))
 
 /-- A place a `writes` entry of the callee's row selects at a call covers no
 key set a reference argument of the call brings with it, read in a store that
@@ -111,7 +112,7 @@ theorem argument_missed
     (called : e.calledRow d.R.prog = some (sub, ws)) {i : Nat} (writes : (i, RowCat.writes, p) ∈ sub)
     {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) {y : Sel}
     (left : RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l y) {q : Place} (hq : q ∈ y.places)
-    (clear : ∀ z, EntryKey d.m.store d.b d.f.act z → q.covers z = false)
+    (nf : q.root.isFrozen = false) (clear : ∀ z, EntryKey d.m.store d.b d.f.act z → q.covers z = false)
     {z : Place} (key : z ∈ pathSelectors final d.f.act (fun _ => none) a) : q.covers z = false := by
   rcases StateLanding.pathSel_cases nd key with ⟨r, hh, ⟨keys, look, _⟩ | ⟨_, held, get, hk⟩⟩ | ⟨x, root, _⟩
   · cases look
@@ -161,7 +162,7 @@ theorem argument_missed
       rw [stEq] at dep
       have test := sets a passed k dep p
         (List.mem_append_left _ (List.mem_filterMap.mpr ⟨(i, .writes, p), writes, by simp⟩)) l hl'
-      exact dependency_missed events cut place hl left hq selects ((Bool.not_eq_true' _).mp test)
+      exact dependency_missed events cut place hl left hq nf selects ((Bool.not_eq_true' _).mp test)
   · exact absurd root (direct x)
 
 /-- A typed reference argument starts at no parameter of the body. -/
@@ -224,16 +225,22 @@ theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCal
     selected j _ u declared
   rw [stored] at hq
   -- What the next activation may write lies under what this one may.
-  have clear : ∀ z, EntryKey d.m.store d.b d.f.act z → q.covers z = false := by
-    intro z entry
+  obtain ⟨r, hr, wr, y, hy, cover⟩ : ∃ r ∈ d.b.row, r.cat = .writes ∧
+      ∃ y ∈ heldRowPlaces r.path (d.m.store.root? (.binding d.f.act (entryName r.path.param))),
+        y.covers q = true := by
     obtain ⟨ts, places⟩ : ∃ ts, w.targets = some ts := by
       cases w with
       | owned => cases holds
       | ref => exact ⟨_, rfl⟩
       | range => exact ⟨_, rfl⟩
-    obtain ⟨r, hr, wr, y, hy, cover⟩ := CallScope.prepared_under d.toRowWhole he cat declared places stored
+    exact CallScope.prepared_under d.toRowWhole he cat declared places stored
       (RowPrefixReferencesProof.temporary_recorded (d := d.toRowContext) d.savedSelections d.stepChecks.1 events operand
         ta (Creation.argument_name j) stop held places) hq
+  have nf : q.root.isFrozen = false := by
+    rw [ov_frozen_covers cover]
+    exact d.toRowContext.entry_unfrozen hr wr hy
+  have clear : ∀ z, EntryKey d.m.store d.b d.f.act z → q.covers z = false := by
+    intro z entry
     have miss := (shared.2.2 z entry).2 r hr wr y hy
     cases hit : q.covers z with
     | false => rfl
@@ -263,7 +270,7 @@ theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCal
       have keys := StateLanding.prepared_selectors prepared actual root'
       refine argument_missed shared noBegin events cut
         (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? actual, rfl⟩) (argument_direct typed actual param) nd valid
-        (final := d.store) ?_ called written within left inside clear (keys ▸ hz)
+        (final := d.store) ?_ called written within left inside nf clear (keys ▸ hz)
       intro r isRef held get _
       refine (agree _ ?_).trans get
       obtain ⟨_, declared⟩ := RowTail.isRef_decl isRef

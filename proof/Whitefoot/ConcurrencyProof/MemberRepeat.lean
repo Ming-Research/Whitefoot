@@ -484,6 +484,11 @@ def Lives (m : Machine P) (s t : StrandId) (r : Root) : Prop :=
 theorem Lives.symm {r : Root} (h : Lives m s t r) : Lives m t s r :=
   h.imp_right fun ⟨i, w, h, eq, look, ns, nt, holds⟩ => ⟨i, w, h, eq, look, nt, ns, holds⟩
 
+theorem Lives.plain {r : Root} (h : Lives m s t r) : r.isFrozen = false := by
+  rcases h with free | ⟨_, _, _, rfl, _⟩
+  · cases r <;> first | rfl | exact False.elim free
+  · rfl
+
 /-- No cleanup is due of a place under such a root while only the two strands
 have stepped. -/
 theorem Lives.stays {r : Root} (h : Lives m s t r) (good : MemberStands.Good c env N)
@@ -698,7 +703,7 @@ theorem lateApart (defined : TakenMemberStepsDefined) (late : Late x) (he : e �
   exact siblingsApart facts hi hj (by rw [sd, se]; exact A.ne)
     ⟨k₀, l₀, keeps.members _ (before.members _ hk), keeps.members _ (before.members _ hl), more⟩
     (Lineage.chain A.pre od) (Lineage.chain A.pre' oe) dk kind' (noRelease hi dk (lives.stays good rest rfl))
-    (noRelease hj kind' (lives.stays good rest (HandleOrder.roots_eq over).symm)) over
+    (noRelease hj kind' (lives.stays good rest (HandleOrder.roots_eq over).symm)) over lives.plain
 
 /-- The steps of the two members overlap only where both read. -/
 theorem apart (match' : MemberPrefixesMatch) (defined : TakenMemberStepsDefined) (he : e ∈ stepEvents m m₁)
@@ -720,7 +725,7 @@ theorem apart (match' : MemberPrefixesMatch) (defined : TakenMemberStepsDefined)
         have clear := MemberRowPairs.rowsApart match' facts facts₁ A.running
           ⟨A.look, ⟨k, A.key⟩, A.pre, A.active, empty, mode⟩
           ⟨A.look', ⟨l, A.key'⟩, A.pre', A.symm.active, empty', mode'⟩ hk hl taken taken' origin site index
-          A.first A.second he he' kind kind' writing
+          A.first A.second he he' kind kind' writing lives.plain
         have back : a'.place.overlaps a.place = true := back
         rw [clear] at back
         cases back

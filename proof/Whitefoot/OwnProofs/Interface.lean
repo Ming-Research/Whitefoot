@@ -116,11 +116,14 @@ theorem heldRowPlaces_target {path : RowPath} {v : Held} {q : Place}
 
 /-- A concrete write must miss the other entry's selection. Even if a
 projection has no place, the reached parameter still needs typed targets.
-Do not allow replacing a proper ancestor of any such target [REF-2]. -/
+Do not allow replacing a proper ancestor of any such target [REF-2]. Two
+parameters may both reach the value of one frozen object, where nothing is
+written [SHARE-1]. -/
 def rowApartFrom (w : Place) (h : Option Held) (path : RowPath) : Bool :=
-  match h, path.steps with
-  | some (.range _ es _), _ :: _ => es.all fun z => !machineRel.properPrefix w z
-  | _, _ => (heldRowPlaces path h).all fun z => !w.overlaps z
+  w.root.isFrozen ||
+    match h, path.steps with
+    | some (.range _ es _), _ :: _ => es.all fun z => !machineRel.properPrefix w z
+    | _, _ => (heldRowPlaces path h).all fun z => !w.overlaps z
 
 /-- Whether, in activation `act` of body `b`, the places two different
 reference parameters' entries of `b`'s effect row select are apart where one
@@ -128,7 +131,8 @@ entry writes: each `writes` entry of a parameter, read below the target that
 parameter was passed on entry (`entryName`), selects no place that overlaps
 one an entry of another parameter selects below its own. A projection
 from captured elements also protects each slot from a write strictly
-above it, even though it selects no storage. Between a
+above it, even though it selects no storage. Of a place in the value of a
+frozen object, which no frame writes, nothing is said (`rowApartFrom`). Between a
 self-tail call and its transfer, the same holds of the targets the argument
 temporaries pass the next activation, against `b`'s own row. Every call
 compared these entries, substituted with its arguments, before it was made
@@ -572,11 +576,12 @@ the waiting frame can also have a statement open (`opened`), which holds the
 object: no frame below then reads a state, so nothing further down needs the
 cover. A write rooted at a named constant is covered only by a write of the
 frame below, and the root frame writes nothing, so no frame writes a
-constant [CONST-2]. A root of another kind holds no place a frame names. -/
+constant [CONST-2]; and none writes the value of a frozen object, for the
+same reason [SHARE-1]. A root of another kind holds no place a frame names. -/
 def coverHeld (act : ActId) (opened : Bool) (writes : List Place) (q : Place) : Bool :=
   (match q.root with
    | .binding a _ => a == act
-   | .constant _ => false
+   | .constant _ | .frozen _ => false
    | .state _ => opened
    | _ => true) || writes.any (·.covers q)
 
@@ -1586,6 +1591,43 @@ structure RowAccess (d : RowRun C P Ty) where
   advance : RowAdvance d.st.reach row before access added next after
   rest : execRow d.st.reach next after (prior ++ added) = .ok d.store d.events d.ctl
 
+/-- A place with a declared type is of no frozen value. -/
+theorem Realized.unfrozen_of_type {R : Realized C P Ty} {frames : List (Frame P)} {s : Store} {q : Root}
+    {t : Ty} (h : R.rootTy frames s q = some t) : q.isFrozen = false := by
+  cases q with
+  | frozen o => cases h
+  | _ => rfl
+
+theorem Realized.unfrozen_of_address {R : Realized C P Ty} {tc : TypeCells Ty} {frames : List (Frame P)}
+    {s u : Store} {q : Place} {t : Ty} (h : RowEdit.addressTy tc s (R.rootTy frames u) q = some t) :
+    q.root.isFrozen = false := by
+  unfold RowEdit.addressTy at h
+  cases e : R.rootTy frames u q.root with
+  | none => simp [e] at h
+  | some u => exact Realized.unfrozen_of_type e
+
+/-- Only a read is made at a place of a frozen value [SHARE-1]. -/
+theorem RowAdvance.unfrozen {r : StrandReach} {row next : Row P} {s t : Store} {a : Access}
+    {added : List RowEvent} (h : RowAdvance r row s a added next t) (k : a.kind ≠ .read) :
+    a.place.root.isFrozen = false := by
+  have adm : a.admitted r.writeHolding = true := by
+    cases h with
+    | read ha _ _ => exact absurd (by rw [ha]) k
+    | consume ha hd _ _ => exact (Bool.and_eq_true_iff.mp hd).2
+    | write ha hd _ => exact (Bool.and_eq_true_iff.mp hd).2
+    | claim ha hd _ _ _ => exact (Bool.and_eq_true_iff.mp hd).2
+  cases e : a.place.root with
+  | frozen o => simp [Access.admitted, e, k] at adm
+  | _ => rfl
+
+theorem RowAccess.unfrozen {d : RowRun C P Ty} (x : RowAccess d) (k : x.access.kind ≠ .read) :
+    x.access.place.root.isFrozen = false :=
+  x.advance.unfrozen k
+
+theorem Access.not_read {a : Access} (h : a.writes = true) : a.kind ≠ .read := by
+  intro k
+  simp [Access.writes, k] at h
+
 /-- The number of bytes each key has in the step, which its accesses read
 one by one (`keyAccesses`). -/
 abbrev RowRun.widths (d : RowRun C P Ty) : KeyWidths := keyWidths (d.R.val d.m d.f)
@@ -1986,7 +2028,8 @@ in a store whose ranges are
 well formed and the cells are lawful, using answers from the entry store
 under the same valuation, no place the first selects is a proper
 prefix of, a prefix of or equal to, or overlaps a place the second selects,
-and none covers the second's range base [OWN-7, REF-2]. -/
+and none covers the second's range base, outside the value of a frozen object,
+which the two may name through two handles [OWN-7, REF-2, SHARE-1]. -/
 def SuffixComparison {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool)
     (val : Valuation) (entry store : Store) : Prop :=
   ∀ (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
@@ -1996,12 +2039,12 @@ def SuffixComparison {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Quer
     shapedFrom tc val store sel s = true → shapedFrom tc val store sel s' = true →
     stepsFrom tc val store sel s = some x → stepsFrom tc val store sel s' = some y →
     (mayProperPrefix tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
-      ∀ w ∈ x.places, (∀ q ∈ y.places, machineRel.properPrefix w q = false) ∧
-        ∀ c ∈ y.base?, w.covers c = false) ∧
+      ∀ w ∈ x.places, (∀ q ∈ y.places, (machineRel.properPrefix w q && !w.root.isFrozen) = false) ∧
+        ∀ c ∈ y.base?, w.strikes c = false) ∧
     (mayPrefixOrSelf tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
-      ∀ w ∈ x.places, (∀ q ∈ y.places, w.covers q = false) ∧ ∀ c ∈ y.base?, w.covers c = false) ∧
+      ∀ w ∈ x.places, (∀ q ∈ y.places, w.strikes q = false) ∧ ∀ c ∈ y.base?, w.strikes c = false) ∧
     (overlapsLoc tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
-      ∀ w ∈ x.places, (∀ q ∈ y.places, w.overlaps q = false) ∧ ∀ c ∈ y.base?, w.covers c = false)
+      ∀ w ∈ x.places, (∀ q ∈ y.places, w.clashes q = false) ∧ ∀ c ∈ y.base?, w.strikes c = false)
 
 /-- The answer store and the store used to select the two suffixes may differ. -/
 def SuffixJudgmentAtAccess : Prop :=
@@ -2111,11 +2154,14 @@ def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : Act
         (Query.apart r s).holds c.tc val entry act = true) ∨
       (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
 
+/-- Outside the value of a frozen object, no place `x` selects is at or above
+the base of the range `y`. -/
 def Sel.missesBase (x y : Sel) : Prop :=
-  ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
+  ∀ w ∈ x.places, ∀ b ∈ y.base?, w.strikes b = false
 
+/-- Two selections are apart outside the value of a frozen object. -/
 def Sel.beside (x y : Sel) : Prop :=
-  (∀ w ∈ x.places, ∀ z ∈ y.places, w.overlaps z = false) ∧ x.missesBase y ∧ y.missesBase x
+  (∀ w ∈ x.places, ∀ z ∈ y.places, w.clashes z = false) ∧ x.missesBase y ∧ y.missesBase x
 
 /-- One comparison handles two paths, either mixed order and two
 covers. Only the arithmetic questions use the entry valuation alone.
@@ -2128,9 +2174,10 @@ def CompareAt (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) :
     x.beside y) ∧
   (∀ G l r x y, Loc.selectsUnder c.tc val now act G l x → Loc.selectsUnder c.tc val now act G r y →
     (mayProperPrefixAt c l r = false →
-      (∀ w ∈ x.places, ∀ z ∈ y.places, machineRel.properPrefix w z = false) ∧ x.missesBase y) ∧
+      (∀ w ∈ x.places, ∀ z ∈ y.places, (machineRel.properPrefix w z && !w.root.isFrozen) = false) ∧
+        x.missesBase y) ∧
     (mayPrefixOrSelf c.tc c.proves l r = false →
-      (∀ w ∈ x.places, ∀ z ∈ y.places, w.covers z = false) ∧ x.missesBase y) ∧
+      (∀ w ∈ x.places, ∀ z ∈ y.places, w.strikes z = false) ∧ x.missesBase y) ∧
     (overlapsLoc c.tc c.proves l r = false → x.beside y))
 
 end
@@ -2151,7 +2198,8 @@ written place `p` (`resolve`) may be a proper prefix of a location of a valid
 reference variable `h` [REF-2], the place as the store resolves it, each step
 bounded (`formationStep`), through the reference variable it is written
 through, which the state holds valid, is a proper prefix of no place `h`'s
-reference selects and covers no base of it. This single-store statement
+reference selects and covers no base of it, unless it is in the value of a
+frozen object, which nothing writes. This single-store statement
 uses an admitted operand and grounded answers in that store. Later
 accesses and call arguments use the two stores of `CompareAt`. -/
 def SharedTargetsApart : Prop :=
@@ -2173,7 +2221,8 @@ def SharedTargetsApart : Prop :=
     h ∈ a.holders → h.invalid = none → store.root? (.binding f.act h.name) = some held →
     held.targets = some ts →
     (∀ lw ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefixAt (ctxAt R.tc (R.pr fn) b j) lw l = false) →
-    ∀ w ∈ sel.places, (∀ q ∈ ts, machineRel.properPrefix w q = false) ∧ ∀ c ∈ held.base, w.covers c = false
+    ∀ w ∈ sel.places, (∀ q ∈ ts, (machineRel.properPrefix w q && !w.root.isFrozen) = false) ∧
+      ∀ c ∈ held.base, w.strikes c = false
 
 /-! ### Part 5c4c, correspondence at event and access boundaries -/
 

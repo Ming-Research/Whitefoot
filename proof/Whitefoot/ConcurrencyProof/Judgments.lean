@@ -96,15 +96,13 @@ theorem apart_of_proved {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : 
     (valid : sep = J.separate ∨ ∃ l b rels, V o n = .certified l ∧
       judgeProofSteps (J.steps l) b l.steps = .ok rels ∧ sep = J.separateWith rels)
     {p q : Q} {x y : Place} (ne : k ≠ k') (hx : den o n k p x) (hy : den o n k' q y)
-    (forth : sep p q = .proved) (back : sep q p = .proved) : x.overlaps y = false := by
+    (forth : sep p q = .proved) (back : sep q p = .proved) : x.clashes y = false := by
   rcases valid with rfl | ⟨l, b, rels, view, steps, rfl⟩
   · exact sound o n k k' p q x y ne hx hy (.inl forth)
   · rcases Nat.lt_or_gt_of_ne ne with lt | gt
     · exact sound o n k k' p q x y ne hx hy (.inr ⟨lt, l, b, rels, view, steps, forth⟩)
     · have h := sound o n k' k q p y x ne.symm hy hx (.inr ⟨gt, l, b, rels, view, steps, back⟩)
-      unfold Place.overlaps at h ⊢
-      rw [Bool.or_comm]
-      exact h
+      exact ov_clear_flip h
 
 theorem certificateGivesDisjointness : CertificateGivesDisjointness := by
   intro Q J V den l o n hsound hV hcert k k' a b hkk ha hb hao hbo hw hacc

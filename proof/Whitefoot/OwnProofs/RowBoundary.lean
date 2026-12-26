@@ -139,7 +139,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     obtain ⟨y, places, base, apart⟩ := RowPop.window_noProper_selected k events boundary shared carried.1
       carried.2.2.1 carried.2.1 atEvent kind written selected
     have no : machineRel.properPrefix k.window (p.below [Layout.slots, j]) = false := by
-      rcases (RowPop.aside_of places base apart).1 _ hq with no | ⟨i, _, eq⟩
+      rcases (RowPop.aside_of (RowPop.window_unfrozen k) places base apart).1 _ hq with no | ⟨i, _, eq⟩
       · exact no
       · rw [window] at eq
         have len := congrArg (fun p : Place => p.path.length) eq

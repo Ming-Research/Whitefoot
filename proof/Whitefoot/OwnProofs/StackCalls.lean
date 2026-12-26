@@ -10,7 +10,8 @@ import Whitefoot.OwnProofs.StateRuns
 
 Each frame of each strand of a reached machine remembers the row that called it
 (`StackBelow`). A strand's first frame has no reference parameter, so no frame
-writes a place rooted at a named constant (`writesNotConstant`). None of this
+writes a place rooted at a named constant (`writesNotConstant`) or a place of
+a frozen value (`writesNotFrozen`). None of this
 asks the program to be sequential.
 -/
 
@@ -340,15 +341,18 @@ theorem StackBelow.bottomWrites {now : Store} {n : Nat} {above : Frame P} (h : R
   obtain ⟨t, ht⟩ := rowParameter rows (List.mem_of_getElem? body) he
   exact (values fa ba (by rw [point]; rfl) body _ t ht).elim
 
-/-- No frame of a reached stack writes a place rooted at a named constant:
-down the waiting frames, such a write would be covered by a write of the
-frame below (`coverHeld`), and the root frame writes nothing
-(`StackBelow.bottomWrites`) [CONST-2]. -/
-theorem writesNotConstant (h : R.Reached m) {now : Store} {frames : List (Frame P)} :
+/-- No frame of a reached stack writes a place of a kind of root `bad` that a
+waiting frame's row covers by writes alone: down the waiting frames, such a
+write would be covered by a write of the frame below (`coverHeld`), and the
+root frame writes nothing (`StackBelow.bottomWrites`). -/
+private theorem writesUncovered (bad : Root → Prop)
+    (uncovered : ∀ act opened (writes : List Place) (q : Place), bad q.root →
+      coverHeld act opened writes q = writes.any (·.covers q))
+    (h : R.Reached m) {now : Store} {frames : List (Frame P)} :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P) (k : Nat),
       R.SuspendedAgree m frames holes above callers → StackBelow R now k (above :: callers) →
       ∀ fa ja ba, R.nodeOf above.point = some (fa, ja) → R.prog[fa]? = some ba →
-      ∀ q ∈ writeEntryPlaces m.store ba above.act, ∀ c, q.root ≠ .constant c := by
+      ∀ q ∈ writeEntryPlaces m.store ba above.act, ¬ bad q.root := by
   intro callers
   induction callers with
   | nil =>
@@ -356,7 +360,7 @@ theorem writesNotConstant (h : R.Reached m) {now : Store} {frames : List (Frame 
     rw [StackBelow.bottomWrites h stack point body] at hq
     cases hq
   | cons g rest ih =>
-    intro holes above k agree stack fa ja ba point body q hq c root
+    intro holes above k agree stack fa ja ba point body q hq root
     obtain ⟨_, waits, _, tail⟩ := agree
     obtain ⟨fn, r, fa', ja', gpoint, apoint, held⟩ := waits
     rw [point] at apoint
@@ -368,12 +372,40 @@ theorem writesNotConstant (h : R.Reached m) {now : Store} {frames : List (Frame 
       obtain ⟨_, allows⟩ := held
       split at allows
       · have hv := List.all_eq_true.mp (Bool.and_eq_true_iff.mp allows).1 q hq
-        simp only [WaitingView.allows, coverHeld, root, Bool.false_or, Bool.and_eq_true] at hv
+        simp only [WaitingView.allows, Bool.and_eq_true] at hv
+        rw [uncovered _ _ _ q root] at hv
         obtain ⟨q', hq', cq⟩ := List.any_eq_true.mp hv.1.1
         rw [StackBelow] at stack
-        exact ih (holes ++ above.dests) g above.act.2 tail stack.2.2.2 fn r bg gpoint gb q' hq' c
-          ((ov_covers_iff.mp cq).1.symm.trans root)
+        rw [(ov_covers_iff.mp cq).1.symm] at root
+        exact ih (holes ++ above.dests) g above.act.2 tail stack.2.2.2 fn r bg gpoint gb q' hq' root
       · cases allows
+
+/-- No frame of a reached stack writes a place rooted at a named constant
+[CONST-2]. -/
+theorem writesNotConstant (h : R.Reached m) {now : Store} {frames : List (Frame P)}
+    (callers : List (Frame P)) (holes : List Place) (above : Frame P) (k : Nat)
+    (agree : R.SuspendedAgree m frames holes above callers) (stack : StackBelow R now k (above :: callers))
+    (fa ja : Nat) (ba : Body Ty) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some ba) :
+    ∀ q ∈ writeEntryPlaces m.store ba above.act, ∀ c, q.root ≠ .constant c := by
+  intro q hq c root
+  refine writesUncovered (fun r => ∃ c, r = .constant c) ?_ h callers holes above k agree stack fa ja ba
+    point body q hq ⟨c, root⟩
+  rintro act opened writes q ⟨c, root⟩
+  simp [coverHeld, root]
+
+/-- No frame of a reached stack writes a place of a frozen value [SHARE-1]. -/
+theorem writesNotFrozen (h : R.Reached m) {now : Store} {frames : List (Frame P)}
+    (callers : List (Frame P)) (holes : List Place) (above : Frame P) (k : Nat)
+    (agree : R.SuspendedAgree m frames holes above callers) (stack : StackBelow R now k (above :: callers))
+    (fa ja : Nat) (ba : Body Ty) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some ba) :
+    ∀ q ∈ writeEntryPlaces m.store ba above.act, q.root.isFrozen = false := by
+  intro q hq
+  refine Bool.not_eq_true _ ▸ writesUncovered (fun r => r.isFrozen = true) ?_ h callers holes above k agree
+    stack fa ja ba point body q hq
+  intro act opened writes q root
+  cases e : q.root with
+  | frozen o => simp [coverHeld, e]
+  | _ => rw [e] at root; cases root
 
 end
 end Kernel

@@ -362,7 +362,7 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
     (saved : s.root? (.binding act (entryName x)) = some v) {z : Place} (hz : z ∈ v.targets.getD [])
     {e : RowEntry} (he : e ∈ b.row) (hcat : e.cat = .writes) {r p : Place}
     (hr : r ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param))))
-    (cover : r.covers p = true) : RowKept.Protected p z := by
+    (cover : r.covers p = true) (nf : p.root.isFrozen = false) : RowKept.Protected p z := by
   by_cases hp : e.path.param = x
   · rw [hp, saved] at hr
     obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hr
@@ -383,7 +383,7 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
     have h6 : rowApartFrom r (s.root? (.binding act (entryName e'.path.param))) e'.path = true :=
       List.all_eq_true.mp h5 r hr
     rw [hx, saved] at h6
-    exact rowApartFrom_protected h6 cover hz
+    exact rowApartFrom_protected h6 cover nf hz
 
 /-- A write the row check places under a `writes` entry replaces no proper
 ancestor of an entry target. -/
@@ -391,8 +391,8 @@ theorem covered_protected (d : RowContext C P Ty) {x : String} (row : d.b.inRow 
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {e : RowEntry} (he : e ∈ d.b.row) (hcat : e.cat = .writes) {r p : Place}
     (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
-    (cover : r.covers p = true) : RowKept.Protected p z :=
-  entry_protected (inputFacts d).1 (inputFacts d).2.2 row saved hz he hcat hr cover
+    (cover : r.covers p = true) (nf : p.root.isFrozen = false) : RowKept.Protected p z :=
+  entry_protected (inputFacts d).1 (inputFacts d).2.2 row saved hz he hcat hr cover nf
 
 /-- No write of the row replaces a proper ancestor of an entry target. -/
 theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
@@ -411,7 +411,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         exact absurd hr (ov_entry_outside wf.1 x saved z hz n)
       · obtain ⟨e, he, hcat, r, hrr, cover⟩ :=
           d.toRowRun.write_cover mem wr ⟨a, n, same.trans hr, ha⟩
-        exact covered_protected d row saved hz he hcat hrr cover
+        exact covered_protected d row saved hz he hcat hrr cover (w.unfrozen (Access.not_read wr))
     | state o =>
       obtain ⟨⟨pre, ev, sa, at'⟩, facts⟩ := w.positions
       obtain ⟨_, matched, _, _⟩ := facts pre ev sa at'
@@ -430,7 +430,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       rcases WriteSource.location_source d.toRowRun under stored
           (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
         ⟨e, he, hcat, r, hrr, cover⟩ | ⟨y, _, own⟩ | ⟨y, o', root, proot, ks, bound⟩
-      · exact covered_protected d row saved hz he hcat hrr cover
+      · exact covered_protected d row saved hz he hcat hrr cover (w.unfrozen (Access.not_read wr))
       · rw [same, hr] at own
         cases own
       · obtain ⟨t, param⟩ := row_param d row

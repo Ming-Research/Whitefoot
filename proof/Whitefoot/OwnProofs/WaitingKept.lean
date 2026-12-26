@@ -411,7 +411,12 @@ theorem entry_protects {fn r : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Rea
         | word o => rw [← wroot, hr] at foot; exact foot
       · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
         obtain ⟨e, he, writes, selected⟩ := written_entry waits.unprepared hq
-        exact EntriesTyped.entry_protected apart wf row root hz he writes selected (ov_covers_trans hc cover)
+        have nf : p.root.isFrozen = false := by
+          rw [same]
+          cases hr : z.root with
+          | frozen o => rw [hr] at foot; exact (foot : False).elim
+          | _ => rfl
+        exact EntriesTyped.entry_protected apart wf row root hz he writes selected (ov_covers_trans hc cover) nf
     · exact (off (by rw [same]; exact foot)).elim
   · exact EntriesTyped.protect_apart same
 

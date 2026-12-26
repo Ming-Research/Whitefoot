@@ -280,12 +280,13 @@ theorem write_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : Ac
     {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
     (hy : w.loc.selectsUnder c.tc val now act G y)
     (yt : y.places = w.targets) (yb : y.base? = w.held.base)
-    (static : mayProperPrefixAt c l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (static : mayProperPrefixAt c l w.loc = false) {p : Place} (hp : p ∈ xs.places)
+    (nf : p.root.isFrozen = false) :
     (∀ q ∈ w.targets, machineRel.properPrefix p q = false) ∧
       ∀ b ∈ w.held.base, p.covers b = false := by
   obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).1 static
-  exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
-    fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
+  exact ⟨fun q hq => ov_unfrozen nf (apart p hp q (by rw [yt]; exact hq)),
+    fun b hb => ov_unfrozen nf (missing p hp b (by rw [yb]; exact hb))⟩
 
 /-- The same for a consumption, where the test is the covering of a place. -/
 theorem consume_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
@@ -293,11 +294,12 @@ theorem consume_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : 
     {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
     (hy : w.loc.selectsUnder c.tc val now act G y)
     (yt : y.places = w.targets) (yb : y.base? = w.held.base)
-    (static : mayPrefixOrSelf c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (static : mayPrefixOrSelf c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places)
+    (nf : p.root.isFrozen = false) :
     (∀ q ∈ w.targets, p.covers q = false) ∧ ∀ b ∈ w.held.base, p.covers b = false := by
   obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).2.1 static
-  exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
-    fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
+  exact ⟨fun q hq => ov_unfrozen nf (apart p hp q (by rw [yt]; exact hq)),
+    fun b hb => ov_unfrozen nf (missing p hp b (by rw [yb]; exact hb))⟩
 
 /-! ## What the types of the selected places leave to the tests -/
 

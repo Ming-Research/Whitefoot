@@ -538,7 +538,7 @@ theorem states (atomic : AtomicExclusive) (facts : MemberFacts c env.unordered J
           ⟨k, k', keeps.members _ hk, keeps.members _ hk', rest⟩
           (chain pre (by rw [eo]; exact (ownerOf T.start hx).under))
           (chain pre' (by rw [eo']; exact (ownerOf T.reachN hy).under)) kind kind'
-          (noRelease hi kind (still root)) (noRelease hj kind' (still root')) over
+          (noRelease hi kind (still root)) (noRelease hj kind' (still root')) over (by rw [root]; rfl)
       · rw [kind'] at other
         cases other
     · rw [kind] at other

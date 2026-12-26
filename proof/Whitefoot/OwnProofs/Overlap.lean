@@ -302,6 +302,69 @@ theorem ov_apart_of_covers {x y x' y' : Place} (h : x.overlaps y = false) (hx : 
     · exact n₁ h'
     · exact n₂ h'
 
+/-! ### Outside the value of a frozen object
+
+Two paths judged apart may meet in the value of one frozen object, which two
+handles name. So what a comparison says of a pair of places it says outside
+such a value: `Place.clashes` for an overlap, `Place.strikes` for a cover. -/
+
+theorem ov_outside {b f : Bool} (h : b = false) : (b && !f) = false := by rw [h]; rfl
+
+/-- What a comparison says holds as it stands of a place of no frozen value. -/
+theorem ov_unfrozen {b f : Bool} (nf : f = false) (h : (b && !f) = false) : b = false := by
+  rw [nf] at h
+  simpa using h
+
+/-- A property to show outside a frozen value may take the place to be of none. -/
+theorem ov_outside_of {b f : Bool} (h : f = false → b = false) : (b && !f) = false := by
+  cases f with
+  | false => rw [h rfl]; rfl
+  | true => simp
+
+theorem ov_frozen_covers {x y : Place} (h : x.covers y = true) : y.root.isFrozen = x.root.isFrozen := by
+  rw [(ov_covers_iff.mp h).1]
+
+/-- Places under two places that do not clash do not clash. -/
+theorem ov_clear_covers {x y x' y' : Place} (h : x.clashes y = false) (hx : x.covers x' = true)
+    (hy : y.covers y' = true) : x'.clashes y' = false :=
+  ov_outside_of fun nf => ov_apart_of_covers (ov_unfrozen (by rw [← ov_frozen_covers hx]; exact nf) h) hx hy
+
+theorem ov_clear_flip {x y : Place} (h : x.clashes y = false) : y.clashes x = false := by
+  refine ov_outside_of fun nf => ?_
+  cases e : y.overlaps x with
+  | false => rfl
+  | true =>
+    have root : y.root = x.root := by
+      rcases Bool.or_eq_true_iff.mp e with c | c
+      · exact (ov_covers_iff.mp c).1.symm
+      · exact (ov_covers_iff.mp c).1
+    obtain ⟨hab, hba⟩ := Bool.or_eq_false_iff.mp (ov_unfrozen (by rw [← root]; exact nf) h)
+    rw [Place.overlaps, hab, hba] at e
+    cases e
+
+/-- Places apart outside a frozen value are apart where either is of none. -/
+theorem ov_unfrozen_right {x y : Place} (nf : y.root.isFrozen = false) (h : x.clashes y = false) :
+    x.overlaps y = false := by
+  cases e : x.overlaps y with
+  | false => rfl
+  | true =>
+    have root : x.root = y.root := by
+      rcases Bool.or_eq_true_iff.mp e with c | c
+      · exact (ov_covers_iff.mp c).1.symm
+      · exact (ov_covers_iff.mp c).1
+    exact e.symm.trans (ov_unfrozen (by rw [root]; exact nf) h)
+
+theorem ov_clear_strikes {x y : Place} (h : x.clashes y = false) : x.strikes y = false :=
+  ov_outside_of fun nf => (Bool.or_eq_false_iff.mp (ov_unfrozen nf h)).1
+
+theorem ov_strikes_under {x y x' : Place} (h : x.strikes y = false) (hx : x.covers x' = true) :
+    x'.strikes y = false :=
+  ov_outside_of fun nf => by
+    cases e : x'.covers y with
+    | false => rfl
+    | true =>
+      exact (ov_covers_trans hx e).symm.trans (ov_unfrozen (by rw [← ov_frozen_covers hx]; exact nf) h)
+
 /-- Two places under one place whose paths part at one step do not overlap. -/
 theorem ov_below_apart (q : Place) (pre : List Nat) {u v : Nat} (s s' : List Nat) (huv : u ≠ v) :
     (q.below (pre ++ u :: s)).overlaps (q.below (pre ++ v :: s')) = false := by
@@ -706,9 +769,17 @@ def DeepO (o : Option Sel) : Prop := ∀ x ∈ ovReach o, x.path ≠ []
 def ApartO (o₁ o₂ : Option Sel) : Prop :=
   ∀ x ∈ ovReach o₁, ∀ y ∈ ovReach o₂, x.overlaps y = false
 
-/-- Every pair of places of two selections is one place or does not overlap. -/
+/-- The same outside the value of a frozen object. -/
+def ClearO (o₁ o₂ : Option Sel) : Prop :=
+  ∀ x ∈ ovReach o₁, ∀ y ∈ ovReach o₂, x.clashes y = false
+
+theorem ApartO.clear {o₁ o₂ : Option Sel} (h : ApartO o₁ o₂) : ClearO o₁ o₂ :=
+  fun x hx y hy => ov_outside (h x hx y hy)
+
+/-- Every pair of places of two selections is one place or does not overlap,
+outside the value of a frozen object. -/
 def EqOrApart (o₁ o₂ : Option Sel) : Prop :=
-  ∀ x ∈ ovPlaces o₁, ∀ y ∈ ovPlaces o₂, x = y ∨ x.overlaps y = false
+  ∀ x ∈ ovPlaces o₁, ∀ y ∈ ovPlaces o₂, x = y ∨ x.clashes y = false
 
 /-- No selection, or a selection of elements of `q₀` that are its slots. -/
 def SlotsUnder (q₀ : Place) : Option Sel → Prop
@@ -724,11 +795,11 @@ def OneSlot (q₀ : Place) : Option Sel → Prop
 
 /-- What two selections reached by identical or transparent steps from one
 selection are: one selection, selections of slots of one storage, or
-selections of places with nonempty paths none of which overlaps one of the
+selections of places with nonempty paths none of which clashes with one of the
 other's. -/
 def Inv2 (o₁ o₂ : Option Sel) : Prop :=
   (o₁ = o₂ ∧ SibsO o₁) ∨ (∃ q₀, SlotsUnder q₀ o₁ ∧ SlotsUnder q₀ o₂) ∨
-    (ApartO o₁ o₂ ∧ DeepO o₁ ∧ DeepO o₂)
+    (ClearO o₁ o₂ ∧ DeepO o₁ ∧ DeepO o₂)
 
 /-- What a static root's selection's places are rooted in. -/
 def RootOK (act : ActId) : SRoot → Root → Prop
@@ -858,7 +929,7 @@ theorem ov_inv2_ones {q₀ : Place} {r₁ r₂ : Option Sel} (h₁ : OneSlot q�
           · refine .inr (.inr ⟨?_, ov_oneSlot_deep ⟨u, rfl⟩, ov_oneSlot_deep ⟨v, rfl⟩⟩)
             intro a ha b hb
             rw [ov_reach_one.mp ha, ov_reach_one.mp hb]
-            exact ov_below_apart q₀ [Layout.slots] [] [] huv
+            exact ov_outside (ov_below_apart q₀ [Layout.slots] [] [] huv)
 
 /-- A map's lengths at two counts are one place or do not overlap. -/
 theorem ov_inv2_lengths {q : Place} (n k : Nat) :
@@ -869,7 +940,7 @@ theorem ov_inv2_lengths {q : Place} (n k : Nat) :
   · refine .inr (.inr ⟨?_, ?_, ?_⟩)
     · intro a ha b hb
       rw [ov_reach_one.mp ha, ov_reach_one.mp hb]
-      exact ov_below_apart q [Layout.lengths] [] [] h
+      exact ov_outside (ov_below_apart q [Layout.lengths] [] [] h)
     · intro a ha
       rw [ov_reach_one.mp ha]
       exact ov_below_ne_nil q _ _
@@ -891,10 +962,10 @@ theorem ov_inv2_final {o₁ o₂ : Option Sel} (h : Inv2 o₁ o₂) : EqOrApart 
       | elems b es =>
         obtain ⟨u, rfl⟩ := hs x (ov_mem_elems.mp hx)
         obtain ⟨v, rfl⟩ := hs y (ov_mem_elems.mp hy)
-        exact ov_slots_eq_or_apart b u v
+        exact (ov_slots_eq_or_apart b u v).imp_right ov_outside
   · obtain ⟨u, rfl⟩ := ov_under_slot h₁ hx
     obtain ⟨v, rfl⟩ := ov_under_slot h₂ hy
-    exact ov_slots_eq_or_apart q₀ u v
+    exact (ov_slots_eq_or_apart q₀ u v).imp_right ov_outside
   · exact .inr (ha x (ov_places_reach hx) y (ov_places_reach hy))
 
 /-! ## One step of `concretize` -/
@@ -1739,15 +1810,15 @@ theorem ov_fold_deep (l : List (StepR Ty)) (o : Option Sel) (ho : DeepO o) :
     obtain ⟨z, hz, hzy⟩ := ov_step_covers o s (.inr ho) y hy
     exact ⟨z, hz, ov_covers_trans hzy hyx⟩
 
-/-- Places below selections whose places do not overlap and have nonempty
-paths do not overlap. -/
-theorem ov_apart_fold {o₁ o₂ : Option Sel} (h : ApartO o₁ o₂) (h₁ : DeepO o₁) (h₂ : DeepO o₂)
+/-- Places below selections whose places do not clash and have nonempty
+paths do not clash. -/
+theorem ov_apart_fold {o₁ o₂ : Option Sel} (h : ClearO o₁ o₂) (h₁ : DeepO o₁) (h₂ : DeepO o₂)
     (l₁ l₂ : List (StepR Ty)) :
-    ApartO (l₁.foldl (ovStep tc val st) o₁) (l₂.foldl (ovStep tc val st) o₂) := by
+    ClearO (l₁.foldl (ovStep tc val st) o₁) (l₂.foldl (ovStep tc val st) o₂) := by
   intro x hx y hy
   obtain ⟨x₀, hx₀, hcx⟩ := (ov_fold_deep l₁ o₁ h₁).2 x hx
   obtain ⟨y₀, hy₀, hcy⟩ := (ov_fold_deep l₂ o₂ h₂).2 y hy
-  exact ov_apart_of_covers (h x₀ hx₀ y₀ hy₀) hcx hcy
+  exact ov_clear_covers (h x₀ hx₀ y₀ hy₀) hcx hcy
 
 /-! ### Slots selected as elements stay slots, and stay distinct -/
 
@@ -2938,9 +3009,9 @@ theorem ov_step_index_val {i j : Sym} (h : val i = val j) (o : Option Sel) (t : 
 /-! ### Disjoint walks from a common selection -/
 
 /-- Disjoint reach and protection of the second selection's range base,
-even in the absence of elements. -/
+even in the absence of elements, outside the value of a frozen object. -/
 def ApartBaseO (x y : Option Sel) : Prop :=
-  ApartO x y ∧ ∀ w ∈ ovReach x, ∀ b es, y = some (.elems b es) → w.covers b = false
+  ClearO x y ∧ ∀ w ∈ ovReach x, ∀ b es, y = some (.elems b es) → w.strikes b = false
 
 /-- A run of selected elements keeps their whole base. -/
 theorem ov_elems_base {p b : RunBase} {ps es : List Place} {s : StepR Ty}
@@ -2995,7 +3066,7 @@ theorem ov_fold_base (ss : List (StepR Ty)) {o : Option Sel} (hd : DeepO o)
           exact .inr ⟨xs, rfl⟩
 
 theorem ov_apart_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a ≠ .deref)
-    (hb : b ≠ .deref) (hap : ApartO (ovStep tc val st o a) (ovStep tc val st o b))
+    (hb : b ≠ .deref) (hap : ClearO (ovStep tc val st o a) (ovStep tc val st o b))
     (as bs : List (StepR Ty)) :
     ApartBaseO (as.foldl (ovStep tc val st) (ovStep tc val st o a))
       (bs.foldl (ovStep tc val st) (ovStep tc val st o b)) := by
@@ -3004,12 +3075,13 @@ theorem ov_apart_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a 
   refine ⟨ov_apart_fold hap da db as bs, ?_⟩
   intro w hw p es hp
   obtain ⟨x, hx, hxw⟩ := (ov_fold_deep (tc := tc) (val := val) (st := st) as _ da).2 w hw
+  refine ov_outside_of fun nf => ?_
   cases hc : w.covers p with
   | false => rfl
   | true =>
     have hxp := ov_covers_trans hxw hc
     rcases ov_fold_base bs db hp with ⟨y, hy, hyp⟩ | ⟨ps, he⟩
-    · have hh := ov_apart_of_covers (hap x hx y hy) hxp hyp
+    · have hh := ov_apart_of_covers (ov_unfrozen (by rw [← ov_frozen_covers hxw]; exact nf) (hap x hx y hy)) hxp hyp
       simp [Place.overlaps, ov_covers_refl] at hh
     · cases o with
       | none => cases he
@@ -3043,15 +3115,14 @@ theorem ov_step_segment_val {i j : Sym} (h : val i = val j) (o : Option Sel) (t 
 
 /-- Once a step separates, either tail may retain an empty range. -/
 theorem ov_beside_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a ≠ .deref)
-    (hb : b ≠ .deref) (hap : ApartO (ovStep tc val st o a) (ovStep tc val st o b))
+    (hb : b ≠ .deref) (hap : ClearO (ovStep tc val st o a) (ovStep tc val st o b))
     (as bs : List (StepR Ty)) :
     let x := as.foldl (ovStep tc val st) (ovStep tc val st o a)
     let y := bs.foldl (ovStep tc val st) (ovStep tc val st o b)
     ApartBaseO x y ∧ ApartBaseO y x := by
   refine ⟨ov_apart_tails hs ha hb hap as bs, ov_apart_tails hs hb ha ?_ bs as⟩
   intro y hy x hx
-  obtain ⟨hxy, hyx⟩ := Bool.or_eq_false_iff.mp (hap x hx y hy)
-  exact Bool.or_eq_false_iff.mpr ⟨hyx, hxy⟩
+  exact ov_clear_flip (hap x hx y hy)
 
 /-- Stop the right walk before the extra steps used by the comparison.
 Either the walks have separated in both directions, or they reach a common
@@ -3103,14 +3174,14 @@ theorem ov_besidePrefix {entry : Store} (hL : LawfulCells tc)
         · by_cases hv : val i = val j
           · exact continueWalk (ov_step_index_val hv o t) false hj
           · exact .inl (ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
-              (ov_apart_ii hL.1 hoa hob hinj hv hsib (hnd hed)) as bs)
+              (ov_apart_ii hL.1 hoa hob hinj hv hsib (hnd hed)).clear as bs)
         · by_cases hv : val i = val j
           · exact continueWalk (ov_step_segment_val hv o t) false hj
           · exact .inl (ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
-              (ov_apart_segments hL hoa hob hv) as bs)
+              (ov_apart_segments hL hoa hob hv).clear as bs)
       | separates =>
         obtain ⟨hna, hnb⟩ := ov_sep_ne_deref hsj
-        exact .inl (ov_beside_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj) as bs)
+        exact .inl (ov_beside_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj).clear as bs)
       | overlaps => simp [List.cons_append, judgeSteps, hsj] at hj
 
 theorem ov_besideFrom {entry : Store} (hL : LawfulCells tc)
@@ -3144,7 +3215,7 @@ theorem ov_walk {entry : Store} (hL : LawfulCells tc)
     (hsib : SibsO (concretize tc val st act ⟨r, pa⟩))
     (hnd : RPlace.elemsDistinct tc ⟨r, pa⟩ = true → NodupO (concretize tc val st act ⟨r, pa⟩))
     (ha : OkAlong tc val st act r pa as) (hb : OkAlong tc val st act r pb bs) :
-    ApartO (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+    ClearO (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
   have hok := ov_okFrom hb
   rw [← heq] at hok
   rw [ov_conc_append, ov_conc_append, ← heq]
@@ -3592,7 +3663,7 @@ theorem ov_disjoint (hcells : LawfulCells tc)
     (hj : judge tc pr p q = .disjoint)
     (hbp : boundsHold tc val st act p = true) (hbq : boundsHold tc val st act q = true)
     (hsp : shapedAlong tc val st act p = true) (hsq : shapedAlong tc val st act q = true) :
-    ∀ a ∈ selPlaces tc val st act p, ∀ b ∈ selPlaces tc val st act q, a.overlaps b = false := by
+    ∀ a ∈ selPlaces tc val st act p, ∀ b ∈ selPlaces tc val st act q, a.clashes b = false := by
   intro a ha b hb
   simp only [heldWellFormed, Bool.and_eq_true] at hheld
   obtain ⟨hent, hwf⟩ := hheld
@@ -3611,7 +3682,7 @@ theorem ov_disjoint (hcells : LawfulCells tc)
   · split at hj
     · rename_i hra
       simp only [ov_selPlaces] at ha hb
-      exact ov_roots_apart hent hra a (ov_places_reach ha) b (ov_places_reach hb)
+      exact ov_outside (ov_roots_apart hent hra a (ov_places_reach ha) b (ov_places_reach hb))
     · split at hj
       · rename_i hap
         have h := hf _ hap
@@ -3639,7 +3710,7 @@ theorem sameOrDisjointSound : SameOrDisjointSound := by
   simp only [heldWellFormed, Bool.and_eq_true] at hheld
   obtain ⟨_, hwf⟩ := hheld
   have key : p.root = q.root → sameOrIndexSteps p.steps q.steps = true →
-      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false := by
+      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.clashes b = false := by
     intro hr hs a ha b hb
     have hw := ov_walk_equal (tc := R.tc) (val := R.val m f) (act := f.act) hwf p.root
       p.steps q.steps [] [] hs (.inl ⟨rfl, (ov_root_sibs hwf p.root).1⟩)

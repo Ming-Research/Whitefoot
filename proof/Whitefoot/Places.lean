@@ -1145,7 +1145,10 @@ when no place one selects overlaps a place the other selects, and no place
 one selects covers the base of a range the other selects: a write that covers
 a range's base ends the range (`rangePathEnds`) though it selects none of the
 range's elements, an empty range's too. Selected entries of a map are compared
-with the map's lengths too (`Sel.reach`). The answer's ground is the function's
+with the map's lengths too (`Sel.reach`). Each clause speaks of places outside
+the value of a frozen object (`Place.clashes`, `Place.strikes`): two handles
+may name one object, so two paths held apart may meet in its value, which no
+step writes [SHARE-1]. The answer's ground is the function's
 row, whose entries every caller compared as whole paths [EFF-5]. -/
 def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) : Query Ty → Bool
   | .ne a b => val a != val b
@@ -1182,9 +1185,9 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
   | .apart p q =>
     let ps := ((concretize tc val st act p).map Sel.reach).getD []
     let qs := ((concretize tc val st act q).map Sel.reach).getD []
-    (ps.all fun a => qs.all fun b => !a.overlaps b) &&
-      (ps.all fun a => !(((concretize tc val st act q).bind Sel.base?).any a.covers)) &&
-      (qs.all fun b => !(((concretize tc val st act p).bind Sel.base?).any b.covers))
+    (ps.all fun a => qs.all fun b => !a.clashes b) &&
+      (ps.all fun a => !(((concretize tc val st act q).bind Sel.base?).any a.strikes)) &&
+      (qs.all fun b => !(((concretize tc val st act p).bind Sel.base?).any b.strikes))
 
 /-- Whether each subscript is below the bound its base supplies and each
 range ends at or below the base's length, by `pr` [OP-4, REF-4].

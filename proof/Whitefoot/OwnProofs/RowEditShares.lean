@@ -417,7 +417,7 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
       · exact Or.inr ⟨kind.symm.trans h1, mark.symm.trans h2⟩
     rcases ans.1 swl with static | ⟨s, reach, pairs⟩ | ⟨p, t, hp, ht, prim, nm⟩ |
       ⟨y0, hnone, hloc, cls⟩
-    · exact RowEditAccess.write_tests k.compare hx hy yt yb (static _ member) mem
+    · exact RowEditAccess.write_tests k.compare hx hy yt yb (static _ member) mem (k.x.unfrozen nr)
     · have stored : k.x.before.root? (.binding d.f.act k.h.name) = some k.w.held := k.witness.1.1
       obtain ⟨nd, z, hz, reached⟩ := reach y (by rw [stored]; exact hys)
       have sibs : SibsO (some y) := by
@@ -445,8 +445,9 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
       have t := RowComparison.noProper_of_reached (x := .one k.x.access.place) sibs notSlots
         (RowComparison.encloses_steps nd hz (RowComparison.encloses_self y)) reached
         (fun w hw => by rw [List.mem_singleton.mp hw]; exact each _ mem)
-      exact ⟨fun q hq => t.1 _ (List.mem_singleton_self _) q (by rw [yt]; exact hq),
-        fun b hb => t.2 _ (List.mem_singleton_self _) b (by rw [yb]; exact hb)⟩
+      have nf := k.x.unfrozen nr
+      exact ⟨fun q hq => ov_unfrozen nf (t.1 _ (List.mem_singleton_self _) q (by rw [yt]; exact hq)),
+        fun b hb => ov_unfrozen nf (t.2 _ (List.mem_singleton_self _) b (by rw [yb]; exact hb))⟩
     · obtain ⟨sel, _, _, _, typed⟩ := k.facts.2.2.2.1 p hp
       obtain ⟨t', ht', addr⟩ := RowEditClass.typed_address typed nr (fun _ => nm)
       have eq : t' = t := Option.some.inj (ht'.symm.trans ht)
@@ -469,12 +470,12 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
         ∀ b ∈ k.w.held.base, k.x.access.place.covers b = false := by
     intro hk hm
     rcases ans.2 ⟨kind.symm.trans hk, mark.symm.trans hm⟩ with static | ⟨y1, p1, hp1, hown, hl1, whole⟩
-    · exact RowEditAccess.consume_tests k.compare hx hy yt yb (static _ member) mem
+    · exact RowEditAccess.consume_tests k.compare hx hy yt yb (static _ member) mem (k.x.unfrozen nr)
     · subst hl1
       have root1 : p1.root = SRoot.binding y1 := RowEditClass.ownRoot_root hown
       have sel1 := RowEditClass.bindingLoc_selects d.R.tc (d.R.val d.m d.f) k.x.before d.f.act k.G y1
       have t := RowEditAccess.consume_tests k.compare sel1 hy yt yb (whole _ member)
-        (p := Place.binding d.f.act y1) (by simp [Sel.places])
+        (p := Place.binding d.f.act y1) (by simp [Sel.places]) rfl
       have hcov := owner_covers (entry := d.m.store) root1 hx mem
       refine ⟨fun q hq => ?_, fun b hb => ?_⟩
       · cases hc : k.x.access.place.covers q with

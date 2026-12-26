@@ -53,7 +53,7 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
     rw [siteSeparate_self] at hproved
     cases hproved
   · have hr' : r' ≠ r := fun h => hr h.symm
-    simp [Place.overlaps, Place.covers, Place.binding, hr, hr']
+    simp [Place.clashes, Place.overlaps, Place.covers, Place.binding, hr, hr']
 
 /-- The function `sitePlace?` gives exactly the place `siteDenotes` relates
 a view's place to. -/

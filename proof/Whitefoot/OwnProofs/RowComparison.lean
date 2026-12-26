@@ -26,17 +26,18 @@ theorem flip {a b : Place} (h : a.overlaps b = false) : b.overlaps a = false := 
   exact Bool.or_eq_false_iff.mpr ⟨hba, hab⟩
 
 theorem swap (h : x.beside y) : y.beside x :=
-  ⟨fun b hb a ha => flip (h.1 a ha b hb), h.2.2, h.2.1⟩
+  ⟨fun b hb a ha => ov_clear_flip (h.1 a ha b hb), h.2.2, h.2.1⟩
 
 /-- What two selections reach lies apart, and neither reaches above the base
-of the other. Everything under the two is then apart. -/
+of the other, outside the value of a frozen object. Everything under the two
+is then apart. -/
 def ApartAt (x y : Sel) : Prop :=
-  (∀ w ∈ x.reach, ∀ z ∈ y.reach, w.overlaps z = false) ∧
-    (∀ w ∈ x.reach, ∀ b ∈ y.base?, w.covers b = false) ∧
-    ∀ w ∈ y.reach, ∀ b ∈ x.base?, w.covers b = false
+  (∀ w ∈ x.reach, ∀ z ∈ y.reach, w.clashes z = false) ∧
+    (∀ w ∈ x.reach, ∀ b ∈ y.base?, w.strikes b = false) ∧
+    ∀ w ∈ y.reach, ∀ b ∈ x.base?, w.strikes b = false
 
 theorem ApartAt.swap (h : ApartAt x y) : ApartAt y x :=
-  ⟨fun b hb a ha => flip (h.1 a ha b hb), h.2.2, h.2.1⟩
+  ⟨fun b hb a ha => ov_clear_flip (h.1 a ha b hb), h.2.2, h.2.1⟩
 
 theorem ApartAt.beside (h : ApartAt x y) : x.beside y :=
   ⟨fun w hw z hz => h.1 w (Sel.places_reach hw) z (Sel.places_reach hz),
@@ -45,7 +46,7 @@ theorem ApartAt.beside (h : ApartAt x y) : x.beside y :=
 theorem apart_of_walk
     (h : ApartBaseO (some x) (some y) ∧ ApartBaseO (some y) (some x)) : ApartAt x y := by
   have base {u v : Sel} (h : ApartBaseO (some u) (some v)) :
-      ∀ w ∈ u.reach, ∀ b ∈ v.base?, w.covers b = false := by
+      ∀ w ∈ u.reach, ∀ b ∈ v.base?, w.strikes b = false := by
     intro w hw b hb
     cases v with
     | one => cases hb
@@ -77,11 +78,13 @@ theorem apart_of_roots
   refine ⟨fun w hw z hz => ?_, fun w hw b hb => ?_, fun w hw b hb => ?_⟩
   · obtain ⟨a, ha, ea⟩ := from_ hw
     obtain ⟨b, hb, eb⟩ := from_ hz
-    exact ov_overlaps_of_root (by rw [← ea, ← eb]; exact h a ha b hb)
+    exact ov_outside (ov_overlaps_of_root (by rw [← ea, ← eb]; exact h a ha b hb))
   · obtain ⟨a, ha, ea⟩ := from_ hw
-    exact (ov_no_prefix_of_apart (ov_overlaps_of_root (by rw [← ea]; exact h a ha b.toPlace (.inr (based hb))))).2
+    exact ov_outside
+      (ov_no_prefix_of_apart (ov_overlaps_of_root (by rw [← ea]; exact h a ha b.toPlace (.inr (based hb))))).2
   · obtain ⟨a, ha, ea⟩ := from_ hw
-    exact (ov_no_prefix_of_apart (ov_overlaps_of_root (by rw [← ea]; exact (h b.toPlace (.inr (based hb)) a ha).symm))).2
+    exact ov_outside
+      (ov_no_prefix_of_apart (ov_overlaps_of_root (by rw [← ea]; exact (h b.toPlace (.inr (based hb)) a ha).symm))).2
 
 theorem present {o : Option Sel} (h : Encloses o x.places x.base?) : ∃ z, o = some z := by
   cases o with
@@ -113,21 +116,19 @@ theorem apart_under (h : ApartAt u v) (hx : Encloses (some u) x.places x.base?)
     (hy : Encloses (some v) y.places y.base?) : ApartAt x y := by
   have misses {u v x y : Sel} (h : ApartAt u v) (hx : Encloses (some u) x.places x.base?)
       (hy : Encloses (some v) y.places y.base?) :
-      ∀ w ∈ x.reach, ∀ b ∈ y.base?, w.covers b = false := by
+      ∀ w ∈ x.reach, ∀ b ∈ y.base?, w.strikes b = false := by
     intro w hw b hb
     obtain ⟨a, ha, haw⟩ := reach_under hx w hw
     rcases hy.2 b hb with hu | ⟨es, he⟩
     · obtain ⟨d, hd, hdb⟩ := hu.reach
-      exact (ov_no_prefix_of_apart (ov_apart_of_covers (h.1 a ha d hd) haw hdb)).2
+      exact ov_clear_strikes (ov_clear_covers (h.1 a ha d hd) haw hdb)
     · cases he
-      cases e : w.covers b with
-      | false => rfl
-      | true => exact (ov_covers_trans haw e).symm.trans (h.2.1 a ha b rfl)
+      exact ov_strikes_under (h.2.1 a ha b rfl) haw
   refine ⟨?_, misses h hx hy, misses h.swap hy hx⟩
   intro w hw z hz
   obtain ⟨a, ha, haw⟩ := reach_under hx w hw
   obtain ⟨b, hb, hbz⟩ := reach_under hy z hz
-  exact ov_apart_of_covers (h.1 a ha b hb) haw hbz
+  exact ov_clear_covers (h.1 a ha b hb) haw hbz
 
 theorem beside_under (h : ApartAt u v) (hx : Encloses (some u) x.places x.base?)
     (hy : Encloses (some v) y.places y.base?) : x.beside y :=
@@ -459,10 +460,10 @@ theorem Facts.disjoint (f : Facts tc pr val entry now act)
     have ha := (ov_rootsApartFor hr).1
     obtain ⟨px, bx⟩ := hx.roots he
     obtain ⟨py, by'⟩ := hy.roots he
-    exact ⟨fun w hw z hz => ov_overlaps_of_root (ov_rootOK_apart ha (px w hw) (py z hz)),
-      fun w hw b hb => (ov_no_prefix_of_apart
+    exact ⟨fun w hw z hz => ov_outside (ov_overlaps_of_root (ov_rootOK_apart ha (px w hw) (py z hz))),
+      fun w hw b hb => ov_outside (ov_no_prefix_of_apart
         (ov_overlaps_of_root (ov_rootOK_apart ha (px w hw) (by' b hb)))).2,
-      fun z hz b hb => (ov_no_prefix_of_apart (flip
+      fun z hz b hb => ov_outside (ov_no_prefix_of_apart (flip
         (ov_overlaps_of_root (ov_rootOK_apart ha (bx b hb) (py z hz))))).2⟩
   split at hj
   · exact f.apart _ _ _ _ ‹_› hx hy
@@ -700,30 +701,35 @@ theorem selects_of_selected {l : Loc Ty} {x : Sel} (h : Selected tc val now act 
 
 /-! ## Depth and the two ancestry tests -/
 
+/-- No place `x` selects is strictly above one `y` selects, or at or above its
+base, outside the value of a frozen object. -/
 def NoProper (x y : Sel) : Prop :=
-  (∀ w ∈ x.places, ∀ z ∈ y.places, machineRel.properPrefix w z = false) ∧ x.missesBase y
+  (∀ w ∈ x.places, ∀ z ∈ y.places, (machineRel.properPrefix w z && !w.root.isFrozen) = false) ∧ x.missesBase y
 
+/-- The same with the places themselves. -/
 def NoPrefix (x y : Sel) : Prop :=
-  (∀ w ∈ x.places, ∀ z ∈ y.places, w.covers z = false) ∧ x.missesBase y
+  (∀ w ∈ x.places, ∀ z ∈ y.places, w.strikes z = false) ∧ x.missesBase y
 
 theorem noProper (h : x.beside y) : NoProper x y :=
-  ⟨fun w hw z hz => (ov_no_prefix_of_apart (h.1 w hw z hz)).1, h.2.1⟩
+  ⟨fun w hw z hz => (ov_no_prefix_of_clear (h.1 w hw z hz)).1, h.2.1⟩
 
 theorem noPrefix (h : x.beside y) : NoPrefix x y :=
-  ⟨fun w hw z hz => (ov_no_prefix_of_apart (h.1 w hw z hz)).2, h.2.1⟩
+  ⟨fun w hw z hz => (ov_no_prefix_of_clear (h.1 w hw z hz)).2, h.2.1⟩
 
 theorem noPrefix_depth (sx : SibsO (some x)) (sy : SibsO (some y))
     (lt : y.pathDepth < x.pathDepth) : NoPrefix x y := by
-  refine ⟨?_, fun _ hw => ov_base_of_depth sx (Nat.le_of_lt lt) hw⟩
+  refine ⟨?_, fun _ hw b hb => ov_outside (ov_base_of_depth sx (Nat.le_of_lt lt) hw b hb)⟩
   intro w hw z hz
+  apply ov_outside
   apply ov_no_cover
   rw [ov_place_depth sx hw, ov_place_depth sy hz]
   exact lt
 
 theorem noProper_depth (sx : SibsO (some x)) (sy : SibsO (some y))
     (le : y.pathDepth ≤ x.pathDepth) : NoProper x y := by
-  refine ⟨?_, fun _ hw => ov_base_of_depth sx le hw⟩
+  refine ⟨?_, fun _ hw b hb => ov_outside (ov_base_of_depth sx le hw b hb)⟩
   intro w hw z hz
+  apply ov_outside
   simp [machineRel, ov_place_depth sx hw, ov_place_depth sy hz, Nat.not_lt.mpr le]
 
 theorem prefix_depth (hwf : rangesWellFormed now = true) (hu : SibsO (some u))
@@ -1049,12 +1055,13 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
   obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ reached
   obtain ⟨t, ht, htu⟩ := below.1 u hu
   obtain ⟨root, le⟩ := ov_covers_iff.mp htu
-  have strict : ∀ w ∈ x.places, w.root = u.root → w.path <+: u.path → ¬ w.path.length < u.path.length := by
-    intro w hw rw' pre lt
+  have strict : ∀ w ∈ x.places, w.root.isFrozen = false → w.root = u.root → w.path <+: u.path →
+      ¬ w.path.length < u.path.length := by
+    intro w hw nf rw' pre lt
     rcases each w hw u hu with eq | apart
     · rw [eq] at lt
       exact Nat.lt_irrefl _ lt
-    · have no := (ov_no_prefix_of_apart apart).2
+    · have no := (ov_no_prefix_of_apart (ov_unfrozen nf apart)).2
       rw [ov_covers_iff.mpr ⟨rw'.symm, pre⟩] at no
       cases no
   have proper {w q : Place} (e : machineRel.properPrefix w q = true) :
@@ -1069,12 +1076,13 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
     refine ⟨fun w hw a ha => ?_, fun w hw b hb => by cases hb⟩
     have eq : a = t := ov_mem_one.mp ha
     subst eq
+    refine ov_outside_of fun nf => ?_
     cases e : machineRel.properPrefix w a with
     | false => rfl
     | true =>
       obtain ⟨r, lt, pre⟩ := proper e
       exact absurd (Nat.lt_of_lt_of_le lt le.length_le)
-        (strict w hw (r.trans root.symm) (ov_prefix_trans pre le))
+        (strict w hw nf (r.trans root.symm) (ov_prefix_trans pre le))
   | elems b es =>
     obtain ⟨i, k, rfl⟩ : ∃ i k, t = b.below [i, k] := by
       rcases ov_cell_elems.mp ht with ht | ⟨_, n, eq⟩
@@ -1090,6 +1098,7 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
     have at' : u.root = b.root := root
     refine ⟨fun w hw a ha => ?_, fun w hw c hc => ?_⟩
     · obtain ⟨k', rfl⟩ := sibs a ha
+      refine ov_outside_of fun nf => ?_
       cases e : machineRel.properPrefix w (b.below [Layout.slots, k']) with
       | false => rfl
       | true =>
@@ -1110,16 +1119,17 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
           rw [rr, pp]
           rfl
         exact absurd (Nat.lt_of_lt_of_le short deep)
-          (strict w hw (r.trans at'.symm) (ov_prefix_trans (ov_prefix_trans above (List.prefix_append _ _)) part))
+          (strict w hw nf (r.trans at'.symm) (ov_prefix_trans (ov_prefix_trans above (List.prefix_append _ _)) part))
     · have eq : b = c := Option.some.inj hc
       subst eq
+      refine ov_outside_of fun nf => ?_
       cases e : w.covers b with
       | false => rfl
       | true =>
         obtain ⟨r, pre⟩ := ov_covers_iff.mp e
         have short := pre.length_le
         exact absurd (by omega : w.path.length < u.path.length)
-          (strict w hw (r.symm.trans at'.symm)
+          (strict w hw nf (r.symm.trans at'.symm)
             (ov_prefix_trans (ov_prefix_trans pre (List.prefix_append _ _)) part))
 
 /-- A cover's target is at or below the place its anchor selects. Where a
@@ -1173,11 +1183,13 @@ theorem noProper_anchor (su : SibsO (some u)) (sy : SibsO (some y)) (le : y.path
     rw [ov_cell_depth su ha] at this
     exact Nat.le_trans le this
   refine ⟨fun w hw z hz => ?_, fun w hw b hb => ?_⟩
-  · simp [machineRel, ov_place_depth sy hz, Nat.not_lt.mpr (deep w hw)]
+  · apply ov_outside
+    simp [machineRel, ov_place_depth sy hz, Nat.not_lt.mpr (deep w hw)]
   · cases y with
     | one => cases hb
     | elems c es =>
       cases hb
+      apply ov_outside
       apply ov_no_cover
       have := deep w hw
       simp only [Sel.pathDepth] at this
@@ -1189,6 +1201,7 @@ theorem noPrefix_anchor (su : SibsO (some u)) (sy : SibsO (some y)) (lt : y.path
   obtain ⟨a, ha, haw⟩ := hx.1 w hw
   have := (ov_covers_iff.mp haw).2.length_le
   rw [ov_cell_depth su ha] at this
+  apply ov_outside
   apply ov_no_cover
   rw [ov_place_depth sy hz]
   exact Nat.lt_of_lt_of_le lt this
@@ -1318,6 +1331,7 @@ theorem noProper_under (h : ∀ a ∈ u.reach, NoProper (.one a) y) (hx : Enclos
   refine ⟨fun w hw z hz => ?_, fun w hw b hb => ?_⟩
   · obtain ⟨a, ha, haw⟩ := reach_under hx w (Sel.places_reach hw)
     obtain ⟨root, le⟩ := ov_covers_iff.mp haw
+    refine ov_outside_of fun nf => ?_
     cases e : machineRel.properPrefix w z with
     | false => rfl
     | true =>
@@ -1327,11 +1341,10 @@ theorem noProper_under (h : ∀ a ∈ u.reach, NoProper (.one a) y) (hx : Enclos
         simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
           List.isPrefixOf_iff_prefix]
         exact ⟨⟨root.symm.trans e.1.1, Nat.lt_of_le_of_lt le.length_le e.1.2⟩, ov_prefix_trans le e.2⟩
-      exact yes.symm.trans ((h a ha).1 a (here a) z hz)
+      exact yes.symm.trans
+        (ov_unfrozen (by rw [← ov_frozen_covers haw]; exact nf) ((h a ha).1 a (here a) z hz))
   · obtain ⟨a, ha, haw⟩ := reach_under hx w (Sel.places_reach hw)
-    cases e : w.covers b with
-    | false => rfl
-    | true => exact (ov_covers_trans haw e).symm.trans ((h a ha).2 a (here a) b hb)
+    exact ov_strikes_under ((h a ha).2 a (here a) b hb) haw
 
 /-- An effect path selects at an access what it selected on entry: it reads
 only the reference its parameter was passed. -/
@@ -1477,13 +1490,14 @@ theorem reached_paths {w t : RPlace Ty} (facts : Facts c.tc c.proves val entry n
           · exact ov_covers_below b.toPlace _
       refine ⟨fun w hw z hz => ?_, fun w hw c' hc => ?_⟩
       · rw [show w = a from ov_mem_one.mp hw]
-        exact clear_length clear entryU len a ha z hz
+        exact ov_outside (clear_length clear entryU len a ha z hz)
       · rw [show w = a from ov_mem_one.mp hw, ← show b = c' from Option.some.inj hc]
+        refine ov_outside_of fun nf => ?_
         cases e : a.covers b.toPlace with
         | false => rfl
         | true =>
           exact (ov_covers_trans e inside).symm.trans
-            (ov_no_prefix_of_apart (beside.1 a ha q (by simp [Sel.reach]))).2
+            (ov_no_prefix_of_apart (ov_unfrozen nf (beside.1 a ha q (by simp [Sel.reach])))).2
   have proper := noProper_under each underU
   have captured := Sel.matchesCapture_prefix capture
   exact ⟨fun w hw z hz => proper.1 w hw z (captured.places_subset hz),

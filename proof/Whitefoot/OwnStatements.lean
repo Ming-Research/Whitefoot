@@ -200,7 +200,8 @@ end
 
 /-- OWN-7, line 1: in a realized run, where the judgment at a frame's node
 says two resolved places are disjoint, no machine place the one selects
-overlaps one the other selects: for places whose subscripts and ranges are
+overlaps one the other selects, outside the value of a frozen object
+(`Place.clashes`), which two handles may name [SHARE-1]: for places whose subscripts and ranges are
 within their bases' `len` in the machine's store, under the run's values of
 their captured symbols (`boundsHold`), with each step meeting the shape
 conditions at the selection it steps from (`shapedAlong`, `Sel.stepShaped`):
@@ -217,12 +218,13 @@ def OverlapSound : Prop :=
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
       boundsHold R.tc (R.val m f) m.store f.act p = true → boundsHold R.tc (R.val m f) m.store f.act q = true →
       shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
-      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
+      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.clashes b = false
 
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
 the same machine places; where every position is transparent, and where the
 two are equal or disjoint as the exchange reads it (`equalOrDisjoint`)
-[OP-11], every pair of them is equal or does not overlap, in a store whose
+[OP-11], every pair of them is equal or does not overlap outside the value
+of a frozen object (`Place.clashes`), in a store whose
 references the frame agrees with (`heldWellFormed`). -/
 def SameOrDisjointSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
@@ -230,9 +232,9 @@ def SameOrDisjointSound : Prop :=
     ∀ p q : RPlace Ty,
       (judge R.tc (R.pr fn j) p q = .same → R.places m f p = R.places m f q) ∧
       (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
-        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false) ∧
+        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.clashes b = false) ∧
       (equalOrDisjoint p q = true →
-        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false)
+        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.clashes b = false)
 
 /-- OWN-7, line 12: a cover `R.**` overlaps R, every ancestor of R and every
 descendant of R, on either side of the judgment. -/

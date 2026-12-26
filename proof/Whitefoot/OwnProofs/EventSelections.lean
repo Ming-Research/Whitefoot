@@ -67,12 +67,12 @@ theorem covers_sibling {z : Sel} (sibs : SibsO (some z)) {P a b : Place} (ha : a
       simp only [List.length_append, List.length_singleton] at small ⊢
       omega
 
-/-- A place that is equal to or apart from each place selected below those of
-`z` is strictly above none of the places of `z`, where it is not the row of
+/-- A place of no frozen value that is equal to or apart from each place selected
+below those of `z` is strictly above none of the places of `z`, where it is not the row of
 slots `z` is in. -/
 theorem not_above {X Y z : Sel} (sibs : SibsO (some z)) (below : Joins.Encloses (some z) Y.places Y.base?)
     (each : EqOrApart (some X) (some Y)) {P Q q : Place} (hP : P ∈ X.places) (hQ : Q ∈ Y.places) (hq : q ∈ z.places)
-    (slots : ∀ b es, z = .elems b es → P ≠ b.below [Layout.slots]) (over : P.covers q = true) : q.path.length ≤ P.path.length := by
+    (nf : P.root.isFrozen = false) (slots : ∀ b es, z = .elems b es → P ≠ b.below [Layout.slots]) (over : P.covers q = true) : q.path.length ≤ P.path.length := by
   refine Nat.le_of_not_lt fun strict => ?_
   obtain ⟨r, hr, above⟩ := below.1 Q hQ
   rcases hr with hr | ⟨b, es, n, eq, _, rfl⟩
@@ -97,14 +97,16 @@ theorem not_above {X Y z : Sel} (sibs : SibsO (some z)) (below : Joins.Encloses 
       have small := inside.length_le
       simp only [Place.below, List.length_append, List.length_cons, List.length_nil] at le
       omega
-    · simp [Place.overlaps, all] at apart
+    · have apart := ov_unfrozen nf apart
+      simp [Place.overlaps, all] at apart
   obtain ⟨cover, strict⟩ := covers_sibling sibs hq hr over strict
   have all := ov_covers_trans cover above
   rcases each P hP Q hQ with eq | apart
   · subst eq
     have le := (ov_covers_iff.mp above).2.length_le
     omega
-  · simp [Place.overlaps, all] at apart
+  · have apart := ov_unfrozen nf apart
+    simp [Place.overlaps, all] at apart
 
 end Geometry
 

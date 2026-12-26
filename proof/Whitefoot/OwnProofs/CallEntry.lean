@@ -54,7 +54,7 @@ theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P
     (hbq : boundsHold R.tc (R.val m f) m.store f.act q = true)
     (hsp : shapedAlong R.tc (R.val m f) m.store f.act p = true)
     (hsq : shapedAlong R.tc (R.val m f) m.store f.act q = true) :
-    ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false := by
+    ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.clashes b = false := by
   obtain ⟨⟨hreal, hprov, hreach, _⟩, hagree, hst, hstep, _⟩ := h
   obtain ⟨_, _, hnext⟩ := stepBy_next hstep
   have hend := (stepStrand_next_shape hnext).1
@@ -564,12 +564,15 @@ theorem ReferenceAt.advance [Code C P] {r : RowDone C P Ty} {i j : Nat} {after :
   intro a lo hi prior
   rcases edits a lo hi with same | ⟨change, apart⟩
   · exact same ▸ prior
+  rcases RowKept.edit_of_advance a.advance with same | ⟨writes, _, _⟩
+  · exact same ▸ prior
+  have nf := a.advance.unfrozen (Access.not_read writes)
   cases v with
   | owned => cases selected
   | ref q =>
     have eq : Sel.one q = x := Option.some.inj selected
     subst x
-    have clear := apart.1 _ List.mem_cons_self q List.mem_cons_self
+    have clear := ov_unfrozen nf (apart.1 _ List.mem_cons_self q List.mem_cons_self)
     rcases prior with part | word
     · exact Or.inl (part.edit change clear)
     · exact Or.inr (word.edit change clear)
@@ -577,7 +580,8 @@ theorem ReferenceAt.advance [Code C P] {r : RowDone C P Ty} {i j : Nat} {after :
     have eq : Sel.elems base es = x := Option.some.inj selected
     subst x
     obtain ⟨ok, e, elem, all⟩ := prior
-    exact ⟨ok, e, elem, fun q hq => (all q hq).edit change (apart.1 _ List.mem_cons_self q hq)⟩
+    exact ⟨ok, e, elem, fun q hq => (all q hq).edit change
+      (ov_unfrozen nf (apart.1 _ List.mem_cons_self q hq))⟩
 
 private theorem TargetAt.bind {q : Place} (h : TargetAt tc store rt t q)
     (ha : act ∉ store.acts) (args : List (String × Held))

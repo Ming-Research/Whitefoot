@@ -381,7 +381,7 @@ theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ []
   subst window
   cases WriteSource.take_origin d events boundary k with
   | entry e mem writes q hq cover =>
-    refine EntriesTyped.covered_protected d row saved hz mem writes hq cover k.window (ov_covers_below _ l) ?_
+    refine EntriesTyped.covered_protected d row saved hz mem writes hq cover (RowPop.window_unfrozen k) k.window (ov_covers_below _ l) ?_
       (ov_covers_refl _)
     have pos := List.length_pos_iff.mpr below
     simp only [Place.below, List.length_append]

@@ -196,8 +196,8 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
     (listedR : (w, l) ∈ n.members) (listedL : (z, k) ∈ m.members)
     (prospect : AccessCovered V den n z k a)
     (source : (∃ p, a.place.covers (st.reached p) = true) ∨ OwnRoot y a.place.root)
-    (actual : AccessCovered V den m w l d) (writing : d.writes = true) :
-    d.place.overlaps a.place = false := by
+    (actual : AccessCovered V den m w l d) (writing : d.writes = true)
+    (plain : a.place.root.isFrozen = false) : d.place.overlaps a.place = false := by
   by_cases root : d.place.root = a.place.root
   case neg => exact ov_overlaps_of_root root
   have notRight := notOtherRoot left right ne prospect listedR
@@ -238,7 +238,7 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair
   have apart := apart_of_proved facts.separation valid ne hx ht pair
     (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back)
-  have h := ov_apart_of_covers apart ca cd
+  have h := ov_unfrozen plain (ov_clear_covers apart ca cd)
   simpa only [Place.overlaps, Bool.or_comm] using h
 
 theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
@@ -330,6 +330,7 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
       have prospect := sel.cover z k (sel.listed _ hz) left.2.2.1 above
       have apart := differentRuns facts hist (last.names st here) site left right ne hz above
         (sel.listed _ hw) (keep _ hz) prospect sel.source actual write
+        sel.ordinary.not_frozen
       rw [apart] at overlap
       cases overlap
   · have changes := move.acts act changed

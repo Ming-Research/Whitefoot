@@ -132,7 +132,7 @@ theorem cutsApart (cells : LawfulCells tc)
   · contradiction
 
 /-- OWN-7 for two locations that meet their conditions: where the judgment
-separates them, what they reach does not overlap: what they select, and for
+separates them, what they reach does not overlap outside a frozen value: what they select, and for
 selected entries the map's numbers, where their length is (`Sel.reach`). -/
 theorem locationsApart (cells : LawfulCells tc)
     (answers : ∀ q, pr q = true → q.holds tc val st act = true) (held : heldWellFormed st act = true)
@@ -140,7 +140,7 @@ theorem locationsApart (cells : LawfulCells tc)
     (hl : l.heldAt tc val st act targets = true) (hr : r.heldAt tc val st act targets = true)
     (tl : l.targetHeld tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
     {x y : Sel} (hx : l.select tc val st act targets = some x) (hy : r.select tc val st act targets = some y) :
-    ∀ p ∈ x.reach, ∀ q ∈ y.reach, p.overlaps q = false := by
+    ∀ p ∈ x.reach, ∀ q ∈ y.reach, p.clashes q = false := by
   have ranges : rangesWellFormed st = true := (Bool.and_eq_true_iff.mp held).2
   have whole (n : Loc T) : n.known.take n.known.steps.length = n.known := by
     simp [RPlace.take]

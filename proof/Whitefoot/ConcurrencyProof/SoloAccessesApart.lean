@@ -22,7 +22,8 @@ namespace Kernel
 -- spec PAR-2 002efe7ba637d7e3
 /-- Two accesses of two different members of a taken site, each made by its
 member run alone from the site's launch, one of them a write, do not overlap,
-where no cell of the site covers both. The member's obligations give the
+where no cell of the site covers both and neither lies in the value of a
+frozen object. The member's obligations give the
 cover of each access, the site's permission the disjointness of the views'
 places, and the derivation's soundness that of the places themselves. -/
 def SoloAccessesApart : Prop :=
@@ -39,7 +40,7 @@ def SoloAccessesApart : Prop :=
         u.objectReleaseAt i = false → v.objectReleaseAt j = false →
         (a.writes = true ∨ d.writes = true) →
         (∀ cl ∈ b.cells, ¬ (cl.cell.covers a.place = true ∧ cl.cell.covers d.place = true)) →
-        d.place.overlaps a.place = false
+        a.place.root.isFrozen = false → d.place.overlaps a.place = false
 
 /-- An access a direct child makes in its run alone is covered by the
 child's view. -/
@@ -63,12 +64,12 @@ private theorem soloCover {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Jud
 
 theorem soloAccessesApart : SoloAccessesApart := by
   intro C P Q _ c env J V den m separation obligations permitted sites b z w k l u v launch left
-    right ne runL runR i j e e' a d recL recR origL origR kindL kindR relL relR writing noPair
+    right ne runL runR i j e e' a d recL recR origL origR kindL kindR relL relR writing noPair plain
   exact JoinSiblingsApart.viewsApart separation sites permitted launch left right ne
     (PlaceSource.soloMembers launch left runL _ right.2.2.2.2.2.2)
     (PlaceSource.soloMembers launch right runR _ left.2.2.2.2.2.2)
     (soloCover obligations permitted sites launch left runL recL origL kindL relL)
     (soloCover obligations permitted sites launch right runR recR origR kindR relR)
-    writing fun _ => noPair
+    writing (fun _ => noPair) plain
 
 end Kernel

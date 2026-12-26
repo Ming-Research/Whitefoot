@@ -351,7 +351,7 @@ theorem ov_base_of_depth (sx : SibsO (some x)) (h : y.pathDepth ≤ x.pathDepth)
   exact Nat.lt_of_lt_of_le (base_depth hb) h
 
 theorem ov_base_of_apart (ha : ApartBaseO (some x) (some y))
-    {w : Place} (hw : w ∈ x.places) : ∀ b ∈ y.base?, w.covers b = false := by
+    {w : Place} (hw : w ∈ x.places) : ∀ b ∈ y.base?, w.strikes b = false := by
   intro b hb
   cases y with
   | one => cases hb
@@ -371,6 +371,11 @@ theorem ov_no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
     have ht : p.covers q = true := ov_covers_iff.mpr ⟨hp.1.1.symm, hp.2⟩
     exact ht.symm.trans hc
 
+/-- The same of two places compared outside the value of a frozen object. -/
+theorem ov_no_prefix_of_clear {p q : Place} (h : p.clashes q = false) :
+    (machineRel.properPrefix p q && !p.root.isFrozen) = false ∧ p.strikes q = false :=
+  ⟨ov_outside_of fun nf => (ov_no_prefix_of_apart (ov_unfrozen nf h)).1, ov_clear_strikes h⟩
+
 /-- The overlap and both REF-2 prefix comparisons of two covers of one
 identity protect the selected places and the base of a captured range. -/
 theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
@@ -387,19 +392,21 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
   · intro h w hw
     simp only [mayProperPrefix, beq_self_eq_true, ↓reduceIte] at h
     rcases pref (fun m n => decide (m < n)) (by intros; simp) (ov_and_of_or h) with ha | ⟨sx, sy, le⟩
-    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w (ov_places_reach hw) q (ov_places_reach hq))).1, ov_base_of_apart ha hw⟩
+    · exact ⟨fun q hq => (ov_no_prefix_of_clear (ha.1 w (ov_places_reach hw) q (ov_places_reach hq))).1, ov_base_of_apart ha hw⟩
     · have ge : y.pathDepth ≤ x.pathDepth := by simpa using le
-      refine ⟨?_, ov_base_of_depth sx ge hw⟩
+      refine ⟨?_, fun b hb => ov_outside (ov_base_of_depth sx ge hw b hb)⟩
       intro q hq
+      apply ov_outside
       have hle : q.path.length ≤ w.path.length := by rw [ov_place_depth sx hw, ov_place_depth sy hq]; exact ge
       simp [machineRel, Nat.not_lt.mpr hle]
   · intro h w hw
     simp only [mayPrefixOrSelf, beq_self_eq_true, ↓reduceIte] at h
     rcases pref (fun m n => decide (m ≤ n)) (by intros; simp) h with ha | ⟨sx, sy, lt⟩
-    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w (ov_places_reach hw) q (ov_places_reach hq))).2, ov_base_of_apart ha hw⟩
+    · exact ⟨fun q hq => (ov_no_prefix_of_clear (ha.1 w (ov_places_reach hw) q (ov_places_reach hq))).2, ov_base_of_apart ha hw⟩
     · have gt : y.pathDepth < x.pathDepth := by simpa using lt
-      refine ⟨?_, ov_base_of_depth sx (Nat.le_of_lt gt) hw⟩
+      refine ⟨?_, fun b hb => ov_outside (ov_base_of_depth sx (Nat.le_of_lt gt) hw b hb)⟩
       intro q hq
+      apply ov_outside
       apply ov_no_cover
       rw [ov_place_depth sx hw, ov_place_depth sy hq]
       exact gt

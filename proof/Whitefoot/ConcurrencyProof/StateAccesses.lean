@@ -842,6 +842,7 @@ theorem no_members (T : Turn c env J V den m n src) (hi : n.trace[i]? = some e) 
   have none := permissionSeparates C P Q c env J V den n T.sound T.permitted T.next T.faithful.covered
     T.faithful.sites T.faithful.names i j e e' hi hj apart (one.no_release story ki root)
     (two.no_release story kj root')
+    (fun b kb => by cases EvKind.access.inj (ki.symm.trans kb); rw [root]; rfl)
   rw [clash] at none
   cases none
 

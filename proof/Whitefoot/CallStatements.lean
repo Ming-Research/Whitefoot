@@ -88,7 +88,8 @@ def CallRowComposes : Prop :=
 
 /-- What a function's row and contract say of two places at a node holds at
 every running frame there: two resolved places `rowApart` holds apart at the
-node of the frame's function select no overlapping places, where their
+node of the frame's function select no places that overlap outside the value
+of a frozen object (`Place.clashes`), where their
 subscripts, ranges and shapes are within bounds (`Realization.placeHeld`). -/
 def RowApartHolds {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
@@ -97,7 +98,7 @@ def RowApartHolds {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] 
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     rowApart f.boundary (r.states fn i) p q = true →
     r.placeHeld m fr fn i p = true → r.placeHeld m fr fn i q = true →
-    ∀ x ∈ r.selAt m fr fn i p, ∀ y ∈ r.selAt m fr fn i q, x.overlaps y = false
+    ∀ x ∈ r.selAt m fr fn i p, ∀ y ∈ r.selAt m fr fn i q, x.clashes y = false
 
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) do not overlap at any

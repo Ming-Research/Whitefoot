@@ -329,6 +329,8 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R)
   have a := sel.toRowActual
   have entry := a.substituted hd
   rw [cat] at entry
+  have nf : w.root.isFrozen = false :=
+    RowDone.calleeWriteUnfrozen (d := row) u.last (fa := u.fa) (ws := u.written) rfl u.declared hd cat a hwritten
   refine ⟨i, d.path.subst p, l, entry, hl, ?_⟩
   split
   · obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hwritten
@@ -338,13 +340,13 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R)
     rw [targets, Option.getD_some] at hq
     refine ⟨p, r, q, a.actual, hr, ov_covers_below q _, ?_⟩
     intro sep
-    exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest includes q hq
+    exact ov_unfrozen_right nf (((RowComparison.compare facts left right).2.2 sep).1 u.dest includes q hq)
   · obtain ⟨r, hr, x, hw', right⟩ := a.operand call good shared (formed _ _ _ _ a) hwritten
     refine ⟨r.extend (d.path.steps.map RowStep.toStepR), ?_, ?_⟩
     · rw [RowComparison.resolve_row_subst]
       exact List.mem_map_of_mem hr
     · intro sep
-      exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest includes w hw'
+      exact ov_unfrozen_right nf (((RowComparison.compare facts left right).2.2 sep).1 u.dest includes w hw')
 
 /-- Both sides of the call-site comparison are interpreted at the
 boundary before the update. Sharing at later boundaries alone would

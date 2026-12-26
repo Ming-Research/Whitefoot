@@ -385,17 +385,18 @@ theorem noRelease {l : Nat} {d : Event} {b : Access} (hl : m.trace[l]? = some d)
   · rfl
 
 /-- Two events of one trace, made by strands under two siblings of a taken
-site, overlap only as reads. -/
+site, overlap outside the value of a frozen object only as reads. -/
 theorem siblingsApart (facts : MemberFacts c env J V den T m) {i j : Nat} {e e' : Event} {a a' : Access}
     (hi : m.trace[i]? = some e) (hj : m.trace[j]? = some e') (ne : e.strand ≠ e'.strand)
     (siblings : Siblings m w v) (pre : w <+: e.origin) (pre' : v <+: e'.origin)
     (kind : e.kind = .access a) (kind' : e'.kind = .access a') (still : m.objectReleaseAt i = false)
-    (still' : m.objectReleaseAt j = false) (over : a.overlaps a' = true) :
-    a.writes = false ∧ a'.writes = false := by
+    (still' : m.objectReleaseAt j = false) (over : a.overlaps a' = true)
+    (plain : a.place.root.isFrozen = false) : a.writes = false ∧ a'.writes = false := by
   obtain ⟨k, k', hk, hk', rest⟩ := siblings
   have none := permissionSeparates C P Q c env J V den m facts.separation facts.permitted facts.reached
     facts.faithful.covered facts.faithful.sites facts.faithful.names i j e e' hi hj
     ⟨k, k', ⟨w, pre, hk⟩, ⟨v, pre', hk'⟩, rest⟩ still still'
+    (fun b kb => by cases EvKind.access.inj (kind.symm.trans kb); exact plain)
   have clash : conflict m.trace i j =
       (e.strand != e'.strand && a.overlaps a' && (a.writes || a'.writes)) := by
     obtain ⟨_, _, _, _⟩ := e
@@ -441,7 +442,7 @@ theorem bindingsApart (facts : MemberFacts c env J V den T m) (sep : Separated m
         noRelease hl hd (by simp [Machine.cleanupObject?, at'])
       exact siblingsApart facts hi hj (by rw [es, et]; exact ne) ⟨k, k', hk, hk', rest⟩ (chain pre under)
         (chain pre' under') kind kind' (program i e a hi kind place)
-        (program j e' a' hj kind' (same.trans place)) over
+        (program j e' a' hj kind' (same.trans place)) over (by rw [place]; rfl)
   | constant name =>
     constructor
     · cases h : a.writes with

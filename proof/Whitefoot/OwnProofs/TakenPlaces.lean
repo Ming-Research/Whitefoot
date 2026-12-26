@@ -169,13 +169,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)} {sa : SAccess Ty}
   {acc : Access} {value : Option Held}
 
-/-- A selected place is at or above no storage that steps judged apart from it
-go through, and overlaps no place judged apart from it. -/
+/-- Outside a frozen value, a selected place is at or above no storage that steps
+judged apart from it go through, and overlaps no place judged apart from it. -/
 theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty} {x : Sel} {q : Place}
     (hx : Chosen I G p x) (hy : Chosen I G b (.one q)) (dx : .deref ∉ (writtenSteps d.context p).2)
     (dy : .deref ∉ (writtenSteps d.context b).2) {a : StepR Ty} {extra : List (StepR Ty)} (slot : a.isSlot = true)
     (apart : ∀ l ∈ resolve (d.after pre) p, ∀ r ∈ resolve (d.after pre) (b.extend (a :: extra)),
-      overlapsLoc d.R.tc d.context.proves l r = false) {W : Place} (hW : W ∈ x.places) : W.covers q = false := by
+      overlapsLoc d.R.tc d.context.proves l r = false) {W : Place} (hW : W ∈ x.places) : W.strikes q = false := by
   obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
   obtain ⟨⟨r, hr, sy⟩, _⟩ := hy
   have good : Joins.Good (fun _ => True) (d.after pre) := by
@@ -379,7 +379,7 @@ theorem prefix_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
   refine Bool.eq_false_iff.mpr fun cover => ?_
   obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW off cover
   have no := (chosen_compared I sx sy).2.1 (apart l hl r hr)
-  rw [no.1 T hT W hW] at cover
+  rw [ov_unfrozen E.unfrozen (no.1 T hT W hW)] at cover
   cases cover
 
 /-- The place taken is not at or above a place judged apart from it. -/
@@ -392,7 +392,7 @@ theorem place_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
     (off : T.covers W = true → Off d gone W.root) : T.covers W = false := by
   refine Bool.eq_false_iff.mpr fun cover => ?_
   obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW off cover
-  have no := (chosen_beside I sx sy (apart l hl r hr)).1 T hT W hW
+  have no := ov_unfrozen E.unfrozen ((chosen_beside I sx sy (apart l hl r hr)).1 T hT W hW)
   simp [Place.overlaps, cover] at no
 
 /-- The place taken is not at or above a descriptor word read on the way to a
@@ -427,7 +427,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
     have reach := E.reaches root valid base (List.mem_singleton_self q) off
     have hy := reach.chosen entry valid (List.mem_singleton_self q) (Option.isSome_iff_exists.mpr ⟨t, by rw [rootT]; exact top⟩)
     rcases cover_one cover with above | eq
-    · rw [chosen_misses I hx hy target.1 reach.1 slot apart hT] at above
+    · rw [ov_unfrozen E.unfrozen (chosen_misses I hx hy target.1 reach.1 slot apart hT)] at above
       cases above
     · rw [← eq] at none_
       have now : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) T = some E.type := by

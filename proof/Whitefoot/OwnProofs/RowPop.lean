@@ -235,9 +235,16 @@ def Aside (q : Place) (w : RowSelection Ty) : Prop :=
   (∀ z ∈ w.targets, machineRel.properPrefix q z = false ∨ ∃ i < Layout.slots, z = q.below [i]) ∧
     ∀ b ∈ w.held.base, q.covers b = false
 
+/-- The window of an end take is of no frozen value: the take writes its length. -/
+theorem window_unfrozen {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
+    {prior : List RowEvent} (k : d.TakeAccesses pre op dest s prior) : k.window.root.isFrozen = false := by
+  have nf := k.shorten.unfrozen (by rw [k.shortenKind]; intro h; cases h)
+  rw [k.shortenPlace] at nf
+  exact nf
+
 omit [DecidableEq Ty] in
 /-- The comparison with a selection, read as one of what is held. -/
-theorem aside_of {q : Place} {w : RowSelection Ty} (places : y.places = w.targets) (base : y.base? = w.held.base)
+theorem aside_of {q : Place} {w : RowSelection Ty} (nf : q.root.isFrozen = false) (places : y.places = w.targets) (base : y.base? = w.held.base)
     (window : (∃ i < Layout.slots, y = .one (q.below [i])) ∨ RowComparison.NoProper (.one q) y) : Aside q w := by
   rcases window with ⟨i, lt, rfl⟩ | clear
   · refine ⟨fun z hz => .inr ⟨i, lt, ?_⟩, fun b hb => ?_⟩
@@ -245,8 +252,8 @@ theorem aside_of {q : Place} {w : RowSelection Ty} (places : y.places = w.target
       simpa [Sel.places] using hz
     · rw [← base] at hb
       simp [Sel.base?] at hb
-  · exact ⟨fun z hz => .inl (clear.1 _ (by simp [Sel.places]) z (by rw [places]; exact hz)),
-      fun b hb => clear.2 _ (by simp [Sel.places]) b (by rw [base]; exact hb)⟩
+  · exact ⟨fun z hz => .inl (ov_unfrozen nf (clear.1 _ (by simp [Sel.places]) z (by rw [places]; exact hz))),
+      fun b hb => ov_unfrozen nf (clear.2 _ (by simp [Sel.places]) b (by rw [base]; exact hb))⟩
 
 omit [DecidableEq Ty] in
 /-- A place strictly below the window is strictly above no target and covers no
@@ -415,7 +422,7 @@ theorem rowPopShares : RowPopShares := by
   have indices := k.accesses x sa atEvent nonread place
   obtain ⟨y, places, baseEq, window⟩ :=
     window_noProper_known k events boundary shared member survives valid indices witness.1
-  have aside := aside_of places baseEq window
+  have aside := aside_of (window_unfrozen k) places baseEq window
   obtain ⟨hd, nd⟩ := RowEdit.witness_resolved boundary.1 member witness.1.2.2.1
   have ranges := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
   have finish
@@ -486,7 +493,7 @@ theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (bound
   have indices := k.accesses x sa atEvent nonread place
   obtain ⟨y, places, baseEq, window⟩ :=
     window_noProper_known k events boundary shared member survives valid indices known
-  have aside := aside_of places baseEq window
+  have aside := aside_of (window_unfrozen k) places baseEq window
   have ranges := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
   have finish
       (tests : keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true)

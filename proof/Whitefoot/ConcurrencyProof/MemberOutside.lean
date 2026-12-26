@@ -320,7 +320,7 @@ theorem spares (he : e ∈ stepEvents u n) (kind : e.kind = .access a) (hd : d �
           exact (siblingsApart facts hl hj (by rw [es]; exact ne)
             ⟨k, k', O.whole.members _ hk, O.whole.members _ hk', rest⟩ (Lineage.chain up under)
             (Lineage.chain up' above) kind' kind (noRelease hl kind' (still (same.symm.trans r)))
-            (noRelease hj kind (still r)) back).symm
+            (noRelease hj kind (still r)) back (by rw [same.symm.trans r]; rfl)).symm
 
 /-! ## Joins -/
 

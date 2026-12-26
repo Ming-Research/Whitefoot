@@ -50,7 +50,7 @@ theorem startedStrandIsolated : StartedStrandIsolated := by
 only where one of them is the machine's release of an object. -/
 theorem permissionSeparates : PermissionSeparates := by
   intro C P Q _ c env J V den m separation permitted reach covered sites names i j e e' he he' apart
-    relI relJ
+    relI relJ plain
   obtain ⟨k, k', ⟨y, pre, mem⟩, ⟨y', pre', mem'⟩, taken, taken', origin, site, ne⟩ := apart
   obtain ⟨b, launch, starts, starts'⟩ :=
     LaunchAccesses.sharedLaunch reach mem mem' taken taken' origin site
@@ -71,7 +71,8 @@ theorem permissionSeparates : PermissionSeparates := by
           JoinSiblingsApart.viewsApart separation sites permitted launch starts starts' ne mem' mem
             (covered i e a y k he kind relI mem taken pre)
             (covered j e' d y' k' he' kind' relJ mem' taken' pre')
-            (Bool.or_eq_true_iff.mp writing) fun own cl hc both => far.resolve_left own cl hc both.1
+            (Bool.or_eq_true_iff.mp writing) (fun own cl hc both => far.resolve_left own cl hc both.1)
+            (plain a kind)
         have sep' : a.overlaps d = false := by
           rw [← sep]
           simp only [Access.overlaps, Place.overlaps, Bool.or_comm]

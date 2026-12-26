@@ -698,7 +698,7 @@ def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : R
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
     r.standsAt m fr fn i a = true → r.standsAt m fr fn i b = true →
-    ∀ p ∈ r.placesAt m fr fn i a, ∀ q ∈ r.placesAt m fr fn i b, p.overlaps q = false
+    ∀ p ∈ r.placesAt m fr fn i a, ∀ q ∈ r.placesAt m fr fn i b, p.clashes q = false
 
 /-- `ResolvedOverlapSoundAt` of every machine of an execution. -/
 def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
@@ -811,7 +811,7 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     RunningFrame c env m s st fr → fr.act = ([], 0) → r.site fr.point = some (fn, b.entry) →
     prog.fn? fn = some f → f.body = some b → rowApart f.boundary (r.states fn b.entry) p q = true →
     r.placeHeld m fr fn b.entry p = true → r.placeHeld m fr fn b.entry q = true →
-    ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
+    ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.clashes y = false
 
 /-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-2,
 WAIT-1]: at a running frame no path rooted at a reference parameter of its function selects
@@ -827,7 +827,7 @@ def ParametersMissOpenedStates [DecidableEq T] [Code C P] (c : C) (env : Env) (p
     (p q : RPlace T),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     besideOpened f.boundary (r.states fn i) p q = true →
-    ∀ a ∈ r.selAt m fr fn i p, ∀ b ∈ r.selAt m fr fn i q, a.overlaps b = false
+    ∀ a ∈ r.selAt m fr fn i p, ∀ b ∈ r.selAt m fr fn i q, a.clashes b = false
 
 /-- The paths of a call's arguments that EFF-5 compared for the callee's
 cover `cv` (`comparedCovers`): the effects the call's substituted row and

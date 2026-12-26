@@ -678,6 +678,7 @@ theorem bindingsOrdered : BindingsOrdered := by
       have none := permissionSeparates C P Q c env J V den m' separation permitted reach' faithful.covered
         faithful.sites faithful.names i j e e' hi hj apart (program i e a hi kind place)
         (program j e' a' hj kind' (same.trans place))
+        (fun b kb => by cases EvKind.access.inj (kind.symm.trans kb); rw [place]; rfl)
       rw [clash] at none
       cases none
   | constant x =>
