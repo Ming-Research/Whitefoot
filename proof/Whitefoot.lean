@@ -897,6 +897,7 @@ import Whitefoot.OwnProofs.WritesUnder
 import Whitefoot.OwnProofs.CallWrites
 import Whitefoot.OwnProofs.CallMoves
 import Whitefoot.OwnProofs.CallKeeps
+import Whitefoot.OwnProofs.CallBegins
 import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.OwnProofs.PassedApart
 import Whitefoot.OwnProofs.PassedFits
