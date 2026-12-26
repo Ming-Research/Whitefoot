@@ -306,7 +306,7 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremis
     · obtain ⟨he, ha, hi⟩ := Into.header.inj (into.symm.trans is)
       subst he ha hi
       obtain ⟨p0, bits, sg, z, at_, _, there, _⟩ := next b hb
-      exact ⟨p0, _, by rw [unwritten.1]; exact at_, there⟩
+      exact ⟨p0, _, (unwritten.1 b.root (Or.inr ⟨b, hb, rfl⟩)).trans at_, there⟩
     · exact absurd (is.symm.trans at') fun eq => by cases eq
   | invariant q p acts inv site st a a' prior out is state run taken _ _ _ ih =>
     intro behind

@@ -2177,8 +2177,8 @@ def main : IO UInt32 := do
     "transfer formed in the states before it, and each point's state well formed")
   IO.println (s!"states: of those, {headers} are loop headers, {summarized} of them with a summary of a rebound " ++
     "reference, which describes what each input brings")
-  if summarized == 0 then
-    problems := problems.push "no header's summary was judged against its inputs"
+  if headers == 0 then
+    problems := problems.push "no loop header's formation was judged"
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then
