@@ -232,6 +232,8 @@ def Terms.beq : Terms → Terms → Bool
   | _, _ => false
 end
 
+instance : BEq Term := ⟨Term.beq⟩
+
 mutual
 /-- The term with each name the list maps replaced by its term, at once. -/
 def Term.substMany (m : List (String × Term)) : Term → Term

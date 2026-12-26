@@ -2144,13 +2144,14 @@ different roots that `rootsApart` does not separate are copied from item
 the owner's answer to that item's question `two-reference-parameters`.
 `Query.holds`' case was copied too, and item 922 added two conjuncts to it:
 no place one side selects covers the base of a range the other selects
-(item 922's question `apart-base`, option 1; "Block D's part 5" below). Item
-494's branch takes them when it merges main, and its `RowApartSound` owes
-that stronger meaning. Part L6 answers `.apart` at a node of a function
+(item 922's question `apart-base`, option 1; "Block D's part 5" below). `RowApartSound`
+(proved, `rowApartSound`) concludes that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
-case is true by item 494's `RowApartSound`. That statement's premise
-`EntryReferentsApart` holds vacuously here, since the entry takes no
-parameter (`entryTakesNothing`). The fixtures' `pr` answers `.apart` from a
+case is true by `RowApartSound`. That statement's premise
+`EntryReferentsApartAt` asks that the start be an ordinary call whose
+arguments EFF-5 accepts and whose paths still select what was passed. The
+entry takes no parameter here (`entryTakesNothing`), so that call passes
+nothing and has no pair to compare. The fixtures' `pr` answers `.apart` from a
 finite list per function, and `apartOffRow` checks each listed pair names
 places under entries of two different parameters of the function's row, one
 of them a `writes` entry, the only pairs every caller compared. The same
