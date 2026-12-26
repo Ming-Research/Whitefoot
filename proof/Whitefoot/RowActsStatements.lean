@@ -281,6 +281,8 @@ site.
   what a condition, a scrutinee, an argument and an operation are formed by.
 - `places`: a place, found where the store has one there and the edge still
   uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
+  It is walked with the fuel of the reading or less, as the place inside an
+  atom is: the row of a statement that moves a part takes such a place.
 - `guards`: the guard of an atomic statement, tested under the object it
   takes, in the store the acts before it leave. They begin at the machine that
   tests it, whose row has bound the statement's reference already: the act
@@ -309,12 +311,13 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ p, p.prod = "place" → Walked fn q w p → ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
+    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p →
+    ∀ name acts at_, placeActs rd name n p = some (acts, at_) →
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) s0 acc ∧ KeepsComplete s0 a.store) →
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
     ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
-        (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
+        (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
