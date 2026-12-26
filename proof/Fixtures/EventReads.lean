@@ -87,7 +87,7 @@ theorem taken_walk :
   decide +kernel
 
 theorem taken_realizes (env : Env) :
-    RealizesProgram taken env cells taken.pr taken.prog (fun p => some p) (fun _ _ => Sym.own) := by
+    RealizesProgram taken env cells taken.pr taken.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
   refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType taken rfl) cells_lawful
     (by decide +kernel) (insOf_eq taken taken_agree) taken_walk (realizedTest_parts taken) ?_ env
   -- The program asks for no separation, so no answer needs a ground.
@@ -97,7 +97,7 @@ theorem taken_realizes (env : Env) :
 
 /-- The run of `taken` with every order open. -/
 def takenRun : Realized Lowered Pt T :=
-  ⟨taken, ({} : Env).unordered, cells, taken.pr, taken.prog, fun p => some p, fun _ _ => Sym.own⟩
+  ⟨taken, ({} : Env).unordered, cells, taken.pr, taken.prog, { node := fun p => some p }, fun _ _ => Sym.own⟩
 
 theorem taken_reached {m : Machine Pt} (reach : Reaches taken ({} : Env).unordered (Machine.start taken) m) :
     takenRun.Reached m :=

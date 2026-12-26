@@ -46,7 +46,7 @@ theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body
     obtain rfl := List.mem_singleton.mp hy
     exact absurd rfl ne
   · exact ⟨{ id := [], frames := [frame R.code] }, [], frame R.code, rfl, rfl, rfl, fun _ h => (by cases h),
-      fun _ => rfl⟩
+      fun _ => rfl, fun _ _ _ _ _ host => (by cases host)⟩
   · intro x v ts arg ht
     rw [trace_eq]
     exact bindEvents_valid _ _ _ _ _ rfl (.inr ⟨x, v, ts, arg, ht, rfl⟩)

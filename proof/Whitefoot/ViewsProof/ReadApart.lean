@@ -149,7 +149,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       o.resolve { a with steps := a.steps ++ ss } = some l →
       ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
     (written : callee.NamesNoSummary)
-    (located : ∀ i p, (callActuals e)[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
+    (located : ∀ i p, (callActuals e)[i]? = some (Arg.ref p) → ∃ r, r ∈ resolve st p)
     {k : K} (hk : k ∈ callee.requires ++ callee.ensures) {rd : FootRead} (hrd : rd ∈ ContractReads.reads k)
     {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.param) = some (j₀ + callOffset e)) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st cb (callActuals e) (callOffset e) j₀ := by

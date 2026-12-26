@@ -123,10 +123,10 @@ def startLeaf (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat â
   | .keyed _ => false
   | _ => tc.scalar t v
 
-/-- Whether a value the entry receives is a value of type `t`: it has the
-type's shape (`fitsTy`), which tells no scalar from another and no allocation
-from an inline node, and each of its scalars, descriptor words and handles is
-of its own type (`leavesF`, `startLeaf`). -/
+/-- Whether a value the entry receives is a value of type `t`: it fits
+the type (`fitsTy`), which tells no allocation from an inline node, and each of
+its scalars, descriptor words and handles is of its own type (`leavesF`,
+`startLeaf`). -/
 def startValue (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat â†’ Ty) (t : Ty) (v : Owned) : Bool :=
   fitsTy tc t v && (leavesF tc (v.size + 1) t v).all fun x => startLeaf tc objects objectTy x.1 x.2
 
