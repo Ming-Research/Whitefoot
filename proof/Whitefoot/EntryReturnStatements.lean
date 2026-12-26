@@ -14,7 +14,7 @@ proved.
   its function's entry asks (`EntryArrival`). It takes that the row that enters
   a function passes it live references to typed places (`RowsPassArguments`,
   #2162), and that the places a callee's effects select from its arguments are
-  apart where one is written (`EntryArgumentsApart`).
+  apart where one is written (`EntryArgumentsApart`, #2165).
 - `ReturnsKeepStore` (#1993): what a call that ran a body did to the store
   (`StoreKept`).
 - `ReturnsGiveGuarantees` (#2063): what its callee guarantees, and the way on
@@ -282,7 +282,7 @@ activation is left out: it has this from the trusted base.
 EFF-5's judgment of the call says it of chapter 9's places
 (`DescribePremises.compared`), over the same boundary (`CallReading`).
 `comparedApart_of_apart` takes it to the places the states compare, where an
-effect chapter 9 compares chooses each of them (`chosen`). That is left here,
+effect chapter 9 compares chooses each of them (`chosen`). That is left to #2165,
 with a range whose end is past the window's length: chapter 9's path does not
 stand there, and the states still select the elements the window has. -/
 def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
