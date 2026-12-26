@@ -182,7 +182,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
             intro s'
             simp only [Realized.rootTy, stackRootTy]
             cases hf : st.frames.find? (·.act == k.act) with
-            | none => rfl
+            | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf k (sub k hk))
             | some y =>
               have act : y.act = k.act := by simpa using List.find?_some hf
               have same := (ExitActs.frames_unique reach mem mem (List.mem_of_find?_eq_some hf) (sub k hk) act).2
@@ -201,12 +201,6 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
         simp only [eq]
   | _ => rfl
 
-/-- What the entries, or the structural ones, of a frame select only narrows at the strand's row. -/
-theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} (part : Body Ty) (a : ActId)
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) :
-    WritesNarrow (writeEntryPlaces m.store part a) (writeEntryPlaces u part a) :=
-  narrow_of_within (within_writes.row reach run res)
-
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies and what its valid references hold as they were. -/
 theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
@@ -224,8 +218,8 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
   | some ba =>
     refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
-    have whole := above_narrow (R := R) ba above.act reach run res
-    have parts := above_narrow (R := R) (ba.structuralRow R.tc) above.act reach run res
+    have whole := row_narrow (R := R) ba above.act reach run res
+    have parts := row_narrow (R := R) (ba.structuralRow R.tc) above.act reach run res
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same (holders fn r b a w) whole parts held
 
 omit [Code C P] [DecidableEq Ty] in
@@ -263,7 +257,15 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
   | binding a x =>
     simp only [Realized.rootTy, stackRootTy] at h ⊢
     cases hf : gs.find? (·.act == a) with
-    | none => simp [hf] at h
+    | none =>
+      simp only [hf] at h
+      cases full : st.frames.find? (·.act == a) with
+      | none => exact h
+      | some y =>
+        have act : y.act = a := by simpa using List.find?_some full
+        have away := StackOrder.callerTy_none reach mem (List.mem_of_find?_eq_some full) x
+        rw [act, h] at away
+        cases away
     | some k =>
       have order := StackOrder.activationOrder reach mem
       rw [← eq] at order

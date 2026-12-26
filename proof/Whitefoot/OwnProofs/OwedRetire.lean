@@ -273,10 +273,28 @@ theorem replaced_stack_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
     exact ⟨fun x t mem row => named k hk _ (passed x t mem row), fun h hh valid =>
       ⟨named k hk _ (holders h hh valid), fun v ts root targets => ((records h hh valid).2 v ts root targets).1⟩⟩
   · exact fun k hk up hup => waitsHeldAt_local same (inFrames k hk) (inFrames up hup)
-  · refine ExitOthers.pendingHeld_roots same inFrames (fun _ => trivial) fun up hup d hd o root => ?_
-    have states := (held up hup).1 d hd
-    rw [root] at states ⊢
-    exact states
+  · exact ExitOthers.pendingHeld_roots same inFrames fun up hup d hd => by
+      have states := (held up hup).1 d hd
+      have near := StackOrder.destsBelow reach hmem up hup d hd
+      rw [frames] at hup
+      rcases List.mem_cons.mp hup with rfl | low
+      · obtain ⟨_, below⟩ := StackOrder.replacedOrder reach hmem howed frames
+        exact Below.kept (below d hd) states
+      · refine Below.kept ⟨?_, ?_⟩ states
+        · cases root : d.root with
+          | binding b n =>
+            have acc := near.1
+            rw [root] at acc
+            exact ⟨acc.1.trans ((ExitHistory.frame_ids reach hend hmem up (by rw [frames]; exact .tail _ low)).trans
+              (strand?_id hst)), Nat.le_of_lt (Nat.lt_of_le_of_lt acc.2 (above up low))⟩
+          | constant _ => exact trivial
+          | state _ => exact trivial
+          | frozen _ => have acc := near.1; rw [root] at acc; exact acc.elim
+          | word _ => have acc := near.1; rw [root] at acc; exact acc.elim
+        · intro n root
+          have acc := near.1
+          rw [root] at acc
+          exact Nat.not_le_of_lt (above up low) acc.2
 
 end
 

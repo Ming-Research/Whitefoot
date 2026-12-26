@@ -269,7 +269,7 @@ theorem entry_not_constant (d : RowDone C P Ty) (stack : d.st.frames = d.f :: ca
   obtain ⟨w, ⟨fa, ja, ba, point, body, writes⟩, cover⟩ := entry_writes (view := id) entry
   have calls := d.reached.stack d.running.2.1 d.running.2.2.1
   rw [stack] at calls
-  exact writesNotConstant d.reached callers [] d.f _ old calls fa ja ba point body w writes c
+  exact writesNotConstant callers [] d.f _ old calls fa ja ba point body w writes c
     ((ov_covers_iff.mp cover).1.symm.trans root)
 
 /-! ## What a frame that waits names -/
@@ -344,13 +344,20 @@ theorem dest_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st 
     (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) {u : Store} {t : Ty}
     (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root := by
   rcases StrandLocal.typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) typed with
-    ⟨y, hy, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+    ⟨y, hy, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨n, root⟩
   · rw [root]
     exact ⟨y, hy, rfl, Nat.le_refl _⟩
   · rw [root]
     exact True.intro
   · rw [root]
     exact named_open reach run suf (.inr ⟨d, hd, root⟩)
+  · have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+    have ids := ExitHistory.frame_ids reach run.2.1 mem
+    have here := suf.subset (List.mem_cons_self (a := above))
+    have next := suf.subset (List.mem_cons_of_mem above (List.mem_cons_self (a := g) (l := rest)))
+    have near := (StackOrder.destsBelow reach mem above here d hd).1
+    rw [root] at near ⊢
+    exact ⟨g, List.mem_cons_self, near.1.trans ((ids above here).trans (ids g next).symm), Nat.zero_le _⟩
 
 end WaitingWrites
 end Kernel

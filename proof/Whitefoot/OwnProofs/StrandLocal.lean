@@ -789,7 +789,7 @@ theorem waitsHeld_congr (h : SameOn Z s s') {tc : TypeCells Ty} {prog : OwnProgr
 
 omit [DecidableEq Ty] in
 theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
+    {nodeOf : NodeMap P Ty} (frames : List (Frame P))
     (hf : ∀ g ∈ frames, BindRead Z s s' g.act) :
     stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
   funext r

@@ -184,12 +184,12 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
   simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde, hla]
 
 /-- A waiting frame keeps ready the places the frame above it saved for its
-return, where the store agrees at the bindings of the frames, the constants and
-the states those places lie in. -/
+return, where the store agrees at the bindings of the frames, and
+at those places. -/
 theorem pendingHeld_roots {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {Z : Root → Prop} (hSame : SameOn Z m.store m'.store)
-    (hframes : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)) (hconst : ∀ c, Z (.constant c))
-    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ∀ o, d.root = .state o → Z d.root) :
+    (hframes : ∀ g ∈ frames, ∀ n, Z (.binding g.act n))
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, Z d.root) :
     ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
   intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend, distinct⟩
@@ -206,37 +206,37 @@ theorem pendingHeld_roots {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
     have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
       stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
         (fun x hx => .of_all (hframes x (hsub x hx)))
-    have hdz : Z d.root := by
-      have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
-        have hp2 := hpos
-        simp only [pendingPosition, Bool.and_eq_true] at hp2
-        exact hp2.1
-      rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) htyped with
-        ⟨g', hg', n, hroot⟩ | ⟨c, hroot⟩ | ⟨o, hroot⟩
-      · rw [hroot]
-        exact hframes g' (hsub g' hg') n
-      · rw [hroot]
-        exact hconst c
-      · exact hdests above habove d (List.mem_of_getElem? hd) o hroot
-    rw [hrt, pendingPosition_same hSame hdz]
+    rw [hrt, pendingPosition_same hSame (hdests above habove d (List.mem_of_getElem? hd))]
     exact hpos
-
-/-- The case where the store agrees at every root the strand reads and the
-states the saved places lie in are held. -/
-theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
-    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
-    (hids : ∀ g ∈ frames, g.act.1 = id)
-    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
-    ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
-      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above :=
-  pendingHeld_roots hSame (fun g hg _ => hids g hg) (fun _ => trivial) fun above habove d hd o hroot => by
-    have held := hdests above habove d hd
-    rw [hroot] at held ⊢
-    exact held
 
 end ExitOthers
 
 open StrandLocal ExitSeparate
+
+/-- A strand reads each place a frame of it saved for its return. -/
+theorem ExitOthers.dests_readable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {m : Machine P} {t : StrandId} {other : Strand P} (states : StateRootsHeld) (reach : R.Reached m)
+    (live : m.ended = none) (found : m.strand? t = some other) :
+    ∀ above ∈ other.frames, ∀ d ∈ above.dests, Readable t other.holding d.root := by
+  intro above here d saved
+  have mem : other ∈ m.strands := List.mem_of_find?_eq_some found
+  have near := (StackOrder.destsBelow reach mem above here d saved).1
+  have held := (states C P Ty R m t other reach live found above here).1 d saved
+  have id := (ExitHistory.frame_ids reach live mem above here).trans (ExitOthers.strand_id found)
+  cases root : d.root with
+  | binding a x =>
+    rw [root] at near
+    exact near.1.trans id
+  | constant c => exact True.intro
+  | state o =>
+    rw [root] at held
+    exact held
+  | frozen o =>
+    rw [root] at near
+    exact near.elim
+  | word o =>
+    rw [root] at near
+    exact near.elim
 
 /-- The agreement of the frames of a strand `t` carries to a machine whose
 store agrees with `m`'s at every root `t` reads, whose trace adds events apart
@@ -267,8 +267,8 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
     fun g hg _ => hids g hg
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
-  have hP := pendingHeld_local (R := { R with val := v }) hSame hids
-    fun above habove => (stateF above habove).1
+  have hP := pendingHeld_roots (R := { R with val := v }) hSame (fun g hg _ => hids g hg)
+    (dests_readable states reach hend hother)
   refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
   · intro g hg holed rel ha
     exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame wf0.2.1 single hwalk

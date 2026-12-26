@@ -51,7 +51,7 @@ structure RowSite (P T : Type) where
   tc : TypeCells T
   pr : Nat → Nat → Query T → Bool
   prog : OwnProgram T
-  nodeOf : P → Option (Nat × Nat)
+  nodeOf : NodeMap P T
   frames : List (Frame P)
   f : Frame P
   fn : Nat

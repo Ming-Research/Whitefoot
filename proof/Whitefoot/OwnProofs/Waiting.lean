@@ -268,6 +268,14 @@ theorem within_writes {part : Body Ty} {s : Store} {act : ActId} :
   fun e he hw v root q mem =>
     ⟨q, writeEntry_iff.mpr ⟨e, he, hw, v, root, mem⟩, ov_covers_refl q⟩
 
+/-- What the entries `part` keeps of a row select in an activation only narrows
+at the running strand's row. -/
+theorem row_narrow {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} (part : Body Ty) (a : ActId) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) :
+    WritesNarrow (writeEntryPlaces m.store part a) (writeEntryPlaces u part a) :=
+  narrow_of_within (within_writes.row reach run res)
+
 /-- What a waiting frame's callee may write only narrows at a step of any
 strand of a reached machine. -/
 theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : ActId} {d : Place}

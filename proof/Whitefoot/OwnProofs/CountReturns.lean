@@ -287,7 +287,8 @@ theorem Taken.joined {v : Owned} (T : Taken R m st f [] u evs (.ret r) M1 fn j b
 returns. -/
 theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ : Ty}
     (T : Taken R m st f (g :: rest) u evs (.ret r) M1 fn j b node hist hist' m₂) (back : Whole R st.id m m₂ hist')
-    {st' : Strand P} (here : st' ∈ m₂.strands) (frames : st'.frames = g :: rest) {d : Place} (mem : d ∈ f.dests)
+    {st' : Strand P} (here : st' ∈ m₂.strands) (frames : st'.frames = g :: rest)
+    (olds : ∀ y ∈ m₂.strands, ∀ c ∈ y.frames, ∃ z ∈ m.strands, ∃ h ∈ z.frames, h.act = c.act) {d : Place} (mem : d ∈ f.dests)
     (target : (∃ a x, d.root = .binding a x) ∨ ∃ o, d.root = .state o) {s t : Store}
     (dropped : s = u.dropActivation f.act) (written : s.put d (some (.owned v)) = some t) (stored : m₂.store = t)
     (one : b.results = [t₁]) (good : ∀ H, hist' = some H → GoodHeld R.tc H t₁ (.owned v))
@@ -339,7 +340,18 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
           (root_named T.reach back.names.1 T.row.hmem (waits k hk) point' root).decl body' decl
         exact ⟨t₁, typeUnder_walk (fun w hw => by rw [at_] at hw ⊢; exact (kept k hk x).trans hw) under, good⟩
       · cases rooted
-    · cases rooted
+    · -- a binding of the entry's caller, which no frame runs, has its caller's type
+      rcases root with ⟨z, hz, c, hc, act, _⟩ | outer
+      · obtain ⟨w, hw, h, hh, same⟩ := olds z hz c hc
+        rw [← act, ← same, StackOrder.callerTy_none T.reach hw hh x] at rooted
+        cases rooted
+      · obtain rfl := Option.some.inj (outer.symm.trans rooted)
+        refine ⟨t₁, typeUnder_walk (fun w hw => ?_) under, good⟩
+        rw [at_] at hw ⊢
+        rw [dropped]
+        refine (FrameStep.root?_drop_other _ _ fun n eq => ?_).trans hw
+        rw [(Root.binding.inj eq).1, StackOrder.callerTy_none T.reach T.row.hmem T.top x] at rooted
+        cases rooted
   · rw [at_] at rooted root
     simp only [stackRootTy] at rooted
     obtain ⟨k, hk, found⟩ := List.exists_of_findSome?_eq_some rooted
@@ -462,18 +474,23 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
             cases wrote
             refine T.received back (st' := { st with frames := g :: rest, steps := st.steps + 1 }) (by
                 rw [strands]
-                exact List.mem_map.mpr ⟨st, T.row.hmem, by simp⟩) rfl (List.mem_of_getElem? hd) (target _ hw)
+                exact List.mem_map.mpr ⟨st, T.row.hmem, by simp⟩) rfl (fun y hy c hc => by
+                rw [strands] at hy
+                rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy, _⟩
+                · exact ⟨st, T.row.hmem, c, by rw [T.row.hfr]; exact List.mem_cons_of_mem _ hc, rfl⟩
+                · exact ⟨y, hy, c, hc, rfl⟩) (List.mem_of_getElem? hd) (target _ hw)
               nstore put ?_ one good before
             rw [eq]
             exact (show y.store = _ from wrote_store made put)
           · cases wrote
       have all := dropped.trans (writes_into T.writes _ (dropped.unique T.unique) wrote (T.count.out T.row.hmem dropped)
         (fun w hw a x root => by
-          have act := return_act T.run T.running T.row.hfr rfl (at' w hw) root
-          obtain ⟨k, hk, rfl⟩ := List.mem_map.mp act
-          exact ExitHistory.frame_ids T.reach T.live T.row.hmem k (by
+          have top : f ∈ st.frames := by
             rw [T.row.hfr]
-            exact List.mem_cons_of_mem _ hk))
+            exact List.mem_cons_self
+          have near := (StackOrder.destsBelow T.reach T.row.hmem f top w.1 (at' w hw)).1
+          rw [root] at near
+          exact near.1.trans (ExitHistory.frame_ids T.reach T.live T.row.hmem f top))
         (pairwise_zip _ _ (saved.1.distinct.imp fun ne => ov_overlaps_of_root ne))
         (fun w hw o => quiet_count (by
           rw [nstore]
