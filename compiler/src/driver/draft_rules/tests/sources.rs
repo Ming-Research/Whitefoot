@@ -626,8 +626,8 @@ fn a_function_with_a_goal_not_judged_stops_or_is_definitely_rejected() {
         ("a goal that holds", probe("(loose: Loose)", "  let n = 4_u64;\n  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
         ("a goal that need not hold", probe("(loose: Loose, n: u64)", "  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
         (
-            "a goal not proved after one not judged",
-            probe(made, &format!("{branch}  invariant high: n <= 5_u64;\n")),
+            "a goal not proved beside one not judged",
+            probe(made, &format!("  invariant high: n <= 5_u64;\n{branch}")),
             "invariant low: m <= 5_u64;",
         ),
     ] {
@@ -637,7 +637,7 @@ fn a_function_with_a_goal_not_judged_stops_or_is_definitely_rejected() {
         assert_eq!(&source[span(&failure)], clause, "{name}: {failure}");
         assert_eq!(made_of, [Decision::Unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause)], "{name}");
     }
-    let refuted = probe(made, &format!("{branch}  let k = 6_u64;\n  invariant high: k <= 5_u64;\n"));
+    let refuted = probe(made, &format!("  let k = 6_u64;\n  invariant high: k <= 5_u64;\n{branch}"));
     let unselected = format!("{LOOSE}fn probe(loose: Loose) -> r: Option<u64> pure contract {{\n  ensures when Some(value: v): v <= 5_u64;\n}} {{\n  let n = 4_u64;\n  invariant low: n <= 5_u64;\n  return None<u64>();\n}}\n{MAIN}");
     for (name, source, rule) in [("a goal refuted", refuted, "REL-6"), ("a postcondition no exit selects", unselected, "REL-5")] {
         let (verdict, made_of) = probed(&source);

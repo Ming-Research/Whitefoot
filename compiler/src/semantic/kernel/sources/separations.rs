@@ -14,7 +14,6 @@ use super::contracts::{Binder, started};
 use super::derivation::Derivation;
 use super::obligations::{self, RecordKind};
 use super::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
-use crate::NodePath;
 use crate::diagnostic_repairs::SeparationForm;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey};
 use crate::semantic::CheckedPlaceRoot;
