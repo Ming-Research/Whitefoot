@@ -198,8 +198,11 @@ named constants hold at the start of an execution.
   statement is a local invariant exactly where it is written as one, each
   measure they name read as one by the types the program gives the names in
   scope there (`HeadersRead`, `LocalsRead`) [REL-1, GRAM-13].
-- `constants`: a constant folded to an integer is bound to it at the start
-  [CONST-2]. -/
+- `constants`: a named constant is bound at the start to a value of its type,
+  the integer it is folded to where it is folded to one, and its type is no
+  reference's [CONST-2].
+- `counts`: each value of `u64` is a value of the type a length is read at
+  [MSR-1]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -245,8 +248,10 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
   headers : HeadersRead src prm sp
   locals : LocalsRead src prm sp
-  constants : ∀ (x : String) (ty : σ.Ty) (z : Int), σ.constant x = some (ty, some z) →
-    ∃ bits signed, (x, Owned.int bits signed z) ∈ bound ∧ σ.typed (.int bits signed z) ty = true
+  constants : ∀ (x : String) (ty : σ.Ty) (k : Option Int), σ.constant x = some (ty, k) →
+    σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
+      ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
+  counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
 
 end Types
 
