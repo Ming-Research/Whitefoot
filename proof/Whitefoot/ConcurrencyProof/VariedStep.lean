@@ -86,6 +86,10 @@ theorem commits (h : Vary V ks ls m n) (es : List Effect) : Vary V ks ls (commit
   obtain ⟨t, rfl, al⟩ := h.out
   exact .of (t := t) rfl al
 
+theorem obj (h : Vary V ks ls m n) (o : ObjId) : n.obj? o = m.obj? o := by
+  obtain ⟨_, rfl, _⟩ := h.out
+  rfl
+
 theorem claims (h : Vary V ks ls m n) (xs : List Access) : Vary V ks ls (m.noteClaims xs) (n.noteClaims xs) := by
   unfold Machine.noteClaims
   induction xs generalizing m n with
@@ -120,10 +124,6 @@ theorem strand (h : Vary V ks ls m n) (x : StrandId) : n.strand? x = m.strand? x
   rfl
 
 theorem strands (h : Vary V ks ls m n) : n.strands = m.strands := by
-  obtain ⟨_, rfl, _⟩ := h.out
-  rfl
-
-theorem obj (h : Vary V ks ls m n) (o : ObjId) : n.obj? o = m.obj? o := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
@@ -924,7 +924,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
       have origin : m.originOf s = f.origin := by
         simp only [Machine.originOf, found, Strand.origin, frames]
       have control := (Goes.walk c env s _).controls (Goes.refl _) found frames raw hid rfl rfl origin rfl
-        mode rfl (fun _ all => own_execRow_finishes _ all row) active rfl rfl
+        rfl rfl (fun _ all => own_execRow_finishes _ all row) active rfl rfl
         (fun y => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl) owed mode rfl
       have quiet₁ := quiet.back control (opened.goes step)
       have free : ∀ z ∈ RowEvent.accesses evs, V z.place.root = false := by
@@ -944,7 +944,7 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
           exact quiet₁
         exact emitted.new ⟨opened.record, opened.old⟩ (List.mem_map.mpr ⟨_, hv, rfl⟩)
       obtain ⟨u, row', al⟩ := h.store.row _ row free
-      simp only [row']
+      rw [row']
       have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
       refine controlAlike base raw (opened.goes step) quiet fits.binds ?_ live ?_ inOrder
       · have counts : ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
@@ -968,7 +968,6 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
       rw [waits]
       split at raw <;> try contradiction
       rename_i done
-      simp only [done]
       split at raw <;> try contradiction
       rename_i m₂ reduced
       split at raw <;> try contradiction
@@ -1010,7 +1009,6 @@ theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : st
     case host k dest ws next produced =>
       split at raw <;> try contradiction
       rename_i v
-      dsimp only
       split at raw <;> try contradiction
       rename_i m₂ first
       cases raw
