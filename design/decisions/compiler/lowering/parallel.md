@@ -53,6 +53,11 @@ No two members of an overlap group pair a released place with an overlapping bor
 - replaced: Comparing places with an unproved overlap oracle was on main; the owner changed it, because it serialized sibling calls on proved-disjoint ranges of an owning-element run, and Snowghost's layout lost its four-thread parallelism.
 - replaced: Ordering a loaded owner slot against every overlapping release, below it as well, was on main; the owner changed it, because storage below the slot lies in the block it points to, a release frees only its own subtree, and the rule serialized Snowghost's sibling-field swaps.
 
+### decision lowering-reads-one-table-no-checker-forms
+Lowering reads overlaps, loop splits and storage conflicts from one table formed from the checked body; a checker only says what is permitted, which cells iterations share and which storage is apart.
+- rejected: an agent proposed moving the active checker's code that forms this data to other files as it is; the architect rejected it for the owner, because loop data is tangled with the old judgment and its proofs, so the active checker still could not be deleted cleanly at the switch.
+- rejected: an agent proposed the same table with the new checker's answers left to the switch; the architect rejected it for the owner, because the missing answers would surface while verdicts change too, and the cause of a difference would be harder to find.
+
 ### decision permission-evidence-is-pair-scoped
 Permission reads the recorded separations and what each proof rests on, and asks a certificate, a fixed number of times, which inner layers it holds beside; an answer only takes permission away.
 - rejected: an agent proposed a function-wide EFF-5 ledger of footprints; the owner rejected it, because a union of footprints loses the statement each came from, and the independence of adjacent pairs is not transitive.
