@@ -309,7 +309,6 @@ structure Judges (c : Ctx Ty) (a b : AState Ty) (gone : List String) (p : RPlace
   named : Named c a p
   captured : ∀ y, Captured c p y → a.readable y = true ∧ y ∉ gone
 
-omit [DecidableEq Ty] in
 /-- Each reference variable the reads of the place go through is valid before
 the event. -/
 theorem Judges.valid {p : RPlace Ty} (U : Judges c a b gone p) (x : String) (through : Through c p x) :
@@ -318,7 +317,6 @@ theorem Judges.valid {p : RPlace Ty} (U : Judges c a b gone p) (x : String) (thr
   · exact U.operands.restricts.valid x (U.ready.1 x holder)
   · exact U.operands.restricts.valid x (U.keys x key)
 
-omit [DecidableEq Ty] in
 theorem Judges.no_state {p : RPlace Ty} (U : Judges c a b gone p) : ∀ z, p.root ≠ .state z := by
   intro z hz
   rcases U.named.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at hz <;> cases hz
@@ -483,7 +481,7 @@ theorem writes_go {Q : Prop} (H : Handles kw c a e left sa Q) {tail l : List (SA
   H.writes (all sa (by rw [rest]; simp))
 
 /-- The operands an event passes, and what it does after them. -/
-theorem args_split (J : EventJudged c a e) (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
+theorem args_split (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
     (made : ∀ kw k, evAccesses kw c a k e =
       xs.flatMap (RowTail.argAccesses kw c a) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom c xs a []).2 = [])
@@ -509,7 +507,7 @@ theorem leaves_split (J : EventJudged c a e) (ls : List (Leaf Ty)) (rest : ReadW
     Q ∨ ∃ l, left = ls.flatMap (leafAccesses kw c a) ++ l ∧
       rest kw n = l ++ sa :: right := by
   rw [leaves_accesses]
-  refine args_split J (ls.map .own) rest (fun kw k => by rw [← leaves_accesses]; exact made kw k) ?_ ?_ eq H
+  refine args_split (ls.map .own) rest (fun kw k => by rw [← leaves_accesses]; exact made kw k) ?_ ?_ eq H
   · rw [← leaves_args]
     exact clean
   · intro x hx p hp
@@ -649,7 +647,7 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
     have ok : (RowEditEvents.argsFrom c args a []).2 = [] := by
       simp only [evStep, callStep] at clean
       cases x <;> exact (List.append_eq_nil_iff.mp clean).1
-    rcases args_split J args (fun _ _ => if tail then (List.range args.length).map fun i =>
+    rcases args_split args (fun _ _ => if tail then (List.range args.length).map fun i =>
         ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ else [])
       (fun _ _ => rfl) ok
       (fun y hy p hp => List.mem_append_right _ (List.mem_filterMap.mpr ⟨y, hy, by
@@ -900,6 +898,7 @@ theorem argument_state (J : EventJudged c a (.update p f args ws)) {l r : List (
     (List.mem_append_right _ (List.mem_singleton_self _)) (by simp [take]) (List.any_eq_true.mpr ⟨m, hm, ?_⟩) cap
   simp [root]
 
+omit [DecidableEq Ty] in
 /-- The argument that makes an access after the target's, and the accesses made
 before it. -/
 theorem argument_split {l₁ : List (SAccess Ty)} (before₁ : left = resolveAccesses kw c a p ++ targetAccess c a p :: l₁)
@@ -976,9 +975,11 @@ event judges where it has done no more than `Since` says. -/
 def OfJudged (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (left : List (SAccess Ty)) (sa : SAccess Ty) : Prop :=
   ∃ b gone p, Judges c a b gone p ∧ Since c a gone p left ∧ Names kw c a p sa
 
+omit [DecidableEq Ty] in
 theorem Struck.append {xs ys : List (SAccess Ty)} (hx : Struck gone xs) (hy : Struck gone ys) : Struck gone (xs ++ ys) :=
   fun s hs nonread => (List.mem_append.mp hs).elim (fun h => hx s h nonread) fun h => hy s h nonread
 
+omit [DecidableEq Ty] in
 theorem Struck.reads {xs : List (SAccess Ty)} (h : ∀ s ∈ xs, s.kind = .read) : Struck gone xs :=
   fun s hs nonread => absurd (h s hs) nonread
 
@@ -1066,22 +1067,22 @@ theorem judged_place (J : EventJudged c a e) (eq : evAccesses kw c a n e = left 
       whole H with go | ⟨l, before, rest⟩
     · exact go
     rcases resolve_split (FirstEvent.access okq) (no_part okq) (J.named q (by simp [Ev.places])) before
-      (fun s hs => resolveAccesses_read hs) rest H with go | ⟨l', rfl, rest⟩
+      (fun s hs => resolveAccesses_read hs) rest H with go | ⟨l', rfl, last⟩
     · exact go
     rcases l' with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, l'⟩⟩⟩⟩ <;>
-      simp only [List.cons_append, List.nil_append, List.cons.injEq] at rest
+      simp only [List.cons_append, List.nil_append, List.cons.injEq] at last
     · refine H.takes p .read false (by simp) (FirstEvent.access okp) (no_part okp) (J.named p (by simp [Ev.places])) ?_
-        rest.1.symm
+        last.1.symm
       rw [before]
       exact quiet (quiet (by simp))
-    · obtain ⟨rfl, here, _⟩ := rest
+    · obtain ⟨rfl, here, _⟩ := last
       refine H.takes q .read false (by simp) (FirstEvent.access okq) (no_part okq) (J.named q (by simp [Ev.places])) ?_
         here.symm
       rw [before]
       exact quiet (quiet (by simp))
-    · exact absurd rest.2.2.1 no
-    · exact absurd rest.2.2.2.1 no
-    · simp at rest
+    · exact absurd last.2.2.1 no
+    · exact absurd last.2.2.2.1 no
+    · simp at last
   | pop q x =>
     obtain ⟨ready, parts, named, t, ty, typed⟩ := pop_ready J
     have whole := eq

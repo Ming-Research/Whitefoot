@@ -270,7 +270,7 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
   obtain ⟨tail, made, first⟩ := assign_shape I
   have accepted := d.clean I.split
   have H := R.handles I owned eq count T
-  rcases args_split I.judged (s.leaves.map .own) _ made clean places eq H with done | ⟨l, before, rest⟩
+  rcases args_split (s.leaves.map .own) _ made clean places eq H with done | ⟨l, before, rest⟩
   · exact done
   have parts : namesPart p = false := by
     have typed := I.typed.1
