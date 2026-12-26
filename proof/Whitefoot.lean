@@ -516,6 +516,7 @@ import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -1289,6 +1290,7 @@ import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
+import Whitefoot.DescribeProof.ClauseReads.RootsExit
 import Whitefoot.DescribeProof.ClauseReads.RootsHeld
 import Whitefoot.DescribeProof.ClauseReads.RootsJudged
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
@@ -1299,9 +1301,16 @@ import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Stores
+import Whitefoot.DescribeProof.Forms.Unreferred
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
+import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.Forms.Params
+import Whitefoot.DescribeProof.Forms.Arms
+import Whitefoot.DescribeProof.Forms.Leaving
+import Whitefoot.DescribeProof.Forms.Plain
+import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
