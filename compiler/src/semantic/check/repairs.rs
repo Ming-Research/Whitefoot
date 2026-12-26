@@ -190,23 +190,20 @@ pub(super) fn effect_row_repair(expected: &str) -> String {
 
 /// [EFF-1] a write entry for a measure other than a window's `len`: `instead`
 /// is the entry a function that changes the measure writes in its place, and
-/// none where the row writes that already. A `page_count` is one path with the
-/// length that takes its place, though it is not spelled below it. `windows`
+/// none where the row writes that already. Where that is a paged window's
+/// length, `page_count` is the path of its page count, one path with the
+/// length though it is not spelled below it. `windows`
 /// are those of which `instead` names a part or a page and whose length no
 /// entry before this one names.
 pub(super) fn written_measure_repair(
     path: &str,
     instead: Option<&str>,
-    page_count: bool,
+    page_count: Option<&str>,
     windows: &[&str],
 ) -> String {
     match instead {
         Some(instead) => {
-            let count = if page_count {
-                format!(" or for `{path}`")
-            } else {
-                String::new()
-            };
+            let count = page_count.map_or_else(String::new, |count| format!(" or for `{count}`"));
             let lengths = if windows.is_empty() {
                 String::new()
             } else {

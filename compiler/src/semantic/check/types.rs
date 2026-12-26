@@ -2670,6 +2670,9 @@ impl<'unit> TypeContext<'unit> {
         let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
         let (_, holder) = path.steps.split_last().ok_or(invalid)?;
         let (holder_text, _) = text.rsplit_once('.').ok_or(invalid)?;
+        // A length that takes the entry's place covers a read of the page
+        // count too, which is one path with it.
+        let mut page_count = None;
         let (steps, instead) = match measure {
             EndMeasure::PageCount | EndMeasure::PageLength => {
                 let window = if measure == EndMeasure::PageLength {
@@ -2680,6 +2683,7 @@ impl<'unit> TypeContext<'unit> {
                 let (window_text, _) = text.rsplit_once(".pages").ok_or(invalid)?;
                 let mut steps = window.to_vec();
                 steps.push(CheckedEffectStep::Measure(CheckedMeasure::Length));
+                page_count = Some(format!("{window_text}.pages.len"));
                 (steps, format!("{window_text}.len"))
             }
             EndMeasure::Allocated | EndMeasure::SegmentLength => {
@@ -2725,7 +2729,7 @@ impl<'unit> TypeContext<'unit> {
                 mechanical_fix: super::repairs::written_measure_repair(
                     text,
                     (!written).then_some(instead.as_str()),
-                    measure == EndMeasure::PageCount,
+                    page_count.as_deref(),
                     &unnamed,
                 ),
             },

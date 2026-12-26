@@ -600,7 +600,7 @@ fn main() -> status: std::process::ExitStatus pure {
         sentences: &[
             "]: InvalidEffectRow\n",
             "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
-            "\n  mechanical_fix: if the function changes `p.pages[k].len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
+            "\n  mechanical_fix: if the function changes `p.pages[k].len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len` or for `p.pages.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
             br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next) contract {
