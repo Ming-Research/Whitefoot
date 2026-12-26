@@ -95,7 +95,7 @@ theorem settled_off {r : Root} {s t : Store} (agree : AgreeOff r s t) {st : Stat
     exact off x (.inl mem) ((covers_iff.1 over).1.trans e)
   refine ⟨targetAt_moved ?_ ?_ ?_ was.at_, fun x mem => placed x (off _ (.inr (places_held mem))) (was.places x mem),
     fun x mem one => was.word x mem (wordlike_off agree.symm (fun y ty ne => (same y ty ne).2)
-      (off _ (.inr (places_held mem))) one), ?_, ?_⟩
+      (off _ (.inr (places_held mem))) one), ?_, ?_, was.proper, was.slots⟩
   · intro p0 ver baseTy parent q0 x _ _ _ _ _ sel mem over
     exact selected_off agree sel (above q0 ⟨x, mem, over⟩)
   · intro par way sourceTy g q ks _ _ _ eq sel
