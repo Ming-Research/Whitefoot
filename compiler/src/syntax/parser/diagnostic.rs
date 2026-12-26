@@ -121,7 +121,7 @@ pub(crate) fn qualified_value_fix(path: &str, root: &str, name: &str) -> String 
         )
     };
     format!(
-        "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `{name}` here, add `alias {name} = {path};` to this record's alias header and write `{name}` in place of `{path}` [MOD-4]{root_spelling}; a const of this record's own module is written `{name}` with no alias"
+        "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `{name}` here, add `alias {name} = {path};` to this record's alias header and write `{name}` in place of `{path}` [MOD-4]{root_spelling}; a const of this record's own module is written `{name}` with no alias"
     )
 }
 

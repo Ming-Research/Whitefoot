@@ -660,7 +660,7 @@ mod tests {
     }
 
     /// Whether the module whose interface and definition have these two
-    /// headers is refused for their difference [MOD-7], and how many tokens
+    /// headers is refused for their difference [MOD-15], and how many tokens
     /// were compared.
     fn compared(interface: &[String], definition: &[String]) -> (bool, usize) {
         let limits = CompilerLimits::default();
@@ -697,10 +697,10 @@ mod tests {
             .and_then(|failure| failure.rule_id());
         let tokens = counted::take();
         assert!(tokens > 0, "the two headers are compared: {refused:?}");
-        (refused == Some("MOD-7"), tokens)
+        (refused == Some("MOD-15"), tokens)
     }
 
-    /// [MOD-7] each definition of a chain, an element at the one before it
+    /// [MOD-15] each definition of a chain, an element at the one before it
     /// taken twice, adds the same few tokens to the comparison.
     #[test]
     fn a_chain_of_definitions_adds_the_same_tokens_at_each() {
@@ -721,7 +721,7 @@ mod tests {
         }
     }
 
-    /// [MOD-7] a use of a definition compares as its atom, however far down a
+    /// [MOD-15] a use of a definition compares as its atom, however far down a
     /// chain it stands: the atom written in place of one use corresponds, and
     /// a chain whose first definition differs does not.
     #[test]

@@ -690,7 +690,7 @@ entry small = pkg::main;
         library: &[],
         rule: "MOD-5",
         sentences: &[
-            "\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::data::marker;` to this record's alias header and write `marker` in place of `pkg::data::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
+            "\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::data::marker;` to this record's alias header and write `marker` in place of `pkg::data::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
         ],
         repaired: &[&[(
             "main.wf",

@@ -204,24 +204,26 @@ mod tests {
         assert_eq!(nominals.len(), count);
     }
 
-    /// [TYPE-9]: the three nominals are exactly the shapes the rule names,
-    /// read out of its own text rather than pinned by hand. The sentence that
-    /// names them also states the count, so a shape entering or leaving the
-    /// table is read here and not counted by hand.
+    /// The storage nominals are the forms that have a storage shape, read out
+    /// of the shape-operation table's own rows [TYPE-12]: every form that the
+    /// prelude declares with an element of a type parameter and a subscript.
     #[test]
     fn storage_nominals_match_the_active_specification() {
-        let body = crate::ACTIVE_KERNEL_SPEC_TEXT
-            .split_once("[TYPE-9] Five storage shapes and one cell.")
-            .expect("exact TYPE-9 opening")
+        let table: Vec<&str> = crate::ACTIVE_KERNEL_SPEC_TEXT
+            .split_once("| Type form | Parts |")
+            .expect("the type table")
             .1
-            .split_once("\n\n")
-            .expect("exact TYPE-9 body")
-            .0;
+            .lines()
+            .skip(2)
+            .take_while(|line| line.starts_with("| "))
+            .collect();
         let (shapes, measured) = CONTAINER_NOMINALS.split_at(5);
         for nominal in shapes {
             assert!(
-                body.contains(&format!("`{}<", nominal.spelling)),
-                "TYPE-9 does not name {}",
+                table
+                    .iter()
+                    .any(|row| row.contains(&format!("`{}<", nominal.spelling))),
+                "TYPE-12 has no row for {}",
                 nominal.spelling
             );
         }
@@ -233,11 +235,6 @@ mod tests {
                 crate::ACTIVE_KERNEL_SPEC_TEXT
                     .contains(&format!("opaque nocopy struct {}", nominal.spelling)),
                 "PRE-1 does not declare {}",
-                nominal.spelling
-            );
-            assert!(
-                !body.contains(&format!("`{}", nominal.spelling)),
-                "TYPE-9 names {}, which is no storage shape",
                 nominal.spelling
             );
         }
@@ -255,9 +252,7 @@ mod tests {
                 .any(|nominal| nominal.spelling == CELL_NOMINAL.spelling)
         );
         assert_eq!(container_nominal(CELL_NOMINAL_ID), Some(&CELL_NOMINAL));
-        assert!(crate::ACTIVE_KERNEL_SPEC_TEXT.contains(
-            "`Box<T>` is the prelude's opaque struct `opaque nocopy struct Box<T> { inner: T; }`"
-        ));
+        assert!(crate::ACTIVE_KERNEL_SPEC_TEXT.contains("opaque nocopy struct Box<T> {\n"));
     }
 
     /// x1 [TYPE-2, PRE-1]: the four storage shapes are prelude declarations

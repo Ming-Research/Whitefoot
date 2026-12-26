@@ -209,7 +209,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "MOD-5",
         sentences: &[
             "qualified-const-in-a-set.wf:3:22: error[MOD-5]: UnexpectedToken\n",
-            "\n  marker:                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  expected: [\"::\", \"(\"]\n  found: \"pkg::qualified_source::marker\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
+            "\n  marker:                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  expected: [\"::\", \"(\"]\n  found: \"pkg::qualified_source::marker\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
         ],
     },
     Probe {
@@ -226,7 +226,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "GRAM-9",
         sentences: &[
             "qualified-const-as-an-argument.wf:6:27: error[GRAM-9]: UnexpectedToken\n",
-            "\n  found: \"pkg::\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
+            "\n  found: \"pkg::\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
         ],
     },
     // -------------------------------------------------------------------

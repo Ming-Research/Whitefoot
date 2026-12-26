@@ -671,11 +671,11 @@ return unit;
 fn everything<T: drop, S>(x: i32, shared: &i32, run: &Slots<i32, 4>, part: &[i32])
 -> result: unit reads(shared), reads(handle.Some.value), writes(run[index]), writes(part[lo..hi])
 contract {
-define pre = 0_i32 +wrap 1_i32;
-define post = 0_i32 +wrap 1_i32;
+define pre = 0_i32 + 1_i32;
+define post = 0_i32 + 1_i32;
 requires pre;
 requires pre /defined post;
-requires held(shared, part);
+requires band(pre <= post, bnot(pre == post));
 requires forall ordered(k in 0_u64..2_u64, m in k..4_u64) when k < m, run[k] != 0_i32, run[m] is not None: run[k] <= run[m], 0_u64 <= k, run[k] is Some;
 ensures when Some(value: routed): routed;
 ensures 2_i32 * routed + 1_i32 <= post - 1_i32;
@@ -694,6 +694,7 @@ let payload_read = made.Some.value;
 let entry_read = entry(directory).len;
 let loaded = table[ordinary];
 let compared = ordinary < moved;
+let both = band(compared, compared);
 let least = imin(ordinary, moved);
 let chosen = if compared { give ordinary; } else { give moved; }
 set pointer^.field = ordinary;
@@ -712,14 +713,14 @@ invariant limit: index + 1_u64 * (1_u64) <= 2_u64,
 invariant forall prefix(q in 0_u64..index): run[q] == 0_i32,
 apart(first, second) {
 use ordered(first, second);
-use limit;
+use (index <= 1_u64);
 }
 ) {
 break @range;
 }
 invariant parser_proof: ordinary + 1_i32 <= moved + 1_i32 {
 use (ordinary <= moved);
-use 2 times (0_i32 <= 0_i32);
+use ordinary times (0_i32 <= 0_i32);
 }
 let named = ordinary;
 let (kept, spare) = split(taken: move run);
@@ -795,7 +796,7 @@ fn main() -> result: unit pure {}
                 )
             })
     );
-    for production in productions(crate::RuleSet::Active) {
+    for production in productions(crate::RuleSet::Draft) {
         let present = parsed
             .tree
             .elements
@@ -810,7 +811,7 @@ fn main() -> result: unit pure {}
             });
         assert!(present, "fixture omitted {production:?}");
     }
-    assert_eq!(productions(crate::RuleSet::Active).len(), 103);
+    assert_eq!(productions(crate::RuleSet::Draft).len(), 102);
     assert_eq!(
         parsed
             .tree
@@ -836,7 +837,7 @@ fn main() -> result: unit pure {}
     ) else {
         panic!("the all-production derivation must pass the independent shape finalizer");
     };
-    assert!(finalized.node_count() >= productions(crate::RuleSet::Active).len());
+    assert!(finalized.node_count() >= productions(crate::RuleSet::Draft).len());
 }
 
 const ORDINARY_INPUTS_ENTRY: &[u8] =
@@ -863,32 +864,9 @@ const BODY_CHECK_STATEMENT: &[u8] =
 
 const UNIFIED_CONTRACT: &[u8] = b"fn probe(value: i32) -> result: i32 pure contract {\n  define admitted = value == value;\n  requires admitted;\n  ensures result == value;\n} {\n  return value;\n}\n";
 
-#[test]
-fn held_requirements_parse_in_declarations_and_function_formals() {
-    for source in [
-        b"fn observe(value: &u64) -> result: u64 reads(value) contract {\n  requires held(value);\n} {\n  return value^;\n}\n".as_slice(),
-        b"fn observe(left: &u64, right: &u64) -> result: u64 reads(left), reads(right) contract {\n  requires held(left, right);\n} {\n  return left^;\n}\n".as_slice(),
-        b"interface Observation {\n  fn observe(value: &u64) -> result: u64 reads(value) contract {\n    requires held(value);\n  };\n}\n".as_slice(),
-    ] {
-        let outcome = parse_active("held.wf", source);
-        assert!(matches!(outcome, ParseOutcome::Complete(_)), "{outcome:?}");
-    }
-}
-
-#[test]
-fn a_held_group_requires_a_nonempty_comma_separated_parameter_list() {
-    for source in [
-        b"fn observe(value: &u64) -> result: u64 reads(value) contract {\n  requires held();\n} {\n  return value^;\n}\n".as_slice(),
-        b"fn observe(value: &u64) -> result: u64 reads(value) contract {\n  requires held(value,);\n} {\n  return value^;\n}\n".as_slice(),
-    ] {
-        let outcome = parse_active("held.wf", source);
-        assert!(matches!(outcome, ParseOutcome::SourceIssue(_)), "{outcome:?}");
-    }
-}
-
 const COUNTED_RANGE_STATEMENT: &[u8] = b"fn probe(lower: u64, upper: u64) -> result: unit pure {\n  for @range (\n    index in lower..upper,\n    invariant limit: index + 1_u64 * (1_u64) <= upper\n  ) {\n    break @range;\n  }\n  return unit;\n}\n";
 
-const LOCAL_INVARIANT_STATEMENT: &[u8] = b"fn probe(left: i32, right: i32) -> result: unit pure {\n  invariant ordered: left + 1_i32 <= right + 1_i32 {\n    use 2 times (left <= right);\n    use prior_order;\n  }\n  return unit;\n}\n";
+const LOCAL_INVARIANT_STATEMENT: &[u8] = b"fn probe(left: i32, right: i32) -> result: unit pure {\n  invariant ordered: left + 1_i32 <= right + 1_i32 {\n    use left times (left <= right);\n    use prior_order(left);\n  }\n  return unit;\n}\n";
 
 fn parse_active(name: &'static str, source: &'static [u8]) -> ParseOutcome {
     let bundle = bundle(&[SourceInput::new(name, source)]);
@@ -1321,7 +1299,7 @@ fn declaration_and_parameter_optionals_report_their_complete_expected_sets() {
 
 /// The alias repair [MOD-5] a qualified path written where a value stands
 /// carries for `pkg::qualified_source::marker`.
-const QUALIFIED_MARKER_FIX: &str = "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias";
+const QUALIFIED_MARKER_FIX: &str = "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias";
 
 /// The rule, the cited bytes and the repair one rejected source selects.
 fn qualified_value_issue(
@@ -1334,7 +1312,7 @@ fn qualified_value_issue(
     };
     let repair = issue
         .mechanical_fix()
-        .and_then(|fix| fix.sentence(crate::RuleSet::Active, source));
+        .and_then(|fix| fix.sentence(crate::RuleSet::Draft, source));
     (issue.rule(), issue_bytes(source, issue), repair)
 }
 
@@ -1424,7 +1402,7 @@ fn an_ident_rooted_qualified_const_repair_spells_its_root() {
     assert_eq!(
         repair.as_deref(),
         Some(
-            "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `origin` here, add `alias origin = data::origin;` to this record's alias header and write `origin` in place of `data::origin` [MOD-4], spelling `data` as the complete module path it stands for when it is a module alias, since an alias path begins at `pkg`, `std` or a bound package name; a const of this record's own module is written `origin` with no alias"
+            "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `origin` here, add `alias origin = data::origin;` to this record's alias header and write `origin` in place of `data::origin` [MOD-4], spelling `data` as the complete module path it stands for when it is a module alias, since an alias path begins at `pkg`, `std` or a bound package name; a const of this record's own module is written `origin` with no alias"
         )
     );
 }
@@ -1482,7 +1460,7 @@ fn a_qualified_call_is_not_a_qualified_const() {
     assert_eq!(
         issue
             .mechanical_fix()
-            .and_then(|fix| fix.sentence(crate::RuleSet::Active, source))
+            .and_then(|fix| fix.sentence(crate::RuleSet::Draft, source))
             .as_deref(),
         Some(
             "a `call` or `construct` in an atom position does not derive [GRAM-9]: bind the inner call with its own preceding `let` in this body and write that binder in the atom position — `let inner = f(x: 0_u64); let outer = g(y: inner);`"
@@ -1583,23 +1561,6 @@ fn nullable_type_arguments_keep_their_own_prefix_and_the_real_outer_continuation
             "{source:?}"
         );
     }
-}
-
-#[test]
-fn bare_bool_range_guard_rejects_with_the_is_true_repair() {
-    // [GRAM-5, RANGE-1] a guard requires one relation, so
-    // a Bool datum written alone stops at its `:`.
-    let source = b"fn inspect(nodes: &[Bool]) -> result: unit pure contract {\n  requires forall observed(k in 0_u64..nodes^.len) when nodes^[k]: k == k;\n} {\n  return unit;\n}\n".as_slice();
-    let outcome = parse_active("bare-guard.wf", source);
-    let ParseOutcome::SourceIssue(issue) = outcome else {
-        panic!("a lone expression as a guard must reject: {outcome:?}");
-    };
-    assert_eq!(issue.rule(), SyntaxRule::Gram5);
-    assert_eq!(issue_bytes(source, issue), b":");
-    assert!(
-        format!("{issue:?}").contains("`is True`"),
-        "the diagnostic names the `is True` spelling: {issue:?}"
-    );
 }
 
 /// [GRAM-5, RANGE-1] the suffix is parsed in guards and ordinary relations

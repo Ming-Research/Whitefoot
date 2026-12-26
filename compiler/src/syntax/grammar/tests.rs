@@ -67,50 +67,28 @@ fn written_name(production: Production) -> String {
     name
 }
 
-/// The occurrences marked atom-only are the ones each specification's GRAM-9
+/// The occurrences marked atom-only are the ones the specification's GRAM-9
 /// table lists, no more and no fewer.
 #[test]
 fn atom_only_provenance_matches_the_gram9_occurrence_table() {
-    for (rules, specification, expected, total) in [
-        (
-            RuleSet::Active,
-            crate::ACTIVE_KERNEL_SPEC_TEXT,
-            &[
-                (Production::AtomList, 2),
-                (Production::Fieldinit, 1),
-                (Production::InfixTail, 1),
-                (Production::Psuffix, 1),
-                (Production::RangeTail, 1),
-                (Production::ForBinding, 2),
-                (Production::RangeBinder, 2),
-            ],
-            10,
-        ),
-        (
-            RuleSet::Draft,
-            include_str!("../../../../spec/next/kernel-spec.md"),
-            &[
-                (Production::AtomList, 2),
-                (Production::Fieldinit, 1),
-                (Production::InfixTail, 1),
-                (Production::TruthApply, 2),
-                (Production::Psuffix, 1),
-                (Production::RangeTail, 1),
-                (Production::ForBinding, 2),
-            ],
-            10,
-        ),
-    ] {
-        let mut listed = gram9_owners(specification);
-        listed.sort();
-        let mut owners = expected
-            .iter()
-            .map(|(production, _)| written_name(*production))
-            .collect::<Vec<_>>();
-        owners.sort();
-        assert_eq!(owners, listed, "{rules:?}");
-        marks(rules, expected, total);
-    }
+    let expected = [
+        (Production::AtomList, 2),
+        (Production::Fieldinit, 1),
+        (Production::InfixTail, 1),
+        (Production::TruthApply, 2),
+        (Production::Psuffix, 1),
+        (Production::RangeTail, 1),
+        (Production::ForBinding, 2),
+    ];
+    let mut listed = gram9_owners(crate::ACTIVE_KERNEL_SPEC_TEXT);
+    listed.sort();
+    let mut owners = expected
+        .iter()
+        .map(|(production, _)| written_name(*production))
+        .collect::<Vec<_>>();
+    owners.sort();
+    assert_eq!(owners, listed);
+    marks(RuleSet::Draft, &expected, 10);
 }
 
 fn marks(rules: RuleSet, expected: &[(Production, usize)], total: usize) {
@@ -782,99 +760,64 @@ fn fixed_terminal_inventory_follows_first_grammar_occurrence() {
     assert_eq!(draft, expected);
 }
 
-/// Each grammar holds the productions its own specification's `wf-ebnf`
-/// fences define, in their order, and every node, terminal and decision its
-/// productions reach is its own: a name or word of the other grammar alone is
-/// not in it.
+/// The grammar holds the productions the specification's `wf-ebnf` fences
+/// define, in their order, and every node, terminal and decision its
+/// productions reach is its own.
 #[test]
-fn each_grammar_is_its_own_specification_s() {
-    let written = |specification: &str| -> Vec<String> {
-        let mut names = Vec::new();
-        let mut inside = false;
-        for line in specification.lines() {
-            if line.starts_with("```") {
-                inside = line.starts_with("```wf-ebnf ");
-            } else if inside
-                && let Some((name, _)) = line.split_once(":=")
-                && name
-                    .trim()
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
-            {
-                names.push(name.trim().to_owned());
-            }
+fn the_grammar_is_the_specification_s() {
+    let rules = RuleSet::Draft;
+    let mut written = Vec::new();
+    let mut inside = false;
+    for line in crate::ACTIVE_KERNEL_SPEC_TEXT.lines() {
+        if line.starts_with("```") {
+            inside = line.starts_with("```wf-ebnf ");
+        } else if inside
+            && let Some((name, _)) = line.split_once(":=")
+            && name
+                .trim()
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+        {
+            written.push(name.trim().to_owned());
         }
-        names
-    };
-    for (rules, specification, absent) in [
-        (
-            RuleSet::Active,
-            crate::ACTIVE_KERNEL_SPEC_TEXT,
-            [
-                Production::Relation,
-                Production::TruthCall,
-                Production::TruthRow,
-                Production::TruthApply,
-            ]
-            .as_slice(),
-        ),
-        (
-            RuleSet::Draft,
-            include_str!("../../../../spec/next/kernel-spec.md"),
-            [
-                Production::ClauseExpr,
-                Production::RangeRelation,
-                Production::RangeVariant,
-                Production::HeldClause,
-                Production::UsePremise,
-            ]
-            .as_slice(),
-        ),
-    ] {
-        let own = super::productions(rules);
-        let names = own
-            .iter()
-            .map(|name| written_name(*name))
-            .collect::<Vec<_>>();
-        assert_eq!(names, written(specification), "{rules:?}");
-        for production in absent {
-            assert_eq!(production.root(rules), None);
-            assert_eq!(production.owner(rules), None);
-        }
-        let mut reached = Vec::new();
-        for production in own {
-            assert!(production.owner(rules).is_some(), "{production:?}");
-            let mut stack = vec![production.root(rules).expect("a production of its grammar")];
-            while let Some(id) = stack.pop() {
-                let node = grammar_node(id).expect("generated node must exist");
-                if let GrammarNodeKind::Production(target) = node.kind() {
-                    assert!(own.contains(&target), "{production:?} names {target:?}");
-                }
-                for terminal in node.terminals() {
-                    if let LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) =
-                        terminal
-                    {
-                        assert!(
-                            terminal.in_grammar(rules),
-                            "{production:?} writes {terminal:?}"
-                        );
-                    }
-                }
-                if let Some(decision) = node.decision() {
-                    assert_eq!(decision.node(), id);
-                    reached.push(id);
-                }
-                stack.extend_from_slice(node.children());
-            }
-        }
-        reached.sort_unstable_by_key(|id| id.index());
-        let mut listed = decisions(rules)
-            .iter()
-            .map(|decision| decision.node())
-            .collect::<Vec<_>>();
-        listed.sort_unstable_by_key(|id| id.index());
-        assert_eq!(reached, listed, "{rules:?}");
     }
+    let own = super::productions(rules);
+    let names = own
+        .iter()
+        .map(|name| written_name(*name))
+        .collect::<Vec<_>>();
+    assert_eq!(names, written);
+    let mut reached = Vec::new();
+    for production in own {
+        assert!(production.owner(rules).is_some(), "{production:?}");
+        let mut stack = vec![production.root(rules).expect("a production of its grammar")];
+        while let Some(id) = stack.pop() {
+            let node = grammar_node(id).expect("generated node must exist");
+            if let GrammarNodeKind::Production(target) = node.kind() {
+                assert!(own.contains(&target), "{production:?} names {target:?}");
+            }
+            for terminal in node.terminals() {
+                if let LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) = terminal {
+                    assert!(
+                        terminal.in_grammar(rules),
+                        "{production:?} writes {terminal:?}"
+                    );
+                }
+            }
+            if let Some(decision) = node.decision() {
+                assert_eq!(decision.node(), id);
+                reached.push(id);
+            }
+            stack.extend_from_slice(node.children());
+        }
+    }
+    reached.sort_unstable_by_key(|id| id.index());
+    let mut listed = decisions(rules)
+        .iter()
+        .map(|decision| decision.node())
+        .collect::<Vec<_>>();
+    listed.sort_unstable_by_key(|id| id.index());
+    assert_eq!(reached, listed);
 }
 
 #[test]

@@ -703,7 +703,7 @@ fn conflicting() -> (first: Outcome, second: AnotherOutcome) pure contract {
 }
 
 #[test]
-fn selector_candidates_use_their_exact_form3_reservation_roles() {
+fn selector_candidates_use_their_exact_reservation_roles() {
     let plain = br#"fn plain(value: i32) -> cvt: i32 pure contract {
   ensures cvt == value;
 } {
@@ -1085,7 +1085,7 @@ fn dotless_operation_names_are_reserved_from_source_declarations() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("operation name declaration must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ReservedName {
@@ -1115,56 +1115,57 @@ fn every_retired_comparison_name_is_a_free_identifier() {
     }
 }
 
-// OP-1 reserves operation and mode names only in its listed declaration
-// roles. Proof-only invariant declarations select their own lookup domain.
+// [TYPE-6] reserves operation and mode names in the lexical name domain only;
+// the invariant names are a domain of their own.
 #[test]
-fn operation_and_mode_names_resolve_as_header_and_body_invariants() {
+fn operation_and_mode_names_resolve_as_header_and_requirement_range_facts() {
     for spelling in [
         "cvt", "wrap", "defined", "checked", "sat", "strict", "nearest",
     ] {
         for header in [false, true] {
-            let declaration = if header {
-                format!(
-                    "  for (\n    index in 0_u64..limit,\n    invariant {spelling}: index <= limit\n  ) {{\n"
-                )
+            let fact = format!("forall {spelling}(k in 0_u64..limit): k <= limit");
+            let (contract, clause) = if header {
+                (String::new(), format!(",\n    invariant {fact}\n  "))
             } else {
-                format!("  invariant {spelling}: limit <= limit;\n")
+                (format!(" contract {{\n  requires {fact};\n}}"), String::new())
             };
-            let indent = if header { "    " } else { "  " };
-            let close = if header { "    break;\n  }\n" } else { "" };
             let source = format!(
-                "fn probe(limit: u64) -> result: unit pure {{\n{declaration}{indent}invariant scaled: 3_u64 * limit <= 3_u64 * limit {{\n{indent}  use 3 times {spelling};\n{indent}}}\n{close}  return unit;\n}}\n"
+                "fn probe(limit: u64) -> result: unit pure{contract} {{\n  for (index in 0_u64..limit{clause}) {{\n    invariant bounded: index <= limit {{\n      use {spelling}(index);\n    }}\n  }}\n  return unit;\n}}\n"
             );
             with_one_resolution(source.as_bytes(), |outcome| {
                 let ResolutionOutcome::Complete(resolved) = outcome else {
-                    panic!("proof-only spelling must resolve: {outcome:?}");
+                    panic!("a fact's spelling must resolve: {outcome:?}");
                 };
-                let declaration = resolved
-                    .declarations()
-                    .iter()
-                    .find(|declaration| {
-                        declaration.role() == DeclarationRole::Invariant
-                            && declaration.spelling() == spelling
-                    })
-                    .expect("invariant declaration exists");
-                let usage = resolved
-                    .lexical_uses()
-                    .iter()
-                    .find(|usage| {
-                        usage.role() == LexicalUseRole::InvariantFact
-                            && usage.spelling() == spelling
-                    })
-                    .expect("named premise exists");
-                assert_eq!(
-                    usage.target(),
-                    ResolvedTarget::Source {
-                        declaration: declaration.id(),
-                        class: DeclarationClass::Invariant,
-                    }
-                );
+                assert_fact_use(resolved, spelling);
             });
         }
     }
+}
+
+/// Requires the one named step for `spelling` to cite the declaration of the
+/// range fact with that name [PRF-2].
+fn assert_fact_use(resolved: &super::ResolvedSyntaxUnit, spelling: &str) {
+    let declaration = resolved
+        .declarations()
+        .iter()
+        .find(|declaration| {
+            declaration.role() == DeclarationRole::RangeFact && declaration.spelling() == spelling
+        })
+        .expect("the range fact is declared");
+    let usage = resolved
+        .lexical_uses()
+        .iter()
+        .find(|usage| {
+            usage.role() == LexicalUseRole::InvariantFact && usage.spelling() == spelling
+        })
+        .expect("the named step is a use");
+    assert_eq!(
+        usage.target(),
+        ResolvedTarget::Source {
+            declaration: declaration.id(),
+            class: DeclarationClass::Invariant,
+        }
+    );
 }
 
 // Retired with v0.60: `region_names_are_unique_across_the_complete_function`
@@ -1242,12 +1243,10 @@ fn a_heap_declaration_is_admitted_only_as_the_leading_item() {
     });
 }
 
-/// [SET-1] "A `set` whose target name resolves to nothing declares nothing and
-/// is a hard error citing SET-1 at that `place`." v0.59's [LIV-2] promoted
-/// exactly this target into a `let` declaration instead, which is what the
-/// repair now tells the writer to do [DIAG-1].
+/// [TYPE-5] a `set` whose target name resolves to nothing declares nothing,
+/// and the repair tells the writer to declare the binding with `let` [DIAG-1].
 #[test]
-fn an_unresolved_bare_set_target_declares_nothing_and_cites_set1() {
+fn an_unresolved_bare_set_target_declares_nothing_and_cites_type5() {
     let source = br#"fn probe() -> result: unit pure {
   set missing = 0_u64;
   return unit;
@@ -1567,18 +1566,15 @@ fn counted_range_endpoints_with_an_outer_same_name_still_enforce_no_shadowing() 
 }
 
 #[test]
-fn invariant_fact_names_resolve_only_after_their_complete_declaration() {
-    let source = br#"fn probe(limit: u64) -> result: unit pure {
+fn a_named_step_cites_the_range_fact_in_whose_loop_it_stands() {
+    let source = br#"fn probe(values: &[u64], limit: u64) -> result: unit reads(values) {
   for (
     index in 0_u64..limit,
-    invariant ceiling: index <= limit
+    invariant forall ceiling(k in 0_u64..index): values^[k] <= limit
   ) {
     invariant repeated: index <= limit {
-      use ceiling;
+      use ceiling(index);
       use (index <= limit);
-    }
-    invariant chained: index <= limit {
-      use repeated;
     }
     break;
   }
@@ -1587,79 +1583,9 @@ fn invariant_fact_names_resolve_only_after_their_complete_declaration() {
 "#;
     with_one_resolution(source, |outcome| {
         let ResolutionOutcome::Complete(resolved) = outcome else {
-            panic!("published invariant names must resolve in their dominance region: {outcome:?}");
+            panic!("a header's range fact must resolve in its loop: {outcome:?}");
         };
-        let named = resolved
-            .declarations()
-            .iter()
-            .find(|declaration| {
-                declaration.role() == DeclarationRole::Invariant
-                    && declaration.spelling() == "ceiling"
-            })
-            .expect("header invariant declaration exists");
-        let local = resolved
-            .declarations()
-            .iter()
-            .find(|declaration| {
-                declaration.role() == DeclarationRole::Invariant
-                    && declaration.spelling() == "repeated"
-            })
-            .expect("local invariant declaration exists");
-        for (spelling, declaration) in [("ceiling", named.id()), ("repeated", local.id())] {
-            let usage = resolved
-                .lexical_uses()
-                .iter()
-                .find(|usage| {
-                    usage.role() == LexicalUseRole::InvariantFact && usage.spelling() == spelling
-                })
-                .expect("named use must become an invariant-fact use");
-            assert_eq!(
-                usage.target(),
-                ResolvedTarget::Source {
-                    declaration,
-                    class: DeclarationClass::Invariant,
-                }
-            );
-        }
-        assert_eq!(
-            resolved
-                .lexical_uses()
-                .iter()
-                .filter(|usage| usage.role() == LexicalUseRole::InvariantValue)
-                .count(),
-            6
-        );
-        assert_eq!(
-            resolved
-                .lexical_uses()
-                .iter()
-                .filter(|usage| usage.role() == LexicalUseRole::ProofValue)
-                .count(),
-            2
-        );
-    });
-
-    let self_reference = br#"fn probe(value: i32) -> result: unit pure {
-  invariant same: value <= value {
-    use same;
-  }
-  return unit;
-}
-"#;
-    with_one_resolution(self_reference, |outcome| {
-        let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("an invariant name must not resolve inside its own certificate: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), ResolutionRule::Inv1);
-        assert!(matches!(
-            issue.kind(),
-            ResolutionIssueKind::InvisibleUse {
-                spelling,
-                role: LexicalUseRole::InvariantFact,
-                mechanical_fix: None,
-                ..
-            } if spelling == "same"
-        ));
+        assert_fact_use(resolved, "ceiling");
     });
 }
 
@@ -1689,7 +1615,7 @@ fn an_unresolved_relation_use_value_is_reported_by_prf1() {
 }
 
 #[test]
-fn repeated_header_and_local_invariant_names_are_reported_by_inv1() {
+fn repeated_header_and_local_invariant_names_are_reported_by_type6() {
     for source in [
         br#"fn probe(value: u64) -> result: unit pure {
   invariant same: value <= value;
@@ -1730,11 +1656,11 @@ fn header_invariant_names_are_invisible_after_their_loop() {
         br#"fn probe(limit: u64) -> result: unit pure {
   for (
     index in 0_u64..limit,
-    invariant ceiling: index <= limit
+    invariant forall ceiling(k in 0_u64..index): k <= limit
   ) {
   }
   invariant after: 0_u64 <= limit {
-    use ceiling;
+    use ceiling(limit);
   }
   return unit;
 }
@@ -1742,12 +1668,12 @@ fn header_invariant_names_are_invisible_after_their_loop() {
         .as_slice(),
         br#"fn probe(value: u64) -> result: unit pure {
   loop (
-    invariant stable: value <= value
+    invariant forall stable(k in 0_u64..value): k <= value
   ) {
     break;
   }
   invariant after: value <= value {
-    use stable;
+    use stable(value);
   }
   return unit;
 }
@@ -1805,7 +1731,7 @@ fn counted_range_binder_uses_the_for_binder_reservation_role() {
                 let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("reserved counted binder {name} must reject: {outcome:?}");
                 };
-                assert_eq!(issue.rule(), ResolutionRule::Form3);
+                assert_eq!(issue.rule(), ResolutionRule::Type6);
                 assert!(matches!(
                     issue.kind(),
                     ResolutionIssueKind::ReservedName {
@@ -2772,7 +2698,7 @@ fn identifier_renaming_preserves_general_resolution_structure() {
 }
 
 #[test]
-fn one_name_mutation_changes_a_complete_call_into_an_op1_rejection() {
+fn one_name_mutation_changes_a_complete_call_into_an_op7_rejection() {
     let accepted = br#"fn helper() -> result: unit pure {
 }
 
@@ -2847,20 +2773,22 @@ fn source_record_order_controls_no_visibility_and_paths_create_no_namespace() {
 }
 
 #[test]
-fn every_distinct_op1_family_resolves_through_the_normal_callee_path() {
-    // The callee path now covers the families that keep a name; the
-    // twenty-seven operator-spelled rows — twenty-one arithmetic since v0.23
-    // and the six integer comparisons since v0.41 — reach their family by
-    // operator token and are covered by
-    // `a_respelled_family_produces_no_lexical_use_at_all`. The two halves are
-    // counted here so that a family silently leaving one for the other cannot
-    // pass unnoticed.
+fn every_distinct_named_family_resolves_through_the_normal_callee_path() {
+    // The callee path covers the families that keep a name. The twenty-seven
+    // operator-spelled rows reach their family by operator token and are
+    // covered by `a_respelled_family_produces_no_lexical_use_at_all`, and the
+    // four truth rows are terminals of a truth application [GRAM-5]. The
+    // parts are counted here so that a family silently leaving one for
+    // another cannot pass unnoticed.
     let named: Vec<_> = OPERATION_FAMILIES
         .iter()
         .enumerate()
-        .filter(|(_, spelling)| !is_operator_family(spelling))
+        .filter(|(_, spelling)| {
+            !is_operator_family(spelling)
+                && !["band", "bor", "bxor", "bnot"].contains(*spelling)
+        })
         .collect();
-    assert_eq!(named.len(), OPERATION_FAMILIES.len() - 27);
+    assert_eq!(named.len(), OPERATION_FAMILIES.len() - 27 - 4);
 
     let mut source = String::from("fn probe() -> result: unit pure {\n");
     for (_, operation) in &named {
@@ -2872,7 +2800,7 @@ fn every_distinct_op1_family_resolves_through_the_normal_callee_path() {
 
     with_one_resolution(source.as_bytes(), |outcome| {
         let ResolutionOutcome::Complete(resolved) = outcome else {
-            panic!("every named OP-1 family must resolve: {outcome:?}");
+            panic!("every named family must resolve: {outcome:?}");
         };
         let operations: Vec<_> = resolved
             .lexical_uses()
@@ -3268,7 +3196,7 @@ fn ordinary_prelude_inventory_is_independent_of_writer_names_and_declaration_cou
     assert_eq!(first[189].1, "window");
     assert_eq!(first[190].1, "swap");
     assert_eq!(first[194].1, "shared_new");
-    assert_eq!(first[197].1, "shared_map_new");
+    assert_eq!(first[197].1, "map_new");
     assert_eq!(first[200].1, "shared_share");
     assert_eq!(first[203].1, "shared_read");
     assert_eq!(first[206].1, "shared_read_share");
