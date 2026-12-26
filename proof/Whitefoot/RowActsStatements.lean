@@ -272,6 +272,11 @@ site.
   that binds it puts there what is there, so the two stores hold the same at
   every root, though not as one list (`Fixtures/RowActsInstances.lean`). The
   test is not part of a row, so its records are none.
+- `handles`: the place of an atomic statement's handle, found again for a
+  strand that waits at the statement, from an arrival with no record of a row
+  (`InRow`). The edge into the block finds it before it binds the statement's
+  reference, at the machine that tests the guard, where the row that found it
+  is over. What it says is what `places` does.
 - `calls`: a call's arguments (`CallsTake`). -/
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
@@ -316,6 +321,19 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
         (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
       WalkTaken st acts a held (fun _ _ => True) (fun _ v h =>
         contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin
+  handles : ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
+    strand.mode = .atomic o header seen next → strand.frames = f :: callers →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn →
+    ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
+    ∀ x p, (x, p) ∈ atomicTargets tree → Walked fn q w p →
+    ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
+    ∀ later st a held, InRow R src m prior s f [] (acts ++ later) st a held →
+    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+        (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
+      WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
+        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
   calls : CallsTake R src env m prior
 
 /-! ## Writes (#2010) -/
