@@ -1021,3 +1021,53 @@ fn a_consumed_reference_is_cited_by_what_its_position_requires() {
     let named = "write `p` without `move`";
     fixed("p: &u64", "look(value: move p);", "move p", "p", named);
 }
+
+/// [TYPE-7, DIAG-4] Condition 1 at the value positions the tests above do not
+/// write: a propagation, a subscript's offset, a range's endpoint, an integer
+/// scrutinee, a prelude's and a generic's owned argument, a prelude enum's
+/// field, an update's later argument, a spawned call's argument and an operand
+/// of a type parameter's type, each at the variable, bare and consumed.
+#[test]
+fn a_reference_in_every_other_value_s_place_is_an_implicit_read() {
+    const ITEMS: &str = "fn same<T: copy>(value: T) -> r: unit pure {\n  return unit;\n}\n\nfn sum(first: u64, second: u64) -> r: u64 pure {\n  return first;\n}\n\n";
+    let unit = |statement: &str| format!("{ITEMS}{}", unit_fn("probe", "p: &u64", "", &format!("  let rows = array_filled::<u64, 4>(value: 1_u64);\n  {statement}\n")));
+    let cases = [
+        ("a propagation", "fn probe(p: &Result<u64, u64>) -> r: Result<u64, u64> pure {\n  let kept = propagate @;\n  return Ok<u64, u64>(value: kept);\n}\n".to_owned()),
+        ("an offset", unit("let kept = rows[@];")),
+        ("a target's offset", unit("set rows[@] = 2_u64;")),
+        ("a borrow's offset", unit("let part = &rows[@];")),
+        ("a range's endpoint", unit("let part = &rows[0_u64..@];")),
+        ("an integer scrutinee", unit("match @ {\n    0_u64 => {\n    }\n    else => {\n    }\n  }")),
+        ("a prelude's argument", unit("let kept = box_new::<u64>(value: @);")),
+        ("a generic's argument", unit("same::<u64>(value: @);")),
+        ("a prelude enum's field", unit("let kept = Some<u64>(value: @);")),
+        ("an update's later argument", unit("let kept = 1_u64;\n  set kept = sum(first: kept, second: @);")),
+        ("a spawned call's argument", unit("let kept = spawn sum(first: 1_u64, second: @);").replace("fn probe(p: &u64) -> r: unit pure", "fn probe(p: &u64) -> r: unit pure waits")),
+        ("an operand of a parameter's type", "fn probe<T: Int>(p: &T, q: T) -> r: unit pure {\n  let kept = q +wrap @;\n  return unit;\n}\n".to_owned()),
+    ];
+    for operand in ["p", "move p"] {
+        hold(&cases.clone().map(|(name, items)| (name, items.replace('@', operand), Some(("TYPE-7", "p")))));
+    }
+}
+
+/// [TYPE-7, OWN-1, REF-2, DIAG-4] A reference whose storage was moved away is
+/// refused at one place by several rules, and the one defined first is cited:
+/// TYPE-7 where a value is required, OWN-1 where its consumption is written
+/// elsewhere, and REF-2 only where the reference itself is wanted.
+#[test]
+fn an_ended_reference_is_cited_by_the_first_rule_that_refuses_it() {
+    const ITEMS: &str = "fn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\nfn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    let ended = |statement: &str| {
+        let body = format!("  let made = box_new::<u64>(value: 1_u64);\n  let p = &made.inner;\n  let gone = move made;\n  {statement}\n");
+        format!("{ITEMS}{}", unit_fn("probe", "", "", &body))
+    };
+    hold(&[
+        ("a consumed argument", ended("take(value: move p);"), Some(("TYPE-7", "p"))),
+        ("a consumed operand", ended("let kept = move p +wrap 1_u64;"), Some(("TYPE-7", "p"))),
+        ("a bare argument", ended("take(value: p);"), Some(("TYPE-7", "p"))),
+        ("a bare operand", ended("let kept = p +wrap 1_u64;"), Some(("TYPE-7", "p"))),
+        ("a consumed initializer", ended("let kept = move p;"), Some(("OWN-1", "p"))),
+        ("a consumed reference argument", ended("look(value: move p);"), Some(("OWN-1", "p"))),
+        ("a reference argument", ended("look(value: p);"), Some(("REF-2", "p"))),
+    ]);
+}
