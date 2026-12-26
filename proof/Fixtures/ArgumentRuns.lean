@@ -476,10 +476,11 @@ def into (y : String) (k : Place → Row Pt) (a : ActId) : Row Pt :=
 
 /-- Place an element at the end of the window at `w`, then go on in one step. -/
 def appendTo (w : Place) (next : Row Pt) : Row Pt :=
-  .read (lenOfWindow w) fun h =>
-    .write (slot w (natOf h)) (.owned (u 7)) (.write (lenOfWindow w) (.owned (u (natOf h + 1))) next)
+  .read (lenOfWindow w) fun h => .read (w.below [Layout.cap]) fun cap => .read (w.below [Layout.head]) fun head =>
+    .write (slot w ((natOf head + natOf h) % natOf cap)) (.owned (u 7))
+      (.write (lenOfWindow w) (.owned (u (natOf h + 1))) next)
 
-/-- Take the last element of the window at `w`, then go on in one step. -/
+/-- Take the last element of the `Slots` at `w`, whose head is 0, then go on in one step. -/
 def takeFrom (w : Place) (next : Row Pt) : Row Pt :=
   .read (lenOfWindow w) fun h =>
     .consume (slot w (natOf h - 1)) fun _ => .write (lenOfWindow w) (.owned (u (natOf h - 1))) next
@@ -778,10 +779,11 @@ meets every premise. -/
 #eval expectEq "a removal after the return" (takenAfter.failures, takenAfter.lost false) ([], true)
 
 /- An interleaving where the member takes the element before the other member
-makes its call is refused by the bound that call was accepted under. -/
+makes its call is refused by the bound that call was accepted under, and by
+the path it passes, which no longer stands. -/
 #eval expectEq "a removal by a nested member"
   (memberTakes.refusals.contains ["SiblingsKeepArguments"],
-    memberTakes.refusals.filter fun r => r != ["SiblingsKeepArguments"] && r != ["AnswersHoldAt"])
+    memberTakes.refusals.filter fun r => r != ["SiblingsKeepArguments"] && r != ["AnswersHoldAt", "PassedPathsStandAt"])
   (true, [])
 
 /-! ## A removal beside an element [EFF-5] -/
