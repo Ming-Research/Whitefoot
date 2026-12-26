@@ -108,8 +108,8 @@ def variables : List Asked :=
 complete, though it is joined only at its use [TYPE-6, WAIT-3]. -/
 def pending (x : String) (refused : Bool) : Asked :=
   { what := s!"a variable {x} beside a started call's binding q", refused
-    text := program ("fn give(a: u64) -> r: u64 pure waits {\n  return a;\n}\n\nfn work() -> r: u64 pure waits {\n" ++
-      String.join ((["let n = 2_u64;", "let q = spawn give(a: n);"] ++
+    text := program ("fn hand(a: u64) -> r: u64 pure waits {\n  return a;\n}\n\nfn work() -> r: u64 pure waits {\n" ++
+      String.join ((["let n = 2_u64;", "let q = spawn hand(a: n);"] ++
         loop "i" [s!"forall low({x} in 0_u64..2_u64): {x} <= 2_u64"] nothing ++ ["let t = q;", "return t;"]).map
           ("  " ++ · ++ "\n")) ++ "}\n\n") [] }
 

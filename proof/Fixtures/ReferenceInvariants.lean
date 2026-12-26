@@ -70,8 +70,9 @@ private def otherNode {σ : StateSetting} (kind : Bool) (st : State σ) : State 
   | some n =>
     match st.nodes.find? fun m => if kind then !decide (m.kind = n.kind) else !σ.sameTy m.ty n.ty with
     | none => st
-    | some m => { st with nodes := st.nodes.map fun k =>
-        if some k.name == ver then (if kind then { k with kind := m.kind } else { k with ty := m.ty }) else k }
+    | some m =>
+      let changed := if kind then { n with kind := m.kind } else { n with ty := m.ty }
+      { st with nodes := st.nodes.map fun k => if some k.name == ver then changed else k }
 
 /-- The state with another version for `x`. -/
 private def otherVersion {σ : StateSetting} (st : State σ) : State σ :=
