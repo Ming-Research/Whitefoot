@@ -397,6 +397,7 @@ structure Setting (R : Realized C P Ty) (m : Machine P) (st : Strand P) : Prop w
   readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
   received : resultsReceived R.tc R.prog = true
   graph : programReleasesOwners R.tc R.pr R.prog = true
+  copies : ReturnedCopiesOwnNothing R
 
 /-- The control of a completed row is not stuck for a reason of the group of
 releases. -/
@@ -433,8 +434,8 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
       | owned v =>
         exact (rowReleases
           (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
-          (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) S.graph S.reach running J.point
-          res).2 r rfl y v root
+          (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) S.graph S.copies S.reach running
+          J.point res).2 r rfl y v root
       | _ => rfl
     have unique : Unique store := by
       have exec := res
@@ -551,7 +552,7 @@ end ReleaseStops
 open ReleaseStops StrandCount
 
 theorem releaseStopsExcluded : ReleaseStopsExcluded := by
-  intro C P Ty _ _ R m s why premises _ headers readOnly received keeps exits starts inputs graph
+  intro C P Ty _ _ R m s why premises _ headers readOnly received keeps exits starts inputs graph copies
     ⟨step, owned, site, hsite, group⟩
   have reach := Realized.reached_of_premises premises
   have run : R.AgreedRun m := allAgree_of_agreeing returnAgrees R m reach
@@ -613,7 +614,8 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
           rw [reach_] at step
           simp only [frames, ran] at step
           exact control_excluded
-            ⟨reach, run, StrandJoins.reached_joins starts reach, found, open_, headers, readOnly, received, graph⟩
+            ⟨reach, run, StrandJoins.reached_joins starts reach, found, open_, headers, readOnly, received, graph,
+              copies⟩
             running frames ran step owned hsite group
     · simp only [stepStrand, live, found, open_, more, due, mode, reduceCells, Bool.false_eq_true,
         ↓reduceIte] at step
@@ -634,7 +636,7 @@ open Stops in
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
-    starts edges owners waiting contents types literals
+    starts edges owners copies waiting contents types literals
     m s why path step owned
   have premises : R.premises m := premises_of_realizes real holds consts keep walks starts waiting contents types
     literals m path (free m path)
@@ -646,7 +648,7 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProg
   | handles => exact handleStopsExcluded C P Ty R m s why premises keep walks starts (stop _ hg)
   | releases =>
     exact releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep walks starts edges owners
-      (stop _ hg)
+      copies (stop _ hg)
   | machine => exact machineStopsExcluded C P R.code R.env m s why path (stop _ hg)
   | unadmitted => exact unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
 

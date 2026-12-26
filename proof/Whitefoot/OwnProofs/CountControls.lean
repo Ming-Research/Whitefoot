@@ -201,8 +201,17 @@ theorem Taken.creation {w : Owned → List ObjId} {v : Owned} {dest : Place} {n 
       J.point, J.body, J.atNode, last, rfl⟩
   · contradiction
 
+/-- A further handle's type names the state type of the handle it is made
+from. -/
+theorem further_state {tc : TypeCells Ty} {t h : Ty} (typed : (t == h || readOnlyHandleOf tc t h) = true) :
+    tc.state t = tc.state h := by
+  rcases Bool.or_eq_true_iff.mp typed with same | read
+  · rw [eq_of_beq same]
+  · simp only [readOnlyHandleOf, Bool.and_eq_true] at read
+    exact eq_of_beq read.2
+
 /-- A row that gives a further handle ends in the event that reads the handle,
-whose type the new binding has. -/
+whose state type the new binding's type names. -/
 theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.share o dest n) M1 fn j b node hist hist' m₂) :
     ∃ x, dest = Place.binding f.act x ∧
@@ -225,10 +234,10 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     split at typed
     · rename_i tx th decl place
       simp only [Bool.and_eq_true, beq_iff_eq] at typed
-      obtain ⟨⟨_, some_⟩, rfl⟩ := typed
+      obtain ⟨⟨_, some_⟩, kind⟩ := typed
       obtain ⟨ty, state⟩ := Option.isSome_iff_exists.mp some_
       rw [(named.decl T.reach T.row.rf.body decl).1]
-      refine goodHeld_handle state (T.handed H eq _ last _ ?_)
+      refine goodHeld_handle ((further_state kind).trans state) (T.handed H eq _ last _ ?_)
       show (o, ty) ∈ (((b.placeTy R.tc h).bind R.tc.state).map (o, ·)).toList
       simp [place, state]
     · cases typed

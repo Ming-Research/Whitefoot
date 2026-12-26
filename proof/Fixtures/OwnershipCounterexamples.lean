@@ -2068,9 +2068,10 @@ which `droppedHandle`'s ring initialization does not, and its graphs leave no
 owner to a return (`programReleasesOwners`), which `returnLiveBox` and
 `returnLiveHandle` do not. Realization now also checks that an
 initialization writes its source's value (`writesMatchSources`), which
-refuses `droppedHandle`'s step as well. That a control's result lands on a place that owns
-nothing is now part of the program's form (`resultsLandDead` in
-`programFormed`), which the frame invariant reads too and which
+refuses `droppedHandle`'s step as well. That a control's result, other than
+an update's, lands on a place that owns nothing is now part of the program's
+form (`resultsLandDead` in `programFormed`), which the frame invariant reads
+too and which
 `overwrittenHandle` and `overwrittenByCall` do not have. -/
 
 /-- `ringRelease false` with the ring's initialization writing a ring of
