@@ -192,9 +192,11 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     simp only [returned, List.mem_map, Option.mem_toList] at hx
     obtain ⟨p, via, rfl⟩ := hx
     rcases Formed.leavesVia_cases via with h | h | h | h | h <;> subst h
-    exacts [off_phase (show (13 : Nat) ≠ 1 by decide), off_phase (show (14 : Nat) ≠ 1 by decide),
-      off_phase (show (9 : Nat) ≠ 1 by decide), off_phase (show (4 : Nat) ≠ 1 by decide),
-      off_phase (show (12 : Nat) ≠ 1 by decide)]
+    · exact off_phase (show (13 : Nat) ≠ 1 by decide)
+    · exact off_phase (show (14 : Nat) ≠ 1 by decide)
+    · exact off_phase (show (9 : Nat) ≠ 1 by decide)
+    · exact off_phase (show (4 : Nat) ≠ 1 by decide)
+    · exact off_phase (show (12 : Nat) ≠ 1 by decide)
   have hEnding : ∀ (k : Nat) acts call, To (Off pt) (ending k acts call) := by
     intro k acts call e he none1
     simp only [ending, List.mem_map] at he
