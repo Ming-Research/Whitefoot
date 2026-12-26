@@ -1540,8 +1540,10 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     have old := unrecorded reach (f.origin ++ [(m.counts f.origin).started], 0) fun h =>
       Nat.lt_irrefl _ (h.2 f.origin _ (List.prefix_refl _))
     refine fun name => (row_quiet reach run res st.id ?_ name).trans (old name)
-    exact fun eq => Hold.act_ne_started reach mem (show f ∈ st.frames by rw [stack]; exact List.mem_cons_self)
-      f.origin eq.symm
+    intro eq
+    have reserved := (reach.2.2.1.allocated mem (show f ∈ st.frames by rw [stack]; exact List.mem_cons_self)).2
+    rw [← eq] at reserved
+    exact Nat.lt_irrefl _ (reserved f.origin (m.counts f.origin).started (List.prefix_refl _))
   · intro entry args dests p N eq reachN hN passed
     subst eq
     rw [count]
