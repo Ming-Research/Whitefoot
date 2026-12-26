@@ -388,6 +388,15 @@ read premise of `DerivesSound`.
   value's type facts with no condition ("What a type fact says of its
   value"), makes no joined value for such an input, where the rule bounds
   one.
+- **A read beside or at a write.** STATE-3 makes the read of a written version
+  one value with the value its case gives where the steps of the two paths
+  settle the case. `State.oneValue` decides that for every read. A transfer
+  gives such a read the older name (`State.olderRead`) except where a join
+  looks for the read by its version and path (`State.joinReads`): a part along
+  fields alone, or a value that has a measure. Under the older name the join
+  would not find the part, and its bound would be lost (`MeasureOfPart`). Nor
+  does it do so past a call's write. The state then keeps two names for one
+  value, which only leaves a goal open that the draft decides.
 - **Contradiction.** STATE-1's "a state with no arrival" is read through the
   derivation: a state `derives` finds contradictory. `ContradictoryHasNoArrival`
   is proved in `StateProof/Basics.lean` from `DerivesSound` alone, the
