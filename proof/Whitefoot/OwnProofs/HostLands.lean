@@ -386,7 +386,7 @@ theorem enters_state (headers : R.HeadersMatchTheirStatements) (reach : R.Reache
 
 /-- The activation of each frame of a strand's stack exists. -/
 theorem frames_live (reach : R.Reached m) {x : Strand P} (mem : x ∈ m.strands) : ∀ g ∈ x.frames, g.act ∈ m.store.acts :=
-  fun g hg => frameActivationsExist C P R.code R.env m x.id x reach.2.2.1 (OtherRoots.strand_of reach mem) g hg
+  fun g hg => frameActivationsExist C P R.code R.env m x.id x reach.2.2.1.raw (OtherRoots.strand_of reach mem) g hg
 
 theorem row_live (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers) :
     ∀ g ∈ d.f :: callers, g.act ∈ d.store.acts := fun g hg => by
