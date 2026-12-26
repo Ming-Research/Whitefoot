@@ -448,30 +448,19 @@ def Strand.goesOn {P : Type} (st : Strand P) : Option (Frame P) :=
   | .host _ _ _ next _ => st.frames.head?.map fun f => { f with point := next }
   | .atomic _ _ _ _ => none
 
-/-- The acts `gone` at the end of an edge, by which roots leave scope one by
-one, are taken from the arrival `a` in the state `st` to `b`. Each arrival they
-pass, `a` and `b` among them, counts references as valid as the trace `t` does
-with the ends of `ends` so far (`validAt`): the way may pass an invariant
-statement between two of them. -/
+/-- By the acts `gone`, roots leave scope one by one from the state `st`, and
+the arrival goes from `a` to `b`, only its history changing: each leaving keeps
+the validity `historyLeft` says it does, and each arrival passed, `a` and `b`
+among them, counts references as valid as the trace `t` does with the ends of
+`ends` so far (`validAt`), since the way may pass an invariant statement between
+two of them. No valuation is asked of these acts, as none reads a value. -/
 inductive LeavesIn {σ : StateSetting} (act : ActId) (t : Array Event) (ends : List Root) :
-    State σ → List (Act σ) → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ → (SValuation → Prop) → Prop
-  | nil (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) :
-      Reader.validAt st act t ends a = true → LeavesIn act t ends st [] a prior a prior
-  | cons (st : State σ) (root : String) (gone : List (Act σ)) (a a' b : ArrivalAt σ)
-      (prior mid out : SValuation → Prop) :
-      Reader.validAt st act t ends a = true → ActsTaken σ st [.leave root] a a' prior mid →
-      LeavesIn act t ends (st.perform (.leave root)) gone a' mid b out →
-      LeavesIn act t ends st (.leave root :: gone) a prior b out
-
-/-- Whether the store `s` holds the reference an arrival's store holds at the
-place of each ordinary root of the state `st`, where the arrival counts it as
-valid: what `Reader.holdsAt` says the other way, of references. An edge's acts
-can have a root no machine has, a scrutinee's or an outcome's value among them,
-whose binding is valid in no trace, so nothing is said of one. An owned value
-the row has taken and an act has not is no reference. -/
-def Reader.referencesAt {σ : StateSetting} (st : State σ) (s : Store) (a : ArrivalAt σ) : Bool :=
-  st.roots.all fun r => (st.formal? r.1).isSome || (a.place r.1).all fun p => (a.store.get? p).all fun h =>
-    h.targets.isNone || !σ.refValid a.history p.root || decide (s.get? p = some h)
+    State σ → List (Act σ) → ArrivalAt σ → ArrivalAt σ → Prop
+  | nil (st : State σ) (a : ArrivalAt σ) : Reader.validAt st act t ends a = true → LeavesIn act t ends st [] a a
+  | cons (st : State σ) (root : String) (gone : List (Act σ)) (a : ArrivalAt σ) (h : σ.History) (b : ArrivalAt σ) :
+      Reader.validAt st act t ends a = true → historyLeft st a { a with history := h } root = true →
+      LeavesIn act t ends (st.perform (.leave root)) gone { a with history := h } b →
+      LeavesIn act t ends st (.leave root :: gone) a b
 
 /-- The names of a started call's arguments stand, in the state `st` after the
 acts of its edge, for the values the row gave the started function. An edge
@@ -490,54 +479,70 @@ def Reader.StartGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
 edge from the point of its frame `f` to that of `g`: the acts of an edge that
 makes no call are taken from the reading of the machine `m` before the step.
 The edge ends with the acts `gone`, by which bindings leave scope. Those before
-them leave the validity of the moment `t` and, at each ordinary root the state
-there has, what the moment's store holds (`Reader.holdsAt`); and that store holds
-each valid reference theirs does (`Reader.referencesAt`), so the reference is the
-one the trace bound last. The bindings that leave change no store, so one
-comparison serves every arrival from there on. Each of these has the validity
-with the ends of `ends` so far (`LeavesIn`).
-`gone` is every such act at the
-edge's end, since the way may pass an invariant statement between any two of
-them. An earlier one is among `made`: a failed propagation ends the root that
-holds its outcome before it constructs what it returns and consumes the owners
-the return releases, and no statement stands between those acts. The leaving of
-a root placed at an object's state is among `made` too: it is the completion of
-an atomic statement, which is in the trace `t` and ends the references into the
-state [SHARE-2], so the arrival before it need not agree with `t`.
+them, `made`, lead to the arrival `a`, which has the validity of the moment `t`
+and, at each ordinary root the state there has, what the moment's store holds
+(`Reader.holdsAt`). The bindings that leave change no store, so one comparison
+serves every arrival from there on.
 
-What they leave, `b`, has each root where that reading has it, but for the
-state of an atomic statement the edge enters, which is the state of the object
-the strand holds. The store of `b` and that of `m1`, once the releases the
-strand owes are done, hold the same wherever the state after the acts reads,
-and the versions follow the second. Elsewhere they differ: the row fills or
-empties a hidden slot, or makes an object or a context, and no act does. What
-the hidden slots of the next point hold in `m1` is therefore said apart. The
-run at the row has the arguments of the calls the activation started before
-(`StartedHold`), and a row that starts one gives those of its own
-(`StartGives`). `inputs` are the valuations the run at the row admits. -/
+`gone` is every such act at the edge's end, and each arrival they pass has the
+validity with the ends of `ends` so far (`LeavesIn`). They are so taken in any
+order. The way may pass an invariant statement between any two of them, where
+the roots that are no more in that statement's scope have left: the bindings of
+the blocks that end before it, and also a value the statement held for a moved
+part, whose leaving is the edge's last act. An earlier leaving is among `made`,
+and is of no root in scope before any statement: a failed propagation ends the
+root that holds its outcome before it constructs what it returns and consumes
+the owners the return releases. The leaving of a root placed at an object's
+state is among `made` too: it is the completion of an atomic statement, which
+is in the trace `t` and ends the references into the state [SHARE-2], so the
+arrival before it need not agree with `t`. An atomic statement's binding and the
+object's state it names are two roots. The state's (`referentName`) is in no
+statement's `rootsBefore` and leaves on the edge of the statement's completion,
+from phase 7 to 8 or from 12 to 13. The binding is in `rootsBefore` of each
+statement of the block, stands at a place of its own and leaves in `gone`, on
+the edge from phase 8 or, where the block returns, with the activation's others.
+
+A binding of `ends` that the state after all the acts still has, as after the
+row of a return, is one the state at the next point has too. That state can have
+fewer roots, since a join keeps those its inputs share, and a binding it had lost
+would count as ended there and at no arrival before.
+
+`a` has each root where that reading has it, but for the state of an atomic
+statement the edge enters, which is the state of the object the strand holds.
+The store of `a` and that of `m1`, once the releases the strand owes are done,
+hold the same wherever the state after all the acts reads, and the versions
+follow the second. Elsewhere they differ: the row fills or empties a hidden
+slot, or makes an object or a context, and no act does. What the hidden slots of
+the next point hold in `m1` is therefore said apart. The run at the row has the
+arguments of the calls the activation started before (`StartedHold`), and a row
+that starts one gives those of its own (`StartGives`). `inputs` are the
+valuations the run at the row admits, and `out` those that `made` leaves, which
+the bindings that leave change nothing of. -/
 def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) (t : MomentView)
     (ends : List Root) (inputs : SValuation → Prop) : Prop :=
-  ∃ fn e st0 made gone a mid b out, (R.source src).fn? f.point.fn = some fn ∧
+  ∃ fn e st0 made gone a out, (R.source src).fn? f.point.fn = some fn ∧
     e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
     e.dst = g.point ∧ e.call = none ∧ e.exit = none ∧
     R.stateAt src (SPt.of f.point) = some st0 ∧
     R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
     R.StartedHold src (m :: prior) s f inputs ∧ R.StartGives src m s f (st0.applyAll e.acts) out ∧
     e.acts = made ++ gone ∧
-    ActsTaken (R.setting src) st0 made (R.reading src m prior s f) a inputs mid ∧
-    (∀ root, made.getLast? = some (.leave root) → ∃ o, a.place root = some { root := .state o, path := [] }) ∧
+    ActsTaken (R.setting src) st0 made (R.reading src m prior s f) a inputs out ∧
+    (∀ root, .leave root ∈ made → ∀ pos, root ∉ rootsBefore fn pos) ∧
     (∀ root, .leave root ∈ gone → ∀ o, a.place root ≠ some { root := .state o, path := [] }) ∧
     Reader.holdsAt (st0.applyAll made) t.store a = true ∧
-    Reader.referencesAt (st0.applyAll made) t.store a = true ∧
-    LeavesIn g.readAct t.trace ends (st0.applyAll made) gone a mid b out ∧
-    (∀ r, e.opens.any (·.1 == r) = false → b.place r = (R.reading src m prior s f).place r) ∧
-    (∀ r ∈ e.opens, ∃ o ∈ st1.holding, b.place r.1 = some { root := .state o, path := [] }) ∧
-    ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll e.acts) b v →
-      let b1 := { b with store := m1.store.emptied st1.owedPlaces }
-      Untouched (R.setting src) (st0.applyAll e.acts) v b b1 ∧
-        versionsFollow (R.setting src) (st0.applyAll e.acts) v b1 = true ∧
-        slotsAgree (R.setting src) (st0.applyAll e.acts) v b1 g.readAct
+    (∀ gone' : List (Act (R.setting src)), gone'.Perm gone →
+      ∃ b, LeavesIn g.readAct t.trace ends (st0.applyAll made) gone' a b) ∧
+    (∀ next, R.stateAt src (SPt.of g.point) = some next → ∀ r ∈ (st0.applyAll e.acts).roots,
+      Root.binding g.readAct r.1 ∈ ends → (next.rootVer r.1).isSome = true) ∧
+    (∀ r, e.opens.any (·.1 == r) = false → a.place r = (R.reading src m prior s f).place r) ∧
+    (∀ r ∈ e.opens, ∃ o ∈ st1.holding, a.place r.1 = some { root := .state o, path := [] }) ∧
+    ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
+      let a1 := { a with store := m1.store.emptied st1.owedPlaces }
+      Untouched (R.setting src) (st0.applyAll e.acts) v a a1 ∧
+        versionsFollow (R.setting src) (st0.applyAll e.acts) v a1 = true ∧
+        slotsAgree (R.setting src) (st0.applyAll e.acts) v a1 g.readAct
           (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
             g.readAct) = true
 

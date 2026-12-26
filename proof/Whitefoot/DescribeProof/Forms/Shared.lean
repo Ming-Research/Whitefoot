@@ -61,7 +61,7 @@ theorem joined_takes (row : AtPoint R src m s f st0 strand fn ⟨name, pos, 6, c
       · simp only [stmtRow, early6, binding, block, ↓reduceIte]
 
 /-- The row that releases a handle no binding takes. -/
-theorem released_takes (row : AtPoint R src m s f st0 strand fn ⟨name, pos, 15, none⟩ pi rd fuel) {s0 : Tree}
+theorem released_takes {s0 : Tree}
     (stands : stmtAt fn.body pos = some s0) (own : s0.stmt.prod = "expr_stmt") (kind : pi.stmt.prod = "expr_stmt")
     {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest) {made : ObjectOp × List Tree}
     (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = some made)
@@ -100,7 +100,7 @@ theorem released_takes (row : AtPoint R src m s f st0 strand fn ⟨name, pos, 15
     last := fun _ is => by cases is
     bound := fun _ h => by simp at h
     leads := .inr ⟨_, rfl⟩
-    hidden := fun x mem y there => by
+    hidden := fun x mem => .inl fun y there => by
       rw [List.mem_singleton.1 mem]
       exact hidden y there
     along := begun.along

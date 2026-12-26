@@ -192,10 +192,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
 
-/-- The control goes on at `q`. The bindings `own` and the roots `roots` leave
+/-- The control goes on at `q`, once the calls the activation started are
+joined where it joins them. The bindings `own` and the roots `roots` leave
 scope on the way. -/
 def Leads (own roots : List String) (q : SourcePt) (c : Control SourcePt) : Prop :=
-  (c = .goto q ∧ own ++ roots = []) ∨ ∃ rel, c = .scopeExit (own ++ roots) rel q
+  ((c = .goto q ∨ c = .join q) ∧ own ++ roots = []) ∨ ∃ rel, c = .scopeExit (own ++ roots) rel q
 
 variable (R src m prior s f st0 inputs) in
 /-- The row went on by the edge `e`, whose acts are `made` and then the leaving
@@ -204,8 +205,11 @@ bindings that leave scope. The acts `made` are taken to the arrival `a`, which
 has every root where the reading before the row has it. It agrees with the
 row once the releases the strand owes of owners the state after the edge still
 has are done (`RowLeaves`, `leftOwed`): the acts `made` have these releases. With
-the roots the row ends the hidden bindings `own` of the statement, which are no
-roots of the state.
+the roots the row ends the bindings `own`. The state has none of a statement's
+hidden bindings as a root, and keeps to its end the owners a return releases,
+which its postcondition can read [REL-3]. Such an owner is a root of the state
+at the next point too, whose other ways in have it as well: a join keeps the
+roots its inputs share.
 
 A root can leave among `made`: a failed propagation ends the root that holds its
 outcome before it constructs what it returns, and the completion of an atomic
@@ -218,7 +222,9 @@ structure Going (r : StrandReach) (e : SymEdge (R.setting src)) (t : Store) (eve
   last : ∀ root, made.getLast? = some (.leave root) → ∃ o, a.place root = some { root := .state o, path := [] }
   bound : ∀ root ∈ extra ++ roots, referentBinding root = none
   leads : Leads own roots e.dst c
-  hidden : ∀ x ∈ own, ∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x
+  hidden : ∀ x ∈ own, (∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x) ∨
+    (∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x) ∧
+      ∀ next, R.stateAt src (SPt.of e.dst) = some next → (next.rootVer x).isSome = true
   along : Along R src m prior s f st0 inputs made a out
   places : ∀ r, a.place r = (R.reading src m prior s f).place r
   left : RowLeaves m s f.readAct events t (st0.applyAll made) a extra aside
@@ -323,7 +329,7 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
         last := fun root is => (within.last is).elim
         bound := fun root mem => ?_
         leads := ?_
-        hidden := absent
+        hidden := fun x mem => .inl (absent x mem)
         left := by rw [same]; exact left }⟩
       · rcases List.mem_append.1 mem with mem | mem
         · exact bounds root mem
@@ -337,7 +343,7 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
     simp only [List.nil_append]
     split
     · rename_i none_ quiet
-      refine does_finish (went _ (.inl ⟨rfl, none_⟩) ?_)
+      refine does_finish (went _ (.inl ⟨.inl rfl, none_⟩) ?_)
       rw [(List.append_eq_nil_iff.1 quiet).1]
       rfl
     · refine does_finish (went _ (.inr ⟨_, rfl⟩) ?_)
@@ -371,7 +377,7 @@ theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
       acts, along, places
       last := fun root is => (within.last is).elim
       bound := fun _ h => by simp at h
-      leads := .inl ⟨rfl, rfl⟩
+      leads := .inl ⟨.inl rfl, rfl⟩
       hidden := fun _ h => by cases h
       left := .same valid _ }⟩
     unfold mkEdge
