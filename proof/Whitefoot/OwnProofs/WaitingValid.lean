@@ -453,6 +453,10 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
           cases frames
           exact .inr ⟨_, _, _, _, _, rfl, run, stack, res⟩
         · exact .inl ⟨y, old, waits⟩
+      case tail =>
+        have strands := tail_strands control
+        rw [rows, same] at strands
+        exact .inl (running strands calm)
       case input =>
         have strands := ctlInput_strands control
         rw [rows, same] at strands

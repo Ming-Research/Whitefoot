@@ -26,4 +26,10 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
     ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.store v = true := by
   sorry
 
+/-- Each range a self-tail transfer passes keeps its base and its elements. -/
+theorem RowDone.tailRanges (d : RowDone C P Ty) {entry : P} {bindings : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry bindings rel) :
+    ∀ z ∈ bindings, ∀ r : Root, rangeHeldOk (r, z.2) = true := by
+  sorry
+
 end Kernel

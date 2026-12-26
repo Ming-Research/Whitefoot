@@ -511,7 +511,7 @@ end CutRow
 /-- A row completed or stuck holds at each boundary it reached what
 `RowPart.Boundary` says. -/
 theorem partBoundariesHold : PartBoundariesHold := by
-  intro C P Ty _ _ d _ _ pre e post split row s acc path at_
+  intro C P Ty _ _ d _ pre e post split row s acc path at_
   obtain ⟨standing⟩ := CutRow.standing_at (d := d.cut path) split at_
   exact standing.boundary
 

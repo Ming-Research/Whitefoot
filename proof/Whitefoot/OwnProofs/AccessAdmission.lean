@@ -84,7 +84,7 @@ theorem not_constant (d : RowPart C P Ty) {z : Place} (write : z ∈ writeEntryP
     d.fn d.j d.b d.point d.body z write c
 
 section Cut
-  (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
+variable (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
   (S : CutRow.Standing (d.cut path₁) pre) (B : (d.cut path₁).Boundary pre)
   (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = s₁.root? (.binding d.f.act x))
 include S B refs

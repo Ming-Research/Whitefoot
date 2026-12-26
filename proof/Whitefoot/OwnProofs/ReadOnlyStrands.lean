@@ -182,6 +182,13 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     · refine rests h2 (fun x hx => ?_) rfl
       rw [stack, eq]
       exact List.mem_cons_of_mem _ hx
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    refine closed_set h2 old fun read g hg => ?_
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact not_writable_zero edge.2
+    · exact own read g (by rw [stack]; exact List.mem_cons_of_mem _ hg)
   | _ => exact False.elim edge
 
 end Controls

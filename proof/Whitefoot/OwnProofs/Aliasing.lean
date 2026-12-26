@@ -54,13 +54,9 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
 /-! ## The two ends of the duration -/
 
 private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
-    {args : List (String × Held)} {entry resume : P} {dests : List Place}
-    (reach : R.Reached m₀) (run : RunningFrame R.code R.env m₀ w.strand st₀ g₀)
-    (row : R.result m₀ st₀ g₀ = .ok t evs (.call entry args dests resume))
-    (hs : m.strand? w.strand = some st) (hf : st.frames.head? = some f)
+    (reach : R.Reached m₀) (hs : m.strand? w.strand = some st) (hf : st.frames.head? = some f)
     (len : st.frames.length = w.depth + 1) (point : R.nodeOf f.point = some (w.fn, 0))
-    (hb : R.prog[w.fn]? = some b) (names : args.map Prod.fst = b.boundNames)
-    (store : m.store = bindArgs t w.act args) (act : f.act = w.act)
+    (act : f.act = w.act)
     (fresh : w.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     (stacks : m.strands = setL m₀.strands st)
     (older : ∀ rest, st.frames = f :: rest → ∀ g ∈ rest, g.act ≠ f.act)
@@ -100,6 +96,7 @@ private theorem finish {j : Nat} (live : Live w R chosen b m)
   rw [hs] at hy
   cases Option.some.inj hy
   rw [shape, List.length_append, List.length_cons] at len
+  have size : below.length = w.depth := size
   have empty : above = [] := List.length_eq_zero_iff.mp (by omega)
   obtain ⟨rest, fr⟩ := run.2.2.2.2.2
   rw [empty, List.nil_append, fr] at shape
@@ -128,7 +125,7 @@ theorem callAliasing : CallAliasing := by
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   have start : Live w R chosen b m₁ := by
-    refine initial before run₀ row hs hf size point hb names bound rfl fresh stacks ?_ ?_
+    refine initial before hs hf size point rfl fresh stacks ?_ ?_
     · intro rest shape g hg same
       have pw := StackOrder.activationOrder after (List.mem_of_find?_eq_some hs)
       rw [shape] at pw

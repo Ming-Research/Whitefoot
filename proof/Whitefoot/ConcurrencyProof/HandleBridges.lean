@@ -111,7 +111,7 @@ theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
   -- What a control passes to the host is counted as carried, and `Control.handles` leaves it out.
   have within : ctl.handles.count o ≤ ctl.carriedHandles.count o := by
     cases ctl with
-    | overlap | tail => exact absurd carried Bool.false_ne_true
+    | overlap => exact absurd carried Bool.false_ne_true
     | host | endExecution => simp [Control.handles, Control.passes]
     | _ =>
       refine Nat.le_of_eq (congrArg (List.count o) ?_)

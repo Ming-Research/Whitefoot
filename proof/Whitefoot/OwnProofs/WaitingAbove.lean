@@ -325,12 +325,10 @@ private theorem refs_outside (reach : R.ReachedWith K m) (live : m.ended = none)
   refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun k _ => ?_, List.all_eq_true.mpr fun h hh => ?_⟩
   · split
     · rename_i x t param
-      refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · refine root_test fun v get => (states_of fun ts ht o uses => ?_).1
-        have mem := StateHeld.named_held atomicStackHolds reach live hs g hg o (entry_named reach get ts ht o uses)
-        rw [holding] at mem
-        exact absurd mem List.not_mem_nil
-      · exact root_test fun v get => (free _ (held.2 k x t param).2 v get).1
+      refine root_test fun v get => (states_of fun ts ht o uses => ?_).1
+      have mem := StateHeld.named_held atomicStackHolds reach live hs g hg o (entry_named reach get ts ht o uses)
+      rw [holding] at mem
+      exact absurd mem List.not_mem_nil
     · rfl
   · cases valid : h.invalid with
     | some why => rfl
@@ -367,6 +365,17 @@ private theorem begin_control {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : 
     cases kind
     · exact absurd last (edge.1.1 x h g)
     all_goals exact edge.elim
+  case tail =>
+    obtain ⟨e, among, is⟩ := List.any_eq_true.mp edge.1
+    obtain ⟨pre, eq⟩ := List.getLast?_eq_some_iff.mp last
+    have steps := rf.steps
+    rw [eq, List.dropLast_concat] at steps
+    rw [eq] at among
+    rcases List.mem_append.mp among with early | late
+    · have goes := steps e early
+      cases e <;> simp_all [Ev.isTailCall, Ev.endsStep]
+    · rw [List.mem_singleton.mp late] at is
+      cases is
   all_goals first
     | exact absurd last (edge.1.1 x h g)
     | exact absurd last (edge.1 x h g)

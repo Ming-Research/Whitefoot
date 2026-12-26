@@ -88,9 +88,9 @@ theorem unmarked_event {st : AState Ty} {k : Nat} {e : Ev Ty} (goes : e.endsStep
     Unmarked (evAccesses kw c st k e) := by
   cases e with
   | call f args ws dest tail =>
-    simp only [evAccesses, args_flat]
+    simp only [evAccesses]
     refine unmarked_flatMap.mpr fun a _ => ?_
-    cases a <;> simp [argAccesses]
+    cases a <;> simp
   | select l v bs cov =>
     simp only [evAccesses, unmarked_append]
     refine ⟨⟨unmarked_leaf c st l, unmarked_map fun _ => rfl⟩, ?_⟩

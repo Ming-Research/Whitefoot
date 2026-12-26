@@ -177,7 +177,8 @@ theorem eventSources_agree {prog : OwnProgram Ty} {rt : Store → Root → Optio
   have start := h s.accesses (by omega)
   cases e with
   | call f args ws dest again =>
-    simp only [evAccesses, args_flat] at le
+    rw [show evAccesses (keyWidths val) c s.input s.index (.call f args ws dest again) =
+      args.flatMap (argAccesses (keyWidths val) c s.input) from args_flat c s.input args] at le
     simp only [eventSources]
     exact argumentSources_agree args _ _ fun i hi => h i (by omega)
   | update => simp [Ev.endsStep] at goes
@@ -198,7 +199,7 @@ theorem sources_of {prog : OwnProgram Ty} {rt : Store → Root → Option Ty} {m
     simp only [List.cons_append, rowSourcesTo] at src
     rw [ite_eq_right (by omega)] at src
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.mp src
-    have cap := captureEvent_agree (c := c) (val := val) (act := act) (e := e) (h _ (by omega))
+    have cap := captureEvent_agree (c := c) (val := val) (act := act) (s := s) (e := e) (h s.accesses (by omega))
     obtain ⟨sources, fold⟩ := sources_of es (captureEvent c val act b1 s e)
       (fun x hx => goes x (List.mem_cons_of_mem _ hx)) h (by
       simp only [captureEvent]; omega) rest

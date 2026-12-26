@@ -251,7 +251,7 @@ theorem replaced_stack_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
   have named : ∀ k ∈ st.frames, ∀ x, ExitFacts.selectionHeld m.store st.holding k.act x →
       NamedIn (Kept a.1 g0.act a st.holding) m.store k.act x := fun k hk x states =>
     namedIn_of (A := Below a) (fun _ below held => below.kept held) (bounded k.act x (inFrames k hk x)) states
-  have reach' : Reaches R.code R.env (Machine.start R.code) m' := reach.2.2.1.tail (src := .strand a.1) step
+  have reach' : Reaches R.code R.env (Machine.start R.code) m' := reach.2.2.1.tail (s := .strand a.1) step
   have carried := val_of_kept (R := R) (src := .strand a.1) reach.1 reach.2.2.1 (fun h => nomatch h) step hst hst' hfr
   have apart : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart (Kept a.1 g0.act a st.holding) e) ∧

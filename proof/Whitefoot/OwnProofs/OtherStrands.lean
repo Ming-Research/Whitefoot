@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.ExitHoldWait
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.TailArguments
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.WriteSource
 
@@ -433,6 +434,7 @@ structure Unread (Z : Root → Prop) (m : Machine P) (f : Frame P) (callers : Li
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
   given : ∀ entry args dest n walk, ctl = .start entry args dest n walk →
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
+  handed : ∀ entry args rel, ctl = .tail entry args rel → ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
   read : ∀ d n, ctl = .input d n → ¬ Z d.root
   hosts : ∀ name args waits d ws n, ctl = .host name args waits d ws n →
     ∀ q ∈ d :: ws, (∀ c, q.root ≠ .constant c) → ¬ Z q.root
@@ -509,6 +511,16 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     simp only [applyControl] at ok
     cases ok
     have bound := (h.bound (f.origin, (m.counts f.origin).acts) args un.called (un.passed _ _ _ _ rfl)).emit
+      st.id _ (bind_kind (args := args) un.called)
+    exact bound.same rfl rfl rfl
+  case tail entry args rel =>
+    simp only [applyControl] at ok
+    split at ok
+    · cases ok
+    split at ok
+    · cases ok
+    cases ok
+    have bound := (h.bound (f.origin, (m.counts f.origin).acts) args un.called (un.handed _ _ _ rfl)).emit
       st.id _ (bind_kind (args := args) un.called)
     exact bound.same rfl rfl rfl
   case ret => exact h.returned straight un ok
@@ -665,6 +677,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
         ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
       (∀ entry args dest n walk, ctl = .start entry args dest n walk →
         ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
+      (∀ entry args rel, ctl = .tail entry args rel → ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
       ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → a.updateTarget = false →
         ∀ o, a.place ≠ ⟨.state o, []⟩ := by
   obtain ⟨reach, agree, found, _, share, history, _⟩ := hfrom
@@ -695,7 +708,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     ExitOthers.rangesWellFormed_of_frameAgrees
       (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode
         state d.out agrees d.shared history res)
-  refine ⟨ranges, fun entry args dests n eq => ?_, ?_, ?_⟩
+  refine ⟨ranges, fun entry args dests n eq => ?_, ?_, fun entry args rel eq => d.tailRanges eq, ?_⟩
   · obtain ⟨_, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
     exact whole
   · rintro entry args dest n walk eq ⟨x, v⟩ mem r
@@ -749,7 +762,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     (hother : m.strand? t = some other) :
     Quiet.Unread (Readable t other.holding) (m.afterRow st.id store evs) f callers ctl ∧
       (ctl.realizable || ctl.concurrent) = true := by
-  obtain ⟨_, passed, given, _⟩ := row_keeps hfrom run frames res
+  obtain ⟨_, passed, given, handed, _⟩ := row_keeps hfrom run frames res
   obtain ⟨reach, agree, found, _⟩ := hfrom
   have live := run.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
@@ -818,6 +831,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
         exact (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother o held
   · exact passed
   · exact given
+  · exact handed
   · rintro d n rfl
     obtain ⟨x, _, _, rfl, _⟩ := controlMatches_input matched
     exact own f head x
@@ -830,7 +844,7 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) (ne : t ≠ s)
     (hother : m.strand? t = some other) :
     Quiet (Readable t other.holding) m (m.afterRow st.id store evs) := by
-  obtain ⟨ranges, _, _, spares⟩ := row_keeps hfrom run frames res
+  obtain ⟨ranges, _, _, _, spares⟩ := row_keeps hfrom run frames res
   obtain ⟨reach, agree, found, _⟩ := hfrom
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have stack := agree.2 run.2.1 s st found

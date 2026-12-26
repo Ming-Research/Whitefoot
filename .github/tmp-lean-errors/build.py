@@ -26,6 +26,14 @@ sys.setrecursionlimit(10000)
 for m in sorted(src): visit(m)
 closure = {}
 for m in order: closure[m] = set(imports[m]).union(*[closure[i] for i in imports[m]])
+# The parts: the modules under OwnProofs with all they import, the ones that
+# use none of them, and the ones above both.
+under = {m for m in order if m.startswith('Whitefoot.OwnProofs')}
+low = under.union(*[closure[m] for m in under])
+above = {m for m in order if m not in low and closure[m] & under}
+home = {'own': low, 'others': set(order) - low - above, 'users': above}[os.environ['PART']]
+need = home.union(*[closure[m] for m in home])
+order = [m for m in order if m in need]
 kept = {}
 rec = root / '.lake/whitefoot-sources'
 if rec.exists():
@@ -35,7 +43,9 @@ def olean(m): return lib / (m.replace('.', '/') + '.olean')
 base = {m for m in order if kept.get(m) == sha[m] and olean(m).exists()}
 base = {m for m in base if closure[m] <= base}
 sf = state / 'state.json'
-old = json.loads(sf.read_text()) if sf.exists() else {}
+earlier = []
+for d in sorted(pathlib.Path(os.environ['EARLIER']).glob('*')):
+    if (d / 'state.json').exists(): earlier.append((d, json.loads((d / 'state.json').read_text())))
 weight = {}
 tf = root / 'whitefoot-times'
 if tf.exists():
@@ -46,11 +56,11 @@ users = {m: [] for m in order}
 for m in order:
     for i in imports[m]: users[i].append(m)
 for m in reversed(order): rest[m] = weight.get(m, 5) + max([rest[u] for u in users[m]], default=0)
-print(f'{len(order)} modules, {len(base)} of the kept build, {len(old)} of earlier runs, '
+print(f'{len(order)} modules, {len(base)} of the kept build, {sum(len(e) for _, e in earlier)} of earlier runs, '
       f'{sum(weight.get(m, 5) for m in order if m not in base):.0f} s of work at most', flush=True)
 iface, done, new = {m: 'base' for m in base}, set(base), {}
 todo = [m for m in order if m not in base]
-running, compiled = {}, 0
+running, compiled, reused = {}, 0, 0
 env = dict(os.environ, LEAN_NUM_THREADS='1')
 env['LEAN_PATH'] = str(lib)
 def files(m):
@@ -63,7 +73,7 @@ def place(m):
     for f in state.glob(m + '.*'):
         s = f.name[len(m):]
         if s in ('.olean', '.ir', '.olean.server', '.olean.private', '.ir.sig'): os.link(f, o.parent / (o.stem + s))
-def save(): sf.write_text(json.dumps({**{m: e for m, e in old.items() if m not in new}, **new}))
+def save(): sf.write_text(json.dumps({m: e for m, e in new.items() if m in home}))
 def finish(m, code, secs):
     global compiled
     o, h, l = files(m)
@@ -71,16 +81,20 @@ def finish(m, code, secs):
     if ok:
         iface[m] = h.read_text(); place(m)
         new[m] = dict(sha=sha[m], deps={d: iface[d] for d in closure[m]}, hash=iface[m], code=code, secs=secs)
-    else: new.pop(m, None); old.pop(m, None)
+    else: new.pop(m, None)
     return ok
 failed = set()
 last = time.time()
 while todo or running:
     for m in sorted([m for m in todo if all(i in done for i in imports[m])], key=lambda m: -rest[m]):
         if any(i in failed for i in closure[m]): todo.remove(m); failed.add(m); done.add(m); continue
-        e = old.get(m)
-        if e and e['sha'] == sha[m] and e['deps'] == {d: iface[d] for d in closure[m]} and files(m)[0].exists():
-            iface[m] = e['hash']; new[m] = e; place(m); done.add(m); todo.remove(m); continue
+        deps = {d: iface[d] for d in closure[m]}
+        hit = next(((d, e[m]) for d, e in earlier if m in e and e[m]['sha'] == sha[m] and e[m]['deps'] == deps
+                    and (d / f'{m}.olean').exists()), None)
+        if hit:
+            for f in hit[0].glob(m + '.*'):
+                if f.name[len(m):] in ('.olean', '.ir', '.olean.server', '.olean.private', '.ir.sig', '.hash', '.log'): os.link(f, state / f.name)
+            iface[m] = hit[1]['hash']; new[m] = hit[1]; place(m); done.add(m); todo.remove(m); reused += 1; continue
         if len(running) >= os.cpu_count() or time.time() > limit: continue
         todo.remove(m)
         o, h, l = files(m)
@@ -105,7 +119,7 @@ live = {f'{m}' for m in new}
 bad = 0
 for m in order:
     l = files(m)[2]
-    if m in base or not l.exists() or (m not in new and m not in failed): continue
+    if m not in home or m in base or not l.exists() or (m not in new and m not in failed): continue
     text = l.read_text()
     text = '\n'.join(x for x in text.split('\n'))
     if not text.strip(): continue
@@ -115,6 +129,6 @@ for m in order:
     real = [q for q in parts if q.strip() and "declaration uses `sorry`" not in q and "declaration uses 'sorry'" not in q]
     for q in real[:40]: print(q[:2600].rstrip() + (' ...CUT' if len(q) > 2600 else ''))
     if len(real) > 40: print(f'... {len(real) - 40} more messages')
-print(f'===== {compiled} modules compiled, {bad} with messages, {len(todo)} not reached, {len(failed)} without an olean: ' + ' '.join(sorted(todo)[:40]))
+print(f'===== {compiled} modules compiled, {reused} reused, {bad} with messages, {len(todo)} not reached, {len(failed)} without an olean: ' + ' '.join(sorted(todo)[:40]))
 for f in state.iterdir():
-    if f.name != 'state.json' and not any(f.name.startswith(m + '.') and f.name[len(m) + 1:].split('.')[0] in ('olean', 'ir', 'hash', 'log') for m in new): f.unlink()
+    if f.name != 'state.json' and not any(f.name.startswith(m + '.') and f.name[len(m) + 1:].split('.')[0] in ('olean', 'ir', 'hash', 'log') for m in new if m in home): f.unlink()

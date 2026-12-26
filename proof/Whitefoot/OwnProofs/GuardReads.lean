@@ -97,7 +97,7 @@ open GuardReads PlaceReads in
 /-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
 read. -/
 theorem guardReadsDefined : GuardReadsDefined := by
-  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+  intro C P Ty _ _ R m s st f callers o h seen next reach headers named live hs hp hm words others hf
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2

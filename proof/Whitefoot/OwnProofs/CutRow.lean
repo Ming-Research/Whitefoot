@@ -651,7 +651,7 @@ omit [DecidableEq Ty] in
 theorem stores_leaves {tc : TypeCells Ty} {w : Written Ty} {v : Held} (h : w.stores tc v = true) :
     w.leaves tc (some v) = true := by
   cases w with
-  | reference chk => rfl
+  | reference => rfl
   | _ => exact h
 
 /-- Every cut at the boundary has a row that stands for it, whatever that row
