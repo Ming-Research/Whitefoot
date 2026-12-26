@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.Resolution
 import Std.Data.String.ToNat
 
 /-!
@@ -659,6 +660,8 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   cases e with
   | init x src | share x src _ =>
     exact (leaves names ha src.leaves hw ok).only (Adds.bind c _ x)
+  | close x y =>
+    exact .empty fun z hz => (Adds.bind c _ x z hz).imp_left ((FirstEvent.leaves c a [.use (wholeOf y) .move]).1.live z)
   | assign p src =>
     have clean : (useLeaves c a src.leaves).2 = [] := by
       simp only [evStep] at ok

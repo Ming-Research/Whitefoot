@@ -65,6 +65,7 @@ def ControlEdge (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty)
   | .join n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .joinOne _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .share _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
+  | .close _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .atomicBegin _ _ n => EdgeTo nodeOf fn node n ∧ ∃ x h gd, node.evs.getLast? = some (Ev.atomicBegin x h gd)
   | .atomicEnd n => EdgeTo nodeOf fn node n ∧ ∃ x, node.evs.getLast? = some (Ev.atomicEnd x)
   | .input _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
@@ -101,6 +102,9 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : P → Option (Nat �
     refine ⟨?_, next.at_node hnd⟩
     rcases last with ⟨_, _, _, _, hl, _⟩ | ⟨_, _, _, _, hl, _⟩
     all_goals exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
+  case close handle dest n =>
+    obtain ⟨_, _, hl, _, _, next⟩ := controlMatches_close h0
+    exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), next.at_node hnd⟩
   case endExecution name args status dest =>
     obtain ⟨_, _, _, _, hl, _⟩ := controlMatches_end h0
     exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')

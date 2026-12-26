@@ -332,6 +332,10 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             have h2 := ctlShare_strands hss
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
           | atomicBegin o hd n =>
             obtain ⟨hh0, h2⟩ := ctlAtomicBegin_strands hss
             rw [hM1s] at h2

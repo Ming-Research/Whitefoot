@@ -832,10 +832,12 @@ handle forms no path to, so nothing the block does with the handle's place
 reaches it; its guard reads through that binding [SHARE-2]. Its completion
 ends every reference rooted at the state, the binding's included: the
 statement's exclusive access ends there [SHARE-3], and the object may end its
-life with it, where the statement was the last of its handles [EXEC-2]. A
-read or a claim of a decision cell's word reads the cell's handle; the word is
-a root of its own that the handle forms no path to, so no reference ends and
-no binding changes [SHARE-3]. -/
+life with it, where the statement was the last of its handles [EXEC-2]. A close
+consumes the binding that holds the handle and binds its result, as an
+initialization from that binding does; the value its row writes is its own
+(`evWrites`). A read or a claim of a decision cell's word reads the cell's
+handle; the word is a root of its own that the handle forms no path to, so no
+reference ends and no binding changes [SHARE-3]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -903,6 +905,9 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .join => (st, [])
   | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
+  | .close x y =>
+    let (st, rs) := useLeaves c st [.use (wholeOf y) .move]
+    ((writeEffect c st (wholeOf x)).bind x, rs)
   | .atomicBegin x h g =>
     let st' := st.bindRef x [.path ⟨.state x, []⟩]
     (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
@@ -1380,6 +1385,7 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
   | .handle _ h | .atomicBegin _ h _ | .decide h _ => [h]
+  | .close _ y => [wholeOf y]
   | _ => []
 
 /-- The reference variables an event can bind, the root its locations can

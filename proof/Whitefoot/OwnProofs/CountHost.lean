@@ -177,6 +177,7 @@ theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : He
   rw [before, after] at moved
   exact moved
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Writes of values without a handle over places that have none. -/
 theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
@@ -471,7 +472,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
           ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
             (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
             fun y hy v result a x to link t root =>
-              (back.typed H eq).results y hy v result a x to link t (strands ▸ root)⟩⟩
+              (back.typed H eq).results y hy v result a x to link t (strands ▸ root), (back.typed H eq).delivers⟩⟩
   refine ⟨by rw [done]; rfl, fun o ob found live => ?_, traced⟩
   have one := counted.counted o ob (by simpa only [Machine.obj?, objects] using found) live
   rw [one]

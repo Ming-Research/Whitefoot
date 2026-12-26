@@ -286,7 +286,8 @@ theorem allHandlesEnded_of_sequential
     (copies : ReturnedCopiesOwnNothing R) : AllHandlesEnded m := by
   have hp := Realized.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
-  exact Terminal.allHandlesEnded hseq hWF hRun rows bare (scopeAndReturn R hWF hRow hEdge frames rows exits graph copies) hm
+  exact Terminal.allHandlesEnded hseq hWF hRun rows bare
+    (scopeAndReturn R hWF hRow hEdge frames rows exits graph copies) hm
     (ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1)
     (countHandles R hRun hWF hRow hEdge frames rows bare exits starts m hp m ⟨hp.2.2.1, .refl m⟩)
 

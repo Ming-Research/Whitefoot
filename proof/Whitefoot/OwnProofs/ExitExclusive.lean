@@ -281,6 +281,10 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             have h2 := ctlShare_strands hss
             rw [h2, hM1s]
             exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
           | atomicBegin o hd n =>
             obtain ⟨hh0, h2⟩ := ctlAtomicBegin_strands hss
             rw [h2, hM1s]

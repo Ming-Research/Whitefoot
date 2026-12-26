@@ -149,13 +149,14 @@ def Control.realizable : Control P → Bool
   | .endExecution .. => true
   | _ => false
 
-/-- Whether a control starts or joins a strand [WAIT-3], shares an object's
-handle [EXEC-2], or begins or completes an atomic statement [SHARE-3]. -/
+/-- Whether a control starts or joins a strand [WAIT-3], shares or closes an
+object's handle [EXEC-2], or begins or completes an atomic statement [SHARE-3]. -/
 def Control.concurrent : Control P → Bool
   | .start .. => true
   | .join _ => true
   | .joinOne .. => true
   | .share .. => true
+  | .close .. => true
   | .atomicBegin .. => true
   | .atomicEnd _ => true
   | _ => false
@@ -376,6 +377,26 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
   · rename_i x t hl
     have h3 := Bool.and_eq_true_iff.mp h2
     exact ⟨x, t, hl, beq_iff_eq.mp h3.1, .of_next h3.2⟩
+  · cases h2
+
+/-- A close `controlMatches` admits ends a node whose last event is a close,
+consumes the handle at that event's operand and delivers to its binding
+[EXEC-2]. -/
+theorem controlMatches_close {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {handle dest : Place} {n : P}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act (.close handle dest n) = true) :
+    ∃ x y, evs.getLast? = some (.close x y) ∧ handle = Place.binding act y ∧ dest = Place.binding act x ∧
+      GoesOnAt c fn nodeOf n := by
+  unfold controlMatches at h
+  generalize nodeReleases c st0 evs = r at h
+  obtain ⟨rels, ends⟩ := r
+  have h2 := (Bool.and_eq_true_iff.mp h).2
+  split at h2
+  · rename_i x y hl
+    have h3 := Bool.and_eq_true_iff.mp h2
+    have h4 := Bool.and_eq_true_iff.mp h3.1
+    exact ⟨x, y, hl, beq_iff_eq.mp h4.1, beq_iff_eq.mp h4.2, .of_next h3.2⟩
   · cases h2
 
 /-- A host call that ends the execution and that `controlMatches` admits ends
@@ -630,6 +651,54 @@ theorem release_strands {walk : Owned → List ObjId} {m m' : Machine P} {s : St
     | (cases h; done)
     | (cases h; exact Machine.emit_strands _ _ _)
     | (rw [endHandles_strands h]; simp [Machine.emit_strands])
+
+/-- The end of a handle leaves the store. -/
+theorem endHandle_store {m u : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
+    {pend : List Pending} (h : endHandle m s o r = .ok (u, pend)) : u.store = m.store := by
+  simp only [endHandle] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact Machine.emit_store _ _ _)
+
+/-- A close empties the place of its handle, which held one, and writes nothing
+else in its own step [EXEC-2]. -/
+theorem close_put {m u : Machine P} {s : StrandId} {holding : List ObjId} {p d : Place}
+    {pend : List Pending} (h : Kernel.close m s holding p d = .ok (u, pend)) :
+    ∃ o, m.store.get? p = some (.owned (.handle o)) ∧ m.store.put p none = some u.store := by
+  simp only [Kernel.close] at h
+  split at h
+  · rename_i o t _ _ get put
+    exact ⟨o, get, by rw [endHandle_store h, Machine.emit_store]; exact put⟩
+  · cases h
+  · cases h
+
+/-- An end of life that delivers takes the state from the object's root and
+writes the close's result whole, and owes nothing more [EXEC-2, PRE-1]. -/
+theorem life_put {m u : Machine P} {s : StrandId} {o : ObjId} {d : Place} {pend : List Pending}
+    (h : endOfLife m s o (some d) = .ok (u, pend)) :
+    ∃ ob state, m.obj? o = some ob ∧ ob.live = true ∧ m.store.placeExists d = true ∧
+      m.store.get? ⟨ob.kind.root o, []⟩ = some state ∧
+      (m.store.setRoot (ob.kind.root o) none).put d (some state.received) = some u.store ∧ pend = [] := by
+  simp only [endOfLife, Machine.emit_store, Machine.setObj] at h
+  split at h
+  · cases h
+  rename_i ob look
+  split at h
+  · cases h
+  rename_i alive
+  split at h
+  · cases h
+  rename_i exists_
+  split at h
+  · cases h
+  rename_i state get
+  split at h
+  · cases h
+  rename_i t put
+  cases h
+  exact ⟨ob, state, look, by simpa using alive, by simpa using exists_, get,
+    by rw [Machine.emit_store]; exact put, rfl⟩
 
 /-- An object's end of life changes no strand. -/
 theorem endOfLife_strands {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}

@@ -18,12 +18,11 @@ same (`suspendedAgree_after`). Every step a strand owes (a release, an end of
 life or a drop) leaves every strand's frame list as it was, so the lemma
 serves every head, not only the one below.
 
-`OwedEndOfLifeAgrees` is the one head that changes no store: the end of an
-object's life, which `PendingHeadOrigin` gives no receiver. It has
-`OwedStepAgrees`' quantifiers and conclusion for that head. It takes no
-premise of an earlier machine beyond `StepFrom`'s own `AllAgree m`. The
-release of a place, the discarded result and the retirement of an activation
-(`Pending.drop`) change the store and are not this head.
+`owedEndOfLifeAgrees` is the one head that changes no store: the end of an
+object's life with no receiver. The end of life a close owes delivers the
+object's state (`OwedDelivery.lean`), and the release of a place, the
+discarded result and the retirement of an activation (`Pending.drop`) change
+the store too.
 -/
 
 namespace Kernel
@@ -60,25 +59,12 @@ theorem allAgree_of_valuedAt_kept {R : Realized C P Ty} {m m' : Machine P} {s : 
 
 end
 
-/-- Block E (#1632): the end of an object's life, the one step a strand owes
-that changes no store, keeps the invariant. It is `OwedStepAgrees` for a queue
-whose head is an end of life; `PendingHeadOrigin` gives it no receiver. -/
-def OwedEndOfLifeAgrees : Prop :=
-  PendingHeadOrigin →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
-    (st : Strand P),
-    R.StepFrom m s st m' →
-    (∃ (o : ObjId) (r : Option Place) (tail : List Pending), st.pending = Pending.endOfLife o r :: tail) →
-    R.AllAgree m'
-
-theorem owedEndOfLifeAgrees : OwedEndOfLifeAgrees := by
-  intro hH C P Ty _ _ R m m' s st hfrom ⟨o, r, tail, hp⟩
-  have hfrom' := hfrom
-  obtain ⟨hreach, _, hst, hstep, _⟩ := hfrom
-  obtain ⟨n, e, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
-  obtain ⟨hend, _⟩ := stepStrand_next_shape hs
-  have hr : r = none := hH C P Ty R m s st (Pending.endOfLife o r) tail hreach hend hst hp
-  subst hr
+/-- Block E (#1632): the end of an object's life that delivers to no place, the
+one step a strand owes that changes no store, keeps the invariant. -/
+theorem owedEndOfLifeAgrees {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+    {s : StrandId} {st : Strand P} {o : ObjId} {tail : List Pending} (hfrom' : R.StepFrom m s st m')
+    (hp : st.pending = Pending.endOfLife o none :: tail) : R.AllAgree m' := by
+  obtain ⟨_, _, hst, hstep, _⟩ := id hfrom'
   refine allAgree_of_valuedAt_kept hfrom' ?_ (ConsumeKeeps.allAgree_endOfLife hfrom' hp)
   obtain ⟨m1, pend, hlife, hm'⟩ := ConsumeKeeps.endOfLife_step_shape hstep hst hp
   obtain ⟨hext, _, _, _⟩ := ConsumeKeeps.endOfLife_shape hlife

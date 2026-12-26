@@ -355,6 +355,11 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     (h : (evStep c a e).2 = []) (hp : p ∈ e.places) : placeReady c a p := by
   cases e with
   | init x s | share x s t => exact source (src := s) h hp
+  | close x y =>
+    obtain rfl := List.mem_singleton.mp hp
+    apply Ready.place
+    apply (leaves c a [.use (wholeOf y) .move]).2 h
+    exact List.mem_filterMap.mpr ⟨_, List.mem_singleton_self _, rfl⟩
   | assign q s =>
     obtain ⟨hs, hq⟩ := assigned h
     rcases List.mem_cons.mp hp with rfl | hm
@@ -583,6 +588,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   cases e with
   | init x src | share x src t =>
     exact (h.restrict (leaves c a src.leaves).1).write c (wholeOf x)
+  | close x y => exact (h.restrict (leaves c a [.use (wholeOf y) .move]).1).write c (wholeOf x)
   | assign p src =>
     have hs := h.restrict (leaves c a src.leaves).1
     simp only [evStep]

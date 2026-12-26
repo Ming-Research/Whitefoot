@@ -116,13 +116,8 @@ theorem close_strands {handle dest : Place} {next : P}
     ∃ m' pend, close m1 st.id st.writes (st.reached handle) (st.reached dest) = .ok (m', pend) ∧
       m₂.strands = setL m1.strands
         { st with frames := { f with point := next } :: callers, pending := pend ++ st.pending } := by
-  simp only [applyControl] at h
-  split at h
-  · rename_i m' pend closed
-    cases h
-    refine ⟨m', pend, closed, ?_⟩
-    (rw [Strands.setStrand_strands, OwnStep.close_strands closed]) <;> rfl
-  · cases h
+  obtain ⟨m', pend, closed, _, strands⟩ := Strands.ctlClose_strands h
+  exact ⟨m', pend, closed, strands⟩
 
 /-- An atomic statement's end goes on at its successor, owing what the end
 of the statement's handle owes. -/

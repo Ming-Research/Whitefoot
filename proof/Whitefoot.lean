@@ -246,10 +246,15 @@ import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceSitesFormed
+import Whitefoot.SourceSitesFollow
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
+import Whitefoot.BodyPositions
 import Whitefoot.SourceNames
+import Whitefoot.OperandMoves
 import Whitefoot.SourceViews
+import Whitefoot.SourceStarts
+import Whitefoot.SourceGuards
 import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
@@ -628,6 +633,7 @@ import Whitefoot.ConcurrencyProof.OutsideHandles
 import Whitefoot.ConcurrencyProof.HandlesFaithful
 import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
+import Whitefoot.ConcurrencyProof.SourceMembers
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
@@ -1255,7 +1261,21 @@ import Whitefoot.OwnProofs.HostLands
 import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
+import Whitefoot.ConcurrencyProof.StatementStops
+import Whitefoot.ConcurrencyProof.OwedJoins
+import Whitefoot.ConcurrencyProof.OwedEdges
+import Whitefoot.ConcurrencyProof.SourceTails
+import Whitefoot.ConcurrencyProof.JoinsOwed
+import Whitefoot.ConcurrencyProof.OwedPoints
+import Whitefoot.ConcurrencyProof.OwedRows
+import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
+import Whitefoot.OwnProofs.CloseStep
+import Whitefoot.OwnProofs.OpenedBinding
+import Whitefoot.OwnProofs.OtherStrandsAgree
+import Whitefoot.OwnProofs.OwedDelivery
+import Whitefoot.OwnProofs.Receivers
+import Whitefoot.OwnProofs.StepSharesClose
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
@@ -1337,6 +1357,13 @@ import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
+import Whitefoot.ValidityDigest
+import Whitefoot.ValidityDigestProof
+import Whitefoot.ChapterSetting
+import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingLaws
+import Whitefoot.WholeCaseSettings
 
 /-!
 The model of the redesigned specification in `spec/next/`

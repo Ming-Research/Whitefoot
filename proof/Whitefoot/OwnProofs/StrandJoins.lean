@@ -640,6 +640,11 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
             rw [hM1s] at h2
             obtain ⟨_, k, hn, _⟩ := rf.edge
             exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            rw [hM1s] at h2
+            obtain ⟨_, k, hn, _⟩ := rf.edge
+            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
           | atomicBegin o hd n =>
             obtain ⟨_, h2⟩ := ctlAtomicBegin_strands hss
             rw [hM1s] at h2

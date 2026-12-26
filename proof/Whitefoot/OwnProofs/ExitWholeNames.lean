@@ -244,6 +244,9 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
   | share x s t =>
     simp only [evAccesses]
     exact allWhole_leaves _ _ _
+  | close x y =>
+    simp only [evAccesses]
+    exact .cons (wholeIn_binding (Or.inl (by simp [Ev.valueWrites]))) .nil
   | scopeExit scopes =>
     simp only [evAccesses]
     exact .nil

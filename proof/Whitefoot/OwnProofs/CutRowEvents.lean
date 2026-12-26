@@ -342,6 +342,9 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
     | true =>
       obtain rfl := List.mem_singleton.mp (show w ∈ [Written.word _] by simpa [evWrites] using mem)
       exact .inr fun v leaves => word_owned leaves
+  | close x y =>
+    obtain rfl := List.mem_singleton.mp mem
+    exact .inr fun v => value_owned fun _ eq => by cases eq; rfl
   | _ => simp [evWrites] at mem
 
 end Values

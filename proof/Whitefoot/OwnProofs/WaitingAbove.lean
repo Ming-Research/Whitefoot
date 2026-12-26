@@ -81,6 +81,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
     case join => exact ⟨to edge.2, trivial⟩
     case joinOne => exact ⟨to edge.2, trivial⟩
     case share => exact to edge.2
+    case close => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
     case input => exact to edge.2

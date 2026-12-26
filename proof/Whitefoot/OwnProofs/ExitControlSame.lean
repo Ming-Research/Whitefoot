@@ -124,6 +124,22 @@ theorem share_ctl_same {o : ObjId} {dest : Place} {n : P} {r : Root}
     exact share_same hc (by rw [Strand.reached_nil hred]; exact hp)
   · cases h
 
+/-- A close writes the place of its handle alone. -/
+theorem close_ctl_same {handle dest : Place} {n : P} {r : Root}
+    (h : applyControl env m1 st f callers (.close handle dest n) accs eff = .next m₂ e)
+    (hred : st.redirect = []) (hp : Spares m1.store r handle) : Same r m1.store m₂.store := by
+  obtain ⟨m', _, closed, same, _⟩ := Strands.ctlClose_strands h
+  rw [same]
+  exact close_same closed (by rw [Strand.reached_nil hred]; exact hp)
+
+/-- A close leaves only values that hold no reference. -/
+theorem close_ctl_plain {handle dest : Place} {n : P}
+    (h : applyControl env m1 st f callers (.close handle dest n) accs eff = .next m₂ e) :
+    StackOrder.Plain m1.store m₂.store := by
+  obtain ⟨m', _, closed, same, _⟩ := Strands.ctlClose_strands h
+  rw [same]
+  exact .close .refl closed
+
 /-- An input writes its value at its destination. -/
 theorem input_ctl_same {dest : Place} {n : P} {r : Root}
     (h : applyControl env m1 st f callers (.input dest n) accs eff = .next m₂ e)

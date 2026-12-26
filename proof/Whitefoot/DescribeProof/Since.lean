@@ -108,15 +108,12 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
     have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found due
     cases head with
     | endOfLife o receiver =>
-      have none_ : receiver = none := origin
-      subst none_
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found due
-      have extends' := (ConsumeKeeps.endOfLife_shape ends).1
-      obtain ⟨new, trace, kinds⟩ := extends'.trace record
+      obtain ⟨strands, new, trace, kinds⟩ := ConsumeKeeps.life_unbinding ends record
       refine ⟨{ st with steps := st.steps + 1, pending := pend ++ tail }, ?_, mode, frames, new, ?_,
-        fun e he => unbinding_of_inert (kinds e he), fun p walk mem => .inl ?_⟩
+        kinds, fun p walk mem => .inl ?_⟩
       · rw [after]
-        exact set _ _ _ extends'.strands sid
+        exact set _ _ _ strands sid
       · rw [after]
         exact trace
       · rcases List.mem_cons.mp mem with eq | mem

@@ -170,6 +170,7 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | ret s r => simp [evWrites, evAccesses, leaves]
   | storeRef r p => rfl
   | share x s t => simp [evWrites, evAccesses, leaves]
+  | close x y => rfl
   | scopeExit _ => rfl
   | start f as d => simp [evWrites, evAccesses, leaves]
   | join => rfl

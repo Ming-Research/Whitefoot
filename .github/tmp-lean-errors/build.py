@@ -27,11 +27,12 @@ for m in sorted(src): visit(m)
 closure = {}
 for m in order: closure[m] = set(imports[m]).union(*[closure[i] for i in imports[m]])
 # The parts: the modules under OwnProofs with all they import, the ones that
-# use none of them, and the ones above both.
+# use none of them, and the ones above both, the fixtures apart.
 under = {m for m in order if m.startswith('Whitefoot.OwnProofs')}
 low = under.union(*[closure[m] for m in under])
 above = {m for m in order if m not in low and closure[m] & under}
-home = {'own': low, 'others': set(order) - low - above, 'users': above}[os.environ['PART']]
+home = {'own': low, 'others': set(order) - low - above, 'users': {m for m in above if not m.startswith('Fixtures')},
+        'fixtures': {m for m in above if m.startswith('Fixtures')}}[os.environ['PART']]
 need = home.union(*[closure[m] for m in home])
 order = [m for m in order if m in need]
 kept = {}

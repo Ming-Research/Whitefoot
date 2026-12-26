@@ -497,6 +497,11 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     rw [S.hM1s] at h2
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | join n =>
     have h2 := join_strands hss
     rw [S.hM1s] at h2
@@ -623,7 +628,8 @@ theorem production_vacant {m' : Machine P} {s : StrandId} (reach : R.Reached m) 
 
 /-- A step of a strand keeps the places the frames of each strand return to. -/
 theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m) {s : StrandId}
-    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : AllVacant m₂ := by
+    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive) : AllVacant m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
@@ -637,7 +643,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    obtain ⟨⟨st', strands, id, frames, _⟩, same⟩ := pending_states reach hend hs hp hss
+    obtain ⟨⟨st', strands, id, frames, _⟩, same⟩ := pending_states reach hend hs hp hss later
     exact still strands id same (by rw [frames]; exact mine same)
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
@@ -719,8 +725,8 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m :
         split at next
         · exact (Option.some.inj next).symm
         · cases next
-      rw [eq]
-      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu)
+      rw [eq] at reach ⊢
+      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu reach.statementsLive)
     | host s => exact production_vacant here run (old here) step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step

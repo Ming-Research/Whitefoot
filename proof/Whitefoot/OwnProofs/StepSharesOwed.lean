@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.OwedDelivery
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.SharesBound
 
@@ -8,7 +9,8 @@ After a scope exit a strand owes releases, ends of life and the retirement of
 its last activation, each a step of its own (`pendingHeadOrigin`). A release
 consumes a root that holds no reference and that no reference a frame reads
 selects (`ConsumeKeeps.RootUnheld`), so every frame keeps its targets
-(`released_keep`). The end of an object's life changes no store. The release of
+(`released_keep`). The end of an object's life changes no store, or delivers the
+object's state to a close's binding (`Delivery.delivery_shares`). The release of
 a result no binding receives and the retirement run where the strand has no
 frame, and change only its own bindings (`frameless_keep`).
 -/
@@ -131,8 +133,9 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
     have origin := pendingHeadOrigin C P Ty R m s st head tail reach live hs hp
     cases head with
     | endOfLife o r =>
-      have empty : r = none := origin
-      subst empty
+      cases r with
+      | some d => exact Delivery.delivery_shares hfrom hp
+      | none =>
       obtain ⟨m1, pend, ends, eq⟩ := ConsumeKeeps.endOfLife_step_shape step hs hp
       obtain ⟨extends', _⟩ := ConsumeKeeps.endOfLife_shape ends
       have store : m'.store = m.store := by rw [eq]; exact extends'.store

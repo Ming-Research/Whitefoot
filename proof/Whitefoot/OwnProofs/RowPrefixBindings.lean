@@ -979,6 +979,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
   | decide =>
     rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
     simp [directWrites] at h
+  | close x y => exact ⟨x, List.mem_singleton.mp h, .value (by simp [Ev.valueWrites])⟩
   | _ =>
     simp only [evAccesses, direct_append, direct_resolve, direct_valueRead, direct_leaves,
       List.nil_append] at h
