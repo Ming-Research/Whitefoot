@@ -46,6 +46,16 @@ theorem root_store_self (R : Root) : (rootStore m m act ⟨.refParam x, es⟩).r
     exact root_store_entry
   · exact root_store_other e
 
+theorem root_store_same {a : CodePath} (root : a.root = .refParam x)
+    (kept : S.root? (.binding act (entryName x)) = m.root? (.binding act (entryName x))) (R : Root) :
+    (rootStore m S act a).root? R = S.root? R := by
+  obtain ⟨_, es⟩ := a
+  cases root
+  by_cases e : R = .binding act (entryName x)
+  · rw [e]
+    exact (root_store_entry (es := es)).trans kept.symm
+  · exact root_store_other e
+
 /-- The binding that holds an activation's reference is none that holds no
 reference. -/
 theorem entry_holds {u : Sel} (h : rootSel m act (.refParam x) = some u) {R : Root}
@@ -91,6 +101,19 @@ theorem entry_root [DecidableEq T] {o : OverlapAt T} {e : Entry} {ts : List (Ste
   obtain ⟨l, mem, hit⟩ := h 0 (Nat.zero_le _)
   obtain ⟨ss, rfl, nd⟩ := reached_path (E.cuts 0) (fun mem => E.plain (List.mem_of_mem_take mem)) mem
   exact hit_root (deref_during nd) hit
+
+/-- What a loop-header summary's current target selects lies under the roots of
+what its known prefix starts at. -/
+theorem target_roots [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel}
+    {k : RPlace T} {t : Nat × String} {ss : List (StepR T)} {measured : Bool}
+    (held : (Loc.cover k t ss measured).heldAt tc val m act targets = true)
+    (target : (Loc.cover k t ss measured).targetHeld tc val m act targets = true) {u : Sel} (hu : targets t = some u) :
+    ∃ v, rootSel m act k.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → u.RootsIn ok := by
+  refine select_roots (l := .cover k t [] measured) ?_ target hu
+  simp only [Loc.heldAt, Bool.and_eq_true] at held ⊢
+  refine ⟨⟨held.1.1, rfl⟩, ?_⟩
+  rw [hu]
+  rfl
 
 end
 
@@ -390,58 +413,47 @@ theorem Reading.settled (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
 
 /-! ## From an activation to the one that began it -/
 
-/-- A path that the node of the frame that began an activation contributes covers
-the access in the store the step left: so does an entry of the frame's row. -/
+/-- A path that a frame's node contributes covers the access in a store since the
+frame ran the node: so does an entry of the frame's row. -/
 theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
     {g₀ g : Frame P} (begins₀ : BeginsAt c env (ms j) s₀ st₀ g₀ (ms (j + 1)) g.act) (lt₀ : j < p)
-    (from_ : BegunFrom c env ms p g.act x) (passed : PassedTo c env r ms p g.act t a.place) {q : Nat} {s₁ : StrandId}
-    {st₁ : Strand P} (run : RunningFrame c env (ms q) s₁ st₁ g) (ltq : q < t) {gn : String} {k : Nat} {gf : Fn T K}
-    {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) (bound : k < gb.nodes.length) {X : PathAccess}
-    (mem : X ∈ nodeContributes prog gb k) (write : a.writes = true → X.write = true) {y : String}
+    (from_ : BegunFrom c env ms p g.act x) (passed : PassedTo c env r ms p g.act t a.place) {q e : Nat} (le : q ≤ e)
+    (upto : e ≤ t) {s₁ : StrandId} {st₁ : Strand P} (run : RunningFrame c env (ms q) s₁ st₁ g) {gn : String} {k : Nat}
+    {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) (bound : k < gb.nodes.length)
+    {X : PathAccess} (mem : X ∈ nodeContributes prog gb k) (write : a.writes = true → X.write = true) {y : String}
     (root : X.path.root = .refParam y)
-    (cov : (r.states gn k).CoversDuring (r.val (ms q) g) ((ms q).store.recall (ms (q + 1)).store g.act) g.act
-      (r.targets (ms q) g) a.writes X.path a.place) : Claim prog c r env ms t j g.act a.writes a.place := by
-  have R := F.all
-  have tp := F.lt
-  have qp : q ≤ p := by omega
-  obtain ⟨e, he, wr, cuts⟩ := entry_named R.laid.accepted (R.unnamed _ (ViewsProof.fn_name at₀.fn).1) at₀ bound mem root
-  obtain ⟨ts, k₀, E⟩ := R.entry qp run at₀ he
-  have cov : (r.states gn k).CoversDuring (r.val (ms q) g) ((ms q).store.recall (ms (q + 1)).store g.act) g.act
-      (r.targets (ms q) g) a.writes ⟨.refParam e.root, e.steps⟩ a.place := by
-    intro m le
-    obtain ⟨_, le', eq⟩ := cuts m le
-    have here := cov m le'
-    rw [← eq] at here
-    exact here
-  obtain ⟨u, hu, _⟩ := entry_root E cov
-  have own : rootSel (ms q).store g.act (.refParam e.root) = some u := (rootSel_recall _ _ _ _).symm.trans hu
-  have there : rootSel (rootStore (ms q).store (ms (q + 1)).store g.act ⟨.refParam e.root, e.steps⟩) g.act
-      (.refParam e.root) = some u := (referent_congr root_store_entry).trans own
-  have roots : u.RootsIn fun R' => ((ms q).store.recall (ms (q + 1)).store g.act).root? R' =
-      (rootStore (ms q).store (ms (q + 1)).store g.act ⟨.refParam e.root, e.steps⟩).root? R' := by
-    refine roots_imp (roots_and (R.refs.referents q q g.act e.root u qp qp (running_has run) own)
-      (R.refs.referents q (q + 1) g.act e.root u qp (by omega) (running_has run) own)) fun R' no => ?_
-    rw [recall_other (recalls_none no.1 no.2)]
-    exact (root_store_other (entry_holds own no.1)).symm
-  have cover := covers_alike_at (vg := r.val (ms q) g) (tg := r.targets (ms q) g) rfl hu there roots
-    (rfl : SameShapes ts ts) (rfl : SamePositions _ _ ts ts) E.plain E.cuts E.cuts cov
-  exact F.settled begins₀ lt₀ from_ passed (t₁ := q + 1) (n₁ := 0) (by omega) (Nat.le_succ q) (.inl ⟨rfl, rfl⟩) run at₀ he
-    (fun w => wr (write w)) true cover
-
-/-- An entry of a callee's row covers the access as the call began it: so does a
-path that the call puts for the entry in its node. -/
-theorem Reading.rise_call (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
-    {g₀ g : Frame P} (begins₀ : BeginsAt c env (ms j) s₀ st₀ g₀ (ms (j + 1)) g.act) (lt₀ : j < p)
-    (from_ : BegunFrom c env ms p g.act x) (passed : PassedTo c env r ms p g.act t a.place) {q : Nat} {s₁ : StrandId}
-    {st₁ : Strand P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next) (ltq : q < t)
-    {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) {site : CallSite}
-    (node : (gb.node k).callSite? = some site)
-    (h : RowCovers c env prog r ms t next (ms (q + 1)).store a.writes a.place) :
+    (cov : (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms e).store g.act X.path) g.act
+      (r.targets (ms q) g) a.writes (X.path.upTo (anchorSteps X.path.steps).length) a.place) :
     Claim prog c r env ms t j g.act a.writes a.place := by
-  have R := F.all
-  have tp := F.lt
+  obtain ⟨en, he, wr, cuts⟩ := entry_named F.all.laid.accepted (F.all.unnamed _ (ViewsProof.fn_name at₀.fn).1) at₀ bound
+    mem root
+  have eroot : X.path.root = .refParam en.root := (congrArg CodePath.root (cuts 0 (Nat.zero_le _)).2.2).symm
+  have same : rootStore (ms q).store (ms e).store g.act X.path =
+      rootStore (ms q).store (ms e).store g.act ⟨.refParam en.root, en.steps⟩ := by
+    unfold rootStore
+    rw [eroot]
+  refine F.settled begins₀ lt₀ from_ passed (t₁ := e) (n₁ := 0) (by omega) le (.inl ⟨rfl, rfl⟩) run at₀ he
+    (fun w => wr (write w)) true fun m lem => ?_
+  obtain ⟨leA, leX, eq⟩ := cuts m lem
+  have here := cov m (by
+    show m ≤ (X.path.steps.take _).length
+    rw [List.length_take]
+    omega)
+  rw [up_to_cut _ leA, ← eq, same] at here
+  exact here
+
+/-- An entry of a callee's row covers a place as the call began it: so does a path
+that the call puts for the entry in its node. -/
+theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (less : q < t) (upto : t ≤ p)
+    {s₁ : StrandId} {st₁ : Strand P} {g : Frame P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next)
+    {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) {site : CallSite}
+    (node : (gb.node k).callSite? = some site) {w : Bool} {d : Place} (passed : PassedTo c env r ms p g.act t d)
+    (h : RowCovers c env prog r ms t next (ms (q + 1)).store w d) :
+    ∃ X ∈ nodeContributes prog gb k, (w = true → X.write = true) ∧ (∃ y, X.path.root = .refParam y) ∧
+      (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
+        (r.targets (ms q) g) w X.path d := by
   have qp : q ≤ p := by omega
-  have qp' : q < p := by omega
+  have qp' : q < p := lt
   obtain ⟨q', s', st', fr, fn, i, f, b, le', run', rfl, at', en, he, wr, cov⟩ := h
   have q'p : q' ≤ p := by omega
   have reached₀ := (R.known qp begins.running at₀).2
@@ -493,17 +505,56 @@ theorem Reading.rise_call (F : Reading prog c r env ms p t n s x a) {j : Nat} {s
     (fun m _ => R.paths.cut gn k (ch en.root) m l res) (fun m => by rw [Nat.zero_add]; exact cuts m) cov
   obtain ⟨X, hX, eq⟩ := row_access he arg chm
   have mem := call_contributes node bo hX
-  have writes : a.writes = true → X.access.write = true := fun w => by
+  have writes : w = true → X.access.write = true := fun k => by
     rw [eq]
-    exact beq_iff_eq.mpr (wr w)
+    exact beq_iff_eq.mpr (wr k)
   have path : X.access.path = ⟨(ch en.root).root, (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args)⟩ := by
     rw [eq]
   obtain ⟨v, hv, vr⟩ := select_roots held target sel
-  rw [R.paths.rooted gn k _ _ res, rootSel_recall] at hv
-  have over : ∀ ok : Root → Prop, v.RootsIn ok → ok a.place.root := fun ok hv => ur ok (prefix_roots pre (vr ok hv))
-  obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt ltq) begins.running at₀ node argm chm hv over passed
-  exact F.from_contributed begins₀ lt₀ from_ passed begins.running ltq at₀ (call_bound node) mem writes
-    (by rw [path]; exact root) (by rw [path]; exact hits)
+  have known := R.paths.rooted gn k _ _ res
+  rw [known, rootSel_recall] at hv
+  have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur ok (prefix_roots pre (vr ok hv))
+  obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt less) begins.running at₀ node argm chm hv over passed
+  rw [root] at hv known path hits res''
+  refine ⟨X.access, mem, writes, ⟨y, by rw [path]⟩, ?_⟩
+  rw [path]
+  -- The two views of the store the call left hold the same where the path goes.
+  have same : v.RootsIn fun R' =>
+      (rootStore (ms q).store (ms (q + 1)).store g.act
+        ⟨.refParam y, (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args)⟩).root? R' =
+      ((ms q).store.recall (ms (q + 1)).store g.act).root? R' := by
+    refine roots_imp (roots_and (R.refs.referents q q g.act y v qp qp (running_has begins.running) hv)
+      (R.refs.referents q (q + 1) g.act y v qp qp' (running_has begins.running) hv)) fun R' no => ?_
+    rw [recall_other (recalls_none no.1 no.2)]
+    exact root_store_other (entry_holds hv no.1)
+  have there : rootSel ((ms q).store.recall (ms (q + 1)).store g.act) g.act (.refParam y) = some v :=
+    (rootSel_recall _ _ _ _).trans hv
+  intro m le
+  obtain ⟨l₀, mem₀, z, sel₀, hit⟩ := hits m le
+  obtain ⟨l₁, res₁⟩ := reached_resolves mem₀
+  have known₁ : l₁.known.root = .refParam y := R.paths.rooted gn k _ _ res₁
+  obtain ⟨nd, parts⟩ := R.parts gn gf gb k _ l₁ at₀.fn at₀.body
+    (.inr ⟨X.access, mem, ⟨y, by rw [path]⟩, m, by rw [path]⟩) res₁
+  refine reached_back (Tch := fun _ => False) res₁ (same_alike (fun _ h => h) ?_ nd parts ?_ ?_) (fun _ h => h.elim)
+    mem₀ true sel₀ hit
+  · rw [known₁]
+    exact ((referent_congr root_store_entry).trans hv).trans there.symm
+  · intro v' hv'
+    rw [known₁] at hv'
+    obtain rfl := Option.some.inj (there.symm.trans hv')
+    exact same
+  · rintro k' t' s'' m' x' rfl hx
+    obtain ⟨l₂, res₂, cut⟩ := R.paths.cut gn k _ m _ res''
+    obtain rfl := Option.some.inj (res₁.symm.trans res₂)
+    cases l with
+    | path => exact False.elim cut
+    | cover k₁ t₁ s₂ m₁ =>
+      obtain ⟨_, same_target, _⟩ := cut
+      rw [same_target] at hx
+      obtain ⟨v', hv', roots'⟩ := target_roots held target hx
+      rw [show k₁.root = .refParam y from known] at hv'
+      obtain rfl := Option.some.inj (there.symm.trans hv')
+      exact roots' _ same
 
 /-- An entry of the row covers the access as the run of members began one: so
 does the same entry for the frame that began it. -/

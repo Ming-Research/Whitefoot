@@ -227,9 +227,9 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
 
 /-- Each access made for a supplied definition's activation at a place it was
 passed is at a destination of its results or lies under a path that its
-declared row puts in the node of the call, read as the call left the store, one
-that starts at a parameter of the caller where the caller was passed the place
-too [PRE-1]. `SuppliedMeets`, as #2094 corrects it, says it of the declared row where
+declared row puts in the node of the call, read in the store the call left
+(`rootStore`), one that starts at a parameter of the caller where the caller was
+passed the place too [PRE-1]. `SuppliedMeets`, as #2094 corrects it, says it of the declared row where
 the activation was entered with its declaration's conditions met (`EntryMeets`);
 #1848 owes it of the definitions of the prelude the build links. -/
 def SuppliedKeepsRow [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
@@ -242,7 +242,7 @@ def SuppliedKeepsRow [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env :
     InResult (ms (j + 1)) act a.place ∨
       ∃ x ∈ nodeContributes prog gb k, (a.writes = true → x.write = true) ∧
         (PassedTo c env r ms p g.act t a.place → ∃ y, x.path.root = .refParam y) ∧
-        (r.states gn k).CoversDuring (r.val (ms j) g) ((ms j).store.recall (ms (j + 1)).store g.act) g.act
+        (r.states gn k).CoversDuring (r.val (ms j) g) (rootStore (ms j).store (ms (j + 1)).store g.act x.path) g.act
           (r.targets (ms j) g) a.writes x.path a.place
 
 /-- The places a control names that a later step, or this one, writes or
@@ -271,10 +271,10 @@ def ControlsNameOwnAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Real
         CopyRoot (st.reached q).root ∨ ¬ PassedIn (r.states fn i).opened m.store fr.act (st.reached q)
 
 /-- A path a frame's function names at node `i`: of its declared row, or one the
-node contributes under a reference parameter. -/
+node contributes under a reference parameter, whole or where a cut of it ends. -/
 def NamedPath [ContractReads K] (prog : Prog T K) (f : Fn T K) (b : BodyView T) (i : Nat) (a : CodePath) : Prop :=
   (∃ e ∈ f.boundary.row, a = ⟨.refParam e.root, e.steps⟩) ∨
-    ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧ a = x.path
+    ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧ ∃ n, a = x.path.upTo n
 
 /-- Owed by the reading of a program (#762) [WIN-2, EFF-1, REF-1]: a named path
 takes a window's part by its last step alone, and has no referent step. -/
@@ -404,19 +404,22 @@ def Executing [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) 
   q = t ∨ q < t ∧ ((∃ B, BeginsAt c env (ms q) s st fr (ms (q + 1)) B ∧ BegunFrom c env ms p B x) ∨
     x = A ∧ ∀ st' fr', ¬ RunningFrame c env (ms t) s' st' fr')
 
-/-- Activation `B` runs nodes of the statements of `A`: it is `A`, or a member of
-an overlapped run that such an activation launched [WAIT-2]. -/
+/-- Activation `B` runs nodes of the statements of `A`: it is `A`, or one of the
+same function that such an activation began, a member of an overlapped run it
+launched, or the one that a self-tail transfer put in its place [WAIT-2,
+EXEC-2]. -/
 inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (p : Nat)
     (A : ActId) : ActId → Prop
   | self : RunsFor c env prog r ms p A A
   | member {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K}
       {gb : BodyView T} {B : ActId} : RunsFor c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
-      j < p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none → RunsFor c env prog r ms p A B
+      j < p → AtNode prog r g.point gn k gf gb →
+      ((gb.node k).callSite? = none ∨ ∃ site facts, gb.node k = .tail site facts) → RunsFor c env prog r ms p A B
 
 /-- For each access that `RowCoveredFromStart` speaks of and that is in no
-destination of `A`'s results, the node of the statement that `A`, or a member of
-a run of it, executes contributes a path that covers it, read in the machine
-before the step that ran the node, up to an unknown descendant of a loop-header
+destination of `A`'s results, the node of the statement that `A`, or one that
+runs its function for it (`RunsFor`), executes contributes a path that covers it,
+read in the machine before the step that ran the node, up to an unknown descendant of a loop-header
 summary [EFF-2]. The path that covers a guard's read is read in the machine
 before the step at which its statement takes effect, since other statements may
 have changed the state until then. -/

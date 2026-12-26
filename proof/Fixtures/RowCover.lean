@@ -164,10 +164,13 @@ def Case.covered (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
   inResult b y.access.place || (h.first b).any fun e => decide (e ≤ y.turn) &&
     (h.machines[e]?).any fun m => x.rowCovers h y.turn b.act m.store y.access.writes y.access.place
 
-/-- `RunsFor`: the activation `A`, and the members of the runs it launched. -/
+/-- `RunsFor`: the activation `A`, the members of the runs it launched, and those
+that self-tail transfers put in its place. -/
 def Case.runsFor (x : Case) (h : Run) (A : ActId) : List ActId :=
   h.begun.foldl (fun xs b => if xs.contains b.frame.act &&
-    (x.nodeAt b.frame.point).any (fun (_, k, _, gb) => (gb.node k).callSite?.isNone) then b.act :: xs else xs) [A]
+    (x.nodeAt b.frame.point).any (fun (_, k, _, gb) => match gb.node k with
+      | .call .. => false
+      | _ => true) then b.act :: xs else xs) [A]
 
 /-- `NodesCoverAccesses` of one access. -/
 def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
@@ -259,8 +262,8 @@ def Case.suppliedKeeps (x : Case) (h : Run) : Bool :=
       inResult b y.access.place || (nodeContributes x.prog gb k).any fun a =>
         (!y.access.writes || a.write) &&
           (!h.passed x b.frame.act y.turn y.access.place || paramRoot a.path.root) &&
-          coversDuring (x.states gn k) (b.before.store.recall b.after.store b.frame.act) b.frame.act y.access.writes
-            a.path y.access.place
+          coversDuring (x.states gn k) (rootStore b.before.store b.after.store b.frame.act a.path) b.frame.act
+            y.access.writes a.path y.access.place
 
 /-- `ControlsNameOwnAt` at each turn. -/
 def Case.controlsOwn (x : Case) (h : Run) : Bool :=
@@ -275,7 +278,8 @@ def Case.controlsOwn (x : Case) (h : Run) : Bool :=
 /-- The paths a frame names at a node (`NamedPath`), resolved. -/
 def Case.named (x : Case) (fn : String) (i : Nat) (f : Fn T Clause) (b : BodyView T) : List (RPlace T) :=
   (f.boundary.row.map (fun e => (⟨.refParam e.root, e.steps⟩ : CodePath)) ++
-    ((nodeContributes x.prog b i).map (·.path)).filter fun a => paramRoot a.root).filterMap fun a =>
+    ((nodeContributes x.prog b i).map (·.path)).flatMap fun a => if paramRoot a.root then
+      (List.range (a.steps.length + 1)).map a.upTo else []).filterMap fun a =>
       match (x.states fn i).resolve a with
       | some (.path p) => some p
       | _ => none

@@ -1,0 +1,388 @@
+import Whitefoot.CallProof.RowClimb
+
+/-!
+# The path of a node that covers an access of its step [EFF-2]
+
+An access that the step of a running frame makes at a place the frame's
+activation was passed lies under a path that the frame's node contributes, read
+in the machine before the step (`RowPremises.node_here`), or is the write of a
+result. The row's accesses do in the store they are made in
+(`RowReachedByNodeAt`). That store selects alike but where the same step wrote
+before, and what it wrote lies under a path of the node too. `node_covers` reads
+a cover of a later store in an earlier one so.
+
+`first_run` says that the activation a call or a start begins runs a row at
+once.
+
+Nothing here formalizes a sentence of the specification: it is proof machinery
+for the statements of `RowCover.lean`.
+-/
+
+namespace Kernel
+namespace CallProof
+
+open Joins RowComparison RowTail StrandLocal
+
+/-! ## The first row of an activation -/
+
+section
+variable {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {p : Nat}
+
+/-- The activation that a call or a start begins first runs a row in the machine
+the step leaves. -/
+theorem first_run (run : RunTo c env ms p) {j : Nat} (lt : j + 1 < p) {s : StrandId} {st : Strand P} {g : Frame P}
+    {act : ActId} (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) {ctl : Control P}
+    (row : RowAt c env (ms j) s st g ctl) (tail : ∀ entry args rel, ctl ≠ .tail entry args rel)
+    (overlap : ∀ members cells next, ctl ≠ .overlap members cells next) : FirstRuns c env ms j act (j + 1) := by
+  have reach := run.started (i := j) (by omega)
+  have after := run.started (i := j + 1) (by omega)
+  have step : stepAt c env (ms j) (.strand s) = some (ms (j + 1)) := begins.step
+  have going : (ms (j + 1)).ended = none := by
+    obtain ⟨_, later⟩ := run.2 (j + 1) lt
+    exact LateSteps.goingBefore later
+  have nd := (FrameReach.struct_reaches after).nd
+  obtain ⟨no, _⟩ := begun_fresh begins
+  obtain ⟨y, hy, h, hh, act_⟩ := begins.begun
+  have old : y ∈ (ms j).strands → False := fun was =>
+    no (frame_allocated reach was (mem_framed.mpr ⟨h, hh, act_⟩))
+  have runs : y.pending = [] → y.mode = .run → (∃ rest, y.frames = h :: rest) → FirstRuns c env ms j act (j + 1) :=
+    fun owes mode frames => ⟨Nat.lt_succ_self j,
+      ⟨y.id, y, h, ⟨after, going, strand?_of_nodup nd hy, owes, mode, frames⟩, act_⟩, fun _ _ _ _ gt less => by omega⟩
+  rcases step_turn reach step with keep | ⟨x, look, keep | ⟨X, same_id, _, _, turn, all⟩⟩
+  · exact (old (keep y hy)).elim
+  · exact (old (keep y hy)).elim
+  have look : (ms j).strand? s = some x := look
+  obtain rfl := Option.some.inj (look.symm.trans begins.running.2.2.1)
+  have gone : ∀ h₀ ∈ x.frames, h.act = h₀.act → False := fun h₀ hh₀ e =>
+    no (frame_allocated reach (List.mem_of_find?_eq_some look) (mem_framed.mpr ⟨h₀, hh₀, e.symm.trans act_⟩))
+  rcases all y hy with rfl | ⟨was, _⟩ | ⟨_, mode, owes, g', frames, _, _, _⟩
+  · rcases turn with ⟨f, fs, store, evs, ctl', ran, turn⟩ | turn
+    · obtain ⟨⟨_, _, _, owes, mode, rest, frames⟩, store', evs', ran'⟩ := row
+      obtain ⟨rfl, rfl⟩ := List.cons.inj (ran.frames.symm.trans frames)
+      obtain rfl : ctl' = ctl := by
+        have both := ran.row.symm.trans ran'
+        cases both
+        rfl
+      have below : ∀ h₀ ∈ fs, h₀ ∈ x.frames := fun h hh => by rw [ran.frames]; exact List.mem_cons_of_mem _ hh
+      have top : f ∈ x.frames := by rw [ran.frames]; exact List.mem_cons_self
+      have R := turn.frames
+      generalize e : y.frames = L at hh R
+      cases R with
+      | goes pt kids sub =>
+        rcases List.mem_cons.mp hh with rfl | hh
+        · exact (gone f top rfl).elim
+        · exact (gone h (below h hh) rfl).elim
+      | called g pt new dests none_ is =>
+        obtain ⟨entry, args, dests', resume, rfl⟩ := is
+        obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf begins.step look owes mode ran.frames ran.row
+        have strands := Strands.call_strands control
+        rw [ReplaySteps.rowMachine_strands] at strands
+        have here : y ∈ m₂.strands := by
+          rw [done] at hy
+          exact hy
+        rw [strands] at here
+        rcases set_cases here with made | ⟨was, _⟩
+        · refine runs (by rw [made]; exact owes) (by rw [made]; exact mode) ?_
+          rcases List.mem_cons.mp hh with rfl | hh
+          · exact ⟨_, e⟩
+          · rcases List.mem_cons.mp hh with rfl | hh
+            · exact (gone f top rfl).elim
+            · exact (gone h (below h hh) rfl).elim
+        · exact (old was).elim
+      | members gs pt each is =>
+        obtain ⟨_, _, _, is⟩ := is
+        exact (overlap _ _ _ is).elim
+      | returned none_ => exact (gone h (below h hh) rfl).elim
+      | replaced g new dests none_ is =>
+        obtain ⟨_, _, _, is⟩ := is
+        exact (tail _ _ _ is).elim
+    · rcases turn.frames with same | ⟨f, fs, pt, was, now⟩
+      · exact (gone h (same ▸ hh) rfl).elim
+      · rw [now] at hh
+        rcases List.mem_cons.mp hh with rfl | hh
+        · exact (gone f (by rw [was]; exact List.mem_cons_self) rfl).elim
+        · exact (gone h (by rw [was]; exact List.mem_cons_of_mem _ hh) rfl).elim
+  · exact (old was).elim
+  · rw [frames] at hh
+    obtain rfl := List.mem_singleton.mp hh
+    exact runs owes mode ⟨[], frames⟩
+
+end
+
+variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C}
+  {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
+
+/-- At a node that calls and transfers to nothing, a row ends with no transfer and
+no run of members. -/
+theorem call_control (laid : Laid prog c r env) {m : Machine P} {s : StrandId} {st : Strand P}
+    {fr : Frame P} {ctl : Control P} (row : RowAt c env m s st fr ctl) {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (at_ : AtNode prog r fr.point fn i f b) (reached : i ∈ reachableVertices b) {site : CallSite}
+    (node : (b.node i).callSite? = some site) (stays : ∀ site facts, b.node i ≠ .tail site facts) :
+    (∀ entry args rel, ctl ≠ .tail entry args rel) ∧ ∀ members cells next, ctl ≠ .overlap members cells next := by
+  obtain ⟨_, store, evs, ran⟩ := row
+  rcases (laid.ends fr.act at_.fn at_.body at_.site reached).exec ran with
+    ⟨_, _, _, _, _, ⟨_, ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩⟩ |
+      ⟨_, _, _, _, ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, _, rfl, _⟩⟩⟩ | ⟨_, _, _, _, _, is, _⟩ | ⟨_, rfl, _⟩ | ⟨_, none_⟩
+  · exact ⟨fun _ _ _ e => (by cases e), fun _ _ _ e => (by cases e)⟩
+  · exact ⟨fun _ _ _ e => (by cases e), fun _ _ _ e => (by cases e)⟩
+  · exact ⟨fun _ _ _ e => (by cases e), fun _ _ _ e => (by cases e)⟩
+  · exact ⟨fun _ _ _ e => (by cases e), fun _ _ _ e => (by cases e)⟩
+  · exact (stays _ _ is).elim
+  · exact ⟨fun _ _ _ e => (by cases e), fun _ _ _ e => (by cases e)⟩
+  · rw [node] at none_
+    cases none_
+
+/-! ## A path of a node -/
+
+/-- A path that node `i` contributes covers place `d` in store `S` for frame `fr`
+of machine `m`, a write by a written path, each cut of it up to an unknown
+descendant, with a last `next` as `free` and a last `last` as `filled`. -/
+def NodePath (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame P) (S : Store) (fn : String) (i : Nat)
+    (b : BodyView T) (w : Bool) (d : Place) : Prop :=
+  i < b.nodes.length ∧ ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (w = true → y.write = true) ∧
+    (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) w (y.path.upTo (anchorSteps y.path.steps).length) d
+
+omit [TypeSys T] [Code C P] in
+theorem NodePath.less {m : Machine P} {fr : Frame P} {S : Store} {fn : String} {i : Nat} {b : BodyView T} {v w : Bool}
+    {q d : Place} (h : NodePath prog r m fr S fn i b v q) (write : w = true → v = true) (cov : q.covers d = true) :
+    NodePath prog r m fr S fn i b w d := by
+  obtain ⟨bound, y, mem, root, wr, cover⟩ := h
+  exact ⟨bound, y, mem, root, fun k => wr (write k), covers_less write cov cover⟩
+
+/-- Each storage that a path of a node steps through in a later store selects
+alike in an earlier one, but for what was touched in between. -/
+theorem RowPremises.crossed (R : RowPremises prog c r env ms p) {e q t n : Nat} {S : Store} {s : StrandId} {st : Strand P}
+    {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} (le : e ≤ t) (qp : q ≤ p) (lt : t < p)
+    (has : (ms e).hasFrame fr.act) (at_S : StoreAt c env ms t n S) (run : RunningFrame c env (ms q) s st fr)
+    (at_ : AtNode prog r fr.point fn i f b) {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {y : String}
+    (root : a.root = .refParam y) (res : (r.states fn i).resolve a = some l) :
+    LocAlike (r.states fn i).tc (r.val (ms q) fr) (ms e).store (rootStore (ms q).store S fr.act a) (Touched ms e t n) fr.act
+      (r.targets (ms q) fr) l := by
+  obtain ⟨plain, parts⟩ := R.parts fn f b i a l at_.fn at_.body named res
+  obtain ⟨all, last⟩ := known_steps l
+  refine ⟨?_, ⟨fun mem => plain (all _ mem), fun s hs => parts s (last s hs), fun k step w here sel => ?_⟩, ?_⟩
+  · rw [(R.paths.rooted fn i a l res).trans root]
+    obtain ⟨_, es⟩ := a
+    cases root
+    exact referent_congr ((R.same_entry qp (by omega) (running_has run) has y).trans root_store_entry.symm)
+  · refine R.crossing e q t n S s st fr fn i f b a l (.path ⟨l.known.root, l.known.steps.take k⟩) step
+      (l.known.steps.drop (k + 1)) w le qp lt has at_S run at_ named res (.inr ?_) sel
+    show Loc.path ⟨l.known.root, l.known.steps.take k ++ [step] ++ l.known.steps.drop (k + 1)⟩ = _
+    rw [steps_split here]
+  · rintro k' t' ss measured rfl
+    refine ⟨fun mem => plain (List.mem_append_right _ mem), fun s hs => parts s (last_right hs), fun k step w here sel => ?_⟩
+    refine R.crossing e q t n S s st fr fn i f b a _ (.cover k' t' (ss.take k) measured) step (ss.drop (k + 1)) w le qp lt has
+      at_S run at_ named res (.inl ?_) sel
+    show Loc.cover k' t' (ss.take k ++ [step] ++ ss.drop (k + 1)) measured = _
+    rw [steps_split here]
+
+/-- What a path of a node covers in a later store it covers in an earlier one too,
+where no write between the two covers the place. -/
+theorem RowPremises.node_covers (R : RowPremises prog c r env ms p) {e q t n : Nat} {S : Store} {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} (le : e ≤ t) (qp : q ≤ p)
+    (lt : t < p) (has : (ms e).hasFrame fr.act) (at_S : StoreAt c env ms t n S) (run : RunningFrame c env (ms q) s st fr)
+    (at_ : AtNode prog r fr.point fn i f b) {X : PathAccess} (mem : X ∈ nodeContributes prog b i) {y : String}
+    (root : X.path.root = .refParam y) {w : Bool} {d : Place} (during : Bool) {N : Nat}
+    (h : ∀ m ≤ N, ∃ l ∈ (r.states fn i).reached w (X.path.upTo m),
+      Hit (r.states fn i).tc (r.val (ms q) fr) (rootStore (ms q).store S fr.act X.path) fr.act (r.targets (ms q) fr) w d
+        (if during then l.duringCall else l)) (untouched : ¬ Touched ms e t n d) :
+    (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store fr.act (r.targets (ms q) fr) w (X.path.upTo N) d := by
+  intro m lem
+  have lem : m ≤ (X.path.steps.take N).length := lem
+  rw [List.length_take] at lem
+  have small : m ≤ N := by omega
+  rw [up_to_cut _ small]
+  obtain ⟨l₀, mem₀, z, sel, hit⟩ := h m small
+  obtain ⟨l, res⟩ := reached_resolves mem₀
+  refine reached_back res (R.crossed (a := X.path.upTo m) le qp lt has at_S run at_ (.inr ⟨X, mem, ⟨y, root⟩, m, rfl⟩) root
+    res) (fun z hz => ?_) mem₀ during sel hit
+  cases cov : z.covers d with
+  | false => rfl
+  | true => exact absurd (hz.under cov) untouched
+
+/-- A path that reaches the place of an access, read in a store since the frame
+ran the node, covers it. -/
+theorem RowPremises.node_reached (R : RowPremises prog c r env ms p) {e q t n : Nat} {S : Store} {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} (le : e ≤ t) (qp : q ≤ p)
+    (lt : t < p) (has : (ms e).hasFrame fr.act) (at_S : StoreAt c env ms t n S) (run : RunningFrame c env (ms q) s st fr)
+    (at_ : AtNode prog r fr.point fn i f b) {w : Bool} {d : Place} (h : NodeReaches prog r (ms q) fr S fn i b w d)
+    (untouched : ¬ Touched ms e t n d) : NodePath prog r (ms q) fr (ms e).store fn i b w d := by
+  obtain ⟨bound, X, mem, ⟨y, root⟩, write, reaches⟩ := h
+  refine ⟨bound, X, mem, ⟨y, root⟩, write, R.node_covers le qp lt has at_S run at_ mem root false (fun m lem => ?_) untouched⟩
+  obtain ⟨z, hz, cov⟩ := reaches m lem
+  unfold Realization.reachedAt at hz
+  obtain ⟨l, hl, hz⟩ := List.mem_flatMap.mp hz
+  obtain ⟨sel, hsel, hz⟩ := ViewsProof.mem_places hz
+  obtain ⟨l', res⟩ := reached_resolves hl
+  have same : l.root = X.path.root := (reached_root res hl).trans (R.paths.rooted fn i _ l' res)
+  rw [same] at hsel
+  exact ⟨l, hl, sel, hsel, z, hz, cov⟩
+
+/-- A place that a frame's control wrote, or left to be written, and that the
+frame's activation was passed lies under a path of the frame's node. -/
+theorem RowPremises.node_writes (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (le : q ≤ t) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {ctl : Control P} (row : RowAt c env (ms q) s st fr ctl) {fn : String} {i : Nat}
+    {f : Fn T K} {b : BodyView T} (at_ : AtNode prog r fr.point fn i f b) {z : Place} (mem : z ∈ ctl.callWrites) {d : Place}
+    (cov : (st.reached z).covers d = true) (passed : PassedTo c env r ms p fr.act t d) (w : Bool) :
+    NodePath prog r (ms q) fr (ms q).store fn i b w d := by
+  obtain ⟨run, store, evs, ran⟩ := row
+  have qp := Nat.le_of_lt lt
+  obtain ⟨hy, hh⟩ := running_mem run
+  have root := covers_root cov
+  rcases reached_or_copy (R.run.started qp) hy z with same | copy
+  rotate_left
+  · rw [← root] at copy
+    exact (passed.1 copy).elim
+  rw [same] at cov root
+  obtain ⟨bound, X, contributed, write, ⟨y, rooted⟩, over⟩ := written_by_node R.laid.accepted R.laid.realized R.written
+    (R.stored q lt) run at_.site at_.fn at_.body ran mem
+    (passed_in (passed.root root.symm) le hy hh .self at_.site (.inl rfl))
+  refine ⟨bound, X, contributed, ⟨y, rooted⟩, fun _ => write, R.node_covers (Nat.le_refl q) qp lt (running_has run)
+    (.inl ⟨rfl, rfl⟩) run at_ contributed rooted false (fun m lem => ?_) ?_⟩
+  · obtain ⟨x, hx, above⟩ := over m lem
+    unfold Realization.placesAt OverlapAt.places at hx
+    obtain ⟨sel, hsel, hx⟩ := ViewsProof.mem_places hx
+    unfold OverlapAt.selected at hsel
+    obtain ⟨l, res, hsel⟩ := Option.bind_eq_some_iff.mp hsel
+    refine ⟨l, ?_, sel, (select_same (root_store_same rooted rfl) fr.act _ l).trans hsel, x,
+      accessed_less (v := true) (fun _ => rfl) hx, ov_covers_trans above cov⟩
+    unfold OverlapAt.reached
+    rw [res]
+    exact List.mem_cons_self
+  · rintro ⟨t', n', _, _, _, after, pre, _⟩
+    unfold Precedes at pre
+    omega
+
+/-! ## The accesses of a frame's own step -/
+
+/-- A place that a control names for the activation's own is none it was passed. -/
+theorem RowPremises.own_place (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (le : q ≤ t) {s₁ : StrandId}
+    {st : Strand P} {fr : Frame P} {ctl : Control P} (row : RowAt c env (ms q) s₁ st fr ctl)
+    (no : ¬ SuppliedRun r ms p fr.act) {z : Place} (mem : z ∈ ctl.ownPlaces)
+    (passed : PassedTo c env r ms p fr.act t (st.reached z)) : False := by
+  obtain ⟨run, store, evs, ran⟩ := row
+  obtain ⟨hy, hh⟩ := running_mem run
+  rcases at_row R.run R.laid R.paths (Nat.le_of_lt lt) run no with ⟨fn, i, f, b, at_, _⟩ | last
+  · rcases (R.controls q lt s₁ st fr store evs ctl run ran z mem).2 fn i f b at_ with copy | out
+    · exact passed.1 copy
+    · exact out (passed_in passed le hy hh .self at_.site (.inl rfl))
+  · obtain ⟨_, rfl⟩ := last _ _ _ ran
+    cases mem
+
+theorem RowPremises.own_earlier (R : RowPremises prog c r env ms p) {t : Nat} (lt : t < p) {A : ActId}
+    (no : ¬ SuppliedRun r ms p A) {d : Place} (h : NamedAt Control.ownPlaces c env ms t A d)
+    (passed : PassedTo c env r ms p A t d) : False := by
+  obtain ⟨q, s₁, st, fr, ctl, less, row, rfl, z, mem, rfl⟩ := h
+  exact R.own_place (Nat.lt_trans less lt) (Nat.le_of_lt less) row no mem passed
+
+/-- An access of the step of a running frame at a node, at a place its activation
+was passed, is at a destination of the activation's results or lies under a path
+of the node, read in the machine before the step. -/
+theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp : t < p) {s₁ : StrandId} {y : Strand P} {fr : Frame P}
+    (run : RunningFrame c env (ms t) s₁ y fr) (mine : stepBy c env (ms t) s₁ = some (ms (t + 1))) {fn : String} {i : Nat}
+    {f : Fn T K} {b : BodyView T} (at_ : AtNode prog r fr.point fn i f b) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
+    {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act) (lt : j < p) :
+    ∀ (n : Nat) (s : StrandId) (x : ActId) (a : Access), MadeAt ms t n s x a → PassedTo c env r ms p fr.act t a.place →
+      InResult (ms (j + 1)) fr.act a.place ∨ NodePath prog r (ms t) fr (ms t).store fn i b a.writes a.place := by
+  have le : t ≤ p := Nat.le_of_lt tp
+  have reach := R.run.started le
+  have step : stepAt c env (ms t) (.strand s₁) = some (ms (t + 1)) := mine
+  have no := not_supplied R.run R.laid R.paths begins lt le run rfl at_
+  obtain ⟨_, _, look, owes, mode, rest, frames⟩ := id run
+  have hy : y ∈ (ms t).strands := List.mem_of_find?_eq_some look
+  have hh : fr ∈ y.frames := by rw [frames]; exact List.mem_cons_self
+  have after : j < t := begun_later R.run begins lt .self le (running_allocated run)
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n earlier =>
+    intro s x a made passed
+    obtain ⟨con, _, y', look', why⟩ := cause reach step made.listed
+    obtain rfl : s₁ = s := con
+    obtain rfl : y = y' := Option.some.inj (look.symm.trans look')
+    have rowOf : ∀ {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P},
+        StepUses.Ran c (ms t) y f fs store evs ctl → f = fr ∧ RowAt c env (ms t) s₁ y fr ctl := fun ran => by
+      obtain ⟨rfl, _⟩ := List.cons.inj (ran.frames.symm.trans frames)
+      exact ⟨rfl, run, _, _, ran.row⟩
+    cases why with
+    | row ran here =>
+      obtain ⟨rfl, _⟩ := rowOf ran
+      obtain ⟨less, _⟩ := List.getElem?_eq_some_iff.mp here
+      obtain ⟨now, hnow⟩ := prefix_store (point := fr.point) ran.row less
+      have hnow : rowStoreBefore c (ms t) y fr n = some now := hnow
+      have reaches := R.rows t tp s₁ y fr fn i f b _ _ _ n a now run at_ ran.row here hnow
+        (passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)) passed.1
+      by_cases touched : Touched ms t t n a.place
+      · obtain ⟨t', n', s', x', a', since, pre, made', writes, cov⟩ := touched
+        have same : t' = t := by
+          unfold Precedes at pre
+          omega
+        rw [same] at made' pre
+        refine (earlier n' (by unfold Precedes at pre; omega) s' x' a' made' (passed.root (covers_root cov).symm)).imp ?_ ?_
+        · exact fun ⟨z, res, over⟩ => ⟨z, res, ov_covers_trans over cov⟩
+        · exact fun h => h.less (fun _ => writes) cov
+      · exact .inr (R.node_reached (Nat.le_refl t) le tp (running_has run)
+          (.inr ⟨s₁, y, fr, run, mine, (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) run at_ reaches touched)
+    | control ran made =>
+      obtain ⟨rfl, row⟩ := rowOf ran
+      cases made with
+      | named q mem adm =>
+        rcases mem with mem | mem
+        · exact .inr (R.node_writes tp (Nat.le_refl t) row at_ mem (ov_covers_refl _) passed _)
+        · exact (R.own_place tp (Nat.le_refl t) row no mem passed).elim
+      | closed q mem adm => exact (R.own_place tp (Nat.le_refl t) row no mem passed).elim
+      | returned q mem vs ret adm =>
+        exact .inl ⟨_, (kept R.run t le y hy).dests fr hh q mem j s₀ st₀ g after begins, ov_covers_refl _⟩
+      | discarded vs ret => exact (passed.not_own rfl .self).elim
+      | created kind walk v dest next is =>
+        subst is
+        rcases passed.2 with ⟨d, i, root, _⟩ | ⟨o, root, _, new⟩
+        · cases kind <;> cases root
+        · refine (new ⟨t, s₁, y, fr.act, Nat.le_refl t, mine, ?_, look, running_actor run, .self⟩).elim
+          cases kind <;> cases root
+          exact create_event reach mine look ran
+    | late late =>
+      cases late with
+      | release owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
+      | emptied owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
+      | given owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
+      | copied _ _ _ mode' => cases mode'.symm.trans mode
+      | reduced _ mode' => cases mode'.symm.trans mode
+      | joined _ mode' => cases mode'.symm.trans mode
+      | word _ mode' => cases mode'.symm.trans mode
+      | test _ mode' => cases mode'.symm.trans mode
+      | resumed _ mode' => cases mode'.symm.trans mode
+      | produced mode' => cases mode'.symm.trans mode
+
+/-! ## What `NodesCoverAccesses` claims -/
+
+/-- What `NodesCoverAccesses` claims of place `d` of an access that strand `s'`
+makes for `x` in the step after turn `t`. -/
+def NodeClaim (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t : Nat)
+    (s' : StrandId) (x : ActId) (j : Nat) (A : ActId) (w : Bool) (d : Place) : Prop :=
+  InResult (ms (j + 1)) A d ∨
+    ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
+      AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s' x ∧
+      ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (w = true → y.write = true) ∧
+        ∃ e, (e = q ∨ e = t ∧ x = fr.act ∧ ∃ st' o h seen next, (ms t).strand? s' = some st' ∧
+            st'.mode = .atomic o h seen next) ∧
+        (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store fr.act (r.targets (ms q) fr) w
+          (y.path.upTo (anchorSteps y.path.steps).length) d
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem RunsFor.trans {A B D : ActId} (above : RunsFor c env prog r ms p A B) (below : RunsFor c env prog r ms p B D) :
+    RunsFor c env prog r ms p A D := by
+  induction below with
+  | self => exact above
+  | member _ begins lt at_ node ih => exact .member ih begins lt at_ node
+
+omit [TypeSys T] in
+/-- A claim of a node of one that runs nodes for `A` is one for `A`. -/
+theorem NodeClaim.up {t j j' : Nat} {s' : StrandId} {x A B : ActId} {w : Bool} {d : Place}
+    (h : NodeClaim prog c r env ms p t s' x j B w d) (runs : RunsFor c env prog r ms p A B) :
+    InResult (ms (j + 1)) B d ∨ NodeClaim prog c r env ms p t s' x j' A w d := by
+  rcases h with res | ⟨q, s₁, st, fr, fn, i, f, b, run, below, rest⟩
+  · exact .inl res
+  · exact .inr (.inr ⟨q, s₁, st, fr, fn, i, f, b, run, runs.trans below, rest⟩)
+
+end CallProof
+end Kernel

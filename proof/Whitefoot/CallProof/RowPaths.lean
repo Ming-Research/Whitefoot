@@ -190,6 +190,119 @@ theorem covers_less {o : OverlapAt T} {act : ActId} {targets : Nat × String →
 
 end
 
+/-! ## Two stores that hold the same at the roots a location reaches -/
+
+section
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {E S : Store} {d : Place} {o : OverlapAt T}
+  {write : Bool}
+
+omit [DecidableEq T] in
+theorem same_storage {Tch : Place → Prop} {q : Place} (a : StepR T) (h : E.root? q.root = S.root? q.root) :
+    StorageAlike tc E S Tch q a := by
+  have hq : E.get? q = S.get? q := get_congr h
+  have hw : ∀ i, wordAt E q i = wordAt S q i := fun i => by
+    unfold wordAt
+    rw [get_congr (p := q.below [i]) h]
+  have hd : descriptor E q = descriptor S q := by
+    simp only [descriptor, hw]
+  exact ⟨fun _ _ len _ _ here => ⟨len, hd.trans here, fun o ge lt => by omega⟩,
+    fun k t ps here => ⟨k, t, ps, hq.trans here⟩, fun _ _ v _ here => ⟨v, hq.trans here, fun _ => rfl⟩⟩
+
+theorem same_steps {Tch : Place → Prop} {ok : Root → Prop} (same : ∀ R, ok R → E.root? R = S.root? R)
+    {start : Option Sel} (roots : ∀ x, start = some x → x.RootsIn ok) {ss : List (StepR T)} (plain : .deref ∉ ss)
+    (part : ∀ s ∈ ss.dropLast, ∀ t w, s ≠ .part t w) : StepsAlike tc val E S Tch start ss := by
+  refine ⟨plain, part, fun k step w _ sel => .inr (same_storage step (same _ ?_))⟩
+  cases start with
+  | none =>
+    rw [walk_sees.foldl_none] at sel
+    cases sel
+  | some x =>
+    exact (fold_roots (roots x rfl) (fun mem => plain (List.mem_of_mem_take mem)) sel).1 w List.mem_cons_self
+
+theorem last_left {α : Type} {as bs : List α} {s : α} (h : s ∈ as.dropLast) : s ∈ (as ++ bs).dropLast := by
+  cases bs with
+  | nil => rwa [List.append_nil]
+  | cons b bs =>
+    rw [List.dropLast_append_of_ne_nil (by simp)]
+    exact List.mem_append_left _ (List.mem_of_mem_dropLast h)
+
+theorem last_right {α : Type} {as bs : List α} {s : α} (h : s ∈ bs.dropLast) : s ∈ (as ++ bs).dropLast := by
+  cases bs with
+  | nil => cases h
+  | cons b bs =>
+    rw [List.dropLast_append_of_ne_nil (by simp)]
+    exact List.mem_append_right _ h
+
+omit [DecidableEq T] in
+/-- The steps of a location's known prefix are steps of the location, and those
+before the last of them are none of its last. -/
+theorem known_steps (l : Loc T) : (∀ s ∈ l.known.steps, s ∈ l.allSteps) ∧
+    ∀ s ∈ l.known.steps.dropLast, s ∈ l.allSteps.dropLast := by
+  cases l with
+  | path p => exact ⟨fun _ h => h, fun _ h => h⟩
+  | cover k t s m => exact ⟨fun _ h => List.mem_append_left _ h, fun _ h => last_left h⟩
+
+theorem same_alike {Tch : Place → Prop} {ok : Root → Prop} {act : ActId} {targets : Nat × String → Option Sel} {l : Loc T}
+    (same : ∀ R, ok R → E.root? R = S.root? R) (root : rootSel E act l.known.root = rootSel S act l.known.root)
+    (plain : .deref ∉ l.allSteps) (part : ∀ s ∈ l.allSteps.dropLast, ∀ t w, s ≠ .part t w)
+    (roots : ∀ x, rootSel S act l.known.root = some x → x.RootsIn ok)
+    (cover : ∀ k t s m x, l = .cover k t s m → targets t = some x → x.RootsIn ok) :
+    LocAlike tc val E S Tch act targets l := by
+  obtain ⟨all, last⟩ := known_steps l
+  refine ⟨root, same_steps same roots (fun mem => plain (all _ mem)) fun s hs => part s (last s hs), ?_⟩
+  rintro k t s m rfl
+  exact same_steps same (fun x hx => cover k t s m x rfl hx) (fun mem => plain (List.mem_append_right _ mem))
+    fun s hs => part s (last_right hs)
+
+theorem up_to_cut {m n : Nat} (a : CodePath) (le : m ≤ n) : (a.upTo n).upTo m = a.upTo m := by
+  show (⟨a.root, (a.steps.take n).take m⟩ : CodePath) = ⟨a.root, a.steps.take m⟩
+  rw [List.take_take, Nat.min_eq_left le]
+
+/-- What each cut of a path covers, each cut of a shorter one does. -/
+theorem covers_cut {act : ActId} {targets : Nat × String → Option Sel} {p : CodePath}
+    (h : o.CoversDuring val S act targets write p d) (n : Nat) : o.CoversDuring val S act targets write (p.upTo n) d := by
+  intro m le
+  have le : m ≤ (p.steps.take n).length := le
+  rw [List.length_take] at le
+  rw [up_to_cut p (by omega)]
+  exact h m (by omega)
+
+theorem covers_same {act : ActId} {targets : Nat × String → Option Sel} {p : CodePath}
+    (same : ∀ R, S.root? R = E.root? R) (h : o.CoversDuring val S act targets write p d) :
+    o.CoversDuring val E act targets write p d := by
+  intro n le
+  obtain ⟨l, mem, x, sel, hit⟩ := h n le
+  exact ⟨l, mem, x, (select_same same act targets l.duringCall).symm.trans sel, hit⟩
+
+omit [DecidableEq T] in
+/-- What a path reaches starts where the path's location does. -/
+theorem reached_root {p : CodePath} {l l' : Loc T} (res : o.resolve p = some l') (h : l ∈ o.reached write p) :
+    l.root = l'.known.root := by
+  unfold OverlapAt.reached at h
+  rw [res] at h
+  rcases List.mem_cons.mp h with rfl | h
+  · cases l <;> rfl
+  · cases write with
+    | true => cases h
+    | false =>
+      cases l' with
+      | path q =>
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+        rfl
+      | cover k t ss m =>
+        rcases List.mem_append.mp h with h | h <;> (obtain ⟨_, _, rfl⟩ := List.mem_map.mp h; rfl)
+
+omit [DecidableEq T] in
+theorem reached_resolves {p : CodePath} {l : Loc T} (h : l ∈ o.reached write p) : ∃ l', o.resolve p = some l' := by
+  unfold OverlapAt.reached at h
+  cases res : o.resolve p with
+  | none =>
+    rw [res] at h
+    cases h
+  | some l' => exact ⟨l', rfl⟩
+
+end
+
 /-! ## Cuts -/
 
 section

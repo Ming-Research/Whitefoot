@@ -33,11 +33,13 @@ inductive RowFrames (new : ActId → Prop) (f : Frame P) (fs : List (Frame P)) (
   | goes (pt : P) (kids : List StrandId) (sub : ∀ i ∈ kids, i ∈ f.children ∨ Kid ctl n i) :
       RowFrames new f fs ctl n ({ f with point := pt, children := kids } :: fs)
   | called (g : Frame P) (pt : P) (act : new g.act) (dests : ∀ q ∈ g.dests, q ∈ ctl.callWrites)
-      (none_ : g.children = []) : RowFrames new f fs ctl n (g :: { f with point := pt } :: fs)
-  | members (gs : List (Frame P)) (pt : P) (each : ∀ g ∈ gs, new g.act ∧ g.dests = [] ∧ g.children = []) :
+      (none_ : g.children = []) (is : ∃ entry args dests resume, ctl = .call entry args dests resume) : RowFrames new f fs ctl n (g :: { f with point := pt } :: fs)
+  | members (gs : List (Frame P)) (pt : P) (each : ∀ g ∈ gs, new g.act ∧ g.dests = [] ∧ g.children = [])
+      (is : ∃ members cells next, ctl = .overlap members cells next) :
       RowFrames new f fs ctl n (gs ++ { f with point := pt } :: fs)
   | returned (none_ : ctl.ownPlaces = []) : RowFrames new f fs ctl n fs
-  | replaced (g : Frame P) (act : new g.act) (dests : g.dests = f.dests) (none_ : g.children = []) :
+  | replaced (g : Frame P) (act : new g.act) (dests : g.dests = f.dests) (none_ : g.children = [])
+      (is : ∃ entry args rel, ctl = .tail entry args rel) :
       RowFrames new f fs ctl n (g :: fs)
 
 /-- A step that the control `ctl` of frame `f` leaves strand `x` to take: the
@@ -304,7 +306,7 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
   | goto p => exact one (Strands.goto_strands ok) rfl rfl rfl (plain stays run owes)
   | call entry args dests resume =>
     exact one (Strands.call_strands ok) rfl rfl rfl
-      (plain (.called _ resume next (fun _ mem => mem) rfl) run owes)
+      (plain (.called _ resume next (fun _ mem => mem) rfl ⟨_, _, _, _, rfl⟩) run owes)
   | ret results =>
     rcases Strands.ret_strands ok with same | ⟨rfl, _, _, e⟩ | ⟨rfl, _, _, e⟩ | ⟨g, rest, rfl, e⟩
     · exact .inl fun y hy => by rwa [same] at hy
@@ -335,7 +337,7 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       exact ⟨.release z.1 z.2 (List.mem_map.mpr ⟨z, hz, rfl⟩), fun _ e => by cases e⟩
     obtain ⟨first, last⟩ := last_drop (a := f.act) fun p mem => (each p mem).2
     refine one (ReplaySteps.tail_strands ok) rfl rfl rfl
-      ⟨.replaced _ next rfl rfl, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, ?_, fun _ => ?_, last,
+      ⟨.replaced _ next rfl rfl ⟨_, _, _, rfl⟩, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, ?_, fun _ => ?_, last,
         fun _ _ _ e => ?_⟩
     · rw [show _ = Mode.run from run] at e
       cases e
@@ -413,7 +415,7 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
   | overlap members cells k =>
     cases choice : env.overlap f.origin (m.counts f.origin).sites with
     | false =>
-      refine one (ReplaySteps.inOrder_strands choice ok) rfl rfl rfl (plain (.members _ k fun g hg => ?_) run owes)
+      refine one (ReplaySteps.inOrder_strands choice ok) rfl rfl rfl (plain (.members _ k (fun g hg => ?_) ⟨_, _, _, rfl⟩) run owes)
       obtain ⟨no, d, none_⟩ := inOrder_new _ _ _ _ _ g hg
       exact ⟨child fun h => no (site h), d, none_⟩
     | true =>
@@ -700,10 +702,10 @@ theorem RowTurn.same {took : Prop} {u : Machine P} {x X : Strand P} {f : Frame P
     intro L h
     cases h with
     | goes pt kids sub => exact .goes pt kids fun i mem => (sub i mem).imp id kid
-    | called g pt act dests none_ => exact .called g pt act dests none_
-    | members gs pt each => exact .members gs pt each
+    | called g pt act dests none_ is => exact .called g pt act dests none_ is
+    | members gs pt each is => exact .members gs pt each is
     | returned none_ => exact .returned none_
-    | replaced g act dests none_ => exact .replaced g act dests none_
+    | replaced g act dests none_ is => exact .replaced g act dests none_ is
   exact ⟨moved h.frames, fun ids cells k mode => ⟨(h.joins ids cells k mode).1, fun i mem => ((h.joins ids cells k mode).2 i mem).imp id kid⟩,
     h.hosts, h.owed, h.actor, h.drops, h.cells⟩
 
