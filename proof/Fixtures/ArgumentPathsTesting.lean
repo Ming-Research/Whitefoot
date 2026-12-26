@@ -1,4 +1,5 @@
 import Fixtures.ArgumentPaths
+import Fixtures.HostSteps
 
 /-!
 # A test of the premise on kept positions against EFF-5
@@ -128,8 +129,8 @@ theorem passed_paths :
 def own : CodePath :=
   ⟨.refParam "w", rd.stepsAt true f.boundary (selfArgs f.boundary) [("w", ⟨.refParam "w", []⟩)]⟩
 def compared : CodePath :=
-  { loc "a" with steps := (loc "a").steps ++
-      rd.stepsAt false f.boundary site.args (("w", loc "a") :: f.boundary.chosenPaths site.args chosen rd.others) }
+  ⟨.binding "a", rd.stepsAt false f.boundary site.args
+    (("w", loc "a") :: f.boundary.chosenPaths site.args chosen rd.others)⟩
 
 #guard own == ⟨.refParam "w", [.index "(entry(w)^#len - 1u64)"]⟩
 #guard compared == loc "a" [.index "(a#len - 1u64)"]
