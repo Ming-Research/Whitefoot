@@ -235,7 +235,7 @@ const NEED: &str = "fn need(left: u64, right: u64) -> r: u64 pure contract {\n  
 fn an_operand_is_the_body_s_value_whatever_row_and_constant_it_has() {
     let mut programs = Vec::new();
     for (name, lines) in [
-        ("a wrapping sum", vec![("sum", "i * 2_u64"), ("low", "sum +wrap 7_u64")]),
+        ("an exclusive or", vec![("sum", "i * 2_u64"), ("low", "ixor(sum, 7_u64)")]),
         ("the constant first", vec![("sum", "2_u64 * i"), ("low", "iand(sum, 7_u64)")]),
         ("two values", vec![("sum", "i + j"), ("low", "iand(sum, 7_u64)")]),
         ("a named const", vec![("sum", "i * two"), ("low", "iand(sum, 7_u64)")]),

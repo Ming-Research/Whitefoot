@@ -93,7 +93,7 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
     assert!(verdict.is_ok(), "{source}{verdict:?}");
 }
 
-/// [OP-7, OP-17] a definition over a nested definition is typed as one over
+/// [REL-1, OP-7, OP-17] a definition over a nested definition is judged as one over
 /// a plain one is, by the same rule at the same operation or operand,
 /// whether a requirement, a postcondition or no clause names it.
 #[test]
@@ -119,8 +119,10 @@ fn a_row_over_a_nested_definition_is_typed() {
     for (value, expected) in [
         ("iand(width, 1_u64)", None),
         ("iand(width, 1_u8)", Some(("TYPE-5", "1_u8"))),
-        ("width +wrap 1_u64", None),
-        ("width +wrap 1_u8", Some(("TYPE-5", "1_u8"))),
+        ("width + 1_u64", None),
+        // No infix operator of a relation, whatever its operands [REL-1].
+        ("width +wrap 1_u64", Some(("FN-8", "define bad = width +wrap 1_u64;"))),
+        ("width +sat 1_u8", Some(("FN-8", "define bad = width +sat 1_u8;"))),
         ("ishl.wrap(width, 1_u32)", None),
         ("ishl.wrap(width, 1_u64)", Some(("TYPE-5", "1_u64"))),
         ("cvt.wrap::<u64, u8>(width)", None),
