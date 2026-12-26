@@ -8,20 +8,20 @@ import Whitefoot.OwnProofs.SharesKept
 # Part L4: a waiting atomic statement's binding stays valid (#1811)
 
 A strand waits at the begin of an atomic statement from the begin's row until
-the guard takes effect. The row binds the statement's reference to the state of
-its object, and the frame goes on at the statement's block with that reference
-valid. `AllAgree` says nothing of it while the strand waits: the frame is judged
-at the state on entry to the begin, which does not hold the reference yet. So it
-is proved here of every machine an agreed run reaches (`atomicBindingValid`), by
-induction on the run.
+the guard takes effect. The row binds each reference of the statement to the
+state of an object it names, and the frame goes on at the statement's block with
+those references valid. `AllAgree` says nothing of them while the strand waits:
+the frame is judged at the state on entry to the begin, which does not hold them
+yet. So it is proved here of every machine an agreed run reaches
+(`atomicBindingValid`), by induction on the run.
 
-* The row of the begin leaves the reference valid, by the row theorem.
-* Every later event ends no reference to the whole state (`Keeps`). The strand's
-  own steps read. The completion of a statement on the same object, by the
-  strand that holds it, ends that strand's references alone. A step of another strand binds and ends no root of this
-  strand, and moves no state away whole (`OtherStrands.SparesStates`). A release
-  a strand owes consumes no state of a live object, and the object a statement
-  waits for is live.
+* The row of the begin leaves the references valid, by the row theorem.
+* Every later event ends no reference to a whole state (`Keeps`). The strand's
+  own steps read. The completion of a statement on one of the objects, by the
+  strand that holds it, ends that strand's references alone. A step of another
+  strand binds and ends no root of this strand, and moves no state away whole
+  (`OtherStrands.SparesStates`). A release a strand owes consumes no state of a
+  live object, and each object a statement waits for is live.
 -/
 
 namespace Kernel
