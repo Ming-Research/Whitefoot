@@ -238,6 +238,13 @@ private theorem ends_count {k : Held → Row P} (hk : ∀ h, RowEnds K Fine (k h
   · exact hk _
   · exact .outside _ (by decide +kernel)
 
+private theorem ends_entries {k : Place → List Place → Row P} (hk : ∀ q ks, RowEnds K Fine (k q ks)) (h : Held) :
+    RowEnds K Fine (withEntriesLength k h) := by
+  simp only [withEntriesLength]
+  split
+  · exact hk _ _
+  · exact .outside _ (by decide +kernel)
+
 private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, RowEnds K Fine (k h)) →
@@ -269,12 +276,19 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
       · exact place _ _ fun q => .consume q k hk
       · rename_i p _
         cases runBorrow? p with
-        | none => exact place _ _ fun q => hk (.ref q)
+        | none =>
+          dsimp only
+          split
+          · split
+            · exact place _ _ fun _ => .read _ _ (ends_entries fun q ks => hk (.ref q ks))
+            · exact .outside _ (by decide +kernel)
+          · exact place _ _ fun q => hk (.ref q)
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by decide +kernel)
           | exact place _ _ fun q => .read _ _ hk
           | exact place _ _ fun q => .read _ _ (ends_count hk)
+          | exact place _ _ fun q => .read _ _ (ends_entries fun _ _ => .read _ _ hk)
           | exact place _ _ fun _ => hk _
           | exact runOf _ _ (ends_count hk)
           | split
