@@ -423,6 +423,7 @@ pub(super) fn resolve_uses_deferred(
                                     .then(|| {
                                         crate::semantic::header_invariant_scope_repair(
                                             &use_record.spelling,
+                                            modules.rules,
                                         )
                                     })
                             },

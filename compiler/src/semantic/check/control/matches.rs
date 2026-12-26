@@ -626,7 +626,10 @@ impl<'unit> Checker<'_, 'unit> {
                     condition.expression,
                     CheckedExpression::Constant(super::super::super::model::CheckedValue::Bool(_))
                 ) {
-                    label.push_str("; constant conditions do not remove this structural edge [FN-1]");
+                    label.push_str(self.types.declarations.rule_set().select(
+                        "; constant conditions do not remove this structural edge [FN-1]",
+                        "; constant conditions do not remove this structural edge [FN-11]",
+                    ));
                 }
                 label
             } else {

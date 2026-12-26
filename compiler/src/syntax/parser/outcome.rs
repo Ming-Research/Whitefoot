@@ -336,9 +336,13 @@ impl SyntaxRepair {
                 let start = usize::try_from(name.start().value()).ok()?;
                 let end = usize::try_from(name.end().value()).ok()?;
                 let spelling = core::str::from_utf8(source.get(start..end)?).ok()?;
-                crate::diagnostic_repairs::reserved_name_fix(spelling, |candidate| {
-                    crate::diagnostic_repairs::source_word(source, candidate)
-                })
+                // Only a grammar word stops the parser at a name, and FORM-3
+                // reserves those under either rule set.
+                crate::diagnostic_repairs::reserved_name_fix(
+                    spelling,
+                    crate::RuleSet::Active,
+                    |candidate| crate::diagnostic_repairs::source_word(source, candidate),
+                )
             }
         }
     }

@@ -35,8 +35,12 @@ enum Reservation {
 /// `taken` says whether a candidate spelling is already used where the
 /// rejection can see, so the suggested name never collides with one the
 /// program writes. `None` when `spelling` is not reserved.
-pub(crate) fn reserved_name_fix(spelling: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
-    let reason = description(spelling, reservation(spelling)?)?;
+pub(crate) fn reserved_name_fix(
+    spelling: &str,
+    rules: crate::RuleSet,
+    taken: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let reason = description(spelling, reservation(spelling)?, rules)?;
     let fresh = fresh_name(spelling, &taken);
     Some(format!(
         "`{spelling}` is reserved: {reason}; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `{fresh}`"
@@ -71,7 +75,8 @@ fn is_lower_word(spelling: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-fn description(spelling: &str, reservation: Reservation) -> Option<String> {
+fn description(spelling: &str, reservation: Reservation, rules: crate::RuleSet) -> Option<String> {
+    let reserving = rules.select("OP-1, FORM-3", "OP-7, TYPE-6");
     match reservation {
         Reservation::GrammarWord(terminal) => {
             let places = occupants(terminal)
@@ -95,13 +100,13 @@ fn description(spelling: &str, reservation: Reservation) -> Option<String> {
                 .collect::<Vec<_>>();
             (!spellings.is_empty()).then(|| {
                 format!(
-                    "it is a mode word, the mode suffix of the operation spellings {}, and no declaration may use a mode word [OP-1, FORM-3]",
+                    "it is a mode word, the mode suffix of the operation spellings {}, and no declaration may use a mode word [{reserving}]",
                     series(&spellings)
                 )
             })
         }
         Reservation::LowerName(ReservedNameClass::DotlessOperation) => Some(format!(
-            "it is the name of the operation family `{spelling}`, which an IDENT callee spelled `{spelling}` resolves to, and no declaration may use a dotless operation name [OP-1, FORM-3]"
+            "it is the name of the operation family `{spelling}`, which an IDENT callee spelled `{spelling}` resolves to, and no declaration may use a dotless operation name [{reserving}]"
         )),
     }
 }
@@ -284,7 +289,7 @@ mod tests {
         for spelling in spellings {
             let class = reservation(spelling)
                 .unwrap_or_else(|| panic!("`{spelling}` has no reservation class"));
-            let sentence = description(spelling, class).unwrap_or_else(|| {
+            let sentence = description(spelling, class, crate::RuleSet::Active).unwrap_or_else(|| {
                 panic!("`{spelling}` has no description of the grammar or operations that take it")
             });
             assert!(!sentence.is_empty(), "{spelling}");
@@ -317,29 +322,42 @@ mod tests {
     #[test]
     fn the_sentence_names_the_occupant_and_a_fresh_name() {
         assert_eq!(
-            reserved_name_fix("is", |_| false).as_deref(),
+            reserved_name_fix("is", crate::RuleSet::Active, |_| false).as_deref(),
             Some(
                 "`is` is reserved: it is a fixed word of the grammar of a routed postcondition's result route [GRAM-2] and a range variant relation [GRAM-5], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `is_value`"
             )
         );
         assert_eq!(
-            reserved_name_fix("strict", |_| false).as_deref(),
+            reserved_name_fix("strict", crate::RuleSet::Active, |_| false).as_deref(),
             Some(
                 "`strict` is reserved: it is a mode word, the mode suffix of the operation spellings `fadd.strict`, `fsub.strict`, `fmul.strict`, `fdiv.strict`, `fsqrt.strict` and `ffma.strict`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `strict_value`"
             )
         );
         assert_eq!(
-            reserved_name_fix("band", |_| false).as_deref(),
+            reserved_name_fix("band", crate::RuleSet::Active, |_| false).as_deref(),
             Some(
                 "`band` is reserved: it is the name of the operation family `band`, which an IDENT callee spelled `band` resolves to, and no declaration may use a dotless operation name [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `band_value`"
             )
         );
     }
 
+    /// The draft states an operation name's reservation in OP-7 and rejects
+    /// the declaration under TYPE-6.
+    #[test]
+    fn the_draft_reserves_an_operation_name_by_its_own_rules() {
+        for name in ["strict", "band"] {
+            let sentence = reserved_name_fix(name, crate::RuleSet::Draft, |_| false).expect("reserved");
+            assert!(
+                sentence.contains(" [OP-7, TYPE-6]; ") && !sentence.contains("FORM-3"),
+                "{sentence}"
+            );
+        }
+    }
+
     /// The suggested name never collides with one the program writes.
     #[test]
     fn a_taken_fresh_name_moves_to_the_next_ordinal() {
-        let sentence = reserved_name_fix("copy", |candidate| {
+        let sentence = reserved_name_fix("copy", crate::RuleSet::Active, |candidate| {
             matches!(candidate, "copy_value" | "copy_value2")
         })
         .expect("`copy` is reserved");
@@ -355,7 +373,7 @@ mod tests {
     #[test]
     fn a_free_spelling_has_no_repair() {
         for free in ["value", "len", "box_new", "Copy"] {
-            assert_eq!(reserved_name_fix(free, |_| false), None, "{free}");
+            assert_eq!(reserved_name_fix(free, crate::RuleSet::Active, |_| false), None, "{free}");
         }
     }
 }

@@ -212,9 +212,11 @@ pub(crate) const fn postcondition_selector_repair() -> &'static str {
 /// [INV-1, ENT-5] the name's scope and the conclusion's survival are separate.
 /// An explicit certificate may use a surviving relation, but not its expired
 /// header name; a target AUTO already proves needs no proof block [PRF-1].
-pub(crate) fn header_invariant_scope_repair(name: &str) -> String {
+pub(crate) fn header_invariant_scope_repair(name: &str, rules: crate::RuleSet) -> String {
+    let lookup = rules.select("INV-1", "PRF-2");
+    let facts = rules.select("ENT-5", "STATE-2");
     format!(
-        "header invariant `{name}` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `{name}`, replace `{name}` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]"
+        "header invariant `{name}` can be named only inside its loop body [{lookup}]; its conclusion survives only under the ordinary fact rules [{facts}]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `{name}`, replace `{name}` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]"
     )
 }
 
