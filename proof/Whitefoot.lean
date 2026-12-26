@@ -696,6 +696,13 @@ import Whitefoot.OwnProofs.RowCuts
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
+import Whitefoot.OwnProofs.TypedHandles
+import Whitefoot.OwnProofs.CreationTrail
+import Whitefoot.OwnProofs.TypedRoots
+import Whitefoot.OwnProofs.RowFound
+import Whitefoot.OwnProofs.EventHandles
+import Whitefoot.OwnProofs.TransferHandles
+import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitExclusive
@@ -795,6 +802,7 @@ import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.StructuralRow
 import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.FitEdit
+import Whitefoot.OwnProofs.SourceHandles
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
@@ -1269,10 +1277,13 @@ import Whitefoot.ViewsProof.Pairs
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Consumed
 import Whitefoot.ViewsProof.Constants
+import Whitefoot.ViewsProof.Positions
 import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
+import Whitefoot.ViewsProof.Formed
 import Whitefoot.ViewsProof.Typed
 import Whitefoot.ViewsProof.Written
+import Whitefoot.ViewsProof.Guarded
 import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized

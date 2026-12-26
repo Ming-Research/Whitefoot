@@ -76,7 +76,7 @@ the one the trusted base owes among the trusted base's conditions.
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
 | `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
 | `ResolvedOverlapSoundAt` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judgeLoc` over the state's own answers is true at a running frame of one machine: what the two paths select is apart, the bases of ranges and the numbers of selected map entries included (`Sel.Apart`), for paths that meet L4's conditions there (`Realization.standsAt`); `viewsOverlapSound` proves it from `LawfulCells`, the answers' truth and well-formed held references (#814) |
-| `RowCoverHyp` | L4, the effect-cover lemma (read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; `viewsCoverWrites` proves the write half where the two views agree, and #2065 owes the read half (`ViewsCoverReads`) |
+| `RowCoverHyp` | L4, the effect-cover lemma (read through chapter 9's nodes) | every access of the row a running frame executes, at a place its activation was passed, lies under a place that a path its body exhibits reaches in the store before the access, a write under a written path; `viewsCoverWrites` and `viewsCoverReads` prove the two halves where the two views agree ([LEAN-L4/2065.md](LEAN-L4/2065.md)) |
 | `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`); `constArgs_of_const2` gives it from CONST-2's judgment of a const program that lists `constWritesOf` of the calls, which #762's reading fills |
 | `PathsResolveByStep` | #762's reading; REF-1, EFF-1, FN-6 | place resolution takes a path step by step: the points read one table of cells, a path keeps its root, holds no referent step and is cut short as it is written, a cover of a function resolves alike at each of its nodes, and the path a call compares for it goes on from the argument's location with steps of the same shapes. A step from a range may name the range's own base type (`SameFrom`) |
 | `CoverPositionsKeptAt` | #762's valuation and L4's; EFF-1, STATE-6 | at a running frame, each position of a cover of its function has the value it had where the activation began: the caller's for the position the call put for it, the starter's for an overlapped member, the entry node's in the entry's first activation |
@@ -101,8 +101,8 @@ supplies `LawfulCells` through `RealizesProgram`. Its paths stand within
 bounds and shapes in the current store (`boundsHold`, `shapedAlong`), as L4's
 `OverlapSound` asks: a row may name an element the body reads only under a
 test of the index, so no reading of a program gives this of every compared
-pair. `RowCoverHyp` starts from the access of a node each machine write
-matches (`matchedNodeWrite`), since L4's `EffectCover` gives an entry of
+pair. `RowCoverHyp` starts from the access of a node each machine access
+matches (`matchedNodeAccess`), since L4's `EffectCover` gives an entry of
 chapter 7's row, which ends before a position that `exhibited` keeps.
 A path's places are read at each step, so a range whose endpoints change in
 a loop names each iteration's places.
