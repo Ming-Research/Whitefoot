@@ -48,8 +48,8 @@ theorem start_alone (spawn : spawnOf prm src e = some (g, as)) : ∃ ck, e.kids 
     · obtain ⟨g', _, eq⟩ := Option.map_eq_some_iff.1 spawn
       cases eq
       intro z mem
-      obtain ⟨⟨⟨n, a⟩, p⟩, mem, rfl⟩ := List.mem_map.1 mem
-      exact List.mem_map.2 ⟨(n, a), (List.of_mem_zip mem).1, rfl⟩
+      obtain ⟨⟨⟨n, a⟩, p⟩, paired, rfl⟩ := List.mem_map.1 mem
+      exact List.mem_map.2 ⟨(n, a), (List.of_mem_zip paired).1, rfl⟩
     · cases spawn
 
 /-- The row of a start: the arguments, then the start of `g`, which goes on at `n`. -/
@@ -145,7 +145,7 @@ private theorem own_whole : ∀ (n : Nat) (t c : Tree), c ∈ ownNodes true n t 
         split at h
         · cases h
         · next plain =>
-          rw [if_neg plain]
+          rw [ite_eq_right plain]
           exact own_whole n k c h
 
 /-- In an accepted source a statement whose row has a call that starts a function
@@ -394,11 +394,11 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
     rw [← at_] at launches
     refine launch_goes h H source read launches mem spawn named other (fun q next => ?_) free ex expressions writes ran
       step found on
-    obtain ⟨t', next, rfl⟩ := Option.map_eq_some_iff.1 next
+    obtain ⟨t', on', rfl⟩ := Option.map_eq_some_iff.1 next
     rw [first]
-    refine ⟨SiteResume.continuation_stays H.stands next 0, continuation_quiet t', ?_⟩
+    refine ⟨SiteResume.continuation_stays H.stands on' 0, continuation_quiet t', ?_⟩
     refine continuation_slots h.reads H (by rw [kind]; decide) passed moved
-      (following_came next) (second_row H moved f.act fun pi' same _ => ?_)
+      (following_came on') (second_row H moved f.act fun pi' same _ => ?_)
     simp only [stmtRow, early1, same, kind, ↓reduceIte]
     exact unread_edge
 
