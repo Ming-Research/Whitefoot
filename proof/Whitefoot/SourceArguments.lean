@@ -90,7 +90,7 @@ private theorem held (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.p
   List.any_eq_true.mpr ⟨s, hs, by simp [form, hp]⟩
 
 /-- No site is launched at a point of a member that is a call. -/
-private theorem no_launch (c : SiteCode) (fn : String) (pos : SPos) (phase : Nat) (a : ActId) :
+theorem no_launch (c : SiteCode) (fn : String) (pos : SPos) (phase : Nat) (a : ActId) :
     c.siteAt { fn, pos, phase, caller := some (.call a) } = none := by
   unfold siteAt
   rw [List.find?_eq_none]
@@ -207,7 +207,7 @@ private theorem oneMember {inside : Option MemberAt} {refs : List (String × Hel
       exact .inr ⟨n, rfl⟩
     · exact .inl hb
 
-private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
+theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
   cases x with
   | error e => cases h

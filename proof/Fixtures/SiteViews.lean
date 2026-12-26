@@ -303,6 +303,7 @@ def withSites (sites : List SourceSite) : SiteCode := { overlapCaseCode with sit
 #guard !formedB (withSites [{ fn := "main", first := [2], form := .loop }])
 #guard !formedB (withSites [{ fn := "absent", first := [2], count := 2 }])
 -- The first position in no block, though the same two statements follow.
+#eval leadingSiteCode.sites
 #guard leadingSiteCode.sites == [{ fn := "relay", first := [0], count := 2 }]
 #guard formedB leadingSiteCode
 #guard !formedB { leadingSiteCode with sites := [{ fn := "relay", first := [], count := 2 }] }
