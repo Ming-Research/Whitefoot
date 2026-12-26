@@ -1303,6 +1303,7 @@ def monitoredRunProblems (what text : String) : List String :=
     let (outcome, w) := watchRun c
     (c.premises ()).1.map (s!"the {what} probe: a premise does not hold: " ++ ·) ++
       w.cover.failures.toList.map (s!"the {what} probe: " ++ ·) ++
+      w.cover.drifted.toList.map (s!"the {what} probe: a version does not follow the store: " ++ ·) ++
       w.failures.toList.map (s!"the {what} probe: " ++ ·) ++
       (match outcome with
        | .ended .. => []
@@ -1477,6 +1478,46 @@ def fieldReturnProbe : String :=
   declaredProbeMain ["  let p = make_pair(first: 1_u64);", "  loop {", "    set p.left = 4_u64;",
     "    return std::process::exit_status(code: 0_u8);", "  }"]
 
+/-- A loop over reference parameters whose body sets one field of a pair,
+runs `extra` and ends in two calls that each write through another parameter:
+the back edge follows the second call's return, and the field the loop leaves
+alone holds what it held on entering. -/
+def partLoopProbe (extra : List String) : String :=
+  "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+  "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {\n  set slot^ = value;\n  return unit;\n}\n\n" ++
+  "fn turn(p: &Pair, a: &u64, b: &u64) -> result: unit writes(p), writes(a), writes(b) {\n" ++
+    "  for (i in 0_u64..3_u64) {\n" ++ "".intercalate (extra.map (· ++ "\n")) ++
+    "    store(slot: a, value: i);\n    store(slot: b, value: 5_u64);\n  }\n  return unit;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n  let p = Pair(left: 1_u64, right: 7_u64);\n" ++
+    "  let a = 0_u64;\n  let b = 0_u64;\n  turn(p: &p, a: &a, b: &b);\n  let kept = p.right;\n" ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- The versions the monitor reports not to follow the store in the loop over
+one field of a parameter where the loop's header lists the other field: the
+header's version then takes the field the loop leaves alone from the store and
+keeps the written one as it was on entering. Of the code as it is it reports
+none. -/
+def partHeaderProblems : List String :=
+  let text := partLoopProbe ["    set p^.left = i;"]
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let d := Fixture.typeDeclsOf tree
+    let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
+    let other := fun (h : HeaderInfo) =>
+      { h with writes := h.writes.map fun (r, c) =>
+          (r, if c.path == [.field "left"] then { c with path := [.field "right"] } else c) }
+    let changed := { sym with table := sym.table.map fun (q, i) =>
+      (q, match i with | .header e acts h => .header e acts (other h) | i => i) }
+    let judge := fun (s : SrcCode _) =>
+      let case_ := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
+      (watchRun case_).2.cover.drifted.size
+    let (clean, wrong) := (judge sym, judge changed)
+    (if clean == 0 then [] else [s!"the part header probe: {clean} versions of the code as it is do not follow the store"]) ++
+      (if wrong > 0 then []
+        else ["the part header probe: a header that lists the other field has every version follow the store"])
+  | _ => ["the part header probe: part L2's syntactic stages reject its source"]
+
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
 value, whose arm binds both payload fields, then one that binds one of them in
 an arm that holds only an invariant on it, which reads the binder before it
@@ -1509,6 +1550,9 @@ def declaredTypeProbeProblems : List String :=
   monitoredRunProblems "field" fieldProbe ++
   monitoredRunProblems "field in a loop" fieldLoopProbe ++
   monitoredRunProblems "field before a return" fieldReturnProbe ++
+  monitoredRunProblems "one field of a parameter in a loop" (partLoopProbe ["    set p^.left = i;"]) ++
+  monitoredRunProblems "one field of a parameter by a call in a loop" (partLoopProbe ["    store(slot: &p^.left, value: i);"]) ++
+  partHeaderProblems ++
   (["0_u64", "6_u64"].flatMap fun first =>
     (["m", "o.choice", s!"choose(count: {first})"].flatMap fun scrutinee =>
       monitoredRunProblems s!"payload of {scrutinee} from {first}" (payloadProbe scrutinee first)) ++

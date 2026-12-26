@@ -38,7 +38,7 @@ within its region or past its end, or the launch of a site. -/
 def SiteCode.Good (c : SiteCode) (pt : SourcePt) : Prop :=
   match pt.caller with
   | none => Steady c.base.source pt
-  | some (.call _) => (pt.phase = 0 ∨ pt.phase = memberReturnPhase) ∧ c.callHeld pt.fn pt.pos = true
+  | some (.call _) => (pt.phase = 0 ∨ pt.returnsMember = true) ∧ c.callHeld pt.fn pt.pos = true
   | some (.member w) => c.hasMember w = true ∧ (pt.phase ≠ memberReturnPhase →
       Steady c.base.source { pt with caller := none } ∧ c.InMember w pt)
   | some (.launch _ _ inside) => (c.siteAt pt).isSome = true ∧ Steady c.base.source { pt with caller := none } ∧
@@ -286,11 +286,11 @@ theorem run_statement (formed : SitesFormed c) (follow : SitesFollow c) {fn : St
   obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp run
   simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at at_
   obtain ⟨⟨name, form⟩, here⟩ := at_
-  obtain ⟨f', found, sound⟩ := formed s hs
+  obtain ⟨f', found, _, sound⟩ := formed s hs
   rw [name, hf] at found
   cases found
   simp only [form] at sound
-  obtain ⟨e, made⟩ := sound.2.1 none ([], 0) [] p here
+  obtain ⟨e, made⟩ := sound.2.2.1 none ([], 0) [] p here
   obtain ⟨pi, info, _⟩ := siteMember_entry made
   unfold posInfo at info
   obtain ⟨t, at', _⟩ := Option.map_eq_some_iff.mp info
@@ -305,7 +305,7 @@ theorem loop_statement (formed : SitesFormed c) {fn : String} {q : SPos} (loop :
   obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp loop
   simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at at_
   obtain ⟨⟨name, form⟩, first⟩ := at_
-  obtain ⟨f', found, sound⟩ := formed s hs
+  obtain ⟨f', found, _, sound⟩ := formed s hs
   rw [name, hf] at found
   cases found
   have there : ∃ pi, posInfo f q = some pi ∧ pi.stmt.prod = "for_stmt" := by
@@ -507,7 +507,7 @@ theorem memberCall_onward {caller : ActId} (called : pt.caller = some (.call cal
           have clear : (siteOwing c.base.source).Clear e := fun k => by
             rw [owes_plain steady.1]
             exact entry_clear (callOf_fn callee) entry k
-          exact ⟨⟨clear, inside_same here (Option.some_ne_none _) rfl⟩, good_of_steady steady, .inr rfl, held⟩
+          exact ⟨⟨clear, inside_same here (Option.some_ne_none _) rfl⟩, good_of_steady steady, .inr (memberReturn_returns ..), held⟩
         · exact .outside _
     · exact .outside _
 
@@ -527,7 +527,7 @@ theorem member_owed (formed : SitesFormed c) (follow : SitesFollow c) {s : Sourc
     intro lt
     refine ⟨at_ _ lt, fun x => ?_⟩
     obtain ⟨⟨t, there, other⟩, same⟩ := ih (by omega)
-    obtain ⟨a, next, eq⟩ := Option.map_eq_some_iff.1 (follow.next s hs f fn j lt)
+    obtain ⟨a, next, eq⟩ := Option.map_eq_some_iff.1 (follow.next s hs form f fn j lt)
     have owed : Owed f.body a.1.1 a.1.2 x ↔ Owed f.body (s.member j) 0 x :=
       (following_owed there next).trans (after_other there other)
     rw [eq] at owed
@@ -640,13 +640,13 @@ theorem run_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Source
   have at_ := List.find?_some site
   simp only [Bool.and_eq_true, beq_iff_eq] at at_
   obtain ⟨⟨fnEq, first⟩, _⟩ := at_
-  obtain ⟨f, fn, sound⟩ := formed s hs
+  obtain ⟨f, fn, _, sound⟩ := formed s hs
   have fn' : c.base.source.fn? pt.fn = some f := by
     rw [← fnEq]
     exact fn
   have members := member_owed formed follow hs form fn
   simp only [form] at sound
-  obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2.1 pt.inside act pt.refs)
+  obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2.2.1 pt.inside act pt.refs)
   -- No join point stands at the run's first statement.
   have joins : pt.phase ≠ 5 ∧ pt.phase ≠ 6 := by
     refine no_join (L.steady.2.2 f fn') fun t at' => ?_
@@ -731,7 +731,7 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
   have at_ := List.find?_some site
   simp only [Bool.and_eq_true, beq_iff_eq] at at_
   obtain ⟨⟨fnEq, first⟩, _⟩ := at_
-  obtain ⟨f, fn, sound⟩ := formed s hs
+  obtain ⟨f, fn, _, sound⟩ := formed s hs
   have sound : ∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
       (enterWith f.body s.first 0).isSome = true := by
     cases kind : s.form with
@@ -829,11 +829,12 @@ theorem rowAt_onward (accepts : sourceRejections c.base.params c.base.source ty 
           exact Option.some_ne_none _
         simp only [SiteCode.rowAt, site, role, run, ↓reduceIte]
         rcases good.1 with entry | returned
-        · have on : (pt.phase == memberReturnPhase) = false := by rw [entry]; decide
+        · have on : pt.returnsMember = false := by
+            simp [SourcePt.returnsMember, entry, memberReturnPhase, discardPhase]
           have zero : (pt.phase == 0) = true := by rw [entry]; decide
           simp only [on, zero, Bool.false_eq_true, ↓reduceIte]
           exact memberCall_onward role good.2
-        · simp only [returned, beq_self_eq_true, ↓reduceIte]
+        · simp only [returned, ↓reduceIte]
           exact .finish _ ⟨inside_clear here, trivial⟩
       | member w =>
         simp only [role] at good
