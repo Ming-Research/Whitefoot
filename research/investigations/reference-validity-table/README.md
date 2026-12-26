@@ -90,8 +90,8 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   the argument each read it and nothing wrote it between them.
 - Where the index of the window is written after the reference was formed, by a
   statement, by the call itself or by the commit of its result, the active
-  checker still refuses the use and the new checker accepts it (PROBERUNS). This
-  is not about ranges: a window named by its index alone gives the same two
+  checker still refuses the use and the new checker accepts it (programs of
+  commit `2a0a3d4a4`, run 51880839067). This is not about ranges: a window named by its index alone gives the same two
   verdicts. The two windows are one or two. If they are one, the promise covers
   the slot, and if they are two, the call left the first as it was. The new
   checker's derivation decides both, and the active one has no family of proofs
@@ -136,7 +136,9 @@ same for every graph. So none of the three
 works refuses a program there that main accepts. Nor does the one identity of a
 formation of `all`: with it the compiler prints the same as main `1aa6f7789`
 for all of them (run 51871869472). Nor does asking a window's bound over the
-argument, compared with the commit before it (run 51877913872).
+argument, compared with the commit before it (run 51877913872). With the
+final form of that fix the compiler prints the same as main `3c0734252` for
+all of them (run 51880838695).
 
 Two research graphs name directories that do not exist, so neither compiler
 judged them: Firn's `hash-map-release` and Snowghost's `incremental/x12`.
