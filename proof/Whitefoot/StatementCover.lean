@@ -13,7 +13,7 @@ one of the cell (`Machine.standsFor`), so the statement is the same whether the
 site's permission is taken or not.
 
 The statement being executed is the one whose row the member's own strand of
-execution ran last (`MemberRuns`). While a function that statement calls runs,
+execution ran last (`ExecutingRuns`). While a function that statement calls runs,
 and while the strand owes the releases the statement left, the frame of the
 member already stands at the point the member goes on from, so the machine alone
 does not name it.
@@ -137,7 +137,7 @@ inductive FollowedRuns {X : Type} (c : SiteCode) (env : Env) (row : Machine Sour
 
 /-- An execution by the strands `who`, or by the host, with the statement of
 member `y` that each strand executes. -/
-abbrev MemberRuns (c : SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
+abbrev ExecutingRuns (c : SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
     (now : Executing) : Machine SourcePt → Executing → Prop :=
   FollowedRuns c env (fun n s => n.ownRow? y s) who m now
 
@@ -176,14 +176,14 @@ Owners: #1920 for a member that is a call, #2144 for the others. -/
 structure StatementsCovered (c : SiteCode) (env : Env)
     (den : Machine SourcePt → Frame SourcePt → Nat → SitePlace → Place → Prop) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : Executing) (s : StrandId),
-    MemberRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) m now → ¬ Race m.trace →
+    ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) m now → ¬ Race m.trace →
     (y, k) ∈ m.members → stepBy c env m s = some m' →
     StatementCovers c (denotesAt c env den m') m m' y k (now.next y m s)
   alone : AfterRaceFree c env fun m => ∀ (y z : StrandId) (k j : MemberKey) (start : Machine SourcePt)
       (now : Executing),
     MemberStart c env m y k start → (z, j) ∈ start.members → z <+: y →
-    MemberRuns c env z (fun _ => True) (Machine.start c) (fun _ => none) start now →
-    ∀ (n n' : Machine SourcePt) (at_ : Executing), MemberRuns c env.solo z (· = y) start now n at_ →
+    ExecutingRuns c env z (fun _ => True) (Machine.start c) (fun _ => none) start now →
+    ∀ (n n' : Machine SourcePt) (at_ : Executing), ExecutingRuns c env.solo z (· = y) start now n at_ →
       stepBy c env.solo n y = some n' →
       StatementCovers c (denotesAt c env den m) n n' z j (at_.next z n y)
 

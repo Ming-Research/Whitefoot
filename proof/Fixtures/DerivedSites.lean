@@ -24,14 +24,13 @@ def mainOf (body : List String) : Source :=
 its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
-/-- The second case's parameters, with the operations `imin` and `imax` and the
-prelude's `True` resolved, which that case names nowhere. -/
+/-- The second case's parameters, with the operation `imin` and the prelude's
+`True` resolved, which that case names nowhere. -/
 def params : RowParams :=
   { secondCaseParams with
     callee := fun src path =>
       match src.expand path with
       | ["imin"] => .operation "imin"
-      | ["imax"] => .operation "imax"
       | ["True"] => .construction 1 []
       | _ => secondCaseParams.callee src path }
 
