@@ -100,7 +100,7 @@ def firstRows (c : SiteCode) (env : Env) (p : SPos) : List FirstRow :=
   (go fuel (Machine.start c)).eraseDups
 
 /-- One member writes 7 to `s` and reads it again, so `s` is no cell; the other
-marks `z`. -/
+marks `z`, its own copy of it where the two overlap. -/
 def marked : SiteCode := siteCodeOf (codeOf (beside ["    set s = 7_u64;", "    set y = s;"] ["  set z = 2_u64;"]))
 
 #eval show IO Unit from do
@@ -109,11 +109,11 @@ def marked : SiteCode := siteCodeOf (codeOf (beside ["    set s = 7_u64;", "    
   let sites := (marked.sites.filter (·.first == [5])).map fun x =>
     (x.cells marked.base.params marked.base.source).map (·.root)
   unless sites == [[z]] do throw <| IO.userError s!"the site's cells: {sites}"
-  for (what, env) in [("in order", ({} : Env)), ("overlapped", taking)] do
+  for (what, env, marks) in [("in order", ({} : Env), z), ("overlapped", taking, copyPrefix ++ "0")] do
     let written := firstRows marked env [5, 0, 0]
     let mark := firstRows marked env [6]
     unless written == [([(false, s), (true, displacedName), (true, s)], true)] do
       throw <| IO.userError s!"{what}, the assignment of a constant: {written}"
-    unless mark == [([(true, z)], false)] do throw <| IO.userError s!"{what}, the mark: {mark}"
+    unless mark == [([(true, marks)], false)] do throw <| IO.userError s!"{what}, the mark: {mark}"
 
 end CellControls
