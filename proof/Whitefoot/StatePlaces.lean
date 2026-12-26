@@ -185,6 +185,13 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
 
 /-! ## The condition -/
 
+/-- An edge releases each binding by itself: whether it does and by what walk
+is the binding's own at the point, whichever others leave with it, and it
+releases them in the order they leave in [STOR-3]. -/
+def ReleasesEach (prm : RowParams) : Prop :=
+  ∀ pt : SourcePt, ∃ walk : String → Option (Owned → List ObjId), ∀ (act : ActId) (gone : List String),
+    prm.release pt act gone = gone.filterMap fun b => (walk b).map fun w => (Place.binding act b, w)
+
 /-- The rows and the setting select the same places.
 
 - `places`: under the types `TypesRead` gives a function's bindings, each
@@ -197,10 +204,9 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
 - `lists`: a result list's values are the fields of its one value, in order.
 - `outcomes`: a propagation finds the success and the failure the setting's
   `Ok` and `Err` are (`OutcomeRead`).
-- `releases`, `leaving`, `remains`: an edge releases whole bindings of its
-  activation, the ones the symbolic code consumes (`releasedRoots`), each of
-  which leaves scope on it, and what a move out of a part leaves is what the
-  bindings it ends still hold [STOR-3, WIN-3]. -/
+- `releases`, `remains`: an edge releases whole bindings of its activation,
+  each by itself (`ReleasesEach`), and what a move out of a part leaves is what
+  the bindings it ends still hold [STOR-3, WIN-3]. -/
 structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
@@ -224,10 +230,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   outcomes : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ (e : Tree) (t : σ.Ty), propagated? x.2.stmt = some e →
     sp.exprTy f x.1 e = some t → ∀ w, σ.typed w t = true →
     OutcomeRead σ prm src t ((sp.declared f.name).map (·.resultTy)) w
-  releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
-    (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act)
-  leaving : ∀ (pt : SourcePt) (act : ActId) (gone : List String), ∀ e ∈ prm.release pt act gone,
-    ∃ r ∈ gone, e.1 = Place.binding act r
+  releases : ReleasesEach prm
   remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String) (left : List (Place × (Owned → List ObjId))),
     prm.remaining pt act ended = some left → left.map (·.1) = ended.map (Place.binding act)
 
