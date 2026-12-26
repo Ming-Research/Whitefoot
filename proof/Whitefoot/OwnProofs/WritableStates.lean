@@ -413,7 +413,7 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
     ExitOthers.row_node reach run res (fun _ h => by cases h) rf.point rf.body
   let d : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o'
-      store := u, events := es, ctl := .call entry args dests n, reached := reach, running := run
+      store := u, events := es, ctl := .call entry args dests n, runs := reach.bare, running := run
       point := rf.point, body := rf.body, atNode, ordinary, state, out, result := res }
   have own := input.1 fn j b rf.point rf.body
   have lift : (Above R callers ∨ ∃ x, labelAt b j = some (some x) ∧ b.readsOnly R.tc x = false) →
@@ -454,7 +454,7 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
 /-- The fact as one of the induction over a run. It reads the points of the
 frames below and no holding. -/
 def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) :
-    FrameSteps.Tracking R where
+    FrameSteps.Tracking R R.facts where
   At u t _ g rest := Kept R u t g rest
   Wait _ _ _ _ _ := True
   Closed _ := True

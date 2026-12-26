@@ -7,7 +7,7 @@ import Whitefoot.WaitingChild
 /-!
 # What the walk of the first concurrent case tests
 
-The tests of `firstCase_walk` (`FirstCaseWalk.lean`), what each gives the
+The tests of `firstCase_wholeWalk` (`FirstCaseWalk.lean`), what each gives the
 proofs that use the walk, and the parts the kernel checks it in. The walk is
 split at depth `firstCaseSplit` (`WalkSplit.lean`): `firstCaseFrontier` lists
 the paths of the machines at that depth, and each `firstCasePart` is the walk
@@ -90,6 +90,26 @@ theorem firstCaseNode_live : ∀ x, firstCaseNode x = true → statementObjectsL
 (`research/investigations/places-and-progress/FIRST-CASE.md`). -/
 def firstCaseWalkSteps : Nat := 40
 
+/-- What the walk carries: how far the shared state has got, and the creations
+its path ran with whether every begin on it was at its object's creation type
+(`Created`, `WalkRealizes.lean`). -/
+def firstCaseCarry (a : Nat × Created String) (m : Machine SourcePt) : Nat × Created String :=
+  (firstCasePhase a.1 m, Created.next firstCaseCode firstCaseCells firstCaseBodies firstCaseNodeOf a.2 m)
+
+/-- What the walk carries at the start. -/
+def firstCaseStart : Nat × Created String :=
+  (0, Created.start firstCaseCode firstCaseCells firstCaseBodies firstCaseNodeOf)
+
+/-- The test where no source has a step: `firstCaseEndsWell`, and that every
+begin on the path was at its object's creation type. -/
+def firstCaseEndTest (a : Nat × Created String) (m : Machine SourcePt) : Bool :=
+  firstCaseEndsWell a.1 m && a.2.ok
+
+/-- What that test says of the creations carried, with the trace's freedom of
+races. -/
+def firstCaseEndsTyped (a : Created String) (m : Machine SourcePt) : Bool :=
+  a.ok && !racesE m.trace.toList
+
 /-- What the test where no source has a step gives the safety. -/
 theorem firstCaseEndsWell_safety {p : Nat} {m : Machine SourcePt}
     (h : firstCaseEndsWell p m = true) :
@@ -103,6 +123,15 @@ theorem firstCaseEndsWell_safety {p : Nat} {m : Machine SourcePt}
   | true =>
     rw [hn] at hr
     simp at hr
+
+/-- What the test where no source has a step gives `runPremises_of_walk`. -/
+theorem firstCaseEndTest_typed {a : Nat × Created String} {m : Machine SourcePt}
+    (h : firstCaseEndTest a m = true) : firstCaseEndsTyped a.2 m = true := by
+  have parts := Bool.and_eq_true_iff.mp h
+  have clean := (firstCaseEndsWell_safety parts.1).2.2
+  unfold firstCaseEndsTyped
+  rw [parts.2, clean]
+  rfl
 
 /-- What the test where no source has a step gives the progress. -/
 theorem firstCaseEndsWell_progress {p : Nat} {m : Machine SourcePt}
@@ -128,7 +157,7 @@ def firstCaseParts : Nat := 24
 /-- The walk of the steps left from the machines of the `k`-th part of the
 frontier. -/
 def firstCasePart (k : Nat) : Bool :=
-  walkPart firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase firstCaseEndsWell
-    (firstCaseWalkSteps - firstCaseSplit) 0 (Machine.start firstCaseCode) firstCaseFrontier firstCaseParts k
+  walkPart firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry firstCaseEndTest
+    (firstCaseWalkSteps - firstCaseSplit) firstCaseStart (Machine.start firstCaseCode) firstCaseFrontier firstCaseParts k
 
 end Kernel
