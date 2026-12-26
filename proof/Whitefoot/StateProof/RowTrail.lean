@@ -6,11 +6,10 @@ import Whitefoot.StateProof.RowPlaces
 /-!
 # The writes of one row, and what the other parameters observe
 
-A row writes several places one after another. Each of them lies under what a
-written entry of a parameter selects in the store the row began from (`Placed`), or
-under a root the parameter at hand does not lead to (`Outside`). `placed_of_attributed` proves the
-first of a write the state attributes to the row, from the same of the writes before
-it. Then `RowApartOn` says at that one store that the write is apart from what the
+A row writes several places one after another. Each write through a parameter lies
+under what a written entry of that parameter selects in the store the row began from
+(`Placed`). `placed_of_attributed` proves it of a write the state attributes to the
+row, from the same of such writes before it. Then `RowApartOn` says at that one store that the write is apart from what the
 paths of another parameter select, and `formal_spared` that the state's observations
 of the other parameter are untouched, also where the row has written since.
 
@@ -58,13 +57,6 @@ theorem apart_roots {p q : Place} (h : p.root ≠ q.root) : p.overlaps q = false
     · exact absurd (ov_covers_iff.1 hc).1.symm h
     · exact absurd (ov_covers_iff.1 hc).1 h
 
-/-- A place under a root the path cannot lead to is away from it. -/
-theorem away_roots {st : Store} {x : Sel} {ts : List (StepR T)} {p : Place} (hx : x.RootsIn (· ≠ p.root))
-    (nd : .deref ∉ ts) : Away tc val st p x ts := by
-  refine ⟨fun y hy e he => apart_roots (selects_roots hy nd hx e he).symm, fun k w hw => ?_⟩
-  have h := stands_roots hw (fun hm => nd (List.mem_of_mem_take hm)) hx
-  exact (Bool.or_eq_false_iff.1 (apart_roots (h.1 w List.mem_cons_self).symm)).1
-
 variable [ContractReads K]
 
 /-! ## Where a write lies -/
@@ -79,15 +71,6 @@ def Entered (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Stor
 def Placed (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId) (y : String)
     (p : Place) : Prop :=
   ∃ q, Entered self o val st act y q ∧ q.covers p = true
-
-/-- The parameter `y` does not lead to the root the place is under. -/
-def Outside (st : Store) (act : ActId) (y : String) (p : Place) : Prop :=
-  ∀ x, rootSel st act (.refParam y) = some x → x.RootsIn (· ≠ p.root)
-
-/-- A place a row writes, as the parameter `y` has it. -/
-def Sourced (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId) (y : String)
-    (p : Place) : Prop :=
-  (∃ z, Placed self o val st act z p) ∨ Outside st act y p
 
 variable {self : Boundary T K} {o : OverlapAt T} {s : Store} {act : ActId}
 
@@ -135,20 +118,6 @@ theorem Placed.constant {y : String} {p : Place} (h : Placed self o val s act y 
   show (!(⟨.refParam y, ts⟩ : RPlace T).hasDeref && !(⟨.constant k, []⟩ : RPlace T).hasDeref &&
     (comparedCovers self).any (fun (w, c) => (!true || w) && o.covers c ⟨.refParam y, ts⟩)) = true
   rw [CallProof.deref_of.2 nd, one]
-  rfl
-
-/-- The state an atomic statement of the function opened is apart from a place under
-a written entry. -/
-theorem Placed.opened {y : String} {p w : Place} (h : Placed self o val s act y p)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act) {b : String}
-    (param : y ∈ self.refParams) (opens : b ∈ o.opened) (root : rootSel s act (.state b) = some (.one w)) :
-    p.overlaps w = false := by
-  obtain ⟨q, entered, cov⟩ := h
-  refine ov_apart_of_covers (entered.beside whole below root fun c ts _ _ nd => ?_) cov (ov_covers_refl _)
-  show (!(⟨.refParam y, ts⟩ : RPlace T).hasDeref && !(⟨.state b, []⟩ : RPlace T).hasDeref &&
-    (!(⟨.refParam y, ts⟩ : RPlace T).hasDeref && !(⟨.state b, []⟩ : RPlace T).hasDeref &&
-      (self.refParams.contains y && o.opened.contains b))) = true
-  rw [CallProof.deref_of.2 nd, List.contains_iff_mem.2 param, List.contains_iff_mem.2 opens]
   rfl
 
 /-- The root of a place under a written entry is one its parameter leads to. -/
@@ -228,7 +197,7 @@ parameter selects in the store the row began from. -/
 theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    (since : ∀ e ∈ D, Sourced self o val s act d.parameter e) {root ver : String} (hd : S.formal? root = some d)
+    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {root ver : String} (hd : S.formal? root = some d)
     (hver : S.rootVer root = some ver) (hty : S.tyOf ver = some ty) {p : Place}
     (typed : (RowEdit.addressTy tc a.store rt p).isSome = true) (attributed : attributedWrite S a root p true = true) :
     Placed self o val s act d.parameter p := by
@@ -264,16 +233,13 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
         rw [plain] at hs
         exact absurd hs Bool.false_ne_true
       · exact ⟨e, ⟨c, ts, x, Y, hc, res, nd, F.root, now, he⟩, ov_covers_trans cov' cov⟩
-    · rcases since e he with ⟨y', q, entered, under⟩ | out
+    · obtain ⟨y', q, entered, under⟩ := since e he
       · by_cases same : y' = d.parameter
         · rw [same] at entered
           exact ⟨q, entered, ov_covers_trans under (ov_covers_trans cov' cov)⟩
         · have no := (entered.away whole below same hc res nd F.root).2 k w hw
           rw [ov_covers_trans under at_] at no
           cases no
-      · have no := (away_roots (tc := o.tc) (val := val) (st := s) (out x F.root) nd).2 k w hw
-        rw [no] at at_
-        cases at_
     · exfalso
       obtain ⟨k, c', b, e, i, rest, _, addr, elem, hi, rfl⟩ := word
       obtain ⟨U, tp⟩ := Option.isSome_iff_exists.1 typed
@@ -302,21 +268,19 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
     cases F.sel
     exact done (run_before lawful wrote F.fit path F.comes seen.1 seen.2 y hy ht z at_)
 
-/-- A row's write under no entry of the parameter `d` leaves what the state observes
+/-- A row's write under an entry of another parameter leaves what the state observes
 of it. -/
 theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    (since : ∀ e ∈ D, Sourced self o val s act d.parameter e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
+    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
     (typed : (RowEdit.addressTy tc a.store rt p).isSome = true)
-    (source : (∃ y, y ≠ d.parameter ∧ Placed self o val s act y p) ∨ Outside s act d.parameter p) :
+    {y : String} (ne : y ≠ d.parameter) (source : Placed self o val s act y p) :
     protectedApart S a d ver p = true := by
   subst cells
-  obtain ⟨q, under, away⟩ : ∃ q, q.covers p = true ∧ ∀ b c ts, (b, c) ∈ comparedCovers self →
-      o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) → .deref ∉ ts → Away o.tc val s q x ts := by
-    rcases source with ⟨y, ne, q, entered, under⟩ | out
-    · exact ⟨q, under, fun b c ts hc res nd => entered.away whole below ne hc res nd F.root⟩
-    · exact ⟨p, ov_covers_refl p, fun b c ts _ _ nd => away_roots (out x F.root) nd⟩
+  obtain ⟨q, entered, under⟩ := source
+  have away : ∀ b c ts, (b, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
+      .deref ∉ ts → Away o.tc val s q x ts := fun b c ts hc res nd => entered.away whole below ne hc res nd F.root
   refine protectedApart_of F.held hty F.typed
     (observed_away (val := val) lawful wrote F.sel F.mode F.fit F.comes (fun r hr => ?_) under typed)
   rcases F.listed.read _ val F.read r hr with ⟨ranged, m, rest, rfl⟩ | ⟨b, c, ts, hc, res, goes⟩
@@ -352,7 +316,7 @@ theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Pl
   · obtain ⟨seen, path⟩ := goes_from goes F.sel F.mode F.elem F.keyed
     have nd : .deref ∉ ts := fun hm => Bool.false_ne_true (path.plain _ hm)
     refine ⟨ts, seen, path, away b c ts hc res nd, fun e he => ?_⟩
-    rcases since e he with ⟨y, q', entered, cov⟩ | out
+    obtain ⟨y, q', entered, cov⟩ := since e he
     · by_cases same : y = d.parameter
       · rw [same] at entered
         obtain ⟨c', ts', x', X, hc', res', nd', root', now, hq⟩ := entered
@@ -362,7 +326,6 @@ theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Pl
           (ov_covers_trans cov hz)
       · refine Or.inl fun k w hw => Bool.eq_false_iff.2 fun h => ?_
         exact Bool.eq_false_iff.1 ((entered.away whole below same hc res nd F.root).2 k w hw) (ov_covers_trans cov h)
-    · exact Or.inl (away_roots (out x F.root) nd).2
 
 end Formal
 
