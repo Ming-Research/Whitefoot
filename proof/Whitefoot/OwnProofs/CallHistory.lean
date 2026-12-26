@@ -812,11 +812,7 @@ private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : Running
   obtain ⟨b, body, _, hn, rfl⟩ := nodeAt?_some hat
   simp only [stepActs, Bool.and_eq_true] at acts
   refine ⟨fn, j, node, point,
-    Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn ?_ acts.2⟩
-  intro g k last
-  have typed := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? hn) (Ev.mem_of_getLast? last)).1
-  simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at typed
-  exact typed.1
+    Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn acts.2⟩
 
 private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn j : Nat}
     {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))

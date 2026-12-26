@@ -151,7 +151,7 @@ theorem key_place (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = 
     accessible g.act q.root ∧ outsideAct g.act q = true ∧
       ∀ o, q.root = .state o → StateHeld.Names m.trace g o := by
   obtain ⟨fn, j, b, point, body, entry⟩ := key
-  obtain ⟨fn', j', b', a, G, point', body', _, held⟩ := (run.share live y.id y (strand_of reach hy) g hg).1
+  obtain ⟨fn', j', b', a, G, point', body', _, held⟩ := run.share live y.id y (strand_of reach hy) g hg
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   rw [body] at body'

@@ -1205,7 +1205,6 @@ import Whitefoot.StuckOwners
 import Whitefoot.Attempts
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.AttemptsRealized
-import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
 import Whitefoot.OwnProofs.FirstAccess

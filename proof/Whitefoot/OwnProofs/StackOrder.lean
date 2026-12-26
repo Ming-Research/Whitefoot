@@ -11,8 +11,7 @@ import Whitefoot.OwnProofs.Strands
 Activations of one origin are ordered by number. A start passes only
 values, so references in a binding can name only bindings of the same
 origin at most as new as that activation, constants or shared state
-(`Refs`). Entry copies and prepared arguments can name only strictly
-older bindings. On one strand the frames share an origin and their numbers fall from the top, and each saved
+(`Refs`). Entry copies can name only strictly older bindings. On one strand the frames share an origin and their numbers fall from the top, and each saved
 destination lies strictly below its frame's activation (`Frames`). A row
 forms its references in the snapshot of its row before their first access,
 and the record order of `RowRun.source_records` puts each such snapshot no

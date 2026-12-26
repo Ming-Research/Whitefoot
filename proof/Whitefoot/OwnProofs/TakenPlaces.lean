@@ -187,7 +187,7 @@ theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty
   have opened := StatesApart.at_boundary I.S.row I.S.row.finalBoundary
   have compared := (RowKeyEdits.compare_under I.S.row (KeyVals.refl _) (standing_ranges I).1 (standing_ranges I).2
     opened).1
-  have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.S.store d.f.act :=
+  have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.s₁ d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩
   have ground : RowComparison.Ground d.context (d.R.val d.m d.f) d.m.store d.f.act := fun p q answer =>
@@ -355,14 +355,12 @@ theorem both_selected {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : T.covers W = true → Off d gone W.root) (cover : T.covers W = true) :
     ∃ G, ∃ l ∈ resolve (d.after pre) p, ∃ r ∈ resolve (d.after pre) q,
-      RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l y ∧
-        RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r x := by
+      RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G l y ∧
+        RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G r x := by
   obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act
     G d.input = true := I.S.row.shares
-  obtain ⟨t, top⟩ := E.rooted
-  have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
-  have hy := (E.reaches root valid fresh hW (off cover)).chosen entry valid hW
-    (Option.isSome_iff_exists.mpr ⟨t, by rw [(ov_covers_iff.mp cover).1]; exact top⟩)
+  have hx := target.chosen entry validp
+  have hy := (E.reaches root valid fresh hW (off cover)).chosen entry valid
   obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
   obtain ⟨⟨r, hr, sy⟩, _⟩ := hy
   exact ⟨G, l, hl, r, hr, sx, sy⟩
@@ -422,10 +420,9 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
     have rootT : q.root = T.root := (ov_covers_iff.mp cover).1
     obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b
       d.f.act G d.input = true := I.S.row.shares
-    obtain ⟨t, top⟩ := E.rooted
-    have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
+    have hx := target.chosen entry validp
     have reach := E.reaches root valid base (List.mem_singleton_self q) off
-    have hy := reach.chosen entry valid (List.mem_singleton_self q) (Option.isSome_iff_exists.mpr ⟨t, by rw [rootT]; exact top⟩)
+    have hy := reach.chosen entry valid
     rcases cover_one cover with above | eq
     · rw [chosen_misses I hx hy target.1 reach.1 slot apart hT] at above
       cases above

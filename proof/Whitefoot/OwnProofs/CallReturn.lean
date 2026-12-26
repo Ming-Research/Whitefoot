@@ -539,8 +539,8 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
 
 
 omit [Code C P] [DecidableEq Ty] in
-/-- The result and the argument temporaries have different names.
-Consequently a local commit preserves both sources of entry writes. -/
+/-- The result and the entry copies have different names, so a local commit
+preserves the source of entry writes. -/
 private theorem localWrites (u : Store) (act : ActId) (name : String) (v : Owned)
     (user : machineName name = false) (b : Body Ty) :
     writeEntryPlaces (u.setRoot (.binding act name) (some (.owned v))) b act =
@@ -553,13 +553,10 @@ private theorem localWrites (u : Store) (act : ActId) (name : String) (v : Owned
     cases eq
     simp [user] at hx
   have entry (x : String) := same _ (Creation.entry_machine x)
-  have arg (i : Nat) := same _ (Creation.argument_machine i)
   unfold writeEntryPlaces
   apply congrArg (fun k : RowEntry → List Place => b.row.flatMap k)
   funext e
-  cases b.params.findIdx? (·.1 == e.path.param) with
-  | none => simp [entry]
-  | some i => simp [entry, arg]
+  simp only [entry]
 
 /-- A return writes an owned value. Even for a nested target, the
 binding that changes therefore holds an owned value afterwards. -/

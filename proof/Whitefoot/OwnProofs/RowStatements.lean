@@ -230,8 +230,6 @@ theorem atomicEndStepAgrees_of_obligations (row : RowEventsAgreeShared) (others 
 /-- `JoinStepAgrees`, from what #1514 proves. -/
 theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs ctl h hp hm hfr hres kind
-  have plain : ∀ n, ctl ≠ .goto n := by
-    rcases kind with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> intro _ e <;> cases e
   refine ofRow h hp hm hfr hres fun d h frames waits ctl => ?_
   have pend := d.running.2.2.2.1
   have res := d.ran

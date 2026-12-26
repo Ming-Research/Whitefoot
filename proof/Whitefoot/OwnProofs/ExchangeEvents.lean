@@ -210,17 +210,15 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     exact h
   -- the read of the second place
   obtain ⟨Y, Q, hY, hQ⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places := by
-    obtain ⟨row, s, acc, path, a, size, matched, held⟩ := located_at I (n := (lead d pre p q).length + 1)
+    obtain ⟨row, s, acc, path, a, size, _, held⟩ := located_at I (n := (lead d pre p q).length + 1)
       (by omega) (at_ (i := 1) rfl)
-    obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
     have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess d pre .read p])
       (right := [itsAccess d pre .write p, itsAccess d pre .write q]) (sa := itsAccess d pre .read q)
       (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; exact size) (fun s hs => by
         rcases List.mem_append.mp hs with hs | hs
         · exact lead_reads s hs
         · rw [List.mem_singleton.mp hs])
-    obtain ⟨Y, hY, hQ⟩ := access_chosen (I.recut path) entry same namedq validq
-      (RowEditEvents.nonmeasure_of_kept keptq hl) tyq held
+    obtain ⟨Y, hY, hQ⟩ := access_chosen (I.recut path) entry same namedq validq held
     exact ⟨Y, _, hY, hQ⟩
   -- the first write
   obtain ⟨row₂, s₂, acc₂, a, added, next, u, _, path₂, move, size, _⟩ :=
@@ -248,7 +246,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   have nmp := RowEditEvents.nonmeasure_of_kept keptp hl₂
   have address₂ : RowEdit.addressTy d.R.tc s₂ (d.R.rootTy d.st.frames s₂) a.place = some t :=
     access_address (d := d.cut path₂) (fun r => by rw [kind₂] at r; cases r) nmp typ T₂.held
-  obtain ⟨X, hX, hP⟩ := access_chosen (I.recut path₂) entry same₂ namedp validp nmp typ T₂.held
+  obtain ⟨X, hX, hP⟩ := access_chosen (I.recut path₂) entry same₂ namedp validp T₂.held
   have hX : Chosen I G p X := hX
   obtain ⟨v₂, some₂, put⟩ := wrote kind₂ plain₂
   obtain ⟨w₂, rfl, fit₂⟩ := exchange_value (I.recut path₂) (k := 0) (by omega) size T₂ typ tyq some₂

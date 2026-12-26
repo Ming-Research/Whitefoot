@@ -60,10 +60,10 @@ theorem holder_src (S : CutRow.Standing d pre) {g : Holder Ty}
     rw [S.state]
     exact mem
   · intro p gs at_
-    have goes := S.goes (x := .atomicBegin g.name p gs) at_
+    have goes := S.goes (.atomicBegin g.name p gs) at_
     simp [Ev.endsStep] at goes
   · obtain ⟨held, ts, root, rest⟩ := here
-    exact ⟨held, ts, (S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).trans root, rest⟩
+    exact ⟨held, ts, root, rest⟩
 
 /-- The strand holds the object of a state with an origin. -/
 theorem src_holding (S : CutRow.Standing d pre) {ts : List (Loc Ty)} {ds : List (SelectionDep Ty)} {o : ObjId}

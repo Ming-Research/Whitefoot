@@ -2142,7 +2142,7 @@ theorem rowEventsAgreeShared_of_open (bound : RowLastBinding) (sound : RowInvali
     (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (selected : RowSelectedOccupied)
     (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowEventsAgreeShared :=
-  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive rowEntriesApart
+  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowOwnersLive rowEntriesApart
     rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept
     (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped boundary)
 

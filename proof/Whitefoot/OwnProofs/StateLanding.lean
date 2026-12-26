@@ -503,14 +503,11 @@ theorem no_entry_bind (d : RowWhole C P Ty) (x : String) (ts : List Place) (base
     have written := d.source_binding_written hb
     rw [← nameEq, Creation.entry_machine] at written
     contradiction
-  · rcases Bool.or_eq_true_iff.mp other with tr | atomic
-    · rw [d.nonargument_not_transfer (entry_ne_argument x)] at tr
-      contradiction
-    · obtain ⟨y, q, g, last, eq⟩ := atomicBindMatches_root atomic
-      have nameEq := (Root.binding.inj eq).2
-      have user := binder_user d (Ev.mem_of_getLast? last)
-      rw [← nameEq, Creation.entry_machine] at user
-      contradiction
+  · obtain ⟨y, q, g, last, eq⟩ := atomicBindMatches_root other
+    have nameEq := (Root.binding.inj eq).2
+    have user := binder_user d (Ev.mem_of_getLast? last)
+    rw [← nameEq, Creation.entry_machine] at user
+    contradiction
 
 /-- An entry target's last record is the same after an ordinary row. -/
 theorem entry_kept (d : RowWhole C P Ty) {o : ObjId} (h : entryRecords d.m.trace d.f.act d.b o) :

@@ -24,8 +24,7 @@ later (`Here.agrees`), and those places stay ready for their results
 (`Here.pending`).
 
 A binding of the frame that is not live holds what it held (`Here.same`):
-the entry copies, the argument temporaries and every reference variable are
-such bindings.
+the entry copies and every reference variable are such bindings.
 
 `protectHeld` says that no place a structural entry of the frame above selects
 is a proper ancestor of what a valid reference selects or covers a key set it

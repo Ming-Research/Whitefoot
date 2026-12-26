@@ -12,11 +12,8 @@ import Whitefoot.OwnProofs.WaitingWrites
 `RowContext` holds at each boundary a stuck row reached
 (`PartBoundaries.lean`).
 
-The row that ends there makes the same accesses (`replay`). Only what a
-self-tail call wrote into the temporaries of its reference arguments is not
-compared before the row ends, and no reference of the analysis reads it before
-the transfer. So the row that stands for the cut writes a unit value there
-(`Kept`), and its store is the cut's elsewhere.
+The row that ends there makes the same accesses and leaves the same store and
+records (`replay`), and each access is its node's (`Kept`).
 
 The records of the cut are those the events form, in order, because a value an
 event writes is no reference (`Clean`): each was found at a typed place, and
@@ -148,14 +145,6 @@ theorem write_records {v : Held} (owned : v.targets = none) (a : Access) (p : Pl
   · rename_i h
     cases h
   · rfl
-
-/-- An access to a binding's location matches it in any store. -/
-theorem binding_matches {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {entry u : Store} {act : ActId}
-    {dests : List Place} {y : String} (kind : a.kind = .write) (mark : a.updateTarget = false)
-    (place : a.place = Place.binding act y) :
-    accessMatches tc val entry u act dests a ⟨.write, [bindingLoc y], false, none, none⟩ = true := by
-  simp [accessMatches, kind, mark, place, bindingLoc, concretizesB, concretize, rootSel, Sel.places, Loc.boundedAt,
-    Loc.known, Loc.stored, takesLength, ov_covers_refl, boundedIn, shapedAlong]
 
 end Rows
 
@@ -299,12 +288,10 @@ theorem start_clean : Clean d d.m.store := by
         exfalso
         have user := Creation.declared_name (names_formed (d := d)) body decl
         rcases WaitingWrites.reference_name d.reached d.running (rest := below) ⟨above, frames.symm⟩ point body root
-            targets with ⟨t', ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+            targets with ⟨t', ref⟩ | ⟨y, rfl⟩
         · rw [decl] at ref
           cases ref
         · rw [Creation.entry_machine] at user
-          cases user
-        · rw [Creation.argument_machine] at user
           cases user
     | constant x =>
       have held := constantsHeld_fit (s := d.m.store) (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1) ty
@@ -467,18 +454,13 @@ theorem bound_name (split : d.node.evs = pre ++ post) {x : Ev Ty} (mem : x ∈ p
   simpa using List.all_eq_true.mp named y (List.mem_append.mpr (.inr src))
 
 /-- What a write of the events before the boundary is, by its index: of a
-value; of a reference the node forms; or, past the last access any event reads
-after, of a reference argument's temporary. -/
-inductive CutWrite (d : RowPart C P Ty) (pre : List (Ev Ty)) (N n : Nat) (sa : SAccess Ty) (v : Held)
+value, or of a reference the node forms. -/
+inductive CutWrite (d : RowPart C P Ty) (pre : List (Ev Ty)) (n : Nat) (sa : SAccess Ty) (v : Held)
     (w : Written Ty) : Prop where
   | value (owned : v.targets = none) (none_ : (bindsOf d pre)[n]? = some none)
   | bind (y : String) (ts : List Place) (t : Ty) (decl : d.b.decl? y = some (t, .ref)) (user : machineName y = false)
-      (locs : sa = ⟨.write, [bindingLoc y], false, none, none⟩) (targets : v.targets = some ts) (chk : RefCheck)
-      (entry : w = .reference chk) (some_ : (bindsOf d pre)[n]? = some (some y))
-  | argument (j : Nat) (locs : sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩) (late : N ≤ n)
-      (chk : RefCheck) (entry : w = .reference chk) (none_ : (bindsOf d pre)[n]? = some none)
-
-variable {N : Nat}
+      (locs : sa = ⟨.write, [bindingLoc y], false, none, none⟩) (targets : v.targets = some ts)
+      (entry : w = .reference) (some_ : (bindsOf d pre)[n]? = some (some y))
 
 theorem boundary_accesses (split : d.node.evs = pre ++ e :: post) {n : Nat}
     (lt : n < (nodeAccesses d.widths d.context d.input pre).length) :
@@ -487,7 +469,7 @@ theorem boundary_accesses (split : d.node.evs = pre ++ e :: post) {n : Nat}
   exact List.getElem?_append_left lt
 
 /-- Each access of the events before the boundary, by what it is. -/
-theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.widths d.context N 0 0 d.input pre)
+theorem access_case (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, x.endsStep = false)
     {row next : Row P} {s t : Store} {acc added : List RowEvent} {a : Access}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc)
     (move : RowAdvance d.st.reach row s a added next t)
@@ -498,7 +480,7 @@ theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.wi
     (a.kind ≠ .write → (bindsOf d pre)[(RowEvent.accesses acc).length]? = some none) ∧
     ∀ v w, a.kind = .write →
       nodeWriteAt d.widths d.context (snap d) (RowEvent.accesses acc) 0 0 d.input d.node.evs (RowEvent.accesses acc).length =
-        some w → w.stores d.R.tc v = true → CutWrite d pre N (RowEvent.accesses acc).length sa v w := by
+        some w → w.stores d.R.tc v = true → CutWrite d pre (RowEvent.accesses acc).length sa v w := by
   obtain ⟨p1, x, p2, left, right, parts, inside, count⟩ := nodeAccesses_at d.widths d.context pre 0 d.input _ sa static
   subst parts
   have typed := ranges_typed (post := e :: post) split
@@ -509,7 +491,7 @@ theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.wi
     rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
   have small := (List.getElem?_eq_some_iff.mp at_).1
-  have local_ := loc.at_
+  have local_ := goes x (by simp)
   have binds := nodeBinds_at (c := d.context) (post := p2) p1 0 d.input left.length typed1 typedx small
   rw [← count] at binds
   have kinds := (access_at d path move)
@@ -551,25 +533,16 @@ theorem access_case (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.wi
     have entry' := entry
     rw [split, List.append_assoc, List.cons_append, count,
       nodeWriteAt_at (post := p2 ++ e :: post) p1 0 0 d.input left.length small] at entry'
-    have here := event_write local_.1 typedx found at_ entry' stores
+    have here := event_write local_ typedx found at_ entry' stores
     rw [← binds] at here
     cases here with
     | value owned none_ => exact .value owned none_
-    | bind y ts mem locs targets chk eq some_ =>
+    | bind y ts mem locs targets eq some_ =>
       obtain ⟨t, decl⟩ := bound_declared (post := e :: post) split (x := x) (by simp) mem
-      exact .bind y ts t decl (bound_name (post := e :: post) split (x := x) (by simp) mem) locs targets chk eq some_
-    | argument f args ws dest j call locs index chk eq none_ =>
-      refine .argument j locs ?_ chk eq none_
-      rcases local_.2 with ⟨plain, _⟩ | ⟨f', args', ws', dest', call', size⟩
-      · rw [call] at plain
-        cases plain
-      · rw [call] at call'
-        cases call'
-        rw [Nat.zero_add] at size
-        omega
+      exact .bind y ts t decl (bound_name (post := e :: post) split (x := x) (by simp) mem) locs targets eq some_
 
 /-- No typed root holds a reference at a cut before the boundary. -/
-theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.widths d.context N 0 0 d.input pre) :
+theorem clean_at (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, x.endsStep = false) :
     ∀ (n : Nat) {row : Row P} {s : Store} {acc : List RowEvent},
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
       (RowEvent.accesses acc).length = n → n ≤ (nodeAccesses d.widths d.context d.input pre).length → Clean d s := by
@@ -589,7 +562,7 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
       have lt : (RowEvent.accesses acc₀).length < (nodeAccesses d.widths d.context d.input pre).length := by omega
       obtain ⟨plain, sa, index, matched, _, _, _, writes⟩ := access_at d path move
       rw [boundary_accesses split lt] at index
-      obtain ⟨_, case_⟩ := access_case split loc path move lt earlier index
+      obtain ⟨_, case_⟩ := access_case split goes path move lt earlier index
       intro r own u root
       by_cases kind : a.kind = .write
       · obtain ⟨p, v, w, _, _, _, put, _, entry, stores⟩ := writes kind
@@ -602,7 +575,7 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
             exfalso
             cases case_ _ w kind entry stores with
             | value owned _ => rw [owned] at targets; cases targets
-            | bind y ts t decl user locs _ _ _ _ =>
+            | bind y ts t decl user locs _ _ _ =>
               have at_ := binding_place (y := y) (by rw [locs]) matched
               rw [place] at at_
               obtain rfl : r = .binding d.f.act y := congrArg Place.root at_
@@ -611,16 +584,6 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
               · have := own_of_type ty
                 rw [decl] at this
                 cases this
-            | argument j locs _ _ _ _ =>
-              have at_ := binding_place (y := tempName "arg" j) (by rw [locs]) matched
-              rw [place] at at_
-              obtain rfl : r = .binding d.f.act (tempName "arg" j) := congrArg Place.root at_
-              rcases own with ⟨o, eq⟩ | ⟨u, t', ty⟩
-              · cases eq
-              · have user := Creation.declared_name (names_formed (d := d)) d.body
-                  (own_of_type ty)
-                rw [Creation.argument_machine] at user
-                cases user
       · obtain ⟨store, _⟩ := unwritten move kind
         rcases store with rfl | put
         · exact before_ r own u root
@@ -631,11 +594,11 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
             · exact targets.symm.trans (before_ r own u old)
             · cases eq
 
-/-- Up to `N`, the records bind the variables the node forms, in order. -/
-theorem roots_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.widths d.context N 0 0 d.input pre)
-    (low : N ≤ (nodeAccesses d.widths d.context d.input pre).length) {row : Row P} {s : Store} {acc : List RowEvent}
+/-- The records bind the variables the node forms, in order. -/
+theorem roots_at (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, x.endsStep = false)
+    {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
-    (RowEvent.accesses acc).length ≤ N → boundRoots acc =
+    (RowEvent.accesses acc).length ≤ (nodeAccesses d.widths d.context d.input pre).length → boundRoots acc =
       (((bindsOf d pre).take (RowEvent.accesses acc).length).filterMap id).map (Root.binding d.f.act) := by
   induction path with
   | entry => intro _; rfl
@@ -645,8 +608,8 @@ theorem roots_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
     have lt : (RowEvent.accesses acc₀).length < (nodeAccesses d.widths d.context d.input pre).length := by omega
     obtain ⟨plain, sa, index, matched, _, _, _, writes⟩ := access_at d path move
     rw [boundary_accesses split lt] at index
-    obtain ⟨quiet, case_⟩ := access_case split loc path move lt
-      (fun path₁ lt₁ => clean_at split loc _ path₁ rfl (by omega)) index
+    obtain ⟨quiet, case_⟩ := access_case split goes path move lt
+      (fun path₁ lt₁ => clean_at split goes _ path₁ rfl (by omega)) index
     rw [boundRoots_append, ih (by omega), List.take_add_one, List.filterMap_append, List.map_append]
     congr 1
     by_cases kind : a.kind = .write
@@ -655,134 +618,33 @@ theorem roots_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
       | value owned none_ =>
         rw [none_, records, write_records owned]
         rfl
-      | bind y ts t decl user locs targets _ _ some_ =>
+      | bind y ts t decl user locs targets _ some_ =>
         have at_ := binding_place (y := y) (by rw [locs]) matched
         rw [some_, records, at_]
         simp [RowEvent.ofWrite, Place.binding, targets, boundRoots]
-      | argument j locs late _ _ _ => omega
     · obtain ⟨_, x, rfl⟩ := unwritten move kind
       rw [quiet kind]
       rfl
 
-/-- Past `N` the node forms no reference: those accesses write argument
-temporaries. -/
-theorem late_none (split : d.node.evs = pre ++ e :: post)
-    (late : ∀ i sa, N ≤ i → (nodeAccesses d.widths d.context d.input pre)[i]? = some sa →
-      ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩) {i : Nat} (from_ : N ≤ i) {y : String} :
-    (bindsOf d pre)[i]? ≠ some (some y) := by
-  intro at_
-  have typed := ranges_typed (post := e :: post) split
-  have small := (List.getElem?_eq_some_iff.mp at_).1
-  rw [nodeBinds_length pre 0 d.input typed] at small
-  obtain ⟨sa, here⟩ : ∃ sa, (nodeAccessesFrom d.widths d.context 0 d.input pre)[i]? = some sa :=
-    ⟨_, List.getElem?_eq_getElem small⟩
-  obtain ⟨j, static⟩ := late i sa from_ here
-  obtain ⟨p1, x, p2, left, right, parts, inside, count⟩ := nodeAccesses_at d.widths d.context pre 0 d.input _ sa here
-  subst parts
-  have within_ : (evAccesses d.widths d.context (p1.foldl (fun s e => (evStep d.context s e).1) d.input) (0 + p1.length) x)[
-      left.length]? = some sa := by
-    rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-    rfl
-  have low := (List.getElem?_eq_some_iff.mp within_).1
-  have binds := nodeBinds_at (c := d.context) (post := p2) p1 0 d.input left.length
-    (fun y hy => typed y (by simp [hy])) (typed x (by simp)) low
-  rw [← count, at_] at binds
-  rcases binds_at (before := snap d) (accs := []) (n := 0) (typed x (by simp)) low with
-    ⟨z, bound, _, writes, _⟩ | ⟨none_, _⟩
-  · rw [within_, static] at writes
-    have same : z = tempName "arg" j := by
-      simpa [bindingLoc, eq_comm] using writes
-    have user := bound_name (post := e :: post) split (x := x) (by simp) bound
-    rw [same, Creation.argument_machine] at user
-    cases user
-  · rw [← binds] at none_
-    cases none_
-
 /-! ## The row that stands for a cut -/
 
-/-- The trace after the records `acc` of the row. -/
-def logged (d : RowPart C P Ty) (acc : List RowEvent) : History :=
-  Creation.appendEvents d.m.trace d.strand (d.m.originOf d.strand) (acc.map RowEvent.toEvKind)
-
-/-- The event of an access of the row. -/
-def made (d : RowPart C P Ty) (a : Access) : Event := ⟨d.strand, .access a, d.m.originOf d.strand, false⟩
-
-theorem logged_access (acc : List RowEvent) (a : Access) (v : Option Held) :
-    logged d (acc ++ [.access a v]) = (logged d acc).push (made d a) := by
-  simp only [logged, List.map_append, List.map_cons, List.map_nil, Creation.append_more, Creation.append_cons,
-    Creation.append_nil]
-  rfl
-
-/-- A write leaves its access, and the reference it stored where it stored one
-in a whole root. -/
-theorem logged_write (acc : List RowEvent) (a : Access) (p : Place) (v : Held) :
-    logged d (acc ++ RowEvent.ofWrite a p v) = (logged d acc).push (made d a) ∨
-      ∃ ts support, logged d (acc ++ RowEvent.ofWrite a p v) =
-        ((logged d acc).push (made d a)).push ⟨d.strand, .refBind p.root ts support, d.m.originOf d.strand, false⟩ := by
-  have access := logged_access (d := d) acc a
-  unfold RowEvent.ofWrite
-  split
-  · rename_i ts _ _
-    refine .inr ⟨ts, v.support, ?_⟩
-    simp only [logged, List.map_append, List.map_cons, List.map_nil, Creation.append_more, Creation.append_cons,
-      Creation.append_nil]
-    rfl
-  · exact .inl (access _)
-
-/-- What the trace `t` says of the reference in root `r` is what `u` says. -/
-def SaysOf (r : Root) (t u : History) : Prop :=
-  refValid t r = true → refValid u r = true ∧
-    ∃ i i' ts base, lastBind t r = some (i, ts, base) ∧ lastBind u r = some (i', ts, base)
-
-theorem says_access {r : Root} {t u : History} (says : SaysOf r t u) (a : Access) :
-    SaysOf r (t.push (made d a)) (u.push (made d a)) := by
-  intro valid
-  have quiet : OtherSteps.Unbinding (made d a) := fun _ _ _ h => by simp [made] at h
-  obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-  rw [OtherSteps.last_unbinding quiet] at last
-  obtain ⟨old, spares⟩ := OtherSteps.valid_of_push last quiet valid
-  obtain ⟨there, i₁, i₂, ts', base', at₁, at₂⟩ := says old
-  rw [last] at at₁
-  cases at₁
-  exact ⟨Creation.valid_push at₂ there _ (OtherSteps.last_unbinding quiet) spares, i, i₂, ts, base,
-    (OtherSteps.last_unbinding quiet).trans last, (OtherSteps.last_unbinding quiet).trans at₂⟩
-
-theorem says_bind {r x : Root} {t u : History} (says : SaysOf r t u) (other : x ≠ r) {ts : List Place}
-    {support : RefSupport} {s o : StrandId} : SaysOf r t (u.push ⟨s, .refBind x ts support, o, false⟩) := by
-  intro valid
-  obtain ⟨there, i₁, i₂, ts', base', at₁, at₂⟩ := says valid
-  have same : lastBind (u.push ⟨s, .refBind x ts support, o, false⟩) r = lastBind u r := by
-    rw [Creation.last_push]
-    simp [other]
-  exact ⟨Creation.valid_push at₂ there _ same (fun ev hev => by simp [invEvOf] at hev), i₁, i₂, ts', base', at₁,
-    same.trans at₂⟩
-
-/-- Any root but an argument temporary of the running activation. -/
-def Lasting (act : ActId) (r : Root) : Prop := ∀ j, r ≠ .binding act (tempName "arg" j)
-
-/-- The row from `start'` that made the accesses `acc'`, and left the store
-`s'`, stands for the cut with the store `s` and the records `acc`: each access
-is the same and is its node's, and each value and record is but in the
-argument temporaries, which hold no reference. -/
-structure Kept (d : RowPart C P Ty) (pre : List (Ev Ty)) (N : Nat) (s : Store) (acc : List RowEvent)
-    (start' : Row P) (s' : Store) (acc' : List RowEvent) : Prop where
-  same : ∀ k ≤ N, start'.storeBefore d.st.reach d.f.point d.m.store k = snap d k
-  accesses : RowEvent.accesses acc' = RowEvent.accesses acc
-  roots : boundRoots acc' = (((bindsOf d pre).take N).filterMap id).map (Root.binding d.f.act)
+/-- The row from `start` that made the accesses `acc` stands for the cut that
+made them: the stores between them are the same, and each access is its
+node's. -/
+structure Kept (d : RowPart C P Ty) (pre : List (Ev Ty)) (acc : List RowEvent) (start : Row P) : Prop where
+  same : ∀ k ≤ (nodeAccesses d.widths d.context d.input pre).length,
+    start.storeBefore d.st.reach d.f.point d.m.store k = snap d k
+  roots : boundRoots acc = ((bindsOf d pre).filterMap id).map (Root.binding d.f.act)
   follow : recordsFollow d.R.tc (d.R.val d.m d.f) d.m.store d.f.act
-    (nodeCaptures d.context (d.R.val d.m d.f) d.f.act (snap d) d.input d.node.evs) acc' = true
-  stores : SameOn (Lasting d.f.act) s s'
-  units : ∀ r, s'.root? r = s.root? r ∨ s'.root? r = some (.owned .unit)
-  says : ∀ r, Lasting d.f.act r → SaysOf r (logged d acc') (logged d acc)
-  acts : s'.acts = s.acts
-  held : ∀ p a v q, acc' = p ++ .access a v :: q → ∀ sa,
+    (nodeCaptures d.context (d.R.val d.m d.f) d.f.act (snap d) d.input d.node.evs) acc = true
+  held : ∀ p a v q, acc = p ++ .access a v :: q → ∀ sa,
     (nodeAccesses d.widths d.context d.input pre)[(RowEvent.accesses p).length]? = some sa →
-      ∃ u, start'.storeBefore d.st.reach d.f.point d.m.store (RowEvent.accesses p).length = some u ∧
+      ∃ u, start.storeBefore d.st.reach d.f.point d.m.store (RowEvent.accesses p).length = some u ∧
         accessMatches d.R.tc (d.R.val d.m d.f) d.m.store u d.f.act [a.place] a sa = true ∧
         accessHeld d.context (d.R.val d.m d.f) d.m.store u (d.R.rootTy d.st.frames u) d.f.act p a sa = true
   left : ∀ k sa, k < (RowEvent.accesses acc).length → (nodeAccesses d.widths d.context d.input pre)[k]? = some sa →
     sa.kind = .write → ∃ w, nodeWriteAt d.widths d.context (snap d) ((RowEvent.accesses acc).take k) 0 0 d.input d.node.evs k =
-      some w ∧ w.leaves d.R.tc (leftAt (start'.storeBefore d.st.reach d.f.point d.m.store)
+      some w ∧ w.leaves d.R.tc (leftAt (start.storeBefore d.st.reach d.f.point d.m.store)
         (RowEvent.accesses acc) k) = true
 
 omit [DecidableEq Ty] in
@@ -792,23 +654,25 @@ theorem stores_leaves {tc : TypeCells Ty} {w : Written Ty} {v : Held} (h : w.sto
   | reference chk => rfl
   | _ => exact h
 
-/-- Up to `N` a cut stands for itself. -/
-theorem kept_before (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.widths d.context N 0 0 d.input pre)
-    (low : N ≤ (nodeAccesses d.widths d.context d.input pre).length) {row : Row P} {s : Store} {acc : List RowEvent}
+/-- Every cut at the boundary has a row that stands for it, whatever that row
+does after. -/
+theorem kept_at (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, x.endsStep = false)
+    {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc)
-    (size : (RowEvent.accesses acc).length = N) (row' : Row P) :
-    ∃ start', RowPrefix d.st.reach start' d.m.store row' s acc ∧ Kept d pre N s acc start' s acc := by
+    (size : (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length) (row' : Row P) :
+    ∃ start', RowPrefix d.st.reach start' d.m.store row' s acc ∧ Kept d pre acc start' := by
   obtain ⟨start', path', same⟩ := replay path row'
-  have same : ∀ k ≤ N, start'.storeBefore d.st.reach d.f.point d.m.store k = snap d k :=
+  have same : ∀ k ≤ (nodeAccesses d.widths d.context d.input pre).length,
+      start'.storeBefore d.st.reach d.f.point d.m.store k = snap d k :=
     fun k le => same d.f.point k (by omega)
-  refine ⟨start', path', same, rfl, ?_, ?_, .refl s, fun _ => .inl rfl, fun r _ valid => ?_, rfl, ?_, ?_⟩
-  · rw [roots_at split loc low path (by omega), size]
+  refine ⟨start', path', same, ?_, ?_, ?_, ?_⟩
+  · have whole : (nodeAccesses d.widths d.context d.input pre).length = (bindsOf d pre).length :=
+      (nodeBinds_length pre 0 d.input (ranges_typed split)).symm
+    rw [roots_at split goes path (Nat.le_of_eq size), size, whole, List.take_length]
   · have h := (d.cut path).here
     unfold attemptRealizes at h
     simp only [Bool.and_eq_true] at h
     exact h.1.1.1
-  · obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-    exact ⟨valid, i, i, ts, base, last, last⟩
   · intro p a v q eq sa static
     have small : (RowEvent.accesses p).length < (RowEvent.accesses acc).length := by
       rw [eq, RowEvent.accesses_append, List.length_append]
@@ -839,138 +703,6 @@ theorem kept_before (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.wi
       exact StateProof.get?_put_self put
     rw [there]
     exact stores_leaves stores
-
-/-- After `N` the row that stands for a cut writes no reference. -/
-theorem kept_step (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.widths d.context N 0 0 d.input pre)
-    (late : ∀ i sa, N ≤ i → (nodeAccesses d.widths d.context d.input pre)[i]? = some sa →
-      ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩)
-    {row next : Row P} {s t : Store} {acc added : List RowEvent} {a : Access}
-    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc)
-    (move : RowAdvance d.st.reach row s a added next t) (from_ : N ≤ (RowEvent.accesses acc).length)
-    (lt : (RowEvent.accesses acc).length < (nodeAccesses d.widths d.context d.input pre).length)
-    (ih : ∀ row' : Row P, ∃ start' s' acc', RowPrefix d.st.reach start' d.m.store row' s' acc' ∧
-      Kept d pre N s acc start' s' acc') (row' : Row P) :
-    ∃ start' s' acc', RowPrefix d.st.reach start' d.m.store row' s' acc' ∧
-      Kept d pre N t (acc ++ added) start' s' acc' := by
-  obtain ⟨plain, sa, index, matched, _, kinds, marks, writes⟩ := access_at d path move
-  rw [boundary_accesses split lt] at index
-  obtain ⟨j, static⟩ := late _ _ from_ index
-  have kind : a.kind = .write := by rw [kinds, static]
-  have mark : a.updateTarget = false := by rw [marks, static]
-  have place : a.place = Place.binding d.f.act (tempName "arg" j) :=
-    binding_place (y := tempName "arg" j) (by rw [static]) matched
-  obtain ⟨p, v, w, _, shape, defined, put, records, entry, stores⟩ := writes kind
-  obtain ⟨_, case_⟩ := access_case split loc path move lt
-    (fun path₁ lt₁ => clean_at split loc _ path₁ rfl (by omega)) index
-  obtain ⟨v', owned, stands, leaves⟩ : ∃ v' : Held, v'.targets = none ∧ (v' = v ∨ v' = .owned .unit) ∧
-      w.leaves d.R.tc (some v') = true := by
-    cases case_ v w kind entry stores with
-    | value owned _ => exact ⟨v, owned, .inl rfl, stores_leaves stores⟩
-    | bind y ts t decl user locs targets chk eq _ => exact ⟨.owned .unit, rfl, .inr rfl, by rw [eq]; rfl⟩
-    | argument j locs _ chk eq _ => exact ⟨.owned .unit, rfl, .inr rfl, by rw [eq]; rfl⟩
-  obtain ⟨start', s', acc', path', K⟩ := ih (.write p v' row')
-  have defined' : a.defined s' d.st.reach.writeHolding = true := by
-    simp only [Access.defined, Access.admitted, Store.placeExists, Store.rootExists, place, Place.binding, kind,
-      K.acts] at defined ⊢
-    exact defined
-  have put' : s'.put a.place (some v') = some (s'.setRoot (.binding d.f.act (tempName "arg" j)) (some v')) := by
-    rw [place]
-    rfl
-  have adv : RowAdvance d.st.reach (.write p v' row') s' a (RowEvent.ofWrite a a.place v') row'
-      (s'.setRoot (.binding d.f.act (tempName "arg" j)) (some v')) := .write shape defined' put'
-  rw [write_records owned] at adv
-  have after : t = s.setRoot (.binding d.f.act (tempName "arg" j)) (some v) := by
-    rw [place] at put
-    exact (Option.some.inj put).symm
-  have size : (RowEvent.accesses acc').length = (RowEvent.accesses acc).length := by rw [K.accesses]
-  refine ⟨start', _, _, path'.step adv, K.same, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [RowEvent.accesses_append, RowEvent.accesses_append, move.one_access, K.accesses]
-    rfl
-  · rw [boundRoots_append, K.roots]
-    exact List.append_nil _
-  · rw [follow_access]
-    exact K.follow
-  · intro r lasting
-    rw [after, Store.root?_setRoot_other _ _ (lasting j), Store.root?_setRoot_other _ _ (lasting j)]
-    exact K.stores.root r lasting
-  · intro act n _
-    rw [after, FrameStep.setRoot_acts, FrameStep.setRoot_acts, K.acts]
-  · intro r
-    by_cases here : r = .binding d.f.act (tempName "arg" j)
-    · rw [here, after, Store.root?_setRoot_self, Store.root?_setRoot_self]
-      exact stands.imp (congrArg some) (congrArg some)
-    · rw [after, Store.root?_setRoot_other _ _ here, Store.root?_setRoot_other _ _ here]
-      exact K.units r
-  · intro r lasting
-    have step := says_access (d := d) (K.says r lasting) a
-    rw [logged_access, records]
-    rcases logged_write (d := d) acc a a.place v with eq | ⟨ts, support, eq⟩
-    · rw [eq]
-      exact step
-    · rw [eq]
-      refine says_bind step ?_
-      rw [place]
-      exact (lasting j).symm
-  · rw [after, FrameStep.setRoot_acts, FrameStep.setRoot_acts, K.acts]
-  · intro q a₁ v₁ rest eq sa₁ at_
-    rcases List.eq_nil_or_concat rest with rfl | ⟨rest, last, rfl⟩
-    · obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
-      simp only [List.cons.injEq, RowEvent.access.injEq, and_true] at last
-      obtain ⟨rfl, rfl⟩ := last
-      rw [size, index] at at_
-      cases at_
-      refine ⟨s', path'.storeBefore, ?_, by rw [static]; rfl⟩
-      rw [static]
-      exact binding_matches kind mark place
-    · rw [List.concat_eq_append, ← List.cons_append, ← List.append_assoc] at eq
-      obtain ⟨rfl, _⟩ := List.append_inj' eq rfl
-      exact K.held q a₁ v₁ rest rfl sa₁ at_
-  · intro k sa₁ small at_ kind₁
-    rw [RowEvent.accesses_append, move.one_access] at small ⊢
-    rw [List.length_append, List.length_singleton] at small
-    by_cases old : k < (RowEvent.accesses acc).length
-    · obtain ⟨w₁, entry₁, left₁⟩ := K.left k sa₁ old at_ kind₁
-      refine ⟨w₁, by rw [List.take_append_of_le_length (by omega)]; exact entry₁, ?_⟩
-      simp only [leftAt] at left₁ ⊢
-      rw [List.getElem?_append_left old]
-      exact left₁
-    · obtain rfl : k = (RowEvent.accesses acc).length := by omega
-      refine ⟨w, by rw [List.take_left]; exact entry, ?_⟩
-      have there := (path'.step adv).storeBefore (point := d.f.point)
-      rw [RowEvent.accesses_append, List.length_append, size] at there
-      have there : start'.storeBefore d.st.reach d.f.point d.m.store ((RowEvent.accesses acc).length + 1) =
-          some (s'.setRoot (.binding d.f.act (tempName "arg" j)) (some v')) := there
-      simp only [leftAt, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero, there,
-        Option.bind_eq_bind, Option.bind_some, place]
-      rw [show (s'.setRoot (.binding d.f.act (tempName "arg" j)) (some v')).get?
-        (Place.binding d.f.act (tempName "arg" j)) = some v' from Store.root?_setRoot_self _ _ _]
-      exact leaves
-
-/-- Every cut at or after `N`, and up to the boundary, has a row that stands
-for it. -/
-theorem kept_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.widths d.context N 0 0 d.input pre)
-    (low : N ≤ (nodeAccesses d.widths d.context d.input pre).length)
-    (late : ∀ i sa, N ≤ i → (nodeAccesses d.widths d.context d.input pre)[i]? = some sa →
-      ∃ j, sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩)
-    {row : Row P} {s : Store} {acc : List RowEvent}
-    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
-    N ≤ (RowEvent.accesses acc).length →
-    (RowEvent.accesses acc).length ≤ (nodeAccesses d.widths d.context d.input pre).length → ∀ row' : Row P,
-      ∃ start' s' acc', RowPrefix d.st.reach start' d.m.store row' s' acc' ∧ Kept d pre N s acc start' s' acc' := by
-  induction path with
-  | entry =>
-    intro from_ _ row'
-    obtain rfl : N = 0 := by simpa [RowEvent.accesses] using from_
-    obtain ⟨start', path', K⟩ := kept_before split loc low .entry rfl row'
-    exact ⟨start', _, _, path', K⟩
-  | @step row₀ s₀ acc₀ a added next t path move ih =>
-    intro from_ upto row'
-    have size : (RowEvent.accesses (acc₀ ++ added)).length = (RowEvent.accesses acc₀).length + 1 := by
-      rw [RowEvent.accesses_append, move.one_access, List.length_append, List.length_singleton]
-    by_cases here : (RowEvent.accesses (acc₀ ++ added)).length = N
-    · obtain ⟨start', path', K⟩ := kept_before split loc low (path.step move) here row'
-      exact ⟨start', _, _, path', K⟩
-    · exact kept_step split loc late path move (by omega) (by omega) (ih (by omega) (by omega)) row'
 
 end Cuts
 

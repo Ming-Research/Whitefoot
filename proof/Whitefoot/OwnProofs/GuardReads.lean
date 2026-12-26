@@ -131,7 +131,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
   have only := StepShares.single_of formed last rfl
   have input := Realized.ins_of_stateAt body state
-  obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := (agreed.share live s st hs f top).1
+  obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := agreed.share live s st hs f top
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   rw [body] at body'

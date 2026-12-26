@@ -614,10 +614,9 @@ theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d
     {ks : List Place} (bound : d.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     d.m.store.root? (.binding d.f.act y) = some (.ref q ks) := by
   refine WriteSource.binder_start S.row.toRowRun binder (fun p guard mem => ?_) S.row.finalBoundary ?_
-  · have goes := S.goes mem
+  · have goes := S.goes _ mem
     simp [Ev.endsStep] at goes
-  · exact (S.kept.stores.root _ (CutRow.Standing.named_lasting d
-      (Guards.binder_not_machine d.reached.1.2.2.2.2.2.2.2.2.1 d.body binder))).trans bound
+  · exact bound
 
 omit [DecidableEq Ty] in
 /-- A write or a consumption is at a place one of its locations could be

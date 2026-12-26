@@ -658,10 +658,10 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
       agrees, shared := Realized.shares_of_running share run point body state, history }
   have ranges : rangesWellFormed store = true :=
     ExitOthers.rangesWellFormed_of_frameAgrees
-      (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind
+      (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode
         state d.out agrees d.shared history res)
   refine ⟨ranges, fun entry args dests n eq => ?_, ?_, ?_⟩
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
+  · obtain ⟨_, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
     exact whole
   · rintro entry args dest n walk eq ⟨x, v⟩ mem r
     have plain := StackOrder.arguments d.toRowWhole

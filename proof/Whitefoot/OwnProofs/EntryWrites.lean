@@ -92,8 +92,6 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
     m.numbers = false ∧ ReturnWrites.Entry d.R.tc u := by
   have fixed : ∀ c, l.root ≠ .constant c :=
     fun c eq => not_constant d write c ((ov_covers_iff.mp cover).1.symm.trans eq)
-  have same : S.store.root? l.root = d.store.root? l.root :=
-    S.kept.stores.root _ (CutRow.Standing.outside_lasting (RowHeldFit.entry_outside S.row (List.mem_append_left _ hole)))
   obtain ⟨_, whole, _⟩ := S.entry_at hole
   have part := EntriesTyped.typed_of_address address (EntriesTyped.occupied whole)
   obtain ⟨x, t0, v, param, row, saved, target⟩ := EntryOccupancy.entry_parts S.row hole
@@ -115,10 +113,10 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
   -- the row keeps it, and keeps the map a map
   obtain ⟨types, words, back⟩ :
       (typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        typedAt d.R.tc S.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
+        typedAt d.R.tc d.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
       (wordTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        wordTyped d.R.tc S.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
-      ((∃ x, S.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
+        wordTyped d.R.tc d.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
+      ((∃ x, d.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
         ∃ x, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) := by
     refine S.row.toRowRun.boundary_invariant (Q := fun w =>
       (typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
@@ -140,21 +138,20 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
       | same => exact ⟨x, rfl, num⟩
       | keyed kept => exact ⟨_, rfl, kept.symm.trans num⟩
   have rooted : d.R.rootTy d.st.frames d.store = RowKept.startTy S.row :=
-    S.types.symm.trans
-      (RowFormedStep.before_none S.no_holes S.row.finalBoundary S.begins_nothing S.sound.shaped).types
+    (RowFormedStep.before_none S.no_holes S.row.finalBoundary S.begins_nothing S.sound.shaped).types
   have typed : typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true ∧ t = u := by
     rcases start with typed | ⟨_, word⟩
     · have now : typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
-        exact (CallFill.typed_root same).symm.trans (types typed)
+        exact types typed
       exact ⟨typed, Option.some.inj ((CallFill.address_of_typed fixed now).symm.trans address)⟩
     · have now : wordTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
-        exact (wordTyped_congr rfl (RowOperands.get_congr (p := ⟨r, []⟩) same)).symm.trans (words word)
+        exact words word
       exact (RowKept.word_apart fixed now part (ov_covers_refl _)).elim
   obtain ⟨typed, rfl⟩ := typed
   -- the value of a caller it is a part of
-  obtain ⟨m0, keyed, num⟩ := back ⟨m, (RowOperands.get_congr (p := ⟨r, q⟩) same).trans parent, rfl⟩
+  obtain ⟨m0, keyed, num⟩ := back ⟨m, parent, rfl⟩
   obtain ⟨T, top, walk⟩ := RowKept.typed_walk typed fixed
   have parts : d.R.tc.primitive T = false := by
     cases prim : d.R.tc.primitive T with

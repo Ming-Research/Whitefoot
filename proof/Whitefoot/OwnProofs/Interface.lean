@@ -13,8 +13,7 @@ each strand agrees with the analysis's state on entry to its node
 (`frameAgrees`), the running frame with that state, but at the places whose
 releases its strand owes, and a frame waiting on a call with the state on
 entry to the node it resumes at, but at the places the frames above it write
-on their return (`Frame.dests`). Each waiting frame holds no prepared
-reference arguments. It covers the possible writes of the frame above it,
+on their return (`Frame.dests`). Each waiting frame covers the possible writes of the frame above it,
 protects its dead bindings and reserved destinations from them, and protects
 its valid references from the structural ones (`WaitsHeldAt`).
 

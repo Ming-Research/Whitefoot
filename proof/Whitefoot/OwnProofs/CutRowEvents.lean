@@ -4,8 +4,7 @@ import Whitefoot.OwnProofs.CutRowChecks
 # What each write of an event that goes on leaves (part L4)
 
 An event that does not end its step writes a value, or a reference into a
-binding the node forms or into an argument temporary of a self-tail call.
-Which of these an access is, is read off its index among the event's accesses
+binding the node forms. Which of these an access is, is read off its index among the event's accesses
 (`EventWrite`). A value is one its operands gave, so it is no reference where
 the accesses that found those operands found none (`Found`). `nodeBinds` lists
 for each access of a run of events the reference variable it binds, if any.
@@ -85,12 +84,9 @@ theorem unmarked_event {st : AState Ty} {k : Nat} {e : Ev Ty} (goes : e.endsStep
     Unmarked (evAccesses kw c st k e) := by
   cases e with
   | call f args ws dest tail =>
-    cases tail with
-    | false => simp [Ev.endsStep] at goes
-    | true =>
-      rw [call_accesses, unmarked_append]
-      refine ⟨unmarked_flatMap.mpr fun a _ => ?_, unmarked_map fun _ => rfl⟩
-      cases a <;> simp [argAccesses]
+    simp only [evAccesses, args_flat]
+    refine unmarked_flatMap.mpr fun a _ => ?_
+    cases a <;> simp [argAccesses]
   | select l v bs cov =>
     simp only [evAccesses, unmarked_append]
     refine ⟨⟨unmarked_leaf c st l, unmarked_map fun _ => rfl⟩, ?_⟩
@@ -212,29 +208,11 @@ theorem pred_owned {h : Option Held} {v : Held} (eq : heldPred h = some v) : v.t
     rfl
   · cases eq
 
-omit [DecidableEq Ty] in
-theorem args_owned {w : Written Ty} : ∀ (as : List (Arg Ty)) (n : Nat),
-    Found before accs n (as.flatMap (argAccesses kw c st)) → w ∈ argWrites kw c st before accs n as →
-      (∃ chk, w = .reference chk) ∨ ∀ v, w.leaves c.tc (some v) = true → v.targets = none
-  | [], _, _, h => by simp [argWrites] at h
-  | .own l :: as, n, found, h => by
-    rw [List.flatMap_cons] at found
-    simp only [argWrites, List.mem_cons] at h
-    rcases h with rfl | h
-    · exact .inr fun v => value_owned fun _ => leaf_owned found.left
-    · exact args_owned as _ found.right h
-  | .ref p :: as, n, found, h => by
-    rw [List.flatMap_cons] at found
-    simp only [argWrites, List.mem_cons] at h
-    rcases h with rfl | h
-    · exact .inl ⟨_, rfl⟩
-    · exact args_owned as _ found.right h
-
 /-- An event writes a reference where its entry says so, and otherwise no
 reference, its accesses having found none. -/
-theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransfer = false)
+theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty}
     (found : Found before accs n (evAccesses kw c st k e)) (mem : w ∈ evWrites kw c st before accs k n e) :
-    (∃ chk, w = .reference chk) ∨ ∀ v, w.leaves c.tc (some v) = true → v.targets = none := by
+    w = .reference ∨ ∀ v, w.leaves c.tc (some v) = true → v.targets = none := by
   have parts : ∀ {l : Leaf Ty} {bs : List (String × Nat)} {cov : List Nat},
       w ∈ bs.map (fun (_, i) => Written.value (heldPart (leafValue kw c st before accs n l) i)) ++
         (if l.consumes then cov.map (fun i => Written.value (heldPart (leafValue kw c st before accs n l) i)) else []) →
@@ -315,24 +293,18 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
         congr 1
   | select l v bs cov => exact .inr (parts mem)
   | destructure l bs cov => exact .inr (parts mem)
-  | call f args ws dest tail =>
-    cases tail with
-    | false => simp [evWrites] at mem
-    | true =>
-      rw [call_accesses] at found
-      exact args_owned args n found.left (by simpa [evWrites] using mem)
-  | formRef x p => exact .inl ⟨_, by simpa [evWrites] using mem⟩
-  | formEntries x m keys i => exact .inl ⟨_, by simpa [evWrites] using mem⟩
+  | formRef x p => exact .inl (by simpa [evWrites] using mem)
+  | formEntries x m keys i => exact .inl (by simpa [evWrites] using mem)
   | formRange x b lo hi =>
     simp only [evWrites] at mem
     split at mem
-    · exact .inl ⟨_, List.mem_singleton.mp mem⟩
+    · exact .inl (List.mem_singleton.mp mem)
     · cases mem
   | selectRef p v bs =>
     simp only [evWrites] at mem
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
-    exact .inl ⟨_, rfl⟩
-  | atomicBegin x p g => exact .inl ⟨_, by simpa [evWrites] using mem⟩
+    exact .inl rfl
+  | atomicBegin x p g => exact .inl (by simpa [evWrites] using mem)
   | _ => simp [evWrites] at mem
 
 end Values
@@ -378,7 +350,7 @@ theorem entries_after {rest : List (SAccess Ty)} (all : ∀ sa ∈ rest, sa.kind
 theorem event_binds {k n : Nat} {e : Ev Ty} (typed : RangesTyped c e) : ∃ lead : List (SAccess Ty),
     evAccesses kw c st k e = lead ++ e.boundRefs.map (fun x => ⟨.write, [bindingLoc x], false, none, none⟩) ∧
       (e.boundRefs ≠ [] → NoWrites lead ∧
-        evWrites kw c st before accs k n e = e.boundRefs.map fun _ => .reference .bound) := by
+        evWrites kw c st before accs k n e = e.boundRefs.map fun _ => .reference) := by
   have resolve := noWrites_resolve (kw := kw) c
   cases e with
   | formRef x p => exact ⟨resolveAccesses kw c st p, rfl, fun _ => ⟨resolve st p, rfl⟩⟩
@@ -477,25 +449,20 @@ theorem nodeWriteAt_at {e : Ev Ty} {post : List (Ev Ty)} :
     rw [ite_eq_right (by omega), Nat.add_sub_cancel_left]
     exact nodeWriteAt_at pre (k + 1) _ _ i lt
 
-/-- What a write of an event that goes on is: of a value; of a reference to
-a variable the event binds; or of a reference argument's temporary, past the
-operands of a self-tail call. -/
-inductive EventWrite (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (i : Nat) (sa : SAccess Ty) (v : Held)
+/-- What a write of an event that goes on is: of a value, or of a reference to
+a variable the event binds. -/
+inductive EventWrite (e : Ev Ty) (sa : SAccess Ty) (v : Held)
     (w : Written Ty) (bound : Option (Option String)) : Prop where
   | value (owned : v.targets = none) (none_ : bound = some none)
   | bind (y : String) (ts : List Place) (mem : y ∈ e.boundRefs) (locs : sa = ⟨.write, [bindingLoc y], false, none, none⟩)
-      (targets : v.targets = some ts) (chk : RefCheck) (entry : w = .reference chk) (some_ : bound = some (some y))
-  | argument (f : Nat) (args : List (Arg Ty)) (ws : List (RPlace Ty)) (dest : Option String) (j : Nat)
-      (call : e = .call f args ws dest true) (locs : sa = ⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩)
-      (index : i = (args.flatMap (argAccesses kw c st)).length + j) (chk : RefCheck) (entry : w = .reference chk)
-      (none_ : bound = some none)
+      (targets : v.targets = some ts) (entry : w = .reference) (some_ : bound = some (some y))
 
 /-- An access of an event binds a variable where the list says so, and there
 its entry is a reference. -/
 theorem binds_at {k n i : Nat} {e : Ev Ty} (typed : RangesTyped c e) (lt : i < (evAccesses kw c st k e).length) :
     (∃ y ∈ e.boundRefs, (evBinds kw c st k e)[i]? = some (some y) ∧
       (evAccesses kw c st k e)[i]? = some ⟨.write, [bindingLoc y], false, none, none⟩ ∧
-      writeEntryAt i (evAccesses kw c st k e) (evWrites kw c st before accs k n e) = some (.reference .bound)) ∨
+      writeEntryAt i (evAccesses kw c st k e) (evWrites kw c st before accs k n e) = some .reference) ∨
     ((evBinds kw c st k e)[i]? = some none ∧ i + e.boundRefs.length < (evAccesses kw c st k e).length) := by
   obtain ⟨lead, eq, more⟩ := event_binds (kw := kw) (st := st) (before := before) (accs := accs) (k := k) (n := n) typed
   have size : (evAccesses kw c st k e).length = lead.length + e.boundRefs.length := by
@@ -529,7 +496,7 @@ theorem event_write {k n i : Nat} {e : Ev Ty} {sa : SAccess Ty} {w : Written Ty}
     (goes : e.endsStep = false) (typed : RangesTyped c e) (found : Found before accs n (evAccesses kw c st k e))
     (at_ : (evAccesses kw c st k e)[i]? = some sa)
     (entry : writeEntryAt i (evAccesses kw c st k e) (evWrites kw c st before accs k n e) = some w)
-    (stores : w.stores c.tc v = true) : EventWrite kw c st e i sa v w (evBinds kw c st k e)[i]? := by
+    (stores : w.stores c.tc v = true) : EventWrite e sa v w (evBinds kw c st k e)[i]? := by
   have lt := (List.getElem?_eq_some_iff.mp at_).1
   rcases binds_at (before := before) (accs := accs) (n := n) typed lt with
     ⟨y, mem, bound, static, reference⟩ | ⟨none_, past⟩
@@ -538,26 +505,14 @@ theorem event_write {k n i : Nat} {e : Ev Ty} {sa : SAccess Ty} {w : Written Ty}
     cases at_
     cases entry
     obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.mp stores
-    exact .bind y ts mem rfl targets _ rfl bound
-  · have plain : e.isTransfer = false := by cases e <;> first | rfl | simp [Ev.endsStep] at goes
-    rcases event_owned plain found (entry_mem _ _ _ entry) with ⟨chk, rfl⟩ | owned
-    · rcases reference_event entry lt with ⟨name, j, lead, binder, size, index⟩ | ⟨x, p, g, rfl, _⟩ |
-        ⟨f, args, ws, dest, j, p, rfl, arg, index⟩ | moves
+    exact .bind y ts mem rfl targets rfl bound
+  · rcases event_owned found (entry_mem _ _ _ entry) with rfl | owned
+    · rcases reference_event entry lt with ⟨name, j, lead, binder, size, index⟩ | ⟨x, p, g, rfl, _⟩
       · omega
       · simp [Ev.endsStep] at goes
-      · have small := (List.getElem?_eq_some_iff.mp arg).1
-        have size := congrArg List.length (call_accesses (kw := kw) (c := c) st k f args ws dest)
-        rw [List.length_append, List.length_map, List.length_range] at size
-        have here : i = (args.flatMap (argAccesses kw c st)).length + j := by omega
-        refine .argument f args ws dest j rfl ?_ here _ rfl none_
-        rw [call_accesses, here, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
-          List.getElem?_map, List.getElem?_range small] at at_
-        exact (Option.some.inj at_).symm
-      · rw [plain] at moves
-        cases moves
     · refine .value (owned v ?_) none_
       cases w with
-      | reference chk =>
+      | reference =>
         have := owned (.ref ⟨.constant "", []⟩) rfl
         cases this
       | _ => exact stores

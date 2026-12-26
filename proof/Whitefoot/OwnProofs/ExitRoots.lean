@@ -486,10 +486,7 @@ theorem Points.not_outside {x : String} {held : Held}
   · have hit := List.all_eq_true.mp support q (mem q (.inr hq))
     simp [outsideAct, root] at hit
 
-/-- Only a source binder can introduce a reference to a local binding.
-A prepared argument is the only other record of this activation outside the
-atomic and source ones, and it is written to a machine name, which no holder
-of the analysis has. An atomic reference names a shared state, and every
+/-- Only a source binder can introduce a reference to a local binding. An atomic reference names a shared state, and every
 other record names a source binder. -/
 theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
     (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :

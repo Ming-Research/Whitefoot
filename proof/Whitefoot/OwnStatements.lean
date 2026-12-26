@@ -121,8 +121,7 @@ def rangesWellFormed (store : Store) : Bool :=
 /-- What the references a store holds give the overlap judgment of a frame of
 activation `act`, which no judgment at a node states: the targets its
 reference parameters were passed on entry lie outside it, so that `rootsApart`
-separates them from its own bindings, and so do those its argument
-temporaries pass the next activation, and the bases of both where they are
+separates them from its own bindings, and so do their bases where they are
 ranges (`passedRefsOutside`); and every range reference holds distinct slots
 of its base, so that two offsets proved distinct select different elements
 (`rangesWellFormed`). -/

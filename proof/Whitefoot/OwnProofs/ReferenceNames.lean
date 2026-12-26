@@ -209,12 +209,8 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
   obtain ⟨b, body, hi, hn, rfl⟩ := nodeAt?_some hat
   have control := acts
   simp only [stepActs, Bool.and_eq_true] at control
-  have stays : Strands.ControlStays R.nodeOf fn node ctl := by
-    refine Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn ?_ control.2
-    intro g k last
-    have typed := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? hn) (Ev.mem_of_getLast? last)).1
-    simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at typed
-    exact typed.1
+  have stays : Strands.ControlStays R.nodeOf fn node ctl :=
+    Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn control.2
   refine ⟨fn, b, node, body, ?_, stays⟩
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have lt := (List.getElem?_eq_some_iff.mp hn).1

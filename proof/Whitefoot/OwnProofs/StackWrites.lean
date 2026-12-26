@@ -215,13 +215,12 @@ variable {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty}
 
 theorem Facts.ref_dead (facts : Facts tc val s rt b act a) {x : String} (ref : ReferenceNames.MayHoldRef b x) :
     x ∉ a.live := by
-  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨v, own⟩ := facts.own _ live
     rw [decl] at own
     cases own
   · exact facts.machine _ (Creation.entry_machine y)
-  · exact facts.machine _ (Creation.argument_machine i)
 
 /-- A valid reference is held by a binding that is not live. -/
 theorem Facts.holder_dead (facts : Facts tc val s rt b act a) {z : Holder Ty} (mem : z ∈ a.holders)
@@ -537,7 +536,7 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       cases bodyA : R.prog[fa]? with
       | none => simp [waitsHeld, body, bodyA] at waits
       | some ba =>
-        refine waits_same body bodyA (Realized.ins_of_stateAt body state) same' w.nd
+        refine waits_same body bodyA (Realized.ins_of_stateAt body state) same'
           (fun z mem valid => kept z.name (facts.holder_dead mem valid)) ?_ ?_ waits
         · rw [writes_same (b := ba) same]
           exact fun x hx => ⟨x, hx, ov_covers_refl x⟩

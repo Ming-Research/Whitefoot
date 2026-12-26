@@ -314,9 +314,8 @@ theorem storedStart {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
 
 /-- A resolved write selects below what a row entry writes below its entry
 target (`heldRowPlaces`), since it lands in storage a write may reach
-(`Loc.stored`). A prepared
-argument supplies the parameter root statically, while a write to a
-different activation supplies it through the place it reached. -/
+(`Loc.stored`). A write to a different activation supplies the parameter root
+through the place it reached. -/
 theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
     (hu : underRow tc pr row true l = true) (hc : l.stored tc val st act a = true)
     (ho : OutsideActivation act a ∨ ∃ x, l.known.root = .refParam x) :
