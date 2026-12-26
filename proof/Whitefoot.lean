@@ -1387,6 +1387,8 @@ import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Completed
 import Whitefoot.DescribeProof.Forms.Opening
+import Whitefoot.DescribeProof.Forms.Began
+import Whitefoot.DescribeProof.Forms.Inside
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
