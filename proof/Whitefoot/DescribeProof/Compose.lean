@@ -93,30 +93,26 @@ theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (rea
     (arrives : Reader.Arrives (m :: prior) s f) {p r : SPt} {a last : ArrivalAt (R.setting src)}
     {before to_ : SValuation → Prop} {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends)
-    (way : R.WayIn src f.act t ends p a before r last to_) :
+    (way : R.StepWay src (R.ValidIn src f.act t ends) p a before r last to_) :
     r = SPt.of f.point → R.Traced src s f.act (m :: prior) p a before →
       (∃ start a0 from0, R.Begins src m prior s f start a0 from0 ∧
         R.WayIn src f.act t ends start a0 from0 p a before) →
       Settles (R.symbolic src) (R.derives src) r to_ last (R.reading src m prior s f) →
       R.Traced src s f.act (m :: prior) r last to_ := by
   induction way with
-  | nil p a inputs => intro _ traced _ _; exact traced
-  | cons p q r a b last before here to_ step valid rest ih =>
+  | last p q a b before after step valid =>
+    intro point traced begun settles
+    subst point
+    exact .along _ p _ a b before after traced step (step_run reads joins ready arrives step
+      ⟨traced, t, ends, moment, begun, valid, b, after, .inl ⟨rfl, rfl, rfl⟩, settles⟩)
+  | more p q r a b last before here to_ step valid between rest ih =>
     intro point traced begun settles
     subst point
     have run := step_run reads joins ready arrives step
-      ⟨traced, t, ends, moment, begun, valid, last, to_, rest, settles⟩
+      ⟨traced, t, ends, moment, begun, valid, last, to_, .inr ⟨between, rest⟩, settles⟩
     obtain ⟨start, a0, from0, begins, since⟩ := begun
     exact ih rfl (.along _ p q a b before here traced step run)
-      ⟨start, a0, from0, begins, SymChain.snoc since step valid⟩ settles
-
-/-- The transfers a step passes are transfers. -/
-theorem way_of_step {passes : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
-    {before after : SValuation → Prop} (h : R.StepWay src passes p a before q b after) :
-    SymChain (R.symbolic src) (R.derives src) passes p a before q b after := by
-  induction h with
-  | last p q a b before after step valid => exact .cons p q q a b b before after after step valid (.nil q b after)
-  | more p q r a b d before here after step valid _ _ ih => exact .cons p q r a b d before here after step valid ih
+      ⟨start, a0, from0, begins, SymChain.snoc since step ⟨between, valid⟩⟩ settles
 
 theorem stepWay_mono {ok ok' : SPt → ArrivalAt (R.setting src) → Prop} (weaker : ∀ p a, ok p a → ok' p a) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop} (way : R.StepWay src ok p a before q b after) :
@@ -139,7 +135,7 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} 
   obtain ⟨a0, from0, last, to_, traced, begins, before, ⟨t, ends, moment, way⟩, settles, follow, slots⟩ := h
   have took := joins.took s f ready arrives start from_ a0 from0 last to_ traced before
     (stepWay_mono (fun _ _ _ => trivial) way) settles
-  have run := way_traced reads joins ready arrives moment (way_of_step way) rfl traced
+  have run := way_traced reads joins ready arrives moment way rfl traced
     ⟨start, a0, from0, begins, .nil start a0 from0⟩ settles
   exact ⟨to_, .settles m prior f last to_ run ready rfl settles took, follow, slots⟩
 

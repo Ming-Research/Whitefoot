@@ -728,11 +728,19 @@ def ValidIn (src : SourceProgram) (act : ActId) (t : MomentView) (ends : List Ro
     bindingsPlaced st act a = true ∧ validAt st act t.trace ends a = true ∧ holdsAt st t.store a = true
 
 /-- A way whose arrivals agree with the moment `t` and the ends of `ends`
-(`ValidIn`). -/
+(`ValidIn`), and that passes no point where a machine stands, as a step's way
+passes none on its way to its last (`StepWay`). -/
 abbrev WayIn (src : SourceProgram) (act : ActId) (t : MomentView) (ends : List Root) (p : SPt)
     (a : ArrivalAt (R.setting src)) (before : SValuation → Prop) (q : SPt) (b : ArrivalAt (R.setting src))
     (after : SValuation → Prop) : Prop :=
-  SymChain (R.symbolic src) (R.derives src) (R.ValidIn src act t ends) p a before q b after
+  SymChain (R.symbolic src) (R.derives src) (fun x c => x.tag ≠ "" ∧ R.ValidIn src act t ends x c) p a before q b after
+
+/-- What is left of a step's way (`StepWay`) at a point it came to: nothing at
+its end, else the way from a point where no machine stands. -/
+def RestOfWay (src : SourceProgram) (passes : SPt → ArrivalAt (R.setting src) → Prop) (p : SPt)
+    (a : ArrivalAt (R.setting src)) (before : SValuation → Prop) (q : SPt) (b : ArrivalAt (R.setting src))
+    (after : SValuation → Prop) : Prop :=
+  (p = q ∧ a = b ∧ before = after) ∨ (p.tag ≠ "" ∧ R.StepWay src passes p a before q b after)
 
 /-- Where the way to the arrival of frame `f` begins, with the valuations
 there.
@@ -770,7 +778,8 @@ inductive Begins (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mac
 a way that begins where that of the step does (`Begins`) leads there, and the
 transfer from there to `q` and more reach the point of frame `f`, where the
 last arrival settles into the machine's. The arrivals after the first agree
-with that moment (`Moment`, `ValidIn`). -/
+with that moment (`Moment`, `ValidIn`), and those between the first and the
+last stand where no machine does, as on the way of one step. -/
 def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (p : SPt) (a : ArrivalAt (R.setting src)) (before : SValuation → Prop)
     (q : SPt) (b : ArrivalAt (R.setting src)) (after : SValuation → Prop) : Prop :=
@@ -778,7 +787,7 @@ def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine
     ∃ t ends, R.Moment src m prior s f t ends ∧
     (∃ start a0 from0, R.Begins src m prior s f start a0 from0 ∧ R.WayIn src f.act t ends start a0 from0 p a before) ∧
     R.ValidIn src f.act t ends q b ∧
-    ∃ last to_, R.WayIn src f.act t ends q b after (SPt.of f.point) last to_ ∧
+    ∃ last to_, R.RestOfWay src (R.ValidIn src f.act t ends) q b after (SPt.of f.point) last to_ ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
 /-- A frame's arrival is reached from a run of its activation at `start`, where
