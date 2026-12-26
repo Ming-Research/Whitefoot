@@ -67,7 +67,8 @@ def hosted (name : String) : Ty := .named (.host name) [] [] []
 
 -- A map's entries and capacity, and a set of keys.
 def mapWith (cap v : Owned) : Owned :=
-  .agg true 0 (.full .unit (.full cap (.full .unit (.full (.keyed (.cell 3 (.full v .nil) .nil)) .nil))))
+  .agg true 0 (.full .unit (.full cap (.full .unit
+    (.full (.keyed (.cell 3 (.full v .nil) (.nil false))) (.full (.keyed (.nil true)) .nil)))))
 #guard value (.prelude "ConcurrentHashMap" [.u64]) (mapWith (u 0) (u 5))
 #guard !value (.prelude "ConcurrentHashMap" [.u64]) (mapWith (u 0) (.int 8 false 5))
 #guard !value (.prelude "ConcurrentHashMap" [.u64]) (mapWith (.int 8 false 0) (u 5))
