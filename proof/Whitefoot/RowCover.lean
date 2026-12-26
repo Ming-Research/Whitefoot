@@ -1,4 +1,5 @@
 import Whitefoot.ArgumentStatements
+import Whitefoot.WrittenPaths
 
 /-!
 # What an activation reaches of the storage it was passed [EFF-2, EFF-5, PAR-1]
@@ -9,8 +10,8 @@ is enough: each access made for the activation, or for one begun from it, at a
 place the activation was passed (`PassedTo`), lies under a path of its
 function's row, a write under one of a `writes` entry, where the row is read in
 the store the activation began in with a last `next` as `free` and a last
-`last` as `filled` (`Loc.duringCall`). It is apart from the accesses only where
-the activation's results are written, at destinations its caller chose.
+`last` as `filled` (`Loc.duringCall`). It is apart from the accesses only at the
+destinations of the activation's results, which its caller chose.
 `OtherAccesses` says where every other access is, and `NodesCoverAccesses` gives
 for the first kind the statement of the activation that names it.
 
@@ -91,7 +92,8 @@ def OpenedUnder [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat �
 after turn `t`. -/
 def CreatedUnder [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) (t : Nat) (o : ObjId) :
     Prop :=
-  ∃ t' s st x, t' ≤ t ∧ (∃ e ∈ stepEvents (ms t') (ms (t' + 1)), e.strand = s ∧ e.kind = .create o) ∧
+  ∃ t' s st x, t' ≤ t ∧ stepBy c env (ms t') s = some (ms (t' + 1)) ∧
+    (∃ e ∈ stepEvents (ms t') (ms (t' + 1)), e.kind = .create o) ∧
     (ms t').strand? s = some st ∧ st.actor = some x ∧ BegunFrom c env ms p A x
 
 /-- Place `q` is one activation `A` and those begun from it reach, up to turn
@@ -155,6 +157,9 @@ def RowCovers [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (
 def ResultOf (m : Machine P) (A : ActId) (d : Place) : Prop :=
   ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.act = A ∧ ∃ q ∈ h.dests, d = y.reached q
 
+/-- Place `d` is at or in a destination of `A`'s own results. -/
+def InResult (m : Machine P) (A : ActId) (d : Place) : Prop := ∃ z, ResultOf m A z ∧ z.covers d = true
+
 /-- Activation `A` runs a definition the build supplies, which has no body. -/
 def SuppliedRun (r : Realization T P) (ms : Nat → Machine P) (p : Nat) (A : ActId) : Prop :=
   ∃ t ≤ p, ∃ y ∈ (ms t).strands, ∃ h ∈ y.frames, h.act = A ∧ ∃ fn, r.supplied h.point = some fn
@@ -166,8 +171,8 @@ frame `fr` of machine `m`, a write by a written path: each cut of it does, up to
 an unknown descendant of a loop-header summary (`anchorSteps`). -/
 def NodeReaches [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame P)
     (S : Store) (fn : String) (i : Nat) (b : BodyView T) (write : Bool) (d : Place) : Prop :=
-  ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧ (write = true → x.write = true) ∧
-    ∀ n ≤ (anchorSteps x.path.steps).length, ∃ z ∈ r.reachedAt m S fr fn i write (x.path.upTo n), z.covers d = true
+  i < b.nodes.length ∧ ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧
+    (write = true → x.write = true) ∧ ∀ n ≤ (anchorSteps x.path.steps).length, ∃ z ∈ r.reachedAt m S fr fn i write (x.path.upTo n), z.covers d = true
 
 /-- Each access that the row of a running frame at a node makes at a place its
 activation was passed (`PassedIn`) lies under a path that the node contributes,
@@ -205,8 +210,9 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
 
 /-- Each access made for a supplied definition's activation at a place it was
 passed is at a destination of its results or lies under a path that its
-declared row puts in the node of the call, read as the call left the store
-[PRE-1]. `SuppliedMeets`, as #2094 corrects it, says it of the declared row where
+declared row puts in the node of the call, read as the call left the store, one
+that starts at a parameter of the caller where the caller was passed the place
+too [PRE-1]. `SuppliedMeets`, as #2094 corrects it, says it of the declared row where
 the activation was entered with its declaration's conditions met (`EntryMeets`);
 #1848 owes it of the definitions of the prelude the build links. -/
 def SuppliedKeepsRow [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
@@ -216,8 +222,9 @@ def SuppliedKeepsRow [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env :
     BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p → AtNode prog r g.point gn k gf gb →
     SuppliedRun r ms p act → t < p → MadeAt ms t n s' act a → PassedTo c env r ms p act t a.place →
     ¬ UnnamedAccess (ms t) s' a →
-    (a.writes = true ∧ ResultOf (ms (j + 1)) act a.place) ∨
+    InResult (ms (j + 1)) act a.place ∨
       ∃ x ∈ nodeContributes prog gb k, (a.writes = true → x.write = true) ∧
+        (PassedTo c env r ms p g.act t a.place → ∃ y, x.path.root = .refParam y) ∧
         (r.states gn k).CoversDuring (r.val (ms j) g) ((ms j).store.recall (ms (j + 1)).store g.act) g.act
           (r.targets (ms j) g) a.writes x.path a.place
 
@@ -287,7 +294,23 @@ def CrossingSlotsTouched [DecidableEq T] [ContractReads K] [Code C P] (c : C) (e
     ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) →
     l'.select (r.states fn i).tc (r.val (ms q) fr) (rootStore (ms q).store S fr.act a) fr.act (r.targets (ms q) fr) =
       some (.one w) →
-    Touched ms e t n w ∨ StorageAlike (r.states fn i).tc (ms e).store S (Touched ms e t n) w step
+    Touched ms e t n w ∨
+      StorageAlike (r.states fn i).tc (ms e).store (rootStore (ms q).store S fr.act a) (Touched ms e t n) w step
+
+/-- Owed by part L4's frame invariant (#814), as `CoverTargetsStoredAt` is: where
+a call begins an activation in the step after machine `m₀`, a loop-header
+summary passed for a parameter that the callee's row writes has its current
+target in storage under its known prefix as the call leaves the store
+(`Loc.targetStored`). -/
+def WrittenArgumentsStoredAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m₀ m₁ : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (g : Frame P) (act : ActId) (gn : String) (k : Nat) (gf : Fn T K) (gb : BodyView T)
+    (site : CallSite) (callee : Boundary T K) (e : Entry) (paths : List CodePath) (a : CodePath) (l : Loc T),
+    BeginsAt c env m₀ s st g m₁ act → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+    boundaryOf prog site.callee = some callee → e ∈ callee.row → e.cat = .writes →
+    callee.argument site.args e.root = some (.ref paths) → a ∈ paths → (r.states gn k).resolve a = some l →
+    l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m₁.store g.act) g.act (r.targets m₀ g) = true →
+    l.targetStored (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m₁.store g.act) g.act (r.targets m₀ g) = true
 
 /-- After activation `A` begins in the step from turn `j`, each write that covers
 a place, before an access for `A` or for one begun from it at that place, is
@@ -307,16 +330,16 @@ def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P)
 
 /-- Each access made for activation `A`, which begins in the step from turn `j`
 and is of a function with a body, or made for one begun from it, at a place `A`
-was passed, a guard's reads and a host's production included, is a write of `A`'s
-own results, or lies under an entry of its function's row read in the store it
-began in (`RowCovers`) [EFF-2, EFF-5]. -/
+was passed, a guard's reads and a host's production included, is in a destination
+of `A`'s own results, or lies under an entry of its function's row read in the
+store it began in (`RowCovers`) [EFF-2, EFF-5]. -/
 def RowCoveredFromStart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
-    (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → ¬ SuppliedRun r ms p A → t < p →
-    MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place → ¬ UnnamedAccess (ms t) s a →
-    (a.writes = true ∧ ResultOf (ms (j + 1)) A a.place) ∨
-      RowCovers c env prog r ms t A (ms (j + 1)).store a.writes a.place
+    (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
+    t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    ¬ UnnamedAccess (ms t) s a →
+    InResult (ms (j + 1)) A a.place ∨ RowCovers c env prog r ms t A (ms (j + 1)).store a.writes a.place
 
 /-- Where an access made for `A` or one begun from it is, when it is not at a
 place `A` was passed: in storage of an activation begun from `A`, in a member's
@@ -360,7 +383,7 @@ inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
       {gb : BodyView T} {B : ActId} : RunsFor c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
       j < p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none → RunsFor c env prog r ms p A B
 
-/-- For each access that `RowCoveredFromStart` speaks of and that is at no
+/-- For each access that `RowCoveredFromStart` speaks of and that is in no
 destination of `A`'s results, the node of the statement that `A`, or a member of
 a run of it, executes contributes a path that covers it, read in the machine
 before the step that ran the node, up to an unknown descendant of a loop-header
@@ -370,11 +393,12 @@ have changed the state until then. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
-    (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → ¬ SuppliedRun r ms p A → t < p →
-    MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place → ¬ UnnamedAccess (ms t) s a →
-    (a.writes = true ∧ ResultOf (ms (j + 1)) A a.place) ∨
-      ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧ AtNode prog r fr.point fn i f b ∧
-        Executing c env ms p fr.act q s₁ st fr t s x ∧
+    (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
+    t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    ¬ UnnamedAccess (ms t) s a →
+    InResult (ms (j + 1)) A a.place ∨
+      ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
+        AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧
         ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (a.writes = true → y.write = true) ∧
           ∃ e, (e = q ∨ e = t ∧ x = fr.act ∧ ∃ st' o h seen next, (ms t).strand? s = some st' ∧
               st'.mode = .atomic o h seen next) ∧

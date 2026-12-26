@@ -142,9 +142,9 @@ def coversDuring (o : OverlapAt T) (S : Store) (act : ActId) (write : Bool) (a :
   (List.range (a.steps.length + 1)).all fun n => (o.reached write (a.upTo n)).any fun l =>
     (l.duringCall.select o.tc values S act (fun _ => none)).any fun s => (s.accessed write).any (·.covers d)
 
-/-- `ResultOf`. -/
-def resultOf (b : Beginning) (d : Place) : Bool :=
-  b.after.strands.any fun y => y.frames.any fun f => f.act == b.act && f.dests.any fun q => d == y.reached q
+/-- `InResult`. -/
+def inResult (b : Beginning) (d : Place) : Bool :=
+  b.after.strands.any fun y => y.frames.any fun f => f.act == b.act && f.dests.any fun q => (y.reached q).covers d
 
 /-- `RowCovers`. -/
 def Case.rowCovers (x : Case) (h : Run) (t : Nat) (A : ActId) (S : Store) (write : Bool) (d : Place) : Bool :=
@@ -154,7 +154,7 @@ def Case.rowCovers (x : Case) (h : Run) (t : Nat) (A : ActId) (S : Store) (write
 
 /-- `RowCoveredFromStart` of one access. -/
 def Case.covered (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
-  y.access.writes && resultOf b y.access.place ||
+  inResult b y.access.place ||
     x.rowCovers h y.turn b.act b.after.store y.access.writes y.access.place
 
 /-- `RunsFor`: the activation `A`, and the members of the runs it launched. -/
@@ -167,7 +167,7 @@ def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
   let d := y.access.place
   let write := y.access.writes
   let runs := (h.machines[y.turn]?).any fun m => (running m).any (·.1.id == y.strand)
-  y.access.writes && resultOf b d || (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) =>
+  inResult b d || (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) =>
     (x.runsFor h b.act).contains fr.act && decide (q ≤ y.turn) &&
       (q == y.turn || (y.actor == fr.act && !runs) ||
         h.begun.any fun b' => b'.index == q + 1 && b'.frame.act == fr.act && (h.under b'.act).contains y.actor) &&
@@ -208,7 +208,7 @@ def paramRoot : SRoot → Bool
 /-- `NodeReaches`. -/
 def Case.nodeReaches (x : Case) (m : Machine Pt) (fr : Frame Pt) (S : Store) (fn : String) (i : Nat) (b : BodyView T)
     (write : Bool) (d : Place) : Bool :=
-  (nodeContributes x.prog b i).any fun a => paramRoot a.path.root && (!write || a.write) &&
+  decide (i < b.nodes.length) && (nodeContributes x.prog b i).any fun a => paramRoot a.path.root && (!write || a.write) &&
     (List.range ((anchorSteps a.path.steps).length + 1)).all fun n =>
       (x.real.reachedAt m S fr fn i write (a.path.upTo n)).any (·.covers d)
 
@@ -249,9 +249,11 @@ def Case.guardsReached (x : Case) (h : Run) : Bool :=
 def Case.suppliedKeeps (x : Case) (h : Run) : Bool :=
   h.begun.all fun b => !x.supplies h b.act || (x.nodeAt b.frame.point).all fun (gn, k, _, gb) =>
     h.made.all fun y => y.actor != b.act || !h.passed x b.act y.turn y.access.place || h.unnamed y ||
-      (y.access.writes && resultOf b y.access.place) || (nodeContributes x.prog gb k).any fun a =>
-        (!y.access.writes || a.write) && coversDuring (x.states gn k) (b.before.store.recall b.after.store b.frame.act)
-          b.frame.act y.access.writes a.path y.access.place
+      inResult b y.access.place || (nodeContributes x.prog gb k).any fun a =>
+        (!y.access.writes || a.write) &&
+          (!h.passed x b.frame.act y.turn y.access.place || paramRoot a.path.root) &&
+          coversDuring (x.states gn k) (b.before.store.recall b.after.store b.frame.act) b.frame.act y.access.writes
+            a.path y.access.place
 
 /-- `ControlsNameOwnAt` at each turn. -/
 def Case.controlsOwn (x : Case) (h : Run) : Bool :=
@@ -297,8 +299,18 @@ def Case.crossings (x : Case) (h : Run) : Bool :=
       let R := rootStore m.store S fr.act ⟨p.root, []⟩
       (List.range p.steps.length).all fun k => match p.steps[k]?, concretize cells values R fr.act (p.take k) with
         | some step, some (.one w) => [first, q].all fun e => h.touched e t n w ||
-            (h.machines[e]?).any fun E => alike E.store S (h.touched e t n) w step
+            (h.machines[e]?).any fun E => alike E.store R (h.touched e t n) w step
         | _, _ => true
+
+/-- `WrittenArgumentsStoredAt` at each call. -/
+def Case.argumentsStored (x : Case) (h : Run) : Bool :=
+  h.begun.all fun b => (x.nodeAt b.frame.point).all fun (gn, k, _, gb) => match (gb.node k).callSite? with
+    | none => true
+    | some site => (boundaryOf x.prog site.callee).all fun callee => callee.row.all fun e => e.cat != .writes ||
+        match callee.argument site.args e.root with
+        | some (.ref paths) => paths.all fun a => ((x.states gn k).resolve a).all fun l =>
+            l.targetStored cells values (b.before.store.recall b.after.store b.frame.act) b.frame.act (fun _ => none)
+        | _ => true
 
 /-- `RowUntouchedFromOutside`. -/
 def Case.untouched (x : Case) (h : Run) : Bool :=
@@ -322,6 +334,7 @@ def Case.fails (x : Case) (steps : List Taken) : List String :=
     ("ControlsNameOwnAt", x.controlsOwn h),
     ("PartsEndPaths", x.partsEnd),
     ("CrossingSlotsTouched", x.crossings h),
+    ("WrittenArgumentsStoredAt", x.argumentsStored h),
     ("RowUntouchedFromOutside", x.untouched h)]
   (checks.filter fun c => !c.2).map (·.1)
 

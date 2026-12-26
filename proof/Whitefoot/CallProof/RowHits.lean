@@ -481,16 +481,18 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
       exact hy
 
 /-- Each cut of the path a call substitutes for an entry of its callee's row
-covers what each cut of the entry covers in the callee's view. -/
-theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
+covers what each cut of the entry covers in the callee's view. The entry's bare
+root may resolve to `k₀` steps, none where the path passed has steps of its
+own. -/
+theorem hits_call {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
     (roots : u.RootsIn fun R => s.root? R = S.root? R) (pre : u.IsPrefix u')
     (sel : l.select og.tc vg S ga tg = some u') (plain : PlainSteps l.allSteps) (nd : .deref ∉ l.allSteps)
     (target : l.targetHeld og.tc vg S ga tg = true) (stored : write = true → l.targetStored og.tc vg S ga tg = true)
     (shapes : SameFrom l.endsMany ts us) (vals : SamePositions v vg ts us) (ndt : .deref ∉ ts)
-    (len : qs.length = es.length)
-    (cutE : ∀ m, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take m⟩))
-    (cutP : ∀ n, ∃ l', og.resolve ⟨p.root, p.steps.take n⟩ = some l' ∧ l'.CutOf l)
-    (cutQ : ∀ m, og.resolve ⟨p.root, p.steps ++ qs.take m⟩ = some (l.extend (us.take m)))
+    (len : qs.length = es.length) (off : p.steps = [] ∨ k₀ = 0)
+    (cutE : ∀ m, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take (k₀ + m)⟩))
+    (cutP : ∀ n < p.steps.length, ∃ l', og.resolve ⟨p.root, p.steps.take n⟩ = some l' ∧ l'.CutOf l)
+    (cutQ : ∀ m, og.resolve ⟨p.root, p.steps ++ qs.take m⟩ = some (l.extend (us.take (k₀ + m))))
     (h : o.CoversDuring v s a to write ⟨.refParam x, es⟩ d) :
     og.CoversDuring vg S ga tg write ⟨p.root, p.steps ++ qs⟩ d := by
   -- An argument that ends in a range is a range, and so is the parameter's referent.
@@ -509,8 +511,12 @@ theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some 
   have ndd : ∀ m, .deref ∉ ts.take m := fun m mem => ndt (List.mem_of_mem_take mem)
   intro n le
   have le : n ≤ (p.steps ++ qs).length := le
-  rcases Nat.le_total n p.steps.length with inside | beyond
-  · obtain ⟨l', res', cut⟩ := cutP n
+  rcases Nat.lt_or_ge n p.steps.length with lt | beyond
+  · have inside := Nat.le_of_lt lt
+    obtain rfl : k₀ = 0 := off.resolve_left fun e => by
+      rw [e] at lt
+      cases lt
+    obtain ⟨l', res', cut⟩ := cutP n lt
     have path : (⟨p.root, p.steps ++ qs⟩ : CodePath).upTo n = ⟨p.root, p.steps.take n⟩ := by
       unfold CodePath.upTo
       rw [List.take_append_of_le_length inside]
@@ -520,8 +526,7 @@ theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some 
       rw [res']
       exact List.mem_cons_self
     obtain ⟨l₀, mem, y, hy, hit⟩ := h 0 (Nat.zero_le _)
-    have res := cutE 0
-    rw [List.take_zero, List.take_zero] at res
+    have res : o.resolve ⟨.refParam x, []⟩ = some (.path ⟨.refParam x, []⟩) := cutE 0
     unfold OverlapAt.reached CodePath.upTo at mem
     rw [List.take_zero, res] at mem
     have only : l₀ = .path ⟨.refParam x, []⟩ := by
@@ -549,15 +554,16 @@ theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some 
     rw [cutQ m]
     rcases List.mem_cons.mp mem with rfl | mem
     · refine ⟨_, List.mem_cons_self, ?_⟩
-      have hy : (stepsDuringCall (ts.take m)).foldl (ovStep o.tc v s) (rootSel s a (.refParam x)) = some y := hy
+      have hy : (stepsDuringCall (ts.take (k₀ + m))).foldl (ovStep o.tc v s) (rootSel s a (.refParam x)) = some y :=
+        hy
       rw [hu] at hy
-      have ndm : .deref ∉ stepsDuringCall (ts.take m) := by
-        rcases during_cases (ts.take m) with ⟨_, e⟩ | ⟨as, b, eq, e⟩
+      have ndm : .deref ∉ stepsDuringCall (ts.take (k₀ + m)) := by
+        rcases during_cases (ts.take (k₀ + m)) with ⟨_, e⟩ | ⟨as, b, eq, e⟩
         · rw [e]
           exact List.not_mem_nil
         · rw [e]
           intro mem
-          refine ndd m ?_
+          refine ndd (k₀ + m) ?_
           rw [eq]
           rcases List.mem_append.mp mem with mem | mem
           · exact List.mem_append_left _ mem
@@ -566,8 +572,8 @@ theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some 
             cases b <;> first
               | rfl
               | cases mem
-      obtain ⟨y', hy', hit'⟩ := carry (from_during (from_take shapes m)) (positions_during (positions_take vals m)) ndm
-        ⟨y, hy, hit⟩
+      obtain ⟨y', hy', hit'⟩ := carry (from_during (from_take shapes (k₀ + m)))
+        (positions_during (positions_take vals (k₀ + m))) ndm ⟨y, hy, hit⟩
       exact ⟨y', (extend_during sel plain _).trans hy', hit'⟩
     · cases write with
       | true => cases mem
@@ -576,16 +582,16 @@ theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some 
         obtain ⟨k, b, word, hb, hw, rfl⟩ := ViewsProof.mem_positionSteps.mp hs
         have during : ∀ as : List (StepR T), stepsDuringCall (as ++ [.measure word]) = as ++ [.measure word] :=
           during_append (List.cons_ne_nil _ [])
-        have hy : (stepsDuringCall ((ts.take m).take k ++ [.measure word])).foldl (ovStep o.tc v s)
+        have hy : (stepsDuringCall ((ts.take (k₀ + m)).take k ++ [.measure word])).foldl (ovStep o.tc v s)
             (rootSel s a (.refParam x)) = some y := hy
         rw [during, hu] at hy
-        obtain ⟨b', hb', hw'⟩ := word_alike (from_take shapes m) elems hb hw hy
-        rw [from_length (from_take shapes m), cells] at hw'
+        obtain ⟨b', hb', hw'⟩ := word_alike (from_take shapes (k₀ + m)) elems hb hw hy
+        rw [from_length (from_take shapes (k₀ + m)), cells] at hw'
         refine ⟨_, List.mem_cons_of_mem _ (extend_word hb' hw'), ?_⟩
-        obtain ⟨y', hy', hit'⟩ := carry (same_append (.measure word) (from_take (from_take shapes m) k))
-          (positions_append word (positions_take (positions_take vals m) k)) (fun mem => by
+        obtain ⟨y', hy', hit'⟩ := carry (same_append (.measure word) (from_take (from_take shapes (k₀ + m)) k))
+          (positions_append word (positions_take (positions_take vals (k₀ + m)) k)) (fun mem => by
             rcases List.mem_append.mp mem with mem | mem
-            · exact ndd m (List.mem_of_mem_take mem)
+            · exact ndd (k₀ + m) (List.mem_of_mem_take mem)
             · cases List.mem_singleton.mp mem) ⟨y, hy, hit⟩
         refine ⟨y', (extend_during sel plain _).trans ?_, hit'⟩
         rw [during]
@@ -594,20 +600,16 @@ theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some 
 /-- Each cut of an entry covers in one view of its function what it covers in
 another, where the parameter has the same referent and the positions the same
 values. -/
-theorem covers_alike_at (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
+theorem covers_alike_at {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
     (hu' : rootSel S ga (.refParam x) = some u) (roots : u.RootsIn fun R => s.root? R = S.root? R)
     (shapes : SameShapes ts us) (vals : SamePositions v vg ts us) (ndt : .deref ∉ ts)
-    (cutE : ∀ m, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take m⟩))
-    (cutQ : ∀ m, og.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, us.take m⟩))
+    (cutE : ∀ m, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take (k₀ + m)⟩))
+    (cutQ : ∀ m, og.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, us.take (k₀ + m)⟩))
     (h : o.CoversDuring v s a to write ⟨.refParam x, es⟩ d) :
     og.CoversDuring vg S ga tg write ⟨.refParam x, es⟩ d := by
   refine hits_call (p := ⟨.refParam x, []⟩) (l := .path ⟨.refParam x, []⟩) cells hu roots (Sel.IsPrefix.refl u) hu'
-    (fun _ mem => nomatch mem) List.not_mem_nil rfl (fun _ => rfl) (from_shapes shapes _) vals ndt rfl cutE
-    (fun n => ⟨.path ⟨.refParam x, []⟩, ?_, rfl, List.prefix_refl _⟩) cutQ h
-  have res := cutQ 0
-  rw [List.take_zero, List.take_zero] at res
-  rw [List.take_nil]
-  exact res
+    (fun _ mem => nomatch mem) List.not_mem_nil rfl (fun _ => rfl) (from_shapes shapes _) vals ndt rfl
+    (.inl rfl) cutE (fun _ lt => absurd lt (Nat.not_lt_zero _)) cutQ h
 
 omit [DecidableEq T] in
 /-- A shorter beginning of a list of steps asks no more of the stores. -/
@@ -629,7 +631,7 @@ theorem StepsAlike.take {Tch : Place → Prop} {start : Option Sel} {ss : List (
 the path steps through selects alike there and nothing touched since covers the
 place. The cuts may be read in the later store as written. -/
 theorem covers_back {Tch : Place → Prop} {targets : Nat × String → Option Sel} (during : Bool)
-    (cutE : ∀ m, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take m⟩))
+    (cutE : ∀ m, ∃ k, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take k⟩))
     (root : rootSel E a (.refParam x) = rootSel S a (.refParam x))
     (alike : StepsAlike o.tc val E S Tch (rootSel S a (.refParam x)) ts) (nt : ∀ z, Tch z → z.covers d = false)
     (h : ∀ n ≤ es.length, ∃ l ∈ o.reached write ⟨.refParam x, es.take n⟩,
@@ -637,7 +639,8 @@ theorem covers_back {Tch : Place → Prop} {targets : Nat × String → Option S
     o.CoversDuring val E a targets write ⟨.refParam x, es⟩ d := by
   intro n le
   obtain ⟨l, mem, y, sel, hit⟩ := h n le
-  exact reached_back (cutE n) ⟨root, alike.take n, fun _ _ _ _ e => nomatch e⟩ nt mem during sel hit
+  obtain ⟨k, res⟩ := cutE n
+  exact reached_back res ⟨root, alike.take k, fun _ _ _ _ e => nomatch e⟩ nt mem during sel hit
 
 end
 
