@@ -228,7 +228,7 @@ loop-header summary, so no row names one [EFF-1]. -/
 def l3Step (inv : Inventory) : Ty → RStep → Option Ty
   | .param _, _ => none
   | _, .below _ _ => none
-  -- spec EFF-1 f9aab5ae9061f59f
+  -- spec EFF-1 716df975ff366d8c
   | .run p e, s =>
     match s with
     | .measure "len" => some Ty.u64
