@@ -139,6 +139,12 @@ end L3.ActualCells
 
 theorem rowCellsLawful : RowCellsLawful := rowCellsLawful_of_bounds slotMapInjective extentBounds
 
+/-- The cells of every inventory are lawful, whatever reads the lengths of
+its segments: the premise `LawfulCells` of `RealizesProgram`. -/
+theorem actualCells_lawful (inv : Inventory) (lengths : Owned → Option (List Nat)) :
+    LawfulCells (L3.actualCells inv lengths) :=
+  rowCellsLawful inv (L3.pageFor inv) lengths (L3.actualCells inv lengths)
+
 /-- The cells the machine is given are the lawful ones of the table's rows,
 over the run of segments that reads its own lengths back. -/
 theorem actualCellsLawful : ActualCellsLawful := by

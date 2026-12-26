@@ -1,5 +1,7 @@
 mod acceptance;
 mod behavior;
+#[cfg(test)]
+pub(crate) use behavior::counted as instance_work;
 mod boundary_names;
 mod cleanup;
 mod contract_reads;
@@ -496,16 +498,28 @@ struct TypedExpression {
 #[derive(Clone)]
 struct PlaceAccess {
     place: Places,
-    /// This place is the storage selected by the enclosing place expression,
-    /// rather than storage read while evaluating one of its offsets or other
-    /// operands. Effects retain both; borrowed-match path recovery needs only
-    /// the selected members [REF-1, OWN-13].
-    selected: bool,
+    role: AccessRole,
+}
+
+/// What an expression does with a place it accesses. Effects retain every
+/// role; borrowed-match path recovery needs only the selected members
+/// [REF-1, OWN-13].
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AccessRole {
+    /// The storage the enclosing place expression selects.
+    Selected,
+    /// Storage read while evaluating one of its offsets or other operands.
+    Operand,
+    /// The bytes the key of a map subscript names, which evaluating the
+    /// subscript reads [OP-4, SHARE-2].
+    KeyBytes,
 }
 
 impl PlaceAccess {
     fn operand(mut self) -> Self {
-        self.selected = false;
+        if self.role == AccessRole::Selected {
+            self.role = AccessRole::Operand;
+        }
         self
     }
 }
@@ -535,7 +549,7 @@ impl TypedExpression {
             effects,
             accesses: vec![PlaceAccess {
                 place,
-                selected: true,
+                role: AccessRole::Selected,
             }],
         }
     }

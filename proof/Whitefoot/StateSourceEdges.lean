@@ -35,7 +35,8 @@ root that holds each, but for what the call writes. Production by production:
   the machine and says which value the activation returns (`SymEdge.exit`);
 * a conditional's two edges and a `match`'s one edge for each arm, only where
   every arm gives one, which establishes the payload binders of its arm. An
-  edge that leaves a scope does so from a point of its own (`leavePhase`). An
+  edge that leaves a scope, or enters a block that runs no statement, goes on
+  from a point of its own (`leavePhase`), so no two edges go to one point. An
   arm labelled by a const gives one where the const's value is known;
 * a `let`, `set`, call, delivery, `return`, conditional or `match` that moves
   a part of a binding: an edge that ends the binding, then its own edges
@@ -267,7 +268,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   -- (`testTarget`): the roots an edge leaves, leave on the row of its own.
   let taken := takenNames prm src f.name s pt.pos
   let onEdge := fun (established : List String) (k : Nat) =>
-    testTarget posInfo f pt.pos pt.phase (established ++ if pt.phase == 1 then taken else []) k
+    testTarget posInfo f pt.pos pt.phase (established ++ if pt.phase == 1 then taken else []) s k
       (testEdge f.body pt.pos s next k)
   let branches := fun (acts : List (Act σ)) (c : String) =>
     edge 0 (onEdge [] 0) (acts ++ [.branch c true (nm "true")]) none [] ++

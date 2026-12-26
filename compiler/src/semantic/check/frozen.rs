@@ -39,7 +39,8 @@ impl TypeContext<'_> {
     /// Depth-first declaration order, with nominal cycles visited once. Symbolic
     /// parameters are checked again at each concrete instantiation.
     pub(super) fn first_unfrozen_part(&self, ty: CheckedType) -> Result<Option<String>, CheckStop> {
-        let part = self.first_part(ty, false, false, |types, ty| {
+        let map_entries = self.declarations.rule_set() == crate::RuleSet::Draft;
+        let part = self.first_part(ty, map_entries, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -120,7 +121,8 @@ impl TypeContext<'_> {
         state: CheckedType,
         handle: super::super::model::NominalId,
     ) -> Result<Option<String>, CheckStop> {
-        let part = self.first_part(state, false, true, |_, ty| {
+        let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
+        let part = self.first_part(state, draft, true, |_, ty| {
             Ok(ty == CheckedType::Nominal(handle))
         })?;
         self.record_property(Question::OwnHandle, state, None, part.is_none(), |r| {
@@ -162,13 +164,12 @@ impl TypeContext<'_> {
     /// The first part of `ty` in depth-first declaration order, `ty` itself
     /// included, that `stops` selects, rendered as a path from the type's
     /// name; nominal cycles are visited once. With `map_entries` a map's
-    /// entries are walked as its elements. The frozen walk leaves them out:
-    /// a map is only ever a shared object's state or a `swap`'s exchange
-    /// [TYPE-9], never a part of frozen content, and the frozen walk stops at
-    /// the `Shared` handle that holds one. With `object_states` the walk goes
-    /// on through the state behind each object handle. A frozen object's
-    /// content is no part of its handle [PROV-6]; each `Frozen<T>` instance has
-    /// its own content judged [SHARE-1].
+    /// entries are walked as its elements: under the draft's rules a map is
+    /// an ordinary value [TYPE-9], so frozen content and a linear state may
+    /// have one as a part, while under the active rules neither can. With
+    /// `object_states` the walk goes on through the state behind each object
+    /// handle. A frozen object's content is no part of its handle [PROV-6];
+    /// each `Frozen<T>` instance has its own content judged [SHARE-1].
     fn first_part(
         &self,
         ty: CheckedType,

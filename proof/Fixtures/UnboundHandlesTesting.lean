@@ -40,8 +40,8 @@ private def isEndOfLife (o : ObjId) : Event → Bool
   | _ => false
 
 /-- What fails of the release of the handle the statement at `[at_]` of `main`
-makes: one handle ends between the statement's phase 15 and the next
-statement, whose object lives on there where `lives` says so and has ended its
+makes: its hidden slot leaves scope and one handle ends between the statement's
+phase 15 and the next statement, whose object lives on there where `lives` says so and has ended its
 life elsewhere, and no object is left at the end of the run. -/
 private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine SourcePt)) : List String :=
   let left := (ms.getLast?.map (·.objects.filter (·.2.live))).getD []
@@ -52,7 +52,11 @@ private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine Sourc
       match rest.dropWhile fun m => !rootAt (sp "main" [at_ + 1]) m with
       | [] => ["no statement follows"]
       | next :: _ =>
-        match (next.trace.toList.drop before.trace.size).filterMap handleEnded with
+        let events := next.trace.toList.drop before.trace.size
+        let slot : Root := .binding ([], 0) (hiddenName "result" [at_])
+        problem (events.any fun e => match e.kind with | .scopeEnd roots => roots == [slot] | _ => false)
+          "the slot that holds the handle does not leave scope with its release" ++
+        match events.filterMap handleEnded with
         | [o] => problem (next.trace.toList.any (isEndOfLife o) != lives) "the object does not live as long as its handles"
         | os => [s!"{os.length} handles end at the statement's end"]
 

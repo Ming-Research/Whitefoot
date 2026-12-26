@@ -424,6 +424,42 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+按值传并发表的条目 `m^[key]`，也读了 `key` 指的那段字节，所以同一个调用里别的实参不能移走或写那段字节。
+
+能过：键指的是另一个局部变量。
+
+```whitefoot
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> result: unit pure {
+  return unit;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let key = &names[0_u64..2_u64];
+  keep(seen: m^[key], old: move w);
+  return unit;
+}
+```
+
+被拒：键指的是被移走的 `w` 里的字节。
+
+```whitefoot reject EFF-5
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> result: unit pure {
+  return unit;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let key = &w.inner[0_u64..2_u64];
+  keep(seen: m^[key], old: move w);
+  return unit;
+}
+```
+
 ## `musttail` 的调用必须是 `return` 的整个表达式，并且直接调自己
 
 标了 `musttail` 的调用保证不增长栈地转移到本函数开头。所以它后面不能再有任何事：不能先放进变量，也不能调别的函数（互相递归也不行）。

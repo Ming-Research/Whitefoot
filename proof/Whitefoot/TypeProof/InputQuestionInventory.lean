@@ -141,15 +141,36 @@ theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known
     have ka : Known key actual := hargs _ (List.mem_of_getElem? hn)
     simp only [Option.bind_eq_bind, Option.bind_some, misplacedIn_eq A ka]
 
-theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
-    {part u : Ty} (hp : Known key part) (hu : Known key u) (s : ValuePlace) :
-    supplyingArgument ia (placeSummaries ia) args part u s =
-      supplyingArgument ib (placeSummaries ib) args part u s := by
+omit A in
+/-- Stated of any summaries, so that the check of the cases cannot unfold
+`placeSummaries`. -/
+private theorem supplyingArgument_congr {inv inv' : Inventory} {S S' : PlaceTable}
+    {args : List (Ty × Site)} {part u : Ty} {s : ValuePlace}
+    (hp : placeSumIn inv S part s = placeSumIn inv' S' part s)
+    (hu : misplacedIn inv S u s = misplacedIn inv' S' u s)
+    (search : ∀ (needs : List Nat) (fault : Ty × ValuePlace),
+      needs.findSome? (fun n => do
+        let (actual, atSite) ← args[n / siteCount]?
+        let dest ← ValuePlace.all[n % siteCount]?
+        guard (misplacedIn inv S actual dest == some fault)
+        return atSite) =
+      needs.findSome? (fun n => do
+        let (actual, atSite) ← args[n / siteCount]?
+        let dest ← ValuePlace.all[n % siteCount]?
+        guard (misplacedIn inv' S' actual dest == some fault)
+        return atSite)) :
+    supplyingArgument inv S args part u s = supplyingArgument inv' S' args part u s := by
   cases part with
   | param k => rfl
   | _ =>
     unfold supplyingArgument
-    simp only [placeSumIn_eq A hp, misplacedIn_eq A hu, needsSearch_eq A hargs]
+    simp only [hp, hu, search]
+
+theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
+    {part u : Ty} (hp : Known key part) (hu : Known key u) (s : ValuePlace) :
+    supplyingArgument ia (placeSummaries ia) args part u s =
+      supplyingArgument ib (placeSummaries ib) args part u s :=
+  supplyingArgument_congr (placeSumIn_eq A hp s) (misplacedIn_eq A hu s) (needsSearch_eq A hargs)
 
 theorem partSupply_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     {t u : Ty} (kt : Known key t) (hu : Known key u) (j : Nat) (s : ValuePlace) :

@@ -581,7 +581,7 @@ theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"ru
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
     obtain ⟨h, rfl⟩ := eq_single _ (hlen.trans rfl)
     refine Or.inr ⟨[Place.binding act (hiddenName "ret0" [0])],
-      [hiddenName "result" [0], "buf", "flag"].map (Root.binding act), [(Place.binding act "buf", fun _ => [])],
+      [hiddenName "result" [0], "buf", "flag"], [(Place.binding act "buf", fun _ => [])],
       ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, ?_, rfl,
       ⟨retList, Or.inl (by unmemo; rfl), fun h => returnsHeld_list h⟩⟩
     · intro x hx q hq

@@ -3,10 +3,12 @@
 //! counted loop's iteration [PAR-2], the instructions each holds, and what
 //! excludes a member from every permission [PAR-1].
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use super::super::state::{Point, State};
+use super::accumulate::Uses;
 use super::{Exclusion, Program};
 use crate::NodePath;
 use crate::ir::{
@@ -22,6 +24,8 @@ pub(crate) struct Tree<'f> {
     below: Vec<Vec<Point>>,
     children: Vec<Vec<IrRegionId>>,
     statements: HashMap<NodePath, &'f CheckedStatement>,
+    /// Where the function uses each value, once asked.
+    uses: OnceCell<Uses>,
 }
 
 /// The instructions of adjacent statements, as a walk goes over them.
@@ -92,6 +96,7 @@ impl<'f> Tree<'f> {
             below,
             children,
             statements,
+            uses: OnceCell::new(),
         }
     }
 
@@ -214,8 +219,13 @@ impl<'f> Tree<'f> {
         &self.below[region.index()]
     }
 
+    pub(super) const fn uses(&self) -> &OnceCell<Uses> {
+        &self.uses
+    }
+
     /// The reached instructions of one iteration of a counted loop: those of
-    /// the statements of its body.
+    /// the statements of its body. Of another statement, those of its blocks,
+    /// without its own.
     pub(crate) fn iteration(&self, region: IrRegionId) -> Vec<Point> {
         let mut points = self.children[region.index()]
             .iter()

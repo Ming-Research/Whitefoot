@@ -27,7 +27,8 @@ transfer after the joins of the contexts its activation started [FN-10],
 and, for a return whose result list holds a call or makes a handle, 20 and up
 for its expressions, each one or two rows, and 17 for the return of their
 values [GRAM-13]. A statement that tests a value takes its edge `k`, where the
-edge leaves a scope, at `leavePhase k`, also from 20 up.
+edge leaves a scope or enters a block that runs no statement, at
+`leavePhase k`, also from 20 up.
 
 What the later parts own enters as parameters (`RowParams`): the value of an
 operation table row (part L5), what a callee resolves to and the instance of
@@ -939,10 +940,11 @@ def throughCompletion (body : List Tree) (fromPos : SPos) (fromPhase : Nat) (tar
   if fromPhase != 13 && leavesAtomic body fromPos target.1.1 target.1.2 then ((fromPos, 12), []) else target
 
 /-- The phase that takes edge `k` of a statement that tests a value, where
-that edge leaves a scope: the row that makes the test only chooses its
-successor, and the scope exit is a step of its own [GRAM-13, STOR-3]. Every
-other phase of such a statement is below `leavePhase 0`; a return, which
-tests nothing, uses those from 20 for its result list (`listStage?`). -/
+that edge leaves a scope or enters a block that runs no statement: the row
+that makes the test only chooses its successor, and the scope exit is a step
+of its own [GRAM-13, STOR-3], as is the normal exit of such a block, which the
+test's other edges do not take [FN-11]. Every other phase of such a statement
+is below `leavePhase 0`; a return, which tests nothing, uses those from 20 for its result list (`listStage?`). -/
 def leavePhase (k : Nat) : Nat := 20 + k
 
 /-- The bindings in scope at a point, by a lookup: on edge `k` of a test
@@ -1937,7 +1939,7 @@ def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (inf
   | some ((q, ph), passed) =>
     let gone := leavingRootsBy info f fromPos fromPhase q ph established
     let next := mk { fn := f.name, pos := q, phase := ph } passed
-    let ends := (own ++ gone).map (Root.binding act)
+    let ends := own ++ gone
     match ends, first ++ prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
     | [], [] => .finish (.goto next)
     | _, rel => .finish (.scopeExit ends rel next)
@@ -1948,14 +1950,23 @@ condition without an `else` and a counted loop's exit do. -/
 def testEdge (body : List Tree) (pos : SPos) (s : Tree) (next : Option Arrival) (k : Nat) : Option Arrival :=
   if k < (blocksOf s).length then enterWith body pos k else next
 
+/-- Whether edge `k` of a test, which goes to `q`, arrives where no other edge
+of the test does: in its own block, or, on the one edge the statement has no
+block for, past the statement. An edge into a block that runs no statement
+goes past the statement too, so it has a point of its own (`leavePhase`). -/
+def arrivesApart (pos : SPos) (s : Tree) (k : Nat) (q : SPos) : Bool :=
+  inBlock (pos ++ [k]) q || k == (blocksOf s).length
+
 /-- Where the row that makes a test goes on its edge `k` to `target`: there at
-once where nothing leaves scope on the way, else to the phase that takes the
-edge (`leavePhase`). -/
+once where nothing leaves scope on the way and no other edge goes there
+(`arrivesApart`), else to the phase that takes the edge (`leavePhase`). So no
+two edges of a test go to one point. -/
 def testTarget (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) (established : List String)
-    (k : Nat) (target : Option Arrival) : Option Arrival :=
+    (s : Tree) (k : Nat) (target : Option Arrival) : Option Arrival :=
   target.map fun t =>
     let t := throughCompletion f.body pos phase t
-    if (leavingRootsBy info f pos phase t.1.1 t.1.2 established).isEmpty then t else ((pos, leavePhase k), [])
+    if (leavingRootsBy info f pos phase t.1.1 t.1.2 established).isEmpty && arrivesApart pos s k t.1.1 then t
+    else ((pos, leavePhase k), [])
 
 /-- The phase at which a call statement that received its results ends their
 bindings (`RowParams.discarded`). An overlapped run of calls receives none and
@@ -2131,8 +2142,9 @@ its phase 1 only takes the scope exit [OP-12].
 A counted loop evaluates both endpoints into hidden captures and
 sets its binder in its preheader, compares at its header (phase 2) and adds
 one at its update (phase 3). A row that tests a value only chooses its
-successor: an edge that leaves a scope is taken by a row of its own, at
-`leavePhase` of the edge. A delivery evaluates its operand, consuming a moved
+successor: an edge that leaves a scope or enters a block that runs no
+statement is taken by a row of its own, at `leavePhase` of the edge. A
+delivery evaluates its operand, consuming a moved
 place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
@@ -2210,10 +2222,11 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   -- binds it anew.
   let taken := takenNames prm src pt.fn s pt.pos
   let jumpTaken := edge mk prm info f act pt.pos pt.phase taken
-  -- A test's row only chooses a successor: an edge that leaves a scope is
-  -- taken by a row of its own (`leavePhase`).
+  -- A test's row only chooses a successor: an edge that leaves a scope or
+  -- enters a block that runs no statement is taken by a row of its own
+  -- (`leavePhase`).
   let choose : List String → Nat → Row Q := fun established k =>
-    match testTarget info f pt.pos pt.phase (established ++ if pt.phase == 1 then taken else []) k
+    match testTarget info f pt.pos pt.phase (established ++ if pt.phase == 1 then taken else []) s k
         (testEdge f.body pt.pos s next k) with
     | some q => .finish (.goto (point q))
     | none => .outside whyNormalExit
@@ -2270,7 +2283,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     takeHeld ((kept.zip (List.range f.results.length)).map fun (p, i) => (p, prm.copyResult f i))
   let ending : List String := returnScope info f s pt.pos pt.phase (takenAt prm src pt.fn f.body s pt.pos pt.phase)
   let owed := prm.release pt act ending
-  let leave : Row Q := .finish (.scopeExit (ending.map (Root.binding act)) owed (mk { pt with phase := 4 } []))
+  let leave : Row Q := .finish (.scopeExit ending owed (mk { pt with phase := 4 } []))
   let giveBack : List Held → Row Q := fun hs =>
     match ownedAll hs with
     | some vs => .finish (.ret vs)
@@ -2467,10 +2480,10 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | none => .outside "the results of no call"
   | "expr_stmt", 15 =>
     match s.kids.head?.bind fun c => objectOf prm src (.node "expr" [c]) with
-    | some _ => .finish (.scopeExit [tmp.root] [(tmp, prm.handleWalk)] again)
+    | some _ => .finish (.scopeExit [hiddenName "result" pt.pos] [(tmp, prm.handleWalk)] again)
     | none =>
       match s.kids.head?.bind fun c => instanceOf? prm src pt.fn none (.node "expr" [c]) with
-      | some (t, _) => .finish (.scopeExit [tmp.root] [(tmp, t.release)] again)
+      | some (t, _) => .finish (.scopeExit [hiddenName "result" pt.pos] [(tmp, t.release)] again)
       | none => .outside "a result of no call to release"
   | "expr_stmt", _ =>
     match s.kids with

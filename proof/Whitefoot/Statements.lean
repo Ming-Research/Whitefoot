@@ -73,7 +73,7 @@ is the order in which its trace takes them. A run under a prescribed list
 that stops with the list not used up, as `blockedByOrder` in
 `Fixtures/Determinism.lean` does, is a device of the model and no execution;
 prescribed orders serve only to compare two executions that received the
-same inputs (`InputsDetermineContexts`). -/
+same inputs (`InputsDetermineContexts`, in `Determinism.lean`). -/
 def Env.unordered (env : Env) : Env :=
   { env with
     inputs := { env.inputs with hostOrder := [], sharedOrder := [],
@@ -93,50 +93,6 @@ strand that has not completed meets it (`Machine.exhausted`), so every strand
 that has not completed is in that stop. -/
 def MeetsExhaustion {P : Type} (env : Env) (m : Machine P) : Prop :=
   m.ended = none ∧ m.exhausted env = true
-
--- spec EXEC-7 be201504eebf0fb7
-/-- EXEC-7, line 4: of code no execution of which, in any order of its inputs,
-has a stuck strand or a race (`SafeRuns`), two executions that receive the
-same inputs in the same order, whose orders name every ordered effect each
-took, under one trusted base, and neither of which meets resource
-exhaustion, have the same observable behavior, and execute every context
-alike: each context's steps in one are a prefix of its steps in the other,
-and the same where the context completed in both, the roots a scope's end
-names in any order (`Event.shape`): their order is the store's, which follows
-the order two members of an overlap site write their starter's bindings in,
-and no input fixes that. A prefix is all that holds
-of a context that an end cuts short: how far it has got when another context
-ends the execution is fixed by no input [EXEC-7, line 2; EXEC-8, line 2].
-
-Each premise is needed, as the scripts of `Fixtures/Determinism.lean` show:
-a step that is stuck in one interleaving leaves no event, so race freedom of
-the two executions compared is not enough; an order of the inputs can keep a
-racing step from ever executing, so safety is taken over every order; and
-whether a trusted base reports exhaustion depends on how far each strand has
-got, which is no input [SCOPE-3].
-
-The statement is false of the machine as it stands, for two causes that the
-last section of `Fixtures/Determinism.lean` shows on safe code. A scope exit
-of one strand may name a binding of another strand's activation
-(`foreignScopeEnd`), and then whether that activation's return still ends the
-binding depends on which came first. And a guard whose test is false goes
-back to reading its words, once another strand claimed one, by a step no
-input orders (`guardReadsAgain`), so how often it reads a word differs. #779 owns
-the correction of both, with the proofs of `StepsCommute` and `EndIsKept`
-(`Determinism.lean`), which this statement rests on. -/
-def InputsDetermineContexts : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
-    SafeRuns c env →
-    Reaches c env (Machine.start c) m₁ → Reaches c env (Machine.start c) m₂ →
-    Final c env m₁ → Final c env m₂ →
-    OrdersCover env m₁ → OrdersCover env m₂ →
-    ¬ MeetsExhaustion env m₁ → ¬ MeetsExhaustion env m₂ →
-    (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
-      ((strandEvents m₁.trace s).map Event.shape <+: (strandEvents m₂.trace s).map Event.shape ∨
-        (strandEvents m₂.trace s).map Event.shape <+: (strandEvents m₁.trace s).map Event.shape) ∧
-      (CompletedIn m₁ s → CompletedIn m₂ s →
-        (strandEvents m₁.trace s).map Event.shape = (strandEvents m₂.trace s).map Event.shape)) ∧
-    observable m₁ = observable m₂
 
 /-- EXEC-2, line 7: each creation makes an object distinct from every object
 that exists, so no two objects of an execution share an identity. -/

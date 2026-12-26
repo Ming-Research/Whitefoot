@@ -316,8 +316,8 @@ def throughChildWrite : List (Machine SourcePt) :=
 
 /-! ## The same controls over every interleaving -/
 
-/-- Each mutation must first fail a ready strand's check. Exhausting fuel
-or finding only a missing start key cannot satisfy this control. A key
+/-- Each mutation must first fail a ready strand's check. A key missing from
+the list, the start's included, cannot satisfy this control by itself. A key
 can have several incoming edges, so compare the strand, point and full
 text with the fold, leaving out its arrival flag for the last step. -/
 private def checkClosureFailure (name : String) (c : SrcCode σ1) (ms : List (Machine SourcePt))
@@ -326,8 +326,7 @@ private def checkClosureFailure (name : String) (c : SrcCode σ1) (ms : List (Ma
   let env := firstCaseEnv.unordered
   let fix := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
   let node := envFreeNoCopies firstCaseCode
-  let .closed keys := factsClosure F firstCaseCode env fix Machine.sameKeyB 256
-    | throw (IO.userError s!"{name} exhausted the closure's fuel")
+  let keys := keysAlong F firstCaseCode env fix (keyTree F firstCaseCode env fix Machine.sameKeyB 256)
   if closedFacts F firstCaseCode env node fix Machine.sameKeyB keys then
     throw (IO.userError s!"{name} passed the closure")
   let some e := keys.find? (fun k => !keyChecks F firstCaseCode env node fix Machine.sameKeyB keys k)

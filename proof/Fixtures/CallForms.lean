@@ -472,6 +472,21 @@ private def takes (t : List Event) : List (String × Bool) :=
   expectNone "how held results are taken back" <|
     problem (found == [("#list0", false), ("#list1", true), ("#result", true), ("#result", false)]) s!"found {found}"
 
+/-- A supplied call as a whole statement, whose result no binding takes. -/
+private def discarding : String := textOf (mainOf ["  box_new::<u8>(value: 1_u8);", exits "3_u8"])
+
+-- The hidden slot the row releases is the binding whose scope it ends [STOR-3].
+#eval
+  let env := answering [(([], 0), statusV 3)]
+  let ended := match (link discarding [("box_new", [u8], [])] [] env).map fun l => Kernel.run l.code env 4000 with
+    | some (.ended _ m) => m.trace.toList.filterMap fun e =>
+        match e.kind with
+        | .scopeEnd roots => some roots
+        | _ => none
+    | _ => []
+  expectNone "a discarded result's slot leaves scope" <|
+    problem (ended.contains [Root.binding ([], 0) (hiddenName "result" [0])]) s!"left scope: {reprStr ended}"
+
 /-- In-place updates of a field, read, and of a binding, moved, each by a host
 function [OP-12]. -/
 private def updating : String := textOf (ticket ++ ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""] ++
