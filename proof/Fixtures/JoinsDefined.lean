@@ -193,24 +193,32 @@ private def stopOf (text : String) (sites : List SourceSite) (env : Env := {}) :
   | some tree => stopReason ({ base := { source := readSource tree, params := prm }, sites } : SiteCode) env
   | none => "the text derives no tree"
 
-/-- A join stands between the two calls of the listed site. -/
-private def joinBetween := body "fn note(x: u64) -> result: unit pure {\n  return unit;\n}\n\n"
-  ["let a = spawn echo(x: 1_u64);", "note(x: 2_u64);", "note(x: a);"]
+/-- Two calls, the second of which borrows the binding of a started call, so
+that the join stands between them [WAIT-3]. -/
+private def joinBetween := body "fn note(x: u64) -> result: unit pure {\n  return unit;\n}\n\nfn look(x: &u64) -> result: unit pure {\n  return unit;\n}\n\n"
+  ["let a = spawn echo(x: 1_u64);", "note(x: 2_u64);", "look(x: &a);"]
+
+private def across : List SourceSite := [{ fn := "main", first := [3], count := 2 }]
 
 /-- A guard that moves, which [SHARE-2] refuses. -/
-private def movingGuard := body "nocopy struct Token {\n  number: u64;\n}\n\nfn _unused() -> result: unit pure {\n  return unit;\n}\n\n"
-  ["let t = true;", "atomic value = &cell when move t {", "  set value^ = 1_u64;", "}"]
+private def movingGuard := body ""
+  ["let t = 1_u64 == 1_u64;", "atomic value = &cell when move t {", "  set value^ = 1_u64;", "}"]
 
 /-- A starting call of an operation, which [WAIT-3] refuses. -/
 private def startedOperation := body "" ["let a = spawn array_filled::<u64, 3>(value: 1_u64);"]
 
-#eval do
-  let shown : List (String × String) := [("join between, not taken", stopOf joinBetween [{ fn := "main", first := [3], count := 2 }]),
-    ("join between, taken", stopOf joinBetween [{ fn := "main", first := [3], count := 2 }] overlapTaken),
-    ("join between, no site", stopOf joinBetween []),
-    ("moving guard", stopOf (movingGuard.replace "_unused" "unused") []),
-    ("started operation", stopOf startedOperation [])]
-  -- The first run of this probe reports what it found.
-  (throw (IO.userError (reprStr shown)) : IO Unit)
+private def stops (what text : String) (sites : List SourceSite) (want : String) (env : Env := {}) : List String :=
+  let got := stopOf text sites env
+  problem (got == want) s!"{what}: {got}"
+
+-- The derived sites hold no such pair (`sitesOf` asks that one member follow
+-- the other at once), so a proof over any listed sites has to ask it too.
+#eval expectNone "codes whose joins or guards stop" <|
+  stops "a site across a join, not taken" joinBetween across s!"[{whyReturnUnjoined}]" ++
+  stops "a site across a join, taken" joinBetween across s!"[{whyReturnUnjoined}]" overlapTaken ++
+  stops "the same program with no site" joinBetween [] "ended" ++
+  stops "a guard that moves" movingGuard [] "[a guard that writes, consumes or claims]" ++
+  stops "a started operation" startedOperation [] "[a join of a binding that no context this activation started writes]" ++
+  problem (((sourceOf joinBetween).map (sitesOf prm)) == some []) "the judgment derives a site across the join"
 
 end JoinsDefined
