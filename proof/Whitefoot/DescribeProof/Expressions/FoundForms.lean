@@ -294,12 +294,24 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
     obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
     obtain ⟨p1, _, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨p2, leads, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
-    have same : p1 = p2 := of_guard_some same
-    have same' : p1 = p := Option.some.inj place
-    rw [← same, same'] at leads
-    dsimp only at leads
+    have leads : (if (t.capture == .plain) = true then
+          placeAtPath σ st v t.root (t.path ++ path.canonical st.canon)
+        else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+          (t.capture.below ++ path.canonical st.canon)).map Prod.fst) = some p := by
+      dsimp only at place
+      by_cases own : (t.capture == .plain) = true
+      · rw [if_pos own] at place ⊢
+        obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
+        have same : p1 = q := of_guard_some same
+        rw [leads, ← same]
+        exact place
+      · rw [if_neg own] at place ⊢
+        obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
+        have same : p1 = q := of_guard_some same
+        rw [leads, ← same]
+        exact place
     have fallback : ∀ path', (t.capture == .plain) = false → t.capture.source (st.canon ref) = st.canon ref →
         t.capture.below ++ path.canonical st.canon = path' → ∃ ks,
           (elementPart st (st.canon ref) path' ver t).given σ v (evalAll σ v st) st.tyOf name = some (.ref p ks) := by
