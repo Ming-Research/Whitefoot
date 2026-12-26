@@ -124,7 +124,7 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
   have h : atomActs rd name fuel (.node "atom" ak) = some (acts, v) := by
     have one : exprActs prm sp src rd σ.truth fuel name e = atomActs rd name fuel (.node "atom" ak) := by
       unfold exprActs
-      rw [hk]
+      rw [hk] <;> rfl
     rw [← one]
     exact h
   cases fuel with
@@ -175,7 +175,7 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
           obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.1 h
           cases h
           rfl
-        exact ⟨name', .inr ⟨hk, by rw [measured]; rfl⟩⟩
+        exact ⟨name', .inr ⟨hk, rfl⟩⟩
       | none =>
         have h : (match rd.measure (.node "place" pk) with
             | some (b, how) => (measureActs rd name fuel (.node "place" pk) b how).map fun as => (as, name)

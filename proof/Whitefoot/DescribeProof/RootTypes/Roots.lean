@@ -14,7 +14,7 @@ underscores (`param_word`), and a referent's root ends as no binding's does.
 
 namespace Kernel.DescribeProof.RootTypes
 
-open DeliveryProof (production_mem Desc inv_seqCons)
+open DeliveryProof (production_mem Desc inv_seqCons inv_term)
 open L3 (digits_toList)
 
 /-! ## A key and its position -/
@@ -110,7 +110,7 @@ theorem referent_own (x : String) : referentBinding (referentName x) = some x :=
   simp
 
 theorem binder_no_referent (x y : String) (pos : SPos) : binderName x pos ≠ referentName y := fun h => by
-  have own := binder_own x pos
+  have own := FormsProof.binder_own x pos
   rw [h, referent_own] at own
   cases own
 
@@ -285,9 +285,90 @@ theorem lower_first {pos b n : Nat} {rest : Bytes} (h : formAt pos (b :: rest) =
   | false =>
     exfalso
     unfold formAt at h
-    simp only [hb, Bool.false_eq_true, ite_false] at h
-    repeat' split at h
-    all_goals cases h
+    dsimp only at h
+    cases hu : utf8Length (b :: rest) with
+    | none =>
+      rw [hu] at h
+      cases h
+    | some len =>
+      rw [hu] at h
+      dsimp only at h
+      by_cases h1 : len > 1
+      · rw [ite_eq_left h1] at h
+        cases h
+      rw [ite_eq_right h1] at h
+      by_cases h2 : isControl b = true
+      · rw [ite_eq_left h2] at h
+        cases h
+      rw [ite_eq_right h2] at h
+      by_cases h3 : (b == 0x2F && (rest.head? == some 0x2F || rest.head? == some 0x2A)) = true
+      · rw [ite_eq_left h3] at h
+        cases h
+      rw [ite_eq_right h3] at h
+      by_cases h4 : (b == 0x20) = true
+      · rw [ite_eq_left h4] at h
+        cases h
+      rw [ite_eq_right h4] at h
+      by_cases h5 : (b == 0x0A) = true
+      · rw [ite_eq_left h5] at h
+        cases h
+      rw [ite_eq_right h5, ite_eq_right (by rw [hb]; decide)] at h
+      by_cases h7 : isUpperByte b = true
+      · rw [ite_eq_left h7] at h
+        cases h
+      rw [ite_eq_right h7] at h
+      by_cases h8 : (b == 0x40) = true
+      · rw [ite_eq_left h8] at h
+        rcases rest with _ | ⟨c, more⟩
+        · cases h
+        · dsimp only at h
+          by_cases hc : isLowerByte c = true
+          · rw [ite_eq_left hc] at h
+            cases h
+          · rw [ite_eq_right hc] at h
+            cases h
+      rw [ite_eq_right h8] at h
+      by_cases h9 : isDigitByte b = true
+      · rw [ite_eq_left h9] at h
+        cases h
+      rw [ite_eq_right h9] at h
+      by_cases h10 : (b == 0x2D && (rest.head?.map isDigitByte |>.getD false)) = true
+      · rw [ite_eq_left h10] at h
+        rcases rest with _ | ⟨d, more⟩ <;> cases h
+      rw [ite_eq_right h10] at h
+      by_cases h11 : (b == 0x2B || b == 0x2A || b == 0x2F || b == 0x25 ||
+          (b == 0x2D && rest.head? != some 0x3E)) = true
+      · rw [ite_eq_left h11] at h
+        cases h
+      rw [ite_eq_right h11] at h
+      by_cases h12 : (b == 0x27 || b == 0x22) = true
+      · rw [ite_eq_left h12] at h
+        cases hq : scanQuoted b pos (rest.length + 1) (pos + 1) rest with
+        | defect r s e w =>
+          rw [hq] at h
+          cases h
+        | closed m =>
+          rw [hq] at h
+          dsimp only at h
+          by_cases hc : (b == 0x27) = true
+          · rw [ite_eq_left hc] at h
+            cases h
+          · rw [ite_eq_right hc] at h
+            cases h
+      rw [ite_eq_right h12] at h
+      by_cases h13 : compoundPunct.contains (asciiText ((b :: rest).take 2)) = true
+      · rw [ite_eq_left h13] at h
+        cases h
+      rw [ite_eq_right h13] at h
+      by_cases h14 : (b == 0x21) = true
+      · rw [ite_eq_left h14] at h
+        cases h
+      rw [ite_eq_right h14] at h
+      by_cases h15 : singlePunct.contains (asciiText [b]) = true
+      · rw [ite_eq_left h15] at h
+        cases h
+      · rw [ite_eq_right h15] at h
+        cases h
 
 /-- A lower word is letters, digits and underscores. -/
 theorem lower_bytes {t : Tok} (h : t.shaped = true) (low : t.shape = .lower) :
@@ -369,15 +450,14 @@ theorem param_word (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
       DeliveryProof.rhs_of (n := "param") (by decide +kernel) hpr
     rw [rhs] at shape
     obtain ⟨a, b, e, h1, _⟩ := inv_seqCons shape
-    cases h1 with
-    | @term t' _ sat =>
-      have e : ks = .leaf t' :: b := e
-      subst e
-      have ht : some t' = some t := ht
-      cases ht
-      unfold satisfies at sat
-      rw [Bool.and_eq_true] at sat
-      exact lower_bytes shaped (eq_of_beq sat.1) _ (List.mem_map.2 ⟨c, hc, rfl⟩)
+    obtain ⟨t', rfl, sat⟩ := inv_term h1
+    have e : ks = .leaf t' :: b := e
+    subst e
+    have ht : some t' = some t := ht
+    cases ht
+    unfold satisfies at sat
+    rw [Bool.and_eq_true] at sat
+    exact lower_bytes shaped (eq_of_beq sat.1) _ (List.mem_map.2 ⟨c, hc, rfl⟩)
   · cases hp
 
 /-! ## The bindings of a function -/
@@ -456,8 +536,8 @@ def Machine (r : String) : Prop := ∃ w ∈ machineWords, ∃ q, r = binderName
 def Slot (r : String) : Prop := ∃ (n : Nat) (q : SPos), r = binderName s!"#held{n}" q
 
 theorem held_chars (n : Nat) : (s!"#held{n}").toList = '#' :: 'h' :: (['e', 'l', 'd'] ++ (toString n).toList) := by
-  show ("" ++ "#held" ++ toString n ++ "").toList = _
-  simp [String.toList_append]
+  show ("#held" ++ toString n).toList = _
+  rw [String.toList_append, show "#held".toList = ['#', 'h', 'e', 'l', 'd'] by decide] <;> rfl
 
 theorem machine_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (m : Machine r) :
     r ∉ bindingRoots f := fun h => by
@@ -472,14 +552,14 @@ theorem machine_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ s
       simp only [List.mem_cons, List.not_mem_nil, or_false]
       rintro (rfl | rfl | rfl) (h | h) <;> exact absurd h (by decide)
 
+theorem machine_first : ∀ w ∈ machineWords, w.toList.head? = some '%' := by decide
+
 theorem machine_no_slot {r : String} (m : Machine r) : ¬Slot r := fun ⟨n, q, e⟩ => by
   obtain ⟨w, hw, q', rfl⟩ := m
   have e := congrArg String.toList (binder_name e)
-  rw [held_chars] at e
-  revert hw
-  unfold machineWords
-  simp only [List.mem_cons, List.not_mem_nil, or_false]
-  rintro (rfl | rfl | rfl) <;> exact absurd (congrArg List.head? e) (by decide)
+  have first := machine_first w hw
+  rw [e, held_chars] at first
+  cases first
 
 theorem slot_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (s : Slot r) :
     r ∉ bindingRoots f := fun h => by
