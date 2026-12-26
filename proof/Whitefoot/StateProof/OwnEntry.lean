@@ -108,7 +108,7 @@ theorem stands_over : ∀ {ts : List (StepR T)} {x z : Sel}, StandsFrom tc val s
       (fun m eq => nm m (by rw [eq]; exact List.mem_cons_self)) c hc
     exact ⟨c', hc', ov_covers_trans cov' cov⟩
 
-variable [ContractReads K]
+variable [TypeSys T] [ContractReads K]
 
 /-! ## The entry -/
 

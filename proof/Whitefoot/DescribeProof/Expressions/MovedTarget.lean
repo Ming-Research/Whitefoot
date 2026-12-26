@@ -230,7 +230,8 @@ theorem put_above {s t : Store} {r : Root} {pre : Path} {i : Nat} {rest : Path}
     cases y with
     | some _ => cases none_
     | none =>
-      rcases StateProof.Writes.put_child (List.cons_ne_nil k ks) set with ⟨e, _⟩ | ⟨a, b, before, there, _, below⟩
+      rcases StateProof.Writes.put_child (List.cons_ne_nil k ks) set with
+        ⟨e, _⟩ | ⟨a, b, before, there, _, below⟩
       · cases e
       · exact ⟨a, b, by simp [Store.get?, root, before],
           by simp only [Store.get?, Store.root?_setRoot_self, there, Option.map_some], below⟩
@@ -315,7 +316,8 @@ theorem SameOff.defined {q : Place} {t u : Store} {x : Held} {a : Access} {hs : 
 def Took (q : Place) (acc : List RowEvent) : Prop :=
   ∃ a ∈ RowEvent.accesses acc, a.kind = .consume ∧ a.updateTarget = true ∧ a.place = q
 
-theorem Took.more {q : Place} {acc : List RowEvent} (h : Took q acc) (added : List RowEvent) : Took q (acc ++ added) := by
+theorem Took.more {q : Place} {acc : List RowEvent} (h : Took q acc) (added : List RowEvent) :
+    Took q (acc ++ added) := by
   obtain ⟨a, mem, rest⟩ := h
   exact ⟨a, by rw [RowEvent.accesses_append]; exact List.mem_append_left _ mem, rest⟩
 

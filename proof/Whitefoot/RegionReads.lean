@@ -1,4 +1,5 @@
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateRows
 import Whitefoot.WriteActs
 
 /-!
@@ -210,7 +211,7 @@ def PositionsRead (self : Boundary T K) (terms : List Term) (eval : Term → Opt
       ∃ z, eval e = some z ∧ (∀ k : Nat, z = k → val s = k) ∧ ∀ x, e = .name x → z = ((val s : Nat) : Int)
 
 /-- `PositionsRead` of each path a caller of `self` compares, as it resolves at a point. -/
-def CoversRead [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (terms : List Term)
+def CoversRead [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (terms : List Term)
     (eval : Term → Option Int) (val : Valuation) : Prop :=
   ∀ w c p, (w, c) ∈ comparedCovers self → o.resolve c = some (.path p) →
     PositionsRead self terms eval val c.steps p.steps
@@ -253,8 +254,10 @@ is the state's type for what it refers to and `t` chapter 7's type of the parame
 - `written`: each region counted as written goes the way of a written path.
 - `counted`: each written path is the way of a region counted as written, the whole of
   it where that is no measure (`Whole`), and is that of a measure where the region
-  is. -/
-structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T) (own : Boundary T K)
+  is.
+- `selects`: each entry of the row selects by what its tokens write at the types it is
+  taken from, and the state's setting gives the slots (`RowRegion.Selects`). -/
+structure ParameterListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : TypeCells T) (own : Boundary T K)
     (o : OverlapAt T) (d : FormalReads) (ty : σ.Ty) (t : T) : Prop where
   read : ∀ eval val, CoversRead own o (positionTerms σ d) eval val → ∀ r ∈ d.regions σ eval false,
     (d.mode.isSome = true ∧ ∃ m rest, r = .measure m :: rest) ∨
@@ -268,11 +271,12 @@ structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells 
       ∃ row ∈ d.writes, Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
         (row.measured = false → Whole val (row.region eval) ts) ∧
         (row.measured = true → ∃ m, StepR.measure m ∈ ts)
+  selects : ∀ row ∈ d.rows, row.Selects σ ty
 
 /-- The regions the states of the symbolic code read of each parameter are compared
 paths of chapter 9, at each point, in the state after any of the acts of an edge.
 The parameter's type is the one its body of chapter 7 gives it. -/
-def RegionsListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T)
+def RegionsListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : TypeCells T)
     (transfers : List (SPt × Option (State σ) × List (Act σ))) (nodeOf : SourcePt → Option (Nat × Nat))
     (bodies : OwnProgram T) (prog : Prog T K) (states : String → Nat → OverlapAt T) (vm : ViewMap) : Prop :=
   ∀ p st pre post, (p, some st, pre ++ post) ∈ transfers → ∀ pt : SourcePt, SPt.of pt = p →

@@ -151,7 +151,8 @@ theorem EdgeOf.first {xs ys : List (Act (R.setting src))} {st : State (R.setting
   ⟨onEdge_first edge.on, edge.placed⟩
 
 /-- A strand's row walks the expressions of its point. Where it takes a place,
-its edge's act does by what the writes take (`WritesTake`). -/
+its edge's act does by what the writes take (`WritesTake`), which asks that the
+roots are where the row has them (`InRow`). -/
 def rowWalking (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (writes : WritesTake R src env m prior)

@@ -33,8 +33,8 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
-   into four parts (#1992 to #1995), three of which take that a call's writes
-   are apart from what other roots read (#1993), and
+   into four parts (#1992, #2179, #2180 and #1995), three of which take that a
+   call's writes are apart from what other roots read (#2178), and
    `DescribeProof/Entries.lean` proves it from them.
 4. `JoinsAndHeaders` (#2020): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
@@ -1124,13 +1124,14 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
   apart : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
-    RowApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
+    letI := R.bodyTypes src; RowApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
   ranges : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
-    RowRangesApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
+    letI := R.bodyTypes src; RowRangesApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
-  regions : RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src))
-    w.nodeOf (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  regions : letI := R.bodyTypes src
+    RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf
+      (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
   runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
 

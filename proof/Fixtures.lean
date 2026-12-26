@@ -87,6 +87,8 @@ import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.RangeFactsTesting
 import Fixtures.GrownFactsTesting
+import Fixtures.SuccessiveRowsTesting
+import Fixtures.ReachedSlotsTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
 import Fixtures.SourcedReads
@@ -343,6 +345,7 @@ import Fixtures.SelectedReferences
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
+import Fixtures.ReferenceKeys
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
@@ -378,6 +381,7 @@ import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.OwnWrites
 import Fixtures.RangesBelow
 import Fixtures.SiblingArguments
 import Fixtures.SiblingsApplied
@@ -388,6 +392,7 @@ import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
 import Fixtures.ReferentTypes
+import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.EndedTemporaries

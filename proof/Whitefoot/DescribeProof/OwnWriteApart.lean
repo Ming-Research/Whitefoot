@@ -50,8 +50,8 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
   view : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o)
   cells : o.tc = R.cells src
   lawful : LawfulCells (R.cells src)
-  whole : RowApartOn (fun _ => True) fn.boundary o (w.callVal m f) m.store f.act
-  below : RowRangesApartOn fn.boundary o (w.callVal m f) m.store f.act
+  whole : letI := R.bodyTypes src; RowApartOn (fun _ => True) fn.boundary o (w.callVal m f) m.store f.act
+  below : letI := R.bodyTypes src; RowRangesApartOn fn.boundary o (w.callVal m f) m.store f.act
   params : body.params = fn.boundary.bodyParams
   eff2 : eff2Check (R.functions src) fn.boundary b = none
   bound : n < b.nodes.length
@@ -62,6 +62,7 @@ theorem nodeRow_of (h : DescribePremises w permits src env) (free : RaceFreeRuns
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
     (inOrder : NoneTaken m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ i j body fn b n o, NodeRow R w src m f i j body fn b n o := by
+  letI := R.bodyTypes src
   have reach := newest_reached ex
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.code src) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
@@ -98,9 +99,8 @@ theorem nodeRow_of (h : DescribePremises w permits src env) (free : RaceFreeRuns
   have sig := ViewsProof.functionsAll_at cl.signatures hb hf
   have params : body.params = fn.boundary.bodyParams :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2
-  have eff2 : eff2Check (R.functions src) fn.boundary b = none := by
-    letI := R.bodyTypes src
-    exact (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
+  have eff2 : eff2Check (R.functions src) fn.boundary b = none :=
+    (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
   obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
   exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
     h.apart free m inOrder s st f _ _ fn running site hf, h.ranges free m inOrder s st f _ _ fn running site hf,
@@ -149,11 +149,13 @@ theorem formal_at (K : RowFacts R w permits src env m prior s f i j body fn b n 
     {v : SValuation} (cover : CoversUnder (R.setting src) st a v) (rooted : st.formalsRooted = true) {r ver : String}
     (mem : (r, ver) ∈ st.roots) {d : FormalReads} (hd : st.formal? r = some d) {t : Store}
     (same : ∀ q, a.place r = some q → t.root? q.root = a.store.root? q.root) :
+    letI := R.bodyTypes src
     ∃ ty t' u c x, st.tyOf ver = some ty ∧
       FormalAt (R.setting src) (R.cells src) rt (w.callVal m f) fn.boundary o m.store f.act st
         { a with store := t } d ty t' u c x ∧
       captureContents t c = captureContents a.store c ∧
       ∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root := by
+  letI := R.bodyTypes src
   obtain ⟨q, place, agree⟩ := cover.2.2.2.1 (r, ver) mem
   dsimp only at place agree
   unfold RootAgreement at agree
@@ -510,7 +512,7 @@ structure Trail (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machine 
     Prop where
   wrote : TypedPath.Wrote (R.cells src) rt m.store D t
   same : ∀ r, ¬ O r → a.store.root? r = t.root? r
-  since : ∀ e ∈ D, ∃ z, UnderRow.Placed own o (w.callVal m f) m.store f.act z e
+  since : letI := R.bodyTypes src; ∀ e ∈ D, ∃ z, UnderRow.Placed own o (w.callVal m f) m.store f.act z e
   off : ∀ r d q, HasRoot st r → st.formal? r = some d → a.place r = some q → ¬ O q.root
 
 variable {t : Store} {D : List Place} {O : Root → Prop}
@@ -557,8 +559,10 @@ theorem written_placed (K : RowFacts R w permits src env m prior s f i j body fn
     (at_ : WrittenAt st v a p c act) {r ver : String} (mem : (r, ver) ∈ st.roots) (hver : st.rootVer r = some ver)
     (place : a.place r = some p0) (root : p.root = p0.root) {d : FormalReads} (hd : st.formal? r = some d)
     (attributed : attributedWrite st a r p true = true) :
+    letI := R.bodyTypes src
     (RowEdit.addressTy (R.cells src) t rt p).isSome = true ∧
       UnderRow.Placed fn.boundary o (w.callVal m f) m.store f.act d.parameter p := by
+  letI := R.bodyTypes src
   have same := T.at_ mem hd
   obtain ⟨ty, _, _, c0, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd same
   have typed : (RowEdit.addressTy (R.cells src) t rt p).isSome = true := by
@@ -786,6 +790,7 @@ theorem write_apart (K : RowFacts R w permits src env m prior s f i j body fn b 
     (at_ : WrittenAt st v a p c act) {r0 : String} (into : WritesInto st v r0 act) {store : Store}
     (put : a.store.put p c = some store) (attributed : attributedWrite st a r0 p true = true) :
     PlaceApart st a r0 p := by
+  letI := R.bodyTypes src
   have laws := K.premises.laws
   obtain ⟨wf, formed, sep, t, D, O, T⟩ := trail_on K outside on ⟨v, hv⟩
   simp only [State.actsFormed, Bool.and_true] at formed
@@ -851,6 +856,7 @@ theorem attributed_through (K : RowFacts R w permits src env m prior s f i j bod
     (at_ : WrittenAt st v a p c (.through ref path wk ver)) {r : String}
     (into : WritesInto st v r (Act.through ref path wk ver)) {store : Store} (put : a.store.put p c = some store) :
     attributedWrite st a r p true = true := by
+  letI := R.bodyTypes src
   have laws := K.premises.laws
   have rooted : st.formalsRooted = true := formed_rooted formed rfl
   obtain ⟨u, p0, mem, hver, _, _⟩ := written_root laws wf cover formed at_ into put

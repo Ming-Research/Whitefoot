@@ -237,7 +237,7 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
     obtain ⟨u, before, first, _⟩ := FormsProof.fromAct_keeps from_
     have place := place u before first
     rw [K.own r]
-    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl⟩
+    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl, by simp⟩
     have version : (st.perform (.read x r [])).rootVer r = some ver := by
       unfold State.rootVer
       rw [kept.roots]

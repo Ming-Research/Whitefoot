@@ -166,6 +166,11 @@ expression `e`, where it gives one. -/
 def TypedAfter (rd : ActReads σ) (st : State σ) (acts : List (Act σ)) (e : Tree) (x : String) : Prop :=
   ∀ t, rd.exprTy e = some t → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t
 
+/-- What the name `x` stands for has a content of its node's type, where it has
+one. -/
+def ValueTyped (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
+
 /-- The name `x` stands in the state for `h`, a value of the type the reading
 gives the expression `e`, where it gives one. An operation's operands are typed
 by it, and so is what a return hands on. -/
@@ -412,11 +417,15 @@ referents are written through references alone. A consumption takes a whole
 binding: a part is moved by a write of what is left. A write through a
 reference leaves a value, and the reference is valid and resolves in the store
 [REF-2], which is what the walk that found the place says of it
-(`PlaceAt.Is`). -/
+(`PlaceAt.Is`). A value written, or given to a new binding, is one of its
+type (`ValueTyped`), as its evaluation says. -/
 def WriteStands {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Prop
-  | .write root path w _ => referentBinding root = none ∧ (w = .consumed → path = [])
+  | .write root path w _ =>
+    referentBinding root = none ∧ (w = .consumed → path = []) ∧ ∀ x, w = .value x → ValueTyped st v x
   | .through ref _ w _ =>
-    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref ∧
+      ∀ x, w = .value x → ValueTyped st v x
+  | .declare _ _ x _ => ValueTyped st v x
   | _ => True
 
 /-- Whether an act is a write of the function's own, at a place or through a
@@ -527,6 +536,9 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
 - `positions`: a position of a parameter's regions, which the state reads of the
   entry arguments (`frozenIndex`), has the value of the symbol chapter 9's path has
   there.
+- `evaluated`: each position of a parameter's row has a natural number as its value,
+  and no region of the parameter has a position without one: a position is an argument
+  of the call, or what a requirement reads through it, which held there.
 - `referents`: what a parameter leads to has the type the parameter's type gives, or
   that of a word of a window's layout, which has no parts; and the values below
   it are whole.
@@ -534,6 +546,11 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
 - `reached`: a write through a reference to storage of the parameter `d` lies under
   a path the node contributes to write at that parameter, which stands in the store
   before the write.
+- `owned`: what is written through a reference is an owned value, since no reference
+  refers to a place for another [TYPE-8].
+- `rooted`: a state that an act declares a binding in has the parameters its
+  observations read still, with their versions at entry (`State.formalsRooted`), as the
+  formation of a write asks.
 - `opened`: what the record of the activation has for the root of a state that an
   atomic statement opened is the state of an object.
 
@@ -547,8 +564,13 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
   entered : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d h, st.formal? r = some d →
     a.capture d = some h → m.store.root? (.binding f.act (entryName d.parameter)) = some h
   positions : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →
+    letI := R.bodyTypes src
     RegionReads.CoversRead fn.boundary o (RegionReads.positionTerms (R.setting src) d)
       (frozenIndex st a.entry (a.inputs d) d) (w.callVal m f)
+  evaluated : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →
+    (∀ row ∈ d.rows, ∀ x ∈ row.positions, ∃ k : Nat, frozenIndex st a.entry (a.inputs d) d (.name x) = some (k : Int)) ∧
+      ∀ region ∈ d.regions (R.setting src) (frozenIndex st a.entry (a.inputs d) d) false,
+        ObservationStep.missing ∉ region
   referents : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ x, rootSel m.store f.act (.refParam y) = some x →
     ∃ u, (match x with
         | .one _ => t = u
@@ -573,6 +595,11 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
             VariantsHeld (R.cells src) (w.callVal m f) a.store x l.known.steps ∧
             FitsAlong (R.cells src) (w.callVal m f) a.store (RegionReads.Shaped (R.cells src)) x l.known.steps ∧
             ∃ z ∈ X.places, z.covers p = true
+  owned : ∀ ref path what ver st a held, OnEdge R src m prior s f [.through ref path what ver] st a held → ∀ v,
+    held v → CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p (some h) (.through ref path what ver) →
+      ∃ x, h = .owned x
+  rooted : ∀ y root x ver st a held, OnEdge R src m prior s f [.declare y root x ver] st a held →
+    st.formalsRooted = true
   opened : ∀ w, R.recordsOf src (m :: prior) = some w → ∀ record, w.get (recordKey s f) = some record →
     ∀ r p, record.opened.lookup r = some p → ∃ o, p = { root := .state o, path := [] }
 
@@ -589,9 +616,44 @@ def ParametersReachStorage : Prop :=
             viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
               ∃ rt, ParametersReach R w src m prior s f body fn b n o rt
 
+/-- The places a root's version stands for, each with its type: the root's own, or
+where the root is a parameter's referent those the parameter's reference selects. -/
+def rootPlaces {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : List (Place × σ.Ty) :=
+  match (st.rootVer root).bind st.tyOf with
+  | none => []
+  | some ty =>
+    match st.formal? root with
+    | none => ((a.place root).map fun p => (p, ty)).toList
+    | some d => ((a.capture d).map (Held.typedPlaces ty)).getD []
+
+/-- Where a write goes through a valid reference on an edge of a running frame, the
+reference refers to values of its type, and steps of types lead to each place it holds
+from one of the root its target names (`rootPlaces`). A parameter's referent the write
+goes to holds values of its type before it. The target of a reference that a loop's
+header saved says only that it lies somewhere below. -/
+def WritesLed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
+    Prop :=
+  ∀ s f, Ready m s f → ∀ ref path what ver st a held,
+    OnEdge R src m prior s f [.through ref path what ver] st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v → referenceValid st a v ref = true →
+      TemporaryResolves (R.setting src) st v a.store ref →
+    ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+    ∀ h rty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
+      (st.tyOf (st.canon ref)).bind (R.setting src).referent = some rty →
+      ReferentThere (R.setting src) a.store rty h ∧
+      (∀ x ∈ h.typedPlaces rty, ∃ u ∈ rootPlaces st a t.root, ∃ q, x.1 = u.1.below q ∧
+        TypeLeads (R.setting src) (tagsAt a.store u.1) u.2 q x.2) ∧
+      ∀ d c ty, st.formal? t.root = some d → a.capture d = some c → (st.rootVer t.root).bind st.tyOf = some ty →
+        ReferentThere (R.setting src) a.store ty c
+
+/-- `WritesLed` at each running frame of an execution whose machines so far are
+described. The way to a reference's target is kept as `ReferencesSelect` keeps it. -/
+def WrittenPlacesLed : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed WritesLed
+
 def WritesTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → OthersAndAtomic →
-    FramesAgree → ParametersReachStorage → EveryDescribed WritesTake
+    FramesAgree → ParametersReachStorage → WrittenPlacesLed → EveryDescribed WritesTake
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
