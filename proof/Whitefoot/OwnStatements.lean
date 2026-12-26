@@ -504,13 +504,21 @@ def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : L
     List (ObjId × Ty) :=
   ((paramTys prog f).zip args).flatMap fun (t, _, h) => h.typedHandles tc t
 
+/-- The objects a begin names, each at the state type of the handle written to
+read it: the target `o`, read through `h`, and those beside it. Of a handle
+with no such type it says nothing. -/
+def handlesBegun (tc : TypeCells Ty) (b : Body Ty) (h : RPlace Ty) (g : AtomicHead Ty) (o : ObjId) (hd : Atomic) :
+    List (ObjId × Ty) :=
+  ((h, o) :: (g.beside.map (·.2)).zip hd.beside).filterMap fun (p, i) =>
+    ((b.placeTy tc p).bind tc.state).map (i, ·)
+
 /-- The typed handles an event hands on that its written accesses do not say
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
 update and a start, a self-tail call's as its last accesses leave them in their
-temporaries; those of a returned value; and the object of a further
-handle or of a begun statement, at the state type of the handle it is written
-to read. -/
+temporaries; those of a returned value; the object of a further handle, at the
+state type of the handle it is written to read; and the objects of a begun
+statement (`handlesBegun`). -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
     List (ObjId × Ty) :=
@@ -526,8 +534,8 @@ def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram
       | some t, some h => h.typedHandles c.tc t
       | _, _ => []
   | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
-  | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
-    (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+  | .handle _ h, .share o _ _ => (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+  | .atomicBegin _ h g, .atomicBegin o hd _ => handlesBegun c.tc c.body h g o hd
   | _, _ => []
 
 /-- Whether each typed handle an event of a node hands on (`handlesHandedOn`)

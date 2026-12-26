@@ -547,7 +547,7 @@ def GuardReadsDefined : Prop :=
     R.Reached m → HeadersMatchTheirStatements R → transfersFollowTailCalls R.prog = true →
     programPlacesNamed R.tc R.pr R.prog = true → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
-    (h.test (seen.map (·.1))).ReadsDefined [o] m.store
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers → (h.test (seen.map (·.1))).ReadsDefined (h.held o) m.store
 
 end Kernel

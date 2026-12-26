@@ -485,7 +485,7 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     (hfree : ∀ x, node x = true → envFree c x = true)
     (hok : ∀ a x, leaf a x = true → a.ok = true) {env : Env} {m : Machine P} (live : m.ended = none)
     {o : ObjId} {t : Ty} (created : CreatedAs c env prog nodeOf m o t) {st : Strand P} (mem : st ∈ m.strands)
-    {f : Frame P} {after : Store} (beginAt : beginCapture c m st = some (f, after, o)) :
+    {f : Frame P} {after : Store} {os : List ObjId} (beginAt : beginCapture c m st = some (f, after, os)) (ho : o ∈ os) :
     beginAtType tc prog nodeOf st.frames f after o t = true := by
   obtain ⟨before, next, s, z, g, store, es, k, w, value, d, p, fn, j, b, nd, x, src, run, row, point, body,
     atNode, share, rfl, stepped, onward⟩ := created
@@ -531,7 +531,7 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     ((Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₅ _).2.1 ok)
   have here := List.all_eq_true.mp typed st mem
   rw [beginAt] at here
-  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp here).2 _ kept
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp here o ho)).2 _ kept
   simpa using one
 
 /-- Whether the values environment `env` gives the row of `st`'s running frame
@@ -676,12 +676,14 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st mem)).1
   refine ⟨statementObjectsLive_of_walk hw hfree hlive env m reach,
     fun s st f fn j run point => (rows s st f fn j run point).1,
-    ⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
+    ⟨⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
       fun s st f fn j run point => (rows s st f fn j run point).2.1⟩,
-    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩⟩
+      fun live st mem f after os beginAt o ho =>
+        ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt ho⟩⟩,
+    fun s st f fn j run point => (rows s st f fn j run point).2.2⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
-  exact capture
+  exact List.all_eq_true.mp capture o ho
 
 /-- With a test at each end of the walk that the trace has no race by
 `racesE`, one at each machine that the objects atomic statements hold or have

@@ -1657,7 +1657,7 @@ theorem RowDone.holderUpdateSlot (d : RowDone C P Ty)
       · rw [← eq]
         rfl
       · have hole : (⟨dest.root, []⟩ : Place) ∈ rowEntryTargets d.m.store d.b d.f.act d.j :=
-          List.mem_append_right _ (by rw [opened]; exact List.mem_singleton_self _)
+          List.mem_append_right _ opened
         exact occ dest qw (.inr ⟨_, hole, ov_covers_iff.mpr ⟨rfl, dest.path, rfl⟩, eq⟩)
     have rows : rowsOnRefParams d.R.prog = true :=
       (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
@@ -3393,7 +3393,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
   have holeOf (H : Place) (hH : H ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) :
       H ∈ d.ctl.pendingDest ∨ H ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
     have waits : d.ctl.waitingBinder d.node = [] := by simp [ctl, Control.waitingBinder]
-    simp only [selectionHoles, waits, referentHoles, rowHoles, List.mem_append] at hH
+    simp only [selectionHoles, waits, referentHoles, rowHoles, List.filterMap_nil, List.nil_append, List.mem_append] at hH
     simp only [rowEntryTargets, rowHoles, List.nil_append, List.mem_append]
     rcases hH with (hd | he) | ho
     · exact .inl hd

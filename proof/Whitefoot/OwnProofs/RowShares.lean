@@ -1520,24 +1520,24 @@ theorem known_moved {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelectio
 changes only the binding `n` of its activation, a binding no root type
 covers, under root types that agree but at state roots. -/
 theorem witness_moved {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
-    {n : String} (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc)
+    {ns : List String} (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc)
     (suffix : w.loc.suffixResolved) (wf : rangesWellFormed s = true)
     (outside : ∀ q, (q ∈ w.held.targets.getD [] ∨ w.held.basePlace = some q) → ∀ o, q.root ≠ .state o)
     (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r)
-    (kept : ∀ r, r ≠ .binding act n → u.root? r = s.root? r)
-    (untyped : rt' (.binding act n) = none) (named : h.name ≠ n) (entries : ∀ y, entryName y ≠ n) :
+    (kept : ∀ r, (∀ n ∈ ns, r ≠ .binding act n) → u.root? r = s.root? r)
+    (untyped : ∀ n ∈ ns, rt' (.binding act n) = none) (named : h.name ∉ ns) (entries : ∀ y, entryName y ∉ ns) :
     w.Witness tc val act G u rt' b h := by
   obtain ⟨hw', notState⟩ := witness_rt hw resolved suffix wf outside agree
-  refine witness_store hw' resolved suffix ?_ (kept _ fun e => named (Root.binding.inj e).2) ?_
+  refine witness_store hw' resolved suffix ?_ (kept _ fun n hn e => named ((Root.binding.inj e).2 ▸ hn)) ?_
   · intro r typed
     apply kept
-    intro e
-    rw [e, untyped] at typed
+    intro n hn e
+    rw [e, untyped n hn] at typed
     cases typed
   · cases hr : w.loc.known.root with
     | binding x => rfl
     | constant c => rfl
-    | refParam y => simp only [rootSel, kept _ fun e => entries y (Root.binding.inj e).2]
+    | refParam y => simp only [rootSel, kept _ fun n hn e => entries y ((Root.binding.inj e).2 ▸ hn)]
     | state y => exact absurd hr (notState y)
 
 end Rooted
@@ -2433,8 +2433,9 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
     have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
     have user := binder_user (d := d.toRowRun) only begun
     have binders := binder_mem (d := d.toRowRun) only begun
-    refine ⟨w, witness_moved (n := y0) hw paths.known paths.suffix wf ?_ ?_ ?_
-      (binder_untyped binders x.after) (fun eq => fresh (eq ▸ begun)) ?_⟩
+    refine ⟨w, witness_moved (ns := [y0]) hw paths.known paths.suffix wf ?_ ?_ ?_
+      (fun n hn => List.mem_singleton.mp hn ▸ binder_untyped binders x.after)
+      (fun eq => fresh (List.mem_singleton.mp eq ▸ begun)) ?_⟩
     · intro q hq o
       have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
       exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins member valid
@@ -2448,10 +2449,10 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
         · rw [same]
         · rw [place] at put
           have eq := (Store.put_root x.before (.binding d.f.act y0) v).symm.trans put
-          rw [← Option.some.inj eq, Store.root?_setRoot_other _ _ ne]
+          rw [← Option.some.inj eq, Store.root?_setRoot_other _ _ (ne y0 (List.mem_singleton_self _))]
     · intro y eq
       have hm := Creation.entry_machine y
-      rw [eq, user] at hm
+      rw [List.mem_singleton.mp eq, user] at hm
       cases hm
   beginBinds := by
     intro pre n p guard post s s' prior later events _ boundary' _ h member valid begun

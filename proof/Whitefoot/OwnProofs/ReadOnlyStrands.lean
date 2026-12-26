@@ -61,7 +61,7 @@ theorem not_writable_zero {fn : Nat} (hc : R.nodeOf f.point = some (fn, 0)) : ¬
   rintro ⟨fn', j', b', x, point, body, label, _⟩
   have at' : (fn, 0) = (fn', j') := Option.some.inj (hc.symm.trans point)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj at'
-  exact not_open_zero hc body (x := x) ⟨fn, 0, b', point, body, atomic_of_label label, label⟩
+  exact not_open_zero hc body (x := x) ⟨fn, 0, b', point, body, atomic_of_label label, x, label, b'.target_binder x⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The frames of a strand whose first frame went on. -/

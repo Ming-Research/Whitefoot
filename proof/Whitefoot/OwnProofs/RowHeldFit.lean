@@ -1421,7 +1421,7 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
     · exact .inl h
     · exact .inr (List.mem_append_right _ h)
   have hR : ∀ y, y ∈ referentHoles (d.ctl.waitingBinder d.node) name
-      d.b.openState d.j d.m.store d.f.act →
+      (d.b.openState d.j d.m.store d.f.act) →
       y ∈ endHoles d name ∨ y ∈ d.b.openState d.j d.m.store d.f.act := by
     exact fun y hy => (List.mem_append.mp hy).imp (List.mem_append_left _) id
   rcases List.mem_append.mp hz with h | h

@@ -258,7 +258,7 @@ theorem hostCallStepShares : HostCallStepShares := by
     exact allShare_moved hfrom hp hm hfr hres at' ordinary stored strands id rfl next (RowControl.edge_cases edge)
       fun _ _ _ eq => by cases eq
   | false =>
-    exact HostSites.of_row (Goal := fun R => R.AllShare (commit m1 e)) hfrom hp hm hfr hres (fun _ e => by cases e)
+    exact HostSites.of_row (Goal := fun R _ => R.AllShare (commit m1 e)) hfrom hp hm hfr hres (fun _ e => by cases e)
       fun d h frames below ctl => HostSites.now_shares h frames below ctl
 
 theorem hostResumeAgrees : HostResumeAgrees := by

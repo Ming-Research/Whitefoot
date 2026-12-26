@@ -611,7 +611,7 @@ example : (rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] [("s", .record)]
 -- EFF-5 and SHARE-2, no conformance case: a statement's target passed to a
 -- parameter the callee writes beside a cancellation state passed to one it
 -- reads is admitted where their types differ, and refused where they do not.
-def withCancellation (beside : FTy) : Option Eff5Fail :=
+def withCancellation (beside : FTy) : Option (L6Fail FTy) :=
   callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
     (bnd [] []) (overlapAt [] [("v", .record), ("c", beside)]) 0
     { callee := "helper", args := [.ref [{ root := .state "v", steps := [] }],

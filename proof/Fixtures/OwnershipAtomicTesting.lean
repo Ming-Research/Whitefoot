@@ -442,7 +442,7 @@ def outlives (again : Bool) : Lowered := { guards := [((1, valueW), nonzero)], p
       nd [.init "z" (.leaf (lit (u 7)))] [2],
       nd [.handle "g" (B "h")] [3],
       nd [.start 1 [mv (B "g")] (some "k")] [4],
-      nd [.atomicBegin "v" (B "h") []] [5],
+      nd [.atomicBegin "v" (B "h") {}] [5],
       nd [.formRef "r" (via "v")] [6],
       nd [.assign (via "r") (.leaf (lit (u 1))), .scopeExit []] [7],
       nd [.atomicEnd "v"] [8],

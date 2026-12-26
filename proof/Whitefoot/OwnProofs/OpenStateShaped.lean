@@ -160,7 +160,7 @@ omit [Code C P] [DecidableEq Ty] in
 theorem not_openIn_zero {c : Frame P} {fn : Nat} {b : Body Ty} (hc : R.nodeOf c.point = some (fn, 0))
     (hb : R.prog[fn]? = some b) (b' : Body Ty) (x : String) : ¬ OpenIn R c b' x :=
   fun ⟨fn', j', point, body, atomic, label⟩ =>
-    not_open_zero hc hb (x := x) ⟨fn', j', b', point, body, atomic, label⟩
+    not_open_zero hc hb (x := x) ⟨fn', j', b', point, body, atomic, x, label, b'.target_binder x⟩
 
 omit [Code C P] [DecidableEq Ty] in
 theorem _root_.Kernel.Realized.StateNamed.names {o : ObjId} {t : Ty} (h : R.StateNamed m o t) :
@@ -829,8 +829,8 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     obtain ⟨_, s0, r0, last⟩ := S.rf.edge
     have closed : ∀ x, ¬ OpenAt R f x := by
       intro x opened
-      obtain ⟨_, label⟩ := openAt_node S.rf.point S.rf.body opened
-      exact (S.rf.quiet x label (Ev.ret s0 r0) (Ev.mem_of_getLast? last)).2.2 s0 r0 rfl
+      obtain ⟨_, t, label, _⟩ := openAt_node S.rf.point S.rf.body opened
+      exact (S.rf.quiet t label (Ev.ret s0 r0) (Ev.mem_of_getLast? last)).2.2 s0 r0 rfl
     cases callers with
     | nil =>
       have holds := hinv.sh st S.hmem

@@ -721,7 +721,8 @@ theorem frame (hk : KeysBelow n u) {extra : List Place} (outside : Outside n ext
         simpa only [heldFits, h.selected outside hs tc holes,
           h.keysLive hk (r := .binding act g.name) ha hx] using hfit
       simp only [Option.isSome_none, Bool.false_or, h.binding ha, hx, hts,
-        h.location ha hr, hl, he', hv (.binding act g.name) ha w ts hx hts ht0, hf', Bool.true_and]
+        h.location ha hr, hl, he', hv (.binding act g.name) ha w ts hx hts ht0,
+        referentHoles, List.filterMap_nil, List.nil_append, hf', Bool.true_and]
 
 include ha in
 omit [DecidableEq Ty] in

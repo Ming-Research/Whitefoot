@@ -465,8 +465,9 @@ theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWit
         ⟨f, b, y, ⟨st, List.mem_of_find?_eq_some run.2.2.1, here, _, _, rf.point, rf.body, hy⟩, rfl⟩
         (List.mem_of_find?_eq_some run.2.2.1) s'
     refine BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
-      (fun z eq => (Root.binding.inj eq).2 ▸ hy) (fun z _ e he h g begin_ => ?_)
+      (fun z eq => (Root.binding.inj eq).2 ▸ hy) (fun z _ e he begun => ?_)
     have no := clear o named
+    obtain ⟨_, _, _, _, begin_, _⟩ := Ev.begin_of_begun begun
     have yes : node'.beginsAtomic = true := List.any_eq_true.mpr ⟨e, he, by rw [begin_]⟩
     rw [yes] at no
     cases no

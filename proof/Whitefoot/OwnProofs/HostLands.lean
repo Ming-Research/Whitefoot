@@ -435,7 +435,7 @@ theorem waiting_enters (headers : HeadersMatchTheirStatements R) (readOnly : rea
     cases same
     have before : R.Reached m₀ := reach.earlier made.running.1 (.step _ _ _ (.strand _) step path)
     have res : R.result m₀ st f₀ = .ok store evs (.host name args true dest writes next) := made.row
-    exact with_control (Q := fun R _ f st _ => readOnlyStatesKept R.tc R.pr R.prog = true → st.holding.head? = some o ∧
+    exact with_control (st := st) (Q := fun R _ f st _ => readOnlyStatesKept R.tc R.pr R.prog = true → st.holding.head? = some o ∧
         ∃ g ∈ ({ f with point := next } :: below : List (Frame P)), Writable R g)
       (fun d stack ctl readOnly => by
         obtain ⟨h⟩ := host_call d ctl

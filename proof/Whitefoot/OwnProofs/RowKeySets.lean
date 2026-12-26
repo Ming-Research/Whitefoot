@@ -331,8 +331,9 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
     exact RowKeyEdits.reads_store same start (reads_iff.mp reads)
   · have free : h.name ∉ refWrites e := by
       intro hit
-      rcases StateLanding.refWrites_mem hit with m | ⟨p, g, eq⟩
+      rcases StateLanding.refWrites_mem hit with m | begun
       · exact bound m
+      obtain ⟨_, p, g, _, eq, _⟩ := Ev.begin_of_begun begun
       · exact notBegin _ p g eq
     have before : h ∈ (d.captures pre).input.holders :=
       EntryHolder.earlier_of_unbound (h := h) (input := (d.captures pre).input) d.context [e]

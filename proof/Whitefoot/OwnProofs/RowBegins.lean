@@ -179,8 +179,8 @@ variable {d : RowContext C P Ty} {n : String} {p : RPlace Ty} {g : AtomicHead Ty
 
 /-- An access of a begin's row reads, or writes the binding at its offset
 after the reads. -/
-theorem begin_slot (only : d.node.evs = [.atomicBegin n p g]) :
-    ∃ lead : Nat, ∀ x : RowAccess d.toRowRun, x.access.kind = .read ∨
+theorem begin_slot {d : RowRun C P Ty} (only : d.node.evs = [.atomicBegin n p g]) :
+    ∃ lead : Nat, ∀ x : RowAccess d, x.access.kind = .read ∨
       ∃ i y, (Ev.atomicBegin n p g).begun[i]? = some y ∧ (RowEvent.accesses x.prior).length = lead + i ∧
         x.access.place = .binding d.f.act y := by
   obtain ⟨lead, shape, reads⟩ := begin_shape (kw := d.widths) d.context d.input 0 n p g
@@ -207,7 +207,7 @@ theorem begin_slot (only : d.node.evs = [.atomicBegin n p g]) :
     simpa [bindingLoc, concretizesB, concretize, formationStore, rootSel, Sel.places, Loc.known] using conc
 
 /-- Two writes of one binding by a begin are one access. -/
-theorem begin_same (only : d.node.evs = [.atomicBegin n p g]) {x v : RowAccess d.toRowRun} {y : String}
+theorem begin_same {d : RowRun C P Ty} (only : d.node.evs = [.atomicBegin n p g]) {x v : RowAccess d} {y : String}
     (hx : x.access.kind ≠ .read) (hv : v.access.kind ≠ .read) (px : x.access.place = .binding d.f.act y)
     (pv : v.access.place = .binding d.f.act y) :
     (RowEvent.accesses x.prior).length = (RowEvent.accesses v.prior).length := by
@@ -219,7 +219,7 @@ theorem begin_same (only : d.node.evs = [.atomicBegin n p g]) {x v : RowAccess d
   subst ea
   subst eb
   have eq := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp ha).1
-    (begun_nodup d.toRowRun (by rw [only]; exact List.mem_singleton_self _))).mp (ha.trans hb.symm)
+    (begun_nodup d (by rw [only]; exact List.mem_singleton_self _))).mp (ha.trans hb.symm)
   omega
 
 /-- A begin writes each binding it names, with the binding's record. -/

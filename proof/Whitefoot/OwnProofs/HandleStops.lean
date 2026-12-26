@@ -16,8 +16,8 @@ with a handle that has not ended:
 - a release walks the handles of the value its place holds
   (`CountSteps.release_visits`), which the store holds;
 - a share reads a handle that its row leaves in the store (`share_names`);
-- the completion of an atomic statement ends the handle the statement counts
-  as, of the one object its strand holds (`CountControls.ended_statement`).
+- the completion of an atomic statement ends the handles the statement counts
+  as, one of each object its strand holds (`completeStatementOk`).
 
 A count that is not zero also says that the object exists.
 -/
@@ -117,11 +117,10 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
       rw [write_reason failed] at group
       simp [siteGroup] at group
   case atomicEnd n =>
-    obtain ⟨o, _, holds, _⟩ := CountControls.ended_statement T
-    have positive := T.count.out T.row.hmem T.moves o (by rw [holds]; exact List.mem_cons_self)
-    obtain ⟨m', pend, ended⟩ := endHandleOk (m := M1.emit st.id [.atomicEnd o]) (o := o) st.id
-      (by rw [outstanding_emit]; exact positive)
-    simp only [applyControl, holds, completeStatement, ended] at step
+    have once : st.holding.Nodup :=
+      ((reached_strands T.reach.1 T.reach.2.2.1).2.2 st T.row.hmem).holding
+    obtain ⟨⟨m', pend⟩, ended⟩ := completeStatementOk (s := st.id) once (T.count.out T.row.hmem T.moves)
+    simp only [applyControl, ended] at step
     cases step
   all_goals
     simp only [controlSite] at hsite <;> first
@@ -198,7 +197,7 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
           have running : RunningFrame R.code R.env m st.id st f :=
             ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
           have same : StatementBindings.Back R m m :=
-            ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
+            ⟨fun y hy c hc => .inl (.self hy hc), fun _ _ h => .inl h⟩
           obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
             (fun _ h => by cases h) same running frames ran
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl

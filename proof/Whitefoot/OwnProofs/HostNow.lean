@@ -42,12 +42,12 @@ theorem open_strand {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st 
   exact live
 
 /-- What holds of the row of every step holds of a strand's step that runs one. -/
-theorem of_row {Goal : Realized C P Ty → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem of_row {Goal : Realized C P Ty → Machine P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
     (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
-      d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Goal d.R) : Goal R := by
+      d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Goal d.R d.m) : Goal R m := by
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
   obtain ⟨node, a', o, atNode, ordinary, state', out⟩ := ExitOthers.row_node h.1 run hres plain point body
@@ -244,7 +244,7 @@ theorem call_fits {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : 
     (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
     FitsAs R (R.StateNamed m) m' := by
-  refine of_row (Goal := fun R => FitsAs R (R.StateNamed m) m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res (fun _ e => by cases e)
+  refine of_row (Goal := fun R m => FitsAs R (R.StateNamed m) m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res (fun _ e => by cases e)
     fun d h frames below ctl => ?_
   cases waits with
   | true => exact waiting_fits h frames ctl
