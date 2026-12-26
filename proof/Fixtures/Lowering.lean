@@ -162,6 +162,10 @@ def rows : List TRow := [
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Opt<u64>", variants := [[], ["u64"]] },
+  { name := "Opt<Three>", variants := [[], ["u64"], ["u64"]] },
+  { name := "Map<Three>", elem := some "Opt<Three>", releaseAction := true, keyed := true },
+  { name := "Map<u64>", elem := some "Opt<u64>", releaseAction := true, keyed := true },
   { name := "Option<u8>", copy := true, variants := [[], ["u8"]] },
   { name := "Map<u8>", elem := some "Option<u8>", keyed := true, releaseAction := true },
   { name := "KeySet", keySet := true, releaseAction := true },
@@ -556,6 +560,24 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     | none => .outside "a window operation on a base of no known type"
   | _ => .outside "an event this lowering does not lower"
 
+/-- The control of a call of function `f` that passes `hs` and whose result goes
+to `dest`. A call of a host function is a host call, which carries the owned
+values and names the places the row lets the host write [HOST-2]. A call of
+`exit_now` ends the execution whether it binds its result or not (appendix B),
+with its first argument as the code, and so does one that binds none, which
+the machine's host call has no place for. -/
+def callControl (L : Lowered) (f : Nat) (hs : List Held) (dest : List Place) (next : Pt) : Control Pt :=
+  match (L.prog[f]?).bind fun cb => cb.host.map fun h => (cb, h) with
+  | none => .call (f, 0) (bindingsOf L.prog[f]? hs) dest next
+  | some (cb, h) =>
+    let owned := hs.filterMap fun
+      | .owned v => some v
+      | _ => none
+    match h.name == "exit_now", dest with
+    | false, d :: _ => .host h.name owned h.waits d ((hostWriteTargets cells cb hs).map (·.1)) next
+    | _, _ =>
+      .endExecution h.name owned (.owned (.agg false 0 (Parts.ofList (owned.take 1 |>.map some)))) dest.head?
+
 /-- The step of the last event of a node, the node's event at index `k`,
 which ends with its control; `rel` and `ends` are the node's releases and the
 bindings that leave scope. -/
@@ -565,11 +587,11 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   match e with
   | .scopeExit _ => .finish (.scopeExit ends rel next)
   | .call f args _ dest false =>
-    argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)).toList next)
+    argsRow b act args fun hs => .finish (callControl L f hs (dest.map (Place.binding act)).toList next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
-        .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) [q] next)
+        .finish (callControl L f (h :: hs) [q] next)
       if targetConsumed c p then .consume q rest true else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
@@ -592,6 +614,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next walk)
   | .join => .finish (.join next)
   | .joinOne x => .finish (.joinOne (Place.binding act x) next)
+  | .input x _ => .finish (.input (Place.binding act x) next)
   | .handle x h =>
     resolveRow b act h fun sel => onePlace sel fun q =>
       .read q fun hv =>
@@ -800,9 +823,12 @@ leaves a value with release work in a binding of a copied type
 (`ReturnedCopiesOwnNothing`); or the last
 return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
-read at the one value the walk is applied to). -/
-def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String)
-    (res : RowResult Pt) : List Finding :=
+read at the one value the walk is applied to); or a value that passes between
+it and the host holds a handle (`HostValuesHoldNoHandle`). Beside them, a
+value the environment gives the step that is not of its declared type's shape
+(`HostValuesFit`, a premise of the relation that reads the environment). -/
+def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals) (m : Machine Pt) (f : Frame Pt)
+    (here : String) (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
   | some (c, st0, node), .ok store _ ctl =>
     let rels := (nodeReleases c st0 node.evs).1
@@ -841,7 +867,10 @@ def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Fr
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
-      (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)])
+      (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)]) ++
+      (if (ctl.hostHandles env f.origin (m.counts f.origin) store).isEmpty then [] else
+        [("HostValuesHoldNoHandle", here)]) ++
+      (if controlValuesFit env c (valOf vals f.act) L.prog node store m f ctl then [] else [("HostValuesFit", here)])
   | _, _ => []
 
 /-- The frames of a strand, from `g` down, that do not agree with the
@@ -1333,7 +1362,7 @@ its node, where the node does not transfer and the frame agrees on entry, the
 statements of block D's parts 4 to 6 on the row, each by its name
 (`rowFindings`). -/
 def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
-    (f : Frame Pt) (created : Creations) : List Finding :=
+    (f : Frame Pt) (created : Creations) (env : Env := {}) : List Finding :=
   let (fn, j) := f.point
   match L.prog[fn]? with
   | none => [("realizes", s!"no function {fn}")]
@@ -1396,7 +1425,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++
       unrealized ++ beginFindings ++ joins ++
-        lostOwners f.act here res ++ premiseFindings cells L m f here res ++
+        lostOwners f.act here res ++ premiseFindings cells env L vals m f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
     | none => r1
@@ -1427,14 +1456,18 @@ the frames of every strand about to take a step it owes, the running frame
 but at the places of the releases it owes (`stackChecks`), reported as
 `FrameAgrees owed`, of the frames of every strand waiting at a join, the
 waiting frame against the state on entry to its join's node, reported as
-`FrameAgrees joining`, and of the frames of every strand whose atomic statement
+`FrameAgrees joining`, of the frames of every strand waiting on the host, the
+first against the state on entry to the point the call goes on at but at the
+place its outcome goes to (`Strand.awaited`), reported as `FrameAgrees host`,
+with whether the places the outcome and the host's writes go to exist, and of
+the frames of every strand whose atomic statement
 has begun and not taken effect, the waiting frame against the state on entry
 to its begin's node, reported as `FrameAgrees atomic`. -/
 def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt)
-    (created : Creations) : List Finding :=
+    (created : Creations) (env : Env := {}) : List Finding :=
   m.strands.flatMap fun st =>
     match st.mode, st.pending, st.frames with
-    | .run, [], f :: _ => if st.completed then [] else frameChecks cells L vals m st f created
+    | .run, [], f :: _ => if st.completed then [] else frameChecks cells L vals m st f created env
     | .run, _ :: _, _ :: _ =>
       if st.completed then [] else
         (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
@@ -1443,6 +1476,12 @@ def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine
       if st.completed then [] else
         (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
           (k ++ " joining", w)
+    | .host _ dest writes _ _, _, f :: _ =>
+      if st.completed then [] else
+        (stackChecksWith cells L vals m st.frames st.frames [dest] (pendingPlaces st.pending) none).map (fun (k, w) =>
+          (k ++ " host", w)) ++
+        (if (dest :: writes).all m.store.placeExists then []
+         else [("HostStopsExcluded", s!"function {f.point.1} node {f.point.2}: a place that does not exist")])
     | .atomic _ _ _ _, _, f :: _ =>
       if st.completed then [] else
         (if guardStateFit cells L.prog some m st then []
@@ -1610,29 +1649,29 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
 symbols each step keeps (`capturesMoved`), and end once the checks of a step
 at a point `stop` names are made. `vals`, `acts` and `firsts` are the values,
 the activations and the first frames' activations of the machine before. -/
-def checkFrom (cells : TypeCells T) (L : Lowered) (stop : Pt → Bool) :
+def checkFrom (cells : TypeCells T) (env : Env) (L : Lowered) (stop : Pt → Bool) :
     Nat → Machine Pt → Vals → List ActId → List ActId → Creations → List Finding → Report
   | 0, m, _, _, _, _, acc => ⟨m, acc⟩
   | n + 1, m, vals, acts, firsts, created, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
     let now := stepVals L m vals cells
-    let acc := acc ++ capturesMoved L m vals now acts firsts cells ++ machineChecks cells L now m created
+    let acc := acc ++ capturesMoved L m vals now acts firsts cells ++ machineChecks cells L now m created env
     if stepsAt m stop then ⟨m, acc⟩ else
-    match pick L {} m with
+    match pick L env m with
     | some m' =>
-      checkFrom cells L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act))
+      checkFrom cells env L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act))
         (m.strands.filterMap fun st => st.frames.head?.map (·.act)) (noteCreations L m m' created) acc
     | none => ⟨m, acc⟩
 
-/-- Check a fixed lowering against the supplied table at every step, including
-the steps a strand owes. Changing the table leaves the machine code fixed. -/
-def checkRun (L : Lowered) (fuel : Nat := 400) (cells : TypeCells T := OwnFixture.cells) : Report :=
-  checkFrom cells L (fun _ => false) fuel (Machine.start L) [] [] [] [] []
+/-- Check a fixed lowering, run under `env`, against the supplied table at every
+step, including the steps a strand owes. Changing the table leaves the machine code fixed. -/
+def checkRun (L : Lowered) (fuel : Nat := 400) (cells : TypeCells T := OwnFixture.cells) (env : Env := {}) : Report :=
+  checkFrom cells env L (fun _ => false) fuel (Machine.start L) [] [] [] [] []
 
 /-- Run lowered code from its start with its checks, up to and including the
 checks of the first step at a point `stop` names. -/
-def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
-  checkFrom cells L stop fuel (Machine.start L) [] [] [] [] []
+def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) (env : Env := {}) : Report :=
+  checkFrom cells env L stop fuel (Machine.start L) [] [] [] [] []
 
 /-! ## Every interleaving -/
 
@@ -1832,14 +1871,22 @@ def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) : Bool :=
       | .state o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
       | _ => true
 
+/-- `EndsByHost`, decided. -/
+def endsByHost (t : Array Event) : Bool :=
+  t.any (fun e => e.kind matches .hostTermination _) ||
+    (List.range t.size).any fun i =>
+      match t[i]?, t[i + 1]? with
+      | some d, some e => d.strand == e.strand && (d.kind matches .hostCall ..) && (e.kind matches .ended)
+      | _, _ => false
+
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status
 holding no handle, every handle ended but those the states of objects hold
 (`endedOrKept`); and every free comes just after a
 consumption by the same strand, the release whose value owned what it frees.
-As in the statement, the end clause speaks of no trace that holds the host's
-termination: an execution the host terminates ends with its handles as they
-are [HOST-2]. -/
+As in the statement, the end clause speaks of no trace that says the host
+ended the execution (`endsByHost`): one the host terminates or a host call
+ends keeps its handles as they are [HOST-2, EXEC-5]. -/
 def Report.releasedOnce (r : Report) : Bool :=
   let t := r.machine.trace
   let objs := r.machine.objects.map (·.1)
@@ -1858,7 +1905,7 @@ def Report.releasedOnce (r : Report) : Bool :=
       | _ => true
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
-    (r.machine.ended.isNone || t.toList.any (fun e => e.kind matches .hostTermination _) ||
+    (r.machine.ended.isNone || endsByHost t ||
       endedOrKept t r.machine.store objs) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/

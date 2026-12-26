@@ -106,7 +106,8 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
   obtain ⟨free, wait⟩ : st.holding = [] ∧ Strands.AtomicWait R.prog R.nodeOf f next := by
-    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩
+    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩ |
+      ⟨_, _, _, _, _, _, _, hm'⟩
     · rw [hm] at hm'
       cases hm'
     · rw [hm] at hm'
@@ -116,8 +117,10 @@ theorem guardReadsDefined : GuardReadsDefined := by
       rw [hf] at hf'
       cases hf'
       exact ⟨free, wait⟩
+    · rw [hm] at hm'
+      cases hm'
   have stack := agreed.agree.2 live s st hs
-  rw [hf] at stack
+  rw [show st.awaited = [] by simp [Strand.awaited, hm], hf] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, _⟩ := stack
   rw [← hf] at agree
   obtain ⟨fn', j', b', node, point', body', atNode, _, x, p, guard, last⟩ := wait
