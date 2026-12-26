@@ -356,7 +356,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
     simp only [List.getLast?_singleton, Option.some.injEq] at last
     exact last.symm
   have access := StackOrder.targetsAt reach' root' targets
-  obtain ⟨states, _⟩ := StateHeld.output_states_held D.toRowWhole hs
+  obtain ⟨states, _⟩ := output_states_held D.toRowWhole hs
     (fun _ _ _ he => by
       rw [lone _ he rfl] at called
       cases called)
