@@ -1093,8 +1093,8 @@ fn an_ended_reference_is_refused_wherever_control_reaches_its_use() {
     const LOOK: &str = "fn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
     const ENDS: &str = "set made = box_new::<u64>(value: 2_u64);";
     let probe = |statements: &str| {
-        let body = format!("  let flag = True();\n  let made = box_new::<u64>(value: 1_u64);\n  let p = &made.inner;\n{statements}");
-        format!("{LOOK}{}", unit_fn("probe", "", "", &body))
+        let body = format!("  let made = box_new::<u64>(value: 1_u64);\n  let p = &made.inner;\n{statements}");
+        format!("{LOOK}{}", unit_fn("probe", "flag: Bool", "", &body))
     };
     let shapes = [
         ("over a back edge", "  for (i in 0_u64..2_u64) {\n    look(value: p);\n    @\n  }\n"),
