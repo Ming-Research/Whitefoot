@@ -625,14 +625,14 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
 [HOST-3, EXEC-7, REF-3]. -/
 def supplied (env : Env) (m : Machine P) (o : StrandId) : Control P → Prop
   | .input _ _ => (env.inputs.inputValue o (m.counts o).inputs).targets = none
-  | .host _ _ _ _ writes _ => R.env.inputs.hostValues o (m.counts o).hostCalls writes = true
+  | .host _ _ _ _ writes _ => env.inputs.hostValues o (m.counts o).hostCalls writes = true
   | _ => True
 
 omit [DecidableEq Ty] [Code C P] in
 /-- What the host supplies for a call goes in as values, wherever the strand
 that runs the call reaches its places. -/
 theorem host_pairs {env : Env} {o : StrandId} {k : Nat} {writes : List Place} {at' : Place → Place}
-    (h : R.env.inputs.hostValues o k writes = true) :
+    (h : env.inputs.hostValues o k writes = true) :
     (env.inputs.hostOutcome o k).targets = none ∧
       ∀ q ∈ (writes.map at').zip (env.inputs.hostWrites o k), q.2.targets = none := by
   unfold Inputs.hostValues at h
@@ -652,7 +652,7 @@ theorem supplied_counts {env : Env} {m m' : Machine P} (h : m'.counts = m.counts
     rw [h]
     exact k
   case host =>
-    show R.env.inputs.hostValues o (m'.counts o).hostCalls _ = true
+    show env.inputs.hostValues o (m'.counts o).hostCalls _ = true
     rw [h]
     exact k
   all_goals exact trivial
@@ -692,7 +692,7 @@ theorem supplied_at {R : SeqRun C P Ty}
     obtain ⟨x, t, hl, _⟩ := controlMatches_input matched
     simp only [controlValuesFit, hl] at fit
     obtain ⟨w, eq, _⟩ := ownedFits_owned fit
-    show (env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets = none
+    show (R.env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets = none
     rw [eq]
     rfl
   | host name args waits dest writes n =>
@@ -744,7 +744,7 @@ theorem supplied_waiting {R : SeqRun C P Ty}
     (reach : R.At m) {x : Strand P} (hx : x ∈ m.strands) {k : Nat} {dest : Place}
     {writes : List Place} {next : P} {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :
     R.env.inputs.hostValues x.origin k writes = true ∧
-      (produced = none ∨ produced = some (env.inputs.hostOutcome x.origin k)) := by
+      (produced = none ∨ produced = some (R.env.inputs.hostOutcome x.origin k)) := by
   obtain ⟨m₀, _, s, st, f, callers, store, evs, name, args, d, ws, n, out, made, _, _, rfl, given⟩ :=
     hostCall_made hreal reach hx ⟨_, _, _, _, _, mode⟩
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
