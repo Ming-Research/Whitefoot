@@ -1265,6 +1265,17 @@ inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation
 
 end Live
 
+/-- What a reference holds refers to values of the type `ty` in the store: the
+part of `ReadUse.available` that says nothing of a path below it. -/
+def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop :=
+  ∃ w, captureContents s h = some w ∧
+    match h with
+    | .ref _ _ => typedHeld σ (.owned w) ty = true
+    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ∃ el, σ.element ty = some el ∧
+        ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome ∧
+          ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
+    | _ => False
+
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
@@ -1277,7 +1288,12 @@ reference asks this of it already.
 - The first clause is of a reference value (`LiveReference`).
 - The second is of the version a root has there, which no binding holds as a
   value, so `referenceValid` never counts it: where the root's binding is
-  valid. -/
+  valid.
+- The third is of that version too, and says that the store has values of the
+  referent's type there (`ReferentThere`). The selected target does not say it: a
+  place a loop's header saved for a reference is known only to lie below the
+  target (`targetAt`). It is also of a reference whose paths are not all of one
+  kind, whose target the state does not read. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
@@ -1294,8 +1310,10 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).readsTarget ver = true → (st.applyAll pre).placesKnown ver = true →
-      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
+      (st.applyAll pre).placesKnown ver = true →
+      ((st.applyAll pre).readsTarget ver = true →
+        SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
+      ReferentThere (R.setting src) a1.store ty h
 
 /-- #2096. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. -/

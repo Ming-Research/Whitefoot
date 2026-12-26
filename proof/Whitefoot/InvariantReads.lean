@@ -10,7 +10,8 @@ reads from the body (`Node.reads`), since a relation is erased and no event of
 a row stands for it. `InvariantReadsListed` says that the body lists each read
 the symbolic code makes for an invariant, the steps of a local invariant's
 certificate included [PRF-1], at a position of the node that the relation is
-judged at. What a body lists beyond them can refuse a program and
+judged at, and each read a counted loop makes of its endpoints and its counter
+where it comes to its header. What a body lists beyond them can refuse a program and
 admits none.
 
 It says too that the body declares the binding as a reference exactly where
@@ -48,10 +49,11 @@ def State.modeOf {σ : StateSetting} (st : State σ) (x : String) : Option BindM
 /-- The body declares the binding `p` begins at with the mode `mode`, where
 one is given, and `p` reads through the binding exactly where that is a
 reference: a relation selects a referent of a reference alone, and reads no
-reference itself [REL-5]. -/
+reference itself [REL-5]. What a reference refers to is a root of the state
+beside it (`referentBinding`) and no binding a relation names. -/
 def Declares {Ty : Type} (b : Body Ty) (p : RPlace Ty) (mode : Option BindMode) : Prop :=
   ∀ m, mode = some m → ∀ x, p.root = .binding x → (b.decl? x).map (·.2) = some m ∧
-    p.steps = if m = .ref then [.deref] else []
+    p.steps = (if m = .ref then [.deref] else []) ∧ referentBinding x = none
 
 theorem declares_none {Ty : Type} (b : Body Ty) (p : RPlace Ty) : Declares b p none := fun _ h => by cases h
 
@@ -106,9 +108,16 @@ def ReadSite.Listed (state : SPt → Option (State σ)) (r : ReadSite σ) (count
     ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x → counter ≠ some x →
       listed (u.placeOf x) ((st.applyAll r.input.2).modeOf x)
 
-/-- The bodies list what the invariants of the symbolic code read, and what
-the steps of their certificates read, at the same position. `nodeOf`
-gives a machine point its node.
+/-- Whether a loop reads the root `x` at its header beside its invariants, `st`
+being the state of an edge that comes there: the endpoints of a counted loop,
+and the root its counter takes the next value from, where the state has it. -/
+def HeaderInfo.counts (h : HeaderInfo) (st : State σ) (x : String) : Prop :=
+  (∃ y ∈ h.endpoints, st.names.lookup y = some x) ∨ ∃ b, h.counted = some b ∧ x = b.next ∧ (st.rootVer x).isSome = true
+
+/-- The bodies list what the invariants of the symbolic code read, what
+the steps of their certificates read, and what a counted loop reads at its
+header (`HeaderInfo.counts`), at the same position. `nodeOf` gives a machine
+point its node.
 
 - A relation an edge passes is listed at the node the edge goes to, judged
   before its events, or at the node it comes from, judged after them. The first
@@ -125,7 +134,12 @@ def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (f
   (∀ e ∈ c.arrivals, ∀ a ∈ e.2,
     (∀ (i : Nat) (r : ReadSite σ), a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p mode =>
       ReadBefore prog (nodeOf e.1.2) p mode ∨ ReadAfter prog (nodeOf e.1.1) (a.goneBy i) p mode) ∧
-    ∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
+    (∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
+    ∀ h entering last, a.passes = some (h, entering, last) → ∀ st, state last.1 = some st →
+      ∀ x, h.counts (st.applyAll last.2) x →
+        ReadBefore prog (nodeOf e.1.2) { root := .binding x } ((st.applyAll last.2).modeOf x) ∨
+          ReadAfter prog (nodeOf e.1.1) (a.goneBy (a.reads.length - 1)) { root := .binding x }
+            ((st.applyAll last.2).modeOf x)) ∧
   ∀ f ∈ fns, ∀ e ∈ c.entryReads, e.1 = f.name → ∀ r ∈ e.2,
     r.Listed state none (ReadBefore prog (nodeOf (entryWith f).1))
 

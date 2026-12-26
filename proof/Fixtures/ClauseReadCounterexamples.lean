@@ -387,7 +387,7 @@ theorem holds_listed :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => by cases hr, fun h entering last hp => by cases hp⟩
   match i with
   | i + 1 => simp [edge] at hr
   | 0 =>
@@ -472,7 +472,7 @@ theorem holds_with_step :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => by cases hr, fun h entering last hp => by cases hp⟩
   match i with
   | i + 1 => simp [stepEdge] at hr
   | 0 =>
@@ -539,7 +539,7 @@ theorem holds_between :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => by cases hr, fun h entering last hp => by cases hp⟩
   match i with
   | i + 1 => simp [betweenEdge] at hr
   | 0 =>

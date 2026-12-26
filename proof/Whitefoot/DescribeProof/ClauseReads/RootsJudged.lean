@@ -48,7 +48,7 @@ the binding as the read takes it. -/
 theorem usable_of_clean {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (clean : accessRejection c a p = none)
     {m : BindMode} {x : String} (root : p.root = .binding x) (declared : Declares c.body p (some m)) :
     Usable c.body a x := by
-  obtain ⟨mode, steps⟩ := declared m rfl x root
+  obtain ⟨mode, steps, _⟩ := declared m rfl x root
   obtain ⟨holder, own⟩ := FirstEvent.access clean
   obtain ⟨r, ss⟩ := p
   dsimp only at root steps
