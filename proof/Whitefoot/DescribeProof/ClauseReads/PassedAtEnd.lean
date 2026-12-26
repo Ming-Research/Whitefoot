@@ -1,0 +1,178 @@
+import Whitefoot.DescribeProof.ClauseReads.Declared
+import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.DescribeProof.ClauseReads.Return
+import Whitefoot.ViewsProof.ReadApart
+
+/-!
+# A reference a return's clause reads through is valid (part L8)
+
+A clause that a call's continuation adds reads through a reference parameter of
+the callee only where the callee's contract reads through it, or an invariant
+its referent carries does (`return_read_named`). EFF-5 compared that read, in
+chapter 9's view of the call, with what the callee's row writes through the
+other arguments, and chapter 7 gives from the comparison that the reference is
+valid where the callee ended (`passed_to_end`).
+
+`read_passed` joins the three. Its callee is one function in the three views:
+the one chapter 7's event enters, the one chapter 9's node calls (`call_view`)
+and the one the symbolic code declares (`continuation_declared`), by
+`CalleesNamed`.
+-/
+
+namespace Kernel
+
+namespace ClauseReads
+
+open DescribeProof DescribeProof.Formed
+
+variable {R : Reader} {src : SourceProgram}
+
+/-- The signature an accepted program's code enters a function by is formed. -/
+theorem entry_formed (accepts : R.Accepts src) (reads : R.Reads src)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry f = some sig) : sig.formed = true := by
+  obtain ⟨settled, sig', entry', table, _⟩ := part_built R src reads f hf
+  obtain rfl := Option.some.inj (entry.symm.trans entry')
+  have mem : (({ fn := f.name, pos := [], tag := "entry" } : SPt), Into.entry sig) ∈ (R.symbolic src).table := by
+    rw [symbolic_table]
+    refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
+    rw [table, buildFn_table _ _ _ f settled entry]
+    simp
+  have nodup := table_nodup R src reads
+  have listed : ({ fn := f.name, pos := [], tag := "entry" } : SPt) ∈ SymCode.order (R.symbolic src) :=
+    (topo_spec (R.symbolic src).table nodup).2.2.2 _ mem fun d hd => by simp [Into.deps] at hd
+  have here := code.2 _ listed
+  simp only [SymCode.formedAt, Bool.and_eq_true] at here
+  have here := here.2
+  rw [into_entry nodup mem] at here
+  exact here
+
+private theorem found_at {α : Type} {f : α → String} : ∀ {l : List α} {n : Nat} {a : α}, (l.map f).Nodup →
+    l[n]? = some a → l.findIdx? (fun x => f x == f a) = some n
+  | [], _, _, _, h => by simp at h
+  | b :: l, 0, a, _, h => by
+    obtain rfl : b = a := by simpa using h
+    simp [List.findIdx?_cons]
+  | b :: l, n + 1, a, nd, h => by
+    have h : l[n]? = some a := by simpa using h
+    rw [List.map_cons, List.nodup_cons] at nd
+    have other : (f b == f a) = false := by
+      refine beq_eq_false_iff_ne.2 fun eq => nd.1 ?_
+      rw [eq]
+      exact List.mem_map_of_mem (List.mem_of_getElem? h)
+    rw [List.findIdx?_cons, other, found_at nd.2 h]
+    rfl
+
+variable {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+
+/-- **A reference parameter that a return's clause reads through holds what the
+call passed, and is valid where the callee ended.** -/
+theorem read_passed (h : DescribePremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId}
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
+    {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
+    {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {c : Stated}
+    {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
+    (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
+    (refers : ((R.setting src).referent ty).isSome = true) {v : Held} (given : (u.root, v) ∈ passed) :
+    (∃ i ts, v.targets = some ts ∧
+        lastBind atEnd.trace (.binding k.act (entryName u.root)) = some (i, ts, v.support)) ∧
+      refValid atEnd.trace (.binding k.act (entryName u.root)) = true := by
+  have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
+    fun x ty k h' => (h.reads.constants x ty k h').1
+  have shape := returnShape_of (continuation_formed code into state)
+  -- The node of the call, and the callee chapter 7 enters.
+  have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
+  obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
+  obtain ⟨live, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
+  obtain rfl := Option.some.inj (row.running.symm.trans found₀)
+  have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env made s
+      strand g := ⟨reach₀, live, row.running, pending, mode, rest, stack⟩
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned₀ running row.row
+  obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
+  have ordinary := SharesKept.ordinary_of owned₀ at' fun callee i eq => by
+    rw [last] at eq
+    rw [Option.some.inj eq] at called
+    simp [Ev.callee] at called
+  let d : RowDone (Started SiteCode) SourcePt R.BodyTy :=
+    SharesKept.contextOf owned₀ run₀ running stack row.row at' ordinary
+  obtain ⟨_, fa', cb, _, _, enter', body, _, _, _, _, refs⟩ := rowCallArguments d rfl
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter'))
+  obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall rfl last called body
+  -- Chapter 9's call at the node.
+  have va := h.ownership.views.agree
+  have caller : (R.bodies src)[fn]? = some b := at'.body
+  have callee : (R.bodies src)[fa]? = some cb := body
+  have arg := ViewsProof.last_checked (st := a) (ViewsProof.clauses va.program).arguments caller at'.atNode
+    (by
+      have ins := Realized.ins_of_stateAt at'.body at'.state
+      exact (congrArg (·.bind id) ins).trans rfl) last
+  obtain ⟨f₉, v₉, n₉, o, site, boundary, view, makes, calls, named, params, distinct⟩ :=
+    ViewsProof.call_view va caller at'.atNode (Ev.mem_of_getLast? last) arg called callee
+  -- The function the symbolic code declares, and its boundary.
+  obtain ⟨f, hf, name⟩ := h.callees.functions entry fa 0 enter
+  have callee_name : info.callee = f.name :=
+    (h.callees.calls g.point fn j b node e fa ws at'.point caller at'.atNode last called q before info after into).trans
+      name.symm
+  obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
+  rw [callee_name] at declared
+  obtain ⟨tyOf, reading⟩ := h.callsRead
+  have of_name : boundaryOf (R.functions src) f.name = some boundary := by
+    rw [name, ← named]
+    exact calls
+  obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_name
+  have agree := agreed decl declared (entry_formed h.accepts h.reads code hf entered)
+  have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.callSig f.name).params := by
+    rw [ctx] at param
+    exact List.mem_map.2 ⟨_, param, rfl⟩
+  obtain ⟨p, hp, pname⟩ : ∃ p ∈ boundary.params, p.name = u.root := by
+    have mem : u.root ∈ boundary.params.map (·.name) := by
+      rw [← agree.params]
+      exact List.mem_map.2 ⟨_, inSig, rfl⟩
+    exact List.mem_map.1 mem
+  have pmode : p.mode ≠ .owned := by
+    have mode : ((R.setting src).referent ty).isSome = (p.mode != .owned) := agree.modes _ inSig p hp pname.symm
+    rw [refers] at mode
+    exact bne_iff_ne.1 mode.symm
+  obtain ⟨clause, hclause, rd, hrd, at_root⟩ :=
+    return_read_named h.laws plain shape agree contract ctx hs hu selects hp pmode pname
+  -- The parameter's position, and the reference bound there.
+  obtain ⟨n, hn⟩ := List.mem_iff_getElem?.1 hp
+  have inBody : cb.params[n]? = some (u.root, p.type, .ref) := by
+    rw [params]
+    unfold Boundary.bodyParams
+    rw [List.getElem?_map, hn]
+    simp [pname, pmode]
+  obtain ⟨_, _, i, _, position, _⟩ := call.atParam bound inBody
+  have position : n = i + callOffset e := position
+  obtain ⟨v', z, one, two, sel, _⟩ := refs u.root p.type (List.mem_of_getElem? inBody)
+  obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
+  obtain ⟨ts, targets⟩ := SharesKept.sel_targets sel
+  have found : boundary.params.findIdx? (·.name == rd.param) = some (i + callOffset e) := by
+    have here := found_at (f := fun x : BoundaryParam R.BodyTy => x.name) distinct hn
+    rw [at_root, ← pname, ← position]
+    exact here
+  subst position
+  have done := passed_to_end h free ex row ends at'.point caller at'.atNode last called callee inBody two targets
+    fun a' state' => by
+      obtain rfl : a = a' := Option.some.inj (at'.state.symm.trans state')
+      obtain ⟨g₉, hg, eq⟩ := Option.map_eq_some_iff.1 calls
+      exact ViewsProof.readApart_of_views va h.ownership.views.calls caller at'.atNode arg called callee view makes
+        calls (by
+          obtain ⟨_, _, _, o_eq⟩ := ViewsProof.viewAt_some view
+          rw [o_eq]
+          exact h.appends _ _)
+        (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) hclause hrd found
+  exact ⟨done.1.elim fun i last => ⟨i, ts, targets, last⟩, done.2⟩
+
+end ClauseReads
+end Kernel

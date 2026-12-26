@@ -57,7 +57,13 @@ what the target of each loop-header summary is at each frame, in both views
 site is launched from, the state of OWN-7's judgment there and the location
 each place of the site's view names there, if it resolves to one. What a view's
 place stands for is not chosen: `launchDenotes` reads it from these
-(`launchReading`). The reading of a program gives the last two (#762). -/
+(`launchReading`). The reading of a program gives the last two (#762).
+
+`proper` is what a value of a type of the setting satisfies beyond the shape
+chapter 7 judges (`fitsTy`): that a number is in its type's range, that each
+word and the head of each run is one its type admits, that a run of segments
+has the boundaries its words say, and that the type is none of a run
+(`DescribePremises.typed`). -/
 structure Witness (R : Reader) where
   nodeOf : NodeMap SourcePt R.BodyTy
   views : ViewMap
@@ -71,6 +77,7 @@ structure Witness (R : Reader) where
   errTag : Nat
   launchStates : SourcePt → OverlapAt R.BodyTy
   overlapLoc : SourcePt → R.OverlapPlace → Option (Loc R.BodyTy)
+  proper : (src : SourceProgram) → (R.setting src).Ty → Owned → Bool := fun _ _ _ => true
 
 /-- Chapter 9's realization of the reader's layout under a witness. -/
 def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.BodyTy SourcePt where

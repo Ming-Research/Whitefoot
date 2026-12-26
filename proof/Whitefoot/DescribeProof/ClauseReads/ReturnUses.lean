@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.StateProof.CallReads
+import Whitefoot.StateCallsAgree
 
 /-!
 # What the clauses of a call's return read (part L8)
@@ -215,7 +216,116 @@ theorem return_rooted (laws : StateLaws σ)
     obtain ⟨rfl, _⟩ := Prod.mk.inj eq
     exact given_rooted laws plain shape hs'
 
+/-- A clause of a type invariant that a return adds reads through the reference
+parameter it is carried at, and through no other name. -/
+private theorem carried_through (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {x : String} {c : σ.Carried}
+    (hm : (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx) :
+    StatedRooted (fun _ => True) (fun y => y = x ∧ (x == info.contract.result) = false)
+      ((σ.carriedClause c).2.substMany
+        [((σ.carriedClause c).1, if x == info.contract.result then Term.name x else .deref (.name x))]) := by
+  have formed := shape.clauses
+  simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at formed
+  have form : (PlaceKind.postcondition != PlaceKind.postcondition ||
+      (if x == info.contract.result then some info.resultTy
+        else (info.returnCtx.params.lookup x).bind σ.referent).any
+        fun bt => carriedFormed σ info.returnCtx bt c) = true := formed.2 (x, c, .postcondition) hm
+  rw [show (PlaceKind.postcondition != PlaceKind.postcondition) = false from rfl, Bool.false_or] at form
+  by_cases same : (x == info.contract.result) = true
+  · rw [ite_eq_left same] at form ⊢
+    have form : carriedFormed σ info.returnCtx info.resultTy c = true := form
+    refine rooted_single (carried_rooted laws plain (binder := (σ.carriedClause c).1) (ctx := info.returnCtx)
+      (Option.isNone_iff_eq_none.1 form)) (fun _ _ => True.intro) (Or.inr True.intro) fun refers => ?_
+    rw [shape.result] at refers
+    cases refers
+  · rw [ite_eq_right same] at form ⊢
+    cases look : (info.returnCtx.params.lookup x).bind σ.referent with
+    | none =>
+      rw [look] at form
+      cases form
+    | some bt =>
+      rw [look] at form
+      have form : carriedFormed σ info.returnCtx bt c = true := form
+      refine rooted_single (carried_rooted laws plain (binder := (σ.carriedClause c).1) (ctx := info.returnCtx)
+        (Option.isNone_iff_eq_none.1 form)) (fun _ _ => True.intro) ⟨fun z hz => ?_, Or.inr True.intro⟩
+        (fun _ z hz => by cases hz)
+      cases hz
+      exact ⟨by simp, rfl, Bool.eq_false_iff.2 same⟩
+
+/-- **A read a return's clause makes through a reference parameter is one of
+the callee's contract reads there**, as EFF-5 reads the contract from the
+states' view (`clauseReads`). -/
+theorem return_reads (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info) {s : Stated}
+    {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
+    (selects : u.selection.isSome = true) :
+    u ∈ clauseReads σ info.ctx u.root .postcondition
+      (info.contract.ensures.map fun e => (e.atResult info.contract.result).1) := by
+  refine List.mem_filter.2 ⟨?_, by simp [selects]⟩
+  rcases List.mem_append.1 hs with hs | hs
+  · obtain ⟨e, he, eq⟩ := List.mem_map.1 hs
+    refine List.mem_flatMap.2 ⟨s, List.mem_append_left _ (List.mem_map.2 ⟨e, he, ?_⟩), hu⟩
+    rw [eq]
+  · obtain ⟨s', hs', eq⟩ := List.mem_map.1 hs
+    obtain ⟨rfl, _⟩ := Prod.mk.inj eq
+    unfold CallInfo.carriedPosts at hs'
+    obtain ⟨⟨x, c, k⟩, hm, rfl⟩ := List.mem_map.1 hs'
+    obtain ⟨hm, hk⟩ := List.mem_filter.1 hm
+    obtain rfl : k = .postcondition := beq_iff_eq.1 hk
+    dsimp only at hu
+    obtain ⟨root, other⟩ := (stated_uses (carried_through laws plain shape hm) u hu).2 selects
+    rw [other] at hu
+    refine List.mem_flatMap.2 ⟨_, List.mem_append_right _ (List.mem_filterMap.2 ⟨(x, c, .postcondition), hm, ?_⟩), hu⟩
+    unfold carriedAt
+    simp [root]
+
+/-- Such a read is one a clause of chapter 9's boundary makes through the
+parameter, where the two views of the call agree. -/
+theorem return_read_named (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {T K : Type} [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty} {b : Boundary T K}
+    (agree : CallViewsAgree name sig tyOf b) (contract : info.contract = sig.contract) (ctx : info.ctx = sig.ctx)
+    {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
+    (selects : u.selection.isSome = true) {p : BoundaryParam T} (hp : p ∈ b.params) (mode : p.mode ≠ .owned)
+    (named : p.name = u.root) :
+    ∃ k ∈ b.requires ++ b.ensures, ∃ rd ∈ ContractReads.reads k, rd.param = u.root := by
+  have read := return_reads laws plain shape hs hu selects
+  rw [contract, ctx] at read
+  have path : (ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root := by
+    unfold EntrySig.contractPaths
+    exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
+  have path := agree.contract p hp mode _ (by rw [named]; exact path)
+  unfold Boundary.contractPaths Boundary.contractSteps at path
+  obtain ⟨steps, mem, _⟩ := List.mem_map.1 path
+  obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.1 mem
+  obtain ⟨k, hk, hrd⟩ := List.mem_flatMap.1 hrd
+  split at kept
+  · rename_i is
+    exact ⟨k, hk, rd, hrd, (beq_iff_eq.1 is).trans named⟩
+  · cases kept
+
 /-! ## What a call was given -/
+
+/-- Two frames of one return hold one reference at a parameter of a reference
+type. -/
+theorem parameter_same {st : State σ} {v : SValuation} {params params' : List (RootEntry σ.toRelSetting)}
+    (args : ReturnArgs σ st info v params) (args' : ReturnArgs σ st info v params') {e : RootEntry σ.toRelSetting}
+    (he : e ∈ params) (refers : ∀ w, e.held ≠ .owned w) (refers' : ∀ e' ∈ params', (e'.name, e'.ty) = (e.name, e.ty) →
+      ∀ w, e'.held ≠ .owned w) : ∃ e' ∈ params', e'.name = e.name ∧ e'.held = e.held := by
+  have mem : (e.name, e.ty) ∈ params'.map fun e => (e.name, e.ty) := by
+    rw [args'.1, ← args.1]
+    exact List.mem_map.2 ⟨e, he, rfl⟩
+  obtain ⟨e', he', eq⟩ := List.mem_map.1 mem
+  obtain ⟨name, ty⟩ := Prod.mk.inj eq
+  refine ⟨e', he', name, ?_⟩
+  rcases (args.2.2 e he).2 with ⟨_, w, _, held, _⟩ | ⟨r, _, look, content, _⟩
+  · exact absurd held (refers w)
+  rcases (args'.2.2 e' he').2 with ⟨_, w, _, held, _⟩ | ⟨r', _, look', content', _⟩
+  · exact absurd held (refers' e' he' eq w)
+  rw [name] at look'
+  obtain rfl := Option.some.inj (look.symm.trans look')
+  exact Option.some.inj (content'.symm.trans content)
 
 /-- A parameter of a return's frame holds a reference where its type is one,
 and a value elsewhere. -/

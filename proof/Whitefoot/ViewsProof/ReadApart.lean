@@ -177,5 +177,92 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     obtain rfl := Option.some.inj (resq.symm.trans named)
     exact ⟨ts, judged⟩
 
+/-! ## The call a node's last event makes -/
+
+private theorem fold_state (c : Ctx T) (ok : AState T → Ev T → Bool) (evs : List (Ev T)) (z : Bool × AState T) :
+    (evs.foldl (fun (acc : Bool × AState T) e => (acc.1 && ok acc.2 e, (evStep c acc.2 e).1)) z).2 =
+      evs.foldl (fun s e => (evStep c s e).1) z.2 := by
+  induction evs generalizing z with
+  | nil => rfl
+  | cons e evs ih => exact ih _
+
+/-- A check of each event is one of a node's last event in the state before
+it. -/
+theorem last_checked {ok : Nat → Body T → Ctx T → AState T → Ev T → Bool} (all : programEvsAll tc pr bodies ok = true)
+    {fn j : Nat} {b : Body T} {node : Node T} {st : AState T} {e : Ev T} (hb : bodies[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (hs : ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some st)
+    (last : node.evs.getLast? = some e) :
+    ok fn b (ctxAt tc (pr fn) b j) (stateBeforeLast (ctxAt tc (pr fn) b j) st node.evs) e = true := by
+  have here := evsAll_iff.mp all fn b j node st hb hn hs
+  obtain ⟨evs, eq⟩ := List.getLast?_eq_some_iff.mp last
+  unfold stateBeforeLast
+  rw [eq] at here ⊢
+  rw [List.dropLast_concat]
+  rw [List.foldl_append, List.foldl_cons, List.foldl_nil] at here
+  have second := (Bool.and_eq_true_iff.mp here).2
+  rw [fold_state (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) evs (true, st)] at second
+  exact second
+
+/-- The call an event of a node makes in chapter 9's view: of the function
+that chapter 7's callee is, by the boundary whose parameters are its body's. -/
+theorem call_view (va : ViewsAgree tc pr bodies prog states vm) {fn j : Nat} {b cb : Body T} {node : Node T}
+    (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) {st : AState T} {e : Ev T} (he : e ∈ node.evs)
+    (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st e = true) {fa : Nat}
+    {ws : List (RPlace T)} (called : e.callee = some (fa, ws)) (body : bodies[fa]? = some cb) :
+    ∃ f v n o site callee, viewAt prog states vm fn j = some (f, v, n, o) ∧ (v.node n).callSite? = some site ∧
+      boundaryOf prog site.callee = some callee ∧ site.callee = vm.name fa ∧ cb.params = callee.bodyParams ∧
+      (callee.params.map (·.name)).Nodup := by
+  obtain ⟨args, hm, _⟩ := made_args called (ctxAt tc (pr fn) b j)
+  obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
+  have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
+  have makes := ca.makes
+  have cl := clauses va.program
+  obtain ⟨hf, hv, number, _⟩ := viewAt_some view
+  have nodes := functionsAll_at cl.nodes hb hf
+  try dsimp only at nodes
+  rw [hv] at nodes
+  have one := List.all_eq_true.mp nodes j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
+  try dsimp only at one
+  rw [hn] at one
+  have same := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp one e he)).1
+  rw [← number] at same
+  have name : site.callee = vm.name fa := by
+    cases e with
+    | call g xs ws' d tail =>
+      cases tail with
+      | true => simp [Ev.callee] at called
+      | false =>
+        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+        obtain ⟨rfl, rfl⟩ := called
+        cases at' : v.node n with
+        | call s dests =>
+          rw [at'] at same makes
+          obtain rfl : s = site := Option.some.inj makes
+          unfold sameNode at same
+          dsimp only at same
+          exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp same).1).1).2
+        | _ => rw [at'] at same; simp [sameNode] at same
+    | update p g xs ws' =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+      obtain ⟨rfl, rfl⟩ := called
+      cases at' : v.node n with
+      | call s dests =>
+        rw [at'] at same makes
+        obtain rfl : s = site := Option.some.inj makes
+        unfold sameNode at same
+        dsimp only at same
+        exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp same).1
+      | _ => rw [at'] at same; simp [sameNode] at same
+    | _ => simp [Ev.callee] at called
+  have calls := ca.calls
+  rw [name] at calls
+  unfold boundaryOf at calls
+  obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp calls
+  have sig := functionsAll_at cl.signatures body hg
+  try dsimp only at sig
+  have both := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1
+  rw [eq] at both
+  exact ⟨f, v, n, o, site, callee, view, ca.makes, ca.calls, name, of_decide_eq_true both.2, of_decide_eq_true both.1⟩
+
 end ViewsProof
 end Kernel
