@@ -1,8 +1,8 @@
 diff --git a/.github/shard-tests.pl b/.github/shard-tests.pl
-index 5a7f41702..f8fad8be3 100644
+index 52c75745ca..f753f956c8 100644
 --- a/.github/shard-tests.pl
 +++ b/.github/shard-tests.pl
-@@ -270,7 +270,7 @@ sub command {
+@@ -306,7 +306,7 @@ sub command {
  
  sub cargo_test {
      my ($cargo, @targets) = @_;
@@ -13,7 +13,7 @@ index 5a7f41702..f8fad8be3 100644
  # Run the tests named (exact) or all but those skipped, require libtest to
 diff --git a/.github/tmp-trial-report.py b/.github/tmp-trial-report.py
 new file mode 100644
-index 000000000..9420b40fd
+index 0000000000..9420b40fd3
 --- /dev/null
 +++ b/.github/tmp-trial-report.py
 @@ -0,0 +1,84 @@
@@ -103,12 +103,12 @@ index 000000000..9420b40fd
 +    print("K", n, key, len(names[key]), "names:", ", ".join(x for x, _ in names[key].most_common(45)))
 diff --git a/.github/workflows/tmp-switch-trial.yml b/.github/workflows/tmp-switch-trial.yml
 new file mode 100644
-index 000000000..f0eb41fc2
+index 0000000000..c21fd1cf71
 --- /dev/null
 +++ b/.github/workflows/tmp-switch-trial.yml
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,48 @@
 +name: tmp-switch-trial
-+# Trial only (item #2079): the draft's rules decide every verdict. Never merged.
++# Trial only (item #2155): the draft's rules decide every verdict. Never merged.
 +on:
 +  push:
 +    branches: ['wf-try/**']
@@ -118,15 +118,23 @@ index 000000000..f0eb41fc2
 +      fail-fast: false
 +      matrix:
 +        include:
-+          - {group: corpus, shard: walk-1/2, tag: w1}
-+          - {group: corpus, shard: walk-2/2, tag: w2}
++          - {group: corpus, shard: walk-1/3, tag: w1}
++          - {group: corpus, shard: walk-2/3, tag: w2}
++          - {group: corpus, shard: walk-3/3, tag: w3}
 +          - {group: corpus, shard: rest, tag: rest}
++          - {group: corpus, shard: receipts, tag: receipts}
++          - {group: unit, shard: 1/6, tag: u1}
++          - {group: unit, shard: 2/6, tag: u2}
++          - {group: unit, shard: 3/6, tag: u3}
++          - {group: unit, shard: 4/6, tag: u4}
++          - {group: unit, shard: 5/6, tag: u5}
++          - {group: unit, shard: 6/6, tag: u6}
 +    name: ${{ matrix.tag }}
 +    runs-on: ubuntu-24.04
-+    timeout-minutes: 75
++    timeout-minutes: 150
 +    env:
 +      CARGO_PROFILE_GATE_LTO: 'off'
-+      WHITEFOOT_CHECK_TIMEOUT: '3300'
++      WHITEFOOT_CHECK_TIMEOUT: '7800'
 +    steps:
 +      - uses: actions/checkout@v7
 +      - name: toolchain
@@ -148,7 +156,7 @@ index 000000000..f0eb41fc2
 +      - name: report
 +        run: python3 .github/tmp-trial-report.py "$RUNNER_TEMP/log" "$RUNNER_TEMP/kept.tsv"
 diff --git a/compiler/src/driver.rs b/compiler/src/driver.rs
-index 2e9af7e37..fa0e238c4 100644
+index 7612c3ea04..be5a5cad3b 100644
 --- a/compiler/src/driver.rs
 +++ b/compiler/src/driver.rs
 @@ -764,7 +764,7 @@ pub fn compile(
@@ -206,7 +214,7 @@ index 2e9af7e37..fa0e238c4 100644
  
  /// The function a module program entry names [MOD-9].
 diff --git a/compiler/src/driver/draft_rules.rs b/compiler/src/driver/draft_rules.rs
-index d1334d205..0f4db4110 100644
+index d1334d2059..0f4db41102 100644
 --- a/compiler/src/driver/draft_rules.rs
 +++ b/compiler/src/driver/draft_rules.rs
 @@ -39,7 +39,7 @@ impl<'cache> FrontEnd<'cache> {
@@ -219,7 +227,7 @@ index d1334d205..0f4db4110 100644
          }
      }
 diff --git a/compiler/src/driver/redundant_deletion.rs b/compiler/src/driver/redundant_deletion.rs
-index 1cf7c8e6d..441376980 100644
+index 1cf7c8e6dd..441376980e 100644
 --- a/compiler/src/driver/redundant_deletion.rs
 +++ b/compiler/src/driver/redundant_deletion.rs
 @@ -775,7 +775,7 @@ impl Sources<'_, '_, '_> {
@@ -232,10 +240,10 @@ index 1cf7c8e6d..441376980 100644
      let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
          return None;
 diff --git a/compiler/src/semantic/check/draft_acceptance.rs b/compiler/src/semantic/check/draft_acceptance.rs
-index 837e4bd98..9c5c3cf93 100644
+index 55f5abba9d..989eb171a4 100644
 --- a/compiler/src/semantic/check/draft_acceptance.rs
 +++ b/compiler/src/semantic/check/draft_acceptance.rs
-@@ -219,6 +219,9 @@ impl TypeContext<'_> {
+@@ -223,6 +223,9 @@ impl TypeContext<'_> {
          if let Err(kept) = &deciding {
              log::kept(self, function, kept);
          }
@@ -245,7 +253,7 @@ index 837e4bd98..9c5c3cf93 100644
          let sources = match deciding {
              Ok(sources) => sources,
              Err(kept) => {
-@@ -1322,6 +1325,31 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition>
+@@ -1386,6 +1389,31 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition>
  
  /// What the draft's acceptance did with each function it judged, on this
  /// thread, for a test that reads which functions the new checker decides.
@@ -278,7 +286,7 @@ index 837e4bd98..9c5c3cf93 100644
  pub(crate) mod log {
      use std::cell::RefCell;
 diff --git a/compiler/src/source.rs b/compiler/src/source.rs
-index 3224abc0f..2204a01a5 100644
+index 504de62e07..f8aa37c5ef 100644
 --- a/compiler/src/source.rs
 +++ b/compiler/src/source.rs
 @@ -801,7 +801,7 @@ impl SourceBundle {
@@ -290,7 +298,7 @@ index 3224abc0f..2204a01a5 100644
      }
  
      /// [`Self::with_prelude`] formed under `rule_set`, whose prelude and
-@@ -1014,7 +1014,7 @@ impl SourceBundle {
+@@ -1025,7 +1025,7 @@ impl SourceBundle {
          modules: Vec<ModuleRecord>,
          limits: SourceLimits,
      ) -> Result<Self, SourceBundleError> {
