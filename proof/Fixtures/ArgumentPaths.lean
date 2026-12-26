@@ -327,7 +327,7 @@ example : ¬ PathsResolveByStep (program callsDirect) (reading otherWord) := by
           rw [none_] at given
           cases given)
     (by decide +kernel) (by decide +kernel)
-  have at_ : (reading otherWord).states "main" 1 |>.resolve (chosen "w") = some (.path ⟨.binding "a", []⟩) := by
+  have at_ : ((reading otherWord).states "main" 1).resolve (chosen "w") = some (.path ⟨.binding "a", []⟩) := by
     decide +kernel
   cases Option.some.inj (first.symm.trans at_)
   cases (congrArg (fun l : Loc FTy => l.known.steps) second : [StepR.measure Layout.cap] = [] ++ us)
@@ -439,8 +439,8 @@ def positionsKept : Bool :=
           (do let .path own ← (r.states fn i).resolve ⟨.refParam e.root, e.steps⟩ | none
               let .path at_ ← (r.states gn k).resolve
                 { a with steps := a.steps ++ e.steps.map (substStep callee site.args) } | none
-              return own.steps.map (fun s => s.syms.map (r.val n fr)) ==
-                (at_.steps.drop a.steps.length).map fun s => s.syms.map (r.val b.before b.frame)).getD false
+              return own.steps.map (fun (s : StepR FTy) => s.syms.map (r.val n fr)) ==
+                (at_.steps.drop a.steps.length).map fun (s : StepR FTy) => s.syms.map (r.val b.before b.frame)).getD false
         | _ => false
 
 /-- `CoversApart` of the running frame, its three clauses. -/
