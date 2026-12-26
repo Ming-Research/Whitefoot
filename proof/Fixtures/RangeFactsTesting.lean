@@ -123,8 +123,10 @@ def two : Runs := (ite ((entered [("xs", .arr u64, false), ("ys", .arr u64, fals
      is (len (n "ys")) 9, all "a" (len (n "ys")) (le (at_ "ys" "a") (lit 4))]).applyAll consts)
   [cut "ra" "xs" [] "c2" "c5" (lit 3), .declare "s" "s" "ra" "s1"]
   [cut "rb" "ys" [] "c2" "c5" (lit 3), .declare "s" "s" "rb" "s2"]).applyAll [.read "vs" "s" []]
-#guard known (fill two "vs") == but [2, 3, 4]
-#guard known (fill two "vs") "ys" 4 == but [2, 3, 4]
+-- The two arrays are two roots, and nothing is kept of either (LEAN-L9/1205.md).
+#guard [is (len (n "xs")) 9, .rel (le (element "xs" 1) (lit 5)), is (len (n "ys")) 9, .rel (le (element "ys" 1) (lit 4))].all
+  fun g => derived two g && limit (fill two "vs") g
+#guard !derived (fill two "vs") (.rel (le (element "xs" 3) (lit 5)))
 
 /-! ### Endpoints that are values: `let s = &xs[a..b]; setSecond(q: s);` -/
 
@@ -148,7 +150,9 @@ def atI : Stated := .rel (le (at_ "xs" "i") (lit 5))
 /-! ### A range taken through a reference to the array: `let p = &xs; let s = &p^[2..5];` -/
 
 def through : Runs := xs.applyAll [.form "p" "xs" [] (.ref (.arr u64)) none, slice "rs" "p" "c2" "c5" 3]
-#guard known (fill through "rs") == but [2, 3, 4]
+-- Nothing is kept of the array (LEAN-L9/1205.md).
+#guard [is (len (n "xs")) 9, .rel (le (element "xs" 1) (lit 5))].all fun g => derived through g && limit (fill through "rs") g
+#guard !derived (fill through "rs") (.rel (le (element "xs" 3) (lit 5)))
 
 /-! ## Elements with fields: `let s = &ws[2..5];`
 
@@ -169,8 +173,10 @@ def filled : Runs := call ws "setSecond" "q" "rs" (.arr .pair)
 #guard known lo filled == but [2, 3, 4] && known hi filled == but [2, 3, 4]
 /-- `let e = &s^[1]; bump(p: e);`, which writes the field `lo` of element 3. -/
 def part : Runs := call (ws.applyAll [.refPart "re" "rs" [.index "c1"] (.ref .pair)]) "bump" "p" "re" .pair
-#guard known lo part == but [3]
-#guard known hi part == but []
+-- Nothing is kept of the array (LEAN-L9/1205.md).
+#guard [is (len (n "ws")) 9, .rel (le (lo (element "ws" 1)) (lit 5)), .rel (le (hi (element "ws" 3)) (lit 5))].all
+  fun g => derived ws g && limit part g
+#guard !derived part (.rel (le (lo (element "ws" 3)) (lit 5)))
 
 end Fields
 

@@ -179,7 +179,8 @@ def pushed : State (windows false) := push "rr" before
 #guard derived pushed (is (len (n "rows")) 9)
 #guard derived pushed (is (len (row "j")) 4)
 #guard derived pushed (filled (row "j") (len (row "j")) 7)
-#guard derived pushed (filled (row "i") (n "n") 5)
+-- The window's own elements are not kept (LEAN-L9/1205.md).
+#guard derived before (filled (row "i") (n "n") 5) && limit pushed (filled (row "i") (n "n") 5)
 #guard !derived pushed (filled (row "i") (len (row "i")) 5)
 
 end Element
