@@ -5,7 +5,7 @@
 //! place it may name, attributed after resolution to the nearest place a row
 //! can name, and nothing where that place is local.
 
-use super::{assert_accepted, judge};
+use super::{MAIN, assert_accepted, judge};
 use crate::RuleSet;
 
 struct Case {

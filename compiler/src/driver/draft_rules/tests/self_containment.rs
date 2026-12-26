@@ -5,7 +5,7 @@
 //! read the payload. Expected answers are read off TYPE-2, OWN-15 and the
 //! Parts and Layout ceiling cells of TYPE-12.
 
-use super::{assert_accepted, rejected};
+use super::{MAIN, assert_accepted, rejected};
 use crate::source::SourceRole;
 use crate::{CompilerLimits, RuleSet, SourceInput, check_module_program_under, form_module_graph};
 

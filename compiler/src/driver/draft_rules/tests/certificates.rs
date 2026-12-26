@@ -6,7 +6,7 @@
 //! cell in the loop body itself, and one that does not hold rejects.
 
 use super::requirement_subscripts::decided_of;
-use super::span;
+use super::{MAIN, span};
 
 /// A certificate without steps.
 const APART: &str = "apart(i, j) {

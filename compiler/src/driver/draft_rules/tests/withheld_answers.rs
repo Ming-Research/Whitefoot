@@ -51,7 +51,7 @@ fn a_body_with_a_contradictory_entry_is_lowered_to_no_code() {
             "fn child() -> result: unit pure {{\n  return unit;\n}}\n\nfn probe(value: i32) -> result: unit pure contract {{\n  requires value >= 0_i32;\n  requires {second};\n}} {{\n  child();\n  return unit;\n}}\n{MAIN}"
         );
         let inputs = [crate::SourceInput::new("draft.wf", source.as_bytes())];
-        let module = super::compile_under(&inputs, crate::CompilerLimits::default(), RuleSet::Draft)
+        let module = super::super::compile_under(&inputs, crate::CompilerLimits::default(), RuleSet::Draft)
             .unwrap_or_else(|failure| panic!("{failure}"))
             .into_string();
         let definition = module.split("\ndefine ").find(|definition| definition.lines().next().is_some_and(|head| head.contains("@wf_probe")));

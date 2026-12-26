@@ -6,7 +6,7 @@
 //! and at most one join's cases [STATE-4, DER-1].
 
 use super::refusals::{assert_refused, verdict_of};
-use super::{judge, rejected};
+use super::{MAIN, judge, rejected};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
 

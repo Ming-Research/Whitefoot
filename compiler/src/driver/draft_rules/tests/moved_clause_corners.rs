@@ -6,7 +6,7 @@
 //! stands, [CONST-2] what defines a constant.
 
 use super::expansion::Modules;
-use super::judge;
+use super::{MAIN, judge};
 use crate::{CompilationFailure, CompilerLimits, RuleSet};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";

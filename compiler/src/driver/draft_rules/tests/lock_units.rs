@@ -3,7 +3,7 @@
 //! struct fields and one for the rest, in field order, which it reaches; how
 //! much of a map each covers, and whether it is only read.
 
-use super::compile_under;
+use super::super::compile_under;
 use crate::{CompilerLimits, RuleSet, SourceInput};
 
 const SOURCE: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];

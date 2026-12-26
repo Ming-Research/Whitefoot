@@ -96,7 +96,7 @@ const fn row(
 const TOTAL_FILL: (&str, &str) = ("total(", "fill(");
 
 /// The rows both checkers judge alike.
-pub(in super::super) const ROWS: [Row; 30] = [
+pub(in super::super) const ROWS: [Row; 28] = [
     row("field_set", "total", ("total(", "fill_bag("), false, "fn field_set(m: &ConcurrentHashMap<u8>, bag: &Bag) -> result: u64 reads(m), writes(bag) {
   let entries = &m^[bag^.keys];
   let count = total(entries: entries);

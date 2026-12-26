@@ -6,7 +6,7 @@
 //! joins, loops and other constructions. Each verdict expected here is read
 //! from the draft's rules its test names, never from what the checker gave.
 
-use super::judge;
+use super::{MAIN, judge};
 use crate::RuleSet;
 
 const TYPES: &str = "struct Index {

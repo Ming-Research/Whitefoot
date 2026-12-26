@@ -3,7 +3,7 @@
 //! place, a range whose ends are computed, and a route of several fields. Each
 //! verdict is read off the draft's text, which each test names.
 
-use super::{judge, rejected};
+use super::{MAIN, judge, rejected};
 use crate::{CompilationFailure, RuleSet};
 
 #[derive(Debug)]

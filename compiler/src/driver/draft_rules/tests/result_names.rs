@@ -4,7 +4,7 @@
 //! the names alone, so they hold for every signature, with a contract or
 //! without one, a body or without one.
 
-use super::{assert_accepted, rejected};
+use super::{MAIN, assert_accepted, rejected};
 use crate::RuleSet;
 
 const BODY: &str = "{\n  let kept = 1_u64;\n  return kept;\n}\n";

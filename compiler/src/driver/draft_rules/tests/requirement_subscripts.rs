@@ -4,7 +4,7 @@
 //! lies below its base's length [TYPE-12], in the entry state after the
 //! earlier requirements alone.
 
-use super::{judge, rejected, span};
+use super::{MAIN, judge, rejected, span};
 use crate::{CompilationFailure, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 

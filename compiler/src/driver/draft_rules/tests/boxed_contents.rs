@@ -4,7 +4,7 @@
 //! forms whose Placement cell is `cell content` [TYPE-12], through each way
 //! to reach one.
 
-use super::rejected;
+use super::{MAIN, rejected};
 use crate::RuleSet;
 
 #[test]

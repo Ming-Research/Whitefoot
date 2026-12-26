@@ -2,7 +2,7 @@
 //! under the draft's rules [REL-3, INV-2]. Each verdict expected here is read
 //! from the rule its test names, never from what the checker gave.
 
-use super::judge;
+use super::{MAIN, judge};
 use crate::{CompilationFailureKind, RuleSet};
 
 /// What the rules say of a program.

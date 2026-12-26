@@ -4,7 +4,7 @@
 //! Each verdict and place is the draft's text; a repair is carried out as it
 //! is written, for [DIAG-5] offers only a change that works where it stands.
 
-use super::judge;
+use super::{MAIN, judge};
 use crate::RuleSet;
 
 /// The text of `source`'s rejection under the draft, or why it has none, on a

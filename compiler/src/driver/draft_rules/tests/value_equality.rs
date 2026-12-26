@@ -6,7 +6,7 @@
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
-use super::judge;
+use super::{MAIN, judge};
 use crate::RuleSet;
 use crate::semantic::kernel::tallies::{Counting, Tally};
 

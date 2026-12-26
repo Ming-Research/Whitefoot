@@ -4,7 +4,7 @@
 //! the results' types count as the clauses they are [REL-3].
 
 use super::refusals::module_judge;
-use super::judge;
+use super::{MAIN, judge};
 use crate::semantic::contract_questions::asked;
 use crate::{CompilationFailure, RuleSet};
 

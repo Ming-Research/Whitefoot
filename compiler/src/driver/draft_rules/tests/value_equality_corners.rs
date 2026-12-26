@@ -4,7 +4,7 @@
 //! elements without parts none; [OP-16] says what equality is. Each accepted
 //! program stands beside one that breaks the one fact it rests on.
 
-use super::{judge, span};
+use super::{MAIN, judge, span};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
 

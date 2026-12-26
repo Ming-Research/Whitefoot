@@ -7,7 +7,7 @@
 //! Each accepted program stands beside one that breaks the one fact it rests
 //! on.
 
-use super::judge;
+use super::{MAIN, judge};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
 

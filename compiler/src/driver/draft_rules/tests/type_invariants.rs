@@ -2,7 +2,7 @@
 //! [REL-6, MOD-8]: the module that declares the type, and a cache. Where several carried invariants
 //! fail, which of them the rejection names [REL-6, DIAG-4].
 
-use super::{rejected, span};
+use super::{MAIN, rejected, span};
 use crate::driver::tests::{CacheDirectory, module_inputs};
 use crate::{CompilationFailure, CompilerLimits, DiagnosticFormat, RuleSet, SourceInput};
 

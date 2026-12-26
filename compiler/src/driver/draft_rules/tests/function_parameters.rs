@@ -9,7 +9,7 @@
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::{assert_programs, laid_out};
 use super::nested_subscripts::Kept;
-use super::{judge, span};
+use super::{MAIN, judge, span};
 use crate::RuleSet;
 use crate::semantic::judged_bindings::bindings;
 

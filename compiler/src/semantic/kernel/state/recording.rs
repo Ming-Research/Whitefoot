@@ -30,6 +30,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep,
     IrValueId,
 };
+use crate::NodePath;
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::calls::EntailmentCallee;
