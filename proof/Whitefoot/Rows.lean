@@ -1823,8 +1823,9 @@ def targetRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams)
 
 /-- A starting call of a supplied function [WAIT-3]: its arguments, each a
 value, and a context at its entry; a whole statement's start carries the walk
-of its result's release. A waiting host function takes a reference, so none
-is started. -/
+of its result's release. No accepted program starts a host function: a start
+needs a callee that waits and takes values alone, and every host function that
+waits takes a reference [PRE-2]. -/
 def startTargetRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (src : Source)
     (act : ActId) (scope : List (String × String)) (fuel : Nat) (t : CallTarget) (as : List Tree)
     (dest : Option Place) (resume : Option Q) : Row Q :=

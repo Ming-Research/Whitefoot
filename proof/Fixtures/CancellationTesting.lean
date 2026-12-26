@@ -8,8 +8,9 @@ import Fixtures.StopReasons
 shared object has: a creation, a further handle, a scope exit and an atomic
 statement. The reference is the text of [PRE-2]: `cancel_source` creates the
 state unfired, `cancel_share`, `cancel_watch` and `cancel_state` give handles
-of that state, `cancel_fire` makes the transition in an atomic statement, and
-a close drops one handle and fires nothing.
+of that state, `cancel_fire` makes the transition in an atomic statement, a
+close drops one handle and fires nothing, and `cancel_never` gives a watch of
+a state whose source has ended.
 
 The program waits for the state a started context fires. One run of it is
 checked: the relation holds at every step and it ends with status 0. Each
@@ -45,7 +46,7 @@ def cancelState := further "CancelWatch" "SharedRead<CancelState>" "SharedRead<C
 
 /-- `cancel_fire`, on a parameter of the given type. -/
 def cancelFire (param : T := "CancelSource") : Body T :=
-  { params := [("source", param, .ref)], locals := [("v", "CancelState", .ref)], row := [rowWrites "source"],
+  { params := [("source", param, .ref)], locals := [("v", "CancelState", .ref)], row := [rowReads "source"],
     nodes := [
       nd [.atomicBegin "v" (held "source") []] [1],
       nd [.assign (via "v" [.field 0]) (.leaf (lit (bool true))), .scopeExit []] [2],
@@ -58,6 +59,15 @@ def close (param : T) (drops : Bool := true) : Body T :=
   { params := [("handle", param, .own)],
     nodes := [nd (if drops then [.scopeExit [["handle"]]] else []) [1], nd [retUnit] []] }
 
+/-- `cancel_never`: a source, a watch of it and the end of the source. -/
+def cancelNever : Body T :=
+  { locals := [("source", "CancelSource", .own), ("watch", "CancelWatch", .own)], result := some "CancelWatch",
+    nodes := [
+      nd [.call 1 [] [] (some "source") false] [1],
+      nd [.call 3 [.ref (B "source")] [] (some "watch") false] [2],
+      nd [.scopeExit [["source"]]] [3],
+      nd [.ret (some (.leaf (mv (B "watch")))) none] []] }
+
 /-- The started context: it fires, if `fires`, and closes its source. -/
 def firing (fires : Bool := true) : Body T :=
   { params := [("source", "CancelSource", .own)],
@@ -65,6 +75,12 @@ def firing (fires : Bool := true) : Body T :=
       nd (if fires then [.call 5 [.ref (B "source")] [B "source"] none false] else []) [1],
       nd [.call 6 [.own (mv (B "source"))] [] none false] [2],
       nd [retUnit] []] }
+
+/-- The row of a statement whose handle is read-only. -/
+def readOnlyBegin (node : Nat) : Pt × (Row Pt → Row Pt) :=
+  ((0, node), patchRow (fun _ v => v) fun
+    | .atomicBegin o header next => .atomicBegin o { header with readOnly := true } next
+    | ctl => ctl)
 
 /-- `main`: makes a source, another and a watch, starts the context that
 fires with the second, and waits for the state through a view of the watch. -/
@@ -89,9 +105,27 @@ def waits (fires : Bool := true) (fire := cancelFire) (closeWatch := close "Canc
           nd [retStatus 0] []] },
       cancelSource, cancelShare, cancelWatch, cancelState, fire, close "CancelSource", closeWatch, firing fires]
     guards := [((0, "s"), fun hs => hs.all fun h => (OwnFixture.ownedOf h).isTrue)]
-    patch := [((0, 6), patchRow (fun _ v => v) fun
-      | .atomicBegin o header next => .atomicBegin o { header with readOnly := true } next
-      | ctl => ctl)] }
+    patch := [readOnlyBegin 6] }
+
+/-- `main`: makes a watch by `cancel_never`, closes it and waits through a
+view of it until the state's `fired` is `fired`. -/
+def never (fired : Bool) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("watch", "CancelWatch", .own), ("view", "SharedRead<CancelState>", .own), ("s", "CancelState", .ref)],
+        nodes := [
+          nd [.call 8 [] [] (some "watch") false] [1],
+          nd [.call 4 [.ref (B "watch")] [] (some "view") false] [2],
+          nd [.call 7 [.own (mv (B "watch"))] [] none false] [3],
+          nd [.atomicBegin "s" (B "view") [via "s" [.field 0]]] [4],
+          nd [.atomicEnd "s"] [5],
+          nd [.scopeExit [["s"]]] [6],
+          nd [.scopeExit [["view"]]] [7],
+          nd [retStatus 0] []] },
+      cancelSource, cancelShare, cancelWatch, cancelState, cancelFire, close "CancelSource", close "CancelWatch",
+      cancelNever]
+    guards := [((0, "s"), fun hs => hs.all fun h => (OwnFixture.ownedOf h).isTrue == fired)]
+    patch := [readOnlyBegin 3] }
 
 /-- The premises the program misses. -/
 def missed (L : Lowered) : List String :=
@@ -117,5 +151,9 @@ def run (L : Lowered) : String :=
   (missed (waits (closeWatch := close "CancelWatch" false))).isEmpty false
 -- A firing through a watch writes a state its handle may only read.
 #eval expectEq "a firing through a watch" (missed (waits (fire := cancelFire "CancelWatch"))).isEmpty false
+
+-- The state of a `cancel_never` watch is unfired, and a wait for its firing never ends.
+#eval expectEq "a watch that never fires" (missed (never false), run (never false)) ([], s!"[], {some 0}, true")
+#eval expectEq "a wait for it" (missed (never true), run (never true)) ([], s!"[], {(none : Option Nat)}, true")
 
 end OwnCancel

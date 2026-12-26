@@ -59,6 +59,7 @@ def hostFns : List (Fn Ty RelClause) := [
     [.unit] (writes := ["factory"]) (waits := true),
   hostFn "std::time::now" [⟨"clock", .ref, clockTy⟩] [instantTy] (writes := ["clock"]),
   hostFn "std::time::instant_after" [⟨"instant", .owned, instantTy⟩, ⟨"nanoseconds", .owned, u64⟩] [instantTy],
+  hostFn "std::time::nanoseconds_from" [⟨"earlier", .owned, instantTy⟩, ⟨"later", .owned, instantTy⟩] [u64],
   hostFn "std::time::instant_reached" [⟨"deadline", .owned, instantTy⟩, ⟨"instant", .owned, instantTy⟩] [Ty.bool],
   hostFn "std::time::sleep_until" [⟨"deadline", .owned, instantTy⟩, ⟨"cancel", .ref, hostTy "std::time::CancelWatch"⟩]
     [Ty.prelude "Result" [.unit, .unit]] (reads := ["cancel"]) (waits := true),

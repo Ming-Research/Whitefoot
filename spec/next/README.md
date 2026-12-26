@@ -208,7 +208,8 @@ The check holds:
   `&Shared<ConcurrentHashMap<V>>` in `lib/std`; `CancelState` is `nocopy`
   there, so that a program makes no state of its own from one; and
   `cancel_fire` declares `reads(source)` there, the row its body exhibits, and
-  `writes(source)` in `lib/std`. The script holds these three differences in `DRAFT_RECORD_LINES`, and the compiler forms the
+  `writes(source)` in `lib/std`. The script holds these three differences in
+  `DRAFT_RECORD_LINES`, and the compiler forms the
   draft's records, every difference included, under the draft's rules
   (`compiler/src/library.rs`).
 - Each body's header is that of a function the module's record declares, which
