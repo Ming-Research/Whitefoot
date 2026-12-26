@@ -1,5 +1,5 @@
 import Whitefoot.CallProof.Covers
-import Whitefoot.CallStatements
+import Whitefoot.CallProof.Points
 import Whitefoot.ComparedCalls
 
 /-!
