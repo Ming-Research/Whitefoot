@@ -1,22 +1,18 @@
 import Whitefoot.DescribeProof.Formed
-import Whitefoot.StateProof.Edges
+import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.StateProof.RunConstants
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.ValuesFor
-import Whitefoot.StateProof.Writes
 
 /-!
 # The acts of an accepted program's transfers
 
 Each list of acts a judgment walks over (`SrcCode.transfers`) is formed in the
-state it starts from (`transfers_formed`), and a prefix of it that is taken
-from a covered arrival leaves a covered arrival (`taken_covers`), as does one
-from an arrival of a run (`transfer_covers`).
+state it starts from (`transfers_formed`), so a prefix of it that is taken from
+an arrival of a run leaves a covered arrival (`transfer_covers`).
 -/
 
 namespace Kernel.DescribeProof
 
-open _root_.Kernel.DescribeProof.Formed StateProof StateProof.ValueActs
+open _root_.Kernel.DescribeProof.Formed StateProof
 
 variable {σ : StateSetting}
 
@@ -126,47 +122,6 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
 
 /-! ## Acts taken from a covered arrival -/
 
-/-- An act taken from a covered arrival leaves a covered one. -/
-theorem perform_covers (hl : StateLaws σ) {st : State σ} {act : Act σ} {a a' : ArrivalAt σ} {v : SValuation}
-    (hw : st.WellFormed = true) (hf : act.formedIn st = true) (hc : CoversUnder σ st a v)
-    (ht : ActTaken σ st v a a' act) :
-    ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w := by
-  by_cases h1 : ∃ root place w ver, act = .write root place w ver
-  · obtain ⟨_, _, _, _, rfl⟩ := h1
-    exact (writeKeepsCovered σ st a a' v _ _ _ _ hl hw hc).1 hf ht
-  by_cases h2 : ∃ ref place w ver, act = .through ref place w ver
-  · obtain ⟨_, _, _, _, rfl⟩ := h2
-    exact (writeKeepsCovered σ st a a' v _ _ _ _ hl hw hc).2 hf ht
-  exact sourceFactsHold_of_pieces (valueActsCovered transfersExtend)
-    (edgeActsCovered_of transfersExtend valuesForCovered) σ st a a' v act hl hw hf hc
-    (fun r p w ver e => h1 ⟨r, p, w, ver, e⟩) (fun r p w ver e => h2 ⟨r, p, w, ver, e⟩) ht
-
-/-- Acts taken from a covered arrival leave a covered one, under a valuation
-the acts admit, in a well-formed state. -/
-theorem taken_covers (hl : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a a' : ArrivalAt σ}
-    {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a a' prior out) :
-    st.WellFormed = true → st.actsFormed acts = true → ∀ v, prior v → CoversUnder σ st a v →
-      (st.applyAll acts).WellFormed = true ∧ ∃ w, out w ∧ CoversUnder σ (st.applyAll acts) a' w := by
-  induction taken with
-  | nil st a prior => exact fun hw _ v hp hc => ⟨hw, v, hp, hc⟩
-  | cons st act acts a a1 a2 prior out here _ ih =>
-    intro hw hf v hp hc
-    simp only [State.actsFormed, Bool.and_eq_true] at hf
-    obtain ⟨batch, fresh, ht⟩ := here v hp hc
-    obtain ⟨w, hcw, ho⟩ := perform_covers hl hw hf.1 (coversUnder_supply batch fresh hc) ht
-    exact ih ((transfersExtend σ (fun _ _ => false) hl).2.1 st act hw hf.1).2 hf.2 w
-      ⟨v, batch, hp, hc, fresh, ht, ho⟩ hcw
-
-theorem actsFormed_append {st : State σ} : ∀ {pre post : List (Act σ)}, st.actsFormed (pre ++ post) = true →
-    st.actsFormed pre = true := by
-  intro pre
-  induction pre generalizing st with
-  | nil => intro _ _; rfl
-  | cons a pre ih =>
-    intro post h
-    simp only [List.cons_append, State.actsFormed, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, ih h.2⟩
-
 /-- The arrival a run reaches by the first acts of a transfer is covered, under
 a valuation those acts admit, by the state they give, and its stores hold the
 named constants as the setting folds them. -/
@@ -190,8 +145,10 @@ theorem transfer_covers (covered : StepStaysCovered) (R : Reader) (src : SourceP
   have same : stateAt (R.symbolic src) (R.derives src) p = some st := state
   rw [same] at h0
   cases h0
-  obtain ⟨wf, w, hw, hcw⟩ := taken_covers laws taken (accepted_wellFormed R src accepts reads laws p st same)
-    (actsFormed_append (transfers_formed R src accepts reads p st _ transfer)) v hp hc
+  have all := transfers_formed R src accepts reads p st _ transfer
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at all
+  obtain ⟨wf, w, hw, hcw⟩ := FormsProof.acts_covered laws taken
+    (accepted_wellFormed R src accepts reads laws p st same) all.1 ⟨v, hp, hc⟩
   obtain ⟨_, he, hk⟩ := acts_keepConstants taken hw
   exact ⟨wf, storesFold_kept folds he hk, w, hw, hcw⟩
 

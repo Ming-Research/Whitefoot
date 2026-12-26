@@ -17,8 +17,8 @@ the first act that gave it.
 
 Three judgments use it: those of operations, subscripts and runs; the
 requirements of a call (`callArgView`); and the type invariants of a value
-(`judgeCarried`). `StateProof/OperandViews.lean` has the proofs and one
-application for each.
+(`judgeCarried`). The proofs are in `StateProof/OperandViews.lean`, and the
+applications to the three judgments in `StateProof/JudgedViews.lean`.
 -/
 
 namespace Kernel
