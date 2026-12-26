@@ -96,7 +96,7 @@ theorem step_arrival {m m0 : Machine SourcePt} {before : List (Machine SourcePt)
   exact mem
 
 /-- A start's arrival is at no member's point. -/
-theorem start_plain {m : Machine SourcePt} (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.code src))
     (ex : Execution (R.code src) env [m]) (none_ : NoneTaken m) {a : StepArrival SourcePt}
     (mem : a ∈ arrivalsAt (fromStart [m]) ([m].length - 1)) : a.frame.point.caller = none := by
   have reach := newest_reached ex
@@ -104,7 +104,7 @@ theorem start_plain {m : Machine SourcePt} (texts : ReaderTexts (R.code src).bas
     rw [← arrivalsAt_zero (fromStart_last m [])]
     exact mem
   obtain ⟨st, hst, _, rest, frames⟩ := mem_startArrivals mem
-  have stack := ((MemberStacks.good texts reach none_).stands st hst).stack
+  have stack := ((MemberStacks.good known reach none_).stands st hst).stack
   rw [frames] at stack
   cases called : a.frame.point.caller with
   | none => rfl
@@ -119,7 +119,7 @@ theorem start_plain {m : Machine SourcePt} (texts : ReaderTexts (R.code src).bas
 
 /-- `SiteStepsTake.launches`: a site's launch leaves the activation that
 reached it where it was. -/
-theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code src))
     (sites : SitesFormed (R.code src)) (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last)
     (formed : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (validity : ReadsTrace (R.setting src) (R.history src)) {m : Machine SourcePt}
@@ -140,7 +140,7 @@ theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.pa
   obtain ⟨arr, mem, rfl, rfl, enter, member⟩ := launch
   cases prior with
   | nil =>
-    rw [start_plain texts ex none_ mem] at member
+    rw [start_plain known ex none_ mem] at member
     cases member
   | cons m0 before =>
   have mem := step_arrival mem
@@ -148,7 +148,7 @@ theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.pa
   have reach0 := newest_reached earlier
   have reach := newest_reached ex
   obtain ⟨x, f0, callers, site, fn, ms, next, at_⟩ :=
-    MemberStacks.launched_at texts reach0 step none_ mem enter member
+    MemberStacks.launched_at known reach0 step none_ mem enter member
   obtain ⟨two, placed, g, fn_, each⟩ := sites site (List.mem_of_find?_eq_some at_.at_)
   obtain ⟨rest, first⟩ := SiteEdges.positions_cons two placed
   -- The strand stands at the first member's entry.
@@ -184,7 +184,7 @@ theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.pa
   obtain ⟨e, made⟩ := each f0.act site.first (by rw [first]; exact List.mem_cons_self)
   obtain ⟨s0, statement⟩ := SiteEdges.member_statement made
   have closed : (R.symbolic src).opens f0.point = [] := by
-    refine SiteEdges.opens_call (s := site) (f := g) (s0 := s0) reads ?_ phase ?_
+    refine SiteEdges.opens_call (s := site) (f := g) (s0 := s0) reads ?_ (.inl phase) ?_
     · rw [← inFn]
       exact fn_
     · rw [← atPos]
@@ -224,16 +224,10 @@ theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.pa
   refine ⟨settles, valid, took, follow, fun _ => ?_, fun started => ?_⟩
   · have empty : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) arr.frame.point arr.frame.act) arr.frame.point arr.frame.readAct = [] := by
-      refine no_slots (by rw [point]; rfl) ?_ ?_
-      · rw [act]
-        exact FirstReads.member_begins (c := R.code src) (fun g hg => FirstReads.reads_unhashed reads hg)
-          (by rw [point]; rfl) (by rw [point]; rfl) _ _ _
-      · intro g' t hg ht
-        rw [point] at hg ht
-        obtain rfl : g' = g := Option.some.inj (hg.symm.trans fn_)
-        obtain rfl : t = s0 := Option.some.inj (ht.symm.trans statement.at_)
-        rw [statement.kind]
-        decide
+      refine no_slots (.inl (by rw [point]; exact Nat.zero_lt_succ 3)) ?_
+      rw [act]
+      exact FirstReads.member_begins (c := R.code src) (fun g hg => FirstReads.reads_unhashed reads hg)
+        (by rw [point]; rfl) (by rw [point]; rfl) _ _ _
     intro st _ v _ _
     rw [empty]
     rfl

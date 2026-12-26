@@ -79,7 +79,7 @@ private theorem ends_valid {act : ActId} (name : String) : ∀ (new : List Event
 
 /-- The step from a machine at which a member's frame returns next, where it
 does not keep the strand's record. -/
-theorem return_step (texts : ReaderTexts c.base.params c.base.source) (reach : Reaches c env (Machine.start c) a)
+theorem return_step (known : SourceRows c) (reach : Reaches c env (Machine.start c) a)
     (none_ : NoneTaken a) {g : Frame SourcePt} (ready : Ready a s g) {act : ActId}
     (called : g.point.caller = some act) (returns : g.point.returnsMember = true) {from_ : StepSource}
     (step : stepAt c env a from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = a.strand? s)
@@ -89,7 +89,7 @@ theorem return_step (texts : ReaderTexts c.base.params c.base.source) (reach : R
       ∀ name, refValid n.trace (.binding act name) = refValid a.trace (.binding act name) := by
   obtain ⟨going, x, hs, active, owes, mode, callers, fr⟩ := ready
   have id : x.id = s := by simpa using List.find?_some hs
-  have stack := ((good texts reach none_).stands x (List.mem_of_find?_eq_some hs)).stack
+  have stack := ((good known reach none_).stands x (List.mem_of_find?_eq_some hs)).stack
   rw [fr] at stack
   obtain ⟨f, rest, eq, below⟩ := (parts stack).1 act called
   have member := member_frame stack called
@@ -211,7 +211,7 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- Where an activation arrives again and stood last at a member's return, the
 newest step is that return, from the machine before. -/
-theorem returned (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+theorem returned (known : MemberStacks.SourceRows (R.code src))
     (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m)
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt}
@@ -236,7 +236,7 @@ theorem returned (texts : ReaderTexts (R.code src).base.params (R.code src).base
   have ex' := execution_suffix _ made earlier ex (left.1.trans (List.suffix_cons _ _))
   have reach := newest_reached ex'
   obtain ⟨n, from_, sub, step, live, changed⟩ := left_changed ex left (arrives_any arrives) ready.1
-  obtain ⟨f', below, member, ready', store, valid⟩ := return_step texts reach
+  obtain ⟨f', below, member, ready', store, valid⟩ := return_step known reach
     (noneTaken_suffix prior m made earlier ex none_ (left.1.trans (List.suffix_cons _ _))) left.2.1
     (by rw [gp]; exact called) (by rw [gp]; exact returns) step live changed
     (bound_along (rows made) reach (.refl _))

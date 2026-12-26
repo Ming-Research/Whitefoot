@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.FirstFrames
@@ -342,9 +343,31 @@ private theorem siteRow_next {prm : RowParams} {src : Source} {s : SourceSite} {
         cases h
         exact ⟨g, last, target, fn, hp, ht, rfl⟩
 
+/-- What the rows of an accepted source's code rest on: its reader's own
+reasons have owners, its rows go on at points whose phase fits their
+statement, and at each of those the row stands as an accepted source's does. -/
+structure SourceRows (c : SiteCode) : Prop where
+  texts : ReaderTexts c.base.params c.base.source
+  settle : RowsSettle c c.Good
+  stand : ∀ {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {s : Tree}, c.Good pt → pt.caller = none →
+    c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+    (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
+    RowReasons.RowStands c.base.params c.base.source f pt s
+
+/-- Acceptance gives them, where the code's sites are formed. -/
+theorem SourceRows.of {ty : SourceTyping} (accepts : sourceRejections c.base.params c.base.source ty = [])
+    (formed : SitesFormed c) (texts : ReaderTexts c.base.params c.base.source) : SourceRows c :=
+  ⟨texts, siteCode_rowsSettle accepts formed (sitesFollow_of_formed formed) texts,
+    fun good plain fn info rows => SourceJoins.rows_stand accepts texts good plain fn info rows⟩
+
+/-- Each frame of a reached machine stands at such a point. -/
+theorem SourceRows.reached (known : SourceRows c) {env : Env} {m : Machine SourcePt}
+    (reach : Reaches c env (Machine.start c) m) : ∀ st ∈ m.strands, ∀ f ∈ st.frames, c.Good f.point :=
+  fun st mem => (SourceStops.settled known.settle reach st mem).1
+
 /-- At a point that is no member's a row goes on at such points, or launches
 a site, in every store. -/
-theorem plain_row (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+theorem plain_row (known : SourceRows c) {pt : SourcePt} (good : c.Good pt)
     (plain : pt.caller = none) {act : ActId} {r : StrandReach} {before after : Store} {events : List RowEvent}
     {ctl : Control SourcePt} (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     (ctl.Settled (·.caller = none) ∧ ctl.Straight) ∨
@@ -355,8 +378,8 @@ theorem plain_row (texts : ReaderTexts c.base.params c.base.source) {pt : Source
     have row : Code.rowAt c pt act = sourceRowWith (fun q _ => q) c.base.params c.base.source posInfo pt act :=
       SiteCode.rowAt_base site act
     rw [row] at run
-    exact .inl ⟨(RowReasons.sourceRowWith_ends (G := fun q : SourcePt => q.caller = none) texts (fun _ _ h => h)
-        posInfo plain act).exec run,
+    exact .inl ⟨(RowReasons.sourceRowWith_ends (G := fun q : SourcePt => q.caller = none) known.texts
+        (fun _ _ h => h) posInfo plain (known.stand good plain) act).exec run,
       own_execRow_finishes r (sourceRowWith_straight _ _ _ _ _ _) run⟩
   | some s =>
     right
@@ -378,7 +401,7 @@ theorem plain_row (texts : ReaderTexts c.base.params c.base.source) {pt : Source
     exact ⟨ms, next, s, g, last, target, rfl, rfl, List.mem_of_find?_eq_some site, points, fn, final, follows, eq⟩
 
 /-- A member's row makes its statement's call or returns. -/
-theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} {caller : ActId}
+theorem member_row (known : SourceRows c) {pt : SourcePt} {caller : ActId}
     (member : pt.caller = some caller) {act : ActId} {r : StrandReach} {before after : Store}
     {events : List RowEvent} {ctl : Control SourcePt}
     (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
@@ -409,8 +432,12 @@ theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : Sourc
       refine .inr ⟨entry, args, g, rfl, ?_, callee⟩
       have none_ : (PointReading.statement pt).caller = none := by
         simp [PointReading.statement, member]
-      have ends := (RowReasons.sourceRowWith_ends (mk := fun q _ => q) (G := fun q : SourcePt => q.caller = none) texts
-        (fun _ _ h => h) posInfo none_ caller).exec plain
+      have begins : (PointReading.statement pt).phase = 0 := by
+        simp [PointReading.statement, member, phase, discardPhase]
+      have good : c.Good (PointReading.statement pt) :=
+        .inl ⟨none_, by rw [begins]; show (0 : Nat) ≠ 10; decide, fun _ _ => .begin (.inl begins)⟩
+      have ends := (RowReasons.sourceRowWith_ends (mk := fun q _ => q) (G := fun q : SourcePt => q.caller = none)
+        known.texts (fun _ _ h => h) posInfo none_ (known.stand good none_) caller).exec plain
       exact ends.1
 
 /-! ## What a strand's record keeps -/
@@ -899,7 +926,8 @@ private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} 
     exact inOrder_leaves _ rfl members (Machine.emit_strands _ _ _) (emitted _ _ _) hm
       hs held id here hst fr gives
 
-private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env} {a : Machine SourcePt}
+private theorem own (known : SourceRows c) {env : Env} {a : Machine SourcePt}
+    (points : ∀ st ∈ a.strands, ∀ f ∈ st.frames, c.Good f.point)
     {s : StrandId} {e : List Effect} (h : stepStrand c env a s = .next n e) (none_ : NoneTaken n)
     (ha : AllStand c a.originsRun a) : Leaves c s a n := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
@@ -943,7 +971,8 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
             (congrArg (·.2.1) (applyControl_sites step no)).trans members
           cases caller : f.point.caller with
           | none =>
-            rcases plain_row texts caller row with
+            rcases plain_row known (points st (List.mem_of_find?_eq_some hs) f (by rw [fr]; exact List.mem_cons_self))
+              caller row with
               ⟨hk, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, _, gives⟩
             · refine .same (quiet ?_ h) (control h (keep ha strands) (runs_self a) hst' fr caller hk straight)
               rintro ⟨_, _, _, rfl⟩
@@ -951,7 +980,7 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
             · exact launched h members (keep ha strands) hs rfl (foundId hs : st.id = s) ⟨st, (strand?_same strands s).trans hs⟩
                 hst' fr gives none_
           | some act =>
-            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
+            rcases member_row known caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
             · refine .same (quiet ?_ h) (returned h (keep ha strands) hst' fr)
               rintro ⟨_, _, _, eq⟩
               cases eq
@@ -1161,7 +1190,7 @@ theorem host_produces {env : Env} {a : Machine SourcePt} {t : StrandId}
 
 /-- Every machine an execution reaches without a site's permission taken is
 `Good`. -/
-theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
+theorem good (known : SourceRows c) {env : Env}
     (reach : Reaches c env (Machine.start c) m) : NoneTaken m → Good c m := by
   refine reaches_invariant (c := c) (env := env) (fun m : Machine SourcePt => NoneTaken m → Good c m)
     (fun _ => start_good c) ?_ reach
@@ -1193,7 +1222,7 @@ theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
     simp only [stepBy, next] at by_
     split at by_
     · cases by_
-      have leaves : Leaves c s a n' := own texts next none_ was.stands
+      have leaves : Leaves c s a n' := own known (known.reached before_) next none_ was.stands
       exact Leaves.good before_ step rfl (by intro no; cases no) was leaves
     · cases by_
 
@@ -1220,16 +1249,16 @@ theorem Good.siteFrames (h : Good c m) : SiteFrames m := by
 end MemberStacks
 
 /-- A machine of an execution that takes no site's permission is one
-`SiteFrames` describes. Of the premises it takes only that the reasons a
-reader's own parameters give have owners. -/
+`SiteFrames` describes. Of the premises it takes only what the rows of an
+accepted source's code rest on. -/
 theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    {prior : List (Machine SourcePt)} (known : MemberStacks.SourceRows (R.code src))
     (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m) : SiteFrames m :=
-  (MemberStacks.good texts (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) none_).siteFrames
+  (MemberStacks.good known (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) none_).siteFrames
 
 theorem siteFramesStand : SiteFramesStand := by
   intro R _ _ src env premises _ m prior sofar
-  exact siteFrames_reached premises.rows.texts sofar.execution sofar.inOrder
+  exact siteFrames_reached (.of premises.accepts.contexts premises.contexts.sites premises.rows.texts) sofar.execution sofar.inOrder
 
 end DescribeProof
 
