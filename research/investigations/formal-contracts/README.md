@@ -128,13 +128,12 @@ probe. Halo and Firn gave the same counts on 7bbcf6afc (run 51902610785).
   `function_parameters::a_function_that_writes_many_places_keeps_the_lengths_it_promises`
   copies the two members' contracts and rows and is accepted.
 
-One form of range clause still stops a binding as unsupported: one whose guard
-or conclusion is a disjunction or a domain query, such as `forall room(k in
-0_u64..2_u64): a^[k] +defined 1_u64`. The derivation has no form for it
-anywhere, so it is no gap of bindings, and item 2126 is to give it one. In a
-parameter's or a member's contract the program stops where that is bound, and
-names the clause; in the supplied function's requirement it stops at the
-binding. No such binding is accepted. A member that is never bound is
+One form of range clause still stops a binding as unsupported: one that states
+a domain query, such as `forall room(k in 0_u64..2_u64): a^[k] +defined
+1_u64`. The derivation has no form for it anywhere, so it is no gap of
+bindings, and item 2126 is to give it one. In a member's contract the program
+stops at the clause, bound or not; in the supplied function's requirement it
+stops at the binding. A disjunction there is judged
 (`function_parameters::a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted`).
 
 `grow_vector_truncate` and `priority_queue_sift_sink_indexed` are accepted as

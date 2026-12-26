@@ -210,9 +210,10 @@ fn a_promise_over_a_range_owes_the_reads_of_its_ends_at_the_binding() {
     ]);
 }
 
-/// A range clause whose conclusion the derivation does not express stops the
-/// binding, on either side: neither accepted nor rejected. A comparison in
-/// its place is judged.
+/// A range clause that concludes a domain query, which the derivation does
+/// not express, stops the program on either side of a binding: neither
+/// accepted nor rejected. A comparison or a disjunction in its place is
+/// judged.
 #[test]
 fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
     let cells = "(a: &Array<u64, 2>) -> r: unit";
@@ -233,20 +234,25 @@ fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
     // The layout is made by the active grammar, which has neither conclusion.
     let place = "a^[k] <= 7_u64";
     let verdict = |items: String, conclusion: &str| judge(&format!("{}{MAIN}", laid_out(&items).replace(place, conclusion)), RuleSet::Draft);
-    // A member's own clause stops where the member is bound, and the supplied
-    // function's at the binding. Nothing owes the promise of a member that is
-    // never bound, and nothing uses it.
-    let mut stops = Vec::new();
-    for conclusion in ["a^[k] +defined 1_u64", "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)"] {
-        verdict(unbound(place), conclusion).expect("a member never bound");
-        for (side, items) in [("promised", promised(place)), ("required", required(place))] {
-            let failure = verdict(items, conclusion).expect_err(side);
-            assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{side}: {conclusion}: {failure}");
-            stops.push((side, failure.kind_name().map(str::to_owned)));
-        }
+    // A member's own clause stops where it is declared, bound or not, and the
+    // supplied function's at the binding.
+    let stops = [("unbound", unbound(place)), ("promised", promised(place)), ("required", required(place))].map(|(side, items)| {
+        let failure = verdict(items, "a^[k] +defined 1_u64").expect_err(side);
+        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{side}: {failure}");
+        (side, failure.kind_name().map(str::to_owned))
+    });
+    let expected = [("unbound", "RelationForm"), ("promised", "RelationForm"), ("required", "UnjudgedBinding")];
+    assert_eq!(stops, expected.map(|(side, kind)| (side, Some(kind.to_owned()))));
+    // The formal bounds each element by 9 where the function requires.
+    for (name, items, conclusion, rule) in [
+        ("a disjunction promised", promised(place), "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)", None),
+        ("a disjunction promised that need not hold", promised(place), "bor(a^[k] <= 4_u64, a^[k] >= 9_u64)", Some("REL-6")),
+        ("a disjunction required", required(place), "bor(a^[k] <= 4_u64, a^[k] <= 9_u64)", None),
+        ("a disjunction required that need not hold", required(place), "bor(a^[k] <= 4_u64, a^[k] >= 9_u64)", Some("REL-6")),
+    ] {
+        let failure = verdict(items, conclusion).err();
+        assert_eq!(failure.as_ref().map(|failure| failure.rule_id()), rule.map(Some), "{name}: {failure:?}");
     }
-    let expected = [("promised", "RelationForm"), ("required", "UnjudgedBinding")].map(|(side, kind)| (side, Some(kind.to_owned())));
-    assert_eq!(stops, [expected.clone(), expected].concat());
     assert_programs(vec![
         ("a comparison promised, unbound", format!("{}\nfn probe() -> r: unit pure {{ return unit; }}\n", unbound("a^[k] <= 9_u64")), Accepted),
         ("a comparison promised", promised("a^[k] >= 0_u64"), Accepted),
