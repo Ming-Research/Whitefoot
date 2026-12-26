@@ -108,7 +108,7 @@ what it concludes. A failure is REL-6 at the binding's entry, the interface
 member or the argument.
 
 The counts are of run 51932308742, on c5a89e319 with a temporary workflow and
-probe. The same programs gave the same counts on 7bbcf6afc (run 51902610785).
+probe. Halo and Firn gave the same counts on 7bbcf6afc (run 51902610785).
 
 - The draft's ledger: 4713 entries judged, 0 failed, 0 unsupported. Before the
   change, a binding with a range clause in either contract was unsupported.
