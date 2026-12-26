@@ -1,11 +1,24 @@
-# What the manual and the safety claims change at the switch
+# What the redesigned rules change in the manual
 
-These rules of `spec/next/kernel-spec.md` change what a program may write, or
-which rule a rejection cites, against the active specification. The manual
-(`docs/manual/`) and `docs/safety-claims.md` describe the active language and
-stay as they are until the draft becomes active (item 480); item 742 then
-brings them to the new rules with this list, which is deleted with
-`spec/next/`.
+These rules of the redesigned specification change what a program may write,
+or which rule a rejection cites, against the specification before it. The
+change that made it active (item 480) edited every entry the manual already
+had whose text or example stated a moved boundary, and brought
+`docs/safety-claims.md` over whole. Item 742 adds the entries that are still
+missing, from the rows below without a mark, and then deletes this list.
+
+Edited by the switch, by entry:
+
+| Entry | What changed |
+| --- | --- |
+| `01-program.md`, a result's name | the rejection is TYPE-6 |
+| `02-statements.md`, `for` over a half-open range | its ends are any `u64` values, an element or a field included |
+| `03-types.md`, `T: copy` | an `Array` without a written capacity is not copied |
+| `03-types.md`, generic recursion | the limit on the argument lists that arrive at one declaration [FN-12], without an example, since the smallest one is longer than 20 lines |
+| `04-storage.md`, `free_empty` and the window operations | an unproved requirement is rejected at REL-6 |
+| `08-functions.md`, the order of a row | the entries of each category in parameter order and then in the byte order of their paths |
+| `14-host.md`, guards | a statement names one ordinary object beside cancellation states, with an accepted and a rejected program |
+| `README.md` | the paragraph on what waits for the switch is gone |
 
 | Change | Rule | What to write |
 | --- | --- | --- |
@@ -14,7 +27,7 @@ brings them to the new rules with this list, which is deleted with
 | A relation is no side of `==` or `!=`, which compare two values: with `define below = x < y;`, `requires below == flag;` is rejected, and so are two relations compared and a domain query compared with a `Bool` | REL-1, REL-5 | the contracts chapter shows `requires bnot(bxor(below, flag is True));` accepted, `requires below == flag;` rejected at REL-5, and `requires flag == other;` over two `Bool` parameters accepted |
 | A relation holds at most 4096 expression nodes once its definitions are written out: a literal, a name, `entry`, each selection, subscript and measure, each operation, comparison and variant test is one, and parentheses and a definition's name are none. In a range clause each end of a range, each guard and each conclusion is counted on its own | REL-2, REL-5 | the contracts chapter states the limit and what it counts; a chain of `define`s that each double the one before reaches it at the eleventh |
 | An effect row states the entries of each category in the order of the parameters at their roots, and those of one parameter in the byte order of their paths, as `writes(rows.len), writes(rows.next)`; the repair is to reorder them | EFF-1 | the effects chapter shows a row over two parameters and two fields accepted in that order, and the same row in another order rejected at EFF-1 |
-| `free_empty` on a window not proved empty is rejected at REL-6, as any requirement not derived at a call is | OP-17, REL-6 | the rejected example of a window of `nodrop` elements in `docs/manual/04-storage.md` is marked `reject REL-6`, and the `OP-14` row of `docs/safety-claims.md` cites REL-6 beside it |
+| **Done.** `free_empty` on a window not proved empty is rejected at REL-6, as any requirement not derived at a call is | OP-17, REL-6 | the rejected example of a window of `nodrop` elements in `docs/manual/04-storage.md` is marked `reject REL-6`, and the `OP-14` row of `docs/safety-claims.md` cites REL-6 beside it |
 | A certificate step that is inactive at the current instance states nothing there and is no failure: a step that names a fact inactive there, and a step written as a comparison that orders no integers there, as `use (value <= value);` does at `Bool` | PRF-1, PRF-2, REL-3 | the proof chapter (`10-proof.md`) shows a generic function whose step one type needs and another type makes inactive, both accepted |
 | A certificate step may name a type's invariant, its first value being the value that has it, as `use small(values, i);` does. A named step whose range fact the state holds without a condition is not derived, so its values may be literals or values with no equal read, and its instance speaks of the content the fact speaks of: after a write it says nothing of the new content | PRF-1, PRF-2 | the proof chapter (`10-proof.md`) shows a step naming a type's range invariant accepted, a step at a literal value accepted, and a step over a requirement's fact after a write to its content that leaves a target about the new content rejected at REL-6 |
 | Whether a certificate is redundant, and whether a step repeats another, is judged once, of the function as written | FN-2, PRF-1 | the same chapter: a call with another type argument does not make a needed step redundant |
@@ -39,10 +52,10 @@ brings them to the new rules with this list, which is deleted with
 | `n * p` and `p * n` of one exact multiplication are one value: a certificate step written only to relate the two is refused as redundant, and a test that compares the two products as decided | STATE-3, PRF-1, OP-5 | the proof chapter (`10-proof.md`) shows a scaled step whose target names the product in the other order, accepted |
 | A subscript of a contract, an invariant or a certificate step may itself be read below a subscript, as in `a^[b^[i].len].len` | REL-1, REL-2, REL-6 | the contracts chapter shows it with `requires b^[i].len < a^.len;` accepted and without, rejected at REL-6 |
 | A definition may be a subscript whatever sum it names, `i * 2_u64` and `10_u64 - i` included | REL-1, REL-2, REL-6 | the same chapter: `define at = i * 2_u64;` with `source^[at].len` accepted where the requirements bound `at`, and rejected at REL-6 where they do not |
-| Either end of a counted loop's range may be any `u64` value, an element or a writable field included, and a measure below a computed subscript; its subscripts are owed like any other | GRAM-13, STATE-5, OP-4 | the `for` entry of `02-statements.md` also shows an end read from an element: `for (k in 0_u64..d^[i])` with `d: &[u64]`, accepted with `requires i < d^.len;` and rejected at OP-4 without it |
-| A result named as a parameter, a definition or another result is rejected at TYPE-6 | TYPE-6 | the rejected example of `01-program.md` is marked `reject TYPE-6` |
+| **Done.** Either end of a counted loop's range may be any `u64` value, an element or a writable field included, and a measure below a computed subscript; its subscripts are owed like any other | GRAM-13, STATE-5, OP-4 | the `for` entry of `02-statements.md` also shows an end read from an element: `for (k in 0_u64..d^[i])` with `d: &[u64]`, accepted with `requires i < d^.len;` and rejected at OP-4 without it |
+| **Done.** A result named as a parameter, a definition or another result is rejected at TYPE-6 | TYPE-6 | the rejected example of `01-program.md` is marked `reject TYPE-6` |
 | A contract whose postconditions cannot hold together where every requirement does is rejected at its declaration; the requirements, the range clauses and the invariants of the parameters' and results' types count, and requirements that no call can meet reject nothing | CALL-6, REL-3 | the contracts chapter shows `requires 5_u64 <= x; ensures r <= 3_u64; ensures x <= r;` rejected at CALL-6, and the same without one of the postconditions accepted; and a function returning a struct that promises `start <= end` with `ensures s.end < s.start;`, rejected at CALL-6 |
-| An atomic statement names at most one ordinary object, and any number of cancellation states beside it, which it only reads. A second ordinary object is rejected, also through a read-only handle, and so are a write of the flag and a binding that nothing names | SHARE-2, TYPE-12 | the concurrency chapter shows `atomic work = &ready, state = &stop when bor(work^, state^.fired)` accepted, with `stop` from `cancel_state`, and beside it two ordinary objects, `set state^.fired = True()` and an unnamed `state`, each rejected at SHARE-2. `docs/manual/14-host.md` drops its sentence that one `atomic` names only one shared object, and its guard waits for data or the cancellation |
+| **Done.** An atomic statement names at most one ordinary object, and any number of cancellation states beside it, which it only reads. A second ordinary object is rejected, also through a read-only handle, and so are a write of the flag and a binding that nothing names | SHARE-2, TYPE-12 | the concurrency chapter shows `atomic work = &ready, state = &stop when bor(work^, state^.fired)` accepted, with `stop` from `cancel_state`, and beside it two ordinary objects, `set state^.fired = True()` and an unnamed `state`, each rejected at SHARE-2. `docs/manual/14-host.md` drops its sentence that one `atomic` names only one shared object, and its guard waits for data or the cancellation |
 | `cancel_fire` reads its source: a function that fires through a `source: &CancelSource` parameter declares `reads(source)`, and `writes(source)` is rejected; a function with two such parameters takes one source for both | PRE-2, EFF-2 | the host chapter (`14-host.md`), in its entry on cancellation, shows the helper accepted with `reads(source)` and rejected with `writes(source)`, as `pre2-pos-a-helper-that-fires-reads-its-source` and `pre2-neg-a-helper-that-fires-writes-its-source` in `tests/conformance/next/` have it |
 | A cancellation state cannot be copied out of a statement: `let c = state^;` is rejected at OWN-16 | PRE-2, OWN-16 | the same chapter says that a program reads `state^.fired` and keeps the `Bool` |
 | A `&[T]` or `&Run<T>` parameter carries its elements' invariants: the caller proves them, the function may use them, and it proves them again before it returns once it has written the range | INV-2, REL-3 | the types chapter, where it treats type invariants, shows a function that sets one element of a `&[Sealed]` to a value its invariant admits, after which the caller hands the whole container on, accepted; and one that leaves the element broken, rejected at REL-6 at its return |
