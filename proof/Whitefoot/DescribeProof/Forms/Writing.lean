@@ -302,9 +302,11 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (kind : pi.stmt.prod = "set_stmt") {p e : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
     (within : Walked fn f.point.pos written p) (place : p.prod = "place") (expr : pi.stmt.kids.find? (·.prod == "expr") = some e)
     (inside : (f.point.pos, written e) ∈ typedExprs fn) (update : updateOf (R.params src) (R.source src) pi.stmt = none)
+    (updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
+    (library : instanceOf? (R.params src) (R.source src) name none e = none)
     (spare : Spare R src m f strand)
     (unnamed : ∀ done, OnEdge R src f st0 done → ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ displacedName)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
@@ -337,8 +339,8 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       have stood := begun.stood
       revert stood
       rw [edges]
-      simp only [stmtRow, early0, kind, target, expr, update, call, object, next, row.scope, row.fuels, BEq.rfl,
-        Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
+      simp only [stmtRow, early0, kind, target, expr, update, updated, call, object, library, next, row.scope,
+        row.fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
       intro stood
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
         edge_.before stood ?_
@@ -386,6 +388,7 @@ theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     (inside : (f.point.pos, written e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
+    (library : instanceOf? (R.params src) (R.source src) name none e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -407,8 +410,8 @@ theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     have stood := begun.stood
     revert stood
     rw [edges]
-    simp only [stmtRow, early0, kind, init, expr, call, object, row.scope, row.fuels, Nat.reduceBEq, Bool.or_self,
-      Bool.false_eq_true, ↓reduceIte]
+    simp only [stmtRow, early0, kind, init, expr, call, object, library, row.scope, row.fuels, Nat.reduceBEq,
+      Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood ?_
@@ -521,6 +524,7 @@ theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 
     (inside : (f.point.pos, written c) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) c = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
+    (library : instanceOf? (R.params src) (R.source src) name none c = none)
     (typed : ∀ tag acts v, exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       tag c = some (acts, v) →
         (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
@@ -544,7 +548,7 @@ theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ (typed _ _ _ gives) begun
     · simp only [stmtEdges, early0, test, form, expr, declared, gives, Option.getD_none, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
-    · simp only [stmtRow, early0, kind, expr, call, object, next, row.scope, row.fuels, BEq.rfl,
+    · simp only [stmtRow, early0, kind, expr, call, object, library, next, row.scope, row.fuels, BEq.rfl,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
 
 /-- A binding whose initializer is a conditional. -/
@@ -555,6 +559,7 @@ theorem value_if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
     (inside : (f.point.pos, written c) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) c = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
+    (library : instanceOf? (R.params src) (R.source src) name none c = none)
     (typed : ∀ tag acts v, exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       tag c = some (acts, v) →
         (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
@@ -577,8 +582,8 @@ theorem value_if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ (typed _ _ _ gives) begun
     · simp only [stmtEdges, early0, test', form, expr, declared, gives, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
-    · simp only [stmtRow, early0, kind, bound, form, test, expr, call, object, next, row.scope, row.fuels, BEq.rfl,
-        Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
+    · simp only [stmtRow, early0, kind, bound, form, test, expr, call, object, library, next, row.scope, row.fuels,
+        BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
 
 end Writing
 

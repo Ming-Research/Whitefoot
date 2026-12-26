@@ -36,6 +36,7 @@ import Whitefoot.Prelude.Records
 import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
+import Whitefoot.Prelude.LinkedSource
 import Whitefoot.Prelude.Statements
 import Whitefoot.Prelude.ReadData
 import Whitefoot.Prelude.ReadBytes
@@ -245,10 +246,15 @@ import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceSitesFormed
+import Whitefoot.SourceSitesFollow
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
+import Whitefoot.BodyPositions
 import Whitefoot.SourceNames
+import Whitefoot.OperandMoves
 import Whitefoot.SourceViews
+import Whitefoot.SourceStarts
+import Whitefoot.SourceGuards
 import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
@@ -515,6 +521,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.StepReasons
+import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
@@ -590,6 +597,7 @@ import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceRowsRealize
 import Whitefoot.SourceArguments
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.PremiseForms
@@ -626,6 +634,7 @@ import Whitefoot.ConcurrencyProof.OutsideHandles
 import Whitefoot.ConcurrencyProof.HandlesFaithful
 import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
+import Whitefoot.ConcurrencyProof.SourceMembers
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
@@ -1239,6 +1248,14 @@ import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
+import Whitefoot.ConcurrencyProof.StatementStops
+import Whitefoot.ConcurrencyProof.OwedJoins
+import Whitefoot.ConcurrencyProof.OwedEdges
+import Whitefoot.ConcurrencyProof.SourceTails
+import Whitefoot.ConcurrencyProof.JoinsOwed
+import Whitefoot.ConcurrencyProof.OwedPoints
+import Whitefoot.ConcurrencyProof.OwedRows
+import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
@@ -1338,6 +1355,13 @@ import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
+import Whitefoot.ValidityDigest
+import Whitefoot.ValidityDigestProof
+import Whitefoot.ChapterSetting
+import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingLaws
+import Whitefoot.WholeCaseSettings
 
 /-!
 The model of the redesigned specification in `spec/next/`
