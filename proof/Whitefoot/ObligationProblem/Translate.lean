@@ -1631,6 +1631,98 @@ def Env.reached (E : Env σ) : List (SNode σ) :=
   (E.st.nodes.foldl (fun (acc : List String × List (SNode σ)) n =>
     if acc.1.contains n.name then (acc.1 ++ n.reads, acc.2 ++ [n]) else acc) (seeds, [])).2
 
+/-- What a translation gives, an empty list where it gives nothing. -/
+def orNone {α : Type} : Tr σ (List α) → List α
+  | .ok l => l
+  | .error _ => []
+
+/-! ### Parts that versions leave as they were
+
+A step leaves each part of a root beside the place it changes, and versions that
+all pass one value to a join give it that value, whatever condition each was made
+under [STATE-3, STATE-4]. The definition of a conditional or a joined version says
+so of one choice at a time, and one choice says nothing through another [DER-1].
+So the problem states of each part it reads that it is the same part of the older
+version that holds it, found from the versions' definitions alone. -/
+
+/-- The definitions of the problem's versions, a node's before those of the nodes
+it reads. -/
+def Env.defs (E : Env σ) : List (Nat × VerDef) := E.reached.flatMap fun n => orNone (verTr E n)
+
+/-- Whether a path parts from a place at a step both select differently, whatever
+the subscripts before it are. -/
+def partsFrom : List Der.Step → List Der.Step → Bool
+  | .sel a :: place, .sel b :: q => if a = b then partsFrom place q else true
+  | .sub _ :: place, .sub _ :: q => partsFrom place q
+  | .sel _ :: _, .sub _ :: _ | .sub _ :: _, .sel _ :: _ => true
+  | _, _ => false
+
+/-- The version that holds the part of the version `v`, by the list `m`. -/
+def seenAs (m : List (Nat × Nat)) (v : Nat) : Nat := (m.lookup v).getD v
+
+/-- The older version that holds the part at `q` of a version with this
+definition, given what `m` says of the versions the definition names. -/
+def leftBy (q : List Der.Step) (m : List (Nat × Nat)) : VerDef → Option Nat
+  | .write old place _ => if partsFrom place q then some (seenAs m old) else none
+  | .joined _ (some v :: vs) => if vs.all fun w => w.any fun u => seenAs m u == seenAs m v then some (seenAs m v) else none
+  | .joined .. => none
+  | .kept old changed => if changed.any (·.covers (q.map Der.Step.shape)) then none else some (seenAs m old)
+
+/-- For the versions that leave the part at `q` as it was, the oldest that holds
+it, in one pass over the definitions. -/
+def leftAs (defs : List (Nat × VerDef)) (q : List Der.Step) : List (Nat × Nat) :=
+  defs.foldr (fun d m => match leftBy q m d.2 with
+    | some u => (d.1, u) :: m
+    | none => m) []
+
+/-- The oldest version, and the path there, that holds the part of `v` at `q`,
+through versions that are copies too. -/
+def leftOrigin (defs : List (Nat × VerDef)) : Nat → Nat → List Der.Step → Nat × List Der.Step
+  | 0, v, q => (v, q)
+  | n + 1, v, q =>
+    match defs.find? (·.1 == seenAs (leftAs defs q) v) with
+    | some (_, .write _ [] (.read w p)) => leftOrigin defs n w (p ++ q)
+    | _ => (seenAs (leftAs defs q) v, q)
+
+/-- The parts a read of `v` along `q` depends on: itself, and where a choice is
+left open, what each of its cases passes. -/
+def leftSources (defs : List (Nat × VerDef)) (v : Nat) (q : List Der.Step) : List (Nat × List Der.Step) :=
+  let x := leftOrigin defs defs.length v q
+  (v, q) :: match defs.find? (·.1 == x.1) with
+    | some (_, .joined _ vs) => vs.filterMap fun w => w.map fun w =>
+      match defs.find? (·.1 == w) with
+      | some (_, .write _ [] (.read u p)) => (u, p ++ x.2)
+      | _ => (w, x.2)
+    | _ => []
+
+/-- Each of these parts with the one it is, where the definitions `plain`, those
+of the versions that are no choice, do not lead there. -/
+def leftPairs (defs plain : List (Nat × VerDef)) (v : Nat) (q : List Der.Step) :
+    List ((Nat × List Der.Step) × (Nat × List Der.Step)) :=
+  (leftSources defs v q).filterMap fun y =>
+    let z := leftOrigin defs defs.length y.1 y.2
+    if z = y ∨ z = leftOrigin plain plain.length y.1 y.2 then none else some (y, z)
+
+/-- The versions that are no choice. -/
+def plainDefs (defs : List (Nat × VerDef)) : List (Nat × VerDef) :=
+  defs.filter fun d => match d.2 with
+    | .joined .. => false
+    | _ => true
+
+/-- That what an atom reads is what the older version holds. -/
+def leftTr (E : Env σ) (defs plain : List (Nat × VerDef)) : Key → Tr σ (List Lit)
+  | .read v p => (leftPairs defs plain v p).mapM fun e => do
+    let a ← E.key (.read e.1.1 e.1.2)
+    let b ← E.key (.read e.2.1 e.2.2)
+    return .eq (Affine.var a - Affine.var b)
+  | _ => .ok []
+
+/-- These equalities for each read of the problem. -/
+def Env.leftFacts (E : Env σ) : List Lit :=
+  let ds := E.defs
+  let ps := plainDefs ds
+  E.keys.flatMap fun k => orNone (leftTr E ds ps k)
+
 /-- One round of filling the lists. A label a later translation adds can give
 an earlier one more to say, so there are several. -/
 def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) : Env σ :=
@@ -1648,12 +1740,10 @@ def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Sta
   let E := settleEach presentTr E.st.facts E
   let E := settleEach copiedTr E.st.facts E
   let E := settleEach joinedFact E.st.joins E
+  let ds := E.defs
+  let ps := plainDefs ds
+  let E := settleEach (leftTr · ds ps) E.keys E
   settleEach (fun E k => joinTr E [] [] 0 k) E.keys E
-
-/-- What a translation gives, an empty list where it gives nothing. -/
-def orNone {α : Type} : Tr σ (List α) → List α
-  | .ok l => l
-  | .error _ => []
 
 /-- Whether a read's path, or a literal, names only atoms below a number. -/
 def Key.below (i : Nat) : Key → Bool
@@ -1792,7 +1882,7 @@ def Env.facts (E : Env σ) (rs : List (Der.Atom × Int × Int)) (facts : List Fa
       (E.st.facts.filterMap fun f => (copiedTr E f).toOption) ++
       (E.st.joins.filterMap fun e => (joinedFact E e).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
     (ns.flatMap fun n => orNone (exTr E n)) ++ E.links ++
-    ((more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).filter (!inRanges rs ·)).map ([], ·))
+    ((more ++ orNone (typedFacts E) ++ E.leftFacts ++ ns.flatMap fun n => orNone (nodeFacts E n)).filter (!inRanges rs ·)).map ([], ·))
 
 /-- The values each fact and each range fact names, with its condition. -/
 def namedUnder (fs : List (List Lit × Lit)) (ss : List Schema) : List (List Lit × List Der.Atom) :=
@@ -1813,7 +1903,7 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
     reads := E.keys.zipIdx.filterMap fun (k, i) => match k with
       | .read v p => some ⟨i, v, p⟩
       | _ => none,
-    vers := ns.flatMap fun n => orNone (verTr E n),
+    vers := E.defs,
     truths := ns.flatMap fun n => orNone (truthTr E n),
     joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named ls i k).toOption).join,
     goal, next := localBase + 4096 }

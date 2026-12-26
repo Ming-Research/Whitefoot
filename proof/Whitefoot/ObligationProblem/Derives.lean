@@ -246,11 +246,17 @@ def heldUnder (st : State σ) (us : List ReadUse) (ask : List Stated → List St
     let hs := hs ++ heldOf st us (ask hs) pre [] (b.lo.readUses pre ++ b.hi.readUses pre)
     if ask hs [] (endsOwed pre b) then heldUnder st us ask c hs (pre ++ [b]) rest else hs
 
-/-- The same of a clause that may have no binders. -/
+/-- The reads a clause makes under binders their terms do not name. -/
+def closedUses (s : Stated) : List ReadUse :=
+  s.readUses.filter fun u => !u.term.names.any fun x => u.scope.any (·.var == x)
+
+/-- The same of a clause that may have no binders. What is known of a read that
+names no binder is stated outside them all: as a clause over a binder that no
+read of it selects, it would have no instance [DER-1]. -/
 def heldIn (st : State σ) (us : List ReadUse) (ask : List Stated → List Stated → Stated → Bool) (hs : List Stated) :
     Stated → List Stated
   | .rel r => hs ++ heldOf st us (ask hs) [] [] (r.readUses [])
-  | .range c => heldUnder st us ask c hs [] c.binders
+  | .range c => heldUnder st us ask c (hs ++ heldOf st us (ask hs) [] [] (closedUses (.range c))) [] c.binders
 
 /-- Whether a clause is derived from premises, with what is known of its reads
 through a reference parameter. -/

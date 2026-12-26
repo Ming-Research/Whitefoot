@@ -711,11 +711,17 @@ def direct (s : St) : St := callContinuation stSetting (s.applyAll [.form "rd" "
 /-- The branch alone, read in the root. -/
 def plainJoin : St := later "inner" (acts [set_ "w" "secret" "one" "w1"]) fork
 #guard derived plainJoin (is (hi (n "w")) 7)
-/-- And a second one, with no reference: `w.hi` is one value on every path [STATE-3,
-STATE-4], and each join is a choice of its own here. -/
+#guard !derived plainJoin (is (hi (n "w")) 6)
+/-- And a second one, with no reference. -/
 def joinTwice : St := join stSetting "K2" plainJoin
   [plainJoin.applyAll [.branch "small" true "t3", set_ "w" "secret" "one" "w2"], plainJoin.applyAll [.branch "small" false "e3"]]
-#guard limit joinTwice (is (hi (n "w")) 7)
+#guard derived joinTwice (is (hi (n "w")) 7) && derived joinTwice (is (lo (n "w")) 6)
+#guard !derived joinTwice (is (hi (n "w")) 6)
+/-- The second branch changes `w.hi`: only what both of its paths hold is known. -/
+def joinLowered : St := join stSetting "K2" plainJoin
+  [plainJoin.applyAll [.branch "small" true "t3", set_ "w" "hi" "one" "w2"], plainJoin.applyAll [.branch "small" false "e3"]]
+#guard derived joinLowered (atMost (hi (n "w")) 7) && derived joinLowered (is (lo (n "w")) 6)
+#guard !derived joinLowered (is (hi (n "w")) 7) && !derived joinLowered (atMost (hi (n "w")) 6)
 
 end Later
 

@@ -730,7 +730,9 @@ theorem heldIn_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : F
     refine heldIn_owed laws hm hsrc hask ss _ ?_
     cases s with
     | rel r => exact hh.append (heldOf_owed laws hm hsrc (hask hs hh) (bs := []) (gs := []) trivial _)
-    | range c => exact heldUnder_owed laws hm hsrc hask c c.binders hs [] hh trivial
+    | range c =>
+      exact heldUnder_owed laws hm hsrc hask c c.binders _ []
+        (hh.append (heldOf_owed laws hm hsrc (hask hs hh) (bs := []) (gs := []) trivial _)) trivial
 
 end Frame
 

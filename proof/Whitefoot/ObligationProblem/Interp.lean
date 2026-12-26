@@ -60,7 +60,9 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
     | .ver (.joined j ins) =>
       match (v.took j).bind (ins[·]?) with
       | some y => g y
-      | none => fun _ => 0
+      | none => match ins with
+        | y :: _ => g y
+        | [] => fun _ => 0
     | .ver (.cond c choice chosen other) => if v.holds c && choiceHolds M choice then g chosen else g other
     | .ver (.header ..) =>
       match E.headerKept n with
@@ -163,7 +165,10 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
         | _ => rfl
       · next j ins =>
         cases hy : (v.took j).bind (ins[·]?) with
-        | none => rfl
+        | none =>
+          cases ins with
+          | nil => rfl
+          | cons y rest => exact h y List.mem_cons_self
         | some y =>
           obtain ⟨i, _, hi⟩ := rel_bind_some hy
           dsimp only
