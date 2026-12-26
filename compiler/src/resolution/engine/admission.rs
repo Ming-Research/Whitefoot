@@ -58,11 +58,11 @@ pub(super) fn check_clause_blocks(
 pub(super) fn check_heap_declaration(
     topology: &FinalizedTopology,
     scopes: &ScopeBuild,
-    module_program: bool,
+    bundle: &crate::SourceBundle,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     // [MOD-9] a module program admits no `heap_decl` at any position; that
     // judgment is the module-form check's.
-    if module_program {
+    if bundle.is_module_program() {
         return Ok(None);
     }
     let items = topology
@@ -82,7 +82,9 @@ pub(super) fn check_heap_declaration(
             continue;
         }
         return Ok(Some(ResolutionIssue {
-            rule: ResolutionRule::Gram2,
+            rule: bundle
+                .rule_set()
+                .select(ResolutionRule::Gram2, ResolutionRule::Prog4),
             origin,
             kind: ResolutionIssueKind::MisplacedHeapDeclaration {
                 admitted: admitted.clone(),

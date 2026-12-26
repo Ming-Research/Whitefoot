@@ -307,10 +307,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     if let Some(issue) = check_heap_declaration(
         topology,
         &scopes,
-        syntax
-            .classified_bundle()
-            .source_bundle()
-            .is_module_program(),
+        syntax.classified_bundle().source_bundle(),
     )? {
         return Err(BuildStop::Issue(Box::new(issue)));
     }

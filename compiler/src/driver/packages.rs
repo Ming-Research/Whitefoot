@@ -190,10 +190,11 @@ fn load_module_program_graph(
         graph_path,
         &bytes,
         limits,
+        rules,
         formatting,
     )?];
     let mut walking = vec![0];
-    walk(&mut packages, 0, &mut walking, limits, formatting)?;
+    walk(&mut packages, 0, &mut walking, limits, rules, formatting)?;
     assign_labels(&mut packages);
 
     let registered = packages
@@ -225,7 +226,7 @@ fn load_module_program_graph(
             },
         )
         .map_err(graph_compiler_failure)?
-        .map_err(|issue| rejection(&package.bundle, &issue, rules))?;
+        .map_err(|issue| rejection(&package.bundle, &issue))?;
         formed.push(FormedPackage {
             package: kind,
             label: package.label.clone(),
@@ -252,6 +253,7 @@ fn walk(
     place: usize,
     walking: &mut Vec<usize>,
     limits: CompilerLimits,
+    rules: RuleSet,
     formatting: bool,
 ) -> Result<(), ModuleProgramFailure> {
     let written = packages[place].written.clone();
@@ -263,7 +265,6 @@ fn walk(
                     coordinate: binding.coordinate,
                     kind,
                 },
-                RuleSet::default(),
             ))
         };
         let mut reached = packages[place].root.clone();
@@ -316,11 +317,12 @@ fn walk(
                 &graph_path,
                 &bytes,
                 limits,
+                rules,
                 formatting,
             )?;
             packages.push(loaded);
             walking.push(target);
-            walk(packages, target, walking, limits, formatting)?;
+            walk(packages, target, walking, limits, rules, formatting)?;
             walking.pop();
         }
     }
@@ -356,7 +358,8 @@ fn assign_labels(packages: &mut [LoadedPackage]) {
 }
 
 /// Reads one graph record through the syntax stages and its bindings'
-/// forms [MOD-1, MOD-11].
+/// forms [MOD-1, MOD-11], its rejections citing `rules`.
+#[allow(clippy::too_many_arguments)]
 fn load(
     root: PathBuf,
     identity: PathBuf,
@@ -364,6 +367,7 @@ fn load(
     graph_path: &Path,
     bytes: &[u8],
     limits: CompilerLimits,
+    rules: RuleSet,
     formatting: bool,
 ) -> Result<LoadedPackage, ModuleProgramFailure> {
     let display = graph_path.display().to_string();
@@ -388,12 +392,12 @@ fn load(
     let input = formatted
         .as_ref()
         .map_or(input, |file| input.with_bytes(&file.bytes));
-    let bundle = SourceBundle::with_limits(&[input], limits.source)
+    let bundle = SourceBundle::with_limits_under(&[input], limits.source, rules)
         .map_err(CompilationFailure::source_envelope)?;
     let canonical = canonical_syntax(&bundle, limits, true)?;
     let written = graph_bindings(&canonical)
         .map_err(graph_compiler_failure)?
-        .map_err(|issue| rejection(&bundle, &issue, RuleSet::default()))?;
+        .map_err(|issue| rejection(&bundle, &issue))?;
     Ok(LoadedPackage {
         root,
         identity,
@@ -414,12 +418,12 @@ fn identity_of(path: &Path) -> Result<PathBuf, DiscoveryFailure> {
     })
 }
 
-/// A graph rejection at its record [MOD-1, MOD-11]. What a graph's bindings
-/// break has one rule in every set; what its rows break is cited by `rules`.
-fn rejection(bundle: &SourceBundle, issue: &GraphIssue, rules: RuleSet) -> CompilationFailure {
+/// A graph rejection at its record [MOD-1, MOD-11], citing the rules the
+/// record was read under.
+fn rejection(bundle: &SourceBundle, issue: &GraphIssue) -> CompilationFailure {
     CompilationFailure::at_source(
         CompilationStage::ModuleGraph,
-        issue.rule_id(rules),
+        issue.rule_id(bundle.rule_set()),
         issue,
         bundle,
         issue.coordinate(),
