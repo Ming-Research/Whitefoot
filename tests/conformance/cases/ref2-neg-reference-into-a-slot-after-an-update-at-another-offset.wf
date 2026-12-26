@@ -1,0 +1,29 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+const later: Array<u8, 2> =[7_u8, 8_u8];
+
+fn renew(old: Box<Array<u8, 2>>, seen: &Box<Array<u8, 2>>) -> result: Box<Array<u8, 2>> pure {
+  return box_new::<Array<u8, 2>>(value: later);
+}
+
+fn after(v: &Slots<Box<Array<u8, 2>>, 2>, other: &Box<Array<u8, 2>>, i: u64, j: u64) -> result: u8 writes(v) contract {
+  requires v^.len == 2_u64;
+  requires i < 2_u64;
+  requires j < 2_u64;
+  ensures v^.len == 2_u64;
+} {
+  let kept = &v^[j].inner;
+  set v^[i] = renew(old: move v^[i], seen: other);
+  return kept^[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = slots_new::<Box<Array<u8, 2>>, 2>();
+  let first = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move first);
+  let second = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move second);
+  let other = box_new::<Array<u8, 2>>(value: names);
+  let distinct = after(v: &v, other: &other, i: 0_u64, j: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}

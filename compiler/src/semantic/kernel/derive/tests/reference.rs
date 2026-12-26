@@ -169,9 +169,7 @@ impl<'p> Reference<'p> {
                 let left = choice
                     .alternatives
                     .iter()
-                    .filter(|case| {
-                        !case.iter().any(|literal| set.literals.contains(&literal.complement())) && !self.clash(set, case)
-                    })
+                    .filter(|case| !self.clash(set, case))
                     .collect::<Vec<_>>();
                 match left.as_slice() {
                     [] => return true,
@@ -329,25 +327,17 @@ fn the_decision_is_the_one_the_draft_s_sentences_give() {
 
 /// [`rich`] with conditions that name earlier ones, and most of its instances
 /// under one of them. Some alternatives are given, and some instances
-/// contradict a given literal, so that conditions decide problems. No given
-/// exclusion or inclusion is an alternative: the theory step holds neither
-/// contradictory with its negation, so the draft's sentences do not find it
-/// entailed, and the checker does.
+/// contradict a given literal, so that conditions decide problems.
 fn layered(stream: &mut Stream) -> Problem {
     let mut problem = rich(stream);
     let given = problem.given.iter().map(|given| given.literal.clone()).collect::<Vec<_>>();
-    let compared = given
-        .iter()
-        .filter(|literal| !matches!(literal.rel, Rel::Excluded(_) | Rel::Included(_)))
-        .cloned()
-        .collect::<Vec<_>>();
     let count = problem.atoms.len();
     for number in 0..1 + stream.next(5) as usize {
         let alternatives = (0..1 + stream.next(3))
             .map(|_| {
                 let further = (number > 0 && stream.next(2) == 0).then(|| stream.next(number as u64) as usize);
-                let literal = if stream.next(2) == 0 && !compared.is_empty() {
-                    compared[stream.next(compared.len() as u64) as usize].clone()
+                let literal = if stream.next(2) == 0 && !given.is_empty() {
+                    given[stream.next(given.len() as u64) as usize].clone()
                 } else {
                     literals(stream, count, true, 1).remove(0)
                 };

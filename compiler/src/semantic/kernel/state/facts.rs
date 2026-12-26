@@ -92,7 +92,8 @@ pub(crate) enum Fact {
     Guarded { condition: ConditionId, fact: Arc<Fact> },
     /// `fact` holds where `guard` holds: a result fact after "when G:"
     /// [OP-17], a routed postcondition where its result holds its variant
-    /// [CALL-6], or a join's bound of a part in a payload where the joined
+    /// [CALL-6], the bound of a measure a relation reads below a payload
+    /// [STATE-2], or a join's bound of a part in a payload where the joined
     /// holder is of the part's variant [STATE-4]. The derivation judges the
     /// guard wherever the fact is read.
     When { guard: Box<Fact>, fact: Box<Fact> },
@@ -120,9 +121,11 @@ pub(crate) enum Fact {
     /// gives a later join no state form; a bound the join also carries does,
     /// as a [`Carried`] form.
     Bound { relation: Relation<ValueId> },
-    /// A measure's bound by the one beside it, given where a value that is no
-    /// read of its own is read [STATE-2]. It connects the two as a relation
-    /// does, and gives a later join no state form.
+    /// What a measure's cell states of it: the constant it is, and its bound
+    /// by the measure beside it, given where a statement or a relation reads
+    /// the measure or a storage row changes it [STATE-2, MSR-1]. It connects
+    /// its values as a relation does, and gives a later join no state form
+    /// [STATE-4].
     Measured { relation: Relation<ValueId> },
 }
 
@@ -586,9 +589,16 @@ impl State<'_> {
     }
 
     /// Whether `value` was not yet said to be at most `bound` from `point`
-    /// on by a relation that reads it there [STATE-2]; it is from here.
-    pub(crate) fn first_bounded(&mut self, point: Point, value: ValueId, bound: ValueId) -> bool {
-        self.bounded.insert((point, value, bound))
+    /// on, where `guard`'s value holds its variant, by a relation that reads it
+    /// there [STATE-2]; it is from here.
+    pub(crate) fn first_bounded(
+        &mut self,
+        point: Point,
+        value: ValueId,
+        bound: ValueId,
+        guard: Option<(ValueId, u32)>,
+    ) -> bool {
+        self.bounded.insert((point, value, bound, guard))
     }
 
     /// Adds a fact that holds on `edge` [STATE-2]: it enters its target

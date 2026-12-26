@@ -1027,7 +1027,10 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// [STATE-2, TYPE-12] what a measure's cell states of it in every state,
     /// against the measure beside it at the same version, wherever it is read:
-    /// a program's read, a requirement's, a call's or an exit's. It is no
+    /// a program's read, a requirement's, a call's or an exit's. A read's own
+    /// fact (`Fact::Measured`) states the bound too; this gives it of the
+    /// measures no read names, such as one a definition or an instance of a
+    /// range fact brings in, and the cases of a page count. It is no
     /// join's bound and no type's range, so it connects the two. A window's
     /// length and head are at most its capacity. A page count is at most the
     /// length, and with `cases` it is zero where the length is zero and above
