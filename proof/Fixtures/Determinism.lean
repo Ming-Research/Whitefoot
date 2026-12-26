@@ -361,11 +361,6 @@ def countsSame (a b : Counts) : Bool :=
   a.acts == b.acts && a.started == b.started && a.creations == b.creations &&
     a.inputs == b.inputs && a.hostCalls == b.hostCalls && a.sites == b.sites
 
-/-- Two lists of a member's redirections, cell by cell. A cell that stands for
-elements is not compared: which elements it takes is a function. -/
-def redirectSame : List (CellPlaces × Place) → List (CellPlaces × Place) → Bool :=
-  listSame fun a b => a.1.toPlace == b.1.toPlace && a.1.elements.isNone && b.1.elements.isNone && a.2 == b.2
-
 /-- Two lists of events alike (`EventsAlike`): the same events in the same order, the roots of
 a scope end in any order. -/
 def eventsAlike : List Event → List Event → Bool :=
