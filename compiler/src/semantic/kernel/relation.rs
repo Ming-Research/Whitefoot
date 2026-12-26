@@ -47,7 +47,7 @@ use super::number::Num;
 
 pub(crate) use equality::{NoEquality, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
-    Arguments, CallForm, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
+    Arguments, CallForm, Conjoined, Env, Literal, Name, Operand, Oversized, PayloadRead, Selected, Selection, StepForm, Subscript,
     Unanswered, Untyped, WrittenText, computed, form_atoms, form_with_text, selections, value_failure, written_comparison,
 };
 pub(crate) use shared::Shared;
@@ -784,6 +784,19 @@ pub(crate) struct PendingRead {
     pub(crate) join_text: String,
 }
 
+/// What a relation reads whole that is no value of its own [TYPE-7].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReadWhole {
+    /// A reference to one value, not followed by `^`.
+    Reference,
+    /// A reference to a run, not followed by `^`.
+    RangeReference,
+    /// A run a range reference or a segment or page selection names.
+    Run,
+    /// The pages of a paged window, each a run.
+    Pages,
+}
+
 /// Why a relation is not formed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum FormationFailure {
@@ -796,8 +809,8 @@ pub(crate) enum FormationFailure {
     /// rejection there [DIAG-4] and REL-5 cites nothing: a reference not
     /// followed by `^`, or a run or a window's pages read whole rather than
     /// by an element or a measure, which TYPE-7 rejects at the complete
-    /// place.
-    Preceded { node: NodePath, rule: &'static str },
+    /// place. `whole` says which of them it is.
+    Preceded { node: NodePath, rule: &'static str, whole: ReadWhole },
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7]: at the operation, or at the operand whose type is not
     /// the row's, with the type the row takes there and the operand's.
