@@ -759,7 +759,7 @@ omit [TypeSys T] in
 /-- What a beginning of steps from a parameter's referent selects is selected,
 or begun, by the same beginning of steps read alike from the argument's
 location. -/
-theorem along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
+theorem linked_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
     (roots : u.RootsIn fun R => s.root? R = S.root? R) (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
     (vals : SamePositions v vg ts us) (hu : rootSel s a (.refParam x) = some u)
     (held : l.heldAt og.tc vg S ga tg = true) (target : l.targetHeld og.tc vg S ga tg = true)
@@ -810,10 +810,10 @@ theorem Linked.goes {args : List CallArg} (L : Linked ok og vg S ga tg callee ar
   obtain ⟨nd, l₀, us, hl₀, rfl, shapes, vals⟩ := L.steps w c q x ts l' as_ mem root res hl'
   have same : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
   subst same
-  refine ⟨us, rfl, shapes, from_deref shapes nd, along L.cells roots nd shapes vals hu held target sel pre,
+  refine ⟨us, rfl, shapes, from_deref shapes nd, linked_along L.cells roots nd shapes vals hu held target sel pre,
     fun ts' reached => ?_⟩
   obtain ⟨us', reached', shapes', vals'⟩ := from_reached shapes vals reached
-  exact ⟨us', reached', along L.cells roots (reached_deref reached nd) shapes' vals' hu held target sel pre⟩
+  exact ⟨us', reached', linked_along L.cells roots (reached_deref reached nd) shapes' vals' hu held target sel pre⟩
 
 /-- The effect of the call compared for a cover whose parameter has a
 referent: where the path compared resolves, it goes on from the argument's
