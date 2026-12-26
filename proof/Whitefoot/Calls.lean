@@ -101,12 +101,27 @@ def pathChoices (callee : Boundary T K) (args : List CallArg) : List String → 
     | some (.ref paths) => paths.flatMap fun p => (pathChoices callee args xs).map ((x, p) :: ·)
     | _ => pathChoices callee args xs
 
+/-- The length that the reference passed for parameter `x` captured where it
+was formed [REF-4], for a parameter of either range-reference kind: a value of
+the argument, named by its index, and not the length its path has at the call.
+Two references to one page have one path and, where an element was placed
+between their formations, two lengths. No source name has a space, so it is no
+name of the caller's. The reading of the caller's node (#762) gives it the
+length its state holds of that reference [STATE-6]. -/
+def Boundary.capturedLength (callee : Boundary T K) (x : String) : Option Term :=
+  (callee.params.findIdx? fun p => p.name == x && p.mode == .rangeRef).map fun i =>
+    .measure (.name s!"argument {i}") "len"
+
 /-- A value of a kept position as the caller spells it at the call: each
-by-value parameter the value its argument supplies (`substName`), and each
-reference parameter the path chosen for it. -/
+by-value parameter the value its argument supplies (`substName`), the length
+of a range reference the one its argument captured (`capturedLength`), and
+each other read of a reference parameter a read of the path chosen for it. In
+the callee's own covers (`entry`) that length is the parameter's at the entry,
+which is the captured one. -/
 def positionAtCall (entry : Bool) (callee : Boundary T K) (args : List CallArg) (chosen : List (String × CodePath)) :
     Term → Term :=
-  Term.atCall (substName callee args) fun x => (chosen.lookup x).map (CodePath.asTerm entry)
+  Term.atCall (substName callee args) (fun x => (chosen.lookup x).map (CodePath.asTerm entry))
+    fun x => if entry then none else callee.capturedLength x
 
 /-- `footprint`, the places its positions read at the entry's version where
 `entry` says so. -/

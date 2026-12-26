@@ -11,7 +11,8 @@ from chapter 9's judgment of the store. In the second an offset is past the
 length of a ring, where the judgment would be false without its condition. In
 the third a node's argument is a path the source does not pass. The judgment
 of the store (`ArgumentsApart`) is decided for the first two, each of its
-clauses, and a call apiece shows what its last two refuse.
+clauses, and a call apiece shows what its last two refuse. One more is a call
+by which a function passes its own parameters on.
 -/
 
 namespace ComparedCalls
@@ -383,6 +384,49 @@ theorem refused : ¬ ArgumentsApart (realization true 2 1) (machine Grow.filled)
   fun h => absurd (around_decided h) (by decide +kernel)
 
 end WholeWindow
+
+/-! ## A function that passes its parameters on
+
+`g(a, b, i, j)` with the row `reads(a[i]), writes(b)` calls a function of the
+same row with its own parameters. Its row alone tells the two apart: every
+caller compared `a[i]` with `b`. With `i` 2 and a window of one element, `a[2]`
+does not stand at the inner call, and the write of `b` clears the window the
+lookup is made in. Passed one window for both, which no caller may do, the same
+inner call is refused. -/
+namespace PassedOn
+
+def onward : CallSite :=
+  { callee := "grow", args := [.ref [⟨.refParam "a", []⟩], .ref [⟨.refParam "b", []⟩],
+    .byValue false none [] "i", .byValue false none [] "j"] }
+
+/-- `g`'s activation, with `a` at `w` and `b` at the binding `second`. -/
+def inner (second : String) : Machine Nat :=
+  { store := storeOf [("w", Grow.filled), ("v", Grow.filled), (entryName "a", .ref (pl "w")),
+      (entryName "b", .ref (pl second))] }
+
+def element : CodePath := ⟨.refParam "a", [.index "i"]⟩
+
+-- EFF-5 accepts the inner call by the row's answer, and not without it.
+#guard (eff5Check ((answers false).withRow (callee WholeWindow.row)) (callee WholeWindow.row) onward).isNone
+#guard (eff5Check (answers false) (callee WholeWindow.row) onward).isSome
+-- It refuses the outer call that passes one window twice.
+#guard (eff5Check (answers false) (callee WholeWindow.row) (site "w" "w")).isSome
+#guard (eff5Check (answers false) (callee WholeWindow.row) (site "w" "v")).isNone
+#guard !(realization false 2 1).standsAt (inner "v") frame "main" 0 element
+#guard (realization false 2 1).standsAt (inner "v") frame "main" 0 (element.upTo 0)
+
+theorem judged : ArgumentsApart (realization false 2 1) (inner "v") frame "main" 0 onward (callee WholeWindow.row)
+    (args 2 1) :=
+  argumentsApart_of (by decide +kernel)
+
+#guard pairsApart false (realization false 2 1) (inner "w") onward (callee WholeWindow.row)
+#guard positionsHold (realization false 2 1) (inner "w") onward (callee WholeWindow.row) (args 2 1)
+
+theorem refused : ¬ ArgumentsApart (realization false 2 1) (inner "w") frame "main" 0 onward (callee WholeWindow.row)
+    (args 2 1) :=
+  fun h => absurd (around_decided h) (by decide +kernel)
+
+end PassedOn
 
 /-! ## A position that has another value than the one passed
 

@@ -734,8 +734,9 @@ def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
 
 /-- OWN-7's judgment read through chapter 9's view, at one machine: where it
 proves two paths disjoint at a node over the state's own answers
-(`Realization.states`), what one selects at a running frame there shares no
-storage with what the other does (`Sel.beside`), for paths that meet the conditions of part L4's
+(`Realization.states`), what one selects at a running frame there is apart
+from what the other does, the number of the entries of a map that a path
+selects included (`Sel.Apart`), for paths that meet the conditions of part L4's
 `OverlapSound` in the machine's store (`Realization.standsAt`). A subscript
 past its base's length may select, through a ring's slot map, the slot of
 another offset, so the verdict says nothing of a path without them. The
@@ -755,7 +756,7 @@ def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : R
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
     r.standsAt m fr fn i a = true → r.standsAt m fr fn i b = true →
-    ∀ x y, r.selectedAt m fr fn i a = some x → r.selectedAt m fr fn i b = some y → x.beside y
+    ∀ x y, r.selectedAt m fr fn i a = some x → r.selectedAt m fr fn i b = some y → x.Apart y
 
 /-- The state's own answers at a running frame's node are true in the
 machine's store (`Query.holds`), parts L8 and L9. -/
