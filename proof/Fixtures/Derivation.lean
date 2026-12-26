@@ -897,4 +897,41 @@ def problems : List (String × Problem) :=
 #guard_msgs in
 #eval (problems.filter (fun np => !decide np.2.WellFormed)).map (·.1)
 
+/-! ## The parts of an equality [REL-1, DER-2] -/
+
+/-- The equality of two values of a type, the left value's reads the atoms
+below 100000 and the right's the ones above. -/
+def equal (s : EqShape) (l r : Nat) : Lit :=
+  let key := fun (path : List Step) => path.foldl (fun n st => match st with
+    | .sel m => n * 10 + m + 1
+    | .sub e => n * 1000 + e.const.toNat) 1
+  valueEq (s.parts 7 (fun p => l + key p) (fun p => r + key p) [])
+
+/-- An array of integers. -/
+def ints (n : Nat) : EqShape := .array (some n) .int
+
+-- 512 parts are compared one by one, and one more, or a length the instance
+-- does not fix, as one atom, which is the same atom in either order.
+#guard (ints 512).listed == 512 && (ints 513).listed == 1 && (EqShape.array none .int).listed == 1
+#guard equal (ints 513) 0 100000 == .dom 7 [v 1, v 100001] true
+#guard equal (ints 513) 100000 0 == equal (ints 513) 0 100000
+#guard equal (ints 513) 5 5 == .le 0
+-- An array whose elements have no parts states nothing.
+#guard (EqShape.array none .empty).listed == 0 && equal (.array none .empty) 0 100000 == .le 0
+-- Of nested arrays the outermost long one is the atom, and a field beside it
+-- is compared by itself.
+#guard (EqShape.array (some 100) (ints 100)).listed == 1
+#guard (EqShape.array (some 2) (ints 600)).listed == 1
+#guard equal (.field 0 .int (.field 1 (ints 4097) .empty)) 0 100000 ==
+  .band (.eq (v 11 - v 100011)) (.dom 7 [v 12, v 100012] true)
+-- 4096 listed parts are under the ceiling, and one more over it.
+def nested : Nat → EqShape
+  | 0 => .field 0 .int (.field 1 .int .empty)
+  | n + 1 => .field 0 (nested n) (.field 1 (nested n) .empty)
+#guard (nested 11).listed == 4096 && !(nested 11).overCeiling
+#guard (EqShape.field 2 .int (nested 11)).overCeiling
+-- A payload's part is compared where the value holds the variant.
+#guard equal (.field 0 .int (.payload 0 1 (.field 1 .int .empty) .empty)) 0 100000 ==
+  .band (.eq (v 11 - v 100011)) (.bor (.ne (v 11 - k 1)) (.eq (v 12 - v 100012)))
+
 end DerProbe

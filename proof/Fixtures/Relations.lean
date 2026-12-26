@@ -702,52 +702,53 @@ def branchNumber (rt : Route) : Option Nat := indexIn rt.variant ["Jump", "Branc
 -- where the returned value holds that variant, and another route is not.
 #guard (owedAtExit posts (ExitInfo.propagated 1) false branchNumber).map tag == ["holds 0", "routed 1 1"]
 #guard (owedAtExit posts (ExitInfo.propagated 0) false branchNumber).map tag == ["holds 0"]
--- A formal's postcondition that a read ends equal to its entry value is owed
--- from the actual's postconditions unless the actual's row keeps the read.
+-- A binding owes what one call of the actual on the formal's parameters owes:
+-- the actual's requirement over the formal's parameter, and at the exit each
+-- of the formal's postconditions after the definedness of its reads.
 def framed : Contract :=
   { params := ["x"], result := "res", requires := [],
     ensures := [{ route := none, body := .rel (.cmp .eq (len (deref "x")) (.entry (len (deref "x")))) }] }
 def actual : Contract :=
   { params := ["y"], result := "out", requires := [.rel (.cmp .lt (n "y") (lit 1))], ensures := [] }
-#guard (bindingOwed framed actual fun _ => true).map tag == ["entails"]
-#guard (bindingOwed framed actual fun _ => false).map tag == ["entails", "entails"]
-#guard match bindingOwed framed actual (fun _ => true) with
-  | [.entails [] (.rel (.cmp .lt (.name "x") _))] => true
+#guard match bindingOwed framed actual with
+  | ([.holds .requirement 0 (.rel (.cmp .lt (.name "x") _)) none], [(none, owed)]) =>
+    owed.map tag == ["defined 0", "defined 0", "defined 0", "defined 0", "holds 0"]
   | _ => false
--- The actual's result binder is named by the formal's: `out < 5` gives the
--- formal's `r < 10` as `r < 5`.
-def resultFormal : Contract :=
-  { params := [], result := "r", requires := [],
-    ensures := [{ route := none, body := .rel (.cmp .lt (n "r") (lit 10)) }] }
-def resultActual : Contract :=
-  { params := [], result := "out", requires := [],
-    ensures := [{ route := none, body := .rel (.cmp .lt (n "out") (lit 5)) }] }
-#guard match bindingOwed resultFormal resultActual (fun _ => false) with
-  | [.entails [.rel (.cmp .lt (.name "r") _)] (.rel (.cmp .lt (.name "r") _))] => true
-  | _ => false
--- A routed postcondition of the formal is derived where the result holds its
--- variant, from the actual's postconditions that hold there: a routed one of
--- another variant is no premise, and one of the same variant reads its field
--- through the result, as the goal does.
+-- A requirement of the formal is owed at the formal's declaration, not here.
+#guard (bindingOwed actual framed).1.isEmpty && (bindingOwed actual framed).2.isEmpty
+-- A routed postcondition of the formal is owed where the result holds its
+-- variant, and reads its field through the result.
 def routedFormal : Contract :=
   { params := [], result := "r", requires := [],
     ensures := [{ route := some { result := none, variant := "Branch", binds := [{ field := "c", bound := "x" }] },
                   body := .rel (.cmp .lt (n "x") (lit 10)) }] }
-def jumpActual : Contract :=
-  { params := [], result := "out", requires := [],
-    ensures := [{ route := some { result := none, variant := "Jump", binds := [{ field := "t", bound := "x" }] },
-                  body := .rel (.cmp .lt (n "x") (lit 5)) }] }
-def branchActual : Contract :=
-  { params := [], result := "out", requires := [],
-    ensures := [{ route := some { result := none, variant := "Branch", binds := [{ field := "c", bound := "y" }] },
-                  body := .rel (.cmp .lt (n "y") (lit 5)) }] }
-#guard match bindingOwed routedFormal jumpActual (fun _ => false) with
-  | [.entails [.rel (.isV (.name "r") false "Branch")] _] => true
+#guard match bindingOwed routedFormal { params := [], result := "out", requires := [], ensures := [] } with
+  | ([], [(some "Branch", owed)]) =>
+    match owed.getLast? with
+    | some (.holds .postcondition 0 (.rel (.cmp .lt (.payload (.name "r") "Branch" "c") _)) none) =>
+      owed.map tag == ["defined 0", "holds 0"]
+    | _ => false
   | _ => false
-#guard match bindingOwed routedFormal branchActual (fun _ => false) with
-  | [.entails [.rel (.isV (.name "r") false "Branch"),
-               .rel (.cmp .lt (.payload (.name "r") "Branch" "c") _)]
-      (.rel (.cmp .lt (.payload (.name "r") "Branch" "c") _))] => true
-  | _ => false
+
+/-! ## Products by a constant expression [REL-2] -/
+
+-- `S` is a const generic at a symbolic instance: an integer constant that
+-- nothing fixes.
+def symbolic : RelSetting :=
+  { setting with constant := fun x => if x == "S" || x == "M" then some (u64, none) else setting.constant x }
+def oneSum (a b : Term) : Bool :=
+  (Monomials.plus (a.products symbolic) (Monomials.times (-1, []) (b.products symbolic))).isEmpty
+#guard ((n "S").foldConst symbolic).isNone
+#guard (Term.add (n "S") (.mul (n "M") (lit 2))).isConstExpr symbolic
+#guard !(Term.add (n "S") (n "i")).isConstExpr symbolic
+-- One product in either order and any grouping, and distributed over a sum.
+#guard oneSum (.mul (n "S") (n "i")) (.mul (n "i") (n "S"))
+#guard oneSum (.mul (.mul (n "S") (n "M")) (n "i")) (.mul (n "S") (.mul (n "i") (n "M")))
+#guard oneSum (.mul (n "S") (.add (n "i") (lit 1))) (.add (.mul (n "S") (n "i")) (n "S"))
+#guard !oneSum (.mul (n "S") (.add (n "i") (lit 1))) (.mul (n "S") (n "i"))
+-- Two sums are the two factors of one value.
+def twoSums : Term := .mul (.add (n "S") (lit 1)) (.add (n "i") (lit 1))
+#guard (twoSums.products symbolic).length == 1
+#guard !oneSum twoSums (.add (.add (.mul (n "S") (n "i")) (n "S")) (.add (n "i") (lit 1)))
 
 end RelProbe

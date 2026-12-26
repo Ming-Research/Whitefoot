@@ -115,6 +115,7 @@ import Whitefoot.RelProofs
 import Whitefoot.RelFrames
 import Whitefoot.RelRead
 import Whitefoot.RelSubstitution
+import Whitefoot.Products
 import Whitefoot.StateSetting
 import Whitefoot.State
 import Whitefoot.StateSources

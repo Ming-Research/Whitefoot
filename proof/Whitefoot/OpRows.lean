@@ -382,18 +382,26 @@ def rowSub : ScalarRow where
 def mulHull (c : FactCtx) : Option Itv := hull2 (· * ·) [iv c 0] [iv c 1]
 
 /-- The facts of `*`: the corner hull of a * b; when an operand is the
-constant c and x is the other, r == c * x. -/
+constant c, or a const generic c at a symbolic instance, and x is the other,
+r == c * x. -/
 def mulFacts (c : FactCtx) : List ResultFact :=
   atIntTy c (fun t => hullFacts t (mulHull c)) ++
     (match c.constInt? 0, c.constInt? 1 with
      | some k, _ => [.whenC true (.plain (rEq tR (.mul (tK k) (tOpd 1))))]
      | none, some k => [.whenC true (.plain (rEq tR (.mul (tK k) (tOpd 0))))]
-     | none, none => [])
+     | none, none =>
+       if c.byGeneric then [.whenC true (.plain (rEq tR (.mul (tOpd 0) (tOpd 1))))] else [])
 
--- spec TABLE.operation 93d3e3c7795dd266
+/-- Where neither operand of `*` is constant: derived when the four products
+of the operands' interval endpoints lie in [m, M], and, where one is a const
+generic at a symbolic instance, otherwise the relation over their product. -/
+def mulProducts (c : FactCtx) (t : IntTy) : DomRoute :=
+  if c.byGeneric && !hullWithin t (mulHull c) then .rel (rangeRel t (.mul (tOpd 0) (tOpd 1)))
+  else .corners (hullWithin t (mulHull c))
+
+-- spec TABLE.operation e97f6e7ce5a6f319
 /-- `*`: defined when m <= a * b <= M, a relation when an operand is constant,
-and otherwise derived when the four products of the operands' interval
-endpoints lie in [m, M]. -/
+and otherwise what `mulProducts` says. -/
 def rowMul : ScalarRow where
   ops := [.mul]
   admits := admitsInt2 id
@@ -406,7 +414,7 @@ def rowMul : ScalarRow where
     match c.intTy?, c.constInt? 0, c.constInt? 1 with
     | some t, some k, _ => .rel (rangeRel t (.mul (tK k) (tOpd 1)))
     | some t, none, some k => .rel (rangeRel t (.mul (tK k) (tOpd 0)))
-    | some t, none, none => .corners (hullWithin t (mulHull c))
+    | some t, none, none => mulProducts c t
     | none, _, _ => .atomOnly
   value := fun o d => d.1.val (exactValue o d.2.1 d.2.2)
   facts _ c := mulFacts c

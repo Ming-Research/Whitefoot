@@ -123,8 +123,8 @@ private def requiresFull (cap : Nat) : Option Bool := do
   let app ← Prelude.specializationOf "slots_into_array" [Ty.u64] [.lit cap]
   let [.holds .requirement 0 (.rel r) none] := owedAtCall app.contract [.name "values"] | none
   let formal : Contract := { params := ["items"], result := "out", requires := [], ensures := [] }
-  let [.entails [] (.rel (.cmp .eq (.measure (.name "items") "len") (.lit 64 false n)))] :=
-    bindingOwed formal app.contract (fun _ => false) | none
+  let ([.holds .requirement 0 (.rel (.cmp .eq (.measure (.name "items") "len") (.lit 64 false n))) none], []) :=
+    bindingOwed formal app.contract | none
   guard (n == Int.ofNat cap)
   guard (owedAtExit app.contract ⟨none⟩ app.fn.boundary.supplied (fun _ => none)).isEmpty
   evalRel RelProbe.setting RelProbe.fr r
