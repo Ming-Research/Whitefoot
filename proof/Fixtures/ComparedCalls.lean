@@ -290,7 +290,6 @@ def filled : Held := held 1 1 [none, some 7, none]
 
 #guard (eff5Check (answers true) (callee row) (site "w" "w")).isNone
 #guard pairsApart false (realization true 0 1) (machine filled) (site "w" "w") (callee row)
-#guard (callee row).lengthsRead
 
 /-- The two views name the same of `grow`. -/
 theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) where

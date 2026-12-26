@@ -50,10 +50,6 @@ theorem secondCase_calls :
     CallReading secondCaseSource (secondCaseStateParams secondCaseSource) tyOf functions :=
   callReading_sound (by decide +kernel)
 
-/-- The program is within the limit on lookups beside a measure. -/
-theorem secondCase_lengths : LookupLengthsRead secondCaseStateSetting secondCaseSource functions = true := by
-  decide +kernel
-
 /-- So the two views of each function agree. -/
 theorem functions_agree (bound : List (String × Owned)) {f : SourceFn} (hf : f ∈ secondCaseSource.fns)
     {b : Boundary MT RelClause} (hb : boundaryOf functions f.name = some b) :
@@ -256,42 +252,33 @@ def withLen (r : RowRegion) : List RowRegion := [r, region (.measure "len")]
 
 end Altered
 
-/-! ## The limit on lookups beside a measure
+/-! ## A length one parameter writes beside a lookup through another
 
-`CallViews.LengthBesideElement` has a function that reads an element through
-one parameter and writes the length through another: it is within the limit,
-whether or not it reads `a.len` as well. -/
+`b` writes the length of its window, and a call may pass one window for `a` and
+`b`. EFF-1 accepts a row that names a part of `a` or a page of it where the row
+names the length of `a` too, and EFF-5 then compares that length with the
+write. -/
 
-#guard (CallViews.LengthBesideElement.grow false).lengthsRead
-#guard (CallViews.LengthBesideElement.grow true).lengthsRead
+/-- What EFF-1 says of a row that reads these paths of `a` and writes the length
+of `b`. -/
+def besideLength (paths : List (List RStep)) : Option Eff1Fail :=
+  eff1Check [Probe.Calls.refP "a", Probe.Calls.refP "b", Probe.Calls.valP "i"]
+    (paths.map (Probe.Calls.ent .reads "a" ·) ++ [Probe.Calls.ent .writes "b" [.measure "len"]])
 
-/-- A row over two windows `a` and `b`. -/
-def twoWindows (row : EffRow) : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
-  Probe.Calls.bnd [Probe.Calls.refP "a", Probe.Calls.refP "b", Probe.Calls.valP "i"] row
+def byLength : List RStep := [.part .last, .part .filled, .part .next, .part .free, .page "i"]
 
-/-- Reading `step` of `a` beside a write of `b`'s measure `m`. -/
-def beside (step : RStep) (m : String) : Bool :=
-  (twoWindows [⟨.reads, "a", [step]⟩, ⟨.writes, "b", [.measure m]⟩]).lengthsRead
-
-#guard beside (.index "i") "len" && beside (.range "i" "j") "len"
--- A window part and a page name their slots by the length.
-#guard [.part .last, .part .filled, .part .next, .part .free, .page "i"].all fun step => !beside step "len"
--- So does a segment, which is written as an element is: the setting's row tells the two apart.
-#guard [(({ path := [], selection := .segment "i" } : RowRegion), false), ({ path := [.index "i"] }, true)].all
-  fun (r, within) => within == (twoWindows [⟨.reads, "a", [.index "i"]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
-    (segmentAt (CallViews.LengthBesideElement.windows [r]) "grow")
--- Each other measure an element is looked up by is compared.
-#guard ["cap", "head"].all fun m => !beside (.index "i") m && !beside (.range "i" "j") m && !beside (.part .last) m
-
--- A whole read holds every measure of its place, and a length one parameter
--- writes for itself asks nothing.
-#guard (twoWindows [⟨.reads, "a", []⟩, ⟨.reads, "a", [.part .last]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
-#guard (twoWindows [⟨.reads, "a", [.field "used"]⟩, ⟨.writes, "b", [.part .next]⟩,
-  ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
--- The other way round: `a` grows itself while `b` names its next slot.
-#guard !(twoWindows [⟨.writes, "a", [.measure "len"]⟩, ⟨.writes, "b", [.part .next]⟩]).lengthsRead
--- A length inside another place of the parameter is not the one looked up by.
-#guard !(twoWindows [⟨.reads, "a", [.field "inner", .measure "len"]⟩, ⟨.reads, "a", [.part .last]⟩,
-  ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+#guard byLength.all fun s => besideLength [[s]] == some ⟨0, .lengthMissing 0⟩
+-- The entries stand in the order of their spelling, the length after a name before it.
+#guard byLength.all fun s => besideLength [[s], [.measure "len"]] == none || besideLength [[.measure "len"], [s]] == none
+-- An element lies by its position, and a range by its ends.
+#guard besideLength [[.index "i"]] == none && besideLength [[.range "i" "i"]] == none
+-- A length inside another place of `a` is not the one a part lies by.
+#guard besideLength [[.field "inner", .measure "len"], [.part .last]] == some ⟨1, .lengthMissing 0⟩
+-- One window for both is then refused.
+#guard (eff5Check (Probe.Calls.overlapAt [])
+  (Probe.Calls.bnd [Probe.Calls.refP "a", Probe.Calls.refP "b"]
+    [Probe.Calls.ent .reads "a" [.part .last], Probe.Calls.ent .reads "a" [.measure "len"],
+      Probe.Calls.ent .writes "b" [.measure "len"]])
+  { callee := "f", args := [.ref [Probe.Calls.loc "w"], .ref [Probe.Calls.loc "w"]] }).isSome
 
 end CallReadings
