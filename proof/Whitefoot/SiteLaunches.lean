@@ -21,11 +21,13 @@ so are apart in the machine.
 
 Of the three conditions `launchesSeparate` takes, the judges of a source's
 sites meet two for every source: that they separate as OWN-7's judgment does
-(`siteCode_separatesAsOwn7`), and the one about two places of different roots,
-since this reading never answers that such places are apart
-(`siteCode_widenedApart`). Of the third, `LaunchFactsHold`, what is left is
-that the derivation's answers are true (`SiteAnswersHold`) and that the
-references are well formed (`SiteReferencesHold`).
+(`siteCode_separatesAsOwn7`), and the one about the parts of a window that a
+call moves (`siteCode_widenedApart`), since the places below two parameters
+that this reading answers apart (`rowSeparates`) name no such part. Of the
+third, `LaunchFactsHold`, what is left is that the derivation's answers are true
+(`SiteAnswersHold`), that the places the row keeps apart are apart
+(`SiteParametersApart`) and that the references are well formed
+(`SiteReferencesHold`).
 
 A place of this reading selects by its root and its offsets alone
 (`concretize_plain`): a container the member itself writes keeps the slots its
@@ -173,14 +175,47 @@ theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c 
     exact beq_iff_eq.mp apart
   · cases says
 
-/-- No answer of this reading says that two places are apart. -/
+/-- This reading answers that two places are apart where the row keeps them
+so. -/
 theorem siteAnswers_apart (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace)
-    (a b : RPlace String) : siteAnswers prm src ask p q (.apart a b) = false := rfl
+    (a b : RPlace String) : siteAnswers prm src ask p q (.apart a b) = rowSeparates src p q := rfl
+
+theorem rowSeparates_plain {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
+    p.place.steps.all isPlain = true ∧ q.place.steps.all isPlain = true := by
+  unfold rowSeparates at h
+  exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1
+
+theorem plain_duringCall : ∀ ss : List (StepR String), ss.all isPlain = true → stepsDuringCall ss = ss
+  | [], _ => rfl
+  | [s], h => by
+    cases s with
+    | part _ _ => simp [isPlain] at h
+    | _ => rfl
+  | s :: t :: ss, h => by
+    have rest : (t :: ss).all isPlain = true := by
+      rw [List.all_cons] at h
+      exact (Bool.and_eq_true_iff.mp h).2
+    show s :: stepsDuringCall (t :: ss) = s :: t :: ss
+    rw [plain_duringCall (t :: ss) rest]
+
+/-- A place of field and element steps is during a call what it is before. -/
+theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.place.steps.all isPlain = true) : p.loc.duringCall = p.loc :=
+  congrArg (fun ss => Loc.path { p.place with steps := ss }) (plain_duringCall _ h)
 
 theorem siteCode_widenedApart (c : SiteCode) (env : Env) :
     WidenedApartHolds c env c.judges (siteReading c env) := by
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ answered
-  cases (show false = true from answered.answer)
+  intro m₀ f _ p q ask l l' v v' compared
+  obtain ⟨_, _, pair, _, _⟩ := compared
+  have el : p.loc = l := Option.some.inj pair.firstLoc
+  have el' : q.loc = l' := Option.some.inj pair.secondLoc
+  subst el el'
+  intro _ _ answered changed
+  have says : rowSeparates c.base.source p q = true := answered.answer
+  obtain ⟨hp, hq⟩ := rowSeparates_plain says
+  refine absurd ?_ changed
+  show comparedPaths (p.loc.mapSyms (siteSide false)).duringCall (q.loc.mapSyms (siteSide true)).duringCall =
+    comparedPaths (p.loc.mapSyms (siteSide false)) (q.loc.mapSyms (siteSide true))
+  rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms, SitePlace.loc_duringCall hp, SitePlace.loc_duringCall hq]
 
 /-- Each answer the derivation gives about two places of two members of a
 launched site is true of the values the two members read. It is the soundness
@@ -192,26 +227,41 @@ def SiteAnswersHold (c : SiteCode) (env : Env) : Prop :=
       siteAnswers c.base.params c.base.source ask p q x = true →
       (siteReading c env).Holds m₀ f (joinSides v v') x
 
+/-- Two places of a launched site below two reference parameters whose paths the
+function's row names, one by a write (`rowSeparates`), are apart where they
+stand. Every caller proved it of the paths [EFF-5, OWN-7]. `RowApartHoldsAt`
+says it at every running frame of every machine, the launching one among them,
+for the values of one frame; here the two members have values of their own.
+#1967 proves it from there. -/
+def SiteParametersApart (c : SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
+    (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' → rowSeparates c.base.source p q = true →
+      (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
+      let ps := comparedPaths (l.mapSyms (siteSide false)) (l'.mapSyms (siteSide true))
+      (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
+
 /-- The references a launching frame names are well formed (#814). -/
 def SiteReferencesHold (c : SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c env).store m₀ f) f.act = true
 
 theorem siteCode_launchFacts {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
-    (references : SiteReferencesHold c env) : LaunchFactsHold c env c.judges (siteReading c env) := by
+    (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
+    LaunchFactsHold c env c.judges (siteReading c env) := by
   intro m₀ f launching
   refine ⟨siteCells_lawful, fun _ _ _ _ _ v v' _ => ⟨joinSides_first v v', joinSides_second v v'⟩,
     answers m₀ f launching, ?_, references m₀ f launching⟩
-  intro _ _ _ _ _ _ _ _ _ _ answered
-  cases (show false = true from answered.answer)
+  intro p q ask l l' v v' compared _ _ answered stands stands'
+  exact parameters m₀ f launching p q ask l l' v v' compared answered.answer stands stands'
 
 /-- What the judges of a source's sites separate at a launch is apart, for a
 run, a counted loop and one with a certificate, where the derivation's answers
-are true and the references well formed. -/
+are true, what the row keeps apart is apart and the references are well
+formed. -/
 theorem siteCode_launchesSeparate {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
-    (references : SiteReferencesHold c env) :
+    (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
     LaunchesSeparate c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
   launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
-    (siteCode_launchFacts answers references) (siteCode_widenedApart c env)
+    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
 
 /-! ## The element a place names -/
 
@@ -221,12 +271,6 @@ def plainPath (v : Valuation) : StepR String → Path
   | .field i => [i]
   | .index _ i => Layout.slotPath (v i)
   | _ => []
-
-/-- Whether a step is one `readPlace` gives. -/
-def isPlain : StepR String → Bool
-  | .field _ => true
-  | .index t _ => t == arrayCell
-  | _ => false
 
 private theorem fold_none (v : Valuation) (st : Store) : ∀ ss : List (StepR String),
     ss.foldl (fun acc s => acc.bind fun sel => selStep siteCells v st sel s) none = none
