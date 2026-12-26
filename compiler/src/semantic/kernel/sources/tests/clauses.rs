@@ -9,7 +9,7 @@ use super::super::super::derive::problem::Former;
 use super::super::super::derive::{self, Outcome, Shortcuts};
 use super::super::super::number::Num;
 use super::super::super::relation::{
-    Application, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, SelectedRow, Shared, Sum, Version,
+    Application, Atom, DomainAtom, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, SelectedRow, Shared, Sum, Version,
     Written, compare, computed,
 };
 use super::super::derivation::{Derivation, One};
@@ -22,7 +22,7 @@ use crate::semantic::kernel::state::facts::{ClauseName, Fact, Selected, relation
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, SumOf};
-use crate::semantic::model::IntegerType;
+use crate::semantic::model::{CheckedType, IntegerType};
 
 fn one() -> One {
     One::new(Shortcuts::On)
@@ -300,14 +300,38 @@ fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_
 #[test]
 fn a_relation_of_an_instance_is_the_plain_relation_s_literal() {
     let items = "fn inner(v: &[u64], b: u64) -> r: unit pure contract {
-  requires forall each(k in 0_u64..v^.len): bxor(v^[k] <= 4_u64, b <= 4_u64), bor(v^[k] <= 4_u64, v^[k] == b), v^[k] +defined b, bor(250_u8 +defined 6_u8, v^[k] <= 7_u64);
+  requires forall each(k in 0_u64..v^.len): v^[k] <= 4_u64, b <= 4_u64, v^[k] == b, v^[k] <= 7_u64;
 } {
   return unit;
 }
 ";
     with_sources_of(items, "inner", &mut one(), |kept, state, _| {
         let (at, roots) = (point(0, 0), Vec::new());
-        let clause = range_requirement(kept);
+        // The active grammar the test's source is read by nests no
+        // comparison, so the combinations are made of the parsed ones.
+        let mut clause = range_requirement(kept);
+        let [low, low_b, same, seven] = clause.conclusions.as_slice() else {
+            panic!("four comparisons: {:?}", clause.conclusions);
+        };
+        let read_of = |relation: &Relation<Read>| {
+            let mut reads = Vec::new();
+            relation_keys(relation, &mut reads);
+            Linear::term(reads.first().expect("a read").clone())
+        };
+        let defined = |ty, operands| {
+            Relation::Atom(Atom::Domain(DomainAtom {
+                row: SelectedRow { family: "+defined", types: vec![CheckedType::Integer(ty)] },
+                operands,
+                positive: true,
+            }))
+        };
+        let never = defined(IntegerType::U8, vec![Linear::constant(250), Linear::constant(6)]);
+        clause.conclusions = vec![
+            Relation::xor(low.clone(), low_b.clone()),
+            Relation::Or(vec![low.clone(), same.clone()]),
+            defined(IntegerType::U64, vec![read_of(low), read_of(low_b)]),
+            Relation::Or(vec![never, seven.clone()]),
+        ];
         let first = state.constant(IntegerType::U64, 1).expect("constant").expect("a u64");
         let written = clause
             .conclusions

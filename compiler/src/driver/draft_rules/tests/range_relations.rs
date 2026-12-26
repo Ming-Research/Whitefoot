@@ -95,7 +95,7 @@ fn survey() -> Vec<(&'static str, String)> {
         (WORDS, "v^[k] +defined b", "v^[k] <= 4_u64"),
         (WORDS, "imin(v^[k], b) <= 4_u64", "v^[k] <= 9_u64"),
         ("v: &[Option<u64>], b: u64", "v^[k] is Some", "v^[k].Some.value +defined b"),
-        (WORDS, "bxor(v^[k] <= 4_u64, b <= 4_u64)", "bor(v^[k] <= 9_u64, b <= 9_u64)"),
+        (WORDS, "bxor(v^[k] <= 4_u64, b <= 4_u64)", "bor(v^[k] <= 3_u64, b <= 3_u64)"),
     ];
     forms.extend(guards.map(|(head, guard, conclusion)| (head, format!("{EACH} when {guard}: {conclusion}"))));
     let ranges = [
@@ -545,6 +545,9 @@ fn a_disjunction_separates_two_iterations() {
     ]);
 }
 
+/// A function's head and a clause over it with so many relations.
+type Shape = dyn Fn(usize) -> (String, String);
+
 /// [DER-1] Each further combination or query of a clause adds a constant
 /// number of steps to judging a call that holds the clause and owes it.
 #[test]
@@ -562,7 +565,7 @@ fn each_relation_of_a_clause_adds_a_constant_step() {
         (2..=count).fold(part(1), |inner, number| format!("{}({}, {inner})", rows[number % 2], part(number)))
     };
     let least = |number: usize| format!("v^[k] <= {number}_u64");
-    let shapes: [(&str, &dyn Fn(usize) -> (String, String)); 6] = [
+    let shapes: [(&str, &Shape); 6] = [
         ("conclusions", &|count| (WORDS.to_owned(), format!("{EACH}: {}", listed(count, &either)))),
         ("guards", &|count| (WORDS.to_owned(), format!("{EACH} when {}: v^[k] <= b", nested(count, ["band", "band"], &either)))),
         ("members", &|count| (WORDS.to_owned(), format!("{EACH}: {}", nested(count, ["bor", "bor"], &least)))),

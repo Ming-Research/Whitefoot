@@ -141,6 +141,9 @@ pub(crate) struct One {
     iterations: Option<CountedLoop>,
 }
 
+/// What a range clause's goal gives, with the clause last posed.
+type JudgedClause<'c> = (Judged, Cow<'c, RangeClause<Read>>);
+
 /// A way to judge a range clause over the reads `AtTuple` gives: each tuple
 /// of its ranges, or the one it holds.
 type PoseClause = fn(
@@ -213,7 +216,7 @@ impl One {
         terms: &AtTuple<'_>,
         clause: &'c RangeClause<Read>,
         pose: PoseClause,
-    ) -> Result<Option<(Judged, Cow<'c, RangeClause<Read>>)>, StateFailure> {
+    ) -> Result<Option<JudgedClause<'c>>, StateFailure> {
         if !clause.conclusions.iter().any(Relation::names_domain) {
             return Ok(pose(self, state, point, goal, clause, terms)?.map(|judged| (judged, Cow::Borrowed(clause))));
         }
