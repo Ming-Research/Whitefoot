@@ -130,7 +130,7 @@ theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizati
     rw [← List.prefix_iff_eq_take.mp cut]
     show _ = CodePath.mk y.path.root _
     rw [yroot]
-  unfold Realization.placesAt OverlapAt.places
+  unfold Realization.placesAt OverlapAt.places OverlapAt.selected
   dsimp only
   rw [path, res, va.cells k j, runs.2.2 m fr]
   exact hq

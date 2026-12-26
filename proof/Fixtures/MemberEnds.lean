@@ -13,7 +13,8 @@ member ends where it starts, as an iteration of a counted loop with an empty
 body does; the second has two members that execute statements first.
 
 Then the layouts and codes these premises refuse: a member's end that the
-layout does not mark, one placed at a node of the body, a return of nothing at
+layout does not mark, one placed at a node of the body, a member that starts
+at its body's normal exit (`whyNormalExit`), a return of nothing at
 a function's own node, a member that returns a value, and a function whose
 statements go on at a member's end, whose call is stuck (`whyResults`).
 -/
@@ -121,7 +122,7 @@ theorem memberCtl_in {r : Realization FTy Pt} {fn : String} {pt : Pt} {ctl : Con
 theorem structural_run {r : Realization FTy Pt} {fn : String} {b : BodyView FTy} {i : Nat} {ctl : Control Pt}
     (es : List Pt) (n : Pt) (j : Nat) (hm : ctl.memberEntries = es) (hc : ctl.continuations = [n])
     (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i)
-    (he : ∀ x ∈ es, (∃ k, r.site x = some (fn, k)) ∨ r.memberEnd x = some fn) :
+    (he : ∀ x ∈ es, (∃ k, r.site x = some (fn, k) ∧ k ∈ reachableVertices b) ∨ r.memberEnd x = some fn) :
     StructuralCtl r fn b i ctl := by
   refine ⟨fun x hx => ?_, by rw [hm]; exact he⟩
   rw [hc, List.mem_singleton] at hx
@@ -297,8 +298,8 @@ theorem stepsFirst_structural : ControlCellsStructural stepsFirst progT realT :=
         (fun x hx => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
           rcases hx with rfl | rfl
-          · exact .inl ⟨2, by layout_fact⟩
-          · exact .inl ⟨4, by layout_fact⟩))
+          · exact .inl ⟨2, by layout_fact, by decide⟩
+          · exact .inl ⟨4, by layout_fact, by decide⟩))
   · exact structural_at fnT_main rfl fun _ => RowEnds.write _ _ _ (RowEnds.finish _
       (structural_next (0, 3) 3 rfl rfl (by layout_fact) (by first | decide | rfl)))
   · exact structural_at fnT_main rfl fun _ => RowEnds.write _ _ _ (RowEnds.finish _
@@ -385,9 +386,40 @@ example : ¬ ControlCellsStructural (oneMember []) progU (realMembers layoutU [(
   intro h
   have row : RowEnds _ _ (Row.finish (.overlap [((0, 1), [])] [] (0, 2)) : Row Pt) :=
     h.2.2.1 (0, 0) ([], 0) "main" 0 mainU _ rfl fnU_main rfl
-  rcases (rowEnds_finish row).2 (0, 1) (List.mem_singleton.mpr rfl) with ⟨j, hj⟩ | hj
+  rcases (rowEnds_finish row).2 (0, 1) (List.mem_singleton.mpr rfl) with ⟨j, hj, _⟩ | hj
   · have hj : (none : Option (String × Nat)) = some ("main", j) := hj
     cases hj
+  · have hj : (none : Option String) = some "main" := hj
+    cases hj
+
+/-- `main` runs one member, which starts at its body's normal exit. -/
+def exitMember : Rows := Rows.ofFns [[
+  fun _ => .finish (.overlap [((0, 1), [])] [] (0, 2)),
+  fun _ => .outside whyNormalExit,
+  fun _ => .finish (.ret [statusOwned 0]) ]]
+
+def layoutE : List (Pt × String × Nat) := [((0, 0), "main", 0), ((0, 2), "main", 1), ((0, 1), "main", 3)]
+
+/-- Whether some strand of a stopped run is stuck for `why`. -/
+def someStopsFor (why : String) : Outcome Pt → Bool
+  | .stopped stops _ => stops.any fun x => match x.2 with
+    | .stuck w => w == why
+    | _ => false
+  | _ => false
+
+-- The member arrives at the exit, which no return leaves, under each choice.
+#guard someStopsFor whyNormalExit (run exitMember) && someStopsFor whyNormalExit (run exitMember taken)
+
+/-- No statement a member executes is at a body's normal exit, which an
+accepted body's entry does not reach. -/
+example : ¬ ControlCellsStructural exitMember progU (realMembers layoutE [("main", (0, 0))] "main" [(0, 1)] []) := by
+  intro h
+  have row : RowEnds _ _ (Row.finish (.overlap [((0, 1), [])] [] (0, 2)) : Row Pt) :=
+    h.2.2.1 (0, 0) ([], 0) "main" 0 mainU _ rfl fnU_main rfl
+  rcases (rowEnds_finish row).2 (0, 1) (List.mem_singleton.mpr rfl) with ⟨j, hj, reached⟩ | hj
+  · have hj : some ("main", 3) = some ("main", j) := hj
+    cases hj
+    exact absurd reached (by decide)
   · have hj : (none : Option String) = some "main" := hj
     cases hj
 

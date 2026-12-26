@@ -20,6 +20,15 @@ namespace Kernel
 
 variable {T K : Type}
 
+/-- The spelling of the value a kept position stands for: its first, or a
+range's second. -/
+def PosFacts.spelled (f : PosFacts) (k : Nat) : String :=
+  (f.values[k]?.map termKey).getD ""
+
+/-- Whether EFF-5 keeps a position (`keepOrWiden`). -/
+def PosFacts.kept (f : PosFacts) : Bool :=
+  !f.boundOrResult && (f.inRequirement || f.closedArithmetic)
+
 -- spec EFF-5 77a6247353fe9a68
 /-- A position on a footprint path is kept, standing for its value at the
 call, when it depends on neither a clause-bound variable nor the result and
@@ -32,11 +41,11 @@ def keepOrWiden : List FootStep → List RStep
   | [] => []
   | .plain s :: rest => s :: keepOrWiden rest
   | .position s f :: rest =>
-    if !f.boundOrResult && (f.inRequirement || f.closedArithmetic) then
+    if f.kept then
       (match s with
-       | .index _ => RStep.index (f.values.getD 0 "")
-       | .range _ _ => RStep.range (f.values.getD 0 "") (f.values.getD 1 "")
-       | .page _ => RStep.page (f.values.getD 0 "")
+       | .index _ => RStep.index (f.spelled 0)
+       | .range _ _ => RStep.range (f.spelled 0) (f.spelled 1)
+       | .page _ => RStep.page (f.spelled 0)
        | other => other) :: keepOrWiden rest
     else []
 
@@ -47,16 +56,61 @@ that no write changes it and the read is of no place. -/
 def FootRead.isCapturedLength (params : List (BoundaryParam T)) (r : FootRead) : Bool :=
   r.steps == [.plain (.measure "len")] && params.any fun p => p.name == r.param && p.mode == .rangeRef
 
--- spec EFF-5 ab17dd8755b9880a
--- spec EFF-5 50e0fbafbfe29966
-/-- The callee's contract-read footprint at a call: every place its
-requirements and postconditions read through a reference parameter [REL-1],
-each rooted at parameter `i` taking actual argument `i`'s path, as a read
-supplied by argument `i`, each kept position standing for its value at the
-call. It serves only the comparison of the call's pairs; the row, its
-exactness, reference invalidation, the caller's facts and scheduling use the
-call's accesses (`callAccesses`). -/
-def footprint [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
+/-- The values the kept positions of a path stand for. -/
+def keptValues : List FootStep → List Term
+  | [] => []
+  | .plain _ :: rest => keptValues rest
+  | .position _ f :: rest => if f.kept then f.values ++ keptValues rest else []
+
+/-- A written suffix put after a place. -/
+def EffStep.onto (t : Term) : EffStep → Term
+  | .dot f => .field t f
+  | .payload v f => .payload t v f
+  | .index i => .index t (.name i)
+  | .range lo hi => .index t (.name s!"{lo}..{hi}")
+
+/-- A step of a resolved path put after a place. The unknown descendant of a
+loop-header summary, which no source writes, is named by its header and
+holder. -/
+def RStep.onto (t : Term) : RStep → Term
+  | .measure m => .measure t m
+  | .below head holder => .index t (.name s!"below {head} {holder}")
+  | s => s.spell.foldl EffStep.onto t
+
+/-- A path of a function's code as a place its relations read: one rooted at
+a reference parameter begins at the parameter's referent, at the entry's
+version where `entry` says so [MSR-3]. -/
+def CodePath.asTerm (entry : Bool) (p : CodePath) : Term :=
+  p.steps.foldl RStep.onto
+    (match p.root with
+      | .refParam x => .deref (if entry then .entry (.name x) else .name x)
+      | .binding x => .name x
+      | .constant x => .name x
+      | .state x => .name x)
+
+/-- The argument a call supplies for the callee's parameter `x`. -/
+def Boundary.argument (callee : Boundary T K) (args : List CallArg) (x : String) : Option CallArg :=
+  (callee.params.findIdx? (·.name == x)).bind fun i => args[i]?
+
+/-- Every choice of one path for each reference parameter among `xs` from
+the path set of its argument. -/
+def pathChoices (callee : Boundary T K) (args : List CallArg) : List String → List (List (String × CodePath))
+  | [] => [[]]
+  | x :: xs =>
+    match callee.argument args x with
+    | some (.ref paths) => paths.flatMap fun p => (pathChoices callee args xs).map ((x, p) :: ·)
+    | _ => pathChoices callee args xs
+
+/-- A value of a kept position as the caller spells it at the call: each
+by-value parameter the value its argument supplies (`substName`), and each
+reference parameter the path chosen for it. -/
+def positionAtCall (entry : Bool) (callee : Boundary T K) (args : List CallArg) (chosen : List (String × CodePath)) :
+    Term → Term :=
+  Term.atCall (substName callee args) fun x => (chosen.lookup x).map (CodePath.asTerm entry)
+
+/-- `footprint`, the places its positions read at the entry's version where
+`entry` says so. -/
+def footprintAt (entry : Bool) [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   (callee.requires ++ callee.ensures).flatMap fun k =>
     ((ContractReads.reads k).filter fun r => !r.isCapturedLength callee.params).flatMap fun r =>
       match callee.params.findIdx? (·.name == r.param) with
@@ -64,12 +118,29 @@ def footprint [ContractReads K] (callee : Boundary T K) (args : List CallArg) : 
       | some i =>
         match (args[i]? : Option CallArg) with
         | some (.ref paths) =>
-          let kept := keepOrWiden (r.steps.map (FootStep.rename (substName callee args)))
-          paths.map fun p =>
+          let others := (((keptValues r.steps).flatMap Term.names).filter (· != r.param)).eraseDups
+          paths.flatMap fun p => (pathChoices callee args others).map fun chosen =>
+            let σ := positionAtCall entry callee args ((r.param, p) :: chosen)
             ({ arg := i, declared := none,
-               access := { write := false, path := { p with steps := p.steps ++ kept } } }
+               access := { write := false,
+                           path := { p with steps := p.steps ++ keepOrWiden (r.steps.map (FootStep.rename σ)) } } }
               : CallEffect)
         | _ => []
+
+-- spec EFF-5 ab17dd8755b9880a
+-- spec EFF-5 50e0fbafbfe29966
+/-- The callee's contract-read footprint at a call: every place its
+requirements and postconditions read through a reference parameter [REL-1],
+each rooted at parameter `i` taking actual argument `i`'s path, as a read
+supplied by argument `i`, each kept position standing for its value at the
+call: the arguments stand in it for the callee's parameters, wherever the
+position's term names one. A read whose position names a second reference
+parameter is one read for each choice of the two arguments' paths, one path
+for a parameter throughout the read. It serves only the comparison of the
+call's pairs; the row, its exactness, reference invalidation, the caller's
+facts and scheduling use the call's accesses (`callAccesses`). -/
+def footprint [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
+  footprintAt false callee args
 
 /-- Whether two steps that differ are fixed as overlapping whatever values
 their positions take [OWN-7, WIN-2]: payload steps naming different
@@ -184,14 +255,15 @@ def selfArgs (self : Boundary T K) : List CallArg :=
 
 /-- What `self`'s own contract reads through each of its reference
 parameters: the `footprint` of `self`, called with its own parameters
-(`selfArgs`), so that a kept position names `self`'s own by-value parameter,
-a constant or a literal. Each read is a read by the argument at that parameter's index.
+(`selfArgs`), so that a kept position names `self`'s own by-value parameters,
+constants and literals, and reads through a reference parameter at the
+entry's version, the call's. Each read is a read by the argument at that parameter's index.
 Its postconditions count beside its requirements: a caller by name compares
 both, and a call through a function parameter or a member compares the
 formal's row and footprint, which name every place an actual's requirements
 and postconditions read [FN-4] (`Generics.lean`, `refines`). -/
 def selfFootprint [ContractReads K] (self : Boundary T K) : List CallEffect :=
-  footprint self (selfArgs self)
+  footprintAt true self (selfArgs self)
 
 /-- The paths at `self`'s reference parameters that a caller of `self`
 compares across two arguments, each with whether it is a write: the entries
@@ -259,10 +331,9 @@ apart.
   entry is needed.
 
 Part L6's
-statement `RowApartSound` says this answer is true where each cover selects
-within the places its caller compared for it (`CoversSelectCallPlaces`), with
-that premise's limit: it says nothing of a program that reaches an activation
-writing what a cover's step reads. -/
+statement `RowApartSound` says this answer is true in the store of each machine
+at which the function runs, also where the function has moved a window part
+its row names. -/
 def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (p q : RPlace T) : Bool :=
   let covers := comparedCovers self

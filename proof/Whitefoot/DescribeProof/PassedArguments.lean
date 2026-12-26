@@ -53,7 +53,7 @@ theorem refArgs_passed [DecidableEq T] [Code C P] {c : C} {env : Env} {prog : Pr
     (hf : prog.fn? fn = some f) (hb : f.body = some b) (call : (b.node i).callSite? = some site)
     (ran : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
     (passed : ctl.passed = some args) : RefArgsRealized prog (r.placesAt m fr fn i) site args := by
-  have ends := real.2 m s st fr fn i f b store evs ctl running at_ hf hb ran
+  have ends := real.2.1 m s st fr fn i f b store evs ctl running at_ hf hb ran
   have node := real.1 fr.point fr.act fn i f b at_ hf hb
   cases e : b.node i with
   | call site' w =>

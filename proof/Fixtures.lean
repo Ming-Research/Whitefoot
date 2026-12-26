@@ -17,11 +17,13 @@ import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
+import Fixtures.CallStops
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
+import Fixtures.CallConditions
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
@@ -281,3 +283,5 @@ import Fixtures.ViewsAgree
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.ReadCover
+import Fixtures.CallRowCover

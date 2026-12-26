@@ -178,14 +178,40 @@ def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuatio
   | .cover a t _ measured =>
     (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] measured) sel.places sel.base?
 
+/-- Whether one location is where the path of another ends sooner: its path cut
+short, or, of a loop-header summary, the known prefix cut short or the
+suffix. -/
+def Loc.CutOf {T : Type} : Loc T → Loc T → Prop
+  | .path p', .path p => p'.root = p.root ∧ p'.steps <+: p.steps
+  | .path p', .cover a _ _ _ => p'.root = a.root ∧ p'.steps <+: a.steps
+  | .cover a' t' s' _, .cover a t s _ => a' = a ∧ t' = t ∧ s' <+: s
+  | .cover .., .path _ => False
+
+/-- What a path selects at the point, in activation `act` of a store, under
+the valuation of its captured positions and the activation's current targets:
+the selection of its resolution (`Loc.select`), and none for a path with no
+resolution. -/
+def OverlapAt.selected {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : Option Sel :=
+  (o.resolve a).bind (Loc.select o.tc val st act targets)
+
 /-- The machine places a path names at the point, in activation `act` of a
 store, under the valuation of its captured positions and the activation's
-current targets: the places its resolution selects (`Loc.select`), several
+current targets: the places its resolution selects (`OverlapAt.selected`), several
 for a range, a page or a window part, and none for a path with no resolution.
 No other definition of part L6 gives a path's machine places. -/
 def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
-  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
+  ((o.selected val st act targets a).map Sel.places).getD []
+
+/-- The locations a path reaches at the point: what it resolves to, and, for a
+read, the descriptor words that say which places those are
+(`Loc.positionReads`), which an access through the path reads first and no row
+names. A write reaches the path's own location alone. -/
+def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath) : List (Loc T) :=
+  match o.resolve a with
+  | some l => l :: if write then [] else l.positionReads o.tc
+  | none => []
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
