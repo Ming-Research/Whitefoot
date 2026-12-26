@@ -173,7 +173,7 @@ under a join's condition is a literal once that condition is entailed. -/
 def Ctx.items (c : Ctx) (ls : List Lit) : List (List (List Lit)) :=
   (c.live ls).map implCases ++ c.defs ++ c.pairs.map pairCases ++ ls.filterMap litCases
 
--- spec DER-1 2915b4f827c2ff1e
+-- spec DER-1 02fce0e6073e1eed
 /-- The atoms that make a join's choice near: those named by a literal of the
 set, which is no join bound and no type range; by a premise or conclusion of
 an instance that takes part; by a definition; and the reads and subscripts of the pairs open at the root. An
@@ -183,8 +183,8 @@ def Ctx.nearAtoms (c : Ctx) (ls : List Lit) : List Atom :=
   litAtoms ls ++ ((c.live ls).flatMap (fun i => litAtoms i.prem ++ i.concl.atoms) ++ c.defs.flatMap casesAtoms ++
     c.pairs.flatMap (fun pr => pr.1.atoms ++ pr.2.atoms))
 
--- spec DER-1 2915b4f827c2ff1e
-/-- A choice is near when the value it defines, or a value its inputs' facts
+-- spec DER-1 02fce0e6073e1eed
+/-- A choice is near when a value it defines, or a value its inputs' facts
 or conditions name, is a near atom. Its selector makes it near only through
 those. -/
 def Ctx.near (c : Ctx) (ls : List Lit) (ch : Choice) : Bool :=
@@ -294,10 +294,31 @@ of a disequality among them, whose own are items no more. -/
 def Elab.gains (e : Elab) (pairs : List (Read × Read)) : List Lit :=
   e.source pairs ++ (e.source pairs).flatMap (fun l => ((litCases l).getD []).flatten)
 
+/-- Whether two cases may be of one input: their first literals, each the
+selector's equality with its case's number, do not differ by a constant. -/
+def oneInput (w w' : List Lit) : Bool :=
+  match w.head?, w'.head? with
+  | some (.eq e), some (.eq e') => !((e - e').coeffs.isEmpty && (e - e').const != 0)
+  | _, _ => true
+
+/-- Two choices of one join as one: the cases of each input give the values
+of both, and the choice names what either names. -/
+def Choice.with (c d : Choice) : Choice :=
+  { c with names := c.names ++ d.atom :: d.names,
+           cases := c.cases.flatMap (fun w => (d.cases.filter (oneInput w)).map (w ++ ·)) }
+
+def addToJoin (c : Choice) : List Choice → List Choice
+  | [] => [c]
+  | d :: ds => if d.join == c.join then d.with c :: ds else d :: addToJoin c ds
+
+-- spec DER-1 83e95701dff776aa
+/-- The one choice of each join, whose cases give all of its joined values. -/
+def byJoin (cs : List Choice) : List Choice := cs.foldl (fun acc c => addToJoin c acc) []
+
 /-- What the decision reads of the completed problem under a strategy, the
 pairs of reads that are items being `pairs`. -/
 def Elab.ctxWith (e : Elab) (s : Strategy) (pairs : List (Read × Read)) : Ctx :=
-  ⟨s, e.st.reads, e.st.bounds, e.st.facts, e.st.insts, e.st.defs.map (·.cases), e.st.choices, pairs,
+  ⟨s, e.st.reads, e.st.bounds, e.st.facts, e.st.insts, e.st.defs.map (·.cases), byJoin e.st.choices, pairs,
     e.gains pairs⟩
 
 /-- What the decision reads of the completed problem under a strategy. -/
@@ -318,7 +339,7 @@ settled, in increasing order. -/
 def Elab.undecided (e : Elab) (s : Strategy) : List Nat :=
   match (e.ctx s).close false (fun _ => false) e.st.lits with
   | none => []
-  | some ls => (e.st.choices.filter (fun ch => !(e.ctx s).decided ls ch)).foldl (fun acc ch =>
+  | some ls => ((byJoin e.st.choices).filter (fun ch => !(e.ctx s).decided ls ch)).foldl (fun acc ch =>
       insertSorted ch.join acc) []
 
 -- spec DER-2 9c6eeaabad4794fd

@@ -1,0 +1,13 @@
+fn probe(w: &Box<Segments<u64>>, fresh: Box<Segments<u64>>) -> result: u64 writes(w) {
+  doc "REF-2: The storage is written whole, and the reference names one segment.";
+  if w^.inner.len == 0_u64 {
+    return 0_u64;
+  }
+  let r = &w^.inner[0_u64];
+  set w^ = move fresh;
+  return r^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -15,8 +15,9 @@ node as the tree part L7 gives each production (`Relation.lean`): a
 A read keeps its names as written. A last step `.m` of a read is written
 like a field, so the tree gives a field step; `Rel.measures` makes it the
 measure `m` where the type of the place before it has a measure of that name
-in its row's measures column and no field of it [TYPE-12], which takes a
-setting and the types of the read's roots. A value that is no constant, read
+in its row's measures column and no field of it [TYPE-12], and two last steps
+`.pages.len` the page count [MSR-1]. It takes a setting and the types of the
+read's roots. A value that is no constant, read
 or row result, a `move` or a borrow, and a run of elements give none, as no
 production of chapter 10 yields them [REL-2].
 -/
@@ -336,13 +337,20 @@ end RelRead
 
 mutual
 /-- A term with each last step `.m` that names a measure of the type before
-it, and no field of it, read as that measure [TYPE-12]. -/
+it, and no field of it, read as that measure [TYPE-12]. The page count is
+named by two steps, `.pages.len`, of which the first gives no place [MSR-1]. -/
 def Term.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Term → Term
   | .field t m =>
     let t' := Term.measures σ tyOf t
     match typeOf σ tyOf t' with
     | some ty => if (σ.field ty m).isNone && σ.hasMeasure ty m then .measure t' m else .field t' m
-    | none => .field t' m
+    | none =>
+      match t' with
+      | .field p g =>
+        match typeOf σ tyOf p with
+        | some ty => if σ.hasMeasure ty s!"{g}.{m}" then .measure p s!"{g}.{m}" else .field t' m
+        | none => .field t' m
+      | _ => .field t' m
   | .lit b s z => .lit b s z
   | .flt b p => .flt b p
   | .name x => .name x

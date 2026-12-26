@@ -269,7 +269,8 @@ private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255
     | none => some m.store
     | some p => m.store.put p none
   return accessHeld c (fun s => if s == 5 then Sparse.index key else s.own) m.store now
-    (stackRootTy L.prog some st.frames now) f.act [] { kind := .read, place } ⟨.read, [], false, none, some ⟨"k", 5, some n⟩⟩
+    (stackRootTy L.prog { node := some } st.frames now) f.act [] { kind := .read, place }
+    ⟨.read, [], false, none, some ⟨"k", 5, some n⟩⟩
 
 #eval expectEq "a byte read at its place" [byteHeld (element 1) 0, byteHeld (element 2) 1] [some true, some true]
 -- The comparison is of the place alone where it holds no value.

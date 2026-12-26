@@ -1104,14 +1104,67 @@ theorem fn_fed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
 
 theorem settledFn_built (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat)
     (f : SourceFn) : ∃ settled, (settledFn prm sp src steps f).table = (buildFn prm sp src f settled).table ∧
-      (settledFn prm sp src steps f).arrivals = (buildFn prm sp src f settled).arrivals := by
+      (settledFn prm sp src steps f).arrivals = (buildFn prm sp src f settled).arrivals ∧
+      (settledFn prm sp src steps f).nexts = (buildFn prm sp src f settled).nexts := by
   unfold settledFn
   dsimp only
   split
-  · exact ⟨[], rfl, rfl⟩
+  · exact ⟨[], rfl, rfl, rfl⟩
   · split
-    · exact ⟨_, rfl, rfl⟩
-    · exact ⟨[], rfl, rfl⟩
+    · exact ⟨_, rfl, rfl, rfl⟩
+    · exact ⟨[], rfl, rfl, rfl⟩
+
+/-- A function lists the next-header inputs of points of its table, each
+once. -/
+theorem nexts_in_table (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
+    ((buildFn prm sp src f settled).nexts.map (·.1)).Sublist
+      ((buildFn prm sp src f settled).table.map (·.1)) := by
+  have nexts : (buildFn prm sp src f settled).nexts =
+      ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map (·.2.1) := by
+    unfold buildFn
+    rw [entry]
+    rfl
+  have head : ∀ q part, fnHeaderPart prm sp src f settled q = some part →
+      ∃ into tail, part.1 = (part.2.1.1, into) :: tail := by
+    intro q part h
+    unfold fnHeaderPart headerPartOf at h
+    dsimp only at h
+    split at h
+    · rename_i e0 vs0 entering header0 rest found
+      cases o : Kernel.headerOf prm sp src f q e0.dst (liveEdges prm sp src f) with
+      | none => rw [o] at h; cases h
+      | some opened =>
+        rw [o] at h
+        simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h
+        subst h
+        exact ⟨_, _, rfl⟩
+    · cases h
+  have parts : ∀ l : List (HeaderPart σ), (∀ part ∈ l, ∃ into tail, part.1 = (part.2.1.1, into) :: tail) →
+      ((l.map (·.2.1)).map (·.1)).Sublist ((l.flatMap (·.1)).map (·.1)) := by
+    intro l
+    induction l with
+    | nil => intro _; exact List.Sublist.slnil
+    | cons part rest ih =>
+      intro each
+      obtain ⟨into, tail, shape⟩ := each part List.mem_cons_self
+      rw [List.flatMap_cons, shape]
+      simp only [List.map_cons, List.cons_append, List.map_append]
+      exact ((ih fun x hx => each x (List.mem_cons_of_mem _ hx)).trans
+        (List.sublist_append_right _ _)).cons_cons _
+  rw [buildFn_table prm sp src f settled entry, nexts]
+  refine (parts _ fun part hp => ?_).trans (List.Sublist.map _ ?_)
+  · obtain ⟨q, _, hq⟩ := List.mem_filterMap.1 hp
+    exact head q part hq
+  · exact ((List.sublist_append_right _ _).trans (List.sublist_append_left _ _)).trans
+      (List.sublist_append_left _ _)
+
+theorem flatMap_sublist {α β : Type} {F G : α → List β} : ∀ l : List α, (∀ a ∈ l, (F a).Sublist (G a)) →
+    (l.flatMap F).Sublist (l.flatMap G)
+  | [], _ => List.Sublist.slnil
+  | a :: l, h => by
+    rw [List.flatMap_cons, List.flatMap_cons]
+    exact (h a List.mem_cons_self).append (flatMap_sublist l fun b hb => h b (List.mem_cons_of_mem _ hb))
 
 /-- The code of one function of a source, as the source's code takes it. -/
 abbrev partOf (R : Reader) (src : SourceProgram) (f : SourceFn) : FnCode (R.setting src) :=
@@ -1132,7 +1185,7 @@ theorem part_built (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
       (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
       (partOf R src f).arrivals = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals := by
   intro f hf
-  obtain ⟨settled, t, a⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
+  obtain ⟨settled, t, a, _⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   exact ⟨settled, sig, entry, t, a⟩
 
@@ -1171,14 +1224,29 @@ theorem entered_stated (R : Reader) (src : SourceProgram) (accepts : R.Accepts s
     rw [found] at none'
     exact absurd rfl none'
 
-/-- The order of an accepted program's symbolic code is ordered. -/
-theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
-    SymCode.Ordered (R.symbolic src) := by
+/-- The headers with next-header inputs are listed once, as points of the
+table. -/
+theorem nexts_listed (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
+    ((R.symbolic src).nexts.map (·.1)).Sublist ((R.symbolic src).table.map (·.1)) := by
+  have nexts : (R.symbolic src).nexts = (R.source src).fns.flatMap fun f => (partOf R src f).nexts := by
+    change ((R.source src).fns.map (partOf R src)).flatMap (·.nexts) = _
+    rw [List.flatMap_map]
+  rw [nexts, symbolic_table, List.map_flatMap, List.map_flatMap]
+  refine flatMap_sublist _ fun f hf => ?_
+  obtain ⟨settled, t, _, n⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  rw [t, n]
+  exact nexts_in_table _ _ _ f settled entry
+
+/-- The table of an accepted program's symbolic code takes states only from
+points of the order, which so has every point of the table. -/
+theorem table_fed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
+    ∀ x ∈ (R.symbolic src).table, ∀ d ∈ x.2.deps, d ∈ (R.symbolic src).order := by
+  intro x hx d hd
   let c := R.symbolic src
   have table : c.table = _ := symbolic_table R src
   have nodup : (c.table.map (·.1)).Nodup := table_nodup R src reads
   have order : c.order = topo c.table := rfl
-  refine ordered_of order nodup fun x hx d hd => ?_
   have maximal : Maximal c.order c.table := fun y hy deps => by
     rw [order] at deps ⊢
     exact (topo_spec c.table nodup).2.2.2 y hy deps
@@ -1200,6 +1268,11 @@ theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (re
   obtain ⟨here, deps⟩ := states_fed c (R.derives src) (SPt.of m) st found
   refine ⟨here, fun i hi d hd => ?_⟩
   exact deps d (by rw [into_entry nodup (sub _ hi)]; exact hd)
+
+/-- The order of an accepted program's symbolic code is ordered. -/
+theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
+    SymCode.Ordered (R.symbolic src) :=
+  ordered_of rfl (table_nodup R src reads) (table_fed R src accepts reads)
 
 end Kernel.DescribeProof.Formed
 

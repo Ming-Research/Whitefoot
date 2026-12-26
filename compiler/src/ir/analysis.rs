@@ -468,6 +468,9 @@ pub enum IrAnalysisInstruction {
         place: IrPlaceId,
         in_place: bool,
         mode: CheckedMode,
+        /// Whether forming the path reads the place it names: a ring's
+        /// `head` decides the slot of a subscript written in it [REF-1].
+        reads_place: bool,
         /// Whether writes through the path are permitted, where the checked
         /// tree records it at the formation [SET-1, EFF-2].
         writable: Option<bool>,
