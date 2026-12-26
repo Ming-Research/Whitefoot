@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.SiteWays
+import Whitefoot.DescribeProof.Forms.Narrowing
 import Whitefoot.DescribeProof.VersionsKept
 
 /-!
@@ -33,56 +34,88 @@ theorem header_entered {σ : StateSetting} {c : SrcCode σ} {derives : State σ 
   obtain ⟨est, at_, _⟩ := Option.map_eq_some_iff.1 made
   exact ⟨est, at_⟩
 
+/-- The transfer by which an arrival comes to a point is one the code enters it
+by. -/
+theorem arriving_enters {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool} {p q : SPt}
+    {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {out after : SValuation → Prop}
+    (goes : Arriving c derives p acts st a out q b after) : Enters c p acts q := by
+  cases goes with
+  | step into => exact .step into
+  | join j fork inputs i into input => exact .join j fork inputs i into input
+  | headerEnter h into => exact .headerEnter h into
+  | headerNext e eacts h est into next _ => exact .headerNext e eacts h into next
+  | invariant inv site into => exact .invariant inv site into
+
+/-- The state at the point `q`, where it has one, has no root that `S` lacks. -/
+def NarrowsAt (R : Reader) (src : SourceProgram) (S : State (R.setting src)) (q : SPt) : Prop :=
+  ∀ T, R.stateAt src q = some T → Narrows S T
+
+/-- A transfer that makes no act leads to a state with no more roots. -/
+theorem NarrowsAt.goes (laws : StateLaws (R.setting src))
+    (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true) {S st : State (R.setting src)} {p q : SPt}
+    (near : NarrowsAt R src S p) (at_ : R.stateAt src p = some st) (enters : Enters (R.symbolic src) p [] q) :
+    NarrowsAt R src S q :=
+  fun _ state => (near st at_).trans (enters_narrows laws formed wf at_ state enters)
+
 /-- Transfers that make no act, and a last one that makes none, are the way of
-a step, at whose end the versions follow the store. -/
+a step, at whose end the versions follow the store. The arrivals on it pass
+where they do at each point whose state has no root that `S` lacks. -/
 theorem onward_way (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
-    {passes : SPt → ArrivalAt (R.setting src) → Prop} {a : ArrivalAt (R.setting src)} (valid : ∀ q, passes q a)
-    {q : SPt} {final : ArrivalAt (R.setting src)} (ends : passes q final) {p r : SPt}
+    {passes : SPt → ArrivalAt (R.setting src) → Prop} {a : ArrivalAt (R.setting src)} {S : State (R.setting src)}
+    (valid : ∀ q, NarrowsAt R src S q → passes q a) {q : SPt} {final : ArrivalAt (R.setting src)}
+    (ends : NarrowsAt R src S q → passes q final) {p r : SPt}
     (on : Formed.Onward (R.symbolic src) (R.derives src) p r) :
     (∀ st inputs, R.stateAt src r = some st →
       ∃ out, Arriving (R.symbolic src) (R.derives src) r [] st a inputs q final out) →
-    ∀ inputs, (∃ st, R.stateAt src p = some st) →
+    ∀ inputs, (∃ st, R.stateAt src p = some st) → NarrowsAt R src S p →
       VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs →
       ∃ to_, R.StepWay src passes p a inputs q final to_ ∧
         VersionsFollowStore (R.symbolic src) (R.derives src) q final to_ := by
   induction on with
   | here p =>
-    intro last inputs ⟨st, at_⟩ follow
+    intro last inputs ⟨st, at_⟩ near follow
     obtain ⟨out, goes⟩ := last st inputs at_
-    exact ⟨out, .last _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) ends,
+    exact ⟨out, .last _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs))
+        (ends (near.goes laws formed wf at_ (arriving_enters goes))),
       versions_step laws formed wf (parts _ _) at_ goes fun v given cover => follow st at_ v given cover⟩
   | invariant p x r inv site T into state tag _ ih =>
-    intro last inputs ⟨st, at_⟩ follow
+    intro last inputs ⟨st, at_⟩ near follow
     have goes : Arriving (R.symbolic src) (R.derives src) p [] st a inputs x a
         (FromInput (st.applyAll []) a inputs) := .invariant inv site into
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
-    obtain ⟨to_, way, follows⟩ := ih last _ ⟨T, state⟩ followed
-    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x) tag way, follows⟩
+    have next_ := near.goes laws formed wf at_ (arriving_enters goes)
+    obtain ⟨to_, way, follows⟩ := ih last _ ⟨T, state⟩ next_ followed
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x next_) tag way, follows⟩
   | header p x r e eacts h T into next state tag _ ih =>
-    intro last inputs ⟨st, at_⟩ follow
+    intro last inputs ⟨st, at_⟩ near follow
     obtain ⟨est, entering⟩ := header_entered formed into state
     have goes : Arriving (R.symbolic src) (R.derives src) p [] st a inputs x a
         (FromHeader (est.applyAll eacts) (st.applyAll []) h a inputs) := .headerNext e eacts h est into next entering
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
-    obtain ⟨to_, way, follows⟩ := ih last _ ⟨T, state⟩ followed
-    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x) tag way, follows⟩
+    have next_ := near.goes laws formed wf at_ (arriving_enters goes)
+    obtain ⟨to_, way, follows⟩ := ih last _ ⟨T, state⟩ next_ followed
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x next_) tag way, follows⟩
 
 /-- Where an arrival goes on from one point to another past transfers that make
 no act (`GoesOn`), those are the way of a step. The arrival at its end is the
-one at its start, but for the input the join there records. -/
+one at its start, but for the input the join there records. The arrivals on the
+way pass where they do at each point whose state has no root that the state at
+its start lacks. -/
 theorem goes_way (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {a : ArrivalAt (R.setting src)}
-    (valid : ∀ q (took : String → Option Nat), passes q { a with took := took }) {p : SPt} {from_ d : SourcePt}
-    (goes : Formed.GoesOn (R.symbolic src) (R.derives src) p from_ d) {inputs : SValuation → Prop}
-    (state : ∃ st, R.stateAt src p = some st)
+    {p : SPt} {S : State (R.setting src)} (at_ : R.stateAt src p = some S)
+    (valid : ∀ q (took : String → Option Nat), NarrowsAt R src S q → passes q { a with took := took })
+    {from_ d : SourcePt} (goes : Formed.GoesOn (R.symbolic src) (R.derives src) p from_ d)
+    {inputs : SValuation → Prop}
     (follow : VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs) :
     ∃ took to_, R.StepWay src passes p a inputs (SPt.of d) { a with took := took } to_ ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of d) { a with took := took } to_ ∧
@@ -90,14 +123,18 @@ theorem goes_way (laws : StateLaws (R.setting src))
         ∃ j i, (R.symbolic src).joinOf d = some j ∧
           ((R.symbolic src).preds d).findIdx? (· == from_) = some i ∧
           took = fun x => if x == j then some i else a.took x) := by
+  have near : NarrowsAt R src S p := by
+    intro T state
+    obtain rfl := Option.some.inj (at_.symm.trans state)
+    exact .refl _
   obtain ⟨_, r, on, ⟨into, alone⟩ | ⟨j, fk, ins, i, into, input, joined, index⟩⟩ := goes
   · obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts (fun q => valid q a.took) (q := SPt.of d)
-      (final := { a with took := a.took }) (valid _ a.took) on (fun st inputs _ => ⟨inputs, .step into⟩) inputs state
-      follow
+      (final := { a with took := a.took }) (valid _ a.took) on (fun st inputs _ => ⟨inputs, .step into⟩) inputs
+      ⟨S, at_⟩ near follow
     exact ⟨a.took, to_, way, follows, .inl ⟨alone, rfl⟩⟩
   · obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts (fun q => valid q a.took) (q := SPt.of d)
       (final := { a with took := fun x => if x == j then some i else a.took x }) (valid _ _) on
-      (fun st inputs _ => ⟨_, .join j fk ins i into input⟩) inputs state follow
+      (fun st inputs _ => ⟨_, .join j fk ins i into input⟩) inputs ⟨S, at_⟩ near follow
     exact ⟨_, to_, way, follows, .inr ⟨j, i, joined, index, rfl⟩⟩
 
 /-! ## The state where a run stands -/
