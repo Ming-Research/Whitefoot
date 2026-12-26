@@ -1584,6 +1584,9 @@ sed 's/^[0-9]*/&00/' proof/whitefoot-times > "$work/long-times"
 mv "$work/long-times" proof/whitefoot-times
 mkdir -p .github
 cp "$script" .github/proof-check.sh
+# The cases here and below commit; the reset after them returns to this commit,
+# as later cases count commits back from it.
+before_kinds=$(git rev-parse HEAD)
 expect_divided 0 precheck 'Land a lot (#1)'
 expect_divided 1 check 'Check of W12 before its turn; never merged'
 expect_divided 1 ahead 'Check of W12 before its turn; never merged'
@@ -1638,7 +1641,7 @@ fast_room() {
 fast_room 'a large build with room' 0 '' room=true 1
 fast_room 'a large build without room' 1 '' '' 1
 fast_room 'nothing to divide' 0 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' 0
-git reset -q --hard HEAD~3
+git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
 
 # When there is room (.github/proof-room.sh), with at most two other checks
