@@ -1,0 +1,51 @@
+name: tmp-lean-errors
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  errors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Elaborate every changed module, past errors
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 4500
+        run: |
+          perl .github/proof-sources.pl classify "$RUNNER_TEMP/plan"
+          wc -l "$RUNNER_TEMP/plan"
+          cd proof
+          tool=("$RUNNER_TEMP/force")
+          lake env lean -R ../.github/tmp-lean -c "$RUNNER_TEMP/force.c" ../.github/tmp-lean/Force.lean
+          lake env leanc -rdynamic -O1 -o "$RUNNER_TEMP/force" "$RUNNER_TEMP/force.c" || tool=(lean --run ../.github/tmp-lean/Force.lean)
+          lake env perl ../.github/run-check.pl tmp-lean-errors python3 ../.github/tmp-lean/force.py "$RUNNER_TEMP/plan" "${tool[@]}"
