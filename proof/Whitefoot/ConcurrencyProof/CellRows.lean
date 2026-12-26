@@ -373,7 +373,8 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
     (here : s.root? (.binding act x) = some (.owned u))
     (quiet : ∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl → ∀ a ∈ RowEvent.accesses evs, V a.place.root = false)
     (ok : execRow r (accRow left eval T E (displace hold T O C)) s acc = .ok s' evs ctl) :
-    ∃ d v, (∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto (.owned d))) ∧ eval (pairOf left u d) = .ok v ∧ ctl = C ∧ s'.root? (.binding act x) = some (.owned v) ∧
+    ∃ d v, (∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto (.owned d))) ∧ eval (pairOf left u d) = .ok v ∧ ctl = C ∧
+      s'.root? (.binding act x) = some (.owned v) ∧
       s'.root? (.binding own y) = some (.owned u) ∧
       (∀ q, V q = true → q ≠ .binding act x → s'.root? q = s.root? q) ∧
       ∀ u' v' : Owned, t.root? (.binding act x) = some (.owned u') → eval (pairOf left u' d) = .ok v' →

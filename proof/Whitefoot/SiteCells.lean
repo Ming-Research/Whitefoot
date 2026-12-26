@@ -84,7 +84,7 @@ def wholeName? : Tree → Option String
 /-- The binding an assignment writes whole, by its source name, and the
 expression it writes. -/
 def wholeSet? : Tree → Option (String × Tree)
-  | .node "set_stmt" (_ :: .node "place" [.node "pbase" [.leaf x]] :: rest) =>
+  | .node "set_stmt" (.leaf _ :: .node "place" [.node "pbase" [.leaf x]] :: rest) =>
     (rest.find? (·.prod == "expr")).map (x.text, ·)
   | _ => none
 
