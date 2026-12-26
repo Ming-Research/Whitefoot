@@ -216,3 +216,30 @@ fn a_range_clause_is_guarded_by_a_difference_of_payloads() {
         ("two others differ", program("a[2_u64] != b[2_u64]"), Reject("REL-6", "")),
     ]);
 }
+
+/// Times the two rule sets.
+#[test]
+fn probe_times() {
+    for length in [8, 32, 64, 128, 256, 512, 600] {
+        for (name, given, call) in [
+            ("used", "requires forall alike(k in 0_u64..3_u64): b[k] == a[k];", "same(x: a[2_u64], y: b[2_u64]);"),
+            ("differ", "requires forall unlike(k in 0_u64..3_u64): a[k] != b[k];", "differ(x: b[1_u64], y: a[1_u64]);"),
+            ("none", "", "if a[1_u64] == b[1_u64] { same(x: a[1_u64], y: b[1_u64]); }"),
+        ] {
+            let ty = format!("Array<u8, {length}>");
+            let items = relate(&ty) + &probe(&format!("a: Array<{ty}, 4>, b: Array<{ty}, 4>"), given, call);
+            let laid = crate::canonical_format(
+                &[crate::SourceInput::new("draft.wf", items.as_bytes())],
+                crate::FormatGrammar::Program,
+                crate::CompilerLimits::default(),
+            )
+            .expect("laid out");
+            let source = format!("{}{MAIN}", std::str::from_utf8(&laid[0].bytes).expect("text"));
+            for rules in [RuleSet::Active, RuleSet::Draft] {
+                let start = std::time::Instant::now();
+                let verdict = judge(&source, rules).err().and_then(|failure| failure.rule_id());
+                eprintln!("PROBE {length} {name} {rules:?} {verdict:?} {:?}", start.elapsed());
+            }
+        }
+    }
+}
