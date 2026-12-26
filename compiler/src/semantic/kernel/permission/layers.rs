@@ -241,7 +241,7 @@ impl<'a, 'f> Layers<'a, 'f> {
                 continue;
             }
             if let Some(failure) = &failed {
-                *verdict = Verdict::Rests(Resting::Unjudged(failure.0.clone()));
+                *verdict = Verdict::Rests(Resting::Failed(failure.0.clone()));
             } else if let Some(judged) = judged {
                 verdict.clone_from(judged);
             }
@@ -689,7 +689,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             let start = match &before {
                 Some(start) => start,
                 None if number == 0 => walked.start,
-                None => return Ok(Some(Resting::Unjudged("the walk did not reach a run around or inside the pair".to_owned()))),
+                None => return Ok(Some(Resting::Unjudged("the walk did not reach a run around or inside the pair".into()))),
             };
             let within = |other: &&&Cut| matches!(other.layer, Layer::Loop(_)) && self.cut_inside(&cut.layer, other);
             let around = walked.cuts.iter().copied().filter(|other| self.cut_inside(&other.layer, cut)).collect::<Vec<_>>();
@@ -727,7 +727,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             }
         }
         let missed = whole < loops.len();
-        Ok(missed.then(|| Resting::Unjudged("the walk did not reach a loop inside the pair".to_owned())))
+        Ok(missed.then(|| Resting::Unjudged("the walk did not reach a loop inside the pair".into())))
     }
 
     /// Whether `region` is inside a member of the run `layer` after the first;

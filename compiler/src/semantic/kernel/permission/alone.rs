@@ -47,7 +47,7 @@ use std::sync::Arc;
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::One;
 use super::super::sources::obligations::{self, OwnKind, RecordKind};
-use super::super::sources::own::Own;
+use super::super::sources::own::{Own, OwnSlot};
 use super::super::sources::{self, Context, Gap, Slot, Unsupported, Vacuity, Walk};
 use super::super::state::{Contradicted, Point, State, StateFailure};
 use super::members::{Extent, Tree};
@@ -480,7 +480,10 @@ impl<'f> Alone<'_, 'f> {
                 return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind).into() }));
             }
         }
-        for drafted in walk.sources.drafted() {
+        for (record, slot) in walk.sources.own_slots() {
+            let OwnSlot::Judged(drafted) = slot else {
+                continue;
+            };
             if drafted.answer.outcome == Outcome::Proved {
                 continue;
             }
@@ -500,7 +503,7 @@ impl<'f> Alone<'_, 'f> {
                     {
                         owed.clause.clone()
                     }
-                    _ => self.tree.origin(drafted.point),
+                    _ => record.site.clone(),
                 };
                 return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind).into() }));
             }
@@ -516,7 +519,7 @@ impl<'f> Alone<'_, 'f> {
                 && record.key.carried.as_ref().is_none_or(|(_, atomic)| atomic.is_none())
         });
         if let Some((record, _)) = unanswered {
-            return Ok(Some(Resting::Obligation { at: self.tree.origin(record.key.point), what: draft_name(record.kind).into() }));
+            return Ok(Some(Resting::Obligation { at: record.site.clone(), what: draft_name(record.kind).into() }));
         }
         if let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
             return Ok(Some(Resting::Obligation {
@@ -525,7 +528,7 @@ impl<'f> Alone<'_, 'f> {
             }));
         }
         let unjudged = walk.sources.unjudged.iter().find(|(point, _)| extent.holds(*point));
-        Ok(unjudged.map(|(_, why)| Resting::Unjudged(format!("{why:?}"))))
+        Ok(unjudged.map(|(_, why)| Resting::Unjudged(unjudged_for(why).into())))
     }
 
     fn instruction(&self, point: Point) -> Option<&'f IrInstruction> {
@@ -655,6 +658,21 @@ const fn draft_name(kind: OwnKind) -> &'static str {
         OwnKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
         OwnKind::RangeHeaderInvariant | OwnKind::MovedHeaderInvariant => record_name(RecordKind::HeaderInvariant),
         OwnKind::RangePostcondition | OwnKind::MovedPostcondition => record_name(RecordKind::Postcondition),
+    }
+}
+
+/// Why the walk gave a record no answer, as the report says it.
+const fn unjudged_for(why: &Unsupported) -> &'static str {
+    match why {
+        Unsupported::NoValue(_) => "a read names no value",
+        Unsupported::NoInstruction => "no instruction reaches the construct that owes a goal",
+        Unsupported::NoContract | Unsupported::Unformed(_) => "a clause has no formed relation",
+        Unsupported::Unreached => "no block the walk reaches holds the construct that owes a goal",
+        Unsupported::RangeClause => "a range clause has no form in the derivation",
+        Unsupported::Certificate(_) => "a certificate is not judged",
+        Unsupported::HeldSeparation => "a write beside a protected region is not judged",
+        Unsupported::UnresolvedPlace(_) => "a place a separation compares is not named",
+        Unsupported::AtomicTargets => "two targets of one atomic statement are not compared",
     }
 }
 

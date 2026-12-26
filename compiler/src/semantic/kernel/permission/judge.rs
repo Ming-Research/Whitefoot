@@ -131,7 +131,7 @@ fn refuted(verdict: Verdict) -> Option<Verdict> {
 }
 
 fn unjudged() -> Verdict {
-    Verdict::Rests(Resting::Unjudged("the walk of the function did not reach it".to_owned()))
+    Verdict::Rests(Resting::Unjudged("the walk of the function did not reach it".into()))
 }
 
 /// What the iterations of a loop write that is not each one's own.

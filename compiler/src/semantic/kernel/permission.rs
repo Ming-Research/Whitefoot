@@ -244,8 +244,11 @@ pub(crate) enum Resting {
         of: NodePath,
         overlapping: Option<Overlapping>,
     },
-    /// The members alone could not be judged, for the reason given.
-    Unjudged(String),
+    /// The members alone could not be judged, for the reason given: a fixed
+    /// sentence, which names nothing by an id of this check.
+    Unjudged(Cow<'static, str>),
+    /// The judgment of the members alone failed, for the reason given.
+    Failed(String),
 }
 
 /// A pair of accesses of two members that is not disjoint, and why.

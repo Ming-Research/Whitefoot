@@ -20,6 +20,7 @@ use crate::semantic::kernel::permission::{
     Permissions, Resting, Verdict,
 };
 use crate::semantic::kernel::state::accesses::AccessKind;
+use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::model::{
     CheckedConst, CheckedElement, CheckedType, CheckedValue, FloatType, IntegerType, NominalId,
 };
@@ -299,8 +300,12 @@ impl Recorded for Resting {
                 of.put(to)?;
                 overlapping.put(to)
             }
+            Self::Unjudged(why) => {
+                3_u8.put(to)?;
+                why.clone().into_owned().put(to)
+            }
             // Its reason may name ids of this check.
-            Self::Unjudged(_) => None,
+            Self::Failed(_) => None,
         }
     }
     fn take(from: &mut Reader<'_, '_>) -> Option<Self> {
@@ -318,6 +323,7 @@ impl Recorded for Resting {
                 of: Recorded::take(from)?,
                 overlapping: Recorded::take(from)?,
             },
+            3 => Self::Unjudged(String::take(from)?.into()),
             _ => return None,
         })
     }
@@ -344,14 +350,19 @@ impl Recorded for Accumulation {
                 1_u8.put(to)?;
                 value.put(to)
             }
-            // A value of one state.
-            Self::Mark(Marked::Value(_)) => None,
+            // The number its function's state gives the value, which only
+            // tells one mark of that function from another.
+            Self::Mark(Marked::Value(value)) => {
+                2_u8.put(to)?;
+                value.0.put(to)
+            }
         }
     }
     fn take(from: &mut Reader<'_, '_>) -> Option<Self> {
         Some(match u8::take(from)? {
             0 => Self::Row(identity_row_spelled(&String::take(from)?)?),
             1 => Self::Mark(Marked::Constant(Recorded::take(from)?)),
+            2 => Self::Mark(Marked::Value(ValueId(Recorded::take(from)?))),
             _ => return None,
         })
     }
@@ -571,6 +582,7 @@ mod tests {
                     pair(Verdict::Rests(Resting::Obligation { at: at(item, &[7]), what: "a separation".into() })),
                     pair(Verdict::Rests(Resting::Paths { at: at(item, &[7]), first: "a".to_owned(), second: "b".to_owned() })),
                     pair(Verdict::Rests(Resting::Separation { of: at(item, &[7]), overlapping: Some(overlapping) })),
+                    pair(Verdict::Rests(Resting::Unjudged("no walk reached it".into()))),
                 ],
                 loops: vec![LoopPermission {
                     node: at(item, &[8]),
@@ -578,6 +590,7 @@ mod tests {
                     cells: vec![
                         Cell { node: at(item, &[9]), accumulation: by.clone() },
                         Cell { node: at(item, &[9]), accumulation: Accumulation::Row("+wrap") },
+                        Cell { node: at(item, &[9]), accumulation: Accumulation::Mark(Marked::Value(ValueId(6))) },
                     ],
                     shared: vec![SharedWrite { node: at(item, &[9]), argument: Some(2) }],
                     outlives: true,
@@ -629,7 +642,7 @@ mod tests {
         assert_eq!(encoded(&mark(0, 5), &shared), None);
         let written = names(&items, &["Shade", "Other"], &elements);
         assert_eq!(encoded(&nominal(2), &written), None);
-        assert_eq!(encoded(&Verdict::Rests(Resting::Unjudged("block 3".to_owned())), &written), None);
+        assert_eq!(encoded(&Verdict::Rests(Resting::Failed("block 3".to_owned())), &written), None);
         let gone = names(&items, &["Other", "Last"], &elements);
         let bytes = encoded(&mark(0, 5), &written).expect("every part has a name");
         assert_eq!(decoded::<CheckedValue>(&bytes, &gone), None);

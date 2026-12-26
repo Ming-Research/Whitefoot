@@ -112,6 +112,7 @@ fn rests<E>(resting: &Resting, spell: &impl Fn(&NodePath) -> Result<String, E>) 
             )
         }
         Resting::Unjudged(why) => format!("the members alone are not judged: {why}"),
+        Resting::Failed(why) => format!("the members alone are not judged: {why}"),
     })
 }
 
