@@ -207,8 +207,9 @@ setting's.
   does, a field, a measure, a part of a window, an element or a run of them
   (`Boundary.regionsRead`), which their tokens do not tell apart. No region has
   two selections, so none stands for `s[i].len`, `p.pages[k].len`,
-  `part[lo..hi].last` or a part inside a part, and no setting's rows are read
-  from a declaration with such an entry (`RowsRead.placed`), though EFF-2 asks a
+  `part[lo..hi].last` or a part inside a part, and none is written as the page
+  count `p.pages.len`, whose word is the length's. No setting's rows are read
+  from a declaration with such an entry (`RowsRead`), though EFF-2 asks a
   function that reads the length of a segment for `reads(s[i].len)`. The reading
   of a program owes the clause (#762).
 - `contract`: below each reference parameter the paths EFF-5 compares as

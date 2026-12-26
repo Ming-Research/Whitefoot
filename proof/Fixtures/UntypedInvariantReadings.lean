@@ -1,4 +1,5 @@
 import Fixtures.DeclaredPlaces
+import Fixtures.StateReadings
 import Whitefoot.StateReading
 import Whitefoot.RelProofs
 
@@ -228,5 +229,37 @@ def loopName (header : Bool) (x : String) : Option (Option Whitefoot.Ty) :=
 -- name nothing binds has no type.
 #guard loopName true "i" == some (some (.int .u64)) && loopName false "i" == some none
 #guard loopName true "kept" == some (some (.array .u64 4)) && loopName true "other" == some none
+
+/-! ## An invariant the two maps read differently -/
+
+/-- `i <= values^.len`, as its tokens read. -/
+def bounded : HeaderInvariant := .rel "bounded" (.cmp .le (.name "i") (.field (.deref (.name "values")) "len"))
+
+/-- What the program gives the two names: a reference to `Array<u64, 4>` and
+the counter's `u64`. -/
+def written (x : String) : Option MT :=
+  if x == "values" then some (MT.ref (.one (.named (.prelude "Array") [.int 64 false] [.lit 4] [])))
+  else if x == "i" then some (MT.owned (.int 64 false))
+  else none
+
+/-- Whether a header invariant is a comparison whose right side is a term. -/
+def rightIs (t : Term) : HeaderInvariant → Bool
+  | .rel _ (.cmp _ _ b) => b.beq t
+  | _ => false
+
+/-- At the program's types the right side is the array's measure; at no type
+it stays a field. -/
+theorem bounded_read :
+    rightIs (.measure (.deref (.name "values")) "len") (bounded.measures secondCaseRelSetting written) = true ∧
+      rightIs (.field (.deref (.name "values")) "len") (bounded.measures secondCaseRelSetting fun _ => none) = true ∧
+      rightIs (.measure (.deref (.name "values")) "len") (bounded.measures secondCaseRelSetting fun _ => none) = false := by
+  decide +kernel
+
+/-- No type of the setting has a field, so the field the reading at no type
+keeps has none, and the measure has one. -/
+theorem sides_typed :
+    (typeOf secondCaseRelSetting written (.field (.deref (.name "values")) "len")).isNone = true ∧
+      (typeOf secondCaseRelSetting written (.measure (.deref (.name "values")) "len")).isSome = true := by
+  decide +kernel
 
 end Kernel.UntypedInvariantReadings
