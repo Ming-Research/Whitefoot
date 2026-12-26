@@ -203,7 +203,7 @@ fn ranged(most: &str) -> String {
     let source = format!("{}  within(h: w);\n  return unit;\n}}\n", &body[..start]);
     source.replace(
         "fn probe(",
-        &format!("fn within(h: &Held) -> result: unit pure contract {{\n  requires forall held(k in 0_u64..1_u64) when h^ is One: h^.One.window.head <= {most};\n}} {{\n  return unit;\n}}\n\nfn probe("),
+        &format!("fn within(h: &Held) -> result: unit pure contract {{\n  requires forall most(k in 0_u64..1_u64) when h^ is One: h^.One.window.head <= {most};\n}} {{\n  return unit;\n}}\n\nfn probe("),
     )
 }
 
