@@ -542,6 +542,7 @@ theorem host_mine (reach : R.Reached m) {x : Strand P} (hx : x ∈ m.strands) {k
 types where the machine it leaves has a list. -/
 theorem production (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (run : R.AgreedRun m)
     (count : Count R (fun _ => 0) m hist) (typed : ∀ H, hist' = some H → HandleTypes.Passed R H m m')
+    (homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id)
     (step : stepAt R.code R.env m (.host s) = some m') : Count R (fun _ => 0) m' hist' := by
   obtain ⟨st, k, dest, writes, next, live, _, mem, sid, open_, mode, strands⟩ := HostCalls.produced_strands step
   subst sid
@@ -570,7 +571,7 @@ theorem production (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (r
   have back : Whole R st.id m m' hist' := by
     have inv := reach.2.2.1.inv
     have more := (FrameStep.stepAt_rel inv step).trace
-    refine ⟨StatementBindings.production_back reach step, fun edge => edge.back more, fun _ _ _ _ a there _ => ?_,
+    refine ⟨StatementBindings.production_back reach step, homes, fun edge => edge.back more, fun _ _ _ _ a there _ => ?_,
       typed⟩
     have acts : m'.store.acts = m.store.acts := by
       rw [whole]

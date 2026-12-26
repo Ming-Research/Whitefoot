@@ -374,9 +374,10 @@ theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : S
     exact ⟨StrandsShape.of_strands hs hq.1, by rw [hs]; exact hq.2⟩
 
 open Strands in
-/-- The machine names each activation a strand runs by the strand. -/
+/-- The machine names each activation a strand runs, and its origin, by the strand. -/
 theorem reached_named {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P} (hr : R.At m) : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act.1 = y.id := by
+    (hreal : R.realizes) {m : Machine P} (hr : R.At m) : ∀ y ∈ m.strands, ∀ g ∈ y.frames,
+      g.act.1 = y.id ∧ g.origin = y.id := by
   have named : FramesOwn .machine m.strands := by
     refine hr.invariant (fun m => FramesOwn .machine m.strands) (start_framesOwn fun _ _ => rfl) ?_
     intro m₁ m₂ src hrm hq goes
@@ -391,7 +392,7 @@ theorem reached_named {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : 
       obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate hstep
       rw [hs]
       exact hq
-  exact fun y hy g hg => (named y hy g hg).1
+  exact fun y hy g hg => named y hy g hg
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}

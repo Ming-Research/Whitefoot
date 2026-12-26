@@ -793,7 +793,9 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
       (.start entry args dest n walk) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := start_full hss
+  have home := started_home hss back.homes
   rw [T.row.hM1s, T.row.hM1c] at strands
+  rw [T.row.hM1c] at home
   have names := argument_names T.reach T.running T.res (args := args) (.inr ⟨_, _, _, _, rfl⟩)
   have apart : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started] := fun y hy =>
     id_ne_started T.reach hy f.origin
@@ -826,7 +828,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
       (.setStrand _ _)).weaken
       (fun _ h => by simpa using h) (fun _ h => h) fun _ => by simp
   obtain ⟨child, born⟩ : ∃ i, i = f.origin ++ [(m.counts f.origin).started] := ⟨_, rfl⟩
-  rw [← born] at strands apart fresh mv
+  rw [← born] at strands home apart fresh mv
   have nd : ((m.strands ++ [({ id := child, frames := [{ point := entry, act := (child, 0), origin := child }]
                                resultTo := dest, resultRelease := walk } : Strand P)]).map Strand.id).Nodup := by
     rw [List.map_append]
@@ -890,10 +892,10 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
     omega
   · rw [List.nil_append] at hx
     rw [List.mem_singleton.mp hx]
-    exact .inr fun y hy eq => apart y hy eq.symm
+    exact .inr fun y hy eq => apart y hy (eq.symm.trans home)
   · rw [List.nil_append] at hx
     rw [List.mem_singleton.mp hx]
-    exact ⟨_, List.mem_cons_self, rfl, _, List.mem_cons_self, rfl⟩
+    exact ⟨_, List.mem_cons_self, home, _, List.mem_cons_self, rfl⟩
   · rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
     · rw [T.row.hfr] at hg
       rcases List.mem_cons.mp hg with rfl | hg
@@ -905,7 +907,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
       cases c
     · rw [List.nil_append] at c
       rw [List.mem_singleton.mp c] at eq
-      exact (apart st T.row.hmem eq.symm).elim
+      exact (apart st T.row.hmem (eq.symm.trans home)).elim
   · have hi : i ∈ awaited st.mode := hi
     rw [T.row.hmode] at hi
     cases hi

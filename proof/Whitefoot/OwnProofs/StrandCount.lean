@@ -468,11 +468,12 @@ theorem Edged.back (h : Edged R m₂) (more : m.trace.toList <+: m₂.trace.toLi
 
 /-- What a step of strand `s` keeps of the machine as a whole: the bindings its
 statements hold open, the events before it, the activations of each other
-strand that owes a step, and the types of the handles it holds, where a list
+strand that owes a step, the strands that run their own origins after it, and the types of the handles it holds, where a list
 is given. -/
 structure Whole (R : SeqRun C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : Option (List (ObjId × Ty))) :
     Prop where
   names : StatementBindings.Back R m m₂
+  homes : ∀ x ∈ m₂.strands, R.order.home x.id = x.id
   early : Edged R m₂ → Edged R m
   stays : ∀ y ∈ m.strands, y.id ≠ s → y.pending ≠ [] → ∀ a ∈ m.store.acts, R.order.home a.1 = y.id → a ∈ m₂.store.acts
   typed : ∀ H, hist = some H → HandleTypes.Passed R H m m₂

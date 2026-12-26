@@ -218,8 +218,8 @@ theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun 
           have hcov : a.place.root = x0.root := (ov_covers_iff.mp hqc).1
           have e1 : x0.root = .binding a' x := hcov.symm.trans hr
           rw [e1] at acc'
-          have acc'' : R.order.home a'.1 = R.order.home f.act.1 ∧ R.order.rank a' ≤ R.order.rank f.act := acc'
-          exact own (acc''.1.trans fid)
+          have near : R.order.home a'.1 = R.order.home f.act.1 := acc'.1
+          exact own (near.trans fid)
 
 end ExitSeparate
 end Kernel

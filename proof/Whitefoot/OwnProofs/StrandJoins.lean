@@ -382,7 +382,6 @@ theorem step_joins (starts : R.StartsWalkTheirType) (reach : R.Reached m) (old :
   have all := reached_inv1 reach.1 reach.2.2.1
   have nd := all.1.1
   have shape := all.1.2.2 st mem
-  have own := all.2 st mem
   have same : ∀ {st' : Strand P}, m₂.strands = setL m.strands st' → st'.id = st.id → (kids st').Perm (kids st) →
       st'.completed = false → st'.result = st.result → st'.resultTo = st.resultTo →
       st'.resultRelease = st.resultRelease → lastFn R.nodeOf st'.frames = lastFn R.nodeOf st.frames →
@@ -550,7 +549,8 @@ theorem step_joins (starts : R.StartsWalkTheirType) (reach : R.Reached m) (old :
             have h2 := start_full hss
             rw [hM1s, hM1c] at h2
             obtain ⟨_, ⟨f', _, _, _, hentry⟩, k, hn, _⟩ := rf.edge
-            have origin : f.origin = st.id := (own f (by rw [hfr]; exact List.mem_cons_self)).2
+            have origin : f.origin = st.id :=
+              (reached_named reach.1 reach.2.2.1 st mem f (by rw [hfr]; exact List.mem_cons_self)).2
             have fresh : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started] := fun y hy =>
               id_ne_started reach hy f.origin
             have agrees := starts m s st f store evs _ running res f' hentry

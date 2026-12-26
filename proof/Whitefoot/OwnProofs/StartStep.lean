@@ -454,7 +454,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
         · exact List.mem_cons_of_mem _
     · rw [store]
       exact (clean.bind unborn args).1
-    · refine walkFacts_of_closed ?_ ?_ ranges
+    · refine walkFacts_of_closed (ord := d.R.order) ?_ ?_ ranges
       · intro r v ts hr ht
         exact StackOrder.refsAfterRow d.reached d.running d.ran (ov_root?_mem hr) ht
       · intro a x q hz hq

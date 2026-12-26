@@ -28,18 +28,18 @@ variable {P : Type} {m m₂ m₃ : Machine P} {s : StrandId}
 theorem release_parts {walk : Owned → List ObjId} {q : Place} {pend : List Pending}
     (h : release walk m s q = .ok (m₃, pend)) :
     ∃ v t M os, m.store.get? q = some v ∧ m.store.put q none = some t ∧ M.store = t ∧
-      (∀ x hs Θ, Moves x hs [] [] [] (fun _ => 0) (fun _ => 0) ({ m with store := t } : Machine P) M Θ) ∧
+      (∀ home x hs Θ, Moves home x hs [] [] [] (fun _ => 0) (fun _ => 0) ({ m with store := t } : Machine P) M Θ) ∧
       Ends M m₃ os pend ∧ ((∃ w, v = .owned w ∧ os = walk w) ∨ (os = [] ∧ v.handleList = [])) := by
   simp only [release] at h
   split at h
   · rename_i v t get put
     split at h
     · cases h
-      exact ⟨_, t, _, [], get, put, Machine.emit_store _ _ _, fun _ _ _ => .emit _ _ _, .empty _, .inr ⟨rfl, rfl⟩⟩
+      exact ⟨_, t, _, [], get, put, Machine.emit_store _ _ _, fun _ _ _ _ => .emit _ _ _, .empty _, .inr ⟨rfl, rfl⟩⟩
     · cases h
-      exact ⟨_, t, _, [], get, put, Machine.emit_store _ _ _, fun _ _ _ => .emit _ _ _, .empty _, .inr ⟨rfl, rfl⟩⟩
+      exact ⟨_, t, _, [], get, put, Machine.emit_store _ _ _, fun _ _ _ _ => .emit _ _ _, .empty _, .inr ⟨rfl, rfl⟩⟩
     · rename_i w
-      refine ⟨_, t, _, walk w, get, put, ?_, fun x hs Θ => ?_, many_ends h, .inl ⟨w, rfl, rfl⟩⟩
+      refine ⟨_, t, _, walk w, get, put, ?_, fun home x hs Θ => ?_, many_ends h, .inl ⟨w, rfl, rfl⟩⟩
       · split <;> simp only [Machine.emit_store]
       · split
         · exact .emit _ _ _
@@ -224,7 +224,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
         (fun _ => 0) m
           (m₃.setStrand { st with steps := st.steps + 1, pending := pend ++ rest })
           (says R hist' (m₃.setStrand { st with steps := st.steps + 1, pending := pend ++ rest }).strands) := by
-        refine Moves.gone ((((Moves.put unique put out here fun _ h => nomatch h).trans (mid _ _ _)).trans (.ends ends)).trans
+        refine Moves.gone ((((Moves.put unique put out here fun _ h => nomatch h).trans (mid _ _ _ _)).trans (.ends ends)).trans
           (.setStrand _ _) |>.weaken (fun _ h => h) (fun _ h => by simpa using h) fun o => ?_)
           fun o h => by simpa using h
         have same : os.count o = heldCount o (m.store.get? q) := by
@@ -375,6 +375,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
   have done := joining_done live found open_ more idle mode hss
   have within : st.within = [] := (all.1.2.2 st mem).within
   have redirect : st.redirect = [] := (all.1.2.2 st mem).redirect
+  have homes := waits.home reach.2.2.1
   have waited : kids st = ids ++ (g :: rest).flatMap (·.children) := by simp [kids, awaited, mode, frames]
   have below : ∀ i ∈ ids, i ≠ st.id := by
     intro i hi eq
@@ -465,9 +466,9 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
       (fun o ho => by rw [outstanding_emit, same]; exact out o ho) (fun x hx n v root => by
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
         rw [Machine.emit_store] at root
-        have root := mv.others (i, 0) n v (below i hi) List.not_mem_nil root
+        have root := mv.others (i, 0) n v (fun same => below i hi ((homes i hi).symm.trans same)) List.not_mem_nil root
         obtain ⟨y, hy, eq, c⟩ := count.cover _ (count.active _ _ _ root)
-        have complete := finished i hi y hy eq.symm
+        have complete := finished i hi y hy (eq.symm.trans (homes i hi))
         rcases c with ⟨k, hk, _⟩ | c | ⟨_, clean⟩
         · rw [(all.1.2.2 y hy).done complete] at hk
           cases hk
@@ -604,15 +605,31 @@ def Listed (R : SeqRun C P Ty) (hist hist' : Option (List (ObjId × Ty))) (m : M
   ∀ H', hist' = some H' → R.RowsKeepHandleTypes ∧ literalsWithoutHandles R.prog = true ∧
     ∃ H, hist = some H ∧ Grows R H H' m s
 
+omit [Code C P] in
+/-- An activation a strand owes the drop of is one it runs. -/
+theorem drops_home {s : StrandId} {fs : List (Frame P)} : ∀ {ps : List Pending}, ExitHistory.Due R s fs ps →
+    ∀ a ∈ StrandOrigins.dropsOf ps, R.order.home a.1 = s
+  | [], _, _, ha => absurd ha List.not_mem_nil
+  | .drop b :: ps, due, a, ha => by
+    have ha : a ∈ b :: StrandOrigins.dropsOf ps := ha
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact (due 0 _ _ rfl).2.1
+    · exact drops_home (ps := ps) (fun i head tail at_ => due (i + 1) head tail at_) a ha
+  | .release _ _ :: ps, due, a, ha =>
+    drops_home (ps := ps) (fun i head tail at_ => due (i + 1) head tail at_) a ha
+  | .endOfLife _ _ :: ps, due, a, ha =>
+    drops_home (ps := ps) (fun i head tail at_ => due (i + 1) head tail at_) a ha
+
 /-- A step adds events to those before it, leaves each other strand that owes
 a step its activations, and passes on the types of the handles it holds. -/
 theorem whole_step (reach : R.Reached m) (joins : Joins R m.strands) (found : m.strand? st.id = some st)
     (count : Count R (fun _ => 0) m hist) (listed : Listed R hist hist' m st.id)
-    (names : StatementBindings.Back R m m₂) (hss : stepStrand R.code R.env m st.id = .next m₂ e) :
+    (names : StatementBindings.Back R m m₂) (homes : ∀ x ∈ m₂.strands, R.order.home x.id = x.id)
+    (hss : stepStrand R.code R.env m st.id = .next m₂ e) :
     Whole R st.id m m₂ hist' := by
   have inv := reach.2.2.1.inv
   have more := ((FrameStep.frameWalk R.code R.env st.id).strandStep (FrameStep.Rel.refl inv) hss).trace
-  refine ⟨names, fun h => h.back more, fun y hy ne owes a ha eq => ?_, fun H' eq => ?_⟩
+  refine ⟨names, homes, fun h => h.back more, fun y hy ne owes a ha eq => ?_, fun H' eq => ?_⟩
   rotate_right
   · obtain ⟨_, _, H, before, grows⟩ := listed H' eq
     exact (count.typed H before).passed reach count.registry count.active grows names
@@ -622,11 +639,17 @@ theorem whole_step (reach : R.Reached m) (joins : Joins R m.strands) (found : m.
   have there := strand?_of_nodup nd hy
   rcases moved.dropped a ha with stays | mine | ⟨i, z, rfl, hz, done⟩
   · exact stays
-  · have own := record.owner a mine
-    rw [eq] at own
-    have le := own.longest y.id ⟨y, there⟩ (List.prefix_refl _)
-    exact (ne (own.under.eq_of_length_le le.length_le).symm).elim
-  · have eq : i = y.id := eq
+  · have mem := List.mem_of_find?_eq_some found
+    have home : R.order.home a.1 = st.id := by
+      rcases List.mem_append.mp mine with held | owed
+      · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp held
+        exact ExitHistory.frame_ids reach (stepStrand_next_shape hss).1 mem g hg
+      · exact drops_home (ExitHistory.due_at reach found) a owed
+    exact (ne (eq.symm.trans home)).elim
+  · have zid : z.id = i := ExitOthers.strand_id hz
+    have home := reach.2.2.1.home (List.mem_of_find?_eq_some hz)
+    rw [zid] at home
+    have eq : i = y.id := home.symm.trans eq
     rw [eq, there] at hz
     obtain rfl := Option.some.inj hz
     exact (owes (joins.done y hy done)).elim
@@ -710,7 +733,8 @@ of a list where the machine it leaves has one, but one that ends the execution
 by a host call, whose machine counts them still. -/
 theorem step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exits : R.ExitsWalkTheirType)
     (starts : R.StartsWalkTheirType) (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (fun _ => 0) m hist)
-    (listed : Listed R hist hist' m s) (hss : stepStrand R.code R.env m s = .next m₂ e) :
+    (listed : Listed R hist hist' m s) (homes : ∀ x ∈ m₂.strands, R.order.home x.id = x.id)
+    (hss : stepStrand R.code R.env m s = .next m₂ e) :
     Count R (fun _ => 0) m₂ hist' ∨ (m₂.ended.isSome = true ∧ HandlesCountedIn m₂ ∧ EndsByHost m₂.trace) := by
   have names := StatementBindings.step_back reach (StatementBindings.bindersTyped_reached reach) hss
   obtain ⟨live, ⟨st, found, open_⟩, more⟩ := stepStrand_next_shape hss
@@ -718,7 +742,7 @@ theorem step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exit
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   have joins := reached_joins starts reach
-  have back := whole_step reach joins found count listed names hss
+  have back := whole_step reach joins found count listed names homes hss
   cases due : st.pending with
   | cons p rest =>
     rw [stepStrand_pending live found open_ more due] at hss
@@ -770,7 +794,7 @@ theorem typed_start : Typed R [] (Machine.start R.code : Machine P) := by
   · rw [List.mem_singleton.mp hy] at result
     cases result
 
-theorem start (first : ∀ H, hist = some H → H = []) :
+theorem start (here : R.At (Machine.start R.code : Machine P)) (first : ∀ H, hist = some H → H = []) :
     Count R (fun _ => 0) (Machine.start R.code : Machine P) hist := by
   have binding := Machine.start_root?_binding (P := P) R.code true
   have state := Machine.start_root?_state (P := P) R.code true
@@ -794,7 +818,7 @@ theorem start (first : ∀ H, hist = some H → H = []) :
   · rw [state] at h
     cases h
   · rw [List.mem_singleton.mp ha]
-    exact ⟨_, List.mem_cons_self, rfl, .inl ⟨_, List.mem_cons_self, rfl⟩⟩
+    exact ⟨_, List.mem_cons_self, here.home List.mem_cons_self, .inl ⟨_, List.mem_cons_self, rfl⟩⟩
   · rw [List.mem_singleton.mp hy] at hi
     cases hi
   · obtain ⟨g, b, x, _, root, _⟩ := h
@@ -814,7 +838,8 @@ theorem committed {k : ObjId → Nat} {u : Machine P} (next : Count R k u hist) 
 /-- `step` of the machine's step, which records what the strand's did. -/
 theorem strand_step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exits : R.ExitsWalkTheirType)
     (starts : R.StartsWalkTheirType) (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (fun _ => 0) m hist)
-    (listed : Listed R hist hist' m s) {m' : Machine P} (taken : stepAt R.code R.env m (.strand s) = some m') :
+    (listed : Listed R hist hist' m s) {m' : Machine P} (homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id)
+    (taken : stepAt R.code R.env m (.strand s) = some m') :
     Count R (fun _ => 0) m' hist' ∨ (m'.ended.isSome = true ∧ HandlesCountedIn m' ∧ EndsByHost m'.trace) := by
   have taken : stepBy R.code R.env m s = some m' := taken
   obtain ⟨u, e, hu⟩ := stepBy_next taken
@@ -824,8 +849,8 @@ theorem strand_step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle
     split at taken
     · exact (Option.some.inj taken).symm
     · cases taken
-  rw [eq]
-  exact (step keeps bare exits starts reach run count listed hu).imp committed id
+  rw [eq] at homes ⊢
+  exact (step keeps bare exits starts reach run count listed homes hu).imp committed id
 
 /-- A machine that has not ended, each before it reached, holds its handles at
 the types of the creations on each path to it. -/
@@ -836,10 +861,11 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
     (∀ u src, R.At u → R.Goes u src m → R.Reached u) →
       m.ended = none → Count R (fun _ => 0) m (some H) := by
   have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × Ty)}, R.Reached m → Grows R H H' m s →
+      (∀ x ∈ m'.strands, R.order.home x.id = x.id) →
       stepAt R.code R.env m (.strand s) = some m' → Count R (fun _ => 0) m (some H) →
-      m'.ended = none → Count R (fun _ => 0) m' (some H') := fun reach grows taken old live =>
+      m'.ended = none → Count R (fun _ => 0) m' (some H') := fun reach grows homes taken old live =>
     (strand_step keeps bare exits starts reach (runs _ reach) old
-      (fun _ eq => ⟨rows, plain, _, rfl, Option.some.inj eq ▸ grows⟩) taken).resolve_right fun done => by
+      (fun _ eq => ⟨rows, plain, _, rfl, Option.some.inj eq ▸ grows⟩) homes taken).resolve_right fun done => by
         have ended := done.1
         rw [live] at ended
         cases ended
@@ -848,20 +874,21 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
     obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
     exact (stepStrand_next_shape hu).1
   induction trail with
-  | start => exact fun _ _ => start fun _ eq => (Option.some.inj eq).symm
+  | start sound => exact fun _ _ => start ⟨sound, .refl _⟩ fun _ eq => (Option.some.inj eq).symm
   | made before made taken ih =>
     intro earlier live
     have here := earlier _ _ before.reaches taken
     have step := here.2.2.1.honest taken
-    exact goes here (before.grows_made here.1 made taken) step
+    exact goes here (before.grows_made here.1 made taken) (fun _ => (here.2.2.1.tail taken).home) step
       (ih (fun _ _ path next => here.before path next) (unended step)) live
   | @kept m m' H src before none_ taken ih =>
     intro earlier live
     have here := earlier _ _ before.reaches taken
+    have homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id := fun _ => (here.2.2.1.tail taken).home
     have taken := here.2.2.1.honest taken
     cases src with
     | strand s =>
-      exact goes here (before.grows_kept here.1 fun o t => none_ s o t rfl) taken
+      exact goes here (before.grows_kept here.1 fun o t => none_ s o t rfl) homes taken
         (ih (fun _ _ path next => here.before path next) (unended taken)) live
     | host s =>
       obtain ⟨_, _, _, _, _, alive, found, _, _, _, mode, _⟩ := HostCalls.produced_strands taken
@@ -874,7 +901,7 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
       exact CountHost.production bare here (runs _ here) old (fun _ eq => by
         rw [← Option.some.inj eq]
         exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept here.1 still)
-          (StatementBindings.production_back here taken)) taken
+          (StatementBindings.production_back here taken)) homes taken
     | terminate =>
       obtain ⟨_, ended, _⟩ := stepAt_terminate taken
       rw [ended] at live
@@ -887,21 +914,21 @@ theorem counted (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (e
     (starts : R.StartsWalkTheirType) (reach : R.Reached m) (run : R.AgreedRun m) :
     Count R (fun _ => 0) m ∨ (m.ended.isSome = true ∧ HandlesCountedIn m ∧ EndsByHost m.trace) := by
   induction run with
-  | start _ _ => exact .inl (start (hist := none) fun _ h => by cases h)
+  | @start here _ _ => exact .inl (start (hist := none) here fun _ h => by cases h)
   | @step m m' src run taken _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) taken
-    have goes := taken
+    have homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id := fun _ => (here.2.2.1.tail taken).home
     have taken := here.2.2.1.honest taken
     cases src with
     | strand s =>
       rcases old here with old | ⟨done, _⟩
-      · exact strand_step (hist' := none) keeps bare exits starts here run old (fun _ h => by cases h) taken
+      · exact strand_step (hist' := none) keeps bare exits starts here run old (fun _ h => by cases h) homes taken
       · obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
         rw [(stepStrand_next_shape hu).1] at done
         cases done
     | host s =>
       rcases old here with old | ⟨done, _⟩
-      · exact .inl (CountHost.production (hist' := none) bare here run old (fun _ h => by cases h) taken)
+      · exact .inl (CountHost.production (hist' := none) bare here run old (fun _ h => by cases h) homes taken)
       · obtain ⟨_, _, _, _, _, live, _⟩ := HostCalls.produced_strands taken
         rw [live] at done
         cases done

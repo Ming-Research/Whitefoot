@@ -991,7 +991,9 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
         simp only [frames, res] at step
         obtain ⟨un, kind⟩ := unread hfrom run frames res ne hother fun entry args dest n walk starts => by
           subst starts
-          have started := Strands.started_home step fun _ mem => hfrom.next_reached.2.2.1.home mem
+          have started : R.order.home (f.origin ++ [((m.afterRow st.id store evs).counts f.origin).started]) =
+              f.origin ++ [((m.afterRow st.id store evs).counts f.origin).started] :=
+            Strands.started_home step fun _ mem => hfrom.next_reached.2.2.1.home mem
           rwa [Machine.afterRow_counts] at started
         exact Quiet.control (st := { st with frames := f :: callers, steps := st.steps + 1 })
           (row_quiet hfrom run frames res ne hother) kind shape.redirect un

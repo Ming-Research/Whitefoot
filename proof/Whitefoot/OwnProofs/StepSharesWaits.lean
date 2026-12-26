@@ -507,10 +507,10 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   have stored : (commit n e).store = dropped (ids.map fun i => (i, 0)) w.store := stored
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := own_strand hfrom strands (xid.trans sid)
+  have waitedHome := joins.home reach.2.2.1
   obtain ⟨fn, j, b, node, point, body, atNode, ⟨k, nextAt, edge⟩, kind, childs⟩ := joins
   have edge : k ∈ node.succ ∨ node.back = some k := by simpa using edge
   have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have waitedHome := joins.home reach.2.2.1
   have ids' : ∀ g ∈ st.frames, R.order.home g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live mem g hg).trans sid
   have apart : ∀ {t : StrandId} {o : Strand P}, m.strand? t = some o → o.frames ≠ [] → t ∉ ids :=

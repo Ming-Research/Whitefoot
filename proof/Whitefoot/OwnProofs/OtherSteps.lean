@@ -532,11 +532,11 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   obtain ⟨w, results, stored, emitted⟩ := joining_writes live hs running unspent hp hm hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
+  have homes := joins.home reach.2.2.1
   obtain ⟨fn, j, b, node, point, body, atNode, ⟨k, nextAt, edge⟩, kind, childs⟩ := joins
   have edge : k ∈ node.succ ∨ node.back = some k := by simpa using edge
   have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have mine : R.order.home g.act.1 = s := (ExitHistory.frame_ids reach live mem g top).trans sid
-  have homes := joins.home reach.2.2.1
   have notMine : s ∉ ids := joined_frameless reach done hs (by rw [hfr]; exact List.cons_ne_nil _ _)
   -- the events of the step: the joins, the results' writes, and the ends of the activations
   obtain ⟨J, joined, joinKinds⟩ := emit_appends m s (ids.map EvKind.join)
