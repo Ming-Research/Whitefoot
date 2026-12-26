@@ -273,7 +273,7 @@ its ends reads through is valid in the machine after its last row's events
 (`FrameReturns`), at the binding that keeps what the function was given
 (`entryName`), and a place it refers to holds a value in the store the read
 selects. A name that the postcondition's route binds is a field of the result
-and no parameter; formation admits no such binder [REL-3], and `RouteFits`
+and no parameter; formation admits no such binder [REL-5], and `RouteFits`
 gives it. The postconditions are derived at the end from reads that reach a
 value (`exitReads`), so this may not rest on their holding: it takes neither
 `ClauseReadsAvailable` nor a statement that does. The return of a member of an

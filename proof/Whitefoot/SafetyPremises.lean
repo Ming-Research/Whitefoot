@@ -66,9 +66,10 @@ chosen: `launchDenotes` reads it from these (`launchReading`). The reading of a
 program gives the last two (#762).
 
 `proper` is what a value of a type of the setting satisfies beyond the shape
-chapter 7 judges (`fitsTy`): that a number is in its type's range, that each
-word and the head of each run is one its type admits, that a run of segments
-has the boundaries its words say, and that the type is none of a run
+chapter 7 judges (`fitsTy`): that the head of a storage is one its type admits,
+that each measure is within its bounds, that a run of segments has the
+boundaries of its segments, that a node is an allocation exactly where its type
+says so, that a struct has tag 0, and that the type is none of a run
 (`DescribePremises.typed`). -/
 structure Witness (R : Reader) where
   nodeOf : NodeMap SourcePt R.BodyTy
