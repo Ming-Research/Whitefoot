@@ -353,6 +353,7 @@ import Fixtures.UnreachedReads
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots

@@ -524,8 +524,8 @@ theorem reads_stated (covered : StepStaysCovered) {w : Witness R} {permits : Hos
 end DescribeProof
 
 theorem invariantsReadThere : InvariantsReadThere := by
-  intro covered formed typed others rows joins ways select types calls live R w permits src env h free m prior so
-  have roots := live covered formed typed others rows ways select types calls R w permits src env h free m prior so
+  intro covered formed typed others rows joins ways select referents calls live R w permits src env h free m prior so
+  have roots := live covered formed typed others rows ways select referents calls R w permits src env h free m prior so
   have joined := joins covered formed typed others rows R w permits src env h free m prior so
   have selected := select covered formed ways R w permits src env h free m prior so
   exact {

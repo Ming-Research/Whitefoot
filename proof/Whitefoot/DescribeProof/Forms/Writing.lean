@@ -268,7 +268,7 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
                 (RowEvent.ofWrite { kind := .write, place := p } p h) next t2 :=
               .write (by rw [same]) hd2 hp2
             have kept := spare.apart p o
-            obtain ⟨b, out, taken, eqs, _, left⟩ := row.writes.takes s f strand row.ready row.at_ act
+            obtain ⟨b, out, taken, eqs, places, left⟩ := row.writes.takes s f strand row.ready row.at_ act
               (st0.applyAll done) a held _ (along.inRow kept.validWith edge) typed p (some h) u1 (written exists_)
               (fun _ => .inl ⟨_, _, _, _, _, _, path, move, by simp, rfl⟩) one
             have two : some (u1.setRoot (.binding f.readAct displacedName) (some o)) = some u2 := two
@@ -282,7 +282,7 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
               have e := beside.root (.binding f.readAct r.1) fun same => unnamed r mem (Root.binding.inj same).2
               rw [eqs] at e
               exact e.symm.trans there)
-            have rest := rest b out t2 _ (along.step taken)
+            have rest := rest b out t2 _ (along.step taken fun _ => places)
               (by rw [State.applyAll_append]; exact valid.2 kept) beside
             refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
               simp only [execRow, same, hd, hg, hd1, hp1, hd2, hp2] at eq
@@ -437,6 +437,13 @@ theorem valid_branch {acts : List (Act (R.setting src))} {v site : String} {trut
   rw [same] at mem
   exact valid r mem
 
+/-- A branch gives no root a place. -/
+theorem branch_along {acts : List (Act (R.setting src))} {v site : String} {truth : Bool}
+    {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} (along : Along R src m prior s f st0 inputs acts a held)
+    (taken : ActsTaken (R.setting src) (st0.applyAll acts) [.branch v truth site] a b held out) :
+    Along R src m prior s f st0 inputs (acts ++ [.branch v truth site]) b out :=
+  along.step taken (places_stay taken (rootless_one rfl))
+
 /-- The two edges of a conditional, on the value `v` of its condition. -/
 theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting src))} {v yes no : String}
     {first other : Option Arrival} {es : List (SymEdge (R.setting src))}
@@ -456,9 +463,11 @@ theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting sr
   revert value
   unfold branchRow
   split <;> intro value
-  · exact does_goOn (valid_branch valid) (stays 0) (along.step (taken_branch (truth := true) typed value)) fun e mem =>
+  · exact does_goOn (valid_branch valid) (stays 0) (branch_along along (taken_branch (truth := true) typed value))
+      fun e mem =>
       made e (List.mem_append_left _ mem)
-  · exact does_goOn (valid_branch valid) (stays 1) (along.step (taken_branch (truth := false) typed value)) fun e mem =>
+  · exact does_goOn (valid_branch valid) (stays 1) (branch_along along (taken_branch (truth := false) typed value))
+      fun e mem =>
       made e (List.mem_append_right _ mem)
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
