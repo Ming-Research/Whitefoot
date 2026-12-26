@@ -1145,7 +1145,6 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
         show b ∈ m.store.acts.filter (· != a) ↔ _
         simp [apart]
 
-end
 /-- Nor does such a step add an event that puts a reference into one of these
 roots, or that ends a reference through one of them. -/
 theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
@@ -1186,6 +1185,7 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       obtain ⟨n, rfl⟩ := mine r hr
       exact OwedRetire.own_unread own ne
 
+end
 end OtherStrands
 
 open StrandLocal in
