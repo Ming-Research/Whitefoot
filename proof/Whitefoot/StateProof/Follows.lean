@@ -317,7 +317,7 @@ theorem lands_below {st : State σ} {memo : List (String × Option Held)} {root 
 
 /-- A formal root writes something of its own where a write is attributed to
 it, and a place of its referent covers the written one. -/
-theorem attributed_held {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {u : SValuation}
+theorem attributed_held {st : State σ} {a : ArrivalAt σ} {u : SValuation}
     (hc : CoversUnder σ st a u) (rooted : st.formalsRooted = true) {root old : String}
     (rootVer : st.rootVer root = some old) {d : FormalReads} (formal : st.formal? root = some d) {c : Held}
     (capture : contentIn (evalAll σ u st) d.capture = some c) (laws : StateLaws σ) {p : Place}
@@ -368,10 +368,10 @@ theorem admits_iff {captures : List (String × FormalReads × Held)} {r : String
       dsimp only at mem
       cases skip : (r' == r || d'.writes.isEmpty) with
       | true =>
-        rw [if_pos skip] at mem
+        rw [ite_eq_left skip] at mem
         cases mem
       | false =>
-        rw [if_neg fun h => by rw [skip] at h; cases h] at mem
+        rw [ite_eq_right fun h => by rw [skip] at h; cases h] at mem
         obtain ⟨ne, writes⟩ := Bool.or_eq_false_iff.1 skip
         exact ⟨z, rfl, _, there, by simpa using ne, writes, e, mem, cov⟩
     · rintro ⟨z', same, ⟨r', d', h'⟩, there, ne, writes, e, mem, cov⟩
@@ -379,7 +379,7 @@ theorem admits_iff {captures : List (String × FormalReads × Held)} {r : String
       refine List.any_eq_true.2 ⟨e, List.mem_flatMap.2 ⟨_, there, ?_⟩, cov⟩
       have skip : (r' == r || d'.writes.isEmpty) = false := Bool.or_eq_false_iff.2 ⟨by simpa using ne, writes⟩
       dsimp only
-      rw [if_neg fun h => by rw [skip] at h; cases h]
+      rw [ite_eq_right fun h => by rw [skip] at h; cases h]
       exact mem
 
 theorem rootFollows_formal {st : State σ} {a : ArrivalAt σ} {memo : List (String × Option Held)}
@@ -526,7 +526,7 @@ theorem follows_wrote (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt 
         rw [target] at agree0
         dsimp only at agree0
         obtain ⟨c0, _, F0⟩ := formalParts_of laws agree0
-        obtain ⟨writes, z0, mem0, cov0⟩ := attributed_held hw hc rooted W.rootVer target F0.capture laws attributed
+        obtain ⟨writes, z0, mem0, cov0⟩ := attributed_held hc rooted W.rootVer target F0.capture laws attributed
         refine admits_iff.2 ⟨z, at_, (root, d0, c0), ?_, fun same => e same.symm, writes, z0, mem0,
           covers_trans cov0 cov⟩
         refine List.mem_filterMap.2 ⟨(root, old), placed, ?_⟩
@@ -543,8 +543,8 @@ private theorem memo_ext {v w : SValuation} {T : String → Option σ.Ty} : ∀ 
     obtain ⟨out, once⟩ := noRepeat_cons (show noRepeat (n.name :: ns.map (·.name)) = true from once)
     have self : ∀ (x : Option Held) (l : List (String × Option Held)), contentIn ((n.name, x) :: l) n.name = x := by
       intro x l
-      simp [contentIn, List.lookup_cons]
-    have rest := memo_ext ns once fun m mem => by
+      simp [contentIn]
+    have rest := memo_ext (v := v) (w := w) (T := T) ns once fun m mem => by
       have here := h m (List.mem_cons_of_mem _ mem)
       have other : (m.name == n.name) = false := by
         have ne : m.name ≠ n.name := fun e => out (by rw [← e]; exact List.mem_map_of_mem mem)
