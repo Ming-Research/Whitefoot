@@ -308,3 +308,4 @@ import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.FrozenContents
