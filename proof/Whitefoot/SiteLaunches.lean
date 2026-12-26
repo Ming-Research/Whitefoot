@@ -208,7 +208,7 @@ def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace St
 theorem siteCells_lawful : LawfulCells siteCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
     fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), fun _ _ => ⟨rfl, rfl⟩, by decide,
-    fun _ _ => ⟨rfl, rfl⟩⟩
+    fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
 /-! ## The conditions -/
 

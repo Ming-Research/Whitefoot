@@ -112,7 +112,7 @@ names there, if it resolves to one; and, at each machine and frame, the values
 of the captured symbols and the targets of loop-header summaries. A call's
 operands are evaluated in the launching activation, so a member has no values of
 its own. -/
-structure CallReading (P Q T : Type) where
+structure RunReading (P Q T : Type) where
   views : P → SiteView Q
   states : P → OverlapAt T
   loc : P → Q → Option (Loc T)
@@ -120,7 +120,7 @@ structure CallReading (P Q T : Type) where
   targets : Machine P → Frame P → Nat × String → Option Sel
 
 /-- A reading of calls as one of any members. -/
-def CallReading.launch (r : CallReading P Q T) : LaunchReading P Q T :=
+def RunReading.launch (r : RunReading P Q T) : LaunchReading P Q T :=
   .ofLaunch r.views r.states r.loc r.val r.targets
 
 /-- Member `k` of a view accesses place `q`. -/
@@ -249,16 +249,16 @@ def SeparatesAt (J : Judges Q) (r : LaunchReading P Q T) (pt : P) : Prop :=
 
 /-- Two members of the view at `pt` access places that name `l` and `l'`
 there, and the judges separate the two places. -/
-def CallReading.Separated (r : CallReading P Q T) (J : Judges Q) (pt : P) (l l' : Loc T) : Prop :=
+def RunReading.Separated (r : RunReading P Q T) (J : Judges Q) (pt : P) (l l' : Loc T) : Prop :=
   ∃ k k' p q, k ≠ k' ∧ (r.views pt).Lists k p ∧ (r.views pt).Lists k' q ∧ J.separate p q = .proved ∧
     r.loc pt p = some l ∧ r.loc pt q = some l'
 
 /-- `SeparatesAt` of a reading of calls: the state at the launch judges the two
 locations as they are named there. -/
-def CallReading.SeparatesAt (r : CallReading P Q T) (J : Judges Q) (pt : P) : Prop :=
+def RunReading.SeparatesAt (r : RunReading P Q T) (J : Judges Q) (pt : P) : Prop :=
   ∀ l l', r.Separated J pt l l' → judgeLoc (r.states pt).tc (r.states pt).pr l l' = .disjoint
 
-theorem CallReading.separatesAt_of {r : CallReading P Q T} {J : Judges Q} {pt : P}
+theorem RunReading.separatesAt_of {r : RunReading P Q T} {J : Judges Q} {pt : P}
     (h : Kernel.SeparatesAt J r.launch pt) : r.SeparatesAt J pt := by
   rintro l l' ⟨k, k', p, q, different, first, second, separate, named, named'⟩
   have judged : judgeLoc (r.states pt).tc (r.states pt).pr (l.mapSyms id) (l'.mapSyms id) = .disjoint :=
