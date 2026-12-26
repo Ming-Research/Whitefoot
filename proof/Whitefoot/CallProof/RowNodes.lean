@@ -159,7 +159,7 @@ theorem RowPremises.crossed (R : RowPremises prog c r env ms p) {e q t n : Nat} 
     LocAlike (r.states fn i).tc (r.val (ms q) fr) (ms e).store (rootStore (ms q).store S fr.act a) (Touched ms e t n) fr.act
       (r.targets (ms q) fr) l := by
   obtain ⟨plain, parts⟩ := R.parts fn f b i a l at_.fn at_.body named res
-  obtain ⟨all, last⟩ := known_steps l
+  obtain ⟨all, last⟩ := prefix_steps l
   refine ⟨?_, ⟨fun mem => plain (all _ mem), fun s hs => parts s (last s hs), fun k step w here sel => ?_⟩, ?_⟩
   · rw [(R.paths.rooted fn i a l res).trans root]
     obtain ⟨_, es⟩ := a

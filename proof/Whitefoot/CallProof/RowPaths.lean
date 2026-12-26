@@ -208,6 +208,7 @@ theorem same_storage {Tch : Place → Prop} {q : Place} (a : StepR T) (h : E.roo
   exact ⟨fun _ _ len _ _ here => ⟨len, hd.trans here, fun o ge lt => by omega⟩,
     fun k t ps here => ⟨k, t, ps, hq.trans here⟩, fun _ _ v _ here => ⟨v, hq.trans here, fun _ => rfl⟩⟩
 
+omit [DecidableEq T] in
 theorem same_steps {Tch : Place → Prop} {ok : Root → Prop} (same : ∀ R, ok R → E.root? R = S.root? R)
     {start : Option Sel} (roots : ∀ x, start = some x → x.RootsIn ok) {ss : List (StepR T)} (plain : .deref ∉ ss)
     (part : ∀ s ∈ ss.dropLast, ∀ t w, s ≠ .part t w) : StepsAlike tc val E S Tch start ss := by
@@ -236,19 +237,20 @@ theorem last_right {α : Type} {as bs : List α} {s : α} (h : s ∈ bs.dropLast
 omit [DecidableEq T] in
 /-- The steps of a location's known prefix are steps of the location, and those
 before the last of them are none of its last. -/
-theorem known_steps (l : Loc T) : (∀ s ∈ l.known.steps, s ∈ l.allSteps) ∧
+theorem prefix_steps (l : Loc T) : (∀ s ∈ l.known.steps, s ∈ l.allSteps) ∧
     ∀ s ∈ l.known.steps.dropLast, s ∈ l.allSteps.dropLast := by
   cases l with
   | path p => exact ⟨fun _ h => h, fun _ h => h⟩
   | cover k t s m => exact ⟨fun _ h => List.mem_append_left _ h, fun _ h => last_left h⟩
 
+omit [DecidableEq T] in
 theorem same_alike {Tch : Place → Prop} {ok : Root → Prop} {act : ActId} {targets : Nat × String → Option Sel} {l : Loc T}
     (same : ∀ R, ok R → E.root? R = S.root? R) (root : rootSel E act l.known.root = rootSel S act l.known.root)
     (plain : .deref ∉ l.allSteps) (part : ∀ s ∈ l.allSteps.dropLast, ∀ t w, s ≠ .part t w)
     (roots : ∀ x, rootSel S act l.known.root = some x → x.RootsIn ok)
     (cover : ∀ k t s m x, l = .cover k t s m → targets t = some x → x.RootsIn ok) :
     LocAlike tc val E S Tch act targets l := by
-  obtain ⟨all, last⟩ := known_steps l
+  obtain ⟨all, last⟩ := prefix_steps l
   refine ⟨root, same_steps same roots (fun mem => plain (all _ mem)) fun s hs => part s (last s hs), ?_⟩
   rintro k t s m rfl
   exact same_steps same (fun x hx => cover k t s m x rfl hx) (fun mem => plain (List.mem_append_right _ mem))
