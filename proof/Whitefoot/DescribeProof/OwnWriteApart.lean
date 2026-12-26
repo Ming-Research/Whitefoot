@@ -274,7 +274,7 @@ section Goes
 variable {σ : StateSetting} {S : State σ} {a : ArrivalAt σ}
 
 /-- The root an act of the function's own writes at. -/
-def Into (S : State σ) (v : SValuation) (r : String) : Act σ → Prop
+def WritesInto (S : State σ) (v : SValuation) (r : String) : Act σ → Prop
   | .write root _ _ _ => r = root
   | .through ref _ _ _ =>
     ∃ t, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧ r = t.root
@@ -325,7 +325,7 @@ theorem wrote_root (laws : StateLaws σ) {T : State σ} {u : SValuation} {root o
 at the root it goes to. -/
 theorem written_wrote (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValuation} (cover : CoversUnder σ S a v)
     {act : Act σ} (formed : act.formedIn S = true) {p : Place} {c : Option Held} (at_ : WrittenAt S v a p c act)
-    {r : String} (into : Into S v r act) {t : Store} (put : a.store.put p c = some t) :
+    {r : String} (into : WritesInto S v r act) {t : Store} (put : a.store.put p c = some t) :
     ∃ u old ty p0 q, u.place = v.place ∧ evalAll σ u S = evalAll σ v S ∧ CoversUnder σ S a u ∧
       Writes.Wrote S (S.perform act) a u r old ty p0 p q c := by
   cases act with
@@ -366,7 +366,7 @@ theorem written_wrote (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SVal
 store that root's place has. -/
 theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValuation} (cover : CoversUnder σ S a v)
     {act : Act σ} (formed : act.formedIn S = true) {p : Place} {c : Option Held} (at_ : WrittenAt S v a p c act)
-    {r : String} (into : Into S v r act) {t : Store} (put : a.store.put p c = some t) :
+    {r : String} (into : WritesInto S v r act) {t : Store} (put : a.store.put p c = some t) :
     ∃ ver p0, (r, ver) ∈ S.roots ∧ S.rootVer r = some ver ∧ a.place r = some p0 ∧ p.root = p0.root := by
   obtain ⟨u, old, _, p0, _, _, _, cover', W⟩ := written_wrote laws wf cover formed at_ into put
   exact ⟨old, p0, mem_of_lookup _ W.rootVer, W.rootVer, W.place, wrote_root laws W cover'⟩
@@ -390,7 +390,7 @@ theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
     (fresh : ∀ x ∈ S.nodes, batch.lookup x.name = none) {act : Act σ} {b : ArrivalAt σ}
     (own : act.writes = true)
     (one : ActTaken σ S (v.supply batch) a b act) :
-    ∃ r p c, Into S v r act ∧ WrittenAt S v a p c act ∧ a.store.put p c = some b.store ∧
+    ∃ r p c, WritesInto S v r act ∧ WrittenAt S v a p c act ∧ a.store.put p c = some b.store ∧
       attributedWrite S a r p true = true := by
   have same := evalAll_supply (σ := σ) v S batch fresh
   cases act with
@@ -783,7 +783,7 @@ theorem write_apart (K : RowFacts R w permits src env m prior s f i j body fn b 
     (placed : RootsPlaced R src m prior s f a) {v : SValuation} (hv : held v)
     (cover : CoversUnder (R.setting src) st a v)
     (own : act.writes = true) {p : Place} {c : Option Held}
-    (at_ : WrittenAt st v a p c act) {r0 : String} (into : Into st v r0 act) {store : Store}
+    (at_ : WrittenAt st v a p c act) {r0 : String} (into : WritesInto st v r0 act) {store : Store}
     (put : a.store.put p c = some store) (attributed : attributedWrite st a r0 p true = true) :
     PlaceApart st a r0 p := by
   have laws := K.premises.laws
@@ -849,7 +849,7 @@ theorem attributed_through (K : RowFacts R w permits src env m prior s f i j bod
     (cover : CoversUnder (R.setting src) st a v) (wf : st.WellFormed = true)
     (formed : (Act.through ref path wk ver).formedIn st = true) {p : Place} {c : Option Held}
     (at_ : WrittenAt st v a p c (.through ref path wk ver)) {r : String}
-    (into : Into st v r (Act.through ref path wk ver)) {store : Store} (put : a.store.put p c = some store) :
+    (into : WritesInto st v r (Act.through ref path wk ver)) {store : Store} (put : a.store.put p c = some store) :
     attributedWrite st a r p true = true := by
   have laws := K.premises.laws
   have rooted : st.formalsRooted = true := formed_rooted formed rfl

@@ -153,7 +153,7 @@ theorem change_act (K : RowFacts R w permits src env m prior s f i j body fn b n
     obtain ⟨kind, valid, resolves⟩ := stands
     obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
     have at_ : WrittenAt st v a p h (.through ref path wk ver) := ⟨⟨t, only, goes⟩, gives⟩
-    have into : Into st v t.root (Act.through ref path wk ver : Act (R.setting src)) := ⟨t, only, rfl⟩
+    have into : WritesInto st v t.root (Act.through ref path wk ver : Act (R.setting src)) := ⟨t, only, rfl⟩
     have among : t ∈ (st.targetsOf st.nodes.length ref).filter
         (RefTarget.selected v (evalAll (R.setting src) v st)) := by
       rw [only]
@@ -197,7 +197,7 @@ theorem change_older (laws : StateLaws (R.setting src)) (wf : st.WellFormed = tr
     {v : SValuation} (cover : CoversUnder (R.setting src) st a v) {p : Place} {h : Option Held}
     (at_ : WrittenAt st v a p h act) {store : Store} (put : a.store.put p h = some store) :
     ∀ r ∈ (st.perform act).roots, p ≠ ⟨.binding f.readAct r.1, []⟩ → ∃ u, (r.1, u) ∈ st.roots := by
-  have writing : ∀ r0, Into st v r0 act → ∀ r ∈ (st.perform act).roots, ∃ u, (r.1, u) ∈ st.roots := by
+  have writing : ∀ r0, WritesInto st v r0 act → ∀ r ∈ (st.perform act).roots, ∃ u, (r.1, u) ∈ st.roots := by
     intro r0 into r mem
     obtain ⟨_, old, _, _, _, _, _, _, W⟩ := written_wrote laws wf cover formed at_ into put
     by_cases same : r.1 = r0
