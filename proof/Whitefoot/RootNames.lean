@@ -196,8 +196,7 @@ theorem got (h : NamedAs g ok s t) (owned : ∀ v, ok (.owned v)) {p : Place} {v
   | cons i is =>
     simp only [Store.get?] at at_
     split at at_
-    · rename_i no _ _
-      cases no
+    · exact absurd ‹i :: is = []› (List.cons_ne_nil i is)
     · obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp at_
       exact owned x
     · cases at_
