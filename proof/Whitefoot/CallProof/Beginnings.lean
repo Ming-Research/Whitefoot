@@ -9,7 +9,7 @@ Every activation but the entry's first is begun by one step of a running
 frame (`BeginsAt`): at a call node by a call, a start or a self-tail transfer,
 and at another node by an overlapped run. `Began` is the chain of these steps
 from an activation back to the start, with the function each is of, and
-`Laid.began` gives it for each running frame. An argument over activations is
+`Laid.began` gives it for each running frame, along one execution (`RunTo`). An argument over activations is
 an induction over `Began`; it needs no induction over steps of its own.
 -/
 
@@ -27,49 +27,67 @@ def entered : Control P → Option P
 section
 variable [Code C P]
 
-/-- Activation `act`, of function `fn`, began before machine `m`: it is the
-entry's first, or a step of a frame whose own activation began before it began
-it, at a call node of a call of `fn`, or at another node of `fn`. -/
-inductive Began (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) : Machine P → ActId → String → Prop
-  | start {m : Machine P} {fn : String} {f : Fn T K} {b : BodyView T} :
-      AtNode prog r (Code.entry c : P) fn b.entry f b → Reaches c env (Machine.start c) m →
-      Began prog r c env m ([], 0) fn
-  | call {m₀ m₁ m : Machine P} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
+/-- The machines of an execution up to a turn reach each later one. -/
+theorem _root_.Kernel.RunTo.reaches {c : C} {env : Env} {ms : Nat → Machine P} {p : Nat}
+    (h : RunTo c env ms p) {i j : Nat} (le : i ≤ j) (upto : j ≤ p) : Reaches c env (ms i) (ms j) := by
+  induction le with
+  | refl => exact .refl _
+  | step _ ih =>
+    obtain ⟨src, step⟩ := h.2 _ upto
+    exact reaches_append (ih (Nat.le_of_succ_le upto)) (.step _ _ _ src step (.refl _))
+
+theorem _root_.Kernel.RunTo.started {c : C} {env : Env} {ms : Nat → Machine P} {p : Nat}
+    (h : RunTo c env ms p) {i : Nat} (upto : i ≤ p) : Reaches c env (Machine.start c) (ms i) := by
+  rw [← h.1]
+  exact h.reaches (Nat.zero_le _) upto
+
+theorem _root_.Kernel.RunTo.before {c : C} {env : Env} {ms : Nat → Machine P} {p q : Nat}
+    (h : RunTo c env ms p) (le : q ≤ p) : RunTo c env ms q :=
+  ⟨h.1, fun i lt => h.2 i (Nat.lt_of_lt_of_le lt le)⟩
+
+/-- Activation `act`, of function `fn`, began before turn `n` of an execution:
+it is the entry's first, or a step of a frame whose own activation began before
+it began it, at a call node of a call of `fn`, or at another node of `fn`. -/
+inductive Began (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :
+    Nat → ActId → String → Prop
+  | start {n : Nat} {fn : String} {f : Fn T K} {b : BodyView T} :
+      AtNode prog r (Code.entry c : P) fn b.entry f b → Began prog r c env ms n ([], 0) fn
+  | call {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} {site : CallSite} :
-      Began prog r c env m₀ g.act gn → BeginsAt c env m₀ s st g m₁ act → AtNode prog r g.point gn k gf gb →
-      k ∈ reachableVertices gb → (gb.node k).callSite? = some site → Reaches c env m₁ m →
-      Began prog r c env m act site.callee
-  | member {m₀ m₁ m : Machine P} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
+      Began prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+      AtNode prog r g.point gn k gf gb → k ∈ reachableVertices gb → (gb.node k).callSite? = some site → j < n →
+      Began prog r c env ms n act site.callee
+  | member {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} :
-      Began prog r c env m₀ g.act gn → BeginsAt c env m₀ s st g m₁ act → AtNode prog r g.point gn k gf gb →
-      k ∈ reachableVertices gb → (gb.node k).callSite? = none → Reaches c env m₁ m →
-      Began prog r c env m act gn
+      Began prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+      AtNode prog r g.point gn k gf gb → k ∈ reachableVertices gb → (gb.node k).callSite? = none → j < n →
+      Began prog r c env ms n act gn
 
-variable {prog : Prog T K} {r : Realization T P} {c : C} {env : Env}
+variable {prog : Prog T K} {r : Realization T P} {c : C} {env : Env} {ms : Nat → Machine P}
 
-theorem Began.later {m n : Machine P} {act : ActId} {fn : String} (h : Began prog r c env m act fn)
-    (path : Reaches c env m n) : Began prog r c env n act fn := by
+theorem Began.later {n n' : Nat} {act : ActId} {fn : String} (h : Began prog r c env ms n act fn)
+    (le : n ≤ n') : Began prog r c env ms n' act fn := by
   cases h with
-  | start at_ reach => exact .start at_ (reaches_append reach path)
-  | call before begins at_ reached site after => exact .call before begins at_ reached site (reaches_append after path)
-  | member before begins at_ reached site after =>
-    exact .member before begins at_ reached site (reaches_append after path)
+  | start at_ => exact .start at_
+  | call before begins at_ reached site lt => exact .call before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
+  | member before begins at_ reached site lt => exact .member before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
 
 /-- A point is one of the function whose activation it is given for. -/
-def Known (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (m : Machine P) (p : P) (act : ActId) : Prop :=
-  ∃ fn, At prog r p fn ∧ Began prog r c env m act fn
+def Known (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat) (p : P)
+    (act : ActId) : Prop :=
+  ∃ fn, At prog r p fn ∧ Began prog r c env ms n act fn
 
 /-- Each frame of a strand is at a point of its activation's function, and so
 is where the first goes on. -/
-def FramesKnown (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (m : Machine P) (fs : List (Frame P))
-    (md : Mode P) : Prop :=
-  (∀ g ∈ fs, Known prog r c env m g.point g.act) ∧
-    ∀ p, next? md = some p → ∀ f rest, fs = f :: rest → Known prog r c env m p f.act
+def FramesKnown (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat)
+    (fs : List (Frame P)) (md : Mode P) : Prop :=
+  (∀ g ∈ fs, Known prog r c env ms n g.point g.act) ∧
+    ∀ p, next? md = some p → ∀ f rest, fs = f :: rest → Known prog r c env ms n p f.act
 
-theorem Known.later {m n : Machine P} {p : P} {act : ActId} (h : Known prog r c env m p act)
-    (path : Reaches c env m n) : Known prog r c env n p act :=
+theorem Known.later {n n' : Nat} {p : P} {act : ActId} (h : Known prog r c env ms n p act)
+    (le : n ≤ n') : Known prog r c env ms n' p act :=
   let ⟨fn, at_, began⟩ := h
-  ⟨fn, at_, began.later path⟩
+  ⟨fn, at_, began.later le⟩
 
 end
 
@@ -176,44 +194,48 @@ theorem Laid.overlaps (h : Laid prog c r env) {f : Frame P} {fn : String} {membe
       cases mem
     · cases eq
 
-variable {a n : Machine P}
+variable {ms : Nat → Machine P} {n : Nat}
 
 /-- The activations a step of frame `f` begins at a control are known. -/
 theorem Laid.entered_known (h : Laid prog c r env) {f : Frame P} {ctl : Control P} {e : P} {act : ActId} {s : StrandId}
-    {x : Strand P} (known : Known prog r c env a f.point f.act) (ends : Ends c f ctl) (eq : entered ctl = some e)
-    (begins : BeginsAt c env a s x f n act) : Known prog r c env n e act := by
+    {x : Strand P} (known : Known prog r c env ms n f.point f.act) (ends : Ends c f ctl) (eq : entered ctl = some e)
+    (begins : BeginsAt c env (ms n) s x f (ms (n + 1)) act) : Known prog r c env ms (n + 1) e act := by
   obtain ⟨fn, at_, began⟩ := known
   obtain ⟨k, gf, gb, site, node, reached, call, there⟩ := h.calls at_ ends eq
-  exact ⟨site.callee, there, .call began begins node reached call (.refl _)⟩
+  exact ⟨site.callee, there, .call began begins node reached call (Nat.lt_succ_self _)⟩
 
 theorem Laid.member_known (h : Laid prog c r env) {f : Frame P} {members : List (P × List (String × Held))}
     {cells : List Cell} {next p : P} {act : ActId} {s : StrandId} {x : Strand P}
-    (known : Known prog r c env a f.point f.act) (ends : Ends c f (.overlap members cells next))
-    (mem : p ∈ members.map (·.1)) (begins : BeginsAt c env a s x f n act) : Known prog r c env n p act := by
+    (known : Known prog r c env ms n f.point f.act) (ends : Ends c f (.overlap members cells next))
+    (mem : p ∈ members.map (·.1)) (begins : BeginsAt c env (ms n) s x f (ms (n + 1)) act) :
+    Known prog r c env ms (n + 1) p act := by
   obtain ⟨fn, at_, began⟩ := known
   obtain ⟨k, gf, gb, node, reached, call, there⟩ := h.overlaps at_ ends mem
-  exact ⟨fn, there, .member began begins node reached call (.refl _)⟩
+  exact ⟨fn, there, .member began begins node reached call (Nat.lt_succ_self _)⟩
 
 /-- A frame that goes on stays in its activation's function. -/
 theorem Laid.goes_known (h : Laid prog c r env) {f : Frame P} {ctl : Control P} {p : P}
-    (known : Known prog r c env a f.point f.act) (ends : Ends c f ctl) (mem : p ∈ ctl.continuations) :
-    Known prog r c env a p f.act := by
+    (known : Known prog r c env ms n f.point f.act) (ends : Ends c f ctl) (mem : p ∈ ctl.continuations) :
+    Known prog r c env ms n p f.act := by
   obtain ⟨fn, at_, began⟩ := known
   exact ⟨fn, (h.goes at_ ends).on p mem, began⟩
 
 theorem Laid.move_known (h : Laid prog c r env)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
-    (path : Reaches c env a n) {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : Mode P}
-    (move : Move c new fs md gs md') (old : FramesKnown prog r c env a fs md)
-    (begins : ∀ f rest act, fs = f :: rest → new act → (∃ g ∈ gs, g.act = act) → ∃ s x, BeginsAt c env a s x f n act) :
-    FramesKnown prog r c env n gs md' := by
+    {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : Mode P}
+    (move : Move c new fs md gs md') (old : FramesKnown prog r c env ms n fs md)
+    (begins : ∀ f rest act, fs = f :: rest → new act → (∃ g ∈ gs, g.act = act) →
+      ∃ s x, BeginsAt c env (ms n) s x f (ms (n + 1)) act) :
+    FramesKnown prog r c env ms (n + 1) gs md' := by
   obtain ⟨frames, next⟩ := old
-  have run : ∀ {gs : List (Frame P)}, (∀ g ∈ gs, Known prog r c env n g.point g.act) →
-      FramesKnown prog r c env n gs .run := fun all => ⟨all, fun _ e => by cases e⟩
-  have rest : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' → ∀ g ∈ fs', Known prog r c env n g.point g.act :=
+  have path : n ≤ n + 1 := Nat.le_succ _
+  have run : ∀ {gs : List (Frame P)}, (∀ g ∈ gs, Known prog r c env ms (n + 1) g.point g.act) →
+      FramesKnown prog r c env ms (n + 1) gs .run := fun all => ⟨all, fun _ e => by cases e⟩
+  have rest : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' →
+      ∀ g ∈ fs', Known prog r c env ms (n + 1) g.point g.act :=
     fun e g hg => (frames g (by rw [e]; exact List.mem_cons_of_mem _ hg)).later path
-  have head : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' → Known prog r c env a f.point f.act :=
+  have head : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' → Known prog r c env ms n f.point f.act :=
     fun e => frames _ (by rw [e]; exact List.mem_cons_self)
   cases move with
   | still same _ => exact ⟨fun g hg => (frames g hg).later path, fun p e f rest eq =>
@@ -261,7 +283,7 @@ theorem Laid.move_known (h : Laid prog c r env)
     · obtain ⟨s, x, b⟩ := begins _ _ _ rfl opened ⟨_, List.mem_cons_self, rfl⟩
       obtain ⟨fn, at_, began⟩ := head rfl
       obtain ⟨k, gf, gb, site, node, reached, call, there⟩ := h.transfers self at_ ends
-      exact ⟨site.callee, there, .call began b node reached call (.refl _)⟩
+      exact ⟨site.callee, there, .call began b node reached call (Nat.lt_succ_self _)⟩
     · exact rest rfl g hg
 
 /-- In every execution of an accepted program's code, each frame is at a point
@@ -270,20 +292,27 @@ steps from the start. -/
 theorem Laid.frames_known (h : Laid prog c r env)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
-    {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
-    ∀ st ∈ m.strands, FramesKnown prog r c env m st.frames st.mode := by
-  refine reaches_invariant (fun m => ∀ st ∈ m.strands, FramesKnown prog r c env m st.frames st.mode) ?_ ?_ reach
-  · intro st mem
+    {p : Nat} (run : RunTo c env ms p) :
+    ∀ n, n ≤ p → ∀ st ∈ (ms n).strands, FramesKnown prog r c env ms n st.frames st.mode := by
+  intro n
+  induction n with
+  | zero =>
+    intro _ st mem
+    rw [run.1] at mem
     obtain rfl := List.mem_singleton.mp mem
     obtain ⟨fn, f, b, hf, hb, _, site⟩ := h.structural.1
     refine ⟨fun g hg => ?_, fun _ e => by cases e⟩
     obtain rfl := List.mem_singleton.mp hg
-    exact ⟨fn, .node hf hb site (entry_reachable b), .start ⟨site, hf, hb⟩ (.refl _)⟩
-  · intro m n src reach old step y mem
-    have path : Reaches c env m n := .step _ _ _ src step (.refl _)
+    exact ⟨fn, .node hf hb site (entry_reachable b), .start ⟨site, hf, hb⟩⟩
+  | succ n ih =>
+    intro upto y mem
+    have old := ih (Nat.le_of_succ_le upto)
+    have reach := run.started (Nat.le_of_succ_le upto)
+    obtain ⟨src, step⟩ := run.2 n upto
     -- A step that begins an activation is one of a running frame.
     have begins : ∀ {x : Strand P} {f : Frame P} {rest : List (Frame P)} {act : ActId}, x.frames = f :: rest →
-        Opens m src x act → (∃ g ∈ y.frames, g.act = act) → ∃ s, BeginsAt c env m s x f n act := by
+        Opens (ms n) src x act → (∃ g ∈ y.frames, g.act = act) →
+        ∃ s, BeginsAt c env (ms n) s x f (ms (n + 1)) act := by
       rintro x f rest act frames ⟨fresh, live, owes, run, s, rfl, here⟩ ⟨g, hg, e⟩
       refine ⟨s, ⟨reach, live, here, owes, run, rest, frames⟩, step, fun z hz k hk same => fresh ?_,
         ⟨y, mem, g, hg, e⟩⟩
@@ -292,8 +321,9 @@ theorem Laid.frames_known (h : Laid prog c r env)
         (List.mem_append_left _ (List.mem_map.mpr ⟨FrameReach.key k, List.mem_map.mpr ⟨k, hk, rfl⟩, rfl⟩))
     rcases step_moves step y mem with same | ⟨x, hx, ⟨move, _⟩ | born⟩
     · obtain ⟨frames, next⟩ := old y same
-      exact ⟨fun g hg => (frames g hg).later path, fun p e f rest eq => (next p e f rest eq).later path⟩
-    · refine h.move_known self path move (old x hx) fun f rest act eq opened held => ?_
+      exact ⟨fun g hg => (frames g hg).later (Nat.le_succ _),
+        fun p e f rest eq => (next p e f rest eq).later (Nat.le_succ _)⟩
+    · refine h.move_known self move (old x hx) fun f rest act eq opened held => ?_
       obtain ⟨s, b⟩ := begins eq opened held
       exact ⟨s, x, b⟩
     · obtain ⟨mode, f, rest, g, eq, frames, _, opened, how⟩ := born
@@ -310,11 +340,11 @@ theorem Laid.frames_known (h : Laid prog c r env)
 theorem Laid.began (h : Laid prog c r env)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
-    {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat}
-    (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i)) :
-    Began prog r c env m fr.act fn ∧ ∃ f b, AtNode prog r fr.point fn i f b ∧ i ∈ reachableVertices b := by
-  obtain ⟨reach, _, here, _, _, rest, frames⟩ := run
-  obtain ⟨gn, at_, began⟩ := (h.frames_known self reach st (List.mem_of_find?_eq_some here)).1 fr
+    {n : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} (upto : RunTo c env ms n)
+    (run : RunningFrame c env (ms n) s st fr) (site : r.site fr.point = some (fn, i)) :
+    Began prog r c env ms n fr.act fn ∧ ∃ f b, AtNode prog r fr.point fn i f b ∧ i ∈ reachableVertices b := by
+  obtain ⟨_, _, here, _, _, rest, frames⟩ := run
+  obtain ⟨gn, at_, began⟩ := (h.frames_known self upto n (Nat.le_refl _) st (List.mem_of_find?_eq_some here)).1 fr
     (by rw [frames]; exact List.mem_cons_self)
   obtain ⟨rfl, f, b, hf, hb, reached⟩ := h.at_site at_ site
   exact ⟨began, f, b, ⟨site, hf, hb⟩, reached⟩

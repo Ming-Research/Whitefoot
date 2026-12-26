@@ -14,9 +14,10 @@ and its premises (`Case.refused`). A case whose paths stay has to meet every
 premise. A case whose paths are lost names the premises that refuse it, so a
 premise that said nothing of the case would show.
 
-Two premises hold of every case by construction and are not evaluated: a path
-resolves step by step from a table of its roots' types, and each position has
-one value throughout (`PathsResolveByStep`, `CoverPositionsKeptAt`).
+Two premises hold of every case by construction and are evaluated in one part
+only or not at all: a path resolves step by step from a table of its roots'
+types (`PathsResolveByStep`, whose field `passed` is evaluated), and each
+position has one value throughout (`CoverPositionsKeptAt`).
 -/
 
 namespace ArgumentRuns
@@ -157,11 +158,13 @@ def beginnings (h : List Taken) : List Beginning :=
         { index := k + 1, before := t.before, frame := g, after := t.after, act := a }
     | none => []
 
+/-- The activations begun from `act` by the `p`-th machine (`BegunFrom`). -/
+def begunFrom (bs : List Beginning) (p : Nat) (act : ActId) : List ActId :=
+  bs.foldl (fun xs b => if decide (b.index ≤ p) && xs.contains b.frame.act then b.act :: xs else xs) [act]
+
 /-- Whether an activation is in use at machine `m`, the `p`-th (`InUse`). -/
 def inUse (bs : List Beginning) (p : Nat) (m : Machine Pt) (act : ActId) : Bool :=
-  let begun := bs.foldl
-    (fun xs b => if decide (b.index ≤ p) && xs.contains b.frame.act then b.act :: xs else xs) [act]
-  (actsOf m).any fun a => begun.contains a
+  (actsOf m).any (begunFrom bs p act).contains
 
 /-! ## The conclusion -/
 
@@ -235,31 +238,6 @@ def Case.lost (x : Case) (lent : Bool := true) (later : Sel → Sel → Bool := 
 
 /-! ## The premises -/
 
-/-- The writes and consumptions of a row, each with the store it is made in. -/
-def writesOf (reach : StrandReach) : Row Pt → Store → List (Store × Place)
-  | .read p k, s =>
-    match s.get? (p.redirectBy reach.redirect) with
-    | some h => writesOf reach (k h) s
-    | none => []
-  | .consume p k _, s =>
-    let q := p.redirectBy reach.redirect
-    match s.get? q, s.put q none with
-    | some h, some s' => (s, q) :: writesOf reach (k h) s'
-    | _, _ => []
-  | .write p w next, s =>
-    let q := p.redirectBy reach.redirect
-    match s.put q (some w) with
-    | some s' => (s, q) :: writesOf reach next s'
-    | none => []
-  | .claim _ _ _, _ => []
-  | .outside _, _ => []
-  | .finish _, _ => []
-
-def Taken.writes (c : Rows) (t : Taken) : List (Store × Place) :=
-  match t.frame? with
-  | some (st, fr) => writesOf st.reach (Code.rowAt c fr.point fr.act) t.before.store
-  | none => []
-
 /-- The control the row of a step ends with. -/
 def Taken.control? (c : Rows) (t : Taken) : Option (Control Pt) :=
   t.frame?.bind fun (st, fr) =>
@@ -267,100 +245,129 @@ def Taken.control? (c : Rows) (t : Taken) : Option (Control Pt) :=
     | .ok _ _ ctl => some ctl
     | .stuck _ => none
 
-/-- `RowWritesCovered`, each place read in the store the access is made in;
-with `inStates`, of the writes into an object's state as well. A state the
-function opens itself has no row entry, and the node's own path names it. -/
-def Case.writeCovered (x : Case) (inStates : Bool) (t : Taken) : Bool :=
-  match t.frame? with
-  | none => true
-  | some (_, fr) =>
-    match x.nodeAt fr.point with
-    | none => true
-    | some (fn, i, f, b) =>
-      let opens := fun (a : PathAccess) => match a.path.root with
-        | .state s => (x.states fn i).opened.contains s
+/-- `Store.KeepsStorage`, of the first segments of a type the cases name. -/
+def keepsStorage (st st' : Store) (w : Place) : Bool :=
+  (match descriptor st w, descriptor st' w with
+    | some (n, h, c), some (n', h', c') => h == h' && c == c' && decide (n ≤ n') && (decide (c < n) || decide (n' ≤ c))
+    | some _, none => false
+    | none, _ => true) &&
+  (match st.get? w, st'.get? w with
+    | some (.owned (.agg ..)), some (.owned (.agg ..)) => true
+    | some (.owned (.agg ..)), _ => false
+    | _, _ => true) &&
+  match st.get? w, st'.get? w with
+    | some (.owned v), some (.owned v') => ["Slots<u64>", "Ring<u64>", "Paged<u64>", "Segments<u64>"].all fun t =>
+        (List.range 9).all fun i => cells.segmentExtent t v i == cells.segmentExtent t v' i
+    | _, _ => true
+
+/-- `OverlapAt.NamesStorage`, of an exact path. -/
+def namesStorage (o : OverlapAt T) (st : Store) (act : ActId) (a : CodePath) (w : Place) : Bool :=
+  match o.resolve a with
+  | some (.path q) =>
+    let selects := fun (q : RPlace T) => if q.heldAt o.tc values st act then concretize o.tc values st act q else none
+    (selects q).any (fun u => u.places.any fun z => z.covers w) ||
+      match q.steps.getLast?, selects (q.take (q.steps.length - 1)) with
+      | some (.part _ part), some (.one z) => part.holdsLast && z == w
+      | _, _ => false
+  | _ => false
+
+/-- `Realization.WriteNames`. -/
+def Case.writeNames (x : Case) (m : Machine Pt) (fr : Frame Pt) (now : Store) (w : Place) : Bool :=
+  (x.nodeAt fr.point).any fun (fn, i, _, b) => (nodeContributes x.prog b i).any fun a =>
+    a.write && namesStorage (x.states fn i) (m.store.recall now fr.act) fr.act a.path w
+
+/-- The storages an argument's path of an activation begun as `b` steps
+through in the store of `m` (`Realization.ArgumentStorage`). -/
+def Case.argumentStorages (x : Case) (b : Beginning) (m : Machine Pt) : List Place :=
+  match x.nodeAt b.frame.point with
+  | none => []
+  | some (gn, k, _, gb) =>
+    let o := x.states gn k
+    let st := b.before.store.recall m.store b.frame.act
+    let paths := (((gb.node k).callSite?.map (·.args)).getD []).flatMap fun
+      | .ref paths => paths
+      | _ => []
+    (paths.filterMap o.resolve).flatMap fun l =>
+      if !l.heldAt o.tc values st b.frame.act (fun _ => none) then [] else
+        (List.range l.known.steps.length).filterMap fun n =>
+          match (l.known.steps[n]?).map StepR.readsStorage, concretize o.tc values st b.frame.act (l.known.take n) with
+          | some true, some (.one w) => some w
+          | _, _ => none
+
+/-- What `StorageChangesNamedAt` asks of a step that does not keep a storage,
+of the frame at the head of its strand. -/
+def Case.changeNamed (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) (w : Place) : Bool :=
+  match t.before.strand? t.src.concerns with
+  | none => false
+  | some st => match st.pending, st.frames with
+    | [], fr :: rest =>
+      let own := match w.root with
+        | .binding a _ => a == fr.act
         | _ => false
-      let paths := exhibited x.prog f.boundary b ++ (nodeContributes x.prog b i).filter opens
-      (t.writes x.rows).all fun (now, q) =>
-        let outside := match q.root with
-          | .binding a _ => a != fr.act
-          | .state _ => inStates
-          | _ => false
-        !outside || paths.any fun e =>
-          e.write && (x.real.reachedAt t.before now fr fn i true e.path).any fun w => w.covers q
+      let returns := ((t.after.strand? st.id).map (·.frames.map (·.act))) == some (rest.map (·.act))
+      own || x.writeNames t.before fr t.before.store w || bs.any fun b => decide (b.index ≤ p) &&
+        ((b.act == fr.act && (x.real.supplied fr.point).isSome) ||
+          (returns && (rest.head?).any fun g => g.act == b.frame.act)) &&
+        x.writeNames b.before b.frame t.before.store w
+    | _, _ => false
 
-/-- The first half of `SuppliedWritesWithinCall`: a write of a supplied
-activation outside its own bindings lies under a written path of the row the
-call substituted, read where the activation began. -/
-def Case.suppliedWithinCall (x : Case) (bs : List Beginning) (t : Taken) : Bool :=
-  match t.frame? with
-  | none => true
-  | some (_, fr) =>
-    match (x.real.supplied fr.point).bind x.prog.fn? with
-    | none => true
-    | some f =>
-      let under := fun (q : Place) (b : Beginning) => b.act == fr.act &&
-        match x.nodeAt b.frame.point with
-        | some (gn, k, _, gb) => (gb.node k).callSite?.any fun site => (f.boundary.substRow site.args).any fun e =>
-            e.access.write && (x.real.placesAt b.before b.frame gn k e.access.path).any fun w => w.covers q
-        | none => false
-      (t.writes x.rows).all fun (_, q) =>
-        match q.root with
-        | .binding a _ => a == fr.act || bs.any (under q)
-        | _ => bs.any (under q)
+/-- `StorageChangesNamedAt` of the `p`-th step. -/
+def Case.changesNamed (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) : Bool :=
+  bs.all fun b => !(decide (b.index ≤ p) && inUse bs (p + 1) t.after b.act) ||
+    (x.argumentStorages b t.before).all fun w =>
+      keepsStorage t.before.store t.after.store w || x.changeNamed bs t p w
 
-/-- The windows some path of a frame at or before the `p`-th machine reads
-there (`Realization.WindowAt`), of the paths its node and its function's row
-name and the last part of the storage each names. -/
-def Case.windowsAt (x : Case) (ms : List (Machine Pt)) (p : Nat) (m : Machine Pt) : List Place :=
-  ((ms.take (p + 1)).flatMap fun n => (running n).flatMap fun (_, g) =>
-    match x.nodeAt g.point with
-    | none => []
-    | some (fn, i, f, b) =>
-      let paths := (b.pathsAt i ++ (nodeContributes x.prog b i).map (·.path) ++
-        (comparedCovers f.boundary).map (·.2)).eraseDups
-      (paths ++ paths.map fun (a : CodePath) => { a with steps := a.steps ++ [RStep.part .last] }).flatMap fun a =>
-        match (x.states fn i).resolve a with
-        | some l => (List.range l.known.steps.length).filterMap fun k =>
-            ((l.known.steps[k]?).bind StepR.windowBase).bind fun t =>
-              match cells.window t, concretize cells values (n.store.recall m.store g.act) g.act (l.known.take k) with
-              | true, some (.one w) => some w
-              | _, _ => none
-        | none => []).eraseDups
+/-- Whether each place the rows, controls and passed values of a step name is
+one its frame may name, the places of `RowsStayLocalIn`. -/
+def Taken.staysLocal (c : Rows) (t : Taken) : Bool :=
+  t.frame?.all fun (st, fr) =>
+    match execRow st.reach (Code.rowAt c fr.point fr.act) t.before.store [] with
+    | .ok _ evs ctl =>
+      let s := t.before.store
+      let passed := ctl.passes.flatMap (Held.sources s (ctl.argumentReads t.before fr evs))
+      (RowEvent.places evs ++ ctl.places ++ passed).all fun q => match q.root with
+        | .binding a _ => a == fr.act || st.reach.redirect.any (fun e => e.2.covers q) || s.roots.any fun (r, h) =>
+            match r with
+            | .binding a' _ => a' == fr.act && h.places.any fun z => z.covers q
+            | _ => false
+        | _ => true
+    | .stuck _ => true
 
-/-- The writes shown at a frame's point (`Realization.WriteShown`). -/
-def Case.shown (x : Case) (pt : Pt) : List (String × Nat × CodePath) :=
-  match x.nodeAt pt with
-  | some (fn, i, _, b) => ((nodeContributes x.prog b i).filter (·.write)).map fun a => (fn, i, a.path)
-  | none =>
-    match (x.real.supplied pt).bind x.prog.fn? with
-    | some f => (f.boundary.row.filter fun e => e.cat == .writes).map fun e => (f.name, 0, par e.root e.steps)
-    | none => []
+/-- `ReferencesKept`. -/
+def Case.referencesKept (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) : Bool :=
+  let names := (x.prog.flatMap fun f => f.boundary.refParams).eraseDups
+  let holding := fun (r : Root) => ms.any fun m => m.store.holdsReference r
+  (ms.zipIdx.all fun (m, q) => (actsOf m).all fun act => names.all fun y =>
+    ((ms.drop q).all fun m' => !(actsOf m').contains act ||
+      m'.store.root? (.binding act (entryName y)) == m.store.root? (.binding act (entryName y))) &&
+    (rootSel m.store act (.refParam y)).all fun u => rootsIn u fun r => !holding r) &&
+  bs.all fun b => (x.nodeAt b.frame.point).all fun (_, k, _, gb) => (gb.node k).callSite?.all fun site =>
+    site.args.all fun
+      | .ref paths => paths.all fun a => match a.root with
+        | .binding y => (ms.drop (b.index - 1)).all fun m => !m.store.holdsReference (.binding b.frame.act y)
+        | _ => true
+      | _ => true
 
-/-- `LengthFallsWithElements` of one step. -/
-def Case.fallShown (x : Case) (ms : List (Machine Pt)) (t : Taken) (p : Nat) : Bool :=
-  match t.frame? with
-  | none => true
-  | some (_, fr) => (x.windowsAt ms p t.before).all fun w =>
-    let falls := match wordAt t.before.store w Layout.len, wordAt t.after.store w Layout.len with
-      | some k, some k' => decide (k' < k)
-      | _, _ => false
-    let moves := match wordAt t.before.store w Layout.head, wordAt t.after.store w Layout.head with
-      | some k, some k' => k' != k
-      | _, _ => false
-    !(falls || moves) || fr.dests.any (fun d => d.covers w) || (x.shown fr.point).any fun (fn, i, a) =>
-      (x.real.placesAt t.before fr fn i a).any (fun q => q.covers w) ||
-        ((a.steps.getLast? == some (.part .last) || a.steps.getLast? == some (.part .filled)) &&
-          (x.real.placesAt t.before fr fn i { a with steps := a.steps.dropLast }).contains w)
+/-- `PassedStatesHeldAt` of the `p`-th machine. -/
+def Case.statesHeld (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (p : Nat) (m : Machine Pt) : Bool :=
+  let names := (x.prog.flatMap fun f => f.boundary.refParams).eraseDups
+  let contexts := (m.strands.filter fun z => !z.member && !z.id.isEmpty).map (·.id)
+  (ms.take (p + 1)).all fun n => (actsOf n).eraseDups.all fun act => names.all fun y =>
+    (rootSel n.store act (.refParam y)).all fun u => m.strands.all fun t => t.frames.all fun h =>
+      !(begunFrom bs p act).contains h.act ||
+        ((contexts.any (fun z => z.isPrefixOf t.id && !z.isPrefixOf act.1) || rootsIn u fun
+            | .state o => t.reach.holding.contains o
+            | _ => true) &&
+          (!(running m).any (fun r => r.2.act == h.act) || (x.site h.point).all fun (fn, i) =>
+            (x.states fn i).opened.all fun a => (rootSel m.store h.act (.state a)).all fun w =>
+              rootsIn u fun r => rootsIn w fun r' => r != r'))
 
-/-- `WritesNameOnlyLengths`. -/
-def Case.writesNameLengths (x : Case) : Bool :=
+/-- The argument paths take no part and no measure
+(`PathsResolveByStep.passed`). -/
+def Case.pathsPlain (x : Case) : Bool :=
   x.prog.all fun f => f.body.all fun b => (List.range b.nodes.length).all fun i =>
-    let written := ((nodeContributes x.prog b i).filter (·.write)).map (·.path) ++
-      ((comparedCovers f.boundary).filter (·.1)).map (·.2)
-    written.all fun a =>
-      match ((x.states f.name i).resolve a).bind Loc.last? with
-      | some (.measure q) => q == Layout.len
+    (b.node i).callSite?.all fun site => site.args.all fun
+      | .ref paths => paths.all fun a => ((x.states f.name i).resolve a).all fun l => l.allSteps.all fun t => !t.isNamed
       | _ => true
 
 /-- `SiblingsKeepArguments` of one step: it keeps the argument paths of every
@@ -424,9 +431,14 @@ def Case.passedStand (x : Case) (b : Beginning) : Bool :=
   (x.nodeAt b.frame.point).all fun (gn, k, _, gb) => (gb.node k).callSite?.all fun site =>
     (x.prog.fn? site.callee).all fun f => f.boundary.refParams.all fun y =>
       match f.boundary.argument site.args y with
-      | some (.ref paths) => paths.any fun a => x.real.standsAt b.before b.frame gn k a &&
-          match x.real.selectedAt b.before b.frame gn k a, rootSel b.after.store b.act (.refParam y) with
-          | some w, some w' => prefixSel w' w
+      | some (.ref paths) => paths.any fun a =>
+          let o := x.states gn k
+          let act := b.frame.act
+          let st := b.before.store.recall b.after.store act
+          match rootSel b.after.store b.act (.refParam y), o.resolve a with
+          | some u, some l => (x.real.selectedAt b.before b.frame gn k a).any (prefixSel u) &&
+              l.heldAt o.tc values st act (fun _ => none) && l.targetHeld o.tc values st act (fun _ => none) &&
+              (l.select o.tc values st act (fun _ => none)).any (prefixSel u)
           | _, _ => false
       | _ => true
 
@@ -441,11 +453,12 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("ends", ms.getLast?.any fun m => m.ended.isSome),
     ("Accepted", x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone),
     ("RealizesCalls", h.all x.controlRealized),
-    ("WritesNameOnlyLengths", x.writesNameLengths),
-    ("LengthFallsWithElements", steps.all fun (t, p) => x.fallShown ms t p),
-    ("RowWritesCovered", h.all (x.writeCovered true)),
-    ("SuppliedWritesWithinCall", h.all (x.suppliedWithinCall bs)),
+    ("PathsResolveByStep.passed", x.pathsPlain),
+    ("StorageChangesNamedAt", steps.all fun (t, p) => x.changesNamed bs t p),
     ("StartArgsAreValues", h.all x.startsPassValues),
+    ("RowsStayLocalIn", h.all (·.staysLocal x.rows)),
+    ("ReferencesKept", x.referencesKept ms bs),
+    ("PassedStatesHeldAt", ms.zipIdx.all fun (m, p) => x.statesHeld ms bs p m),
     ("SiblingsKeepArguments", steps.all fun (t, p) =>
       siblingsKeep t ((lost[p]?).getD []) ((lost[p + 1]?).getD [])),
     ("AnswersHoldAt", ms.all x.answersHold),
@@ -754,24 +767,45 @@ def suppliedLowers : Case :=
 def suppliedOverwrites : Case :=
   viaSupplied ring4 [into "window" fun w => .write w (.owned wider) (.finish (.ret [.unit]))]
 
+/-- `f(x, w)` makes the call `w^ = g()`, which returns a window of two elements,
+and shows `shown` beside an append. -/
+def returnsInto (shown : List PathAccess) : Case :=
+  pairWith slots4
+    { pairFn 1 "Slots<u64>" appendRow with
+      body := bodyOf [(callTo 2 [] 1, [1], rd (par "x") :: appends (par "w") ++ shown), finished] }
+    [into "w" fun w => call 2 [] (1, 1) [w], leave]
+    [{ name := fnName 2, boundary := bnd [] [] ["Slots<u64>"],
+       body := bodyOf [(.ret [(.owned, "Slots<u64>")], [], [])] }]
+    [[fun _ => .finish (.ret [window 2 8])]]
+
+/-- The callee's code sets what its first parameter was passed to the window. -/
+def retargets : Case :=
+  pairOn slots4 appendRow
+    [fun a => .read (v a "w") fun h => .write (v a (entryName "x")) h (goTo (1, 1)), leave]
+
+/-- The callee's code ends the statement its caller is in. -/
+def endsWithin : Case := inState "Shelf" slots4 [] appendRow [fun _ => .finish (.atomicEnd (1, 1)), leave]
+
 /-- A member of a nested run takes back the element the other member's callee
 was passed. -/
 def memberTakes : Case := besideMember takeRow fun w => takeFrom w (goTo (1, 5))
 
-#eval expectEq "a length lowered with no element named" onlyLen.refusals [["LengthFallsWithElements"]]
-#eval expectEq "a head moved by its own word" onlyHead.refusals [["WritesNameOnlyLengths", "LengthFallsWithElements"]]
+#eval expectEq "a length lowered with no element named" onlyLen.refusals [["StorageChangesNamedAt"]]
+#eval expectEq "a head moved by its own word" onlyHead.refusals [["StorageChangesNamedAt"]]
 #eval expectEq "a reference passed to a started call" startedWithReference.refusals [["StartArgsAreValues"]]
-#eval expectEq "a length lowered in a state" (lowersInState appendRow).refusals [["LengthFallsWithElements"]]
+#eval expectEq "a length lowered in a state" (lowersInState appendRow).refusals [["StorageChangesNamedAt"]]
 #eval expectEq "a length lowered in a state that no path of the body writes" (lowersInState []).refusals
-  [["LengthFallsWithElements", "RowWritesCovered"]]
-#eval expectEq "a window overwritten in a state" overwritesInState.refusals [["RowWritesCovered"]]
-#eval expectEq "supplied code that lowers a length" suppliedLowers.refusals [["LengthFallsWithElements"]]
-#eval expectEq "supplied code that overwrites a window" suppliedOverwrites.refusals [["SuppliedWritesWithinCall"]]
+  [["StorageChangesNamedAt"]]
+#eval expectEq "a window overwritten in a state" overwritesInState.refusals [["StorageChangesNamedAt"]]
+#eval expectEq "supplied code that lowers a length" suppliedLowers.refusals [["StorageChangesNamedAt"]]
+#eval expectEq "supplied code that overwrites a window" suppliedOverwrites.refusals [["StorageChangesNamedAt"]]
+#eval expectEq "a parameter's entry target set to the window" retargets.refusals [["ReferencesKept"]]
+#eval expectEq "a statement ended by the call within it" (endsWithin.failures.contains "PassedStatesHeldAt") true
 
-/- The cover of writes at another activation's bindings alone says nothing of
-the write into the state. -/
-#eval expectEq "a cover of bindings alone, of the window overwritten in a state"
-  (overwritesInState.runs.all fun h => h.all (overwritesInState.writeCovered false)) true
+/- The write of a call's result is named at the call, so a body whose row leaves
+it out is refused by EFF-2. Where no node shows it, the premise refuses it. -/
+#eval expectEq "a shorter window returned into the parameter"
+  ((returnsInto [wr (par "w")]).refusals, (returnsInto []).refusals) ([["Accepted"]], [["StorageChangesNamedAt"]])
 
 /- The caller may take the element once the call has returned. Asked of every
 activation that ever ran, the conclusion would be false of this program, which

@@ -257,6 +257,8 @@ function's body its entry reaches.
 - `call`: the path a call compares for a cover of its callee resolves to the
   argument's location with steps of the shapes the cover has in the callee, the
   base type of a step from a range apart (`SameFrom`).
+- `passed`: the path of a reference argument takes no part of a window and no
+  measure, since a reference is formed of neither [WIN-2, TYPE-10].
 - `selfTail`: a self-tail transfer names its own function. -/
 structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
   cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
@@ -277,6 +279,9 @@ structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K)
     c.root = .refParam x → (∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths) →
     (r.states site.callee i).resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states gn k).resolve q = some l →
     ∃ l' us, (r.states gn k).resolve (ch x) = some l' ∧ l = l'.extend us ∧ SameFrom l'.endsMany ts us
+  passed : ∀ gn g gb k site paths a l, prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
+    (gb.node k).callSite? = some site → .ref paths ∈ site.args → a ∈ paths → (r.states gn k).resolve a = some l →
+    PlainSteps l.allSteps
   selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
     facts.directSelf = true → site.callee = gn
 
@@ -290,11 +295,25 @@ def PassedPaths [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Fr
   ∀ x paths, callee.argument args x = some (.ref paths) → ch x ∈ paths ∧
     ∃ u u', r.selectedAt m₀ g gn k (ch x) = some u' ∧ rootSel m₁.store act (.refParam x) = some u ∧ u.IsPrefix u'
 
+/-- Path `a` of frame `g`, at node `k` of function `gn`, goes on selecting `u`
+in the store `now`: under the values the frame has at machine `m₀`, and with
+its references as they are there (`Store.recall`), the path meets its bounds
+and shapes and selects what `u` begins (`Sel.IsPrefix`). A page's path selects
+the elements placed at the window's end since as well [REF-4, OP-10]. -/
+def Realization.StillSelects [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String)
+    (k : Nat) (now : Store) (a : CodePath) (u : Sel) : Prop :=
+  ∃ l u', (r.states gn k).resolve a = some l ∧
+    l.heldAt (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now g.act) g.act (r.targets m₀ g) = true ∧
+    l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now g.act) g.act (r.targets m₀ g) = true ∧
+    l.select (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now g.act) g.act (r.targets m₀ g) = some u' ∧
+    u.IsPrefix u'
+
 /-- Owed by part L4 [REF-1, OP-4]: where a step before machine `m` began an
 activation at a call node, each reference passed was formed from a path of its
-argument's set (`PassedPaths`) that meets its bounds and shapes there
-(`Realization.standsAt`). A reference is formed within its bounds and ends when
-an operation takes its storage away, and chapter 9 judges neither. -/
+argument's set (`PassedPaths`) that selects it in the store the step leaves,
+within its bounds and shapes (`Realization.StillSelects`). A reference is
+formed within its bounds and ends when an operation takes its storage away, the
+call's other arguments among them, and chapter 9 judges neither. -/
 def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (m₁ : Machine P) (act : ActId) (gn : String)
@@ -302,13 +321,15 @@ def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Pr
     BeginsAt c env m₀ s st g m₁ act → Reaches c env m₁ m → AtNode prog r g.point gn k gf gb →
     (gb.node k).callSite? = some site → boundaryOf prog site.callee = some callee →
     ∃ ch, PassedPaths r m₀ g gn k callee site.args m₁ act ch ∧
-      ∀ x paths, callee.argument site.args x = some (.ref paths) → r.standsAt m₀ g gn k (ch x) = true
+      ∀ x paths, callee.argument site.args x = some (.ref paths) →
+        ∃ u, rootSel m₁.store act (.refParam x) = some u ∧ r.StillSelects m₀ g gn k m₁.store (ch x) u
 
 /-- Owed by part L4's frame invariant (#814): at each frame of machine `m`, one
 that waits or owes releases included, the references the store holds are well
 formed for its activation (`heldWellFormed`). -/
 def FramesHoldReferencesAt (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, ∀ h ∈ y.frames, heldWellFormed m.store h.act = true
+
 /-- Owed by the reading's valuation (#762) and part L4's of a frame's captured
 symbols [EFF-1, STATE-6]: at each running frame of machine `n`, each position
 of a cover of its function, whatever term it is, has the value it had where the
@@ -348,68 +369,72 @@ def SameReferents [ContractReads K] (self : Boundary T K) (now later : Store) (a
     rootSel before first (.refParam x) = some u ∧
       u.RootsIn fun R => later.recalls now act R = false ∧ before.recalls now first R = false
 
-/-- An activation that a chain of steps begun in activation `act`, none of
-them after machine `m`, ends in: `act` itself, or one that a step of a frame
-of such an activation began. -/
-inductive BegunFrom [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) : ActId → Prop
-  | self : BegunFrom c env m act act
-  | step {m₀ m₁ : Machine P} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId} :
-      BegunFrom c env m act g.act → BeginsAt c env m₀ s st g m₁ next → Reaches c env m₁ m →
-      BegunFrom c env m act next
+/-! ## One execution -/
 
-/-- Activation `act` has not ended for good at machine `m`: it, or an
+/-- `ms` gives the machines of one execution up to its turn `p`: the start,
+and after each turn before `p` the machine one step leaves. An activation's
+beginning and what became of it since are read along one execution, since two
+executions that arrive at one machine may have begun its activations by
+different steps. -/
+def RunTo [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ms 0 = Machine.start c ∧ ∀ i, i < p → ∃ src, stepAt c env (ms i) src = some (ms (i + 1))
+
+/-- An activation that a chain of steps begun in activation `act`, each before
+turn `p`, ends in: `act` itself, or one that a step of a frame of such an
+activation began. -/
+inductive BegunFrom [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (act : ActId) : ActId → Prop
+  | self : BegunFrom c env ms p act act
+  | step {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId} :
+      BegunFrom c env ms p act g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) next → j < p →
+      BegunFrom c env ms p act next
+
+/-- Activation `act` has not ended for good at turn `p`: it, or an
 activation begun from it, has a frame there. An activation that called or
 started one with a frame waits for it or has yet to join it [WAIT-3], and one
 that ended by a self-tail transfer left its reference arguments to the
 activation the transfer began [FN-10]. Once `act` and all it began have ended,
 its caller may write what it lent. -/
-def InUse [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) : Prop :=
-  ∃ y ∈ m.strands, ∃ h ∈ y.frames, BegunFrom c env m act h.act
+def InUse [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (act : ActId) : Prop :=
+  ∃ y ∈ (ms p).strands, ∃ h ∈ y.frames, BegunFrom c env ms p act h.act
 
 /-- What the references activation `act` was passed select in the store of
-machine `m`: at each running frame of the activation at a machine before it,
+turn `p`: at each running frame of the activation up to that turn,
 they are what the paths that named them still select in that store.
 
 Where a step at a call node began the activation, the path of each argument
 that a cover names selects, under the caller's values at the step and with its
-references as they were then (`Store.recall`), a selection the parameter's
-referent begins (`Sel.IsPrefix`), within its bounds and shapes: a page's path
-selects the elements placed at the window's end since [REF-4, OP-10]. The
+references as they were then, a selection the parameter's referent begins,
+within its bounds and shapes (`Realization.StillSelects`). The
 references of that store are well formed for the caller. An overlapped run's
 member has its starter's referents [WAIT-2], and the entry's first activation
 those it began with. -/
 def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (m : Machine P) (act : ActId) : Prop :=
-  ∀ (n : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
-    (b : BodyView T), Reaches c env n m → RunningFrame c env n s st fr → fr.act = act →
+    (r : Realization T P) (ms : Nat → Machine P) (p : Nat) (act : ActId) : Prop :=
+  ∀ (q : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (b : BodyView T), q ≤ p → RunningFrame c env (ms q) s st fr → fr.act = act →
     AtNode prog r fr.point fn i f b →
-    (∀ m₀ s₀ st₀ g m₁ gn k gf gb site, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
+    (∀ j s₀ st₀ g gn k gf gb site, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act → j < q →
       AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → site.callee = fn →
-      heldWellFormed (m₀.store.recall m.store g.act) g.act = true ∧
-      ∃ ch, PassedPaths r m₀ g gn k f.boundary site.args m₁ fr.act ch ∧
+      heldWellFormed ((ms j).store.recall (ms p).store g.act) g.act = true ∧
+      ∃ ch, PassedPaths r (ms j) g gn k f.boundary site.args (ms (j + 1)) fr.act ch ∧
         ∀ w cv x u, (w, cv) ∈ comparedCovers f.boundary → cv.root = .refParam x →
-          rootSel n.store fr.act (.refParam x) = some u →
+          rootSel (ms q).store fr.act (.refParam x) = some u →
           (∃ paths, f.boundary.argument site.args x = some (.ref paths)) ∧
-          (u.RootsIn fun R => n.store.recalls m.store fr.act R = false ∧ m₀.store.recalls m.store g.act R = false) ∧
-          ∃ l u', (r.states gn k).resolve (ch x) = some l ∧
-            l.heldAt (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m.store g.act) g.act (r.targets m₀ g) = true ∧
-            l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m.store g.act) g.act (r.targets m₀ g)
-              = true ∧
-            l.select (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m.store g.act) g.act (r.targets m₀ g)
-              = some u' ∧
-            u.IsPrefix u') ∧
-    (∀ m₀ s₀ st₀ g m₁ k, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
+          (u.RootsIn fun R => (ms q).store.recalls (ms p).store fr.act R = false ∧
+            (ms j).store.recalls (ms p).store g.act R = false) ∧
+          r.StillSelects (ms j) g gn k (ms p).store (ch x) u) ∧
+    (∀ j s₀ st₀ g k, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act → j < q →
       AtNode prog r g.point fn k f b → (b.node k).callSite? = none →
-      SameReferents f.boundary m.store n.store fr.act m₀.store g.act) ∧
+      SameReferents f.boundary (ms p).store (ms q).store fr.act (ms j).store g.act) ∧
     (fr.act = ([], 0) →
-      SameReferents f.boundary m.store n.store fr.act (Machine.start c : Machine P).store ([], 0))
+      SameReferents f.boundary (ms p).store (ms q).store fr.act (Machine.start c : Machine P).store ([], 0))
 
 /-- An open statement's content (`ArgumentsStillSelect`), of the store of one
-machine `m`: each activation in use there (`InUse`) keeps its arguments
-(`ActivationKeepsArguments`). -/
+turn `p` of an execution: each activation in use there (`InUse`) keeps its
+arguments (`ActivationKeepsArguments`). -/
 def ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (m : Machine P) : Prop :=
-  ∀ act, InUse c env m act → ActivationKeepsArguments c env prog r m act
+    (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ∀ act, InUse c env ms p act → ActivationKeepsArguments c env prog r ms p act
 
 /-- A condition on the trusted base that starts the entry with its invocation
 inputs [PROG-3], as chapter 9's proofs read it; part L14 states that condition

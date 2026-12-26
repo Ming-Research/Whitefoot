@@ -46,40 +46,43 @@ variable [Code C P] {c : C} {env : Env}
 
 /-- What a step begins from an activation in use later keeps the one it began
 from in use. -/
-theorem InUse.before {m m₀ m₁ : Machine P} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId}
-    (used : InUse c env m next) (begins : BeginsAt c env m₀ s st g m₁ next) (path : Reaches c env m₁ m) :
-    InUse c env m g.act := by
+theorem InUse.before {ms : Nat → Machine P} {p j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId}
+    (used : InUse c env ms p next) (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) next) (lt : j < p) :
+    InUse c env ms p g.act := by
   obtain ⟨y, hy, h, hh, from_⟩ := used
   refine ⟨y, hy, h, hh, ?_⟩
   generalize h.act = last at from_ ⊢
   induction from_ with
-  | self => exact .step .self begins path
-  | step _ begins' path' ih => exact .step ih begins' path'
+  | self => exact .step .self begins lt
+  | step _ begins' lt' ih => exact .step ih begins' lt'
 
 end
 
 section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
-  {env : Env} {m : Machine P}
+  {env : Env} {ms : Nat → Machine P} {p : Nat}
 
-/-- The premises of `RowApartSound` at machine `m`. -/
-structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m : Machine P) : Prop where
+/-- The premises of `RowApartSound` at turn `p` of an execution. -/
+structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
+    Prop where
+  run : RunTo c env ms p
   laid : Laid prog c r env
   consts : ConstArgsUnwritten prog
   paths : PathsResolveByStep prog r
   cells : ∀ fn i, LawfulCells (r.states fn i).tc
-  kept : ∀ n, Reaches c env n m → CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
-  answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' m → AnswersHoldAt c env r n
-  passed : ArgumentsStillSelectAt c env prog r m
-  entry : EntryReferentsApartAt c prog r m
+  kept : ∀ n, Reaches c env n (ms p) →
+    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
+  answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n
+  passed : ArgumentsStillSelectAt c env prog r ms p
+  entry : EntryReferentsApartAt c prog r (ms p)
 
-/-- The covers of an activation in use at `m`, at each machine at which its
-frame runs, are apart in the store of `m`. -/
-theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId} {fn : String}
-    (began : Began prog r c env n act fn) : Reaches c env n m → InUse c env m act →
+/-- The covers of an activation in use at turn `p`, at each turn at which its
+frame runs, are apart in the store of turn `p`. -/
+theorem Setting.apart (H : Setting prog c r env ms p) {q : Nat} {act : ActId} {fn : String}
+    (began : Began prog r c env ms q act fn) : q ≤ p → InUse c env ms p act →
     ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (i : Nat) (f : Fn T K) (b : BodyView T),
-      RunningFrame c env n s st fr → fr.act = act → AtNode prog r fr.point fn i f b → i ∈ reachableVertices b →
-      CoversApart f.boundary (r.states fn i) (r.val n fr) (n.store.recall m.store act) act := by
+      RunningFrame c env (ms q) s st fr → fr.act = act → AtNode prog r fr.point fn i f b → i ∈ reachableVertices b →
+      CoversApart f.boundary (r.states fn i) (r.val (ms q) fr) ((ms q).store.recall (ms p).store act) act := by
   -- The paths a function's covers resolve to at two of its nodes.
   have alike : ∀ {fn : String} {f : Fn T K} {b : BodyView T} {i j : Nat} {w : Bool} {cv : CodePath} {x : String}
       {ts : List (StepR T)}, prog.fn? fn = some f → f.body = some b → i ∈ reachableVertices b →
@@ -92,18 +95,18 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
     exact all j hj
   -- Referents that are the same select the same in the two stores.
   have refs : ∀ {self : Boundary T K} {later before : Store} {act first : ActId},
-      SameReferents self m.store later act before first →
+      SameReferents self (ms p).store later act before first →
       ∀ w cv x u, (w, cv) ∈ comparedCovers self → cv.root = .refParam x →
-        rootSel (later.recall m.store act) act (.refParam x) = some u →
-        rootSel (before.recall m.store first) first (.refParam x) = some u ∧
-          u.RootsIn fun R => (later.recall m.store act).root? R = (before.recall m.store first).root? R := by
+        rootSel (later.recall (ms p).store act) act (.refParam x) = some u →
+        rootSel (before.recall (ms p).store first) first (.refParam x) = some u ∧
+          u.RootsIn fun R => (later.recall (ms p).store act).root? R = (before.recall (ms p).store first).root? R := by
     intro self later before act first same w cv x u mem root hu
     rw [rootSel_recall] at hu
     obtain ⟨hu', roots⟩ := same w cv x u mem root hu
     refine ⟨by rw [rootSel_recall]; exact hu', roots_imp roots fun R miss => ?_⟩
     rw [recall_other miss.1, recall_other miss.2]
   induction began with
-  | @start n fn f b at₀ reach =>
+  | @start n fn f b at₀ =>
     intro path used s st fr i f' b' run same at' reached
     obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
     obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
@@ -115,23 +118,28 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
     refine covers_transfer (H.entry fn f b at₀) (H.paths.cells _ _ _ _) ?_ (refs referents)
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := alike at₀.fn at₀.body reached (entry_reachable b) mem root res
-    exact ⟨us, res', shapes, ((H.kept n path).1 s st fr fn i f b run at').2.2 same w cv x ts us mem res res'⟩
-  | @call m₀ m₁ n s₀ st₀ g act gn k gf gb site before begins at₀ reached₀ node after ih =>
+    exact ⟨us, res', shapes,
+      ((H.kept _ (H.run.reaches path (Nat.le_refl _))).1 s st fr fn i f b run at').2.2 same w cv x ts us mem res res'⟩
+  | @call j n s₀ st₀ g act gn k gf gb site before begins at₀ reached₀ node after ih =>
     intro path used s st fr i f b run same at' reached
     subst same
-    have on := reaches_append after path
-    have path₀ : Reaches c env m₀ m := .step _ _ _ (.strand s₀) begins.step on
-    have I := ih path₀ (InUse.before used begins on) s₀ st₀ g k gf gb begins.running rfl at₀ reached₀
-    have rows : RowApartOn gf.boundary (r.states gn k) (r.val m₀ g) (m₀.store.recall m.store g.act) g.act := by
+    have lt : j < p := Nat.lt_of_lt_of_le after path
+    have path₀ : Reaches c env (ms j) (ms p) := H.run.reaches (Nat.le_of_lt lt) (Nat.le_refl _)
+    have on : Reaches c env (ms (j + 1)) (ms p) := H.run.reaches lt (Nat.le_refl _)
+    have here₀ : Reaches c env (ms n) (ms p) := H.run.reaches path (Nat.le_refl _)
+    have to_ : Reaches c env (ms (j + 1)) (ms n) := H.run.reaches after path
+    have I := ih (Nat.le_of_lt lt) (InUse.before used begins lt) s₀ st₀ g k gf gb begins.running rfl at₀ reached₀
+    have rows : RowApartOn gf.boundary (r.states gn k) (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act)
+        g.act := by
       refine rowApartOn I (fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root) ?_
       intro x a u v param opened hu hv
       rw [rootSel_recall] at hu hv
-      exact (H.kept m₀ path₀).2 s₀ st₀ g gn k gf x a u v begins.running at₀.site at₀.fn param opened hu hv
+      exact (H.kept _ path₀).2 s₀ st₀ g gn k gf x a u v begins.running at₀.site at₀.fn param opened hu hv
     obtain ⟨held, ch, named, through⟩ :=
-      (H.passed _ used n s st fr site.callee i f b path run rfl at').1 m₀ s₀ st₀ g m₁ gn k gf gb site begins after at₀ node
+      (H.passed _ used n s st fr site.callee i f b path run rfl at').1 j s₀ st₀ g gn k gf gb site begins after at₀ node
         rfl
-    have facts := rowFacts (entry := m₀.store) (H.cells gn k) held
-      (fun q yes => H.answers m₀ (.strand s₀) m₁ begins.step on s₀ st₀ g gn k q begins.running at₀.site yes) rows
+    have facts := rowFacts (entry := (ms j).store) (H.cells gn k) held
+      (fun q yes => H.answers _ (.strand s₀) _ begins.step on s₀ st₀ g gn k q begins.running at₀.site yes) rows
     have passes := (H.laid.node at₀.fn at₀.body reached₀).2
     rw [fn_name at₀.fn] at passes
     obtain ⟨callee, resolved, ok⟩ := accepted_call passes node
@@ -143,8 +151,9 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
     subst here
     have chosen : ∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths :=
       fun y paths arg => (named y paths arg).1
-    have linked : Linked (r.states gn k) (r.val m₀ g) (m₀.store.recall m.store g.act) g.act (r.targets m₀ g) f.boundary
-        site.args (r.states site.callee i) (r.val n fr) (n.store.recall m.store fr.act) fr.act ch := by
+    have linked : Linked (r.states gn k) (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
+        (r.targets (ms j) g) f.boundary site.args (r.states site.callee i) (r.val (ms n) fr)
+        ((ms n).store.recall (ms p).store fr.act) fr.act ch := by
       refine ⟨H.paths.cells _ _ _ _, chosen, ?_, ?_⟩
       · intro w cv x u mem root hu
         rw [rootSel_recall] at hu
@@ -156,46 +165,46 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
           reached₀ node at'.fn at'.body reached compared root chosen res hq
         subst eq
         refine ⟨(deref_of (p := ⟨.refParam x, ts⟩)).mp (H.paths.resolved _ _ _ _ res), l, us, hl, rfl, shapes, ?_⟩
-        exact ((H.kept n path).1 s st fr site.callee i f b run at').1 m₀ s₀ st₀ g m₁ gn k gf gb site ch w cv q x ts l
-          us begins after at₀ node rfl named compared root res hl hq
+        exact ((H.kept _ here₀).1 s st fr site.callee i f b run at').1 _ s₀ st₀ g _ gn k gf gb site ch w cv q x ts l
+          us begins to_ at₀ node rfl named compared root res hl hq
     exact linked.coversApart facts.1 facts.2 ok (fun _ _ res => H.paths.rooted _ _ _ _ res)
       (passed_roots (constArgs_site H.consts at₀.fn at₀.body node) resolved
         (accepted_row H.laid.accepted at₀.fn at₀.body) node chosen I.constant)
-  | @member m₀ m₁ n s₀ st₀ g act gn k gf gb before begins at₀ reached₀ node after ih =>
+  | @member j n s₀ st₀ g act gn k gf gb before begins at₀ reached₀ node after ih =>
     intro path used s st fr i f b run same at' reached
     subst same
     obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
     obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
-    have on := reaches_append after path
-    have I := ih (.step _ _ _ (.strand s₀) begins.step on) (InUse.before used begins on) s₀ st₀ g k gf gb
+    have lt : j < p := Nat.lt_of_lt_of_le after path
+    have I := ih (Nat.le_of_lt lt) (InUse.before used begins lt) s₀ st₀ g k gf gb
       begins.running rfl at₀ reached₀
     refine covers_transfer I (H.paths.cells _ _ _ _) ?_
-      (refs ((H.passed _ used n s st fr gn i gf gb path run rfl at').2.1 m₀ s₀ st₀ g m₁ k begins after at₀ node))
+      (refs ((H.passed _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node))
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := alike at₀.fn at₀.body reached reached₀ mem root res
-    exact ⟨us, res', shapes, ((H.kept n path).1 s st fr gn i gf gb run at').2.1 m₀ s₀ st₀ g m₁ k w cv x ts us begins
-      after at₀ node mem res res'⟩
+    exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches path (Nat.le_refl _))).1 s st fr gn i gf gb run at').2.1 _ s₀ st₀ g
+      _ k w cv x ts us begins (H.run.reaches after path) at₀ node mem res res'⟩
 
 end
 
 theorem rowApartSound : RowApartSound := by
-  intro T K C P _ _ _ _ prog c r env m accepted realized structural members supplied consts paths cells kept answers
-    passed entry s st fr fn i f run site hf
-  have H : Setting prog c r env m :=
-    ⟨⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, kept, answers, passed, entry⟩
-  obtain ⟨began, f', b, at_, reached⟩ := H.laid.began paths.selfTail run site
+  intro T K C P _ _ _ _ prog c r env ms p accepted realized structural members supplied consts paths cells run kept
+    answers passed entry s st fr fn i f running site hf
+  have H : Setting prog c r env ms p :=
+    ⟨run, ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, kept, answers, passed, entry⟩
+  obtain ⟨began, f', b, at_, reached⟩ := H.laid.began paths.selfTail run running site
   obtain rfl := Option.some.inj (hf.symm.trans at_.fn)
-  have used : InUse c env m fr.act := by
-    obtain ⟨_, _, here, _, _, rest, frames⟩ := run
+  have used : InUse c env ms p fr.act := by
+    obtain ⟨_, _, here, _, _, rest, frames⟩ := running
     exact ⟨st, List.mem_of_find?_eq_some here, fr, by rw [frames]; exact List.mem_cons_self, .self⟩
-  have now : CoversApart f.boundary (r.states fn i) (r.val m fr) m.store fr.act :=
-    covers_transfer (H.apart began (.refl _) used s st fr i f b run rfl at_ reached) rfl
+  have now : CoversApart f.boundary (r.states fn i) (r.val (ms p) fr) (ms p).store fr.act :=
+    covers_transfer (H.apart began (Nat.le_refl _) used s st fr i f b running rfl at_ reached) rfl
       (fun _ _ _ ts _ _ res => ⟨ts, res, rfl, rfl⟩)
       fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
         fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩
   exact rowApartOn now (fun _ _ _ _ _ root res => (paths.rooted _ _ _ _ res).trans root)
     fun x a u v param opened hu hv =>
-      (kept m (.refl _)).2 s st fr fn i f x a u v run site hf param opened hu hv
+      (kept _ (.refl _)).2 s st fr fn i f x a u v running site hf param opened hu hv
 
 end CallProof
 end Kernel

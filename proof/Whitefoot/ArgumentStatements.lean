@@ -11,130 +11,172 @@ in the present store what they selected at the call. The caller judged them
 against what the callee may write [EFF-5], and a started activation's
 arguments stay lent until its join [WAIT-3].
 
-A step's selection also reads the words of a window. `WritesNameOnlyLengths`
-and `LengthFallsWithElements` say what a write to them comes with: a row that
-only writes a window's `len` is judged beside `a[3]` as one that keeps the
-elements [WIN-2], so an operation that takes elements away has to name them.
-`SuppliedWritesWithinCall` says the same of a definition the build supplies,
-which has no body the program shows, and `SiblingsKeepArguments` takes from
-part L12 what no row says: that the members of an overlapped run leave each
-other's arguments alone.
+A path's selection reads the descriptors of the storages it steps through
+(`Realization.ArgumentStorage`), and an operation that takes elements from a
+window writes its `len` alone of them. So `StorageChangesNamedAt` asks of each
+step that a storage it does not keep (`Store.KeepsStorage`) is one a write
+shown at a node names, the window's last elements among what may name it
+(`OverlapAt.NamesStorage`): a row that only writes `len` is judged beside
+`a[3]` as one that keeps the elements [WIN-2]. `ReferencesKept` and
+`PassedStatesHeld` say what a frame's references are while it lives, and
+`SiblingsKeepArguments` takes from part L12 what no row says: that the members
+of an overlapped run leave each other's arguments alone.
 -/
 
 namespace Kernel
 
 variable {T K C P : Type}
 
-/-- Path `a` is a write shown at point `pt`, read at node `i` of function
-`fn`: one its node contributes, the call it makes included
-(`nodeContributes`), or, in the code of a definition the build supplies, which
-has no node, one of the function's row, read at its first state. -/
-def Realization.WriteShown (r : Realization T P) (prog : Prog T K) (pt : P) (fn : String) (i : Nat) (a : CodePath) :
+/-- Whether a step reads the storage it steps from: a descriptor, the slot
+map, or whether a map is there (`selStep`, `Sel.stepBound`, `Sel.stepShaped`).
+A field, a payload and a measure step of one place reads none. -/
+def StepR.readsStorage : StepR T → Bool
+  | .index .. | .segment .. | .range .. | .segAll _ | .page .. | .part .. | .key _ | .keys _ => true
+  | _ => false
+
+/-- The storage at `w` in a store and in a later one selects alike: its
+`head` and `cap` stay, its `len` does not fall and stays within the capacity
+where it was, a value with parts stays one, and each segment keeps its extent.
+Every subscript, range and page formed within the bounds before selects what
+it did, a page the elements placed since as well. -/
+def Store.KeepsStorage (tc : TypeCells T) (st st' : Store) (w : Place) : Prop :=
+  (∀ n h c, descriptor st w = some (n, h, c) →
+    ∃ n', descriptor st' w = some (n', h, c) ∧ n ≤ n' ∧ (n ≤ c → n' ≤ c)) ∧
+  (∀ k t ps, st.get? w = some (.owned (.agg k t ps)) → ∃ k' t' ps', st'.get? w = some (.owned (.agg k' t' ps'))) ∧
+  ∀ t i v v', st.get? w = some (.owned v) → st'.get? w = some (.owned v') →
+    tc.segmentExtent t v' i = tc.segmentExtent t v i
+
+/-- Path `a`, read at a node with the given values and references in a store,
+names the storage at `w`: within its bounds and shapes it selects `w` or a
+place `w` lies in, or it is the last or the filled part of the window at `w`,
+which every removal from the window's end writes [WIN-2, OP-10]. -/
+def OverlapAt.NamesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) (w : Place) : Prop :=
+  ∃ l u, l.heldAt o.tc val st act targets = true ∧ l.targetHeld o.tc val st act targets = true ∧
+    l.select o.tc val st act targets = some u ∧
+    ((o.resolve a = some l ∧ ∃ q ∈ u.places, q.covers w = true) ∨
+      ∃ t p, p.holdsLast = true ∧ o.resolve a = some (l.extend [.part t p]) ∧ u = .one w)
+
+/-- Some write that node `i` of function `fn` contributes, that of the
+operation, the host function or the function it calls included
+(`nodeContributes`), names the storage at `w` for frame `fr` of machine `m`,
+in the store `now` with the frame's references as they are at `m`. -/
+def Realization.WriteNames [DecidableEq T] (r : Realization T P) (prog : Prog T K) (m : Machine P) (fr : Frame P)
+    (now : Store) (w : Place) : Prop :=
+  ∃ fn i f b, AtNode prog r fr.point fn i f b ∧ ∃ x ∈ nodeContributes prog b i, x.write = true ∧
+    (r.states fn i).NamesStorage (r.val m fr) (m.store.recall now fr.act) fr.act (r.targets m fr) x.path w
+
+/-- The storage at `w` is one that the path of a reference argument passed to
+activation `act` steps through at turn `p`: where a call node began the
+activation, some path of the argument's set, read with the caller's values
+and references as they were there, stands in the present store and has a step
+that reads `w` (`StepR.readsStorage`). -/
+def Realization.ArgumentStorage [DecidableEq T] [Code C P] (r : Realization T P) (c : C) (env : Env)
+    (prog : Prog T K) (ms : Nat → Machine P) (p : Nat) (act : ActId) (w : Place) : Prop :=
+  ∃ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (gn : String) (k : Nat) (gf : Fn T K) (gb : BodyView T)
+    (site : CallSite) (paths : List CodePath) (a : CodePath) (l l' : Loc T) (step : StepR T) (ts : List (StepR T)),
+    j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point gn k gf gb ∧
+    (gb.node k).callSite? = some site ∧ .ref paths ∈ site.args ∧ a ∈ paths ∧ (r.states gn k).resolve a = some l ∧
+    l.heldAt (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
+      (r.targets (ms j) g) = true ∧
+    l.targetHeld (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
+      (r.targets (ms j) g) = true ∧
+    ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) ∧ step.readsStorage = true ∧
+    l'.select (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
+      (r.targets (ms j) g) = some (.one w)
+
+/-- Owed by the reading of a program (#762), the operations' rows (#1225) and
+part L4's paths that stand: where the step after turn `p` does not keep a
+storage that an argument's path steps through (`Realization.ArgumentStorage`)
+of an activation still in use after it, the step is one of a strand that owes
+no release, and one of these holds.
+
+- The storage lies in a binding of the activation at the strand's head, or a
+  write shown at that frame's node names it (`Realization.WriteNames`). The
+  frame runs its row, or waits at the node for a host's outcome, which the
+  host produces, or for a join.
+- The frame runs code of a definition the build supplies, which is at no node,
+  and a write of the row that the call which began its activation substituted
+  names it [PRE-1].
+- The frame returns, and a write shown at the node where the activation below
+  it made a call names it: an update's target is one [OP-12].
+
+A release ends only what no argument in use names [STOR-3, FN-10]. -/
+def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ∀ (act : ActId) (w : Place), InUse c env ms (p + 1) act → r.ArgumentStorage c env prog ms p act w →
+    (∀ fn i, Store.KeepsStorage (r.states fn i).tc (ms p).store (ms (p + 1)).store w) ∨
+    ∃ (src : StepSource) (s : StrandId) (st : Strand P) (fr : Frame P) (rest : List (Frame P)),
+      stepAt c env (ms p) src = some (ms (p + 1)) ∧ (src = .strand s ∨ src = .host s) ∧
+      (ms p).strand? s = some st ∧ st.pending = [] ∧ st.frames = fr :: rest ∧
+      ((∃ x, w.root = .binding fr.act x) ∨ r.WriteNames prog (ms p) fr (ms p).store w ∨
+        ∃ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (next : ActId),
+          j < p ∧ BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) next ∧
+          ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
+            ∃ below rest', rest = below :: rest' ∧ below.act = g.act ∧
+              ∃ st', (ms (p + 1)).strand? s = some st' ∧ st'.frames = rest) ∧
+          r.WriteNames prog (ms j) g (ms p).store w)
+
+/-- Whether an activation has a frame at a machine. -/
+def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.act = act
+
+/-- Owed by part L4's frame invariant (#814) and the reading of a program
+(#762): what the references of an execution's activations are up to its turn
+`p` [REF-1].
+
+- `entries`: while an activation has a frame, each binding that keeps what a
+  reference parameter was passed on entry holds what it held.
+- `referents`: what a parameter refers to lies in no root that ever holds a
+  reference, since a reference names a value, and a variable that holds one is
+  replaced by the path it names.
+- `starts`: nor does the binding that the path of a reference argument starts
+  at, from the call on. -/
+structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (ms : Nat → Machine P) (p : Nat) : Prop where
+  entries : ∀ q q' act x, q ≤ q' → q' ≤ p → (ms q).hasFrame act → (ms q').hasFrame act →
+    (ms q').store.root? (.binding act (entryName x)) = (ms q).store.root? (.binding act (entryName x))
+  referents : ∀ q q' act x u, q ≤ p → q' ≤ p → (ms q).hasFrame act →
+    rootSel (ms q).store act (.refParam x) = some u → u.RootsIn fun R => (ms q').store.holdsReference R = false
+  starts : ∀ j q s st g act gn k gf gb site paths a x, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j ≤ q →
+    q ≤ p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → .ref paths ∈ site.args →
+    a ∈ paths → a.root = .binding x → (ms q).store.holdsReference (.binding g.act x) = false
+
+/-- Owed by #1225 with `ParametersMissOpenedStatesAt`, from the reading of a
+body (#762) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
+parameter of an activation refers to is one an atomic statement below the
+activation holds, and it holds it while the activation is in use. So at turn
+`p`, each strand of the activation's context that has a frame begun from the
+activation reaches the state under that statement, and no atomic statement of
+such a frame opens the state again, since a statement holds none in
+another. -/
+def PassedStatesHeldAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p : Nat) :
     Prop :=
-  (∃ f b, AtNode prog r pt fn i f b ∧ ∃ x ∈ nodeContributes prog b i, x.write = true ∧ a = x.path) ∨
-  (r.supplied pt = some fn ∧ i = 0 ∧ ∃ f, prog.fn? fn = some f ∧ ∃ e ∈ f.boundary.row, e.cat = .writes ∧
-    a = { root := .refParam e.root, steps := e.steps })
-
-/-- Owed by the reading of a program (#762): a write that a node contributes,
-that of a window operation or a host function it calls included, or that a
-function's row states, names no word of a window's descriptor but its `len`.
-No assignment target is a measure [TYPE-2], and of the measures an operation's
-row names only `len` among its writes [OP-10, PRE-1]. -/
-def WritesNameOnlyLengths [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop :=
-  ∀ (fn : String) (f : Fn T K) (b : BodyView T) (i : Nat) (a : CodePath) (l : Loc T) (q : Nat),
-    prog.fn? fn = some f → f.body = some b →
-    ((∃ x ∈ nodeContributes prog b i, x.write = true ∧ a = x.path) ∨ (true, a) ∈ comparedCovers f.boundary) →
-    (r.states fn i).resolve a = some l → l.last? = some (.measure q) → q = Layout.len
-
-/-- The type of the storage a step selects an element, elements or a named part
-of. -/
-def StepR.windowBase : StepR T → Option T
-  | .index t _ | .segment t _ | .range t _ _ | .segAll t | .page t _ | .part t _ => some t
-  | _ => none
-
-/-- A path of a frame reads the storage at `w` as a window in the store of
-machine `m`: at machine `m` or one before it a frame runs at a node, and some
-path there, or its known prefix, has a step below a window that the steps
-before it select `w` as, under the frame's values then and with its references
-as they were (`Store.recall`). -/
-def Realization.WindowAt [DecidableEq T] [Code C P] (r : Realization T P) (c : C) (env : Env) (m : Machine P)
-    (w : Place) : Prop :=
-  ∃ (n : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (fn : String) (i : Nat) (a : CodePath)
-    (l l' : Loc T) (step : StepR T) (ts : List (StepR T)) (t : T),
-    Reaches c env n m ∧ RunningFrame c env n s st g ∧ r.site g.point = some (fn, i) ∧
-    (r.states fn i).resolve a = some l ∧
-    ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) ∧
-    step.windowBase = some t ∧ (r.states fn i).tc.window t = true ∧
-    l'.select (r.states fn i).tc (r.val n g) (n.store.recall m.store g.act) g.act (r.targets n g) = some (.one w)
-
-/-- Owed by the reading of a program (#762) and the operations' rows (#1225):
-where a step leaves the window at `w` (`Realization.WindowAt`) a smaller `len` or another `head`, some
-write shown at the step's point (`Realization.WriteShown`) selects `w` or a
-place above it, or is the last or the filled part of the window at `w`
-[WIN-2, OP-10]; or the step returns a result to a place at or above `w`
-[OP-12]. A step is one of a running frame, or the host's production of the
-outcome a strand waits for [HOST-2]. -/
-def LengthFallsWithElements [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
-    Prop :=
-  ∀ (m m' : Machine P) (src : StepSource) (s : StrandId) (st : Strand P) (fr : Frame P) (rest : List (Frame P))
-    (w : Place),
-    Reaches c env (Machine.start c) m → stepAt c env m src = some m' → m.strand? s = some st →
-    st.frames = fr :: rest → (src = .strand s ∧ st.pending = [] ∧ st.mode = .run ∨ src = .host s) →
-    ((∃ k k', wordAt m.store w Layout.len = some k ∧ wordAt m'.store w Layout.len = some k' ∧ k' < k) ∨
-      ∃ k k', wordAt m.store w Layout.head = some k ∧ wordAt m'.store w Layout.head = some k' ∧ k' ≠ k) →
-    r.WindowAt c env m w → (∃ d ∈ fr.dests, d.covers w = true) ∨
-    ∃ fn i a, r.WriteShown prog fr.point fn i a ∧
-      ((∃ q ∈ r.placesAt m fr fn i a, q.covers w = true) ∨
-        ∃ (a₀ : CodePath) (p : WinPart), (p = .last ∨ p = .filled) ∧
-          a = { a₀ with steps := a₀.steps ++ [.part p] } ∧ w ∈ r.placesAt m fr fn i a₀)
-
-/-- A condition on the build's implementations of appendix A's definitions
-[PRE-1, FN-1], read in the paths of the caller: `SuppliedMeets` (`Safety.lean`)
-is that condition on the trusted base, and the reading of a program (#762)
-carries it to the substituted row. At a running frame at a point of a supplied
-definition, in an activation a call began, a write of its row is of a binding of
-the activation, claims a one-word cell's word, which no row names [SHARE-3], or
-lies under a place that a write of the row the call substituted named where the
-activation began. Where the row's accesses leave a window outside the
-activation a smaller `len` or another `head`, a write of the substituted row
-selected the window or a place above it, or the last or the filled part of the
-window [OP-10]. -/
-def SuppliedWritesWithinCallAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (n : Machine P) : Prop :=
-  ∀ (m₀ m₁ : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (gn : String) (k : Nat) (gf f : Fn T K)
-    (gb : BodyView T) (site : CallSite) (store : Store) (evs : List RowEvent) (ctl : Control P),
-    BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n → AtNode prog r g.point gn k gf gb →
-    (gb.node k).callSite? = some site → prog.fn? site.callee = some f → RunningFrame c env n s st fr →
-    r.supplied fr.point = some site.callee →
-    execRow st.reach (Code.rowAt c fr.point fr.act) n.store [] = .ok store evs ctl →
-    let written := (f.boundary.substRow site.args).filter (·.access.write)
-    (∀ a ∈ RowEvent.accesses evs, a.writes = true → a.claim = false → (∀ x, a.place.root ≠ .binding fr.act x) →
-      ∃ e ∈ written, ∃ q ∈ r.placesAt m₀ g gn k e.access.path, q.covers a.place = true) ∧
-    ∀ w : Place, (∀ x, w.root ≠ .binding fr.act x) →
-      ((∃ j j', wordAt n.store w Layout.len = some j ∧ wordAt store w Layout.len = some j' ∧ j' < j) ∨
-        ∃ j j', wordAt n.store w Layout.head = some j ∧ wordAt store w Layout.head = some j' ∧ j' ≠ j) →
-      r.WindowAt c env n w →
-      ∃ e ∈ written, (∃ q ∈ r.placesAt m₀ g gn k e.access.path, q.covers w = true) ∨
-        ∃ (a₀ : CodePath) (p : WinPart), (p = .last ∨ p = .filled) ∧
-          e.access.path = { a₀ with steps := a₀.steps ++ [.part p] } ∧ w ∈ r.placesAt m₀ g gn k a₀
+  ∀ q act x u, q ≤ p → (ms q).hasFrame act → rootSel (ms q).store act (.refParam x) = some u →
+    ∀ y ∈ (ms p).strands, ∀ h ∈ y.frames, BegunFrom c env ms p act h.act →
+      ((∀ z, z ≠ [] → IsContext (ms p) z → z <+: y.id → z <+: act.1) →
+        u.RootsIn fun R => ∀ o, R = .state o → o ∈ y.reach.holding) ∧
+      ∀ s fn i a v, RunningFrame c env (ms p) s y h → r.site h.point = some (fn, i) →
+        (r.states fn i).opened.contains a = true → rootSel (ms p).store h.act (.state a) = some v →
+        u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
 
 /-- Owed by part L12's judgment of an overlapped run [PAR-1, PAR-2], which
-#2067 proves: a step under one taken member of a run, however deep, keeps the
+#2095 proves: a step under one taken member of a run, however deep, keeps the
 arguments of each activation in use under another member of it
-(`ActivationKeepsArguments`), in every step passed before machine `m`. The
+(`ActivationKeepsArguments`), at every turn of the execution before turn `p`. The
 members' accesses are disjoint where they may overlap, and no row of either
 says so. -/
 def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (m : Machine P) : Prop :=
-  ∀ (n n' : Machine P) (src : StepSource) (y z : StrandId) (key key' : MemberKey) (act : ActId),
-    Reaches c env (Machine.start c) n → stepAt c env n src = some n' → Reaches c env n' m →
-    (y, key) ∈ n'.members → (z, key') ∈ n'.members → key.taken = true → key'.taken = true →
+    (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ∀ (q : Nat) (src : StepSource) (y z : StrandId) (key key' : MemberKey) (act : ActId),
+    q < p → stepAt c env (ms q) src = some (ms (q + 1)) →
+    (y, key) ∈ (ms (q + 1)).members → (z, key') ∈ (ms (q + 1)).members → key.taken = true → key'.taken = true →
     key.origin = key'.origin → key.site = key'.site → y ≠ z → y <+: src.concerns → z <+: act.1 →
-    InUse c env n' act → ActivationKeepsArguments c env prog r n act → ActivationKeepsArguments c env prog r n' act
+    InUse c env ms (q + 1) act → ActivationKeepsArguments c env prog r ms q act →
+    ActivationKeepsArguments c env prog r ms (q + 1) act
 
 /-- In an execution of code that realizes an accepted program, the paths passed
 for an activation's reference arguments select, while the activation is in use
-at machine `m`, what they selected when it began (`ArgumentsStillSelectAt`):
+at turn `p`, what they selected when it began (`ArgumentsStillSelectAt`):
 nothing the activation or one beside it writes takes the storage they name away
 or moves it. A callee writes only under the paths its row substitutes, which
 the call proved apart from the other arguments; a started activation was passed
@@ -144,27 +186,27 @@ frame may name; and a window whose elements move or leave has a write that
 names them. #2064 proves it.
 
 The premises are chapter 9's, those of `RowApartSound` among them, and speak of
-the machines up to `m`. Of chapter 7's judgments it takes two facts, that the
-paths stand at the call (`PassedPathsStandAt`) and that the references each
+the machines up to turn `p` of the execution `ms`. Of chapter 7's judgments it
+takes two facts, that the
+paths stand as the call begins (`PassedPathsStandAt`) and that the references each
 frame holds are well formed (`FramesHoldReferencesAt`), and not that chapter 7
 accepts the calls: its rows end before a window part, so it holds `a[3]` and
 the append slot of `a` to overlap, and a call that passes `&a[3]` and `&a` to a
 callee that appends to the second is one this statement speaks of. -/
 def ArgumentsStillSelect : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m : Machine P),
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →
-    (∀ f ∈ prog, f.boundary.NamesNoSummary) → WritesNameOnlyLengths prog r →
-    LengthFallsWithElements c env prog r → RowWritesCovered c env prog r → StartArgsAreValues (P := P) c →
-    Reaches c env (Machine.start c) m → m.ended = none → RowsStayLocalIn c env m →
-    SiblingsKeepArguments c env prog r m → PassedPathsStandAt c env prog r m →
-    (∀ n, Reaches c env n m →
+    (∀ f ∈ prog, f.boundary.NamesNoSummary) → StartArgsAreValues (P := P) c →
+    RunTo c env ms p → RowsStayLocalIn c env (ms p) → ReferencesKept c env prog r ms p →
+    SiblingsKeepArguments c env prog r ms p → PassedPathsStandAt c env prog r (ms p) →
+    (∀ q, q ≤ p → PassedStatesHeldAt c env r ms q) → (∀ q, q < p → StorageChangesNamedAt c env prog r ms q) →
+    (∀ n, Reaches c env n (ms p) →
       CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧
-        FramesHoldReferencesAt n ∧ CoverTargetsHeldAt c env prog r n ∧ EntryReferentsApartAt c prog r n ∧
-        SuppliedWritesWithinCallAt c env prog r n) →
-    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' m → AnswersHoldAt c env r n) →
-    ArgumentsStillSelectAt c env prog r m
+        FramesHoldReferencesAt n ∧ CoverTargetsHeldAt c env prog r n ∧ EntryReferentsApartAt c prog r n) →
+    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
+    ArgumentsStillSelectAt c env prog r ms p
 
 end Kernel

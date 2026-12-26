@@ -108,9 +108,9 @@ def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) are apart at any running
 frame of it, in an execution of code that realizes an accepted program. The
-premises speak of the program's reading, of machine `m` and of those passed on
-the way to it, so an induction over an execution can take it for the answers
-at `m`.
+premises speak of the program's reading, of the machine `m` at turn `p` of an
+execution (`RunTo`) and of those passed on the way to it, so an induction over
+the execution can take it for the answers at `m`.
 
 The proof (`rowApartSound`) is an induction over the steps that began each
 activation, back to the entry, with every place read in the store of `m`. A
@@ -129,13 +129,15 @@ since no call passes a constant to a parameter its callee writes
 of the function opens by `ParametersMissOpenedStatesAt`. -/
 def RowApartSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m : Machine P),
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
-    PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →
-    (∀ n, Reaches c env n m → CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
-    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' m → AnswersHoldAt c env r n) →
-    ArgumentsStillSelectAt c env prog r m → EntryReferentsApartAt c prog r m → RowApartHoldsAt c env prog r m
+    PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) → RunTo c env ms p →
+    (∀ n, Reaches c env n (ms p) →
+      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
+    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
+    ArgumentsStillSelectAt c env prog r ms p → EntryReferentsApartAt c prog r (ms p) →
+    RowApartHoldsAt c env prog r (ms p)
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere, at
 one machine. Where the state's own answers and the row's are true there
