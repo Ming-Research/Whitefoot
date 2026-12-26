@@ -1371,6 +1371,7 @@ import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Returning.Points
 import Whitefoot.DescribeProof.Forms.Returning.Quiet
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
+import Whitefoot.DescribeProof.Forms.Returning.Values
 import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded

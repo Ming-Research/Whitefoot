@@ -281,21 +281,25 @@ def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCod
     | none => []
   result ++ returned ++ listed
 
+/-- What a hidden slot is to hold, by the name `x` it comes with: the name's
+content, or the part of it the slot comes with, where that content is a list of
+as many values as the slot says. -/
+def slotContent (memo : List (String × Option Held)) (x : String) : Option (Nat × Nat) → Option Held
+  | none => contentIn memo x
+  | some (i, n) => (contentValue memo x).bind fun w =>
+    match w with
+    | .agg false 0 _ => if (partsOf w).length = n then ((partsOf w)[i]?.join).map Held.owned else none
+    | _ => none
+
 /-- Whether each of these slots of an activation that holds something holds the
-content of its name, or the part of it the slot comes with, where that content
-is a list of as many values as the slot says. -/
+content it is to hold (`slotContent`). -/
 def slotsAgree (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (act : ActId)
     (slots : List (String × String × Option (Nat × Nat))) : Bool :=
   let memo := evalAll σ v st
   slots.all fun (slot, x, part) =>
     match a.store.get? (Place.binding act slot) with
     | none => true
-    | some h => sameHeld (some h) (match part with
-      | none => contentIn memo (st.canon x)
-      | some (i, n) => (contentValue memo (st.canon x)).bind fun w =>
-        match w with
-        | .agg false 0 _ => if (partsOf w).length = n then ((partsOf w)[i]?.join).map Held.owned else none
-        | _ => none)
+    | some h => sameHeld (some h) (slotContent memo (st.canon x) part)
 
 /-! ## A site of an operation that is undefined -/
 
