@@ -73,7 +73,7 @@ theorem call_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm
   refine gives_map (Q := fun ys => ∀ y ∈ ys, Rootless y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
     rootless_flat fun y hy => hys y hy
   refine gives_bind (gives_any _) fun ty _ => ?_
-  refine gives_bind ((walks_rootless rd fuel).atom _ _) fun ⟨_, _⟩ ha => ?_
+  refine gives_bind (((walks_eat rd fuel).atom _ _).imp fun _ eaten => eaten.rootless) fun ⟨_, _⟩ ha => ?_
   exact gives_some ha
 
 theorem start_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
