@@ -76,7 +76,7 @@ private def firing : String := textOf [
   "}"]
 
 /-- The statement names one cancellation twice. -/
-private def namedTwice : String := textOf [
+def namedTwice : String := textOf [
   "fn fire(source: std::time::CancelSource) -> result: unit pure waits {",
   "  std::time::cancel_fire(source: &source);",
   "  return unit;",
@@ -106,7 +106,7 @@ def bools : List Pick := [("shared_new", [Ty.bool], []), ("shared_share", [Ty.bo
 def supplied : List (String × String) :=
   [("supply", "ready"), ("main", binderName "source" [0]), ("main", binderName "watch" [1]),
     ("main", binderName "stop" [2]), ("main", binderName "ready" [4])]
-private def fired (ready : Nat) : List (String × String) :=
+def fired (ready : Nat) : List (String × String) :=
   [("fire", "source"), ("main", binderName "watch" [1]), ("main", binderName "stop" [2]),
     ("main", binderName "ready" [ready])]
 

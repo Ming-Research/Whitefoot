@@ -79,7 +79,10 @@ partial def count (c : LinkedCode SourcePt) (e : Env) (most : Nat) : List (Machi
   let some l := linked | throw (IO.userError "no link")
   let env0 := count l.code env 300000 [(Machine.start l.code, 0)] 0 0
   let env1 := count l.code env.unordered 300000 [(Machine.start l.code, 0)] 0 0
+  let some l2 := link namedTwice [("shared_new", [.int 8 false], [])] (fired 3) (answering [(([], 0), statusV 3)])
+    (typed := besideCancellations) | throw (IO.userError "no second link")
   throw (IO.userError ("\n".intercalate (collect l.code (Machine.start l.code) [] ++
-    [s!"definitions {l.code.definitions.map (·.fn.name)}", s!"tree {env0}, unordered {env1}"])))
+    [s!"definitions {l.code.definitions.map (·.fn.name)}", s!"tree {env0}, unordered {env1}"] ++ ["--- named twice"] ++
+    collect l2.code (Machine.start l2.code) [] ++ [s!"definitions {l2.code.definitions.map (·.fn.name)}"])))
 
 end Probe2125
