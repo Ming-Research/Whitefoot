@@ -18,7 +18,7 @@ activations is in it still when the call ends (`called_live`). -/
 namespace Kernel
 namespace WaysKept
 
-open DescribeProof Others
+open DescribeProof Others ReadyArrivalsProof
 
 /-- The activations on a strand's stack, the running one first. -/
 def stackActs {P : Type} (x : Strand P) : List ActId := x.frames.map (·.act)
@@ -150,7 +150,7 @@ private theorem strandSets {m n : Machine P} {s : StrandId} {x : Strand P} {e : 
       rcases atomicSets h with done | ⟨M, y, eq, id, kept⟩
       · exact .inl done
       · exact .inr ⟨M, y, eq, id, kept.1, fun _ => kept.2 fun run => by
-          have run := hm.symm.trans run.2
+          have run : Mode.atomic o hd seen next = .run := run.2
           cases run⟩
 
 /-- A step that ends nothing keeps the stack of each strand: all of it where the
@@ -200,7 +200,8 @@ theorem step_acts {u v : Machine P} {src : StepSource} {s : StrandId} {x : Stran
         unfold Machine.strand?
         rw [Strands.produce_strands made]
         exact get
-      exact ⟨_, FrameStep.strand?_setStrand_self n (strand?_id get) kept, .same rfl⟩
+      have sid : st.id = s := strand?_id get
+      exact ⟨_, FrameStep.strand?_setStrand_self n sid kept, .same rfl⟩
     · exact ⟨x, StrandSteps.otherKeeps reach step get same, .same rfl⟩
 
 /-- From the machine `x` to a later one that runs, before which strand `s` came
@@ -358,7 +359,7 @@ theorem called_live (h : DescribePremises w permits src env) (free : RaceFreeRun
       ((plain x rest ((sub'.trans (List.suffix_cons _ _)).trans within) f ready).trans own') ready)
     (fun x rest sub' X look busy => by
       have reach := newest_reached (execution_suffix ms x rest ex ((sub'.trans (List.suffix_cons _ _)).trans within))
-      have shape := (Strands.reached_strands (good x reach).1.1 reach).2.2 X (List.mem_of_find?_eq_some look)
+      have shape := (reached_strands (good x reach).1.1 reach).2.2 X (List.mem_of_find?_eq_some look)
       cases ended : X.completed with
       | false => rfl
       | true => exact absurd (shape.done ended) busy)
