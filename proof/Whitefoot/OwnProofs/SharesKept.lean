@@ -30,8 +30,8 @@ and a stay at a node carry it to the valuation after the step (`edge_lands`,
 Each of these carries, for one reference at a time (`HolderShared`), what the
 reference selects and the key sets it depends on [PRE-1]. A key set an
 argument was passed with is known by the parameter's entry binding, which no
-step of the frame writes but its self transfer, and what the frame may write
-stays apart from it (`apart_kept`).
+step of the frame writes, and what the frame may write stays apart from it
+(`apart_kept`).
 -/
 
 namespace Kernel
@@ -46,7 +46,7 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s t
   {rt rt' : Root → Option Ty} {b : Body Ty} {act : ActId} {G : TargetMap} {h : Holder Ty} {w : RowSelection Ty}
 
 /-- The references activation `act` held in `s` are held in `u`, and its entry
-bindings and argument temporaries hold no other in `u`. -/
+bindings hold no other in `u`. -/
 structure RefsKept (s u : Store) (act : ActId) : Prop where
   keep : ∀ n v ts, s.root? (.binding act n) = some v → v.targets = some ts → u.root? (.binding act n) = some v
   back : ∀ n v ts, machineName n = true → u.root? (.binding act n) = some v → v.targets = some ts →
@@ -415,17 +415,6 @@ theorem apart_kept (refs : RefsKept s u act) (apart : entryKeysApart s b act) : 
   exact ⟨out, fun e he writes p hp => clear e he writes p (places_back refs (Creation.entry_machine _) hp)⟩
 
 omit [DecidableEq Ty] in
-theorem prepared_kept (refs : RefsKept s u act) (apart : argumentKeysApart s b act) : argumentKeysApart u b act := by
-  rintro q key e he writes j t param p hp
-  refine apart q (key.imp ?_ ?_) e he writes j t param p (places_back refs (Creation.argument_machine j) hp)
-  · rintro ⟨x, hx, v, root, hq⟩
-    obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hq
-    exact ⟨x, hx, v, refs.back _ v ts (Creation.entry_machine x.1) root targets, hq⟩
-  · rintro ⟨i, x, u, v, at', root, hq⟩
-    obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hq
-    exact ⟨i, x, u, v, at', refs.back _ v ts (Creation.argument_machine i) root targets, hq⟩
-
-omit [DecidableEq Ty] in
 /-- `apart_kept` where the store agrees at the entry bindings. -/
 theorem apart_same (same : ∀ n, u.root? (.binding act (entryName n)) = s.root? (.binding act (entryName n)))
     (apart : entryKeysApart s b act) : entryKeysApart u b act := by
@@ -526,15 +515,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 /-- `Realized.AllShare` of frame `g` alone, under the valuation `v`, in the
 store `u` and of the stack `frames`. -/
 def Keeps (R : Realized C P Ty) (v : Valuation) (u : Store) (frames : List (Frame P)) (g : Frame P) : Prop :=
-  (∃ fn j b a G, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
-    frameShared R.tc v u (R.rootTy frames u) b g.act G a) ∧ R.PreparedAt u frames g
+  ∃ fn j b a G, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
+    frameShared R.tc v u (R.rootTy frames u) b g.act G a
 
-/-- The names of the references the state on entry to a frame's node reads,
-and of its argument temporaries. -/
+/-- The names of the references the state on entry to a frame's node reads. -/
 def Reads (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
-    ((∃ z ∈ a.holders, z.invalid = none ∧ x = z.name) ∨
-      ∃ (i : Nat) (y : String) (t : Ty), b.params[i]? = some (y, t, .ref) ∧ x = tempName "arg" i)
+    ∃ z ∈ a.holders, z.invalid = none ∧ x = z.name
 
 /-- The roots what those references hold in `u` lies in, the key sets they
 depend on included. -/
@@ -542,48 +529,10 @@ def Named (R : Realized C P Ty) (u : Store) (g : Frame P) (r : Root) : Prop :=
   ∃ x held ts, u.root? (.binding g.act x) = some held ∧ held.targets = some ts ∧
     (ExitHistory.Selects ts held.base r ∨ ∃ q ∈ held.selectors, q.root = r) ∧ Reads R g x
 
-/-- No argument temporary of the activation holds a reference. -/
-def Idle (u : Store) (act : ActId) : Prop :=
-  ∀ i held, u.root? (.binding act (tempName "arg" i)) = some held → held.targets = none
-
-theorem Idle.of_empty {act : ActId} (empty : noPreparedRefs u act = true) : Idle u act := by
-  intro i held root
-  have ok := List.all_eq_true.mp empty _ (ov_root?_mem root)
-  cases held with
-  | owned v => rfl
-  | ref q _ => simp [Held.targets, Creation.argument_name] at ok
-  | range b es _ => simp [Held.targets, Creation.argument_name] at ok
-
-omit [Code C P] in
-theorem Idle.prepared (idle : Idle u g.act) : R.PreparedAt u frames g := by
-  intro _ _ _ _ _
-  refine ⟨fun i _ _ _ held z root sel => ?_, fun _ _ e _ _ j _ _ p hp => ?_⟩
-  · obtain ⟨ts, targets⟩ := sel_targets sel
-    rw [idle i held root] at targets
-    cases targets
-  · exfalso
-    cases root : u.root? (.binding g.act (tempName "arg" j)) with
-    | none => simp [root] at hp
-    | some held =>
-      have none := idle j held root
-      cases held with
-      | owned v => simp [root] at hp
-      | ref q ks => cases none
-      | range b es ks => cases none
-
-theorem Idle.kept {act : ActId} (idle : Idle u act) (refs : RefsKept u w act) : Idle w act := by
-  intro i held root
-  cases targets : held.targets with
-  | none => rfl
-  | some ts =>
-    have before := refs.back _ held ts (Creation.argument_machine i) root targets
-    rw [idle i held before] at targets
-    cases targets
-
 omit [Code C P] in
 theorem Keeps.types (eq : R.rootTy frames' u = R.rootTy frames u) (keeps : Keeps R v u frames g) :
     Keeps R v u frames' g := by
-  unfold Keeps Realized.PreparedAt at keeps ⊢
+  unfold Keeps at keeps ⊢
   rw [eq]
   exact keeps
 
@@ -592,7 +541,7 @@ omit [Code C P] in
 record: only its point and activation count. -/
 theorem Keeps.frame (point : f.point = g.point) (act : f.act = g.act) (keeps : Keeps R v u frames g) :
     Keeps R v u frames f := by
-  unfold Keeps Realized.PreparedAt at keeps ⊢
+  unfold Keeps at keeps ⊢
   rw [point, act]
   exact keeps
 
@@ -613,31 +562,14 @@ theorem Keeps.kept (reach : R.Reached m) (wf : rangesWellFormed u = true) (refs 
     (same : ∀ r, Named R u g r → w.root? r = u.root? r)
     (types : ∀ r, Named R u g r → (∃ T, R.rootTy frames u r = some T) → R.rootTy frames' w r = R.rootTy frames u r)
     (keeps : Keeps R v u frames g) : Keeps R v w frames' g := by
-  obtain ⟨⟨fn, j, b, a, G, point, body, state, held⟩, prepared⟩ := keeps
+  obtain ⟨fn, j, b, a, G, point, body, state, held⟩ := keeps
   have paths := WaitingKept.state_paths reach body state
-  refine ⟨⟨fn, j, b, a, G, point, body, state, frame_of_holders (fun z mem valid => ?_) (apart_kept refs held.2.2)⟩, ?_⟩
-  · have named : ∀ r, ExitHistory.RootPoints u g.act z.name r → Named R u g r := by
-      rintro r ⟨x, ts, root, targets, sel⟩
-      exact ⟨z.name, x, ts, root, targets, sel, fn, j, b, a, point, body, state, .inl ⟨z, mem, valid, rfl⟩⟩
-    exact (holder_of_frame held mem valid).kept (paths z mem) wf refs (fun r points => same r (named r points))
-      fun r points => types r (named r points)
-  · intro fn' j' b' point' body'
-    have at' := point'
-    have in' := body'
-    rw [point] at at'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj at')
-    rw [body] at in'
-    obtain rfl := Option.some.inj in'
-    obtain ⟨typesAt, apart⟩ := prepared fn j b point body
-    refine ⟨fun i x t param x' z root sel => ?_, prepared_kept refs apart⟩
-    obtain ⟨ts, targets⟩ := sel_targets sel
-    have before := refs.back _ x' ts (Creation.argument_machine i) root targets
-    have typed := typesAt i x t param x' z before sel
-    have sels := sel_selects targets sel
-    have named : Named R u g (selRoot z) := ⟨_, x', ts, before, targets, .inl sels,
-      fn, j, b, a, point, body, state, .inr ⟨i, x, t, param, rfl⟩⟩
-    rw [arg_moved (types _ named (selects_typed targets sel (arg_placed typed) sels)) (same _ named)]
-    exact typed
+  refine ⟨fn, j, b, a, G, point, body, state, frame_of_holders (fun z mem valid => ?_) (apart_kept refs held.2.2)⟩
+  have named : ∀ r, ExitHistory.RootPoints u g.act z.name r → Named R u g r := by
+    rintro r ⟨x, ts, root, targets, sel⟩
+    exact ⟨z.name, x, ts, root, targets, sel, fn, j, b, a, point, body, state, z, mem, valid, rfl⟩
+  exact (holder_of_frame held mem valid).kept (paths z mem) wf refs (fun r points => same r (named r points))
+    fun r points => types r (named r points)
 
 /-- A frame keeps its shared targets where a plain value is put at a typed
 place that no reference of it selects something strictly inside of and that
@@ -651,13 +583,12 @@ theorem Keeps.put (reach : R.Reached m) (law : LawfulCells R.tc) (wf : rangesWel
     (clear : ∀ y held, Reads R g y → u.root? (.binding g.act y) = some held → held.selectsInside q = false)
     (missed : ∀ y held, Reads R g y → u.root? (.binding g.act y) = some held → ∀ k ∈ held.selectors,
       (∃ T, RowEdit.addressTy R.tc u (R.rootTy frames u) k = some T ∧ R.tc.keySet T = true) → q.covers k = false)
-    (idle : Idle u g.act) (keeps : Keeps R v u frames g) : Keeps R v w frames g := by
-  obtain ⟨⟨fn, j, b, a, G, point, body, state, held⟩, _⟩ := keeps
+    (keeps : Keeps R v u frames g) : Keeps R v w frames g := by
+  obtain ⟨fn, j, b, a, G, point, body, state, held⟩ := keeps
   have paths := WaitingKept.state_paths reach body state
   have refs : RefsKept u w g.act := .of_put put plain free
-  refine ⟨⟨fn, j, b, a, G, point, body, state, frame_of_holders (fun z mem valid => ?_) (apart_kept refs held.2.2)⟩,
-    (idle.kept refs).prepared⟩
-  have reads : Reads R g z.name := ⟨fn, j, b, a, point, body, state, .inl ⟨z, mem, valid, rfl⟩⟩
+  refine ⟨fn, j, b, a, G, point, body, state, frame_of_holders (fun z mem valid => ?_) (apart_kept refs held.2.2)⟩
+  have reads : Reads R g z.name := ⟨fn, j, b, a, point, body, state, z, mem, valid, rfl⟩
   rw [types]
   exact (holder_of_frame held mem valid).put law (paths z mem) wf put plain fixed typed (fun x => clear z.name x reads)
     (fun x => missed z.name x reads) free
@@ -672,9 +603,8 @@ theorem named_at (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s
   obtain ⟨x, held, ts, root, targets, sel, fn, j, b, a, point, body, state, reads⟩ := named
   have states := (stateRootsHeld C P Ty R m s st reach live hs g mem).2 fn j b a point body state
   have inside : ExitFacts.selectionHeld m.store st.holding g.act x := by
-    rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨i, y, t, param, rfl⟩
-    · exact states.1 z hz valid
-    · exact (states.2 i y t param).2
+    obtain ⟨z, hz, valid, rfl⟩ := reads
+    exact states z hz valid
   exact ⟨of_points (StackOrder.targetsAt reach root targets) sel, of_points (inside held ts root targets) sel⟩
 
 omit [Code C P] in
@@ -706,13 +636,13 @@ theorem Keeps.land (reach : R.Reached m) (wf : rangesWellFormed u = true) {v' : 
           HeaderLayouts R.tc (reboundAt b j) a v' u (stackRootTy R.prog R.nodeOf frames u) g.act) ∨ v' = v)
     (keeps : Keeps R v u frames g) : Keeps R v' u frames g := by
   rcases carry with carry | rfl
-  · obtain ⟨⟨fn, j, b, a, G, point, body, state, held⟩, prepared⟩ := keeps
+  · obtain ⟨fn, j, b, a, G, point, body, state, held⟩ := keeps
     have ins := Realized.ins_of_stateAt body state
     obtain ⟨carried, layouts⟩ := carry fn j b a point body ins
-    exact ⟨⟨fn, j, b, a, _, point, body, state,
+    exact ⟨fn, j, b, a, _, point, body, state,
       Joins.shares_stay (TargetIdentities.analysis_input ins).2 carried wf layouts held.1,
       KeySets.stay_keys (KeySets.analysis_keyed ins) (SelectorIdentities.analysis_separate (named_body reach body) ins)
-        carried held.2.1, held.2.2⟩, prepared⟩
+        carried held.2.1, held.2.2⟩
   · exact keeps
 
 /-- The valuation of a frame that is on one stack before and after the step,
@@ -757,7 +687,7 @@ theorem others_keep_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ 
     (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
     (wf' : rangesWellFormed m'.store = true)
     (same : ∀ r, StrandLocal.Readable t o.holding r → m'.store.root? r = m.store.root? r) :
-    ∀ g ∈ o'.frames, R.SharesAt m' o'.frames g ∧ R.PreparedAt m'.store o'.frames g := by
+    ∀ g ∈ o'.frames, R.SharesAt m' o'.frames g := by
   intro g mem'
   have mem : g ∈ o.frames := by rw [← stack]; exact mem'
   have memO : o ∈ m.strands := List.mem_of_find?_eq_some ho
@@ -790,7 +720,7 @@ theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some
     (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
     (wf' : rangesWellFormed m'.store = true)
     (same : ∀ r, StrandLocal.Readable t o.holding r → m'.store.root? r = m.store.root? r) :
-    ∀ g ∈ o'.frames, R.SharesAt m' o'.frames g ∧ R.PreparedAt m'.store o'.frames g :=
+    ∀ g ∈ o'.frames, R.SharesAt m' o'.frames g :=
   others_keep_at reach (src := .strand s) (fun h => nomatch h) step live agree shares ho ho' stack wf' same
 
 /-! ## A control edge -/
@@ -937,15 +867,14 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
 
 end Frames
 
-/-! ## An ordinary row -/
+/-! ## A row -/
 
 section Row
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- What an ordinary row keeps of a frame that waits below it. -/
+/-- What a row keeps of a frame that waits below it. -/
 structure Below (d : RowDone C P Ty) (g : Frame P) : Prop where
   keeps : Keeps d.R (d.R.val d.m g) d.store d.st.frames g
-  before : Idle d.m.store g.act
   refs : RefsKept d.m.store d.store g.act
 
 theorem ranges_after (d : RowDone C P Ty) : rangesWellFormed d.store = true :=
@@ -953,18 +882,15 @@ theorem ranges_after (d : RowDone C P Ty) : rangesWellFormed d.store = true :=
 
 theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat}
     {b : Body Ty} {a : AState Ty} (h : WaitingKept.Here d callers above g rest fn r b a)
-    (shares : d.R.AllShare d.m) (nd : (d.store.roots.map (·.1)).Nodup)
-    (begins : d.node.beginsAtomic = true → d.st.holding = []) : Below d g := by
+    (shares : d.R.AllShare d.m) (begins : d.node.beginsAtomic = true → d.st.holding = []) : Below d g := by
   have mem : g ∈ d.st.frames := h.suf.subset List.mem_cons_self
-  have after : Idle d.store g.act :=
-    .of_empty (WaitingKept.unprepared_same h.machine nd h.waits.unprepared)
   have refs : RefsKept d.m.store d.store g.act :=
     ⟨fun n v ts root targets => (h.same (h.ref_dead (WaitingWrites.reference_name d.reached d.running h.suf
       h.waits.point h.waits.body root targets))).trans root,
       fun n _ _ machine root _ => (h.same (h.machine_dead machine)).symm.trans root⟩
-  refine ⟨⟨?_, after.prepared⟩, .of_empty h.waits.unprepared, refs⟩
+  refine ⟨?_, refs⟩
   obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
-    (shares d.running.2.1 d.strand d.st d.running.2.2.1 g mem).1
+    shares d.running.2.1 d.strand d.st d.running.2.2.1 g mem
   rw [h.waits.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   rw [h.waits.body] at body
@@ -998,17 +924,16 @@ theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g
       obtain ⟨o, root⟩ := stateful
       have quiet : d.node.beginsAtomic = false := Bool.eq_false_iff.mpr fun now => by
         have named : Named d.R d.m.store g q.root := ⟨z.name, w.held, w.targets, hw.1.1, hw.1.2.1, .inr ⟨q, hq, rfl⟩,
-          fn, r, b, a, h.waits.point, h.waits.body, h.waits.state, .inl ⟨z, hz, valid, rfl⟩⟩
+          fn, r, b, a, h.waits.point, h.waits.body, h.waits.state, z, hz, valid, rfl⟩
         have inside := (named_at d.reached d.running.2.1 d.running.2.2.1 mem named).2
         rw [root, begins now] at inside
         exact List.not_mem_nil (show o ∈ ([] : List ObjId) from inside)
       exact congrFun (boundary_types d.toRowContext quiet d.finalBoundary) _
     · exact rootTy_off_state d.R d.st.frames d.m.store d.store fun o eq => stateful ⟨o, eq⟩
 
-/-- An ordinary row keeps the shared targets of every frame that waits. -/
+/-- A row keeps the shared targets of every frame that waits. -/
 theorem below (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
-    (shares : d.R.AllShare d.m) (nd : (d.store.roots.map (·.1)).Nodup)
-    (begins : d.node.beginsAtomic = true → d.st.holding = []) :
+    (shares : d.R.AllShare d.m) (begins : d.node.beginsAtomic = true → d.st.holding = []) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above rest p) →
       (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (WaitingWrites.parts d.R) above rest p) →
@@ -1021,8 +946,8 @@ theorem below (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
     have here : WaitingKept.Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart, structural⟩
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact here_below here shares nd begins
-    · exact below d stack shares nd begins rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
+    · exact here_below here shares begins
+    · exact below d stack shares begins rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
         (fun p entry => (apart p entry).down waits (fun w hw => (waits.allows w hw).1) here.order)
         (fun p entry => (structural p entry).down waits (fun w hw => (waits.structural w hw).1) here.order)
         older x hx
@@ -1046,36 +971,6 @@ theorem keys_after (d : RowDone C P Ty) {G : TargetMap}
   refine (keyed h hh valid held root q hq).imp ?_ id
   rintro ⟨x, hx, e, saved, mem⟩
   exact ⟨x, hx, e, (KeySetCalls.entries_same d _).trans saved, mem⟩
-
-/-- What the running frame's argument temporaries hold after its row has the
-parameters' types, and what the next activation may write through them covers
-no key set of an argument. -/
-theorem top_prepared (d : RowDone C P Ty) : d.R.PreparedAt d.store d.st.frames d.f := by
-  cases tail : d.node.evs.any Ev.isTailCall with
-  | false => exact (Idle.of_empty (d.noPreparedRefs_of_noTail tail)).prepared
-  | true =>
-    intro fn j b point body
-    rw [d.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [d.body] at body
-    obtain rfl := Option.some.inj body
-    obtain ⟨e, mem, call⟩ := List.any_eq_true.mp tail
-    obtain ⟨pre, post, split⟩ := List.append_of_mem mem
-    obtain ⟨f', args, writes, dest, rfl⟩ : ∃ f' args writes dest, e = .call f' args writes dest true := by
-      cases e
-      case call f' args writes dest tl =>
-        cases tl
-        · simp [Ev.isTailCall] at call
-        · exact ⟨_, _, _, _, rfl⟩
-      all_goals simp [Ev.isTailCall] at call
-    obtain ⟨u, prior, cut⟩ := (rowPrefixPositions C P Ty d).1 pre ⟨_, split.symm⟩
-    refine ⟨fun i x t param held z root sel => ?_, KeySetCalls.tail_keys_apart d tail⟩
-    obtain ⟨held', z', root', sel', typed⟩ := d.tailArgumentPlaced split cut param
-    rw [root'] at root
-    obtain rfl := Option.some.inj root
-    rw [sel'] at sel
-    obtain rfl := Option.some.inj sel
-    exact typed
 
 end Row
 
@@ -1175,16 +1070,6 @@ theorem At.unbegun {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
   rw [at'.no_begin other] at begins
   cases begins
 
-/-- A node whose last event is no transfer runs an ordinary row. -/
-theorem ordinary_of (reach : R.Reached m) {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    {a out : AState Ty} (at' : At R m st f store evs ctl fn j b node a out)
-    (last : ∀ callee n, node.evs.getLast? ≠ some (.transfer callee n)) : node.transfers = false := by
-  cases kind : node.transfers with
-  | false => rfl
-  | true =>
-    have single := SelfTransfer.singleton reach.1.2.2.2.1 at'.body at'.atNode at'.formed kind
-    exact (last fn b.params.length (by rw [single]; rfl)).elim
-
 /-- The machine's agreement of the running frame, where its strand owes no
 release. -/
 theorem agrees_top (agree : R.AllAgree m) (run : RunningFrame R.code R.env m s st f)
@@ -1214,9 +1099,7 @@ structure After (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame
   top : ∃ G, targetsShared R.tc (R.val m f) store (R.rootTy st.frames store) b f.act G out = true ∧
     (node.beginsAtomic = false → keysShared R.tc (R.val m f) store (R.rootTy st.frames store) b f.act G out)
   apart : entryKeysApart store b f.act
-  prepared : R.PreparedAt store st.frames f
   keeps : ∀ g ∈ callers, Keeps R (R.val m g) store st.frames g
-  before : ∀ g ∈ callers, Idle m.store g.act
   refs : ∀ g ∈ callers, RefsKept m.store store g.act
 
 theorem roots_nodup (reach : R.Reached m) (res : R.result m st f = .ok store evs ctl) :
@@ -1247,13 +1130,13 @@ theorem after_row (reach : R.Reached m) (history : R.AgreedRun m)
   let d : RowDone C P Ty := contextOf reach history run hfr res at'
   have old := (agrees_top history.agree run hfr at'.point at'.body at'.state).2
   have all : ∀ g ∈ callers, Below d g :=
-    below d hfr history.share (roots_nodup reach res) begins callers [] f ⟨[], hfr.symm⟩
+    below d hfr history.share begins callers [] f ⟨[], hfr.symm⟩
       (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
       (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) old
   obtain ⟨G, shared⟩ := d.shared
   exact ⟨ranges_after d, ⟨G, rowKeepsSharing C P Ty d G shared.1, keys_after d shared⟩,
-    apart_same (KeySetCalls.entries_same d) shared.2.2, top_prepared d, fun g mem => (all g mem).keeps,
-    fun g mem => (all g mem).before, fun g mem => (all g mem).refs⟩
+    apart_same (KeySetCalls.entries_same d) shared.2.2, fun g mem => (all g mem).keeps,
+    fun g mem => (all g mem).refs⟩
 
 omit [Code C P] in
 /-- What the running frame shares after a row that begins no statement. -/
@@ -1333,7 +1216,7 @@ theorem waiting_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: cal
     (keeps : Keeps R (R.val m g) m'.store o.frames g) : Keeps R (R.val m' g) m'.store o.frames g :=
   keeps.land hfrom.1 wf (carried hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 ho hfr after rfl (.inr ⟨mem, mem'⟩))
 
-/-- An ordinary row whose control leaves the store and moves the running frame
+/-- A row whose control leaves the store and moves the running frame
 along an edge keeps the invariant. -/
 theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) {fn j k : Nat} {b : Body Ty}
@@ -1358,18 +1241,12 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     rw [stack] at mem'
     rcases List.mem_cons.mp mem' with rfl | hg
     · obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
-      refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
-        at'.atNode at'.left next edge wf (fun _ _ y hy valid _ => ?_) ?_, ?_⟩
+      refine edge_lands (G := G) reach hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
+        at'.atNode at'.left next edge wf (fun _ _ y hy valid _ => ?_) ?_
       · rw [stored, types]
         exact holder_of_frame shared hy valid
       · rw [stored]
         exact shared.2.2
-      · intro fn' j' b' point body
-        have point : R.nodeOf n = some (fn', j') := point
-        rw [next] at point
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-        rw [stored, types]
-        exact after.prepared fn j b' at'.point body
     · refine waiting_lands hfrom hfr own stack hg hg wf ?_
       rw [stored]
       exact (after.keeps g hg).types (congrFun types store)

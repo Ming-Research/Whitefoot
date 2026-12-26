@@ -72,12 +72,11 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have outside : StackOrder.ArgumentsOutside A args := by
     rw [actEq]
     exact StackOrder.arguments row.toRowWhole
-  obtain ⟨k, fa, cb, next, edge, enter, body, quiet, nodup, plain, whole, refs⟩ := rowCallArguments row rfl
+  obtain ⟨k, fa, cb, next, edge, enter, body, _, nodup, whole, refs⟩ := rowCallArguments row rfl
   have next : R.nodeOf resume = some (fn, k) := next
   have edge : k ∈ node.succ ∨ node.back = some k := edge
   have enter : R.nodeOf entry = some (fa, 0) := enter
   have body : R.prog[fa]? = some cb := body
-  have quiet : node.evs.any Ev.isTailCall = false := quiet
   have refs : ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧
       v.sel? = some z ∧ argPlaced R.tc store (R.rootTy st.frames store) cb x t z = true := refs
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
@@ -108,8 +107,8 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     · exact whole _ hx _
   have callerPoint : R.nodeOf caller.point = some (fn, k) := by rw [callerEq]; exact next
   have callerAct : caller.act = f.act := by rw [callerEq]
-  obtain ⟨G, tops, apart, prepared, keeps, _⟩ := across_row (k := k) hfrom hp hm hfr hres at'
-    (fun _ _ _ eq => by cases eq) ordinary quiet own holding
+  obtain ⟨G, tops, apart, keeps, _⟩ := across_row (k := k) hfrom hp hm hfr hres at'
+    (fun _ _ _ eq => by cases eq) own holding
     (by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self) callerAct callerPoint ended
     (u := (commit m1 e).store) (fun r acc _ => unread r (above r acc)) (by
       intro y held ts root _
@@ -178,37 +177,15 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
           have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
           simp at no
         exact row.calleeKeysApart rfl enter body free outside)
-    refine ⟨⟨fa, 0, cb, a', G', calleePoint, body, state, shared⟩, ?_⟩
-    have ne : A ≠ f.act := fun eq => above (.binding A "") (by rw [eq]; exact ⟨rfl, Nat.le_refl _⟩) "" rfl
-    have unnamed : ∀ i, tempName "arg" i ∉ args.map Prod.fst := by
-      intro i mem
-      obtain ⟨y, hy, name⟩ := List.mem_map.mp mem
-      have no := plain y hy
-      rw [name] at no
-      have yes : (tempName "arg" i).startsWith "$arg" = true := Creation.argument_name i
-      rw [yes] at no
-      cases no
-    refine Idle.prepared fun i held root => ?_
-    rw [stored, calleeAct] at root
-    cases targets : held.targets with
-    | none => rfl
-    | some ts =>
-      obtain ⟨z, sel⟩ := targets_sel targets
-      exact (StateRuns.unbound reach run hres ne (by rw [actEq]; exact StateRuns.fresh_call reach f.origin)
-        (unnamed i) ⟨held, ts, root, targets, .inl (sel_selects targets sel)⟩).elim
+    exact ⟨fa, 0, cb, a', G', calleePoint, body, state, shared⟩
   rcases List.mem_cons.mp mem with eq | hg
   · -- the caller, at the node it resumes at
     rw [eq]
-    refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hs own hfr
+    refine edge_lands (G := G) reach hfrom.2.2.2.1 hs own hfr
       (.inr ⟨callee, _, stack, List.mem_cons_self⟩) callerAct at'.body at'.atNode at'.left callerPoint edge wf
-      (fun a' state y hy valid kept => ?_) apart, ?_⟩
-    · exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)
-        (fun _ _ => rfl) fun r _ typed => tall r typed
-    · have idle : Idle (commit m1 e).store f.act :=
-        (Idle.of_empty (row.noPreparedRefs_of_noTail quiet)).kept
-          (.of_same fun n => unread _ (above _ ⟨rfl, Nat.le_refl _⟩))
-      rw [← callerAct] at idle
-      exact idle.prepared
+      (fun a' state y hy valid kept => ?_) apart
+    exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)
+      (fun _ _ => rfl) fun r _ typed => tall r typed
   · refine waiting_lands hfrom hfr own stack hg (List.mem_cons_of_mem _ hg) wf ?_
     have small : Keeps R (R.val m g) (commit m1 e).store (caller :: callers) g :=
       (keeps g hg).types (congrFun low _)

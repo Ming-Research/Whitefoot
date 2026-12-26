@@ -11,14 +11,13 @@ import Whitefoot.OwnProofs.Stops
 # The rows' group of chapter 7's stuck reasons (part L4)
 
 A row is stuck at an access, or for a reason it gives itself. The access is
-its node's next (`RowPart.next`), so it is the first access of an event, a
-later one of an ordinary event, or a transfer's. The first is defined given
-what the store holds before the event (`RowPart.first_at_boundary`). The four
+its node's next (`RowPart.next`), so it is the first access of an event or a
+later one. The first is defined given
+what the store holds before the event (`RowPart.first_at_boundary`). The three
 statements of `OwnProofs/RowPart.lean` give the rest, and a guard's reads, so
-together they give `RowStopsExcluded` (`rowStopsExcluded_of`). All four are
+together they give `RowStopsExcluded` (`rowStopsExcluded_of`). All three are
 proved: what the store holds (`partBoundariesHold`), the later accesses
-(`laterAccessesDefined`), a transfer's (`transferAccessesDefined`) and a guard's
-reads (`guardReadsDefined`). So is `rowStopsExcluded`, and with the other
+(`laterAccessesDefined`) and a guard's reads (`guardReadsDefined`). So is `rowStopsExcluded`, and with the other
 groups' exclusions it gives `ownershipStepsProgress`: no strand is stuck for a
 reason of chapter 7's.
 -/
@@ -28,55 +27,52 @@ namespace RowStops
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- Wherever a row is cut, what it does next is defined, given the three
+/-- Wherever a row is cut, what it does next is defined, given the two
 statements on rows. -/
 theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
-    (transfer : TransferAccessesDefined) (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+    (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
-  rcases Nat.eq_zero_or_pos d.made with none_ | some_
+  rcases Nat.eq_zero_or_pos d.made with none_ | _
   · exact d.start_defined named none_
-  cases kind : d.node.transfers with
-  | true => exact transfer C P Ty d transfers named kind some_
-  | false =>
-    have hold := boundaries C P Ty d transfers named kind
-    cases starts : d.row.attempt d.st.reach with
-    | finish => simp only [Row.StartsDefined, starts]
-    | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
-    | access acc value =>
-      obtain ⟨_, sa, index, _⟩ := d.next starts
-      obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
-      rw [Nat.zero_add] at inside
-      change d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length at count
-      cases left with
-      | nil =>
-        have at_ : d.At pre := ⟨⟨_, split.symm⟩, by simpa using count⟩
-        refine d.first_at_boundary transfers named kind split at_ ?_ (hold pre e post split _ _ _ d.path at_)
-        intro none_
-        rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
-        cases none_
-      | cons x left =>
-        refine later C P Ty d pre post e headers transfers named states kind hold split ?_ ?_
-        · rw [count, List.length_cons]
-          omega
-        · rw [count]
-          unfold nodeAccesses
-          rw [nodeAccessesFrom_append, List.length_append, Nat.zero_add]
-          simp only [nodeAccessesFrom, List.append_nil]
-          rw [inside]
-          simp only [List.length_append, List.length_cons]
-          omega
+  have hold := boundaries C P Ty d named
+  cases starts : d.row.attempt d.st.reach with
+  | finish => simp only [Row.StartsDefined, starts]
+  | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
+  | access acc value =>
+    obtain ⟨_, sa, index, _⟩ := d.next starts
+    obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+    rw [Nat.zero_add] at inside
+    change d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length at count
+    cases left with
+    | nil =>
+      have at_ : d.At pre := ⟨⟨_, split.symm⟩, by simpa using count⟩
+      refine d.first_at_boundary named split at_ ?_ (hold pre e post split _ _ _ d.path at_)
+      intro none_
+      rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
+      cases none_
+    | cons x left =>
+      refine later C P Ty d pre post e headers named states hold split ?_ ?_
+      · rw [count, List.length_cons]
+        omega
+      · rw [count]
+        unfold nodeAccesses
+        rw [nodeAccessesFrom_append, List.length_append, Nat.zero_add]
+        simp only [nodeAccessesFrom, List.append_nil]
+        rw [inside]
+        simp only [List.length_append, List.length_cons]
+        omega
 
 end RowStops
 
 open RowStops Stops
 
-/-- The rows' group follows from its four statements: what the store
-holds between a row's events, an event's later accesses, a transfer's, and a
-guard's reads. -/
+/-- The rows' group follows from its three statements: what the store
+holds between a row's events, an event's later accesses, and a guard's
+reads. -/
 theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
-    (transfer : TransferAccessesDefined) (guard : GuardReadsDefined) : RowStopsExcluded := by
-  intro C P Ty _ _ R m s why premises attempt headers transfers named states ⟨step, owned, site, hsite, hgroup⟩
+    (guard : GuardReadsDefined) : RowStopsExcluded := by
+  intro C P Ty _ _ R m s why premises attempt headers named states ⟨step, owned, site, hsite, hgroup⟩
   have reach := Realized.reached_of_premises premises
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -111,8 +107,8 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
         obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reach run
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
-          part_goes boundaries later transfer
-            (RowPart.ofPrefix reach attempt run point body atNode state path) headers transfers named states
+          part_goes boundaries later
+            (RowPart.ofPrefix reach attempt run point body atNode state path) headers named states
         simp only [hm, hf] at hsite
         simp only [hm, rowStep, hf] at step
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
@@ -163,7 +159,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
           have header := headers m s st g callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) input node reach.2.2.1
             live hs hp hm words others hf point
             (by simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt])
-          have reads := guard C P Ty R m s st g callers o h seen next reach headers transfers named live hs hp hm words
+          have reads := guard C P Ty R m s st g callers o h seen next reach headers named live hs hp hm words
             others hf
           split at step
           · rename_i why' bad
@@ -178,7 +174,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
 
 /-- No row is stuck for a reason of chapter 7's. -/
 theorem rowStopsExcluded : RowStopsExcluded :=
-  rowStopsExcluded_of partBoundariesHold laterAccessesDefined transferAccessesDefined guardReadsDefined
+  rowStopsExcluded_of partBoundariesHold laterAccessesDefined guardReadsDefined
 
 /-- No strand of a realized run is stuck for a reason of chapter 7's. -/
 theorem ownershipStepsProgress : OwnershipStepsProgress :=

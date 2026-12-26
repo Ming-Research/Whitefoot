@@ -141,20 +141,16 @@ theorem now_shares : d.R.AllShare m' := by
   have wf : rangesWellFormed m'.store = true := by
     rw [stored]
     exact level.rests.ranges
-  have here : (rowFrames d callers).At d.R d.f d.b d.output := .inl ⟨rfl, rfl, rfl⟩
   refine SharesKept.allShare_step from_ replaced id wf (fun t o ne ho busy r reads => ?_) ?_
   · exact (OtherStrands.same_of_quiet (src := .strand d.strand) d.reached.2.2.1 from_.2.2.2.1
       (OtherStrands.step_quiet from_ d.running.2.2.2.1 ne ho busy)).root r reads
   · obtain ⟨G, shared⟩ := level.rests.shares
     refine SharesKept.moved_lands (G := G) from_ stack own (f' := { d.f with point := n }) rfl rfl d.point d.body
-      d.atNode d.out next (RowControl.edge_cases edge) wf (fun y hy valid _ => ?_) ?_ ?_ fun g mem => ?_
+      d.atNode d.out next (RowControl.edge_cases edge) wf (fun y hy valid _ => ?_) ?_ fun g mem => ?_
     · rw [stored, stack]
       exact SharesKept.holder_of_frame shared hy valid
     · rw [stored]
       exact shared.2.2
-    · exact SharesKept.Idle.prepared (by
-        rw [stored]
-        exact SharesKept.Idle.of_empty (level.rests.facts _ _ _ here).unprepared)
     · rw [stored, stack]
       exact level.rests.keeps g mem
 

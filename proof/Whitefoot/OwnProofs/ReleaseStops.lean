@@ -636,7 +636,7 @@ open Stops in
 /-- Chapter 7 excludes its reasons where the rows exclude theirs, which
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
-  intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep quiet walks
+  intro C P Ty _ _ R real holds consts free attempt headers named states results keep quiet walks
     starts edges owners waiting contents
     m s why path step owned
   have premises : R.premises m := premises_of_realizes real holds consts keep quiet walks starts waiting contents m
@@ -645,7 +645,7 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProg
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
-  | rows => exact rows C P Ty R m s why premises attempt headers transfers named states (stop _ hg)
+  | rows => exact rows C P Ty R m s why premises attempt headers named states (stop _ hg)
   | handles => exact handleStopsExcluded C P Ty R m s why premises keep quiet walks starts (stop _ hg)
   | releases =>
     exact releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep quiet walks starts edges

@@ -4,12 +4,12 @@ import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.PlaceReads
 import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.HostLands
 
 /-!
-# The first access of an event, and a transfer's accesses, are defined (part L4)
+# The first access of an event is defined (part L4)
 
-The first access of an event that is no transfer is one of four (`First`,
+The first access of an event is one of four (`First`,
 `first_of_event`): a write of a whole binding; a read of the reference variable
 a place goes through, which is valid; a read of the binding a subscript was
 captured from or the reference a map's key is read through, in which the state
@@ -22,12 +22,6 @@ holds at an event boundary (`first_at_boundary`).
 The frame invariant says what the store holds at the start of a row, so it
 decides the first access of any row, completed or not
 (`firstAccessesDefined`).
-
-Every access of a transfer is defined, its first included
-(`RowPart.transfer_defined`, `transferAccessesDefined`). It writes a whole
-binding, or takes an argument temporary. The self-tail call before the transfer
-left a value there (`TransferArguments.prepared`), and only a consumption of
-the temporary removes it, which the transfer makes once (`takes_once`).
 -/
 
 namespace Kernel
@@ -468,8 +462,8 @@ theorem writes_first {α : Type} {g : α → String} {xs : List α}
 
 /-! ### The first access of an event -/
 
-/-- The first access of an accepted event that is no transfer. -/
-theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e.isTransfer = false)
+/-- The first access of an accepted event. -/
+theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
     (clean : (evStep c a e).2 = []) (typed : evTyped c.tc prog fn c.body e = true)
     (named : ∀ p ∈ e.places, Named c a p)
     (target : ∀ p f args ws, e = .update p f args ws → ∀ x, p.root ≠ .constant x)
@@ -657,20 +651,16 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
         · cases h
   | call f args ws d tail =>
     have used := args_used clean
-    rcases head_append h with h | ⟨_, h⟩
-    · obtain ⟨x, mem, h⟩ := head_flatMap h
-      cases x with
-      | own l =>
-        refine leaf_first (used _ mem) (fun p sp e => named p ?_) h
-        subst e
-        exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
-      | ref p =>
-        obtain ⟨ready, parts⟩ := used _ mem
-        exact resolve_first ((named p (List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩))).fit
-          ready.place parts) h
-    · split at h
-      · exact writes_first (g := tempName "arg") (List.mem_of_mem_head? (by simpa using h))
-      · cases h
+    obtain ⟨x, mem, h⟩ := head_flatMap h
+    cases x with
+    | own l =>
+      refine leaf_first (used _ mem) (fun p sp e => named p ?_) h
+      subst e
+      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
+    | ref p =>
+      obtain ⟨ready, parts⟩ := used _ mem
+      exact resolve_first ((named p (List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩))).fit
+        ready.place parts) h
   | ret s r =>
     cases s with
     | none => simp [evAccesses] at h
@@ -784,14 +774,13 @@ end FirstAccess
 
 /-! ## The theorem -/
 
-/-- OWN-1, OWN-17, REF-2 and FN-10: in a realized run whose rows attempt what
-their nodes do, no row of a running frame is stuck at its first access, a
-transfer's included. It is the part of `RowStopsExcluded` (`RowStops.lean`)
+/-- OWN-1, OWN-17 and REF-2: in a realized run whose rows attempt what
+their nodes do, no row of a running frame is stuck at its first access. It is the part of `RowStopsExcluded` (`RowStops.lean`)
 that the frame invariant alone gives. -/
 def FirstAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P), R.premises m → RowsAttemptTheirNode R →
-    transfersFollowTailCalls R.prog = true → programPlacesNamed R.tc R.pr R.prog = true →
+    programPlacesNamed R.tc R.pr R.prog = true →
     RunningFrame R.code R.env m s st f → (Code.rowAt R.code f.point f.act).StartsDefined st.reach m.store
 
 namespace FirstAccess
@@ -859,52 +848,6 @@ theorem binding_there {act : ActId} (alive : act ∈ s.acts) (x : String) :
 
 end Run
 
-/-! ## The accesses of a transfer -/
-
-section Transfer
-variable {Ty : Type} {c : Ctx Ty}
-
-/-- An access that passes a parameter takes its argument temporary or writes a
-whole binding. -/
-theorem pass_access {i : Nat} (lt : i < c.body.params.length) {sa : SAccess Ty}
-    (h : sa ∈ AttemptsRealized.passAccesses c i) :
-    sa = ⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ ∨
-      ∃ y, sa = ⟨.write, [bindingLoc y], false, none, none⟩ := by
-  unfold AttemptsRealized.passAccesses at h
-  rw [List.getElem?_eq_getElem lt] at h
-  rcases List.mem_cons.mp h with h | h
-  · exact .inl h
-  · generalize c.body.params[i] = p at h
-    obtain ⟨x, t, mode⟩ := p
-    cases mode with
-    | own =>
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      exact .inr ⟨_, h⟩
-    | ref =>
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      rcases h with h | h <;> exact .inr ⟨_, h⟩
-
-/-- A transfer takes each argument temporary once. -/
-theorem takes_once (c : Ctx Ty) :
-    ((List.range c.body.params.length).flatMap (AttemptsRealized.passAccesses c)).Pairwise
-      fun a b => a.kind = .consume → b.kind = .consume → a.locs ≠ b.locs := by
-  refine Carry.pairwise_flatMap_of (R := (· < ·)) ?_ ?_ List.pairwise_lt_range
-  · intro i _
-    unfold AttemptsRealized.passAccesses
-    cases c.body.params[i]? with
-    | none => simp
-    | some p =>
-      obtain ⟨x, t, mode⟩ := p
-      cases mode <;> simp
-  · intro i hi j hj lt a ha b hb takes takes' same
-    rcases pass_access (List.mem_range.mp hi) ha with rfl | ⟨_, rfl⟩
-    · rcases pass_access (List.mem_range.mp hj) hb with rfl | ⟨_, rfl⟩
-      · exact absurd (ReleaseOwners.arg_inj (AttemptsRealized.loc_inj same)) (Nat.ne_of_lt lt)
-      · cases takes'
-    · cases takes
-
-end Transfer
-
 end FirstAccess
 
 /-! ## The accesses of a row executed partway -/
@@ -928,9 +871,9 @@ structure Ready (d : RowPart C P Ty) (a : AState Ty) : Prop where
 /-- A running frame's activation exists at every cut of its row. -/
 theorem active (d : RowPart C P Ty) :
     d.f.act ∈ d.store.acts := by
-  have all : d.R.ReachableFrames := fun u reach => (allAgree_of_agreeing returnAgrees d.R u reach).agree
   rw [d.acts]
-  exact (TransferArguments.prepared all transfers d.reached d.running).1
+  obtain ⟨_, _, found, _, _, _, stack⟩ := d.running
+  exact HostLands.frames_live d.reached (List.mem_of_find?_eq_some found) d.f (by rw [stack]; exact List.mem_cons_self)
 
 /-- What the store holds at a boundary readies the next event. -/
 theorem Boundary.ready {pre : List (Ev Ty)} (h : d.Boundary pre)
@@ -1000,7 +943,7 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
 /-- Where the row has made the accesses of the events `pre`, and the store
 readies the next event, that event's first access is defined. -/
 theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
-    (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre) (move : e.isTransfer = false)
+    (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (ready : d.Ready (d.after pre)) :
     d.row.StartsDefined d.st.reach d.store := by
   have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
@@ -1037,7 +980,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
     obtain ⟨places, syms⟩ := named_at named split
     have shape : First d.context (d.after pre) sa := by
-      refine first_of_event (prog := d.R.prog) (fn := d.fn) move (d.clean split) typed.1 places
+      refine first_of_event (prog := d.R.prog) (fn := d.fn) (d.clean split) typed.1 places
         (fun p f args ws eq x hx => ?_) syms head
       subst eq
       obtain ⟨root, steps⟩ := p
@@ -1118,9 +1061,7 @@ theorem first_at_boundary
     {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (boundary : d.Boundary pre) :
     d.row.StartsDefined d.st.reach d.store := by
-  refine first_defined named split at_ ?_ some_ (boundary.ready at_.1)
-  unfold Node.transfers at ordinary
-  simpa using List.any_eq_false.mp ordinary e (by rw [split]; simp)
+  exact first_defined named split at_ some_ (boundary.ready at_.1)
 
 /-- A reference variable valid on entry to the node holds a reference in the
 store the row starts from. -/
@@ -1130,75 +1071,6 @@ theorem holder_at_start (d : RowPart C P Ty) {x : String} (valid : FirstEvent.Va
   obtain ⟨v, _, root, _⟩ := holder_of_frameAgrees d.agrees (List.mem_of_find?_eq_some found) ok
   have name : g.name = x := by simpa using List.find?_some found
   exact ⟨v, name ▸ root⟩
-
-/-- The accesses of a transfer's node pass its parameters in order. -/
-theorem transfer_accesses (d : RowPart C P Ty) (moves : d.node.transfers = true) :
-    nodeAccesses d.widths d.context d.input d.node.evs =
-      (List.range d.b.params.length).flatMap (AttemptsRealized.passAccesses d.context) := by
-  rw [SelfTransfer.singleton d.reached.1.2.2.2.1 d.body d.atNode d.formed moves]
-  simp only [nodeAccesses, nodeAccessesFrom, List.append_nil]
-  rfl
-
-/-- At every cut of a transfer's row, an argument temporary it has still to
-take holds a value. -/
-theorem argument_there (d : RowPart C P Ty)
-    (moves : d.node.transfers = true) {row : Row P} {s : Store} {acc : List RowEvent}
-    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
-    ∀ i < d.b.params.length, ∀ n, (RowEvent.accesses acc).length ≤ n →
-      ((List.range d.b.params.length).flatMap (AttemptsRealized.passAccesses d.context))[n]? =
-        some ⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ →
-      Occupancy.present d.f.act s (tempName "arg" i) := by
-  induction path with
-  | entry =>
-    intro i lt _ _ _
-    have all : d.R.ReachableFrames := fun u reach => (allAgree_of_agreeing returnAgrees d.R u reach).agree
-    exact (TransferArguments.prepared all transfers d.reached d.running).2 d.fn d.j d.b d.point d.body
-      ⟨d.node, d.atNode, moves⟩ i lt
-  | @step row s acc a added next t path move ih =>
-    intro i lt n le take
-    rw [AttemptsRealized.count_step acc move] at le
-    have before := ih i lt n (by omega) take
-    refine Occupancy.advance_present d.f.act move (live := fun x => x = tempName "arg" i)
-      (fun x hx => by rw [hx]; exact before) _ (Or.inr ⟨rfl, fun kind place => ?_⟩)
-    obtain ⟨v, starts, _⟩ := move.attempted
-    obtain ⟨_, sa, index, matched, _⟩ := (d.cut path).next starts
-    have here : ((List.range d.b.params.length).flatMap (AttemptsRealized.passAccesses d.context))[
-        (RowEvent.accesses acc).length]? = some sa := by
-      rw [← d.transfer_accesses moves]
-      exact index
-    have first : sa.kind = .consume := by
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-      exact matched.1.1.1.symm.trans kind
-    obtain ⟨k, hk, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? here)
-    rcases pass_access (c := d.context) (List.mem_range.mp hk) mem with rfl | ⟨_, rfl⟩
-    · have name : tempName "arg" k = tempName "arg" i :=
-        (Root.binding.inj (congrArg Place.root ((at_binding matched rfl).symm.trans place))).2
-      have once : ((List.range d.b.params.length).flatMap (AttemptsRealized.passAccesses d.context)).Pairwise
-          fun a b => a.kind = .consume → b.kind = .consume → a.locs ≠ b.locs := takes_once d.context
-      obtain ⟨la, ea⟩ := List.getElem?_eq_some_iff.mp here
-      obtain ⟨lb, eb⟩ := List.getElem?_eq_some_iff.mp take
-      exact List.pairwise_iff_getElem.mp once _ _ la lb (by omega) (by rw [ea]) (by rw [eb]) (by rw [ea, eb, name])
-    · cases first
-
-/-- Whatever a transfer's row does next is defined. -/
-theorem transfer_defined (d : RowPart C P Ty)
-    (moves : d.node.transfers = true) : d.row.StartsDefined d.st.reach d.store := by
-  unfold Row.StartsDefined
-  cases starts : d.row.attempt d.st.reach with
-  | finish => trivial
-  | outside why => exact d.outside starts
-  | access acc value =>
-    obtain ⟨plain, sa, index, matched, _⟩ := d.next starts
-    rw [d.transfer_accesses moves] at index
-    have kind : acc.kind = sa.kind := by
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-      exact matched.1.1.1
-    obtain ⟨i, hi, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? index)
-    have lt := List.mem_range.mp hi
-    rcases pass_access (c := d.context) lt mem with rfl | ⟨_, rfl⟩
-    · exact binding_defined d.active starts plain (at_binding matched rfl)
-        fun _ => d.argument_there transfers moves d.path i lt d.made (Nat.le_refl _) index
-    · exact binding_defined d.active starts plain (at_binding matched rfl) fun nw => absurd kind nw
 
 /-- A row that has made no access goes on. -/
 theorem start_defined (d : RowPart C P Ty)
@@ -1219,44 +1091,36 @@ theorem start_defined (d : RowPart C P Ty)
     obtain ⟨pre, e, post, k, split, fold, head, quiet, count⟩ := first_event d.node.evs 0 index goes ends
     rw [Nat.zero_add] at count
     subst count
-    have mem : e ∈ d.node.evs := by rw [split]; simp
-    cases moves : e.isTransfer with
-    | true => exact d.transfer_defined transfers (List.any_eq_true.mpr ⟨e, mem, moves⟩)
-    | false =>
-      have same : d.after pre = d.input := fold
-      refine first_defined named split ⟨⟨_, split.symm⟩, ?_⟩ moves ?_ ?_
-      · rw [none_]
-        unfold nodeAccesses
-        rw [quiet]
-        rfl
-      · rw [same]
-        intro e
-        rw [e] at head
-        cases head
-      · rw [same]
-        have agree := d.agrees
-        have live := agree
-        unfold frameAgrees fitsIn at live
-        simp only [Bool.and_eq_true] at live
-        exact {
-          active := d.active
-          live := start.1 ▸ live.1.1.1.1.1
-          own := fun x hx => List.all_eq_true.mp owned x hx
-          held := fun x valid => by
-            obtain ⟨v, root⟩ := d.holder_at_start valid
-            rw [← start.1, root]
-            rfl }
+    have same : d.after pre = d.input := fold
+    refine first_defined named split ⟨⟨_, split.symm⟩, ?_⟩ ?_ ?_
+    · rw [none_]
+      unfold nodeAccesses
+      rw [quiet]
+      rfl
+    · rw [same]
+      intro e
+      rw [e] at head
+      cases head
+    · rw [same]
+      have agree := d.agrees
+      have live := agree
+      unfold frameAgrees fitsIn at live
+      simp only [Bool.and_eq_true] at live
+      exact {
+        active := d.active
+        live := start.1 ▸ live.1.1.1.1
+        own := fun x hx => List.all_eq_true.mp owned x hx
+        held := fun x valid => by
+          obtain ⟨v, root⟩ := d.holder_at_start valid
+          rw [← start.1, root]
+          rfl }
 
 end RowPart
 
 theorem firstAccessesDefined : FirstAccessesDefined := by
-  intro C P Ty _ _ R m s st f premises attempt transfers named run
+  intro C P Ty _ _ R m s st f premises attempt named run
   have reached := Realized.reached_of_premises premises
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached run
   exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined named rfl
-
-theorem transferAccessesDefined : TransferAccessesDefined := by
-  intro C P Ty _ _ d transfers _ moves _
-  exact d.transfer_defined transfers moves
 
 end Kernel

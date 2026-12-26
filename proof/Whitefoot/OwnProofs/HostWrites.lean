@@ -289,10 +289,9 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
     exact frame_of_holders (fun z mem valid => (holder_of_frame held mem valid).put (law_of reach) (S.paths z mem)
       old.ranges w.put plain w.fixed w.typed (fun x root => site.clear z mem valid x root)
       (fun x root k hk _ => site.keys z mem valid x root k hk) free) (apart_kept refs held.2.2)
-  · obtain ⟨⟨fn, r, b, a, G, point, body, state, _⟩, _⟩ := old.keeps g hg
+  · obtain ⟨fn, r, b, a, G, point, body, state, _⟩ := old.keeps g hg
     have here : T.At R g b a := .inr ⟨hg, fn, r, point, body, state⟩
     have site := place.site g b a here
-    have idle := Idle.of_empty (old.facts g b a here).unprepared
     have node : ∀ {fn' r' : Nat} {b' : Body Ty} {a' : AState Ty}, R.nodeOf g.point = some (fn', r') →
         R.prog[fn']? = some b' → R.stateAt fn' r' = some a' → b' = b ∧ a' = a := by
       intro fn' r' b' a' point' body' state'
@@ -302,7 +301,7 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
       rw [state] at state'
       exact ⟨(Option.some.inj body').symm, (Option.some.inj state').symm⟩
     refine (old.keeps g hg).put reach (law_of reach) old.ranges w.put plain w.fixed w.typed types
-      (free_of reach S w here (old.names _ _ _ here)) ?_ ?_ idle
+      (free_of reach S w here (old.names _ _ _ here)) ?_ ?_
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root
       obtain ⟨rfl, rfl⟩ := node point' body' state'
       rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩

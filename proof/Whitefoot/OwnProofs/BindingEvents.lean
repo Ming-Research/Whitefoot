@@ -231,9 +231,8 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
     have ok : (RowEditEvents.argsFrom d.context args (d.after pre) []).2 = [] := by
       simp only [evStep, callStep] at clean
       cases x <;> exact (List.append_eq_nil_iff.mp clean).1
-    rcases args_split I args (fun _ _ => if tail then (List.range args.length).map fun i =>
-        ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ else [])
-      (fun _ _ => rfl) ok
+    rcases args_split I args (fun _ _ => [])
+      (fun _ _ => (List.append_nil _).symm) ok
       (fun y hy p hp => List.mem_append_right _ (List.mem_filterMap.mpr ⟨y, hy, by
         cases y with
         | ref q => exact hp
@@ -242,7 +241,7 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           | lit v => cases hp
           | use q m => exact hp⟩)) eq count T with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest (whole_if (whole_map (tempName "arg") _))
+    · simp at rest
   | read p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | test p v => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | branch p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)

@@ -242,6 +242,13 @@ theorem advance_acts {r : StrandReach} {row next : Row P} {s t : Store} {a : Acc
   · rw [eq]
   · exact edit.acts.symm
 
+/-- A row begins and ends no activation. -/
+theorem row_acts {r : StrandReach} {row : Row P} {initial final : Store} {evs : List RowEvent} {ctl : Control P}
+    (ok : execRow r row initial [] = .ok final evs ctl) : final.acts = initial.acts := by
+  refine execRow_induction r row initial final evs ctl ok (fun s _ => s.acts = initial.acts) rfl ?_
+  intro _ _ _ _ _ _ _ _ step _ ih
+  exact (advance_acts step).trans ih
+
 theorem access_index (d : RowRun C P Ty) (x : RowAccess d) :
     (RowEvent.accesses x.prior).length < (RowEvent.accesses d.events).length := by
   obtain ⟨pre, e, sa, position⟩ := x.positions.1

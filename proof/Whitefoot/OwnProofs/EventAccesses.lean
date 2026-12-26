@@ -45,10 +45,8 @@ abbrev accs (d : RowPart C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (SAcces
 premises of the statement, and the row's cut at the boundary before `e`. -/
 structure Inside (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty) where
   headers : HeadersMatchTheirStatements d.R
-  transfers : transfersFollowTailCalls d.R.prog = true
   named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true
   states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
-  ordinary : d.node.transfers = false
   split : d.node.evs = pre ++ e :: post
   row₁ : Row P
   s₁ : Store
@@ -80,10 +78,8 @@ def Inside.recut (I : Inside d pre post e) {row : Row P} {s : Store} {acc : List
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
     Inside (d.cut path) pre post e where
   headers := I.headers
-  transfers := I.transfers
   named := I.named
   states := I.states
-  ordinary := I.ordinary
   split := I.split
   row₁ := I.row₁
   s₁ := I.s₁

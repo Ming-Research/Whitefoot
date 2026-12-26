@@ -218,7 +218,7 @@ theorem result_quiet (law : LawfulCells tc) (old : frameAgrees tc val store trac
     (root : store.root? (.binding act name) = some held) : held.releaseWork = false := by
   unfold frameAgrees fitsIn liveFit ownersLive at old
   simp only [Bool.and_eq_true, List.all_eq_true] at old
-  obtain ⟨⟨⟨⟨⟨live, _⟩, _⟩, ⟨owners, _⟩⟩, _⟩, _⟩ := old
+  obtain ⟨⟨⟨⟨live, _⟩, ⟨owners, _⟩⟩, _⟩, _⟩ := old
   by_cases here : name ∈ a.live
   · have fit := live name here
     simp only [decl] at fit
@@ -245,8 +245,8 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
   have fewer : ∀ d ∈ ([] : List Place), d ∈ [Place.binding act name] := fun _ no => by cases no
   unfold frameAgrees fitsIn ownersLive at old ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, refsTyped] at old ⊢
-  obtain ⟨⟨⟨⟨⟨live, entry⟩, temps⟩, ⟨owners, _⟩⟩, ⟨⟨apart, entries, typed⟩, formed⟩⟩, holders⟩ := old
-  refine ⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ⟨?_, ?_⟩⟩, ⟨⟨apart, entries, fun z hz => ?_⟩, formed⟩⟩, fun z hz => ?_⟩
+  obtain ⟨⟨⟨⟨live, entry⟩, ⟨owners, _⟩⟩, ⟨⟨apart, entries, typed⟩, formed⟩⟩, holders⟩ := old
+  refine ⟨⟨⟨⟨?_, ?_⟩, ⟨?_, ?_⟩⟩, ⟨⟨apart, entries, fun z hz => ?_⟩, formed⟩⟩, fun z hz => ?_⟩
   · unfold liveFit at live ⊢
     refine List.all_eq_true.mpr fun y hy => ?_
     cases declared : b.decl? y with
@@ -267,33 +267,6 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
     have fit := List.all_eq_true.mp entry _ hp
     simp only [Bool.or_eq_true] at fit ⊢
     exact fit.imp_right selFits_more
-  · unfold temporariesFit at temps ⊢
-    dsimp only at temps ⊢
-    refine List.all_eq_true.mpr fun r hr => ?_
-    have fit := List.all_eq_true.mp temps r hr
-    cases r with
-    | binding c y =>
-      simp only [Bool.or_eq_true] at fit ⊢
-      refine fit.imp_right fun fit => ?_
-      cases index : (List.range b.params.length).find? (tempName "arg" · == y) with
-      | none =>
-        cases root : store.root? (.binding c y) with
-        | none => rfl
-        | some held => simp [index, root] at fit
-      | some i =>
-        cases root : store.root? (.binding c y) with
-        | none => rfl
-        | some held =>
-          cases param : b.params[i]? with
-          | none => cases held <;> simp [index, root, param] at fit
-          | some p =>
-            obtain ⟨z, u, mode⟩ := p
-            cases held <;> cases mode <;> simp only [index, root, param, Bool.and_eq_true] at fit ⊢
-            all_goals first
-              | exact holdsFit_mono fewer fit
-              | exact ⟨selFits_more fit.1, fit.2⟩
-              | cases fit
-    | _ => rfl
   · intro r hr
     have owned := owners r hr
     cases r with
@@ -302,9 +275,9 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
       | none => rfl
       | some held =>
         simp only [root, Bool.or_eq_true] at owned ⊢
-        rcases owned with ((free | lives) | temp) | owed
-        · exact .inl (.inl (.inl free))
-        · refine .inl (.inl (.inr ?_))
+        rcases owned with (free | lives) | owed
+        · exact .inl (.inl free)
+        · refine .inl (.inr ?_)
           revert lives
           cases b.decl? y with
           | none => exact id
@@ -313,7 +286,6 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
             cases mode with
             | own => exact fun lives => List.contains_iff_mem.mpr (keep y (List.contains_iff_mem.mp lives))
             | ref => exact id
-        · exact .inl (.inr temp)
         · exact .inr owed
     | _ => rfl
   · intro q hq

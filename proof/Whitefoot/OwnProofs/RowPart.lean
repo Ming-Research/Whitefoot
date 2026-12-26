@@ -20,15 +20,14 @@ completed row that makes no claim gives one (`RowPart.ofRun`), and so does
 every cut of any row under `RowsAttemptTheirNode` (`RowPart.ofPrefix`), so
 what is proved of a `RowPart` holds of both.
 
-The four statements at the end give `RowStopsExcluded` once a row's first
+The three statements at the end give `RowStopsExcluded` once a row's first
 access of an event is known to be defined from what the store holds before the
 event: what it holds there (`PartBoundariesHold`), an
-event's accesses past its first (`LaterAccessesDefined`), a transfer's
-(`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
+event's accesses past its first (`LaterAccessesDefined`) and a guard's reads
+(`GuardReadsDefined`).
 `OwnProofs/RowStops.lean` composes them. `OwnProofs/PartBoundaries.lean` proves
-what the store holds, `OwnProofs/LaterAccesses.lean` an event's later accesses,
-`OwnProofs/FirstAccess.lean` a transfer's accesses and
-`OwnProofs/GuardReads.lean` a guard's. None says that the row completes.
+what the store holds, `OwnProofs/LaterAccesses.lean` an event's later accesses
+and `OwnProofs/GuardReads.lean` a guard's. None says that the row completes.
 -/
 
 namespace Kernel
@@ -426,13 +425,13 @@ theorem constant_fit {x : String} {t : Ty} (ty : d.R.rootTy d.st.frames d.store 
 theorem acts : d.store.acts = d.m.store.acts :=
   d.path.keeps (Q := fun s => s.acts = d.m.store.acts) rfl fun move h => (RowFormedStep.advance_acts move).trans h
 
-/-- The analysis's state at an event boundary of an ordinary node names live
+/-- The analysis's state at an event boundary of a node names live
 owners and declared references alone. -/
 theorem inv {pre : List (Ev Ty)} (inside : pre <+: d.node.evs) :
     RowOwners.RInv d.context (d.after pre) := by
   obtain ⟨entry, ok⟩ := RowOwners.node_facts d.reached.1 d.body d.atNode d.state
   exact entry.events (prog := d.R.prog) (fn := d.fn) fun e he =>
-    ok e (inside.subset he) (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary e (inside.subset he)))
+    ok e (inside.subset he)
 
 /-- What the store holds at the boundary after the events `pre`: a value of
 its type's shape in each live binding, each reached entry target and the
@@ -519,8 +518,7 @@ accesses of the events before one of its node, whether or not it completes,
 the store holds what the analysis says there (`RowPart.Boundary`). -/
 def PartBoundariesHold : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty),
-    transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
-    d.node.transfers = false → d.BoundariesHold
+    programPlacesNamed d.R.tc d.R.pr d.R.prog = true → d.BoundariesHold
 
 /-- OWN-1, OWN-17, REF-2, WIN-1 and SHARE-2: each access of an event past its
 first is defined, given what the store holds before each event. Its earlier
@@ -530,18 +528,10 @@ ties to the statement's handle. -/
 def LaterAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty),
     HeadersMatchTheirStatements d.R →
-    transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
-    readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true → d.node.transfers = false → d.BoundariesHold →
+    programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
+    readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true → d.BoundariesHold →
     d.node.evs = pre ++ e :: post → (nodeAccesses d.widths d.context d.input pre).length < d.made →
     d.made < (nodeAccesses d.widths d.context d.input (pre ++ [e])).length → d.row.StartsDefined d.st.reach d.store
-
-/-- FN-10, OWN-1 and REF-3: each access of a transfer past its first is
-defined: it takes an argument the self-tail call before it left, or writes a
-parameter or its entry target. -/
-def TransferAccessesDefined : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty),
-    transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
-    d.node.transfers = true → 0 < d.made → d.row.StartsDefined d.st.reach d.store
 
 /-- SHARE-2, OWN-17 and REF-2: where an atomic statement's guard is evaluated,
 each of its reads is of a place that exists, holds a value and admits it. -/
@@ -549,7 +539,7 @@ def GuardReadsDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat))
     (next : P),
-    R.Reached m → HeadersMatchTheirStatements R → transfersFollowTailCalls R.prog = true →
+    R.Reached m → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
     m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →

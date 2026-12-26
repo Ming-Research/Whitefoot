@@ -703,11 +703,9 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     have h2 := goto_strands hss
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
-    obtain ⟨lp, hedge⟩ := S.rf.edge
-    refine moved (fun _ h => nomatch h) rfl { f with point := n } rfl ?_
-    rcases hedge with ⟨_, _, _, zero⟩ | ⟨k, hk, hedge⟩
-    · exact fun b' x opened => (not_openIn_zero (c := { f with point := n }) zero S.rf.body b' x opened).elim
-    · exact openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge)
+    obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
+    exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
+      (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | scopeExit es rs n =>
     have h2 := scopeExit_out hss
     rw [S.hM1s] at h2

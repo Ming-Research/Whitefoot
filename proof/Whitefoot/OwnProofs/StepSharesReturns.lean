@@ -344,8 +344,6 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       · exact other q (below h hh q (named_at reach live hs (sub h hh) (back q named)).1)
       · rw [typesDrop, typesLow, typesTop]
         exact shorter_types reach run hfr at'.point at'.body hh (back q named)
-    have idle : ∀ h ∈ g :: rest, Idle u h.act := fun h hh =>
-      ((after.before h hh).kept (after.refs h hh)).kept (.of_same (bindings h hh))
     -- what every caller keeps in the store after the step
     obtain ⟨final, lands⟩ : rangesWellFormed (commit m1 e).store = true ∧
         ∀ h ∈ g :: rest, Keeps R (R.val m h) (commit m1 e).store (g :: rest) h := by
@@ -383,8 +381,8 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       have law : LawfulCells R.tc := by
         obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
         exact law
-      obtain ⟨⟨i, k, c, x, _, point, body, state, _⟩, _⟩ := keeps h hh
-      refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_ (idle h hh)
+      obtain ⟨i, k, c, x, _, point, body, state, _⟩ := keeps h hh
+      refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_
       · intro n held ts root targets eq
         rw [eq] at declared
         have own := StackOrder.own_declared (order.imp fun h => h.2) hh declared point body
@@ -403,40 +401,33 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         exact own_free reach body own now n held ts root targets rfl
       · intro y held reads root
         obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
-        rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-        · obtain ⟨i2, k2, c2, x2, point2, body2, state2, clear⟩ :=
-            UpdateReturn.pending_clear (d := d) (g :: rest) [] f (by simpa using saved) waits h hh
-          have point2 : R.nodeOf h.point = some (i2, k2) := point2
-          rw [point'] at point2
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point2)
-          have body2 : R.prog[i']? = some c2 := body2
-          rw [body'] at body2
-          obtain rfl := Option.some.inj body2
-          have state2 : R.stateAt i' k' = some x2 := state2
-          rw [state'] at state2
-          obtain rfl := Option.some.inj state2
-          refine clear z hz valid held ?_
-          rw [Machine.afterRow_store, ← bindings h hh]
-          exact root
-        · have plain := idle h hh n held root
-          cases held with
-          | owned _ => rfl
-          | ref _ => cases plain
-          | range _ _ => cases plain
+        obtain ⟨z, hz, valid, rfl⟩ := reads
+        obtain ⟨i2, k2, c2, x2, point2, body2, state2, clear⟩ :=
+          UpdateReturn.pending_clear (d := d) (g :: rest) [] f (by simpa using saved) waits h hh
+        have point2 : R.nodeOf h.point = some (i2, k2) := point2
+        rw [point'] at point2
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point2)
+        have body2 : R.prog[i']? = some c2 := body2
+        rw [body'] at body2
+        obtain rfl := Option.some.inj body2
+        have state2 : R.stateAt i' k' = some x2 := state2
+        rw [state'] at state2
+        obtain rfl := Option.some.inj state2
+        refine clear z hz valid held ?_
+        rw [Machine.afterRow_store, ← bindings h hh]
+        exact root
       · intro y held reads root key hk _
         obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
         obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
-        rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-        · have ne : h.act ≠ f.act := fun same => by
-            have lt := (first h hh).2
-            rw [same] at lt
-            exact Nat.lt_irrefl _ lt
-          rw [bindings h hh] at root
-          exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2.1 live hs hfr h hh key
-            ⟨i', k', c', x', z, held, point', body', state', hz, valid,
-              SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
-        · rw [idle h hh n held root] at targets
-          cases targets
+        obtain ⟨z, hz, valid, rfl⟩ := reads
+        have ne : h.act ≠ f.act := fun same => by
+          have lt := (first h hh).2
+          rw [same] at lt
+          exact Nat.lt_irrefl _ lt
+        rw [bindings h hh] at root
+        exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2.1 live hs hfr h hh key
+          ⟨i', k', c', x', z, held, point', body', state', hz, valid,
+            SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
     have own := own_strand hfrom strands id
     refine allShare_step hfrom strands id final (fun t o ne ho _ q reads => ?_) fun h hh => ?_
     · have before := (row_unread reach hfrom.2.1 run hfr hres ne ho).root q reads

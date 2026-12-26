@@ -167,7 +167,7 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     (top : ∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
         ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       HolderShared R.tc (R.val m f) m'.store (R.rootTy st.frames m'.store) b f.act G y)
-    (apart : entryKeysApart m'.store b f.act) (prepared : R.PreparedAt m'.store st.frames f)
+    (apart : entryKeysApart m'.store b f.act)
     (keeps : ∀ g ∈ callers, Keeps R (R.val m g) m'.store st.frames g) :
     ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
   have types : R.rootTy X.frames = R.rootTy st.frames := by
@@ -176,15 +176,10 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   intro g mem
   rw [stack] at mem
   rcases List.mem_cons.mp mem with rfl | hg
-  · refine ⟨edge_lands (G := G) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) act body atNode left next edge
-    wf (fun a state y hy valid kept => ?_) apart, ?_⟩
-    · rw [types]
-      exact top y hy valid ⟨a, state, kept⟩
-    · intro fn' j' b' point' body'
-      rw [next] at point'
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
-      rw [types, act]
-      exact prepared fn j b' point body'
+  · refine edge_lands (G := G) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) act body atNode left next edge
+    wf (fun a state y hy valid kept => ?_) apart
+    rw [types]
+    exact top y hy valid ⟨a, state, kept⟩
   · refine waiting_lands hfrom hfr own stack hg hg wf ?_
     exact (keeps g hg).types (congrFun types m'.store)
 
@@ -198,12 +193,10 @@ theorem own_free (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.prog[f
   have eq : x = n := (Root.binding.inj same).2
   subst eq
   obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
-  rcases names x r ⟨held, ts, root, targets, .inl sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases names x r ⟨held, ts, root, targets, .inl sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩
   · rw [decl] at ref
     cases ref
   · rw [Creation.entry_machine] at user
-    cases user
-  · rw [Creation.argument_machine] at user
     cases user
 
 /-- What each frame of the strand keeps where the running frame puts an owned
@@ -221,7 +214,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     (top : ∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
         ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y)
-    (apart : entryKeysApart u b f.act) (prepared : R.PreparedAt u st.frames f) (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
+    (apart : entryKeysApart u b f.act) 
+    (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
     (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r)
     (outside : passedRefsOutside u f.act = true) (names : ReferenceNames.Names u f.act b) {v : Owned}
     (put : u.put (Place.binding f.act x) (some (.owned v)) = some m'.store) :
@@ -271,22 +265,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     cases eq
     rfl
   have refs : RefsKept u m'.store f.act := .of_put put plain free
-  have temps : R.PreparedAt m'.store st.frames f := by
-    intro fn' j' b' point' body'
-    refine ⟨fun i y t param held z root sel => ?_, prepared_kept refs (prepared fn' j' b' point' body').2⟩
-    have before : u.root? (.binding f.act (tempName "arg" i)) = some held := by
-      rw [← root, set]
-      refine (Store.root?_setRoot_other _ _ fun eq => ?_).symm
-      have name : tempName "arg" i = x := (Root.binding.inj eq).2
-      rw [← name, Creation.argument_machine] at user
-      cases user
-    have away := RowOperands.anchor_outside outside before sel x
-    rw [types, arg_moved (u := m'.store) (s := u) rfl (by
-      rw [set]
-      exact Store.root?_setRoot_other _ _ (by cases z <;> exact away))]
-    exact (prepared fn' j' b' point' body').1 i y t param held z before sel
   refine ⟨wf', moved_lands (G := G) hfrom hfr own stack act point body atNode left next edge wf'
-    (fun y hy valid kept => ?_) (apart_kept refs apart) temps fun g hg => ?_⟩
+    (fun y hy valid kept => ?_) (apart_kept refs apart) fun g hg => ?_⟩
   · have shared := top y hy valid kept
     have mem : y ∈ (writeEffect (ctxAt R.tc (R.pr fn) b j) before (wholeOf x)).holders := by
       rw [← output]

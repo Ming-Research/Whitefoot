@@ -73,12 +73,11 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 theorem facts_of (reach : R.Reached m) {fs : List (Frame P)} (order : fs.Pairwise fun f g => g.act.2 < f.act.2)
     {g : Frame P} (here : g ∈ fs) {fn r : Nat} {b : Body Ty} {a : AState Ty} (point : R.nodeOf g.point = some (fn, r))
     (body : R.prog[fn]? = some b) {v : Valuation} {u : Store} {G : TargetMap}
-    (unprepared : noPreparedRefs u g.act = true) (own : ∀ x ∈ a.live, ∃ t, b.decl? x = some (t, .own))
+    (own : ∀ x ∈ a.live, ∃ t, b.decl? x = some (t, .own))
     (paths : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved)
     (names : ReferenceNames.Names u g.act b)
     (shared : targetsShared R.tc v u (R.rootTy fs u) b g.act G a = true) :
     UpdateReturn.Facts R.tc v u (R.rootTy fs u) b g.act a where
-  unprepared := unprepared
   own := own
   machine x special live := by
     obtain ⟨t, decl⟩ := own x live
@@ -127,13 +126,6 @@ theorem quiet (h : HostCall d dest writes) : d.node.beginsAtomic = false := by
 
 theorem formed (d : RowDone C P Ty) : nodeFormed d.context d.input d.node.evs = true :=
   Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
-
-theorem unprepared (h : HostCall d dest writes) : noPreparedRefs d.store d.f.act = true := by
-  refine d.noPreparedRefs_of_noTail (StepShares.quiet_of (formed d) h.last ?_ ?_)
-  all_goals
-    rcases h.kind with ⟨_, _, ev, _⟩ | ⟨_, _, _, ev, _⟩ <;>
-      · rw [ev]
-        rfl
 
 theorem row_at (d : RowDone C P Ty) :
     SharesKept.At d.R d.m d.st d.f d.store d.events d.ctl d.fn d.j d.b d.node d.input d.output := by
@@ -277,15 +269,15 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
     · obtain ⟨G, shared⟩ := kept.frame (quiet h)
       rw [stack] at shared
-      exact facts_of d.reached (stack_order stack) List.mem_cons_self d.point d.body (unprepared h)
+      exact facts_of d.reached (stack_order stack) List.mem_cons_self d.point d.body
         (fun _ live => live_own h live) paths (names_top stack) shared.1
     · obtain ⟨above, rest, suf⟩ := suffix_of (x := d.f) mem
       obtain ⟨here, _⟩ := caller stack below suf point body state
-      obtain ⟨⟨fn', r', b', a', G, point', body', state', shared⟩, _⟩ := kept.keeps g mem
+      obtain ⟨fn', r', b', a', G, point', body', state', shared⟩ := kept.keeps g mem
       obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point' body' state'
       rw [stack] at shared
       exact facts_of d.reached (stack_order stack) (List.mem_cons_of_mem _ mem) point body
-        (unprepared_same here.machine (nodup d) here.waits.unprepared) (fun _ live => here.live_own live)
+        (fun _ live => here.live_own live)
         (state_paths d.reached body state) (names_low stack mem point body) shared.1
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
     · exact names_top stack

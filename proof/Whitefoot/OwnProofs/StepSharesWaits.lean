@@ -296,7 +296,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have roots : ∀ r, r ≠ .binding f.act x → store.root? r = m.store.root? r := begin_roots d only
   have old := hfrom.2.2.2.2.1 (live_of hfrom) s st hfrom.2.2.1 f top
-  obtain ⟨fn', j', b', a', G, point, body, state, shared⟩ := old.1
+  obtain ⟨fn', j', b', a', G, point, body, state, shared⟩ := old
   rw [at'.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   rw [at'.body] at body
@@ -308,7 +308,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   have user := binder_user (d := d.toRowRun) only
   have binders := binder_mem (d := d.toRowRun) only
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_)
-    (stayed_lands hfrom hfr own rfl rfl rfl wf ⟨⟨fn, j, b, a, G, at'.point, at'.body, at'.state, ?_⟩, ?_⟩ fun g hg => ?_)
+    (stayed_lands hfrom hfr own rfl rfl rfl wf ⟨fn, j, b, a, G, at'.point, at'.body, at'.state, ?_⟩ fun g hg => ?_)
   · rw [show (commit m1 e).store = store from stored]
     exact (row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads
   · rw [show (commit m1 e).store = store from stored]
@@ -328,8 +328,6 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
       have hm := Creation.entry_machine y
       rw [eq, user] at hm
       cases hm
-  · rw [show (commit m1 e).store = store from stored]
-    exact after.prepared
   · rw [show (commit m1 e).store = store from stored]
     exact after.keeps g hg
 

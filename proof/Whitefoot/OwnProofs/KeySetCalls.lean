@@ -22,10 +22,8 @@ set of an argument is one of two:
 * one a dependency of the analysis selects. The call's judgment of the two
   locations then holds of the two places (`RowComparison.compare`).
 
-`argument_missed` states this for one argument and one written place. Of a
-self-tail call it gives what the argument temporaries hold
-(`tail_keys_apart`), and `RowDone.calleeKeysApart` gives what an ordinary
-call passes to its callee.
+`argument_missed` states this for one argument and one written place, and
+`RowDone.calleeKeysApart` gives what a call passes to its callee.
 -/
 
 namespace Kernel.KeySetCalls
@@ -181,95 +179,6 @@ theorem entries_same (d : RowDone C P Ty) : ∀ n,
     (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext x name).trans (before name))
     d.finalBoundary
 
-/-- `typed_direct` of a call's typed arguments. -/
-theorem argument_direct {tc : TypeCells Ty} {b cb : Body Ty} {args : List (Arg Ty)}
-    (typed : argsTyped tc b cb args 0 = true) {i : Nat} {p : RPlace Ty} (actual : args[i]? = some (.ref p))
-    {x : String} {t : Ty} (param : cb.params[i]? = some (x, t, .ref)) : ∀ y, p.root ≠ .refParam y := by
-  simp only [argsTyped, Bool.and_eq_true, Nat.add_zero] at typed
-  have one := List.all_eq_true.mp typed.2 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp actual).1)
-  simp only [actual, param, Bool.and_eq_true] at one
-  exact typed_direct one.1.1.1.1
-
-/-- What a row that ends in a self-tail call leaves in the argument
-temporaries: the places the next activation may write through them cover no key
-set of an argument. -/
-theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCall = true) :
-    argumentKeysApart d.store d.b d.f.act := by
-  obtain ⟨⟨st0, args⟩, ta⟩ := StateLanding.tail_some d.context d.node.evs d.input tail
-  have prepared := StateLanding.tail_held d.toRowWhole
-  simp only [tailArgsHeld, ta] at prepared
-  obtain ⟨pre, fn, writes, dest, post, events, _⟩ := StateLanding.tail_at d.context d.node.evs d.input ta
-  have mem : Ev.call fn args writes dest true ∈ d.node.evs := by rw [events]; simp
-  obtain ⟨self, typed⟩ := StateLanding.call_typed d.toRowWhole mem
-  subst self
-  have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
-    intro e he n p guard eq
-    subst eq
-    rw [d.toRowRun.atomic_only he] at mem
-    simp at mem
-  obtain ⟨s, prior, cut⟩ := (rowPrefixPositions C P Ty d).1 pre ⟨_, events.symm⟩
-  obtain ⟨G, shared⟩ := d.shared
-  have targets := d.sharedAtBoundary RowShares.rowBoundaryWitnesses shared.1 cut
-  have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
-  obtain ⟨_, selected⟩ := rowTailSelections C P Ty d pre d.fn args writes dest post s prior events cut
-  have exits := (RowOperands.tail_split (post := post) (e := .call d.fn args writes dest true) rfl pre
-    (by rw [← events]; exact StateLanding.tail_ends d.toRowWhole)).2
-  have total := RowOperands.tail_total d.toRowContext events exits
-  have agree := RowOperands.agree_between d.toRowContext events total (Nat.le_refl _) (by omega) (Nat.le_refl _)
-    (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1 (RowPrefixReferencesProof.final_snapshot d.toRowContext)
-  have called : (Ev.call d.fn args writes dest true).calledRow d.R.prog = some (substRow d.b args 0, writes) := by
-    simp [Ev.calledRow, d.body]
-  intro z key e he cat j u declared q hq
-  obtain ⟨p, w, sel, operand, stored, holds, formed, nd', valid', _, _, _, _, _, _, _, _, stop, held⟩ :=
-    selected j _ u declared
-  rw [stored] at hq
-  -- What the next activation may write lies under what this one may.
-  have clear : ∀ z, EntryKey d.m.store d.b d.f.act z → q.covers z = false := by
-    intro z entry
-    obtain ⟨ts, places⟩ : ∃ ts, w.targets = some ts := by
-      cases w with
-      | owned => cases holds
-      | ref => exact ⟨_, rfl⟩
-      | range => exact ⟨_, rfl⟩
-    obtain ⟨r, hr, wr, y, hy, cover⟩ := CallScope.prepared_under d.toRowWhole he cat declared places stored
-      (RowPrefixReferencesProof.temporary_recorded (d := d.toRowContext) d.savedSelections d.stepChecks.1 events operand
-        ta (Creation.argument_name j) stop held places) hq
-    have miss := (shared.2.2 z entry).2 r hr wr y hy
-    cases hit : q.covers z with
-    | false => rfl
-    | true =>
-      rw [ov_covers_trans cover hit] at miss
-      cases miss
-  obtain ⟨l, hl, base⟩ := RowComparison.operand (c := d.context) (p := p) good targets nd' valid' formed
-  change q ∈ ((rowSels e.path.steps w.sel?).map Sel.places).getD [] at hq
-  rw [holds] at hq
-  cases below : rowSels e.path.steps (some sel) with
-  | none => simp [below] at hq
-  | some end' =>
-    have left := base.extend (s := e.path.steps.map RowStep.toStepR) (by
-      intro mem
-      obtain ⟨step, _, eq⟩ := List.mem_map.mp mem
-      cases step <;> cases eq) ((RowComparison.stepsFrom_row _ _ _ _ _).trans (rowReach_of_sels below))
-    have within : l.extend (e.path.steps.map RowStep.toStepR) ∈ resolve (d.captures pre).input (e.path.subst p) := by
-      rw [RowComparison.resolve_row_subst]
-      exact List.mem_map_of_mem hl
-    have written : (j, RowCat.writes, e.path.subst p) ∈ substRow d.b args 0 :=
-      cat ▸ substRow_mem (off := 0) operand declared he rfl
-    have inside : q ∈ end'.places := by simpa [below] using hq
-    rcases key with ⟨x, hx, v, get, hz⟩ | ⟨i, x, t, v, param, root, hz⟩
-    · exact clear z ⟨x, hx, v, (entries_same d _).symm.trans get, hz⟩
-    · obtain ⟨a, v', _, actual, root', _, _, nd, valid, _⟩ := selected i x t param
-      obtain rfl : v' = v := Option.some.inj (root'.symm.trans root)
-      have keys := StateLanding.prepared_selectors prepared actual root'
-      refine argument_missed shared noBegin events cut
-        (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? actual, rfl⟩) (argument_direct typed actual param) nd valid
-        (final := d.store) ?_ called written within left inside clear (keys ▸ hz)
-      intro r isRef held get _
-      refine (agree _ ?_).trans get
-      obtain ⟨_, declared⟩ := RowOperands.isRef_decl isRef
-      intro x written eq
-      obtain ⟨_, rfl⟩ := Root.binding.inj eq
-      exact RowOperands.ref_not_written d.toRowRun declared written
 
 end
 

@@ -475,11 +475,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
           | goto n =>
             have h2 := goto_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, edge⟩ := rf.edge
-            obtain ⟨k, hn⟩ : ∃ k, R.nodeOf n = some (fn, k) := by
-              rcases edge with ⟨_, _, _, zero⟩ | ⟨k, hn, _⟩
-              · exact ⟨0, zero⟩
-              · exact ⟨k, hn⟩
+            obtain ⟨_, k, hn, _⟩ := rf.edge
             exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
           | scopeExit es rs n =>
             obtain ⟨ps, h2⟩ := scopeExit_strands hss

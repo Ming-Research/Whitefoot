@@ -1,6 +1,6 @@
 import Whitefoot.OwnProofs.HostLands
 import Whitefoot.OwnProofs.Stops
-import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # No strand is stuck where a value of the host's goes (part L4)
@@ -45,7 +45,7 @@ theorem control_excluded (headers : HeadersMatchTheirStatements R)
     obtain ⟨v, value, _⟩ := HostCalls.ownedFits_owned fit
     have alive : f.act ∈ (m.afterRow s store evs).store.acts := by
       rw [Machine.afterRow_store]
-      rw [TransferArguments.row_acts res]
+      rw [RowFormedStep.row_acts res]
       exact frames_live reach (List.mem_of_find?_eq_some run.2.2.1) f (by rw [stack]; exact List.mem_cons_self)
     obtain ⟨N, ok⟩ := write_binding (N := m.afterRow s store evs) (s := st.id) (hs := st.writes) (v := v) (x := x) alive
     have ok : lifecycleWrite (m.afterRow s store evs) st.id

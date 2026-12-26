@@ -121,21 +121,11 @@ theorem ended (all : (nodeAccesses d.widths d.context d.input d.node.evs).length
     rw [List.getElem?_eq_none all] at index
     cases index
 
-/-- A node of more than one event is no transfer's. -/
-theorem ordinary {e e' : Ev Ty} {post : List (Ev Ty)} (form : d.node.evs = e :: e' :: post) :
-    d.node.transfers = false := by
-  cases kind : d.node.transfers with
-  | false => rfl
-  | true =>
-    have one := SelfTransfer.singleton d.reached.1.2.2.2.1 d.body d.atNode d.formed kind
-    rw [form] at one
-    cases one
-
 theorem start_live : liveFit d.R.tc d.m.store d.b d.f.act [] d.input = true := by
   have h := d.agrees
   unfold frameAgrees fitsIn at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.1.1.1.1
+  exact h.1.1.1.1
 
 theorem live_nodup : d.input.live.Nodup := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
@@ -256,18 +246,15 @@ theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
     (quiet : src.leaves.flatMap (leafAccesses d.widths d.context d.input) = [])
     (single : (evAccesses d.widths d.context (d.after [.init x src]) 1 e).length = 1) :
     d.row.StartsDefined d.st.reach d.store := by
-  have ordinary := d.ordinary form
   have first : nodeAccesses d.widths d.context d.input [.init x src] = [⟨.write, [bindingLoc x], false, none, none⟩] := by
     simp only [nodeAccesses, nodeAccessesFrom, evAccesses, quiet, List.nil_append, List.append_nil]
   rcases (by omega : d.made = 0 ∨ d.made = 1 ∨ 2 ≤ d.made) with none_ | one | more
   · exact d.start_defined named none_
-  · refine first_defined named (pre := [.init x src]) (post := []) form ⟨⟨[e], form.symm⟩, by rw [first, one]; rfl⟩ ?_ ?_
+  · refine first_defined named (pre := [.init x src]) (post := []) form ⟨⟨[e], form.symm⟩, by rw [first, one]; rfl⟩ ?_
       (d.ready_after_init form quiet one)
-    · unfold Node.transfers at ordinary
-      simpa using List.any_eq_false.mp ordinary e (by rw [form]; simp)
-    · intro none_
-      rw [show evAccesses d.widths d.context (d.after [.init x src]) 1 e = [] from none_] at single
-      cases single
+    intro none_
+    rw [show evAccesses d.widths d.context (d.after [.init x src]) 1 e = [] from none_] at single
+    cases single
   · refine d.ended ?_
     have all : (nodeAccesses d.widths d.context d.input d.node.evs).length = 1 + 1 := by
       rw [form, show [Ev.init x src, e] = [.init x src] ++ [e] from rfl]
@@ -392,7 +379,6 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
     (form : d.node.evs = [.select (.use (wholeOf y) .move) v [(x, i)] [], e])
     (single : (evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e).length = 1) :
     d.row.StartsDefined d.st.reach d.store := by
-  have ordinary := d.ordinary form
   have first : nodeAccesses d.widths d.context d.input [.select (.use (wholeOf y) .move) v [(x, i)] []] =
       [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
     simp only [nodeAccesses, nodeAccessesFrom, select_accesses, List.append_nil]
@@ -422,13 +408,11 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
       simp only [Row.StartsDefined, starts]
       exact binding_defined d.active starts plain (at_binding matched rfl) fun nw => absurd kind nw
   · refine first_defined named (pre := [.select (.use (wholeOf y) .move) v [(x, i)] []]) (post := []) form
-      ⟨⟨[e], form.symm⟩, by rw [first, two]; rfl⟩ ?_ ?_ (d.ready_after_select form two)
-    · unfold Node.transfers at ordinary
-      simpa using List.any_eq_false.mp ordinary e (by rw [form]; simp)
-    · intro none_
-      rw [show evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e = [] from none_]
-        at single
-      cases single
+      ⟨⟨[e], form.symm⟩, by rw [first, two]; rfl⟩ ?_ (d.ready_after_select form two)
+    intro none_
+    rw [show evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e = [] from none_]
+      at single
+    cases single
   · refine d.ended ?_
     rw [split, first, List.length_append, single]
     exact more
@@ -455,7 +439,7 @@ theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached 
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=
   Row.not_stuck (fun _ _ _ path => (RowPart.ofPrefix reached attempt run point body atNode state path).literal_init_goes
-    transfers named form quiet single) _ _ _ .entry
+    named form quiet single) _ _ _ .entry
 
 /-- OWN-1, OWN-17 and STATE-2: the same of a row of a selection that takes a
 whole binding and binds one field, and an event of one access. -/
@@ -470,7 +454,7 @@ theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=
   Row.not_stuck (fun _ _ _ path => (RowPart.ofPrefix reached attempt run point body atNode state path).selection_goes
-    transfers named form single) _ _ _ .entry
+    named form single) _ _ _ .entry
 
 end
 
