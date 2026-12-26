@@ -1146,8 +1146,9 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C 
          intro o ho
          simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
       | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
-  · intro x y src here _ inv step
+  · intro x y src here _ inv goes
     have pathx := here.2.2.1
+    have step := pathx.honest goes
     cases src
     case host s =>
       obtain ⟨t, k, dest, writes, next, live, _, mem, sid, _, mode, _⟩ := HostCalls.produced_strands step
