@@ -226,17 +226,20 @@ theorem Clear.after {x y : Row P} {s s' : Store} {taken : List Place} {acc : Lis
   fun _ _ _ _ _ _ _ more move => h _ _ _ _ _ _ _ (prefix_after to more) move
 
 /-- The records `events` are of reads and of consumptions, which took from `t`
-what `t'` has no more. -/
-structure Eats (t t' : Store) (events : List RowEvent) : Prop where
+what `t'` has no more, and nothing at the places `taken`. -/
+structure Eats (taken : List Place) (t t' : Store) (events : List RowEvent) : Prop where
   shrinks : ∀ p, t.get? p = none → t'.get? p = none
+  kept : ∀ q ∈ taken, t'.get? q = t.get? q
   records : ∀ e ∈ events, ∃ c v, e = .access c v ∧
     (c.kind = .read ∨ c.kind = .consume ∧ (t.get? c.place).isSome = true ∧ t'.get? c.place = none)
 
-theorem Eats.nil (t : Store) : Eats t t [] := ⟨fun _ h => h, fun _ mem => nomatch mem⟩
+theorem Eats.nil (taken : List Place) (t : Store) : Eats taken t t [] :=
+  ⟨fun _ h => h, fun _ _ => rfl, fun _ mem => nomatch mem⟩
 
-theorem Eats.append {t t1 t2 : Store} {xs ys : List RowEvent} (one : Eats t t1 xs) (two : Eats t1 t2 ys) :
-    Eats t t2 (xs ++ ys) := by
-  refine ⟨fun p none_ => two.shrinks p (one.shrinks p none_), fun e mem => ?_⟩
+theorem Eats.append {taken : List Place} {t t1 t2 : Store} {xs ys : List RowEvent} (one : Eats taken t t1 xs)
+    (two : Eats taken t1 t2 ys) : Eats taken t t2 (xs ++ ys) := by
+  refine ⟨fun p none_ => two.shrinks p (one.shrinks p none_), fun q mem => (two.kept q mem).trans (one.kept q mem),
+    fun e mem => ?_⟩
   rcases List.mem_append.1 mem with mem | mem
   · obtain ⟨c, v, eq, read | ⟨kind, had, gone⟩⟩ := one.records e mem
     · exact ⟨c, v, eq, .inl read⟩
@@ -266,22 +269,22 @@ def Paired (r : StrandReach) (taken : List Place) (k : α → Row P) (mark : α 
     (∃ why, execRow r x s acc = .stuck why ∧
       (stuckOwner why = some .operations → execRow r y t pre = .stuck why)) ∨
     ∃ s' t' events a, RowPrefix r x s (k a) s' events ∧ execRow r x s acc = execRow r (k a) s' (acc ++ events) ∧
-      execRow r y t pre = .ok t' (pre ++ events) (mark a) ∧ Holed taken s' t' ∧ Eats t t' events
+      execRow r y t pre = .ok t' (pre ++ events) (mark a) ∧ Holed taken s' t' ∧ Eats taken t t' events
 
 variable {taken : List Place} {k : α → Row P} {mark : α → Control P}
 
 theorem Paired.here (a : α) : Paired r taken k mark (k a) (.finish (mark a)) := fun s t acc pre holed _ =>
-  .inr ⟨s, t, [], a, .entry, by rw [List.append_nil], by simp [execRow], holed, .nil t⟩
+  .inr ⟨s, t, [], a, .entry, by rw [List.append_nil], by simp [execRow], holed, .nil _ t⟩
 
 /-- One access of both rows, then the rest of each. -/
 theorem Paired.step {x y x' y' : Row P} {s t s1 t1 : Store} {acc pre : List RowEvent} {e : RowEvent}
     (move : RowPrefix r x s x' s1 [e]) (runs : execRow r x s acc = execRow r x' s1 (acc ++ [e]))
     (runs' : execRow r y t pre = execRow r y' t1 (pre ++ [e])) (holed : Holed taken s1 t1) (clear : Clear r x s taken)
-    (eats : Eats t t1 [e]) (rest : Paired r taken k mark x' y') :
+    (eats : Eats taken t t1 [e]) (rest : Paired r taken k mark x' y') :
     (∃ why, execRow r x s acc = .stuck why ∧
       (stuckOwner why = some .operations → execRow r y t pre = .stuck why)) ∨
     ∃ s' t' events a, RowPrefix r x s (k a) s' events ∧ execRow r x s acc = execRow r (k a) s' (acc ++ events) ∧
-      execRow r y t pre = .ok t' (pre ++ events) (mark a) ∧ Holed taken s' t' ∧ Eats t t' events := by
+      execRow r y t pre = .ok t' (pre ++ events) (mark a) ∧ Holed taken s' t' ∧ Eats taken t t' events := by
   rcases rest s1 t1 (acc ++ [e]) (pre ++ [e]) holed (clear.after move) with
     ⟨why, one, two⟩ | ⟨s2, t2, events, a, to, one, two, holed, more⟩
   · exact .inl ⟨why, runs.trans one, fun owner => runs'.trans (two owner)⟩
@@ -305,7 +308,7 @@ theorem Paired.operands : OperandRelation (Paired r taken k mark) where
         have hd' := holed.defined (by simp) apart hd
         have hg' : t.get? (p.redirectBy r.redirect) = some h := (holed.same _ apart).symm.trans hg
         exact Paired.step (prefix_one move) (by simp only [execRow, hd, hg]) (by simp only [execRow, hd', hg']) holed
-          clear ⟨fun _ none_ => none_, fun e mem => ⟨_, _, List.mem_singleton.1 mem, .inl rfl⟩⟩ (rest h)
+          clear ⟨fun _ none_ => none_, fun _ _ => rfl, fun e mem => ⟨_, _, List.mem_singleton.1 mem, .inl rfl⟩⟩ (rest h)
   consume := by
     intro p f g m rest s t acc pre holed clear
     cases hd : ({ kind := .consume, place := p.redirectBy r.redirect, updateTarget := m } : Access).defined s
@@ -328,7 +331,9 @@ theorem Paired.operands : OperandRelation (Paired r taken k mark) where
           obtain ⟨t1, hp'⟩ := FirstAccess.put_none (s := t) (q := p.redirectBy r.redirect) (by simp [Store.holds, hg'])
           exact Paired.step (prefix_one move) (by simp only [execRow, hd, hg, hp])
             (by simp only [execRow, hd', hg', hp']) (holed.takeBoth apart hp hp') clear
-            ⟨fun _ none_ => put_shrinks hp' none_, fun e mem => ⟨_, _, List.mem_singleton.1 mem,
+            ⟨fun _ none_ => put_shrinks hp' none_,
+              fun q mem => StateProof.get?_put_apart hp' ((StateProof.overlaps_comm _ _).trans (apart q mem)),
+              fun e mem => ⟨_, _, List.mem_singleton.1 mem,
               .inr ⟨rfl, by simp [hg'], StateProof.get?_put_self hp'⟩⟩⟩ (rest h)
 
 /-- What a walk of operands comes to from the row's store, given its end from
@@ -340,7 +345,7 @@ theorem beside {W : (α → Row P) → Row P} (names : ∀ a b, mark a = mark b 
     (clear : Clear r (W k) s taken) {fin : WalkEnd α} (walk : Walks r t W fin) (acc : List RowEvent) :
     (∃ why, execRow r (W k) s acc = .stuck why ∧ (stuckOwner why = some .operations → fin = .stops why)) ∨
     ∃ s' t' events a, fin = .gives t' events a ∧ RowPrefix r (W k) s (k a) s' events ∧
-      execRow r (W k) s acc = execRow r (k a) s' (acc ++ events) ∧ Holed taken s' t' ∧ Eats t t' events := by
+      execRow r (W k) s acc = execRow r (k a) s' (acc ++ events) ∧ Holed taken s' t' ∧ Eats taken t t' events := by
   rcases paired s t acc [] holed clear with ⟨why, one, two⟩ | ⟨s', t', events, a, to, one, two, holed, eats⟩
   · refine .inl ⟨why, one, fun owner => ?_⟩
     have two := two owner
@@ -379,7 +384,7 @@ theorem beside_atom (n : Tree) {k : Held → Row P} {s t : Store} (holed : Holed
     ∃ s' t' events h, fin = .gives t' events h ∧
       RowPrefix r (withAtom prm src act scope fuel n k) s (k h) s' events ∧
       execRow r (withAtom prm src act scope fuel n k) s acc = execRow r (k h) s' (acc ++ events) ∧ Holed taken s' t' ∧
-      Eats t t' events :=
+      Eats taken t t' events :=
   beside heldMark_names ((Paired.operands.operands prm src act scope fuel).1 n k (fun h => .finish (heldMark h))
     fun h => Paired.here h) holed clear walk acc
 
@@ -391,7 +396,7 @@ theorem beside_place (n : Tree) {k : Place → Row P} {s t : Store} (holed : Hol
     ∃ s' t' events p, fin = .gives t' events p ∧
       RowPrefix r (withPlace prm src act scope fuel n k) s (k p) s' events ∧
       execRow r (withPlace prm src act scope fuel n k) s acc = execRow r (k p) s' (acc ++ events) ∧ Holed taken s' t' ∧
-      Eats t t' events :=
+      Eats taken t t' events :=
   beside placeMark_names ((Paired.operands.operands prm src act scope fuel).2.1 n k (fun p => .finish (placeMark p))
     fun p => Paired.here p) holed clear walk acc
 
@@ -452,6 +457,8 @@ places `taken`, and the acts still have an owned value at each.
 - `eaten`: a consumption of the row took each.
 - `owned`: the acts' store has an owned value there.
 - `valid`: a reference valid in the trace is valid at the arrival.
+- `logged`: the trace's last record of each reference the row's store holds is
+  of it.
 - `exact`: a reference the arrival holds and counts as valid is valid in the
   trace, or the consumption of a place taken ended it. -/
 structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowEvent)
@@ -461,6 +468,7 @@ structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowE
   eaten : ∀ q ∈ taken, ∃ x v, RowEvent.access x v ∈ acc ∧ x.kind = .consume ∧ x.place = q
   owned : ∀ q ∈ taken, ∃ v, a.store.get? q = some (.owned v)
   valid : ValidWith m s f.readAct acc (st0.applyAll done) a
+  logged : ExitHistory.Logged s0 (rowTrace m s acc)
   exact : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
     held.targets.isNone = false → (R.setting src).refValid a.history q.root = true →
       Kernel.refValid (rowTrace m s acc) q.root = true ∨ ∃ x ∈ taken, held.endedBy (.consume x) = true
@@ -468,13 +476,15 @@ structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowE
 /-- A row that stands where its acts do has taken nothing. -/
 theorem Stood.ahead {row : Row SourcePt} (stood : Stood R src m s f st0 strand row acc done a)
     (placed : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
-      held.targets.isNone = false → q.root = .binding f.readAct r.1) :
+      held.targets.isNone = false → q.root = .binding f.readAct r.1)
+    (logged : ExitHistory.Logged a.store (rowTrace m s acc)) :
     Ahead R src m s f st0 strand row acc done a [] a.store where
   path := stood.path
   holed := .refl _
   eaten := fun _ mem => nomatch mem
   owned := fun _ mem => nomatch mem
   valid := stood.valid.validWith
+  logged := logged
   exact := by
     intro r mem q at_ held got refers valid
     rw [placed r mem q at_ held got refers] at valid ⊢
@@ -508,7 +518,6 @@ theorem reference {row : Row SourcePt} (h : Ahead R src m s f st0 strand row acc
 /-- The row consumes a place its acts read. -/
 theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
     (h : Ahead R src m s f st0 strand (.consume p k) acc done a taken s0) (recording : m.record = true)
-    (logged : ExitHistory.Logged s0 (rowTrace m s acc))
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     (hd : ({ kind := .consume, place := p.redirectBy strand.reach.redirect } : Access).defined s0
       strand.reach.writeHolding = true)
@@ -525,7 +534,7 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
   have quiet : ∀ o, OtherSteps.Unbinding
       (⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, o, false⟩ : Event) :=
     fun _ _ _ _ no => nomatch no
-  refine ⟨.step h.path move, h.holed.take hp, ?_, ?_, ?_, ?_⟩
+  refine ⟨.step h.path move, h.holed.take hp, ?_, ?_, ?_, ?_, ?_⟩
   · intro q mem
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨_, _, List.mem_append_right _ List.mem_cons_self, rfl, rfl⟩
@@ -549,6 +558,8 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
         (R.setting src).refValid a.history (.binding f.readAct r.1)) = true := old
       rw [before] at old
       exact old
+  · rw [rowTrace_push recording]
+    exact (h.logged.plain hp fun _ no => nomatch no).push _ (quiet _)
   · intro r mem q at_ held got refers valid
     rcases h.exact r mem q at_ held got refers valid with old | ⟨x, inside, ended⟩
     · cases ends : held.endedBy (.consume (p.redirectBy strand.reach.redirect)) with
@@ -561,7 +572,7 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
           cases targets : held.targets with
           | none => simp [targets] at refers
           | some ts =>
-            obtain ⟨i, _, last, _⟩ := logged _ _ _ (h.reference got refers) targets
+            obtain ⟨i, _, last, _⟩ := h.logged _ _ _ (h.reference got refers) targets
             exact ⟨i, last⟩
         rw [rowTrace_push recording]
         show Kernel.refValid ((rowTrace m s acc).push

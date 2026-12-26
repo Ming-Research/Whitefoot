@@ -143,7 +143,7 @@ private theorem Logged.row {reach : StrandReach} {row : Row P} {es : List RowEve
   obtain ⟨more, he⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   exact ih.advance step fun b x hb => claims b x (by rw [he]; simp [hb])
 
-private theorem Logged.upto {reach : StrandReach} {start row : Row P} {es : List RowEvent}
+theorem Logged.upto {reach : StrandReach} {start row : Row P} {es : List RowEvent}
     (h : Logged u t) (path : RowPrefix reach start u row v es)
     (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
     Logged v (appendEvents t s a (es.map RowEvent.toEvKind)) := by
