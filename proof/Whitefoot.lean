@@ -1422,7 +1422,9 @@ import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteRows
+import Whitefoot.DescribeProof.StrandStacks
 import Whitefoot.DescribeProof.SiteFrames
+import Whitefoot.DescribeProof.MemberFrames
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
 import Whitefoot.DescribeProof.SiteWays

@@ -277,7 +277,7 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
       exact .inr ⟨_, refs, rfl, there⟩
 
 /-- A member's row makes its statement's call or returns. -/
-private theorem call_row (accepts : sourceRejections c.base.params c.base.source ty = [])
+theorem call_row (accepts : sourceRejections c.base.params c.base.source ty = [])
     (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} {caller act : ActId} {r : StrandReach}
     {before after : Store} {events : List RowEvent} {ctl : Control SourcePt} (good : c.Good pt)
     (role : pt.caller = some (.call caller))
