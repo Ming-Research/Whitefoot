@@ -1,3 +1,4 @@
+import Whitefoot.CallReadStatements
 import Whitefoot.InvariantReads
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.NodeAcceptance
@@ -29,17 +30,6 @@ open RowBoundary
 section Judged
 
 variable {Ty : Type}
-
-/-- The analysis's state `a` lets a relation read the binding `x`: an own-mode
-one is live, and a reference variable has a valid holder. -/
-def Usable (b : Body Ty) (a : AState Ty) (x : String) : Prop :=
-  (b.isOwn x = true ∧ x ∈ a.live) ∨ (b.isRef x = true ∧ ∃ h ∈ a.holders, h.name = x ∧ h.invalid = none)
-
-/-- What a machine has of a binding a relation may read. -/
-def Stands (s : Store) (t : History) (b : Body Ty) (act : ActId) (x : String) : Prop :=
-  (b.isOwn x = true ∧ ∃ v, s.root? (.binding act x) = some (.owned v)) ∨
-    (b.isRef x = true ∧ ∃ h ts, s.root? (.binding act x) = some h ∧ h.targets = some ts ∧
-      refValid t (.binding act x) = true)
 
 variable [DecidableEq Ty]
 

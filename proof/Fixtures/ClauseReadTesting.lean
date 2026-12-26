@@ -62,7 +62,8 @@ def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (throu
 def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (here later : String → Bool) (x : String) (through : Bool)
     (mode : Option BindMode) : Bool :=
   declared prog at_ x through mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
-    ((n.evs.all (fun | .scopeExit _ => false | _ => true) && r.after == n.evs.length && r.left == 0) ||
+    ((n.evs.all (fun | .scopeExit _ => false | .transfer _ _ => false | _ => true) && r.after == n.evs.length &&
+        r.left == 0) ||
       match n.evs[r.after]? with
       | some (.scopeExit scopes) => (scopes.drop r.left).all (·.all here) && scopes.all (·.all fun y => !later y)
       | _ => false)
@@ -87,10 +88,12 @@ def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf 
       let edge := s!"{pointText e.1}>{pointText e.2}"
       (a.reads.zipIdx.flatMap fun (r, i) => missing edge i r (a.counterAt i) fun x t m =>
         before prog (nodeOf e.2) x t m ||
-          after prog (nodeOf e.1) (rootAt r.input) (rootAt (SPt.of e.2, [])) x t m) ++
+          after prog (nodeOf e.1) (fun y => rootAt r.input y &&
+            (i + 1 != a.reads.length || a.passes.all fun (_, entering, _) => rootAt entering y))
+            (rootAt (SPt.of e.2, [])) x t m) ++
       (match a.passes with
         | none => []
-        | some (h, _, last) => match stateAt c (fun _ _ => false) last.1 with
+        | some (h, entering, last) => match stateAt c (fun _ _ => false) last.1 with
           | none => [(edge ++ " has no state", 0, "", false)]
           | some st =>
             let st := st.applyAll last.2
@@ -101,9 +104,13 @@ def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf 
               | none => []
             (ends ++ counters).filterMap fun x =>
               if before prog (nodeOf e.2) x false (st.modeOf x) ||
-                after prog (nodeOf e.1) (rootAt last) (rootAt (SPt.of e.2, [])) x false (st.modeOf x) then none
+                after prog (nodeOf e.1) (fun y => rootAt last y && rootAt entering y) (rootAt (SPt.of e.2, [])) x false
+                  (st.modeOf x) then none
               else some (edge, i, x, false)) ++
-      a.afterHeader.flatMap fun r => missing (edge ++ " after the header") 0 r a.counter (before prog (nodeOf e.2))) ++
+      a.afterHeader.flatMap fun r => missing (edge ++ " after the header") 0 r a.counter (before prog (nodeOf e.2)) ++
+        r.readUses.filterMap fun u =>
+          if !u.scope.any (·.var == u.root) && a.counter == some u.root && u.selection.isSome then
+            some (edge ++ " through the counter", 0, u.root, true) else none) ++
     fns.flatMap fun f => c.entryReads.flatMap fun (g, rs) =>
       if g == f.name then rs.zipIdx.flatMap fun (r, i) =>
         missing s!"entry of {g}" i r none (before prog (nodeOf (entryWith f).1))
