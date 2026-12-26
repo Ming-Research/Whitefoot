@@ -31,7 +31,7 @@ statement of a body. -/
 def cx : TCtx where
   sc :=
     { pr := Fixtures.fixtureParams, l3 := Fixtures.l3Fixture, p := default, m := default, f := default
-      d := { kind := .func, name := "f" }
+      d := { kind := .func, name := "f", site := default }
       locals := ["b", "a", "o"].map fun x =>
         { name := x, cls := .value, sort := .param, scope := .header, region := .body, point := none, site := default } }
   inv := Inventory.of []
