@@ -382,6 +382,47 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
       exact get
     · contradiction
 
+/-- An update whose target's type has copy reads the target, and the value
+stays there until the call. The read is at a place of the target's type, or
+the target names a stored measure. -/
+theorem copiedRead {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List RowEvent}
+    {dest : Place} {old : Owned}
+    (last : r.node.evs = r.node.evs.dropLast ++ [.update p fn args ws])
+    (cut : r.boundary r.node.evs.dropLast s prior)
+    (selected : resolvePlace r.R.tc r.b (r.R.val r.m r.f) r.store r.f.act p = some (.one dest))
+    (matched : updateMatches r.context (r.R.val r.m r.f) r.store r.f.act r.input
+      (stateBeforeLast r.context r.input r.node.evs) r.node.evs r.events p [dest] old = true)
+    (read : targetConsumed r.context p = false) :
+    r.store.get? dest = some (.owned old) ∧
+      ((∃ i, p.steps.getLast? = some (.measure i)) ∨
+        ∃ ty, r.b.placeTy r.R.tc p = some ty ∧
+          RowEdit.selectionPlaced r.R.tc s (r.R.rootTy r.st.frames s) ty (.one dest) = true) := by
+  obtain ⟨x, _, event, before, _, _, check, _, operand⟩ := targetAt (r := r) last cut
+  obtain ⟨_, _, _, _, typed⟩ := operand p rfl
+  have chosen : resolvePlace r.context.tc r.context.body (r.R.val r.m r.f) r.store r.f.act p =
+      some (.one dest) := selected
+  simp only [updateMatches, chosen, beq_self_eq_true, Bool.true_and] at matched
+  simp only [accessMatches, targetAccess, Bool.and_eq_true, beq_iff_eq] at check
+  have kind : x.access.kind = .read := by simpa [read] using check.1.1.1
+  have initial : stateBeforeLast r.context r.input r.node.evs = (r.captures r.node.evs.dropLast).input :=
+    (r.capturePositions r.node.evs.dropLast).2.2.1.symm
+  have count := (r.capturePositions r.node.evs.dropLast).2.1
+  simp only [read, Bool.false_eq_true, ↓reduceIte, initial, ← count] at matched
+  split at matched
+  · rename_i access value found get
+    have eq := Option.some.inj (found.symm.trans event)
+    subst access
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at matched
+    refine ⟨by rw [matched.2]; exact get, ?_⟩
+    have isRead : (x.access.kind == .read) = true := by rw [kind]; rfl
+    simp only [RowEdit.editTyped, isRead, ↓reduceIte, matched.1.2, before] at typed
+    split at typed
+    · rename_i i measure
+      exact .inl ⟨i, measure⟩
+    · obtain ⟨ty, type, placed⟩ := any_witness typed
+      exact .inr ⟨ty, type, placed⟩
+  · contradiction
+
 /-- Compare the operand that was actually read or taken. The control
 has already checked its exact single destination. Membership in the
 checked selection at the earlier cut suffices for both comparisons. -/

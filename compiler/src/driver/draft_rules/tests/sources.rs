@@ -743,38 +743,92 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
     assert!(verdict.is_ok(), "{verdict:?}");
 }
 
-/// [INV-2, CONST-2] The new checker judges no constant, so a constant whose
-/// type declares an invariant that only the new checker forms stops as
-/// unsupported, with that reason, whether or not its value breaks the
-/// invariant. One whose invariant the active checker forms is judged.
+/// [INV-2, REL-3, CONST-2] A constant's construction owes each invariant its
+/// struct declares, in every form the new checker forms one: a generic
+/// struct's, one of three data, a range clause, and one that reads another
+/// constant's element. Each is proved of the values the declaration gives or
+/// rejected at REL-6 at the construction, nested ones first.
 #[test]
-fn a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported() {
-    let below = |value: u64| {
-        format!(
-            "struct Below<T> {{
+fn a_constant_owes_the_invariants_its_values_type_declares() {
+    let declared = "const table: Array<u64, 3> =[4_u64, 8_u64, 15_u64];
+
+struct Pair {
+  low: u64;
+  high: u64;
+  invariant ordered(p): p.low <= p.high;
+}
+
+struct Below<T> {
   value: T;
   v: u64;
-  invariant small(below): below.v <= 9_u64;
-}}
+  invariant small(b): b.v <= 9_u64;
+}
 
-const low: Below<u8> = Below<u8>(value: 1_u8, v: {value}_u64);
-{MAIN}"
-        )
-    };
-    for value in [3, 99] {
-        let failure = judge(&below(value), RuleSet::Draft).expect_err("no checker judges the constant");
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{value}: {failure}");
-        let text = failure.to_string();
-        assert!(text.contains("UnjudgedConstantInvariant"), "{value}: {text}");
-        assert!(
-            text.contains("a constant whose type declares an invariant that only the new checker judges"),
-            "{value}: {text}"
-        );
+struct Split {
+  whole: u64;
+  left: u64;
+  right: u64;
+  invariant adds(s): s.left + s.right == s.whole;
+}
+
+struct Filled {
+  cells: Array<u64, 3>;
+  most: u64;
+  invariant(f): forall under(k in 0_u64..f^.cells.len): f^.cells[k] <= f^.most;
+}
+
+struct Fits {
+  size: u64;
+  invariant fits(f): f.size <= table[1_u64];
+}
+
+struct Two {
+  first: Pair;
+  second: Array<Pair, 2>;
+}
+
+";
+    let cases = [
+        ("Pair", "Pair(low: 2_u64, high: 3_u64)", "Pair(low: 3_u64, high: 2_u64)", "3_u64 <= 2_u64"),
+        ("Below<u8>", "Below<u8>(value: 1_u8, v: 9_u64)", "Below<u8>(value: 1_u8, v: 99_u64)", "99_u64 <= 9_u64"),
+        (
+            "Split",
+            "Split(whole: 5_u64, left: 2_u64, right: 3_u64)",
+            "Split(whole: 5_u64, left: 2_u64, right: 2_u64)",
+            "2_u64 + 2_u64 == 5_u64",
+        ),
+        (
+            "Filled",
+            "Filled(cells:[1_u64, 5_u64, 3_u64], most: 5_u64)",
+            "Filled(cells:[1_u64, 5_u64, 3_u64], most: 4_u64)",
+            "<= 4_u64",
+        ),
+        ("Fits", "Fits(size: 8_u64)", "Fits(size: 9_u64)", "9_u64 <= table[1_u64]"),
+        (
+            "Two",
+            "Two(first: Pair(low: 1_u64, high: 1_u64), second:[Pair(low: 0_u64, high: 1_u64), Pair(low: 6_u64, high: 7_u64)])",
+            "Two(first: Pair(low: 1_u64, high: 1_u64), second:[Pair(low: 0_u64, high: 1_u64), Pair(low: 8_u64, high: 7_u64)])",
+            "8_u64 <= 7_u64",
+        ),
+    ];
+    for (ty, holds, fails, instance) in cases {
+        let of = |value: &str| format!("{declared}const it: {ty} = {value};\n{MAIN}");
+        assert_accepted(&of(holds), RuleSet::Draft);
+        let source = of(fails);
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{ty}: {failure}");
+        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{ty}: {failure}");
+        assert!(fails.contains(at), "{ty}: {at}: {failure}");
+        assert!(failure.to_string().contains(instance), "{ty}: {failure}");
+        // Each change the repair names, carried out: `holds` above writes
+        // values that satisfy the invariant, and here no struct states it.
+        // The closed derivation has no counterexample to a range clause.
+        let values = if ty == "Filled" { "write values it follows from" } else { "write values that satisfy it" };
+        let repair = format!("{values}, or declare the constant with a struct that states no such invariant");
+        assert!(failure.to_string().contains(&repair), "{ty}: {failure}");
+        let plain = declared.lines().filter(|line| !line.starts_with("  invariant")).collect::<Vec<_>>().join("\n");
+        assert_accepted(&format!("{plain}\nconst it: {ty} = {fails};\n{MAIN}"), RuleSet::Draft);
     }
-    let plain = |value: u64| below(value).replace("Below<T>", "Below").replace("Below<u8>", "Below").replace("value: T;", "value: u8;");
-    assert_accepted(&plain(3), RuleSet::Draft);
-    let (failure, _) = rejected(&plain(99), RuleSet::Draft);
-    assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
 }
 
 /// [REL-3, REL-6] A range clause of the function's own contract that the

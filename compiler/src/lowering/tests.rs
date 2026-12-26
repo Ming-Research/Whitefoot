@@ -1891,7 +1891,7 @@ fn a_buffer_release_retains_its_owned_storage_type() {
 /// and `{STEP}` varied per case.
 pub(crate) fn byte_walk_source(middle: &str, step: &str) -> Vec<u8> {
     format!(
-        "fn main() -> status: std::process::ExitStatus pure {{\n  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);\n  let mark = 88_u8;\n  let seen = 0_u64;\n  let stop = data.inner.len;\n  let cursor = 0_u64;\n  loop @walk {{\n    let done = cursor >= stop;\n    if done {{\n      break @walk;\n    }}\n    let byte = data.inner[cursor];\n{middle}    set cursor = cursor +wrap {step};\n  }}\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        "fn main() -> status: std::process::ExitStatus pure {{\n  let fill = opaque_u8(value: 97_u8);\n  let data = box_array_filled::<u8>(count: 64_u64, value: fill);\n  let mark = 88_u8;\n  let seen = 0_u64;\n  let stop = data.inner.len;\n  let cursor = 0_u64;\n  loop @walk {{\n    let done = cursor >= stop;\n    if done {{\n      break @walk;\n    }}\n    let byte = data.inner[cursor];\n{middle}    set cursor = cursor +wrap {step};\n  }}\n  return std::process::exit_status(code: 0_u8);\n}}\n\nfn opaque_u8(value: u8) -> result: u8 pure {{\n  return value;\n}}\n"
     )
     .into_bytes()
 }
@@ -3580,7 +3580,6 @@ fn direct_run_places_emit_the_borrowed_element_address() {
 
 fn borrowed_access(values: &{storage}, item: u64, slot: u64) -> result: u64 writes(values) contract {{
   requires item < {outer_bound};
-  requires slot < {selector}.len;
 }} {{
   doc "Read and replace the same element through its bound range reference.";
   let part = &{selector};

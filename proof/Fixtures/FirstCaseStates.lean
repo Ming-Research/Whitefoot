@@ -51,6 +51,9 @@ The first case revisits one header. Here two joins alternate. Read the
 latest incoming edge of each join in its own activation [STATE-1, STATE-4]
 through the same interface as the coverage check. -/
 
+/-- The numbered points below are no overlap member's. -/
+instance : PointReading Nat := {}
+
 private def joinAt : Nat → Option String
   | 10 => some "a"
   | 20 => some "b"

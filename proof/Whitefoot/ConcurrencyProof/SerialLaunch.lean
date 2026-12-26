@@ -81,6 +81,10 @@ theorem Settled.commit (a : Settled m n) (e : List Effect) : Settled (Kernel.com
 theorem Settled.setStrand (m : Machine P) (st : Strand P) : Settled (m.setStrand st) m :=
   ⟨rfl, rfl, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl⟩
 
+theorem Settled.noteLaunch (m : Machine P) (x : StrandId) (k : Nat) (pt : P) :
+    Settled (m.noteLaunch x k pt) m :=
+  ⟨rfl, rfl, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl⟩
+
 /-- Events that are not the host's. -/
 theorem Settled.emit (m : Machine P) (y : StrandId) {ks : List EvKind}
     (quiet : ∀ k ∈ ks, SerialJoins.hostKind k = false) : Settled (m.emit y ks) m := by
@@ -112,11 +116,12 @@ theorem settled_order :
 /-- The launch in order and the taken one share what `Settled` names. -/
 theorem settled_launch (m : Machine P) {es : List (P × List (String × Held))} {ks : List EvKind}
     (quiet : ∀ k ∈ ks, SerialJoins.hostKind k = false) {o' : StrandId} {site' : Nat} {cells : List Cell}
-    {r : StrandReach} {st st' : Strand P} :
-    Settled (((inOrderMembers m o site 0 es).1.emit y ks).setStrand st)
-      ((startMembers m y o' site' cells r 0 es).1.setStrand st') :=
-  ((Settled.setStrand _ _).trans ((Settled.emit _ y quiet).trans (settled_order es 0 m))).trans
-    ((Settled.setStrand _ _).trans (settled_start es 0 m)).symm
+    {r : StrandReach} {st st' : Strand P} {x x' : StrandId} {k k' : Nat} {pt pt' : P} :
+    Settled ((((inOrderMembers m o site 0 es).1.emit y ks).noteLaunch x k pt).setStrand st)
+      (((startMembers m y o' site' cells r 0 es).1.noteLaunch x' k' pt').setStrand st') :=
+  ((Settled.setStrand _ _).trans ((Settled.noteLaunch _ _ _ _).trans
+      ((Settled.emit _ y quiet).trans (settled_order es 0 m)))).trans
+    ((Settled.setStrand _ _).trans ((Settled.noteLaunch _ _ _ _).trans (settled_start es 0 m))).symm
 
 end
 

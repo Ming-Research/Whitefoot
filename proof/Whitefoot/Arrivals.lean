@@ -1,4 +1,4 @@
-import Whitefoot.Interpreter
+import Whitefoot.PointReading
 import Whitefoot.State
 
 /-!
@@ -14,7 +14,9 @@ newest first, and every statement reads them from the start through
 `fromStart`. What an arrival reads of the arrivals before it, its
 activation's entry store, the edges its joins took and the places of the
 states its atomic statements opened, is kept in one pass
-over the machines (`arrivalRecords`), by strand and activation. The state
+over the machines (`arrivalRecords`), by strand and activation. A member of an
+overlap site is a statement of the activation that reached the site, so its
+arrivals are that activation's (`PointReading`). The state
 monitor of `lake exe runs` takes its arrivals from `stepArrivals` and keeps
 its own records as it runs; the statement of the first concurrent case
 (`FirstCase.lean`) reads its arrivals from `arrivalsOf`, and
@@ -145,21 +147,25 @@ structure ArrivalRecord (P : Type) where
   took : List (String × Nat)
   opened : List (String × Place)
 
+/-- The key of a frame's record: the strand and the activation the frame's
+arrival is read in, for an overlap member the one that reached the site. Every
+lookup of a frame's record takes it from here. -/
+def recordKey {P : Type} [PointReading P] (s : StrandId) (f : Frame P) : StrandId × ActId := (s, f.readAct)
+
 /-- The records of an execution's arrivals so far, by strand and activation,
 each pair once, in the order of their first arrivals. -/
 abbrev ArrivalState (P : Type) := List ((StrandId × ActId) × ArrivalRecord P)
 
-/-- The record of strand `s`'s activation `act`, if it has arrived. -/
-def ArrivalState.get {P : Type} (w : ArrivalState P) (s : StrandId) (act : ActId) :
-    Option (ArrivalRecord P) :=
-  (w.find? fun e => e.1 == (s, act)).map (·.2)
+/-- The record at a key, if that activation has arrived. -/
+def ArrivalState.get {P : Type} (w : ArrivalState P) (key : StrandId × ActId) : Option (ArrivalRecord P) :=
+  (w.find? fun e => e.1 == key).map (·.2)
 
-/-- The records with that of strand `s`'s activation `act` set to `r`: in
-place where the pair has one, after the others where it has none. -/
-def ArrivalState.put {P : Type} (w : ArrivalState P) (s : StrandId) (act : ActId) (r : ArrivalRecord P) :
+/-- The records with the one at a key set to `r`: in place where the key has
+one, after the others where it has none. -/
+def ArrivalState.put {P : Type} (w : ArrivalState P) (key : StrandId × ActId) (r : ArrivalRecord P) :
     ArrivalState P :=
-  if w.any fun e => e.1 == (s, act) then w.map fun e => if e.1 == (s, act) then ((s, act), r) else e
-  else w ++ [((s, act), r)]
+  if w.any fun e => e.1 == key then w.map fun e => if e.1 == key then (key, r) else e
+  else w ++ [(key, r)]
 
 /-- The edges joins took with join `j`'s set to the index `i`, none where
 `i` is none: in place where `j` has one, after the others where it has
@@ -178,34 +184,36 @@ def openedAfter (store : Store) (act : ActId) (pairs : List (String × String)) 
   pairs.foldl (fun os (r, x) => (referredPlace store act x).toList.map (r, ·) ++ os.filter (·.1 != r)) opened
 
 /-- The records after arrival `a`, in machine `m`. The record of the arrival's
-strand and activation begins with `m`'s store as its entry where it has none;
+strand and activation (`recordKey`) begins with `m`'s store as its entry where it has none;
 at a join point, the join took the edge from the activation's latest point;
 where that point enters an atomic statement's block, the statement's state is
 where its binding points in `m` (`openedAfter`, by the pairs `opens` gives the
-point); the arrival's point becomes the latest. -/
-def arrivalStep {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
+point); the arrival's point becomes the latest. An edge from an overlap
+member's return is its statement's, so the latest point is compared with a
+join's predecessors as its statement. -/
+def arrivalStep {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
     (w : ArrivalState P) (a : StepArrival P) (m : Machine P) : ArrivalState P :=
   let here := a.frame.point
   let next : ArrivalRecord P :=
-    match w.get a.strand a.frame.act with
+    match w.get (recordKey a.strand a.frame) with
     | none => { entry := m.store, last := here, took := [], opened := [] }
     | some r =>
       { entry := r.entry, last := here,
         took := match joinOf here with
-          | some j => setTook r.took j ((preds here).findIdx? (· == r.last))
+          | some j => setTook r.took j ((preds here).findIdx? (· == PointReading.statement r.last))
           | none => r.took,
-        opened := openedAfter m.store a.frame.act (opens r.last) r.opened }
-  w.put a.strand a.frame.act next
+        opened := openedAfter m.store a.frame.readAct (opens (PointReading.statement r.last)) r.opened }
+  w.put (recordKey a.strand a.frame) next
 
 /-- The records after the arrivals `as` of one step, into machine `m`, in
 order. -/
-def arrivalsInto {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
+def arrivalsInto {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
     (w : ArrivalState P) (as : List (StepArrival P)) (m : Machine P) : ArrivalState P :=
   as.foldl (fun w a => arrivalStep joinOf preds opens w a m) w
 
 /-- The records after each step of an execution, from machine `m` on to the
 machines `rest`, from the records `w` after the step into `m`. -/
-def recordsAfter {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
+def recordsAfter {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
     ArrivalState P → Machine P → List (Machine P) → List (ArrivalState P)
   | _, _, [] => []
   | w, m, m' :: rest =>
@@ -215,7 +223,7 @@ def recordsAfter {P : Type} [BEq P] (joinOf : P → Option String) (preds : P �
 /-- The records of an execution whose machines `l` lists from its start, in
 one pass over it: at index `j`, those after the arrivals of steps `0` to
 `j`. -/
-def arrivalRecords {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
+def arrivalRecords {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
     List (Machine P) → List (ArrivalState P)
   | [] => []
   | m₀ :: rest =>
@@ -225,21 +233,23 @@ def arrivalRecords {P : Type} [BEq P] (joinOf : P → Option String) (preds : P 
 /-- What STATE-1 reads of an arrival of strand `s` in frame `f` at machine `m`
 [STATE-1], from the records `w` after `m`'s step: the store there; the
 activation's entry store; the history `hist` reads of the trace; the place
-of each root (`placesAt`); and the edges its joins took. An activation with no
+of each root (`placesAt`); and the edges its joins took. Roots and record are
+those of the activation the frame's arrival is read in (`Frame.readAct`). An
+activation with no
 record has `m`'s store as its entry, has taken no edge and has opened no
 state. -/
-def arrivalRead {P : Type} (σ : StateSetting) (hist : Array Event → σ.History)
+def arrivalRead {P : Type} [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
     (referent : String → Option String) (w : Option (ArrivalState P)) (s : StrandId) (f : Frame P)
     (m : Machine P) : ArrivalAt σ :=
-  let r := w.bind fun w => w.get s f.act
+  let r := w.bind fun w => w.get (recordKey s f)
   let entry := (r.map (·.entry)).getD m.store
   { store := m.store, entry, history := hist m.trace,
-    place := placesAt entry ((r.map (·.opened)).getD []) f.act referent, took := fun j => r.bind fun r => r.took.lookup j }
+    place := placesAt entry ((r.map (·.opened)).getD []) f.readAct referent, took := fun j => r.bind fun r => r.took.lookup j }
 
 /-- The arrivals of an execution whose machines `l` lists from its start, each
 with its point and what STATE-1 reads of it, from the records after its
 step. -/
-def arrivalsOf {P : Type} [BEq P] (σ : StateSetting) (hist : Array Event → σ.History)
+def arrivalsOf {P : Type} [BEq P] [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
     (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
     (l : List (Machine P)) : List (P × ArrivalAt σ) :=
   let records := arrivalRecords joinOf preds opens l

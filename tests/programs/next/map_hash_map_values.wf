@@ -1,0 +1,98 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+alias HashMap = std::collections::hash_map::HashMap;
+alias HashMapKey = std::collections::hash_map::HashMapKey;
+alias hash_map_len = std::collections::hash_map::hash_map_len;
+alias hash_map_new = std::collections::hash_map::hash_map_new;
+alias hash_map_put = std::collections::hash_map::hash_map_put;
+alias hash_map_remove = std::collections::hash_map::hash_map_remove;
+
+const ceiling: u64 = 8_u64;
+
+const names: Array<u8, 1> =[109_u8];
+
+struct Keys {
+  seed: u64;
+}
+
+fn key_hash(env: &Keys, key: &u64) -> result: u64 reads(key) {
+  return key^;
+}
+
+fn key_equal(env: &Keys, left: &u64, right: &u64) -> result: Bool reads(left), reads(right) {
+  return left^ == right^;
+}
+
+binding Key : HashMapKey<u64, Keys> {
+  hash = key_hash;
+  equal = key_equal;
+}
+
+struct Store {
+  table: ConcurrentHashMap<HashMap<u64, u64, ceiling>>;
+  sequence: u64;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Keeps the library's hash map as the value of an entry of a map field, and puts and removes pairs in it there. The status is 0, or the code of the first wrong observation.";
+  let keys = Keys(seed: 0_u64);
+  let entries = map_new::<HashMap<u64, u64, ceiling>>(capacity: 1_u64);
+  let initial = Store(table: move entries, sequence: 0_u64);
+  let store = shared_new::<Store>(value: move initial);
+  let name = &names[0_u64..1_u64];
+  atomic s = &store {
+    let pairs = hash_map_new::<u64, u64, ceiling>(capacity: 8_u64);
+    set s^.table[name] = Some<HashMap<u64, u64, ceiling>>(value: move pairs);
+  }
+  let code = 0_u8;
+  for @fill (key in 1_u64..6_u64) {
+    let number = key +wrap 100_u64;
+    atomic s = &store {
+      set s^.sequence = s^.sequence +wrap 1_u64;
+      match s^.table[name] {
+        Some(value: pairs) => {
+          let outcome = hash_map_put::<Key, u64, ceiling>(map: pairs, key: key, value: number, env: &keys);
+          match outcome {
+            HashMapInserted() => {
+            }
+            HashMapReturned(reason: why, pair: returned) => {
+              set code = 1_u8;
+            }
+          }
+        }
+        None() => {
+          set code = 2_u8;
+        }
+      }
+    }
+  }
+  let probe = 3_u64;
+  atomic s = &store {
+    if s^.sequence != 5_u64 {
+      set code = 3_u8;
+    }
+    match s^.table[name] {
+      Some(value: pairs) => {
+        let removed = hash_map_remove::<Key, u64, ceiling>(map: pairs, key: &probe, env: &keys);
+        match removed {
+          Some(value: gone) => {
+            if gone.value != 103_u64 {
+              set code = 4_u8;
+            }
+          }
+          None() => {
+            set code = 5_u8;
+          }
+        }
+        let left = hash_map_len::<u64, u64, ceiling>(map: pairs);
+        if left != 4_u64 {
+          set code = 6_u8;
+        }
+      }
+      None() => {
+        set code = 7_u8;
+      }
+    }
+  }
+  return exit_status(code: code);
+}

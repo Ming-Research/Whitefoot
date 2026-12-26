@@ -638,15 +638,14 @@ theorem rel_snoc_last (q : Path) (i : Nat) :
     (q ++ [i]).getLast? = some i ∧ (q ++ [i]).dropLast = q := by
   simp
 
-/-- A place that holds a value in a store whose every root exists exists and
-holds a value. -/
-theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
-    (hroot : ∀ r, (s.root? r).isSome = true → s.rootExists r = true)
+/-- A place that holds a value and whose root exists exists and holds a
+value. -/
+theorem rel_placeExists_of_root {s : Store} {p : Place} {v : Owned} (hre : s.rootExists p.root = true)
     (h : s.get? p = some (.owned v)) : s.placeExists p = true ∧ s.holds p = true := by
   obtain ⟨r, path⟩ := p
   obtain ⟨v0, h0, hv⟩ := rel_get?_owned h
   refine ⟨?_, by simp [Store.holds, h]⟩
-  have hre : s.rootExists r = true := hroot r (by simp [h0])
+  have hre : s.rootExists r = true := hre
   have hpre : ((List.range path.length).all fun n => s.holds ⟨r, path.take n⟩) = true := by
     rw [List.all_eq_true]
     intro n _
@@ -692,6 +691,14 @@ theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
       | float w x => simp [Owned.at?] at hv2
       | unit => simp [Owned.at?] at hv2
       | handle o => simp [Owned.at?] at hv2
+
+/-- A place that holds a value in a store whose every root exists exists and
+holds a value. -/
+theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
+    (hroot : ∀ r, (s.root? r).isSome = true → s.rootExists r = true)
+    (h : s.get? p = some (.owned v)) : s.placeExists p = true ∧ s.holds p = true := by
+  obtain ⟨v0, h0, _⟩ := rel_get?_owned h
+  exact rel_placeExists_of_root (hroot _ (by simp [h0])) h
 
 /-- REL-4 against the machine. -/
 theorem definedReadIsMachineRead : DefinedReadIsMachineRead := by

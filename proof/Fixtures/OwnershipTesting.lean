@@ -752,7 +752,7 @@ def rangeCall (hi : Nat) : Lowered :=
 
 def changedRanges : List Lowered :=
   [changePassedRef (rangeCall 0) 4 (fun
-      | .range b [] ks => .range (b.below [Layout.slots]) [] ks
+      | .range b [] ks => .range (b.below [Layout.slots]).run [] ks
       | h => h),
     changePassedRef (rangeCall 2) 4 (fun
       | .range b [x, _] ks => .range b [x, x] ks
@@ -796,6 +796,7 @@ def table (moving : Bool) : TypeCells T :=
     elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
     subscript := fun _ => { reads := false, injective := true, slot := fun _ _ i => i }
     handle := fun _ => false
+    keySet := fun _ => false
     segmented := fun t => t == "Segments<u64>"
     segmentExtent := fun _ => extent moving }
 
@@ -828,7 +829,7 @@ def program : Lowered :=
   let call : Row Pt → Row Pt := fun
     | .read r _ => .read r fun
       | .ref q _ =>
-        let args := bindingsOf (some writer) [.range q [q.below [Layout.slots, 0]]]
+        let args := bindingsOf (some writer) [.range q.run [q.below [Layout.slots, 0]]]
         .read (q.below [Layout.bounds]) fun _ => .finish (.call (1, 0) args [] (0, 5))
       | _ => .outside "the cursor holds no place"
     | _ => .outside "the call did not read its cursor"
@@ -1014,7 +1015,7 @@ def twoSegments (second : Nat) : Lowered :=
       | .ref x => .read (x.below [Layout.bounds]) fun _ => .read r fun
         | .ref y =>
           let args := bindingsOf (some cb)
-            [.range x [x.below [Layout.slots, 0]], .range y [y.below [Layout.slots, second]]]
+            [.range x.run [x.below [Layout.slots, 0]], .range y.run [y.below [Layout.slots, second]]]
           .read (y.below [Layout.bounds]) fun _ => .finish (.call (1, 0) args [] (0, 5))
         | _ => .outside "the second argument did not read a reference"
       | _ => .outside "the first argument did not read a reference"
@@ -1295,7 +1296,7 @@ def waitingArgumentKinds : Option (List Bool) := do
   let base := Place.binding outer.act "w"
   let without := (m.store.setRoot (.binding g.act (tempName "arg" 1)) none).setRoot
     (.binding g.act (tempName "arg" 2)) none
-  let values : List (Option Held) := [none, some (.owned (u 7)), some (.ref base), some (.range base [])]
+  let values : List (Option Held) := [none, some (.owned (u 7)), some (.ref base), some (.range base.run [])]
   return values.map fun h =>
     let store := without.setRoot (.binding g.act (tempName "arg" 2)) h
     waitsHeld cells interveningRead.prog interveningRead.pr store 1 g.point.2 g.act 2 f.act f.dests
@@ -1464,8 +1465,8 @@ def reversedOrder : Option (List Bool) := do
   let changed := fun name h =>
     olderFramesOutside (m.store.setRoot (.binding g.act name) (some h)) f [g, outer]
   return [olderFramesOutside m.store f [g, outer], olderFramesOutside m.store g [outer],
-    changed "r" (.ref young), changed (entryName "p") (.range young []),
-    changed (tempName "arg" 0) (.range localPlace [young]),
+    changed "r" (.ref young), changed (entryName "p") (.range young.run []),
+    changed (tempName "arg" 0) (.range localPlace.run [young]),
     olderFramesOutside m.store { f with dests := [young] } [g, outer],
     olderFramesOutside m.store f [g, { outer with dests := [young] }],
     olderFramesOutside m.store f [{ g with act := f.act }, outer]]
@@ -1942,23 +1943,25 @@ example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAg
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) : HandlesEndedOrKept m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg).2.1
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) :
+    HandlesEndedOrKept m :=
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg hc).2.1
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R)
     (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg).2.1.allEnded acyclic
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg hc).2.1.allEnded acyclic
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
     (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) : AllHandlesEnded m :=
-  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq m hm hr he hs hg
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) :
+    AllHandlesEnded m :=
+  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq m hm hr he hs hg hc
 
 /-- info: 'Kernel.releasedExactlyOnce_of_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -2746,11 +2749,9 @@ the destination, or the destination itself. The callee's entry agrees: the
 destination keeps its value, and no place strictly inside it is a reached
 entry target the update takes.
 
-The model's program form lets a copy update's destination be only primitive
-(`resultsLandDead`), so no reference argument selects a place strictly inside
-it: `copyInsidePair` is the program form's refusal of a `Pair` destination
-with a field passed, and `copyInside` passes the primitive destination
-itself. -/
+A destination of a struct type has places strictly inside it, and
+`copyInsidePair` passes a reference to one. In `copyInside` the destination
+is primitive and is itself what the reference selects. -/
 
 /-- `f(&r, &r.s, &r.s.n)` with `f(p: &R, x: &S, y: &u64) writes(y) reads(x.c)`,
 here `R` is `Deep`, `S` its field `Outer`, `n` the second field of `Outer`
@@ -2815,21 +2816,17 @@ def copyInsidePair : Lowered :=
         nd [.read (via "q")] [1],
         nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
 
-#eval expectEq "copyNested, copyInside: rejections, missing premises, realization, exit and findings"
-  ([copyNested, copyInside].map fun L =>
+#eval expectEq "copyNested, copyInside, copyInsidePair: rejections, missing premises, realization, exit and findings"
+  ([copyNested, copyInside, copyInsidePair].map fun L =>
     let r := checkRun L
     (rejectionsOf L, premisesMissed L, realizedThroughout r, r.exit, r.findings.map (·.1)))
-  (List.replicate 2 ([], [], true, some 0, []))
+  (List.replicate 3 ([], [], true, some 0, []))
 #guard runPremises copyNested && cleanRun copyNested
 #guard runPremises copyInside && cleanRun copyInside
-#eval expectEq "h's entry past a copy update's destination, around and at a passed place"
-  ([copyNested, copyInside].map fun L => (waitingAt L (2, 0)).map fun (b, _, a) => (b, a))
-  [some (true, []), some (true, [])]
-#eval expectEq "copyInsidePair: the judgment, the nodes' form and the results' landing"
-  (Kernel.accepted cells copyInsidePair.pr copyInsidePair.prog, unformedNodes copyInsidePair,
-    resultsLandDead cells copyInsidePair.pr copyInsidePair.prog,
-    programFormed cells copyInsidePair.pr copyInsidePair.prog)
-  (true, [], false, false)
+#guard runPremises copyInsidePair && cleanRun copyInsidePair
+#eval expectEq "h's entry past a copy update's destination, around, at and inside a passed place"
+  ([copyNested, copyInside, copyInsidePair].map fun L => (waitingAt L (2, 0)).map fun (b, _, a) => (b, a))
+  [some (true, []), some (true, []), some (true, [])]
 
 /-! ## A return to an update of a place nested in an older frame [OP-12, FN-3]
 

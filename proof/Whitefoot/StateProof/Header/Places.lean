@@ -273,9 +273,11 @@ theorem one_kept {a b : Owned} {i j : Nat} {r : Path} {x y : Option Owned} (h : 
     rw [← (setAt_shape h).2]
     simpa [Owned.setAt, Owned.partCount, set?_isSome] using hi
   case keyed s =>
-    rcases setAt_tag h with ⟨t, ht, _⟩ | ⟨_, _, _, rfl⟩
+    rcases setAt_tag h with ⟨t, ht, _⟩ | ⟨m, n, eq, rfl⟩
     · simp [Owned.tag?] at ht
-    · simpa [Owned.setAt, Sparse.set?] using hi
+    · obtain rfl : s = m := by cases eq; rfl
+      have kept := setAt_numbers h
+      simpa [Owned.setAt, Sparse.set?, kept] using hi
   all_goals simp [Owned.setAt] at h
 
 /-- A part of a value stays one where another is set, or one below it. -/
@@ -1355,11 +1357,10 @@ theorem Enough.step {n i : Nat} {o w : Owned} (h : o.at? [i] = some w) (he : Eno
       cases hf : s.find? i with
       | none =>
         rw [hf] at h
-        have h : some (Owned.agg false 0 .nil) = some w := h
+        have h : some (Sparse.absent s.numbers i) = some w := h
         cases h
         refine ⟨n - 1, by omega, .inr fun j => ?_⟩
-        rw [at_part]
-        simp [Parts.get?]
+        cases s.numbers <;> simp [Sparse.absent, Owned.at?, Parts.get?]
       | some ps =>
         rw [hf] at h
         have hs := RowHeldFit.find_size s i ps hf

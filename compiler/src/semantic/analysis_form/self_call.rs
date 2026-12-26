@@ -1,0 +1,190 @@
+//! [CALL-6] The body by which the new checker judges a declaration's
+//! contract, whether or not the declaration has one of its own: one call of
+//! the declaration on its own parameters, whose result it returns; and the
+//! empty body by which it judges a goal over a constant's value.
+
+use std::sync::Arc;
+
+use super::super::SemanticCompilerFailure;
+use super::super::entailment::EntailmentCallee;
+use super::super::kernel::derive::Shortcuts;
+use super::super::kernel::sources::contracts::ContractTable;
+use super::super::kernel::sources::{self, Sources};
+use super::super::kernel::sources::contradiction::{self, Judged};
+use super::super::model::{
+    CheckedConstant, CheckedExpression, CheckedFunction, CheckedNominal, CheckedStatement, CheckedType, CheckedValue,
+    DerivedConst, FunctionId,
+};
+use super::super::places::{PlaceSets, Places, ResolvedPlace};
+use super::{AnalysisInputs, ConstGenericNames, SourceNames, Taken, build, validated};
+use crate::ir::IrFunction;
+use crate::{DeclarationId, NodePath};
+
+/// What the judgment of a contract reads beside its declaration, as
+/// [`AnalysisInputs`] has it.
+pub(crate) struct ContractInputs<'a> {
+    pub(crate) callees: &'a [EntailmentCallee],
+    pub(crate) contracts: &'a ContractTable,
+    pub(crate) constants: &'a [CheckedConstant],
+    pub(crate) nominals: &'a [CheckedNominal],
+    pub(crate) elements: &'a [CheckedType],
+    pub(crate) derived_consts: &'a [DerivedConst],
+    /// Whether the build supplies a function's definition [SCOPE-3].
+    pub(crate) supplied: &'a (dyn Fn(FunctionId) -> bool + Sync),
+}
+
+/// What the judgment of a declaration's contract gave.
+#[derive(Clone, Debug)]
+pub(crate) enum ContractRun {
+    Judged(Judged),
+    /// The call or its state did not form.
+    Unbuilt,
+}
+
+/// Judges the contract the table of `inputs` holds for `function`, declared
+/// at `declaration`. Of `function` it reads the identity, the parameters, the
+/// results and the requirements.
+pub(crate) fn judge_contract(
+    function: &CheckedFunction,
+    declaration: &NodePath,
+    inputs: &ContractInputs<'_>,
+) -> Result<ContractRun, SemanticCompilerFailure> {
+    unnamed(inputs, |inputs| {
+        let calling = calling_itself(function, declaration);
+        let Ok(form) = build(&calling, inputs) else {
+            return Ok(ContractRun::Unbuilt);
+        };
+        validated(&calling, &form)?;
+        Ok(contradiction::judge(&calling, &form, inputs).map_or(ContractRun::Unbuilt, ContractRun::Judged))
+    })
+}
+
+/// The analysis phase of a body that only returns, for the item `declaration`
+/// at `node`, which has none: the state of its entry holds no fact, so a goal
+/// judged there follows from its own values alone. It is of the function
+/// [`ALONE`], whose row is [`alone`]'s.
+pub(crate) fn empty_form(
+    declaration: DeclarationId,
+    node: &NodePath,
+    inputs: &ContractInputs<'_>,
+) -> Result<IrFunction, SemanticCompilerFailure> {
+    let function = CheckedFunction {
+        body: Some(vec![CheckedStatement::Return {
+            node_path: node.clone(),
+            value: CheckedExpression::Constant(CheckedValue::Unit),
+            drops: Vec::new(),
+        }]),
+        ..CheckedFunction::declared(ALONE, declaration, crate::ModuleId::BUNDLE_ROOT, "", CheckedType::Unit)
+    };
+    unnamed(inputs, |inputs| {
+        let form = build(&function, inputs)?;
+        validated(&function, &form)?;
+        Ok(form)
+    })
+}
+
+/// The function of an [`empty_form`], which no function of the unit calls.
+pub(crate) const ALONE: FunctionId = FunctionId(0);
+
+/// The callee rows an [`empty_form`] is built with: its own.
+pub(crate) fn alone() -> [EntailmentCallee; 1] {
+    [EntailmentCallee::from_signature(std::iter::empty(), &[], None)]
+}
+
+/// `judge` with `inputs` and no names: a judgment that spells nothing and
+/// answers no record reads none.
+fn unnamed<T>(inputs: &ContractInputs<'_>, judge: impl FnOnce(&AnalysisInputs<'_>) -> T) -> T {
+    judge(&AnalysisInputs {
+        callees: inputs.callees,
+        contracts: inputs.contracts,
+        rule_set: crate::RuleSet::Draft,
+        constants: inputs.constants,
+        #[cfg(test)]
+        cancel_state: None,
+        nominals: inputs.nominals,
+        elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
+        names: SourceNames {
+            node: &|_: &NodePath| -> Option<String> { None },
+            #[cfg(test)]
+            location: &|_: &NodePath| None,
+            taken: &|_: FunctionId| Taken::default(),
+            function: &|_: FunctionId| -> Option<String> { None },
+            module: &|_: crate::ModuleId| -> Option<String> { None },
+            supplied: inputs.supplied,
+            judged_at_template: &|_: FunctionId| false,
+            const_generics: &ConstGenericNames::default(),
+        },
+    })
+}
+
+/// The fact sources of `function`, declared at `declaration`, over that body:
+/// where the table of `inputs` holds a requirement as one without a record,
+/// they judge what it reads at the entry [REL-3, REL-4]. `None` where the call
+/// or its state does not form.
+pub(crate) fn judge_entry(
+    function: &CheckedFunction,
+    declaration: &NodePath,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<Option<Sources>, SemanticCompilerFailure> {
+    let mut calling = calling_itself(function, declaration);
+    calling.requirements.retain(|requirement| requirement.subject.is_some());
+    let Ok(form) = build(&calling, inputs) else {
+        return Ok(None);
+    };
+    validated(&calling, &form)?;
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
+    Ok(judged.ok().map(|(sources, _)| sources))
+}
+
+/// `function` with that body and no obligation.
+fn calling_itself(function: &CheckedFunction, declaration: &NodePath) -> CheckedFunction {
+    let sets = Arc::<PlaceSets>::default();
+    let mut reference_origins = Vec::new();
+    for parameter in &function.parameters {
+        let index = parameter.binding.0 as usize;
+        if reference_origins.len() <= index {
+            reference_origins.resize_with(index + 1, Places::default);
+        }
+        if parameter.mode.is_reference() {
+            reference_origins[index] = sets.one(&ResolvedPlace::binding(parameter.binding));
+        }
+    }
+    let call = CheckedExpression::UserCall {
+        function: function.id,
+        tail_transfer: false,
+        formal_effects: None,
+        formal_contract: None,
+        call: declaration.clone(),
+        argument_nodes: function.parameters.iter().map(|parameter| parameter.node_path.clone()).collect(),
+        arguments: function
+            .parameters
+            .iter()
+            .map(|parameter| CheckedExpression::Binding {
+                carrier: parameter.node_path.clone(),
+                binding: parameter.binding,
+                ty: parameter.ty,
+                consume_root: false,
+            })
+            .collect(),
+        actual_captures: Vec::new(),
+        goal_arguments: Vec::new(),
+        goal_regions: Vec::new(),
+        requirements: Vec::new(),
+        routed_requirements: Vec::new(),
+        result: function.result,
+        result_borrow: None,
+    };
+    CheckedFunction {
+        parameters: function.parameters.clone(),
+        result_mode: function.result_mode,
+        requirements: function.requirements.clone(),
+        body: Some(vec![CheckedStatement::Return {
+            node_path: declaration.clone(),
+            value: call,
+            drops: Vec::new(),
+        }]),
+        reference_origins,
+        ..CheckedFunction::declared(function.id, function.declaration, function.module, &function.name, function.result)
+    }
+}

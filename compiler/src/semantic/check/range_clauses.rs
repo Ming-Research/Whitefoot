@@ -20,15 +20,15 @@ use aggregate::RangeOperand;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
-use crate::syntax::views::PlaceSuffix;
+use crate::syntax::views::{PlaceSuffix, RelationForm};
 use crate::{
     DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
-    SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
+    SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
 };
 
 use super::super::model::{
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, IntegerType,
-    MeasureCell, WindowShape,
+    MeasureCell, MovedClause, WindowShape,
 };
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::super::range_facts::{
@@ -38,7 +38,8 @@ use super::super::range_facts::{
     RangeComparison,
 };
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, recorded_optional};
+use super::ensures::ResultDatum;
+use super::relation_shadow::{Judged, RelationSite, range_formed};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -123,21 +124,14 @@ impl Checker<'_, '_> {
             .tree
             .children_with(clause, Production::RangeBinder)?
         {
-            let endpoints = self
-                .types
-                .declarations
-                .tree
-                .children_with(binder, Production::Atom)?;
-            let [start, end] = endpoints.as_slice() else {
-                return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-            };
+            let [start, end] = self.types.declarations.tree.range_ends(binder)?;
             // A binder's endpoints see the binders before it and never itself.
             let start = self
-                .range_atom(context, *start, bindings, &names)?
-                .integer(self, *start, &names)?;
+                .range_end(context, start, bindings, &names)?
+                .integer(self, start, &names)?;
             let end = self
-                .range_atom(context, *end, bindings, &names)?
-                .integer(self, *end, &names)?;
+                .range_end(context, end, bindings, &names)?
+                .integer(self, end, &names)?;
             let bound = self
                 .types
                 .declarations
@@ -163,7 +157,7 @@ impl Checker<'_, '_> {
         let colon_start = usize::try_from(tree.token_subcoordinate(colon, 0, 1)?.start().value())
             .map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
         let mut relations = Vec::new();
-        for relation in tree.children_with(clause, Production::RangeRelation)? {
+        for relation in tree.range_relations(clause)? {
             relations.push((relation, tree.byte_range(relation)?.0 < colon_start));
         }
         let mut guards = Vec::new();
@@ -212,11 +206,16 @@ impl Checker<'_, '_> {
     /// function's postconditions, in source order: each range postcondition,
     /// which the range judgment owes at the function's exits, and each
     /// [FN-9] relation whose two sides are range terms.
+    ///
+    /// The active formation names one field of a route, so a clause of
+    /// several is the new formation's alone: its range clause joins `moved`,
+    /// and it gives no range fact here.
     pub(super) fn check_range_postconditions(
         &mut self,
         context: FunctionContext<'_, '_>,
         selectors: &[CheckedPostconditionSelector],
         bindings: &HashMap<DeclarationId, LocalBinding>,
+        moved: &mut Vec<MovedClause>,
     ) -> Result<Vec<CheckedRangePostcondition>, CheckStop> {
         let FunctionContext {
             check_context,
@@ -235,7 +234,10 @@ impl Checker<'_, '_> {
                 .iter()
                 .position(|record| record.block == selector.block)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let datums = Checker::postcondition_result_datums(&records[index], function, selector);
+            let several_fields = records[index].fields.len() > 1;
+            let datums =
+                self.types
+                    .postcondition_result_datums(&records[index], function, selector)?;
             let check_context = &CheckContext {
                 active_postcondition: Some(super::PostconditionCheckContext {
                     record: index,
@@ -283,8 +285,17 @@ impl Checker<'_, '_> {
                     range,
                     Some(selector),
                 );
-                let formed = self.check_range_clause(context, range, bindings);
-                if let Some(clause) = recorded_optional(shadow, formed)? {
+                let formed = if several_fields {
+                    self.types.declarations.unsupported(
+                        crate::semantic::UnsupportedSemanticFeature::RelationForm,
+                        range,
+                    )
+                } else {
+                    self.check_range_clause(context, range, bindings)
+                };
+                let settled =
+                    self.postcondition_outcome(context, selector, bindings, range_formed(shadow, formed), moved)?;
+                if let Some(clause) = settled.flatten() {
                     out.push(CheckedRangePostcondition {
                         clause,
                         route,
@@ -292,11 +303,8 @@ impl Checker<'_, '_> {
                         owed: true,
                     });
                 }
-            } else if let Some(expression) = self
-                .types
-                .declarations
-                .tree
-                .first_child_with(clause, Production::ClauseExpr)?
+            } else if !several_fields
+                && let Some(expression) = self.types.declarations.tree.relation(clause)?
                 && let Some(clause) = self.range_relation_clause(context, expression, bindings)?
             {
                 out.push(CheckedRangePostcondition {
@@ -325,17 +333,21 @@ impl Checker<'_, '_> {
             ..RangeNames::default()
         };
         let tree = &self.types.declarations.tree;
-        let Some(operator) = tree.first_child_with(expression, Production::ClauseOp)? else {
+        let RelationForm::Comparison {
+            left,
+            operator,
+            right,
+        } = tree.relation_form(expression)?
+        else {
             return Ok(None);
         };
-        if tree
-            .first_child_with(operator, Production::CompareOp)?
-            .is_none()
-        {
-            return Ok(None);
-        }
-        let relation = match self.range_comparison(context, expression, operator, bindings, &names)
-        {
+        let relation = match self.range_comparison(
+            context,
+            expression,
+            [left, operator, right],
+            bindings,
+            &names,
+        ) {
             Ok(relation) => relation,
             Err(CheckStop::Issue(_)) => return Ok(None),
             Err(stop) => return Err(stop),
@@ -362,8 +374,8 @@ impl Checker<'_, '_> {
     /// The draft's [REL-4] says that a guard's or a conclusion's read owes
     /// nothing, and its [REF-2] refuses every use of an invalid reference;
     /// until #2036 settles which holds there, the draft's rules let it pass.
-    fn range_read_needs_valid_reference(&self, names: &RangeNames) -> bool {
-        !names.in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
+    pub(super) fn range_read_needs_valid_reference(&self, in_relation: bool) -> bool {
+        !in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// How the function's type parameters stand in its range clauses.
@@ -425,6 +437,15 @@ impl Checker<'_, '_> {
         };
         names.iterations.insert(first.id(), 0);
         names.iterations.insert(second.id(), 1);
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: Some([first.id(), second.id()]),
+            binder: None,
+        };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
         let mut uses = Vec::new();
         for step in self
             .types
@@ -434,14 +455,9 @@ impl Checker<'_, '_> {
         {
             // [PRF-1] The draft's certificate also takes a comparison and a
             // multiplied one; the new checker reads them from the written
-            // steps.
+            // steps, and what they read is judged here.
             if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-                let premise = self
-                    .types
-                    .declarations
-                    .tree
-                    .first_child_with(step, Production::UsePremise)?
-                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                let premise = self.types.declarations.tree.step_premise(step)?;
                 if self
                     .types
                     .declarations
@@ -449,6 +465,9 @@ impl Checker<'_, '_> {
                     .first_child_with(premise, Production::AtomList)?
                     .is_none()
                 {
+                    if self.types.declarations.tree.first_child_with(premise, Production::AffineExpr)?.is_some() {
+                        self.judge_premise_reads(site, judged(premise))?;
+                    }
                     continue;
                 }
             }
@@ -465,12 +484,7 @@ impl Checker<'_, '_> {
                     "write each instance as its own `use NAME(arguments);` step",
                 );
             }
-            let premise = self
-                .types
-                .declarations
-                .tree
-                .first_child_with(step, Production::UsePremise)?
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            let premise = self.types.declarations.tree.step_premise(step)?;
             let Some(list) = self
                 .types
                 .declarations
@@ -493,8 +507,11 @@ impl Checker<'_, '_> {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             };
             // [RANGE-1] a use of a fact that states nothing at this concrete
-            // instance instantiates nothing.
+            // instance instantiates nothing, and one of a fact the new
+            // checker alone judges is that checker's: only what the step's
+            // values read is judged here.
             if self.body.unformed_range_facts.contains(&declaration) {
+                self.judge_premise_reads(site, judged(premise))?;
                 continue;
             }
             let Some(arity) = facts.get(&declaration).copied() else {
@@ -807,54 +824,37 @@ impl Checker<'_, '_> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         names: &RangeNames,
     ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
-        if let Some(variant) = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(node, Production::RangeVariant)?
-        {
-            return self.range_variant(context, node, variant, bindings, names);
+        match self.types.declarations.tree.relation_form(node)? {
+            RelationForm::Variant {
+                operand,
+                named,
+                negated,
+            } => {
+                let operand = self.range_expression(context, operand, bindings, names)?;
+                let name = self
+                    .types
+                    .declarations
+                    .deferred_use_at(named, crate::DeferredUseRole::TestedVariant)?
+                    .spelling()
+                    .to_owned();
+                // e's versioned tag [RANGE-2] compared with V's
+                // declaration-order number.
+                operand.variant_relation(self, node, &name, negated)
+            }
+            RelationForm::Unchanged(selection) => {
+                self.range_unchanged(context, node, selection, bindings, names)
+            }
+            RelationForm::Comparison {
+                left,
+                operator,
+                right,
+            } => self.range_comparison(context, node, [left, operator, right], bindings, names),
+            RelationForm::Affine(_) | RelationForm::Domain { .. } | RelationForm::Truth { .. } => {
+                self.types
+                    .declarations
+                    .unsupported(UnsupportedSemanticFeature::RelationForm, node)
+            }
         }
-        if self
-            .types
-            .declarations
-            .tree
-            .has_fixed(node, FixedTerminal::Unchanged)?
-        {
-            return self.range_unchanged(context, node, bindings, names);
-        }
-        self.range_comparison(context, node, node, bindings, names)
-    }
-
-    /// [RANGE-1] `e is V` or `e is not V` in the guard or conclusion `node`:
-    /// e's versioned tag [RANGE-2] compared with V's declaration-order number.
-    fn range_variant(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        node: NodeId,
-        variant: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        names: &RangeNames,
-    ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
-        let expression = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(node, Production::AffineExpr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let operand = self.range_expression(context, expression, bindings, names)?;
-        let negated = self
-            .types
-            .declarations
-            .tree
-            .has_fixed(variant, FixedTerminal::Not)?;
-        let name = self
-            .types
-            .declarations
-            .deferred_use_at(variant, crate::DeferredUseRole::TestedVariant)?
-            .spelling()
-            .to_owned();
-        operand.variant_relation(self, node, &name, negated)
     }
 
     /// [RANGE-1] form opaque identity of one exit selection and its entry selection.
@@ -862,6 +862,7 @@ impl Checker<'_, '_> {
         &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
+        selection: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         names: &RangeNames,
     ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
@@ -873,9 +874,8 @@ impl Checker<'_, '_> {
                 "state unchanged in an ensures forall conclusion",
             );
         }
-        let mut selected = node;
+        let mut selected = selection;
         for production in [
-            Production::AffineExpr,
             Production::AffineTerm,
             Production::AffineFactor,
             Production::Atom,
@@ -953,30 +953,16 @@ impl Checker<'_, '_> {
         }])
     }
 
-    /// One comparison of two range terms: the `affine_expr` children of
-    /// `node` around the `compare_op` under `operator`.
+    /// The comparison at `node` of two range terms: its left side, its
+    /// `compare_op` and its right side.
     fn range_comparison(
         &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
-        operator: NodeId,
+        [left, operator, right]: [NodeId; 3],
         bindings: &HashMap<DeclarationId, LocalBinding>,
         names: &RangeNames,
     ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
-        let expressions = self
-            .types
-            .declarations
-            .tree
-            .children_with(node, Production::AffineExpr)?;
-        let [left, right] = expressions.as_slice() else {
-            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-        };
-        let operator = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(operator, Production::CompareOp)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let [token] = self
             .types
             .declarations
@@ -994,9 +980,23 @@ impl Checker<'_, '_> {
             b">=" => RangeComparison::GreaterEqual,
             _ => return Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         };
-        let left = self.range_expression(context, *left, bindings, names)?;
-        let right = self.range_expression(context, *right, bindings, names)?;
+        let left = self.range_expression(context, left, bindings, names)?;
+        let right = self.range_expression(context, right, bindings, names)?;
         self.range_comparison_operands(context, node, comparison, left, right, names)
+    }
+
+    /// One end of a bound variable's range [`crate::syntax::views::SyntaxView::range_ends`].
+    fn range_end(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        names: &RangeNames,
+    ) -> Result<RangeOperand, CheckStop> {
+        match self.types.declarations.tree.production(node)? {
+            Production::Atom => self.range_atom(context, node, bindings, names),
+            _ => self.range_expression(context, node, bindings, names),
+        }
     }
 
     fn range_expression(
@@ -1200,7 +1200,9 @@ impl Checker<'_, '_> {
         {
             // [FN-9] the routed ordinal's whole-value binder supplies no
             // datum in its own clause.
-            let Some((ordinal, ty)) = Checker::active_result_datum(check_context, &spelling) else {
+            let Some(&ResultDatum { ordinal, ty, .. }) =
+                Checker::active_result_datum(check_context, &spelling)
+            else {
                 return self
                     .types
                     .declarations
@@ -1304,7 +1306,7 @@ impl Checker<'_, '_> {
                 self.types.declarations.tree.place_suffix(*first)?,
                 PlaceSuffix::Dereference
             )
-            && self.range_read_needs_valid_reference(names)
+            && self.range_read_needs_valid_reference(names.in_relation)
         {
             self.check_reference_valid(local, place)?;
         }

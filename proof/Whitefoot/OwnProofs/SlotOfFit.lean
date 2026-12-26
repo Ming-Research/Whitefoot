@@ -144,7 +144,7 @@ theorem entry_fit_except {n j : Nat} {holes : List Path} {s : Sparse}
   cases hq : s.find? j with
   | none =>
     have eq : some (Owned.agg false 0 .nil) = some w := by
-      rw [← read]; simp [Sparse.get, hq, Sparse.unpack]
+      rw [← read]; simp [Sparse.get, hq, Sparse.unpack, Sparse.absent, Sparse.fits_numbers s 0 fits]
     rw [← Option.some.inj eq]
     exact fitsF_with_holes tc n e _ _ absent
   | some qs =>

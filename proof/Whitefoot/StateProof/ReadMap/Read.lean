@@ -762,7 +762,7 @@ inductive SelRoot (m : ReadMap) (f g : RelFrame σ.toRelSetting) (x : String) (a
       (hrel : RangeRel rest ty (readAt σ.toRelSetting f false (selTerm x a)) (readAt σ.toRelSetting g false (.name y)))
       (hty : typeOf σ.toRelSetting f.tyOf (selTerm x a) = some ty)
       (hty' : typeOf σ.toRelSetting g.tyOf (.name y) = some (σ.projectionTy ty))
-  | len (t : Term) (z : String) (ty : σ.Ty) (s : Store) (b : Place) (es ks : List Place)
+  | len (t : Term) (z : String) (ty : σ.Ty) (s : Store) (b : RunBase) (es ks : List Place)
       (hwhole : whole = .measure (.deref t) "len") (hlen : m.length x = some z)
       (hread : readAt σ.toRelSetting f false (selTerm x a) = some (.through s (.range b es ks), ty, a))
       (hty : typeOf σ.toRelSetting f.tyOf (selTerm x a) = some ty) (hm : σ.hasMeasure ty "len" = true)

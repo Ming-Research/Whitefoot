@@ -1051,7 +1051,12 @@ private theorem fold_measure_deep {tc : TypeCells Ty} {val : Valuation} {s : Sto
         split at run <;> try contradiction
         split at run <;> try contradiction
         cases z with
-        | elems => simp [selStep] at run
+        | elems b es =>
+          simp only [selStep] at run
+          split at run
+          · obtain rfl := Option.some.inj run
+            simp [Sel.places, Place.below]
+          · cases run
         | one p =>
           obtain rfl : .one (p.below [n]) = sel := by simpa [selStep] using run
           simp [Sel.places, Place.below]
@@ -1647,15 +1652,21 @@ private theorem lookup_filtered_entries (act : ActId) (x : String)
         | none => rw [cert_lookup_append_none h, cert_lookup_append_none (ih.symm.trans h)]
         | some sel => rw [cert_lookup_append_some h, cert_lookup_append_some (ih.symm.trans h)]
 
-theorem RowRun.written_lookup (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
-    {prior : List RowEvent} (h : d.boundary pre s prior) {x source : String}
-    (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (hx : machineName x = false) :
+private theorem RowRun.lookup_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (h : d.boundary pre s prior) {x : String}
+    (notAtomic : ∀ r ts base, atomicBindMatches d.f.act d.node.evs r ts base = false) (hx : machineName x = false) :
     (boundSoFar d.f.act prior).lookup x = (d.captures pre).refs.lookup x := by
   have keep (ts : List Place) (base : RefSupport) : d.otherBinding (.binding d.f.act x) ts base = false := by
-    simp [RowRun.otherBinding, d.source_not_transfer hx, d.source_not_atomic hs]
+    simp [RowRun.otherBinding, d.source_not_transfer hx, notAtomic]
   rw [lookup_filtered_entries _ _ _ keep, d.prefix_source_entries h]
   simp only [List.map_reverse, List.reverse_reverse, nodeCaptures, RowRun.captures, CaptureState.refs]
   rfl
+
+theorem RowRun.written_lookup (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (h : d.boundary pre s prior) {x source : String}
+    (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (hx : machineName x = false) :
+    (boundSoFar d.f.act prior).lookup x = (d.captures pre).refs.lookup x :=
+  d.lookup_captured h (d.source_not_atomic hs) hx
 
 end CutLookup
 
@@ -1723,17 +1734,22 @@ private theorem formed_name {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty
     · contradiction
   | _ => cases hp
 
-theorem RowRun.formed_root_written (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
-    {x : String} {p : RPlace Ty} (hp : e.formedPlace d.context x = some p)
-    {name : String} (root : p.root = .binding name) :
-    machineName name = false := by
+/-- No name an event of the node writes is the machine's. -/
+private theorem RowRun.name_written (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
+    {name : String} (mem : name ∈ e.names) : machineName name = false := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
   have named := (Bool.and_eq_true_iff.mp body).2
   have src : name ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
     List.mem_flatMap.mpr ⟨d.whole, List.mem_of_getElem? d.atWhole,
-      List.mem_flatMap.mpr ⟨e, d.mem_whole he, formed_name hp root⟩⟩
+      List.mem_flatMap.mpr ⟨e, d.mem_whole he, mem⟩⟩
   simpa using List.all_eq_true.mp named name (List.mem_append.mpr (.inr src))
+
+theorem RowRun.formed_root_written (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
+    {x : String} {p : RPlace Ty} (hp : e.formedPlace d.context x = some p)
+    {name : String} (root : p.root = .binding name) :
+    machineName name = false :=
+  d.name_written he (formed_name hp root)
 
 theorem entry_ne_argument (name : String) (i : Nat) : entryName name ≠ tempName "arg" i := by
   intro eq
@@ -1851,6 +1867,40 @@ private theorem resolve_lookup_congr {step : Sel → StepR Ty → Option Sel} {b
       cases step <;> try rfl
       simp only [resolvePlaceWith, same x rfl]
   | _ => rfl
+
+/-- A location of a take's operand holds the window it takes from, where a
+write may reach it. -/
+theorem RowRun.take_window (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
+    (events : d.node.evs = pre ++ .pop p dest :: post) {s : Store} {prior : List RowEvent}
+    (boundary : d.boundary pre s prior) {q : Place}
+    (resolves : resolvePlaceWith (formationStep d.R.tc (d.R.val d.m d.f) s) d.b
+      (formationStore d.m.store s d.f.act p.root) d.f.act (boundSoFar d.f.act prior) p = some (.one q)) :
+    ∃ l ∈ resolve (d.captures pre).input p, l.stored d.R.tc (d.R.val d.m d.f) s d.f.act q = true := by
+  have here : Ev.pop p dest ∈ d.node.evs := by simp [events]
+  have notAtomic (r : Root) (ts : List Place) (base : RefSupport) :
+      atomicBindMatches d.f.act d.node.evs r ts base = false := by
+    unfold atomicBindMatches
+    cases last : d.node.evs.getLast? with
+    | none => rfl
+    | some e =>
+      cases e <;> try rfl
+      case atomicBegin binder p' guard =>
+        have only := d.atomic_only (Ev.mem_of_getLast? last)
+        rw [only] at here
+        simp at here
+  have lookup (x : String) (root : p.root = .binding x) :
+      (boundSoFar d.f.act prior).lookup x = (d.captures pre).refs.lookup x :=
+    d.lookup_captured boundary notAtomic (d.name_written here (by simp [Ev.names, root, SRoot.name?]))
+  have same := (resolve_lookup_congr lookup).symm.trans resolves
+  have snapshot : d.snapshot (d.captures pre).accesses = some s :=
+    (d.position_of_boundary pre s prior boundary).2.2.2.1
+  have source := d.event_source_checks events
+  simp only [eventSources, snapshot, Option.any_some] at source
+  split at source
+  · rename_i z formed
+    obtain rfl : z = q := Sel.one.inj (Option.some.inj (formed.symm.trans same))
+    exact List.any_eq_true.mp source
+  · cases source
 
 omit [DecidableEq Ty] in
 theorem capture_selection_place {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}

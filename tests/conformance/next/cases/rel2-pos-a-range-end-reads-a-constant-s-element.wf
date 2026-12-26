@@ -1,0 +1,12 @@
+const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];
+
+fn probe(rows: &Array<u64, 4>) -> r: unit pure contract {
+  requires forall low(j in 0_u64..table[2_u64]): rows^[j] <= 3_u64;
+} {
+  invariant first: rows^[1_u64] <= 3_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

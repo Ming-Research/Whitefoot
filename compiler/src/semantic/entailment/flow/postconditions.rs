@@ -3348,6 +3348,7 @@ impl<'p> SubscriptWalk<'p> {
         self.identity.push(match step {
             PlaceStep::Index(captured) => PlaceStep::Index(captured.goal_identity()),
             PlaceStep::Page(captured) => PlaceStep::Page(captured.goal_identity()),
+            PlaceStep::Range(range) => PlaceStep::Range(range.goal_identity()),
             other => other,
         });
     }

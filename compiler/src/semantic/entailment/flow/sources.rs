@@ -56,11 +56,13 @@ pub(super) enum ValueImage<'a> {
 
 /// The three S11 terms installed for one counted range.
 pub(super) struct CountedTerms {
-    pub(super) lower_source: TermId,
+    /// The lower endpoint's own term, where it has one [ENT-2].
+    pub(super) lower_source: Option<TermId>,
     pub(super) lower: TermId,
     pub(super) binder: TermId,
     pub(super) upper: TermId,
-    pub(super) upper_source: TermId,
+    /// The upper endpoint's own term, where it has one.
+    pub(super) upper_source: Option<TermId>,
 }
 
 /// The affine half of one admitted unsigned exact-division transfer.
@@ -92,8 +94,8 @@ struct OperationOperands {
 /// materialized, but before continuing kills are applied.
 pub(super) struct CountedPreheader {
     terms: CountedTerms,
-    lower_capture_eq_endpoint: CountedEqualityDerivation,
-    upper_capture_eq_endpoint: CountedEqualityDerivation,
+    lower_capture_eq_endpoint: Option<CountedEqualityDerivation>,
+    upper_capture_eq_endpoint: Option<CountedEqualityDerivation>,
     binder_eq_lower_capture: CountedEqualityDerivation,
 }
 
@@ -117,13 +119,10 @@ impl Reasoning<'_, '_, '_> {
         // [FN-1] each capture copies its endpoint's value, so an admitted
         // endpoint reads exactly as an ordinary `let` of the same atom: a
         // measure term through its [MSR-1] former, otherwise the tracked
-        // place or constant [ENT-2].
-        let lower_source = self
-            .copy_source(lower)
-            .expect("checked counted lower endpoint must be an ENT-2 term or constant");
-        let upper_source = self
-            .copy_source(upper)
-            .expect("checked counted upper endpoint must be an ENT-2 term or constant");
+        // place or constant [ENT-2]. An endpoint of the draft's rules that is
+        // no term leaves its capture without an equality.
+        let lower_source = self.copy_source(lower);
+        let upper_source = self.copy_source(upper);
         let lower_capture = self.vocabulary.terms.intern(TermKind::CountedCapture {
             range_path: range_path.to_vec(),
             side: CountedCaptureSide::Lower,
@@ -136,24 +135,19 @@ impl Reasoning<'_, '_, '_> {
             ResolvedPlace::spelled(PlaceRoot::Binding(binder), false, Vec::new()),
             IntegerType::U64,
         ));
-        state.establish(
-            &Relation::Equal {
-                left: lower_capture,
-                right: lower_source,
-                difference: 0,
-            },
-            &mut self.vocabulary.derivations,
-            event,
-        );
-        state.establish(
-            &Relation::Equal {
-                left: upper_capture,
-                right: upper_source,
-                difference: 0,
-            },
-            &mut self.vocabulary.derivations,
-            event,
-        );
+        for (capture, source) in [(lower_capture, lower_source), (upper_capture, upper_source)] {
+            if let Some(source) = source {
+                state.establish(
+                    &Relation::Equal {
+                        left: capture,
+                        right: source,
+                        difference: 0,
+                    },
+                    &mut self.vocabulary.derivations,
+                    event,
+                );
+            }
+        }
         state.establish(
             &Relation::Equal {
                 left: binder,
@@ -213,22 +207,23 @@ pub(super) fn capture_counted_preheader(
         }
     };
     CountedPreheader {
-        lower_capture_eq_endpoint: equality(terms.lower, terms.lower_source),
-        upper_capture_eq_endpoint: equality(terms.upper, terms.upper_source),
+        lower_capture_eq_endpoint: terms.lower_source.map(|source| equality(terms.lower, source)),
+        upper_capture_eq_endpoint: terms.upper_source.map(|source| equality(terms.upper, source)),
         binder_eq_lower_capture: equality(terms.binder, terms.lower),
         terms,
     }
 }
 
 impl Vocabulary {
-    /// Adds exactly S11's two facts on an executed true header edge.
+    /// Adds exactly S11's two facts on an executed true header edge. The
+    /// derivations are those of a loop both of whose endpoints are terms.
     pub(super) fn establish_counted_body_entry(
         &mut self,
         node_path: &crate::NodePath,
         counted: CountedPreheader,
         state: &mut FactState,
         event: FlowEventId,
-    ) -> CountedDerivationSet {
+    ) -> Option<CountedDerivationSet> {
         let lower_relation = Relation::Bound {
             left: counted.terms.lower,
             right: counted.terms.binder,
@@ -253,10 +248,10 @@ impl Vocabulary {
             &mut self.derivations,
             event,
         );
-        CountedDerivationSet {
+        Some(CountedDerivationSet {
             counted_node_path: node_path.clone(),
-            lower_capture_eq_endpoint: counted.lower_capture_eq_endpoint,
-            upper_capture_eq_endpoint: counted.upper_capture_eq_endpoint,
+            lower_capture_eq_endpoint: counted.lower_capture_eq_endpoint?,
+            upper_capture_eq_endpoint: counted.upper_capture_eq_endpoint?,
             binder_eq_lower_capture: counted.binder_eq_lower_capture,
             lower_capture_le_binder: CountedBoundDerivation {
                 relation: lower_relation.clone(),
@@ -274,7 +269,7 @@ impl Vocabulary {
                     parent: upper_parent,
                 },
             },
-        }
+        })
     }
 }
 
@@ -3226,52 +3221,54 @@ impl Judging<'_, '_, '_> {
     pub(super) fn retain_counted_derivations(
         &mut self,
         occurrence: u32,
-        counted: CountedDerivationSet,
+        counted: Option<CountedDerivationSet>,
     ) {
         assert_eq!(
             occurrence, self.vocabulary.completed_counted_roots,
             "counted S11 groups must complete in statement-walk order"
         );
-        let atoms = [
-            (
-                CountedRootAtom::LowerCaptureToEndpoint,
-                counted.lower_capture_eq_endpoint.forward.parent,
-            ),
-            (
-                CountedRootAtom::LowerEndpointToCapture,
-                counted.lower_capture_eq_endpoint.reverse.parent,
-            ),
-            (
-                CountedRootAtom::UpperCaptureToEndpoint,
-                counted.upper_capture_eq_endpoint.forward.parent,
-            ),
-            (
-                CountedRootAtom::UpperEndpointToCapture,
-                counted.upper_capture_eq_endpoint.reverse.parent,
-            ),
-            (
-                CountedRootAtom::BinderToLowerCapture,
-                counted.binder_eq_lower_capture.forward.parent,
-            ),
-            (
-                CountedRootAtom::LowerCaptureToBinder,
-                counted.binder_eq_lower_capture.reverse.parent,
-            ),
-            (
-                CountedRootAtom::LowerCaptureLeBinder,
-                counted.lower_capture_le_binder.atomic.parent,
-            ),
-            (
-                CountedRootAtom::BinderLtUpperCapture,
-                counted.binder_lt_upper_capture.atomic.parent,
-            ),
-        ];
-        for (atom, parent) in atoms {
-            self.vocabulary
-                .derivations
-                .add_root(DerivationRootKind::CountedS11 { occurrence, atom }, parent);
+        if let Some(counted) = counted {
+            let atoms = [
+                (
+                    CountedRootAtom::LowerCaptureToEndpoint,
+                    counted.lower_capture_eq_endpoint.forward.parent,
+                ),
+                (
+                    CountedRootAtom::LowerEndpointToCapture,
+                    counted.lower_capture_eq_endpoint.reverse.parent,
+                ),
+                (
+                    CountedRootAtom::UpperCaptureToEndpoint,
+                    counted.upper_capture_eq_endpoint.forward.parent,
+                ),
+                (
+                    CountedRootAtom::UpperEndpointToCapture,
+                    counted.upper_capture_eq_endpoint.reverse.parent,
+                ),
+                (
+                    CountedRootAtom::BinderToLowerCapture,
+                    counted.binder_eq_lower_capture.forward.parent,
+                ),
+                (
+                    CountedRootAtom::LowerCaptureToBinder,
+                    counted.binder_eq_lower_capture.reverse.parent,
+                ),
+                (
+                    CountedRootAtom::LowerCaptureLeBinder,
+                    counted.lower_capture_le_binder.atomic.parent,
+                ),
+                (
+                    CountedRootAtom::BinderLtUpperCapture,
+                    counted.binder_lt_upper_capture.atomic.parent,
+                ),
+            ];
+            for (atom, parent) in atoms {
+                self.vocabulary
+                    .derivations
+                    .add_root(DerivationRootKind::CountedS11 { occurrence, atom }, parent);
+            }
+            self.output.counted_derivations.push(counted);
         }
-        self.output.counted_derivations.push(counted);
         self.vocabulary.completed_counted_roots = self
             .vocabulary
             .completed_counted_roots

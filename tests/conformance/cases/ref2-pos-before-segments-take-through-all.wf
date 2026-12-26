@@ -1,0 +1,90 @@
+fn segments_slot_through_segment_after_a_take_through_all(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let one = &outer^[0_u64];
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if all^[0_u64].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &one^[0_u64][0_u64];
+  let seen = kept^;
+  let got = take_back(window: &all^[0_u64]);
+  return seen;
+}
+
+fn segments_slot_through_segment_range_after_a_take_through_all(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let one = &outer^[0_u64];
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  let cut = &one^[0_u64..1_u64];
+  if cut^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if all^[0_u64].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &cut^[0_u64][0_u64];
+  let seen = kept^;
+  let got = take_back(window: &all^[0_u64]);
+  return seen;
+}
+
+fn segments_slot_through_all_after_a_take_through_all(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if all^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64][0_u64];
+  let seen = kept^;
+  let got = take_back(window: &all^[0_u64]);
+  return seen;
+}
+
+fn segments_slot_through_all_range_after_a_take_through_all(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let piece = &all^[0_u64..1_u64];
+  if piece^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if all^[0_u64].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &piece^[0_u64][0_u64];
+  let seen = kept^;
+  let got = take_back(window: &all^[0_u64]);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

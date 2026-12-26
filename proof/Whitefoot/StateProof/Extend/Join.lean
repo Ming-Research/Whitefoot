@@ -403,6 +403,46 @@ theorem bindingPlace_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").
     · exact h
   · exact h
 
+theorem lengthPlace_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList) {T fork : State σ}
+    {rem : List (Nat × State σ)} {r : String} {t : σ.Ty} (hr : T.rootVer r = some (j ++ " " ++ r))
+    (ht : T.tyOf (j ++ " " ++ r) = some t)
+    (hx : ∀ x, (fork.rootVer r).bind fork.extentOf? = some x → T.isVal x = true)
+    {acc : JoinPlaced σ} (h : PlacesOk T acc) : PlacesOk T (lengthPlace j fork rem r acc) := by
+  obtain ⟨st, bs, barred⟩ := acc
+  have q : Quiet T st := h.1
+  have w : WF st := h.2.1
+  unfold lengthPlace joinedVer
+  dsimp only
+  split
+  · split
+    · have hp : Plain (j ++ " " ++ r ++ " value").toList := plain_pre (plain_jv hj r) " value"
+      have hn := plain_unused st [] hp
+      have hrd := readInto_wf hl w (name := st.unused (j ++ " " ++ r ++ " value")) (root := r) (path := [])
+        (fun ver _ => readName_unused hl st [] ver [] hp) (Or.inr (not_v_of_plain hn))
+        (fun i hi => by
+          have hi' : i ∈ ([] : List String) := hi
+          cases hi')
+      have hval := hrd.value (by
+        rw [q.rootVer r, hr, Option.bind_some, q.adds.kept.tyOf t ht]
+        rfl)
+      have hm := plain_unused (st.readInto (st.unused (j ++ " " ++ r ++ " value")) r []) [] (plain_pre hn ".len")
+      have hu := Growing.unused_apart (st.readInto (st.unused (j ++ " " ++ r ++ " value")) r [])
+        (st.unused (j ++ " " ++ r ++ " value") ++ ".len") []
+      have hlen := addValue_reads hrd.wf
+        (name := (st.readInto (st.unused (j ++ " " ++ r ++ " value")) r []).unused
+          (st.unused (j ++ " " ++ r ++ " value") ++ ".len"))
+        (sv := .extent ((st.readInto (st.unused (j ++ " " ++ r ++ " value")) r []).canon
+          (st.unused (j ++ " " ++ r ++ " value")))) (ty := σ.int 64 false) True
+        (fun hh => by rw [hu.2.1] at hh; cases hh)
+        fun _ => ⟨hu.2.2, noConst_of_space hl hm.1, fun y hy => by
+          have hy' : y ∈ [(st.readInto (st.unused (j ++ " " ++ r ++ " value")) r []).canon
+            (st.unused (j ++ " " ++ r ++ " value"))] := hy
+          rw [List.mem_singleton.1 hy']
+          exact has_of_isVal hval, rfl, readNamed_of_not_v (not_v_of_plain hm)⟩
+      exact placesOk_add h (hrd.quiet.trans hlen.quiet) hlen.wf (hlen.value trivial) hx
+    · exact h
+  · exact h
+
 theorem measurePlace_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList) {T fork : State σ}
     {rem : List (Nat × State σ)} {r : String} {t : σ.Ty} (hr : T.rootVer r = some (j ++ " " ++ r))
     (ht : T.tyOf (j ++ " " ++ r) = some t) {p : SPath} {m : String} {t' : σ.Ty} (hpt : pathTy σ t p = some t')
@@ -457,7 +497,8 @@ theorem places_ok (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
   cases st.tyOf ver with
   | none => exact h
   | some ty =>
-    refine foldl_inv (PlacesOk T) _ ?_ _ (bindingPlace_ok hl hj ok.root ok.ty (fun x hx => hx0 (r, none) x hx) ty h)
+    refine foldl_inv (PlacesOk T) _ ?_ _ (lengthPlace_ok hl hj ok.root ok.ty (fun x hx => hx0 (r, .length) x hx)
+      (bindingPlace_ok hl hj ok.root ok.ty (fun x hx => hx0 (r, .value) x hx) ty h))
     rintro ⟨st, bs, barred⟩ ⟨p, m⟩ hpm h
     obtain ⟨i, s, u, hs, hu, hmem⟩ := Bounds.measuredPlaces_mem hpm
     have hsi := hrem i s hs
@@ -469,7 +510,7 @@ theorem places_ok (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
       · exact ⟨⟨t', Bounds.read_ty hl ws.wellFormed hy (ok.tys s hsi u hu)⟩, fun i hi =>
           (kept s hsi).has (ws.reads hy i (List.mem_cons_of_mem _ hi))⟩
     obtain ⟨⟨t', hpt⟩, hps⟩ := hpath
-    exact measurePlace_ok hl hj ok.root ok.ty hpt hps (fun x hx => hx0 (r, some (p, m)) x hx) h
+    exact measurePlace_ok hl hj ok.root ok.ty hpt hps (fun x hx => hx0 (r, .measure p m) x hx) h
 
 /-! ## The join -/
 

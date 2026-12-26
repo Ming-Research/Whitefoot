@@ -38,9 +38,9 @@ private def entries : Nat → List Modules.STok → Option EffRow
     match rest with
     | .lit field :: tail =>
       if field.startsWith "." then
-        return ⟨cat, root, [← step field]⟩ :: (← entries fuel tail)
-      else return ⟨cat, root, []⟩ :: (← entries fuel rest)
-    | _ => return ⟨cat, root, []⟩ :: (← entries fuel rest)
+        return { cat, root, steps := [← step field] } :: (← entries fuel tail)
+      else return { cat, root, steps := [] } :: (← entries fuel rest)
+    | _ => return { cat, root, steps := [] } :: (← entries fuel rest)
   | _, _ => none
 
 /-- The two views of one application. L6 reads the effect row and

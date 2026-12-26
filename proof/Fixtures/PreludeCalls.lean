@@ -207,7 +207,7 @@ private def throughRange : Option Bool := do
   let keys : KeySet := { keys := [[65, 66]] }
   let out := here "buffer"
   let slot := fun i => out.below (Layout.slotPath i)
-  let sel := Held.range out [slot 1, slot 0, slot 2]
+  let sel := Held.range out.run [slot 1, slot 0, slot 2]
   let c ← link [("key_set_read_key", [])] fun defs i a =>
     match defs, i with
     | _, 0 => .write (here "keys") (.owned keys.owned)
@@ -390,7 +390,7 @@ private def insertionThroughCall : Option Bool := do
       .write (p "x") x (.write (p "y") y (.finish (.goto (.source 1))))
     | [insert], 1 =>
       let target : Actual PC := ⟨.ref [⟨.binding "ks", []⟩], fun k => .read (p "alias") k⟩
-      let key := ref "byte" (.range (p "byte") [(p "byte").below (Layout.slotPath 0)])
+      let key := ref "byte" (.range (p "byte").run [(p "byte").below (Layout.slotPath 0)])
       insert.invoke [target, key] (p "idx") (.source 2)
     | _, _ => returned (p "idx")
   let started ← stepBy c {} (Machine.start c) []

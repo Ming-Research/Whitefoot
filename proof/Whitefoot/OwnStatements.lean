@@ -71,6 +71,47 @@ end Realized
 
 end
 
+/-! ## What a call's paths name during the call -/
+
+section
+variable {Ty : Type}
+
+/-- The part a call that names a window's part may reach: where it names the
+slot after the last element it may append, so it reaches each free slot in
+turn, and where it names the last element it may remove, so it reaches each
+filled one [WIN-2]. -/
+def WinPart.duringCall : WinPart → WinPart
+  | .next => .free
+  | .last => .filled
+  | w => w
+
+/-- `WinPart.duringCall` of a part step; every other step as it is. -/
+def StepR.duringCall : StepR Ty → StepR Ty
+  | .part t w => .part t w.duringCall
+  | s => s
+
+/-- Steps with the last one read as a call reaches it. A step below a part is
+left as it is, with the part it is below. -/
+def stepsDuringCall : List (StepR Ty) → List (StepR Ty)
+  | [] => []
+  | [s] => [s.duringCall]
+  | s :: t :: ss => s :: stepsDuringCall (t :: ss)
+
+/-- What a path a call names reaches during the whole call, read in the store
+the call begins in: a last `next` as `free` and a last `last` as `filled`,
+since each names the slot of the moment and a call's appends or removals move
+it [WIN-2], and a call's row lists its paths once for all its steps [EFF-2,
+EFF-5]. -/
+def RPlace.duringCall (p : RPlace Ty) : RPlace Ty := { p with steps := stepsDuringCall p.steps }
+
+/-- `RPlace.duringCall` of a location: of a loop-header summary, on the suffix
+below its current target. -/
+def Loc.duringCall : Loc Ty → Loc Ty
+  | .path p => .path p.duringCall
+  | .cover a t suffix measured => .cover a t (stepsDuringCall suffix) measured
+
+end
+
 /-- The places a reference that root `r` holds selects in a store. -/
 def heldTargets (st : Store) (r : Root) : List Place :=
   ((st.root? r).bind Held.targets).getD []
@@ -79,6 +120,18 @@ def heldTargets (st : Store) (r : Root) : List Place :=
 reaches such a place only through a reference. -/
 def OutsideActivation (act : ActId) (q : Place) : Prop :=
   ∃ a x, q.root = .binding a x ∧ a ≠ act
+
+/-- Whether activation `act` names the whole state of object `o` in store `s` by
+one of `binders`, the bindings of its own atomic statements [SHARE-2]. -/
+def OpensState (binders : List String) (s : Store) (act : ActId) (o : ObjId) : Prop :=
+  ∃ x ∈ binders, ∃ ks, s.root? (.binding act x) = some (.ref ⟨.state o, []⟩ ks)
+
+/-- A place activation `act` reaches only through a reference its caller passed
+it: one of another activation's storage, or of the state of an object that none
+of its own atomic statements names. A caller passes a reference into a state it
+has open, so an effect row speaks of both [EFF-2]. -/
+def PassedIn (binders : List String) (s : Store) (act : ActId) (q : Place) : Prop :=
+  OutsideActivation act q ∨ ∃ o, q.root = .state o ∧ ¬ OpensState binders s act o
 
 /-- Whether a binding's name is that of the binding holding the target a
 reference parameter was passed on entry (`entryName`). -/
@@ -376,6 +429,110 @@ def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .create _ _ v _ _ => v.handles
   | _ => []
 
+/-! ## The types of the objects handles name -/
+
+mutual
+/-- The paths of the handles a value is or holds, in the order `Owned.handles`
+gives them. -/
+def Owned.handlePaths : Owned → List Path
+  | .handle _ => [[]]
+  | .agg _ _ ps => Parts.handlePaths 0 ps
+  | .keyed s => Sparse.handlePaths 0 s
+  | _ => []
+
+/-- The paths of the handles parts hold, the first part being part `i`. -/
+def Parts.handlePaths : Nat → Parts → List Path
+  | _, .nil => []
+  | i, .vacant r => Parts.handlePaths (i + 1) r
+  | i, .full v r => (Owned.handlePaths v).map (i :: ·) ++ Parts.handlePaths (i + 1) r
+
+/-- The paths of the handles a map's entries hold, counted from index `i`. -/
+def Sparse.handlePaths : Nat → Sparse → List Path
+  | _, .nil _ => []
+  | i, .cell gap ps r => (Parts.handlePaths 0 ps).map ((i + gap) :: ·) ++ Sparse.handlePaths (i + gap + 1) r
+end
+
+/-- The object of each handle a value of type `t` is or holds at a part of a
+handle type, with the type of the state that type names. Where the handle
+names an object of another type, its own creation says so and not this list. -/
+def typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × Ty) :=
+  v.handlePaths.filterMap fun l =>
+    match v.at? l, typeAtPath tc t v l with
+    | some (.handle o), some e => if tc.handle e then (tc.state e).map (o, ·) else none
+    | _, _ => none
+
+/-- `typedHandles` of a value a place holds. A reference holds none. -/
+def Held.typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Held → List (ObjId × Ty)
+  | .owned v => Kernel.typedHandles tc t v
+  | _ => []
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- The typed handles an event's own accesses found: at each that does not
+write and is at a written place, those the value found there holds at the
+place's type. A place's resolution reads only words, so the accesses of a
+begin and of a further handle find the handle they read and no other. -/
+def handlesFound (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
+    (k n : Nat) (e : Ev Ty) : List (ObjId × Ty) :=
+  (evAccesses kw c st k e).zipIdx.flatMap fun (sa, i) =>
+    match sa.kind, sa.place.bind (c.body.placeTy c.tc), foundAt before accs (n + i) with
+    | .write, _, _ => []
+    | _, some t, some h => h.typedHandles c.tc t
+    | _, _, _ => []
+
+/-- The typed handles of a call's arguments, each at its parameter's type. -/
+def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : List (String × Held)) :
+    List (ObjId × Ty) :=
+  ((paramTys prog f).zip args).flatMap fun (t, _, h) => h.typedHandles tc t
+
+/-- The typed handles an event hands on that its written accesses do not say
+the origin of: those of the value an operation gives, which its last access
+leaves or the creation's control carries; those of the arguments of a call, an
+update and a start, a self-tail call's as its last accesses leave them in their
+temporaries; those of a returned value; and the object of a further
+handle or of a begun statement, at the state type of the handle it is written
+to read. -/
+def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
+    (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
+    List (ObjId × Ty) :=
+  match e, ctl with
+  | .init _ (.op t _), _ | .assign _ (.op t _), _ =>
+    ((leftAt before accs (n + (evAccesses kw c st k e).length - 1)).map (·.typedHandles c.tc t)).getD []
+  | .share _ (.op t _) _, .create _ _ v _ _ => typedHandles c.tc t v
+  | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
+    handlesPassed c.tc prog f args
+  | .call f args _ _ true, _ =>
+    (List.range args.length).flatMap fun i =>
+      match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
+      | some t, some h => h.typedHandles c.tc t
+      | _, _ => []
+  | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
+  | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
+    (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+  | _, _ => []
+
+/-- Whether each typed handle an event of a node hands on (`handlesHandedOn`)
+is one its own accesses found (`handlesFound`). The events are those from
+index `k` on, the row having made `n` accesses before them, as
+`writesMatchSourcesFrom` counts them. -/
+def handleTypesKeptFrom {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (before : Nat → Option Store)
+    (accs : List Access) (ctl : Control P) : Nat → Nat → AState Ty → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | k, n, st, e :: es =>
+    (handlesHandedOn kw c prog st before accs ctl k n e).all (handlesFound kw c st before accs k n e).contains &&
+      handleTypesKeptFrom kw c prog before accs ctl (k + 1) (n + (evAccesses kw c st k e).length) (evStep c st e).1 es
+
+/-- Whether no operand of a program is a literal that is or holds a handle. No
+source literal does; #762 owes this of the bodies part L2 lowers, since a
+literal's shape (`fitsTy`) says nothing of the object it names. A named
+constant holds none by `storeHandles_start`. -/
+def literalsWithoutHandles (prog : OwnProgram Ty) : Bool :=
+  prog.all fun b => b.nodes.all fun node => node.evs.all fun e => e.operands.all fun l =>
+    l.lit?.all (·.handles.isEmpty)
+
+end
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -398,6 +555,25 @@ def RowsKeepHandles (R : Realized C P Ty) : Prop :=
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
         b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+
+/-- Every row step of a running frame hands on only handles its events' own
+accesses found, each at the type it was found at (`handleTypesKeptFrom`): in
+an operation's result, in the arguments of a call, an update and a start, in a
+returned value, and as the object of a further handle or of a statement begun.
+Realization holds these values to their shapes, and a handle's shape does not
+say what type its object was created at; what an assignment, an exchange, a
+selection and an aggregate write, realization follows to what the row found
+(`evWrites`). It speaks of one row and of no frame's agreement. The operation
+table's rows owe it for the operations, and the construct table for the rest,
+in #1225. -/
+def RowsKeepHandleTypes (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    R.result m st f = .ok store evs ctl →
+    handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
+      0 0 a node.evs = true
 
 /-- The store a scope exit's `k`th release meets: the row's, each place an
 earlier release of the exit names consumed. -/
@@ -423,6 +599,20 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
+
+/-- What a binding still holds when its activation returns owns nothing where
+its type is copied, which part L2's construct table owes: a returned value of
+such a type is read, not moved, so its binding is live at the return
+(`programReleasesOwners`). The type cells are given (`TypeCells`), and
+realization judges a returned value by the shape of its type alone, which says
+nothing of what the value owns [OWN-1, OWN-16]. -/
+def ReturnedCopiesOwnNothing (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (store : Store)
+    (evs : List RowEvent) (h : List Owned),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    R.result m st f = .ok store evs (.ret h) →
+    ∀ (x : String) (t : Ty) (v : Owned), b.decl? x = some (t, .own) →
+      store.root? (.binding f.act x) = some (.owned v) → copyOwnsNothing R.tc t v = true
 
 /-- Every start a step of a running frame ends with carries the walk
 `startResultWalk` gives, compared as a function (`StartWalkAgrees`): the
@@ -472,12 +662,14 @@ def scopesNameDeclared {Ty : Type} (prog : OwnProgram Ty) : Bool :=
 exit's end, which part L2's construct table owes, putting the scope exits
 before the return: after a return's events every own-mode binding the
 judgment holds live is of a primitive type, whose values own no allocation
-and no handle; every self-tail call is followed by its transfer
+and no handle, or of a type that is copied, whose value is
+`ReturnedCopiesOwnNothing`'s; every self-tail call is followed by its transfer
 (`tailCallsTransfer`), so that no argument temporary holds a value at a
 return; and a scope exit lists only declared bindings
-(`scopesNameDeclared`). That a control's result lands on a place that owns
-nothing is the program's form (`resultsLandDead`), which the frame invariant
-reads too. -/
+(`scopesNameDeclared`). That a control's result, other than an update's, lands
+on a place that owns nothing is the program's form (`resultsLandDead`), and
+that a copied update target owns nothing is realization's (`pendingFit`); the
+frame invariant reads both. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     (prog : OwnProgram Ty) : Bool :=
   (programEvsAll tc pr prog fun _ b c st e =>
@@ -485,7 +677,7 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
     | .ret .. =>
       (evStep c st e).1.live.all fun x =>
         match b.decl? x with
-        | some (t, .own) => tc.primitive t
+        | some (t, .own) => tc.primitive t || tc.copy t
         | _ => true
     | _ => true) &&
   tailCallsTransfer prog && scopesNameDeclared prog
@@ -539,19 +731,22 @@ allocation an owned value holds is ended or freed once.
 Allocations have no identity in the machine, so that an allocation is freed
 once is read from the values that own it. Realization does not say which
 values a step writes, where a walk is applied after the row, or that a return
-leaves no owner behind, so the statement takes four premises part L2's
+leaves no owner behind, so the statement takes five premises part L2's
 construct table owes: its rows keep the handles the store holds
 (`RowsKeepHandles`), its scope exits and its starts carry their types' walks,
 the first of which end exactly the handles of the values they meet
-(`ExitsWalkTheirType`, `StartsWalkTheirType`), and its
+(`ExitsWalkTheirType`, `StartsWalkTheirType`), its
 graphs leave no owner to a return or a scope exit's end
-(`programReleasesOwners`). That no edge drops an owner and no control's write
-overwrites one is the program's form (`scopesClosed`, `resultsLandDead`), which
-`R.premises` carries. -/
+(`programReleasesOwners`), and a value of a copied type that a return leaves
+in a binding owns nothing (`ReturnedCopiesOwnNothing`). That no edge drops an
+owner and no control's write overwrites one is the program's form
+(`scopesClosed`, `resultsLandDead`) and, for an update, that its target is
+consumed (`targetConsumed`) or holds a copy that owns nothing (`pendingFit`).
+`R.premises` and realization carry these. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
-    programReleasesOwners R.tc R.pr R.prog = true →
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
@@ -684,7 +879,7 @@ def RangeLenIsDifference : Prop :=
         ∃ q es n ks, store.root? (.binding f.act r) = some (.range q es ks) ∧
           ((R.stateAt fn j).bind fun input =>
             pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
-              (rowStoreBefore R.code m st f) input node.evs base) = some (q, n) ∧
+              (rowStoreBefore R.code m st f) input node.evs base) = some (q.toPlace, n) ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds
