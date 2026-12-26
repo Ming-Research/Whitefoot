@@ -670,8 +670,9 @@ program's run: the position, and whether the arrival begins a site. -/
 def unled (source : String) (view : Machine SourcePt → Machine SourcePt) : List (SPos × Bool) :=
   match DeclaredPlaces.treeOf source with
   | none => []
-  | some tree => ({ subject tree with view }.steps.filter (·.value.isNone)).map fun s =>
-      (s.here.frame.point.pos, s.here.launch)
+  | some tree =>
+    let S := { subject tree with view }
+    (S.steps.filter (·.value.isNone)).map fun s => (s.here.frame.point.pos, s.here.launch)
 
 /-- `endedLocal` in `main`. -/
 def endedOutside : String := text [] (["  let x = 0_u64;", "  let y = x;"] ++ endedLocal "y" "x")
@@ -747,9 +748,9 @@ def refusedFor (source what : String) (names : List String) (view : Machine Sour
       then [] else [s!"after an ended block: {unled endedOutside Machine.asSource}, " ++
         s!"{unled endedInside Machine.asSource}"]) ++
     ([(endedOutside, [5]), (endedInside, [2, 0, 4])].filterMap fun (source, p) =>
-      let scoped := exchanging fun w own n =>
+      let byScope := exchanging fun w own n =>
         if w.outer.any fun e => e.1 == n || entryName e.1 == n then w.home own n else own
-      if (unled source scoped).contains (p, true) then none
+      if (unled source byScope).contains (p, true) then none
       else some "a reading by the names in scope alone is not refused at a launch after an ended block") ++
     (if loopRefused Machine.asSource betweenStatements == ([], 0) then [] else ["the loop is refused as it is read"]) ++
     (if (loopRefused keepsLower betweenStatements).1.contains (leavePhase 1) then []
