@@ -486,6 +486,24 @@ private theorem coverHeld_source {act : ActId} {opened : Bool} {ws : List Place}
   · simp [hr]
   · simp [hr]
 
+/-- A write at `q` ends none of `refs`: it is strictly above no place one
+selects, and at or above no range's base and no key set. -/
+private theorem protectHeld_of {refs : List Held} {q : Place}
+    (h : ∀ w ∈ refs, (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
+      (∀ p, w.base = some p → q.covers p = false) ∧ ∀ p ∈ w.selectors, q.covers p = false) :
+    protectHeld refs q = true := by
+  unfold protectHeld
+  apply List.all_eq_true.mpr
+  intro w hw
+  obtain ⟨ht, hbase, keys⟩ := h w hw
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+    ⟨List.all_eq_true.mpr (fun p hp => by simp [ht p hp]), ?_⟩, ?_⟩
+  · cases hbp : w.base with
+    | none => rfl
+    | some p => simp [hbase p hbp]
+  · rw [Bool.not_eq_true']
+    exact List.any_eq_false.mpr fun p hp => by simp [keys p hp]
+
 /-- The actual node and resume edge witness the call link. The caller's
 write entries and valid holders are read in the row's store. Only the
 callee's entry targets need the new bindings. -/
@@ -536,23 +554,14 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
       · simp [hx]
     | _ => rfl
   · intro q hq
-    simp only [WaitingView.allowsStructural, protectHeld, Bool.and_eq_true]
-    refine ⟨hstr q hq, ?_⟩
-    apply List.all_eq_true.mpr
-    intro w hw
+    simp only [WaitingView.allowsStructural, Bool.and_eq_true]
+    refine ⟨hstr q hq, protectHeld_of fun w hw => ?_⟩
     obtain ⟨z, hz, hx⟩ := List.mem_filterMap.mp hw
     cases hi : z.invalid with
     | some => simp [hi] at hx
     | none =>
       have found : store.root? (.binding act z.name) = some w := by simpa [hi] using hx
-      obtain ⟨ht, hbase, keys⟩ := hprot q hq z hz hi w found
-      refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
-        ⟨List.all_eq_true.mpr (fun p hp => by simp [ht p hp]), ?_⟩, ?_⟩
-      · cases hbp : w.base with
-        | none => rfl
-        | some p => simp [hbase p hbp]
-      · rw [Bool.not_eq_true']
-        exact List.any_eq_false.mpr fun p hp => by simp [keys p hp]
+      exact hprot q hq z hz hi w found
 
 /-- An ordinary result goes to a whole owned binding. An entry write
 rooted there would make that binding live before the call, so the
@@ -3819,7 +3828,9 @@ private theorem opened_binder {g : Frame P} {fn k : Nat} {b : Body Ty}
 
 /-- Use the validity test at the event and the actual holder before
 the edge. At a loop head the successor's own location list may have
-lost the suffix that justified the test. -/
+lost the suffix that justified the test. The test is made of every reference
+valid after the event, the ones a join leaves invalid included, so the callee's
+structural writes end none of those. -/
 theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a u : AState Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
     {written : List (Arg Ty)} {off : Nat} {fresh : ActId}
@@ -3874,7 +3885,10 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
           ∃ o, q.root = .state o ∧ ¬ StateHeld.Names m.trace f o) → ∀ y ∈ w.selectors, q.covers y = false) →
     (∀ g ∈ before.holders, g.invalid = none → ∀ r ∈ g.targets,
       ∀ name, r.root = .binding name → name ∈ before.live) →
-    waitsHeld R.tc R.prog R.pr (bindArgs store fresh args) fn k f.act fa fresh dests = true := by
+    waitsHeld R.tc R.prog R.pr (bindArgs store fresh args) fn k f.act fa fresh dests = true ∧
+      ∀ g ∈ out.holders, g.invalid = none → ∀ w, store.root? (.binding f.act g.name) = some w →
+        ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) (cb.structuralRow R.tc) fresh,
+          protectHeld [w] q = true := by
   intro c before out selected call tr agree protect keys live
   have attr := h.1.attributedWrites hb hn ha he hrow
   -- Both the selected actual and the caller's waiting row read the
@@ -3966,19 +3980,16 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
       he hc pass sel.resolved localName initial)⟩
   have sep := h.callDestination hp hm hs hr hfn hb hn ha he hc hcb hen ctrl updates bound pushed
     (fun q hq name root => (localLive q hq name root).1)
-  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep cover coverStructural ?_
-    (fun q hq name root => (localLive q hq name root).2)
-  · intro q hq z hz valid w hw
+  have spared : ∀ g ∈ out.holders, g.invalid = none → ∀ w, store.root? (.binding f.act g.name) = some w →
+      ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) (cb.structuralRow R.tc) fresh,
+        (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
+          (∀ p, w.base = some p → q.covers p = false) ∧ ∀ p ∈ w.selectors, q.covers p = false := by
+    intro g hg hv w hw q hq
     obtain ⟨d, i, p, v, l, hd, cat, sel, hx, mem, bound, structural⟩ := structuralWrite q hq
-    obtain ⟨g', hg', name, hv, _⟩ := tr.refs z hz valid
-    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg'
-    rw [Holder.atHeader_name] at name
-    rw [Holder.atHeader_invalid] at hv
     have atNode : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, c, ctxAt]
     have ok := accepted_last_event h.1.1.1 atNode he
     obtain ⟨prev, tests⟩ := survivesEvent hc ok hg hv
-    rw [← name] at hw
     simp only [Body.structural, Bool.not_eq_true'] at structural
     have kept := protect d hd cat i p v l sel bound g prev hg hv w hw structural (fun l' hl' t ht =>
       (tests _ mem structural _ (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl')).1 t ht) q hx
@@ -3989,6 +4000,18 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     exact ⟨kept.1, fun y hy => kept.2 y hy, keys d i p v sel.toRowActual mem g prev hv w hw
       (fun l' hl' => (tests _ mem structural l' hl').2) q hx ((source b.row hd cat sel hx mem bound under).imp id
         (Or.imp id fun ⟨o, root, _, unnamed⟩ => ⟨o, root, unnamed⟩))⟩
+  refine ⟨waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep cover coverStructural ?_
+    (fun q hq name root => (localLive q hq name root).2),
+    fun g hg hv w hw q hq => protectHeld_of fun x hx => by
+      rw [List.mem_singleton.mp hx]
+      exact spared g hg hv w hw q hq⟩
+  intro q hq z hz valid w hw
+  obtain ⟨g', hg', name, hv, _⟩ := tr.refs z hz valid
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg'
+  rw [Holder.atHeader_name] at name
+  rw [Holder.atHeader_invalid] at hv
+  rw [← name] at hw
+  exact spared g hg hv w hw q hq
 
 /-- The call saving this edge supplies the checks for each actual and
 both copies of every reference. The activation bound for a range base
