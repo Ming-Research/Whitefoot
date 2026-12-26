@@ -36,7 +36,7 @@ use super::super::super::references::InvalidationEvent;
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
     AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
-    TypedExpression, selected_places,
+    TypedExpression,
 };
 use super::super::super::super::SemanticUnsupported;
 
@@ -343,8 +343,6 @@ impl<'unit> Checker<'_, 'unit> {
         // control-flow join gave more than one path [REF-1]; every check must
         // then hold for every member.
         let mut actual_paths: Vec<Places> = Vec::with_capacity(fields.len());
-        // [OP-12] the places the first argument selects, where it is a value.
-        let mut first_value = Places::default();
         // [SHARE-2] the key sets each actual reference depends on, in
         // parameter order.
         let mut actual_anchors: Vec<Places> = Vec::with_capacity(fields.len());
@@ -531,9 +529,6 @@ impl<'unit> Checker<'_, 'unit> {
                     .map(|access| access.place.clone()),
             ));
             if ordinal == 0 {
-                if parameter.mode == CheckedMode::Own {
-                    first_value = selected_places(&argument.accesses);
-                }
                 self.note_update_take(&call, &argument.accesses, bindings)?;
             } else {
                 self.note_update_formed_references(parameter_position(ordinal)?, atom, &argument)?;
@@ -632,7 +627,9 @@ impl<'unit> Checker<'_, 'unit> {
         // about the callee's row reaching the updated place, and the target
         // argument's own by-value contribution is exactly the overlap
         // [EFF-5] would otherwise report against that row.
-        self.check_atomic_update_row(node, &first_value, &substituted, bindings)?;
+        if let Some(first) = argument_atoms.first() {
+            self.check_atomic_update_row(node, *first, &substituted, bindings)?;
+        }
         let after_take = self.judge_update_reference_uses(&call, bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
@@ -843,13 +840,13 @@ impl<'unit> Checker<'_, 'unit> {
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
             self.record_held_write(node, &entry.place);
         }
-        let takes_target = self
+        let taken_from = self
             .body
-            .takes_update_target(self.types.declarations.tree.path(node)?);
+            .taken_update_base(self.types.declarations.tree.path(node)?);
         self.types.invalidate_call_references(
             node,
             &substituted,
-            takes_target,
+            taken_from,
             bindings,
         )?;
         self.types
@@ -1027,33 +1024,22 @@ impl<'unit> Checker<'_, 'unit> {
     /// admitted [EFF-5]; a row that does is a hard error citing OP-12 at the
     /// complete `call`, carrying that substituted path."
     ///
-    /// The update is recognized from the two halves the two rules hold: the
-    /// enclosing `set` knows its target place and has already checked the
-    /// callee's result condition [`atomic_update_target`], and this call
-    /// knows whether its first argument is that very place. The row's reach
+    /// The enclosing `set` knows its target place, has already checked the
+    /// callee's result condition and knows whether the first argument is that
+    /// very place [`atomic_update_target`]. The row's reach
     /// is the substituted row itself, so no formal path is read twice and
     /// nothing here inspects the callee's body.
     fn check_atomic_update_row(
         &self,
         node: NodeId,
-        first_value: &Places,
+        first: NodeId,
         entries: &[SubstitutedEntry],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         let call = self.types.declarations.tree.path(node)?;
-        let Some(target) = self.body.atomic_update_target(call) else {
+        let Some(target) = self.body.atomic_update_target(call, first) else {
             return Ok(());
         };
-        // "where the first argument of the call is the target place itself":
-        // it took the target out, or it copies the places the target may be,
-        // several where a joined reference names the target. Both are
-        // resolved before any effect of the call, so a subscript read in each
-        // from one source holds one value.
-        let copies =
-            !first_value.is_empty() && first_value.provably_same_while(&target.members, true);
-        if !self.body.takes_update_target(call) && !copies {
-            return Ok(());
-        }
         let updated = &target.members;
         let reaches = |meeting: Meeting| meeting.may_be_prefix(true);
         for entry in entries {
@@ -1665,10 +1651,11 @@ impl<'unit> TypeContext<'unit> {
         &self,
         node: NodeId,
         entries: &[SubstitutedEntry],
-        takes_target: bool,
+        taken_from: Option<DeclarationId>,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         for entry in entries.iter().filter(|entry| entry.access.writes()) {
+            let updated = taken_from.filter(|_| entry.takes_the_target());
             let event = if matches!(entry.access, EntryAccess::Consume) {
                 // [OP-12] the recognized first argument is not an ordinary
                 // move out of `p`: its old value enters the call and its
@@ -1677,7 +1664,7 @@ impl<'unit> TypeContext<'unit> {
                 // while references below `p` still die under [REF-2]'s
                 // proper-prefix write rule. Every other consuming argument
                 // retains the ordinary move invalidation, including equality.
-                if entry.argument == 0 && takes_target {
+                if updated.is_some() {
                     InvalidationEvent::CallWrite
                 } else {
                     InvalidationEvent::PrefixMoved
@@ -1685,6 +1672,16 @@ impl<'unit> TypeContext<'unit> {
             } else {
                 InvalidationEvent::CallWrite
             };
+            // [OP-12] the target is located once, at the first argument, and
+            // the update writes at or below the path of the reference it is
+            // written from. So that write does not end the reference before
+            // the commit, also where it may name a place and one inside it;
+            // the commit then writes each place it may name [REF-1].
+            let kept = updated.and_then(|declaration| {
+                let reference = bindings.get(&declaration)?.reference.as_ref()?;
+                let state = (reference.validity.clone(), reference.preservations.clone());
+                Some((declaration, state))
+            });
             self.invalidate_references_with_separation(
                 bindings,
                 &entry.place,
@@ -1694,6 +1691,13 @@ impl<'unit> TypeContext<'unit> {
                     event: CheckedReferenceEvent::Call(entry.stated.clone()),
                 }),
             )?;
+            if let Some((declaration, (validity, preservations))) = kept
+                && let Some(local) = bindings.get_mut(&declaration)
+                && let Some(reference) = &mut local.reference
+            {
+                reference.validity = validity;
+                reference.preservations = preservations;
+            }
         }
         Ok(())
     }

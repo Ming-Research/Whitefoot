@@ -481,6 +481,8 @@
 {"id":"ref2-pos-update-through-a-joined-reference","target":{"kind":"run","exit":0},"rules":["REF-2","REF-1","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
 {"id":"ref2-pos-references-to-each-place-of-a-joined-update-target","target":{"kind":"run","exit":0},"rules":["REF-2","REF-1","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
 {"id":"eff5-neg-a-copy-read-through-another-joined-reference-than-the-target","target":{"kind":"reject","rule":"EFF-5"},"rules":["EFF-5","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
+{"id":"ref2-pos-update-through-a-reference-to-a-place-or-one-inside-it","target":{"kind":"run","exit":0},"rules":["REF-2","REF-1","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
+{"id":"ref2-neg-reference-to-a-place-or-one-inside-it-after-the-update","target":{"kind":"reject","rule":"REF-2"},"rules":["REF-2","REF-1","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
 {"id":"op4-neg-an-old-length-read-through-a-reference-to-an-updated-slot","target":{"kind":"reject","rule":"OP-4"},"rules":["OP-4","OP-12","REF-2"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
 {"id":"op4-neg-an-old-length-of-one-place-of-a-joined-update-target","target":{"kind":"reject","rule":"OP-4"},"rules":["OP-4","OP-12","REF-1"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
 {"id":"ref2-neg-reference-into-a-joined-update-target-after-the-update","target":{"kind":"reject","rule":"REF-2"},"rules":["REF-2","REF-1","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
