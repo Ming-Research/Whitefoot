@@ -193,7 +193,6 @@ import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
 import Fixtures.CancellationTesting
-import Fixtures.Probe2125
 import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
@@ -219,6 +218,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideRealizes
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer

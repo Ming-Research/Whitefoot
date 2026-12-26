@@ -117,7 +117,10 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
   okTag := Prelude.okTag
   errTag := Prelude.errTag
 
-abbrev resultName := "%prelude"
+/-- The binding a supplied function keeps its result in, a name the construct
+table gives as it does its other hidden ones: a body of chapter 7 declares it,
+so it is none of the names the machine keeps to itself (`machineName`). -/
+abbrev resultName := "#prelude"
 
 def resultPlace (a : ActId) := Place.binding a resultName
 
