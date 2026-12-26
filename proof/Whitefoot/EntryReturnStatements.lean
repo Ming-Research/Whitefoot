@@ -20,8 +20,9 @@ proved.
   place, which enters no body.
 
 The last three owe that a call's writes are apart from what every other root
-reads (`PlaceApart`). `CallWritesApart` (#1993) says it once, for a call of
-each kind, and they take it.
+reads (`PlaceApart`), and that each element a root looks up is found as it was
+(`lookupsKept`). `CallWritesApart` (#1993) says both once, for a call of each
+kind, and they take it.
 
 The parts meet at the row that made the call (`CallRow`), the arrival its
 arguments are evaluated at (`ArgumentsAt`), the machine in which the call
@@ -30,7 +31,7 @@ part give one, and the third speaks of any that is `StoreKept`, so neither
 proof needs the other's.
 
 Only the proof of `CallWritesApart` may use the limit
-`DescribePremises.lengths`, until #1997 removes it. The three parts that take
+`DescribePremises.lengths`, until #2070 removes it. The three parts that take
 the statement rest on the limit through it alone, `ReturnsGiveGuarantees` for
 the join of a started call.
 -/
@@ -64,8 +65,9 @@ postconditions. So it owes that every place outside the call's row is as it
 was; that each reference the row writes through has one target, at which the
 version and the store have one shape (`writesAlike`, in `rowPlaces`), the
 write lies under a declared one and apart from what every other root reads,
-before the call and after it (`PlaceApart`); that the call brings into view no
-part on which the version and the store differed (`shownAlike`); and where the
+before the call and after it (`PlaceApart`); that each element looked up is
+found as it was before the call (`lookupsKept`); that the call brings into view
+no part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
 (`CallEnds`): the return has its history, and the clauses read its store
@@ -167,12 +169,17 @@ structure TakenAfter (R : Reader) (src : SourceProgram) (prior : List (Machine S
 
 /-- Each place a call's row writes (`callPlaces`) lies under a place the
 caller's own row declares it writes, and is apart from what every other root
-of the caller reads, in the store before the call and in the one after it. It
-is EFF-5's judgment of the caller's own arguments and of this call. A lookup
-of another root that reads a length the call writes is what the limit
-`DescribePremises.lengths` is for: `PlaceApart` compares that word, and EFF-5
-does not [WIN-2]. It is one statement for a call that ran a body, a started
-call at its join and a call made in place, so that #1997 changes one place. -/
+of the caller reads, in the store before the call and in the one after it, and
+each element another root looks up is found after the call where it was before
+it (`lookupsKept`), since a length the call writes takes no element from view
+or into it that EFF-5 was shown lies below it. It is EFF-5's judgment of the
+caller's own arguments and of this call. A window part, a page or a segment
+that another root reads beside a length the call writes, and an element beside
+another measure the call writes, are what the limit
+`DescribePremises.lengths` is for: `PlaceApart` compares the words they are
+looked up by, and EFF-5 does not [WIN-2]. It is one statement for a call that
+ran a body, a started call at its join and a call made in place, so that #2070
+changes one place. -/
 def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
@@ -180,12 +187,15 @@ def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
     ∀ start before info after st inputs a1 args,
       ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-      attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧ PlaceApart (st.applyAll before) a1 w.1 w.2 ∧
-        ∀ a2 params atEnd,
-          TakenAfter R src prior s made earlier g store events c
-            (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
-          PlaceApart (st.applyAll before) a2 w.1 w.2
+    (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧
+        PlaceApart (st.applyAll before) a1 w.1 w.2 (atCall := true)) ∧
+    ∀ a2 params atEnd,
+      TakenAfter R src prior s made earlier g store events c
+        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
+      (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+        PlaceApart (st.applyAll before) a2 w.1 w.2 (atCall := true)) ∧
+      lookupsKept (st.applyAll before) a1 a2 (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true
 
 def CallWritesApart : Prop := OfEntries CallWriteApart
 

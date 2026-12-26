@@ -1,0 +1,139 @@
+fn lift(v: u64) -> result: Option<u64> pure {
+  return Some<u64>(value: v);
+}
+
+struct Slot {
+  k: u64;
+  n: u64;
+}
+
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn refresh(cell: &Cell) -> result: unit writes(cell) {
+  let made = box_new::<u64>(value: 1_u64);
+  set cell^ = Cell(f: move made, n: 1_u64);
+  return unit;
+}
+
+fn reference_after_the_branch_of_its_referent(start: u64) -> result: u64 pure {
+  let seen = 0_u64;
+  let spare = start;
+  let last = &spare;
+  if start == 0_u64 {
+    let y = 5_u64;
+    set last = &y;
+    set seen = last^;
+    set last = &spare;
+  }
+  return last^;
+}
+
+fn given_reference_after_the_arm_of_its_referent(start: u64) -> result: u64 pure {
+  let spare = start;
+  let r = if start == 0_u64 {
+    let y = 5_u64;
+    give y;
+  } else {
+    give spare;
+  }
+  return r;
+}
+
+fn reference_after_the_arm_of_its_payload(start: u64) -> result: u64 pure {
+  let spare = start;
+  let last = &spare;
+  match lift(v: start) {
+    Some(value: y) => {
+      set last = &y;
+      return last^;
+    }
+    None() => {
+    }
+  }
+  return last^;
+}
+
+fn reference_after_a_break_out_of_the_loop_of_its_referent(start: u64) -> result: u64 pure {
+  let spare = start;
+  let last = &spare;
+  loop {
+    let y = 5_u64;
+    set last = &y;
+    set last = &spare;
+    break;
+  }
+  return last^;
+}
+
+fn reference_after_a_continue_in_the_loop_of_its_referent(start: u64) -> result: u64 pure {
+  let seen = 0_u64;
+  let spare = start;
+  let last = &spare;
+  for (i in 0_u64..2_u64) {
+    set seen = last^;
+    let y = i;
+    set last = &y;
+    if start == 0_u64 {
+      set last = &spare;
+      continue;
+    }
+    set last = &spare;
+  }
+  return seen;
+}
+
+fn reference_after_the_round_of_its_referent(start: u64) -> result: u64 pure {
+  let seen = 0_u64;
+  let spare = start;
+  let last = &spare;
+  for (i in 0_u64..2_u64) {
+    set seen = last^;
+    let y = i;
+    set last = &y;
+    set last = &spare;
+  }
+  return seen;
+}
+
+fn state_reference_after_its_atomic_statement(h: &Shared<u64>, start: u64) -> result: u64 reads(h) waits {
+  let spare = start;
+  let last = &spare;
+  let seen = 0_u64;
+  atomic s = &h^ {
+    set last = s;
+    set seen = last^;
+    set last = &spare;
+  }
+  return seen;
+}
+
+fn element_after_a_write_in_the_round_before(w: &Slots<Slot, 4>, spare: &u64) -> result: u64 reads(spare), writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let last = spare;
+  let seen = 0_u64;
+  for (i in 0_u64..2_u64) {
+    set seen = last^;
+    set w^[0_u64] = Slot(k: 1_u64, n: 1_u64);
+    set last = &w^[0_u64].k;
+  }
+  return seen;
+}
+
+fn field_after_a_write_in_one_arm(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  if fresh.n == 0_u64 {
+    refresh(cell: &w);
+    set r = &w.n;
+  }
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

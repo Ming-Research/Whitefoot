@@ -302,7 +302,8 @@ theorem flat_transfer {vp : Path} {slotP : Nat → Path} {F D : Nat → List Obs
 
 theorem layoutWords_list (base : Path) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
     layoutWords σ false base ty (some a) q = (layoutPaths σ ty a q).map fun p =>
-      { path := base ++ p, value := a.at? p, support := true, descriptor := true } := rfl
+      { path := base ++ p, value := listedValue σ ty a q p, support := true, descriptor := true,
+        lookup := lookupOf σ ty a q p } := rfl
 
 theorem layoutWords_marks (base : Path) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
     ∀ x ∈ layoutWords σ false base ty (some a) q, x.descriptor = true ∧ x.support = true := by
@@ -797,9 +798,13 @@ theorem Both.lookups (laws : StateLaws σ) (B : Both σ ty t el a b a' b') {base
   have hlb := B.right.layout q' hb
   refine ⟨?_, ?_, hla, hlb⟩
   · rw [layoutWords_list, layoutWords_list, ← hla.1]
-    exact List.map_congr_left fun p hp => by rw [B.left.other p (ha p hp)]
+    exact List.map_congr_left fun p hp => by
+      rw [listedValue_same laws ty a' a q p (B.left.other p (ha p hp)),
+        lookupOf_same laws ty a' a q p (B.left.other p (ha p hp))]
   · rw [layoutWords_list, layoutWords_list, ← hlb.1]
-    exact List.map_congr_left fun p hp => by rw [B.right.other p (hb p hp)]
+    exact List.map_congr_left fun p hp => by
+      rw [listedValue_same laws ty b' b q' p (B.right.other p (hb p hp)),
+        lookupOf_same laws ty b' b q' p (B.right.other p (hb p hp))]
 
 theorem words_eq {D D' : List ObservedPart} {m m' : ObservedPart} {R R' : List ObservedPart}
     (hD : ∀ x ∈ D, x.descriptor = true) (hD' : ∀ x ∈ D', x.descriptor = true) (hm : m.descriptor = false)
@@ -883,7 +888,8 @@ theorem blocks_of (laws : StateLaws σ) (i : String → Option Int) (o : Observa
     have hj' : σ.slot ty a (Int.ofNat j) = some n := hj
     rcases List.mem_append.1 hx with h | h
     · have h' : x ∈ (layoutPaths σ ty a (.slot (Int.ofNat j'))).map fun p =>
-          ({ path := base ++ p, value := a.at? p, support := true, descriptor := true } : ObservedPart) := h
+          ({ path := base ++ p, value := listedValue σ ty a (.slot (Int.ofNat j')) p, support := true,
+             descriptor := true, lookup := lookupOf σ ty a (.slot (Int.ofNat j')) p } : ObservedPart) := h
       obtain ⟨p, hp, hx'⟩ := List.mem_map.1 h'
       have hpart : ObservationStep.part σ a ty (.index (Int.ofNat j)) = some (σ.toRelSetting.slotPath ty n, e) := by
         simp only [ObservationStep.part, he, hj']
