@@ -2219,6 +2219,7 @@ impl Options {
         }
         if graph.is_some()
             && !format
+            && !delete_redundant
             && !check
             && !check_modules
             && render_interface.is_none()

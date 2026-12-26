@@ -1201,9 +1201,9 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
 }
 
 /// [PRF-1] the check of each certificate of these three programs reaches a
-/// verdict, and stops as unsupported at none: the last program's
-/// is redundant at its template, though a step names an inactive range, and
-/// its instance is not asked for its redundancy again [FN-2].
+/// verdict, and stops as unsupported at none: the last program's is redundant
+/// at its template, though a step names an inactive range, and rejects there,
+/// before any instance is judged [FN-2].
 #[test]
 fn the_certificates_of_three_programs_reach_a_verdict() {
     let mut found = Vec::<String>::new();
@@ -1238,7 +1238,6 @@ fn the_certificates_of_three_programs_reach_a_verdict() {
             "inv1-neg-false-target-with-range-fact bounded: not derived",
             "range4-pos-use-in-local-invariant bounded: holds",
             "share2-pos-binding-named-only-in-inactive-range-use-one-object combined: rejected",
-            "share2-pos-binding-named-only-in-inactive-range-use-one-object combined: holds",
         ]
     );
 }

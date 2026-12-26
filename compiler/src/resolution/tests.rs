@@ -476,7 +476,7 @@ fn requires_shape_is_checked_before_names_inside_the_invalid_block() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("invalid requires block must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Fn8);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ContractShape(_)
@@ -511,7 +511,7 @@ fn contract_structural_admission_selects_the_earliest_source() {
                 let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("an invalid clause block must reject: {outcome:?}");
                 };
-                assert_eq!(issue.rule(), ResolutionRule::Fn8);
+                assert_eq!(issue.rule(), ResolutionRule::Rel5);
                 assert_eq!(issue.origin().coordinate().source().ordinal(), 0);
             },
         );
@@ -940,9 +940,9 @@ fn probe() -> result: unit pure {
 }
 
 #[test]
-fn fn8_admission_precedes_declaration_inventory() {
-    // DIAG-1 fixes the stage order: complete unit-wide FN-8 admission precedes
-    // declaration inventory. The FN-8 rejection therefore wins before the
+fn contract_admission_precedes_declaration_inventory() {
+    // DIAG-1 fixes the stage order: complete unit-wide REL-5 admission precedes
+    // declaration inventory. The REL-5 rejection therefore wins before the
     // complete ordinary declaration collection is installed for lookup.
     let source = br#"fn guarded(value: i32) -> result: i32 pure contract {
   define unresolved = missing;
@@ -956,9 +956,9 @@ fn main() -> result: unit pure {
 "#;
     with_one_resolution(source, |outcome| {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the FN-8 defect must outrank declaration inventory: {outcome:?}");
+            panic!("the REL-5 defect must outrank declaration inventory: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Fn8);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ContractShape(_)
@@ -1475,7 +1475,7 @@ fn an_unresolved_affine_local_is_reported_as_an_invariant_value() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unresolved invariant value must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Inv1);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::UnresolvedUse {
@@ -2623,7 +2623,7 @@ fn cvt() -> result: unit pure {
         assert_eq!(issue.rule(), ResolutionRule::Type6);
     });
 
-    let later_fn8_error = br#"fn cvt() -> result: unit pure {
+    let later_contract_error = br#"fn cvt() -> result: unit pure {
 }
 
 fn guarded() -> result: unit pure contract {
@@ -2632,11 +2632,11 @@ fn guarded() -> result: unit pure contract {
   return unit;
 }
 "#;
-    with_one_resolution(later_fn8_error, |outcome| {
+    with_one_resolution(later_contract_error, |outcome| {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("FN-8 must reject before inventory: {outcome:?}");
+            panic!("REL-5 must reject before inventory: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Fn8);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
     });
 
     let earlier_lower_rank = br#"const value: i32 = 2_i32;
