@@ -379,6 +379,21 @@ structure SourceSite where
 def SourceSite.positions (s : SourceSite) : List SPos :=
   (List.range s.count).map fun k => s.first.dropLast ++ [s.first.getLast?.getD 0 + k]
 
+/-- Whether the statement at `p` of a site is its last or goes on at the next
+one directly: its normal edge passes no join, invariant or header. The machine
+goes from each member to the next, so what stood between them it would never
+run. -/
+def SourceSite.leadsOn (s : SourceSite) (f : SourceFn) (p : SPos) : Bool :=
+  s.positions.getLast? == some p ||
+    decide (followingWith f.body p = some ((p.dropLast ++ [p.getLast?.getD 0 + 1], 0), []))
+
+/-- Whether each statement of a site but the last goes on at the next one
+directly (`SourceSite.leadsOn`). -/
+def SourceSite.direct (src : Source) (s : SourceSite) : Bool :=
+  match src.fn? s.fn with
+  | some f => s.positions.all (s.leadsOn f)
+  | none => false
+
 /-- The views of a site's members, when each of its statements is a call
 statement. -/
 def SourceSite.members (prm : RowParams) (src : Source) (s : SourceSite) : Option (List (Member SitePlace × Bool)) :=
@@ -395,14 +410,13 @@ def runPermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
 
 /-- How many statements from index `i` of the block at `b` of `f` the
 longest permitted run holds, or 1 when no run of two can start there. An
-extension needs a direct normal successor to the next member, so a join
-[WAIT-3] stays in the starter between sites. -/
+extension needs a direct normal successor to the next member
+(`SourceSite.direct`), so a join [WAIT-3] stays in the starter between
+sites. -/
 def runLength (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (i len : Nat) : Nat :=
   (List.range (len - i + 1)).foldl (fun best count =>
-    let next := i + best
-    if best + 1 == count &&
-        following f.body (b ++ [next - 1]) == some (b ++ [next], 0) &&
-        runPermitted prm src ⟨f.name, b ++ [i], count⟩ then count
+    let s : SourceSite := ⟨f.name, b ++ [i], count⟩
+    if best + 1 == count && s.direct src && runPermitted prm src s then count
     else best) 1
 
 /-- The sites of the block at `b` of `f`, which holds `len` statements: from
@@ -455,7 +469,9 @@ def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
 /-- Check the same whole-statement call shape as the permission view,
 including for a site supplied independently of the judgment. A member that
 moves a part of a binding is refused: the view resolves no such place, and
-the binding it ends is released in a row of its own [WIN-3]. -/
+the binding it ends is released in a row of its own [WIN-3]. So is one that
+does not lead to the next directly (`SourceSite.leadsOn`), as where a started
+call is joined between them [WAIT-3]. -/
 def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
     (caller : ActId) (p : SPos) : Except String (SourcePt × List (String × Held)) :=
   match posInfo f p with
@@ -468,7 +484,8 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
       | some _ => .error "a member that moves a part of a binding"
       | none =>
         if pi.stmt.prod == "expr_stmt" && (callOf prm src (.node "expr" [call])).isSome then
-          .ok (s.entry caller p, memberBindings caller pi)
+          if s.leadsOn f p then .ok (s.entry caller p, memberBindings caller pi)
+          else .error "a member that the next does not directly follow"
         else .error "a member that is no call of a function of the source"
 
 /-- Launch the statements in source order. The starter takes the final

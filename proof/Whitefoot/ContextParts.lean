@@ -108,7 +108,7 @@ def SitesFormed (c : SiteCode) : Prop :=
 member for each statement of the site, and the judges accumulate no cell in
 it: the row of a site of call statements lists none (`siteRow`). -/
 def ViewsHaveTheirMembers {Q : Type} (c : SiteCode) (J : Judges Q) (views : SourcePt → SiteView Q) : Prop :=
-  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → pt.phase ≠ memberReturnPhase →
+  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none →
     (∃ ms, views pt = .run ms ∧ ms.length = s.count) ∧ ∀ i, (views pt).acc J i = none
 
 end Kernel

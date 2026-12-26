@@ -1741,7 +1741,9 @@ atomic block other than at its end completes the atomic statement on the way
 (`throughCompletion`). `first` are the releases the statement itself owes, made
 before the edge's: the value an assignment displaces [WIN-4], or a call
 statement's results, whose bindings `own` leave scope on the edge too [STOR-3].
-One scope exit carries them all. -/
+One scope exit carries them all. The edge of a call statement's release ends
+no scope of the block (`stmtContinuation`), so its scope exit carries the
+results alone. -/
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (info : PosLookup) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (established : List String) (target : Option Arrival)
     (first : List (Place × (Owned → List ObjId)) := []) (own : List String := []) : Row Q :=

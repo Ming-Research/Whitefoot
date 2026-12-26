@@ -148,6 +148,8 @@ private theorem oneMember (hs : s ∈ c.sites) (hp : p ∈ s.positions)
   rename_i moves
   split at ok
   · rename_i cond
+    split at ok
+    case isFalse => cases ok
     cases ok
     obtain ⟨kind, resolved⟩ := Bool.and_eq_true_iff.mp cond
     refine ⟨rfl, ?_, ?_⟩

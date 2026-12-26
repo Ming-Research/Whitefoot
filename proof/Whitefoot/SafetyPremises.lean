@@ -200,7 +200,7 @@ and the other chapters give (part L6).
   the witness says (part L2, #1225). The witness reads both classes from a
   point of the code (#762): a point where a member executes carries its
   caller (`SourcePt.caller`), and the phase says where a member ends
-  (`memberReturnPhase`).
+  (`SourcePt.returnsMember`).
 - `values` and `exact`: values are of their types and a type's values are
   its integers and variants (part L3, #1879). -/
 structure CallPremises : Prop where
