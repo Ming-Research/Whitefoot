@@ -211,7 +211,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
           (storage_of ord fun o root => by rw [reach]; exact held o root)
           (fun name' root => sourced.siblings a access ord z' input.child (Ne.symm ne)
             (by rw [root]; exact ownBinding z' 0 name'))
-          (sourced.targets a access)
+          (fun x used => sourced.targets a access x used.1)
           (accessesApart a ⟨access, ord, nc⟩)
         exact ⟨agree.1.symm.trans before.1, fun r hr => (agree.2 r hr).symm.trans (before.2 r hr)⟩
 

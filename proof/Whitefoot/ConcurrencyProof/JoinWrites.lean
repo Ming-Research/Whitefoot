@@ -513,7 +513,7 @@ theorem startLog {W : Place → Prop} (m : Machine P) (s o : StrandId) (site : N
     Log W m.trace (startMembers m s o site cells r k entries).1.trace ∧
       ∀ x ∈ (startMembers m s o site cells r k entries).1.strands,
         x ∈ m.strands ∨ (Blank x ∧ x.reach.holding = r.holding ∧
-          ∀ cl ∈ cells, ∃ copy, (cl.cell, copy) ∈ x.redirect) := by
+          ∀ cl ∈ cells, ∃ copy, (cl.places, copy) ∈ x.redirect) := by
   induction entries generalizing m k with
   | nil => exact ⟨Log.refl, fun x hx => Or.inl hx⟩
   | cons e rest ih =>
