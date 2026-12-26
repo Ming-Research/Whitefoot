@@ -22,6 +22,7 @@ mod goal_instances;
 mod held;
 mod index_write_repairs;
 mod inventory;
+mod judgment;
 mod linearity;
 mod lock_ledger_sources;
 mod match_diagnostics;
@@ -88,7 +89,6 @@ use crate::{
 };
 
 use super::calls::{EntailmentCallee, collect_statement_calls};
-use super::entailment::finalize_function_entailment;
 use super::goal::{
     CheckedCallRequirement, CheckedRequirement, ConcreteGoal, GoalDatum, GoalExpression,
     GoalOperation, GoalProjection,
@@ -100,10 +100,7 @@ use super::model::{
     CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
     NominalId, ValueInitializerKind, evaluate_const_operation,
 };
-use super::overlap::ProgramOverlap;
-use super::overlap::storage::{CalleeBoundary, LedgerSource, prepare_storage_ledger};
-use super::permission::{analyze_permission, plan_permission_separations};
-use super::permission_ledger::render_ledger;
+use super::overlap::storage::{CalleeBoundary, LedgerSource};
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
@@ -112,6 +109,7 @@ use control::{ControlCounters, ControlScope};
 use effect_set::{EffectGraph, EffectRow, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
+use judgment::{Concrete, Judged};
 use references::{ReferenceInfo, ReferenceSelection};
 
 /// The syntax tree, as the permission ledger's citations reach it.
@@ -1505,138 +1503,24 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 })
             })
             .collect::<Result<Vec<_>, CheckStop>>()?;
-        for checked in &mut function_inventory {
-            if !ordinary[checked.function.id.0 as usize] {
-                continue;
-            }
-            checked.function.permission_separation_queries =
-                plan_permission_separations(&checked.function, &permission_signatures);
-        }
-        let optimistic_batch = function_inventory.iter().any(|checked| {
-            ordinary[checked.function.id.0 as usize]
-                && (!checked.function.postconditions.is_empty()
-                    || !checked.function.range_facts.postconditions.is_empty()
-                    || Checker::statements_contain_value_if(
-                        checked.function.body.as_deref().unwrap_or_default(),
-                    ))
-        });
-
         self.form_generic_invariants(check_context)?;
-        let postcondition_schedule = self.analyze_function_inventory(
-            &mut function_inventory,
-            &callees,
-            optimistic_batch,
-            Some(&ordinary),
-            true,
-            None,
+        let Judged {
+            functions,
+            postcondition_schedule,
+            #[cfg(test)]
+            permission,
+            overlap,
+            permission_ledger,
+        } = self.judge_concrete(
+            function_inventory,
+            Concrete {
+                callees: &callees,
+                ordinary: &ordinary,
+                boundaries: &permission_signatures,
+                executable: &executable_functions,
+                deferred: generic_range_stop,
+            },
         )?;
-        let (mut functions, binding_names): (Vec<_>, Vec<_>) = function_inventory
-            .into_iter()
-            .map(|checked| (checked.function, checked.binding_names))
-            .unzip();
-        for function in &mut functions {
-            function.body_disposition = function.entailment.body_disposition;
-        }
-        let baseline_functions = functions.iter().collect::<Vec<_>>();
-        let mut ranges = super::range_judgment::judge_program(
-            &baseline_functions,
-            &self.types.nominals,
-            &self.types.elements,
-            &ordinary,
-            &self.types.checked_constants,
-            super::range_judgment::JudgmentScope::Concrete,
-            self.types.declarations.resolved,
-        );
-        #[cfg(test)]
-        self.record_apart_verdicts(&functions, &ranges);
-        self.types.drop_decided_range_issues(&baseline_functions, &mut ranges);
-        if self.reject_entailment {
-            let mut rejections = Vec::new();
-            let mut rejected = vec![false; baseline_functions.len()];
-            for (index, function) in baseline_functions.iter().enumerate() {
-                if !ordinary[index] {
-                    continue;
-                }
-                // A receipt stands for an accepted analysis of exactly these
-                // inputs [MOD-8].
-                if self.analysis.analysis_reused(index) {
-                    continue;
-                }
-                match self
-                    .types
-                    .entailment_rejection_after_range(
-                        function,
-                        &baseline_functions,
-                        &ranges[index],
-                    )
-                    .map_err(|stop| {
-                        self.explain_summary_stop(
-                            stop,
-                            function,
-                            &baseline_functions,
-                            &callees,
-                            &binding_names[index],
-                        )
-                    })
-                    .map_err(|stop| self.types.attribute_to_request(function.id, stop))
-                {
-                    Ok(()) => {}
-                    Err(CheckStop::Issue(issue)) => {
-                        rejected[index] = true;
-                        let path = Checker::source_issue_path(&issue)?.clone();
-                        rejections.push((
-                            path,
-                            self.types.concrete_instance_rank(function)?,
-                            issue.rule.definition_rank(),
-                            issue,
-                        ));
-                    }
-                    Err(stop) => return Err(stop),
-                }
-            }
-            // An accepted component's fresh analyses are kept even when
-            // another component fails this check [MOD-8].
-            for (index, judged) in ranges.iter().enumerate() {
-                rejected[index] |= !judged.issues.is_empty();
-            }
-            self.record_receipts(&baseline_functions, &rejected, &postcondition_schedule);
-            rejections.sort_by(|left, right| {
-                left.0
-                    .components()
-                    .cmp(right.0.components())
-                    .then(left.1.cmp(&right.1))
-                    .then(left.2.cmp(&right.2))
-            });
-            if let Some((_, _, _, issue)) = rejections.into_iter().next() {
-                return Err(CheckStop::Issue(issue));
-            }
-        }
-        if let Some(stop) = generic_range_stop {
-            return Err(stop);
-        }
-        if self.reject_entailment
-            && let Some(issue) = ranges.iter().flat_map(|range| &range.issues).find(|issue| {
-                matches!(
-                    issue,
-                    super::range_judgment::RangeIssue::Unsupported { .. }
-                        | super::range_judgment::RangeIssue::Undischarged {
-                            capacity: Some(_),
-                            ..
-                        }
-                )
-            })
-        {
-            return Err(self.range_issue(issue));
-        }
-        drop(baseline_functions);
-        if optimistic_batch {
-            for (index, function) in functions.iter_mut().enumerate() {
-                // A receipt's analysis retains no derivation to prune.
-                if ordinary[index] && !self.analysis.analysis_reused(index) {
-                    finalize_function_entailment(&mut function.entailment);
-                }
-            }
-        }
 
         let executable_nominals = self.types.view.nominals.clone();
         let derived_consts = self.types.derived_consts.clone();
@@ -1647,70 +1531,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 }
             }
         }
-        // Permission is a read-only legality table over the completed checked
-        // program. The affine-map rule consumes a successful OP-4 disposition
-        // and exact value image retained on that program; no permission rule
-        // repeats a local invariant or changes source acceptance.
-        // [RANGE-3, RANGE-5] range facts are judged over the completed
-        // program: every callee's range clauses are formed, and each deferred
-        // ordinary record has been proved at its own site. A certificate that holds is
-        // retained for the counted permission judgment below.
-        for id in &executable_functions {
-            if let Some(issue) = ranges[id.0 as usize].issues.first() {
-                return Err(self.range_issue(issue));
-            }
-        }
-        for (function, judged) in functions.iter_mut().zip(ranges) {
-            function.range_facts.certified = judged.certified;
-        }
-        let certificates = super::range_judgment::Certificates::new(
-            &functions,
-            &self.types.nominals,
-            &self.types.elements,
-            &self.types.checked_constants,
-            self.types.declarations.resolved,
-        );
-        let (permission, permitted) = analyze_permission(
-            &functions,
-            &permission_signatures,
-            &shared_handles::HandleTypes::new(self.types),
-            &ordinary,
-            &|function, questions| certificates.ask(function, questions),
-        );
-        #[cfg(test)]
-        self.record_permission_verdicts(&functions, &permission_signatures, &permission);
-        let mut overlap = ProgramOverlap::of(&functions, &permission_signatures, permitted);
-        #[cfg(test)]
-        super::kernel::permission::recording::record_overlap(&functions, &permission_signatures, &overlap);
-        prepare_storage_ledger(
-            &mut overlap,
-            &PermissionLedgerSource {
-                tree: &self.types.declarations.tree,
-            },
-        )?;
-        // The ledger is rendered here because only the checker still holds the
-        // syntax tree the citations name. It is pure presentation over the
-        // table above and reaches no decision.
-        let permission_ledger = if permission
-            .functions
-            .iter()
-            .any(|permissions| !permissions.pairs.is_empty() || !permissions.loops.is_empty())
-        {
-            let ordered = super::permission::PermissionMetadata {
-                functions: executable_functions
-                    .iter()
-                    .map(|id| permission.functions[id.0 as usize].clone())
-                    .collect(),
-            };
-            render_ledger(
-                &ordered,
-                &PermissionLedgerSource {
-                    tree: &self.types.declarations.tree,
-                },
-            )?
-        } else {
-            Vec::new()
-        };
 
         let lock_ledger_sources = self
             .types
