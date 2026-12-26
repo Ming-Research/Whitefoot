@@ -662,8 +662,8 @@ theorem types_ok : ∀ fuel : Nat,
         generalize targsAt fuel w ((partsOf c).pack.bind (child? · "targs")) = o at own none' ⊢
         generalize targsAt fuel w (child? n "targs") = a at rest ⊢
         have toks : spelledToks ({ tok := WTok.fnArg (pathOf (partsOf c).whole) a.1.length o.1.length,
-                                 sites := { argument := nodeSpan w.file n },
-                                 qualifier := if (partsOf c).member.isSome then some ((partsOf c).applied w) else none } ::
+                                   sites := { argument := nodeSpan w.file n },
+                                   qualifier := if (partsOf c).member.isSome then some ((partsOf c).applied w) else none } ::
               (o.1.flatten ++ a.1.flatten)) =
             .fnArg (pathOf (partsOf c).whole) (a.1.map spelledToks).length (o.1.map spelledToks).length ::
               ((o.1.map spelledToks).flatten ++ (a.1.map spelledToks).flatten) := by
