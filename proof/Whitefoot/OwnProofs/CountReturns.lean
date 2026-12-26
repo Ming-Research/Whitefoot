@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.CountControls
+import Whitefoot.OwnProofs.CountHost
 
 /-!
 # A return keeps the count of handles
@@ -15,6 +15,7 @@ namespace Kernel
 namespace CountControls
 
 open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows Hold HandleTypes
+open CountHost (setL_self)
 
 section Results
 variable {P : Type} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
@@ -106,10 +107,6 @@ theorem no_work {r : List Owned} (one : r = [] ∨ ∃ v, r = [v]) (h : r.any Ow
   · rfl
   · have none_ := no_handles (v := v) (by simpa using h)
     simp [none_]
-
-theorem setL_self {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) (mem : st ∈ xs) : setL xs st = xs := by
-  obtain ⟨l, r, split, set⟩ := split_set nd mem (st' := st) rfl
-  rw [set, ← split]
 
 /-- The store a lifecycle step's write leaves. -/
 theorem wrote_store {M M' : Machine P} {s : StrandId} {hs : List ObjId} {d : Place} {v : Held} {t : Store}
@@ -689,10 +686,13 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
     rw [store, T.row.hM1]
     exact T.res
 
-/-- A row and its control keep the count of handles. -/
+/-- A row and its control keep the count of handles, but for a host call that
+ends the execution, of which `CountHost.ended` speaks. -/
 theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
     (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+    (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
+    (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)
+    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   cases ctl with
   | goto n => exact goto T hss back
@@ -715,6 +715,9 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
   | share o dest n => exact share T hss back
   | atomicBegin o hd n => exact atomicBegin T hss back
   | atomicEnd n => exact atomicEnd T hss back
+  | input dest n => exact CountHost.input T bare hss back
+  | host name args waits dest writes n => exact CountHost.host T bare hss back
+  | endExecution name args status dest => exact (stays name args status dest rfl).elim
   | _ => exact False.elim T.row.rf.edge
 
 end CountControls
