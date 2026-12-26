@@ -23,12 +23,14 @@ program alone (`staticPremises`, `noReboundHolders`).
 Neither program has the whole relation. The construct table's row of a return
 keeps the value and joins the started contexts in one step, and `nodeFormed`
 asks that a join stands alone in its node, so no node is both formed and
-realized by that row (#1888). The steps are tested against bodies with the two
-in one node, and what is asked of the program alone against bodies with the
-join in a node of its own.
+realized by that row. #1872 gives that join a step of its own in the table. The
+steps are tested against bodies with the two in one node, and what is asked of
+the program alone against bodies with the join in a node of its own.
 
-These are evaluated tests of two programs. `StatesBeside.lean` holds a kernel proof of `RealizesProgram`, of a
-program whose rows its fixtures lower.
+The two programs are evaluated at each machine and not proved. The proof that
+the table's rows of every program have the relation is #1225's.
+`StatesBeside.lean` holds a kernel proof of `RealizesProgram`, of a program
+whose rows its fixtures lower.
 
 Each control changes one body and is refused at the statement's begin.
 -/

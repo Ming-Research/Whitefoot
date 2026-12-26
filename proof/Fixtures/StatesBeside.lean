@@ -12,10 +12,17 @@ chapter 7's bodies and run through the fixtures' lowering, whose begin reads
 every handle in the order written, binds each binding to its object's state and
 begins on all of them.
 
-`cancelled` opens a `u64` and beside it a `bool` that its guard reads, and
-realizes its program under every environment (`cancelled_realizes`). `inOrder`
-writes a state beside before the target and another after it, and `twice` names
-one object in two bindings, of which the machine holds it once.
+`cancelled` opens a `u64` and beside it a cancellation, a `CancelState` named
+through a `SharedRead<CancelState>`, whose field `fired` its guard reads. It
+realizes its program under every environment (`cancelled_realizes`). `twice`
+names the cancellation in two bindings, of which the machine holds it once.
+`inOrder` writes a state beside before the target and another after it.
+
+`inOrder`, `alike`, `writesWhole` and the bodies of the last section open plain
+values beside the target, to test the order, the comparison of types, a write of
+a whole window and the views. The draft refuses such a statement as written, since it names two objects whose states
+may change more than once [SHARE-2]. Chapter 7 judges a body and does not ask
+which types settle once.
 
 Each refusal changes one thing of such a program and names what refuses it. A
 write of a state beside, in the block or by a callee's row, is refused by
@@ -45,31 +52,40 @@ def isSet : List Held → Bool
   | [h] => (OwnFixture.ownedOf h).isTrue
   | _ => false
 
-/-- `main` shares a `u64` as `h` and `true` as `k`, begins the statement of
-binding `v` on `h` with `head`, runs `block` and ends the scopes `ends` of the
-statement. `extra` are the block's own bindings and `ty` is `c`'s type. -/
-def stating (head : AtomicHead T) (block : List (List (Ev T))) (ends : List String := ["v", "c"])
-    (extra : List (String × T × BindMode) := []) (ty : T := "bool") : Body T :=
-  let n := block.length
-  { locals := [("h", "Shared", .own), ("k", "Shared<bool>", .own), ("v", "u64", .ref), ("c", ty, .ref)] ++ extra
-    nodes := [
-        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.share "k" (.leaf (lit (bool true))) "bool"] [2],
-        nd [.atomicBegin "v" (B "h") head] [3]] ++
-      (block.zipIdx.map fun (es, i) => nd es [4 + i]) ++ [
-        nd [.atomicEnd "v"] [4 + n],
-        nd [.scopeExit [ends]] [5 + n],
-        nd [.scopeExit [["h", "k"] ++ extra.map (·.1)]] [6 + n],
-        nd [retStatus 0] []] }
+/-- A guard that reads one `Bool` and waits while it is `True`. -/
+def isUnset : List Held → Bool
+  | [h] => !(OwnFixture.ownedOf h).isTrue
+  | _ => false
 
-/-- `atomic v = &h, c = &k when c^`. -/
-def head : AtomicHead T := { beside := [("c", B "k")], guard := [via "c"] }
+/-- `main` shares a `u64` as `h` and takes `opens`, each a node, which give the
+bindings `handles`; begins the statement of binding `v` on `h` with `head`, runs
+`block` and ends the scopes `ends` of the statement. `extra` are the block's own
+bindings and `ty` is `c`'s type. Unless given, `opens` shares an unfired
+cancellation as `s` and takes a read-only handle `k` of it. -/
+def stating (head : AtomicHead T) (block : List (List (Ev T))) (ends : List String := ["v", "c"])
+    (extra : List (String × T × BindMode) := []) (ty : T := "CancelState")
+    (handles : List (String × T × BindMode) :=
+      [("s", "Shared<CancelState>", .own), ("k", "SharedRead<CancelState>", .own)])
+    (opens : List (List (Ev T)) :=
+      [[.share "s" (.agg false 0 [lit (bool false)]) "CancelState"], [.handle "k" (B "s")]]) : Body T :=
+  let events : List (List (Ev T)) :=
+    [[.share "h" (.leaf (lit (u 0))) "u64"]] ++ opens ++ [[.atomicBegin "v" (B "h") head]] ++ block ++
+      [[.atomicEnd "v"], [.scopeExit [ends]], [.scopeExit [["h"] ++ handles.map (·.1) ++ extra.map (·.1)]]]
+  { locals := [("h", "Shared", .own)] ++ handles ++ [("v", "u64", .ref), ("c", ty, .ref)] ++ extra
+    nodes := (events.zipIdx.map fun (es, i) => nd es [i + 1]) ++ [nd [retStatus 0] []] }
+
+/-- `fired` of the cancellation bound to `x`. -/
+def fired (x : String) : RPlace T := via x [.field 0]
+
+/-- `atomic v = &h, c = &k when bnot(c^.fired)`. -/
+def head : AtomicHead T := { beside := [("c", B "k")], guard := [fired "c"] }
 
 /-- `set v^ = 1_u64`. -/
 def writeTarget : List (Ev T) := [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []]
 
 /-- A program of one body whose statement's guard reads one `Bool`. -/
-def guarded (b : Body T) : Lowered := { prog := [b], guards := [((0, "v"), isSet)] }
+def guarded (b : Body T) (test : List Held → Bool := isUnset) : Lowered :=
+  { prog := [b], guards := [((0, "v"), test)] }
 
 def cancelledMain : Body T := stating head [writeTarget]
 
@@ -77,7 +93,7 @@ def cancelled : Lowered :=
   { guarded cancelledMain with ins := [(0, lit% (analyzeBody cells (noFacts 0) cancelledMain).pass.ins)] }
 
 /-- `atomic c = &k, v = &h, w = &g when c^ { set v^ = 1; let y = w^; }` -/
-def inOrder : Lowered := guarded
+def inOrder : Lowered := guarded (test := isSet)
   { locals := [("h", "Shared", .own), ("k", "Shared<bool>", .own), ("g", "Shared<u8>", .own), ("v", "u64", .ref),
       ("c", "bool", .ref), ("w", "u8", .ref), ("y", "u8", .own)]
     nodes := [
@@ -92,11 +108,11 @@ def inOrder : Lowered := guarded
       nd [.scopeExit [["h", "k", "g", "y"]]] [9],
       nd [retStatus 0] []] }
 
-/-- `atomic v = &h, c = &k, d = &k when c^`. -/
+/-- `atomic v = &h, c = &k, d = &k when bnot(c^.fired)`. -/
 def twice : Lowered :=
   let b := stating { head with beside := [("c", B "k"), ("d", B "k")] }
-    [writeTarget, [.init "y" (.leaf (bare (via "d")))]] ["v", "c", "d"] [("y", "bool", .own)]
-  guarded { b with locals := b.locals ++ [("d", "bool", .ref)] }
+    [writeTarget, [.init "y" (.leaf (bare (fired "d")))]] ["v", "c", "d"] [("y", "bool", .own)]
+  guarded { b with locals := b.locals ++ [("d", "CancelState", .ref)] }
 
 def named : List (String × Lowered) := [("cancelled", cancelled), ("in order", inOrder), ("named twice", twice)]
 
@@ -124,11 +140,11 @@ def held (L : Lowered) : List (List ObjId) :=
 #guard held twice == [[], [([], 0), ([], 1)]]
 
 theorem cancelled_walk :
-    walk cancelled ({} : Env).unordered (realizedTest cancelled) (createdAlong cancelled) typedEnd 30
+    walk cancelled ({} : Env).unordered (realizedTest cancelled) (createdAlong cancelled) typedEnd 40
       (createdStart cancelled) (Machine.start cancelled) = true := by
   decide +kernel
 
-/-- The program with a state beside its target realizes its program under
+/-- The program with a cancellation beside its target realizes its program under
 every environment. -/
 theorem cancelled_realizes (env : Env) :
     RealizesProgram cancelled env cells cancelled.pr cancelled.prog (fun p => some p) (fun _ _ => Sym.own) := by
@@ -158,13 +174,13 @@ def writesBeside (n : String) (L : Lowered) : List String :=
     problem (!readOnlyStatesKept cells L.pr L.prog) s!"{n}: the write is not seen" ++
     problem (!(r.findings.isEmpty && r.exits.all (· == some 0))) s!"{n}: the walk is clean"
 
-/-- The block writes `c^`. -/
+/-- The block writes `c^.fired`. -/
 def writesHere : Lowered :=
-  guarded (stating head [writeTarget, [.assign (via "c") (.leaf (lit (bool false))), .scopeExit []]])
+  guarded (stating head [writeTarget, [.assign (fired "c") (.leaf (lit (bool true))), .scopeExit []]])
 
-/-- The block passes `&c^` to a function that writes its parameter. -/
+/-- The block passes `&c^.fired` to a function that writes its parameter. -/
 def writesBelow : Lowered :=
-  let L := guarded (stating head [writeTarget, [.call 1 [.ref (via "c")] [via "c"] [] false]])
+  let L := guarded (stating head [writeTarget, [.call 1 [.ref (fired "c")] [fired "c"] [] false]])
   { L with prog := L.prog ++ [
       { params := [("p", "bool", .ref)], row := [rowWrites "p"]
         nodes := [nd [.assign (via "p") (.leaf (lit (bool false))), .scopeExit []] [1], nd [retUnit] []] }] }
@@ -187,15 +203,15 @@ def onOthers (change : List ObjId → List ObjId) (target : ObjId → ObjId := i
   | c => c
 
 #eval expectEq "the begin's objects against its bindings"
-  [beginMatches cancelled 2, beginMatches cancelled 2 (onOthers fun _ => [([], 0)]),
-    beginMatches cancelled 2 (onOthers fun _ => []), beginMatches cancelled 2 (onOthers fun os => os ++ os),
-    beginMatches cancelled 2 (onOthers id fun _ => ([], 1)),
-    beginMatches cancelled 2 (onOthers (fun _ => [([], 0)]) fun _ => ([], 1)),
-    beginMatches inOrder 3, beginMatches inOrder 3 (onOthers List.reverse), beginMatches twice 2,
-    beginMatches twice 2 (onOthers (List.take 1))]
+  [beginMatches cancelled 3, beginMatches cancelled 3 (onOthers fun _ => [([], 0)]),
+    beginMatches cancelled 3 (onOthers fun _ => []), beginMatches cancelled 3 (onOthers fun os => os ++ os),
+    beginMatches cancelled 3 (onOthers id fun _ => ([], 1)),
+    beginMatches cancelled 3 (onOthers (fun _ => [([], 0)]) fun _ => ([], 1)),
+    beginMatches inOrder 3, beginMatches inOrder 3 (onOthers List.reverse), beginMatches twice 3,
+    beginMatches twice 3 (onOthers (List.take 1))]
   [some true, some false, some false, some false, some false, some false, some true, some false, some true, some false]
 
-/-- The binding `c` is declared a `u64` and its state is a `bool`. -/
+/-- The binding `c` is declared a `u64` and its state is a `CancelState`. -/
 def otherType : Lowered := { prog := [stating { head with guard := [] } [writeTarget] (ty := "u64")] }
 
 #eval expectNone "a binding of another type than its state"
@@ -203,7 +219,7 @@ def otherType : Lowered := { prog := [stating { head with guard := [] } [writeTa
    problem (!callsTyped cells otherType.prog) "typed" ++
      problem (accepted cells otherType.pr otherType.prog && programFormed cells otherType.pr otherType.prog)
        "refused otherwise" ++
-     problem ((r.of "realizes").any (at_node 0 2)) s!"no finding at the begin: {r.text}")
+     problem ((r.of "realizes").any (at_node 0 3)) s!"no finding at the begin: {r.text}")
 
 /-- A row without its writes of binding `x` of the root's activation. -/
 def withoutWrite (x : String) : Row Pt → Row Pt
@@ -215,8 +231,8 @@ def withoutWrite (x : String) : Row Pt → Row Pt
 
 #eval expectNone "a begin that leaves out one binding"
   (["v", "c"].flatMap fun x =>
-    let r := checkWalk { cancelled with patch := [((0, 2), withoutWrite x)] }
-    problem ((r.of "realizes").any (at_node 0 2)) s!"no finding without the write of {x}: {r.text}")
+    let r := checkWalk { cancelled with patch := [((0, 3), withoutWrite x)] }
+    problem ((r.of "realizes").any (at_node 0 3)) s!"no finding without the write of {x}: {r.text}")
 
 /-- How many values the begin at node `j` says it writes (`evWrites`), and how
 many of its accesses write. -/
@@ -227,9 +243,9 @@ def beginWrites (L : Lowered) (j : Nat) : Option (Nat × Nat) := do
     ((evAccesses oneRead c a 0 e).filter (·.kind == .write)).length)
 
 -- One for each binding, whether or not two name one object.
-#guard beginWrites cancelled 2 == some (2, 2)
+#guard beginWrites cancelled 3 == some (2, 2)
 #guard beginWrites inOrder 3 == some (3, 3)
-#guard beginWrites twice 2 == some (3, 3)
+#guard beginWrites twice 3 == some (3, 3)
 
 /-! ## Every state fits its type -/
 
@@ -255,27 +271,27 @@ def blockFits (L : Lowered) (j : Nat) (o : Option ObjId := none) : Option Bool :
   return openStateFit c m.store ((o.map (misfit · store)).getD store) f.act node ctl
 
 #eval expectEq "the states after a step of the block"
-  [blockFits cancelled 3, blockFits cancelled 3 (some ([], 0)), blockFits cancelled 3 (some ([], 1)),
-    blockFits inOrder 4 (some ([], 2)), blockFits twice 3 (some ([], 1))]
+  [blockFits cancelled 4, blockFits cancelled 4 (some ([], 0)), blockFits cancelled 4 (some ([], 1)),
+    blockFits inOrder 4 (some ([], 2)), blockFits twice 4 (some ([], 1))]
   [some true, some false, some false, some false, some false]
 
 /-! ## The bindings' scope and what refers into the states -/
 
-/-- A reference `r = &c^` formed in the block, and used after the statement's
+/-- A reference `r = &c^.fired` formed in the block, and used after the statement's
 end where `after`. -/
 def refersBeside (after : Bool) : Body T :=
   let use : Ev T := .init "y" (.leaf (bare (via "r")))
-  let b := stating head ([[.formRef "r" (via "c")]] ++ if after then [] else [[use]])
+  let b := stating head ([[.formRef "r" (fired "c")]] ++ if after then [] else [[use]])
     (extra := [("r", "bool", .ref), ("y", "bool", .own)])
   if after then
-    { b with nodes := b.nodes.zipIdx.map fun (node, j) => if j == 6 then { node with evs := use :: node.evs } else node }
+    { b with nodes := b.nodes.zipIdx.map fun (node, j) => if j == 7 then { node with evs := use :: node.evs } else node }
   else b
 
 #eval expectNone "the bindings' scope"
   (problem cancelledMain.atomicsFormed "the statement is not formed" ++
     problem (!(stating head [writeTarget] ["v"]).atomicsFormed) "a binding left behind is formed" ++
     walksClean "a reference into the state beside" (guarded (refersBeside false)) ++
-    problem ((analyzeBody cells (noFacts 0) (refersBeside true)).rejections.any (·.node == 6))
+    problem ((analyzeBody cells (noFacts 0) (refersBeside true)).rejections.any (·.node == 7))
       "a reference used after the end is not rejected")
 
 /-- `apartGround` of the states of the bindings `v` and `c` in the block. -/
@@ -286,13 +302,11 @@ def statesApartAt (L : Lowered) (j : Nat) : Option Bool := do
 
 /-- A statement on two objects of one type. -/
 def alike : Lowered :=
-  let b := stating { beside := [("c", B "k")] } [writeTarget] (ty := "u64")
-  { prog := [{ b with
-      locals := b.locals.map fun (x, t, m) => (x, if x == "k" then "Shared" else t, m)
-      nodes := b.nodes.set 1 (nd [.share "k" (.leaf (lit (u 7))) "u64"] [2]) }] }
+  { prog := [stating { beside := [("c", B "k")] } [writeTarget] (ty := "u64")
+      (handles := [("k", "Shared", .own)]) (opens := [[.share "k" (.leaf (lit (u 7))) "u64"]])] }
 
 #eval expectNone "a statement on two objects of one type" (walksClean "alike" alike)
-#guard statesApartAt cancelled 3 == some true
+#guard statesApartAt cancelled 4 == some true
 #guard statesApartAt alike 3 == some false
 
 /-- A whole write of a window state while a reference names a field of the
@@ -332,11 +346,8 @@ open Probe.Calls (ent)
 whose handle is a `handle` and whose type is `ty`. -/
 def callsInside (handle ty : T) (value : Owned) : Both where
   low := { prog := [
-      let b := stating { beside := [("c", B "k")] } [[.call 1 [.ref (via "v"), .ref (via "c")] [via "v"] [] false]]
-        (ty := ty)
-      { b with
-        locals := b.locals.map fun (x, t, m) => (x, if x == "k" then handle else t, m)
-        nodes := b.nodes.set 1 (nd [.share "k" (.leaf (lit value)) ty] [2]) },
+      stating { beside := [("c", B "k")] } [[.call 1 [.ref (via "v"), .ref (via "c")] [via "v"] [] false]]
+        (ty := ty) (handles := [("k", handle, .own)]) (opens := [[.share "k" (.leaf (lit value)) ty]]),
       { params := [("p", "u64", .ref), ("q", ty, .ref)], row := [rowReads "q", rowWrites "p"]
         locals := [("y", ty, .own)]
         nodes := [
