@@ -463,6 +463,10 @@ impl TypeContext<'_> {
         functions: &[&CheckedFunction],
         range: &RangeJudgment,
     ) -> Result<&Sources, Kept> {
+        #[cfg(test)]
+        if log::keeps(function) {
+            return Err(Kept::NoRun);
+        }
         let Ok(sources) = &self.draft_runs.get(&function.id).ok_or(Kept::NoRun)?.sources else {
             return Err(Kept::StateFailure);
         };
@@ -1387,7 +1391,7 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition> 
 /// thread, for a test that reads which functions the new checker decides.
 #[cfg(test)]
 pub(crate) mod log {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::{Kept, TypeContext};
     use crate::semantic::model::CheckedFunction;
@@ -1404,6 +1408,21 @@ pub(crate) mod log {
 
     thread_local! {
         static DECISIONS: RefCell<Option<Vec<(String, Decision)>>> = const { RefCell::new(None) };
+        static KEEPING: Cell<Option<&'static str>> = const { Cell::new(None) };
+    }
+
+    /// `run`'s result, where each function with a parameter named
+    /// `parameter` keeps the active verdict on this thread, as one the new
+    /// checker gives nothing of does.
+    pub(crate) fn keeping<T>(parameter: &'static str, run: impl FnOnce() -> T) -> T {
+        let before = KEEPING.with(|keeping| keeping.replace(Some(parameter)));
+        let result = run();
+        KEEPING.with(|keeping| keeping.set(before));
+        result
+    }
+
+    pub(super) fn keeps(function: &CheckedFunction) -> bool {
+        KEEPING.with(Cell::get).is_some_and(|name| function.parameters.iter().any(|parameter| parameter.name == name))
     }
 
     /// `run`'s result, with each decision the draft's acceptance made on
