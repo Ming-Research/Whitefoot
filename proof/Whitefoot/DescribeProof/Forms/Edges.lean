@@ -212,19 +212,16 @@ theorem onEdge_of_made {fn : SourceFn} {pt : SourcePt} {established : List Strin
 section Forms
 
 variable {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)}
-  {fuel : Nat}
+  {fuel : Nat} {written : Tree → Tree}
 
-/-- What a form is read by: the strand's row at the point of its frame, and
-the edges of that point. -/
-structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt))
-    (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src)) (strand : Strand SourcePt) (fn : SourceFn)
+/-- What a row is read by that evaluates nothing of its statement's trees: the
+strand's row at the point of its frame, and the edges of that point. -/
+structure AtPoint (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId)
+    (f : Frame SourcePt) (st0 : State (R.setting src)) (strand : Strand SourcePt) (fn : SourceFn)
     (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat) : Prop where
-  expressions : ExpressionsTake R src env m prior
-  writes : WritesTake R src env m prior
   ready : Ready m s f
   at_ : m.strand? s = some strand
   fn_ : (R.source src).fn? f.point.fn = some fn
-  reads : (pi.stmt, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
   plain : strand.reach.redirect = []
   named : pt.fn = fn.name
   scope : pi.scope = rd.names
@@ -237,6 +234,18 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Sour
   listed : ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel,
     EdgeListed R src f st0 e
   some_ : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel ≠ []
+
+/-- What a form is read by: besides, that its walks and its writes take their
+acts, and that the trees of the statement `pi.stmt` are typed as those `written`
+gives, which the source wrote. -/
+structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src)) (strand : Strand SourcePt) (fn : SourceFn)
+    (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) : Prop
+    extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
+  expressions : ExpressionsTake R src env m prior
+  writes : WritesTake R src env m prior
+  reads : (pi.stmt, rd, fuel, f.point.pos, written) ∈
+    rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
 
 variable (R src m prior s f st0 inputs strand fn pt pi rd fuel) in
 /-- The row of the statement goes on by an edge of its point, or it reached an
@@ -260,7 +269,7 @@ structure Begun (acc : List RowEvent) (a : ArrivalAt (R.setting src)) (held : SV
 
 /-- A row that only goes on, by the one edge of its point, which has no acts
 but the roots that leave. -/
-theorem jump_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
+theorem jump_takes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel =
       mkEdge fn pt [] 0 target [] none [])
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi =
