@@ -486,6 +486,16 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Ro
         let next := stmtContinuation posInfo f last target
         .finish (.overlap ms [] { fn := s.fn, pos := next.1.1, phase := next.1.2 })
 
+/-- The point at which the member at `pt`, a call of `g`, returns. -/
+def memberReturn (prm : RowParams) (g : SourceFn) (fn : String) (pos : SPos) (caller : ActId) : SourcePt :=
+  { fn, pos, phase := if (prm.discarded { fn, pos } g).isSome then discardPhase else memberReturnPhase,
+    caller := some caller }
+
+theorem memberReturn_returns (prm : RowParams) (g : SourceFn) (fn : String) (pos : SPos) (caller : ActId) :
+    (memberReturn prm g fn pos caller).returnsMember = true := by
+  simp only [memberReturn, SourcePt.returnsMember]
+  split <;> rfl
+
 /-- Evaluate a member's call in the saved caller's activation. Its
 continuation returns from the member and leaves the source edge to the
 starter. As at the launch (`siteMember`), a statement that moves a part of a
@@ -500,8 +510,7 @@ def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : Act
       | none =>
         match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
         | some (g, args) =>
-          let resume := pi.next.map fun _ =>
-            { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+          let resume := pi.next.map fun _ => memberReturn prm g pt.fn pt.pos caller
           callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
         | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
@@ -517,7 +526,7 @@ and its return belong to the site containing its statement. Both, and no
 other point, carry the caller. -/
 def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option SourceSite :=
   c.sites.find? fun s => s.fn == pt.fn &&
-    if pt.caller.isSome then (pt.phase == 0 || pt.phase == memberReturnPhase) && s.positions.contains pt.pos
+    if pt.caller.isSome then (pt.phase == 0 || pt.returnsMember) && s.positions.contains pt.pos
     else s.first == pt.pos && pt.phase == 0
 
 /-- The member runs its statement in the current store, selecting the
@@ -528,7 +537,7 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
   | some s =>
     match pt.caller with
     | some caller =>
-      if pt.phase == memberReturnPhase then .finish (.ret [])
+      if pt.returnsMember then .finish (.ret [])
       else memberCallRow c.base.params c.base.source pt caller
     | none => siteRow c.base.params c.base.source s act
 
