@@ -301,7 +301,7 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           obtain rfl := Option.some.inj eq
           exact (Bool.and_eq_true_iff.mp typed).1
         · cases typed
-      refine form ⟨shape, n.root, ?_⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
+      refine form ⟨no_deref shape, n.root, ?_⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
         (whole_one r)
       intro s hs i hi'
       rcases List.mem_append.mp hs with hs | hs

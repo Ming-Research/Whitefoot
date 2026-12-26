@@ -154,7 +154,7 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
       · exact gives_bind (Q := fun a => rooting a = false) (gives_some rfl) fun form h' => gives_some (all form h')
       · exact gives_bind (Q := fun a => rooting a = false) gives_none fun form h' => gives_some (all form h')
     · cases how with
-      | elements =>
+      | elements | entries =>
         unfold measureActs
         split
         · exact gives_map (ih.run _ _ _) fun _ h => rootless_append h (rootless_one rfl)

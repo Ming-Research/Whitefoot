@@ -195,12 +195,12 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
   split at held₂
   case h_2 => cases held₂
   rename_i y fresh₂
-  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held₂).1
+  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held₂).1).1
   have reach : Reaches I p y := reaches_of_fresh (I.recut path₂) same namedp.root validp fresh₂
   have cap : ∀ z, Captured d.context q z → a.place.covers (Place.binding d.f.act z) = false := by
     intro z hz
     refine Bool.eq_false_iff.mpr fun c => (captured z hz).2.2 take l₂ hl₂ ?_
-    exact (RowKept.root_known l₂).trans (matched_root (d := d.cut I.path₁) I.S (u := s₂) (I.under memp l₂ hl₂) conc₂
+    exact (RowKept.root_known l₂).trans (matched_root (d := d.cut I.path₁) (u := s₂) (I.under memp l₂ hl₂) conc₂
       (ov_covers_iff.mp c).1.symm)
   have U : Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] q :=
     ⟨O, fun z hz => (O.dead z hz).2, E.carries, ready, named, parts, fun z hz => ⟨(captured z hz).1, (captured z hz).2.1,
@@ -217,7 +217,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
   obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched
   rcases at_ with res | ⟨kind, nw, rfl⟩
   · refine U.resolves res mem T fun byte => only ?_
-    have off := fun cover => E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.typed
+    have off := fun cover => E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
       (fun z hz => (captured z hz).2.1) res byte hm) (I.under mem m hm) conc cover
     rcases resolve_reads res byte with ⟨z, locs, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩
     · have whole := at_binding T.matched locs
@@ -238,7 +238,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     split at held
     · rename_i sel fresh
       exact E.place_beside reach hT validp named.root valid apart fresh
-        (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1)
+        (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
         fun cover => E.off (U.located hm (Usable.plain T.held)) (I.under mem m hm) conc cover
     · cases held
 

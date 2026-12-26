@@ -740,7 +740,7 @@ theorem SelectsInside.selectsInside {act : ActId} {name : String} {x : Held}
     subst hr
     simpa [Held.selectsInside, Place.covers, Place.binding] using hp
   | range q es =>
-    obtain ⟨r, path⟩ := q
+    obtain ⟨⟨r, path⟩, _⟩ := q
     change r = _ at sel
     subst sel
     simp [Held.selectsInside, Place.covers, Place.binding]
@@ -775,7 +775,7 @@ theorem wholeTargets_of_clear {allow : SRoot → Prop} {a : AState Ty} {act : Ac
   | ref q =>
     have eq : [q] = ts := Option.some.inj ht
     subst ts
-    have hr := roots q (.inl (start.1 q List.mem_cons_self))
+    have hr : q.root = _ := roots q.run (.inl (start.1 q List.mem_cons_self))
     have hp : q.path = [] := Classical.byContradiction fun ne => avoid ⟨hr, ne⟩
     obtain ⟨r, path⟩ := q
     change r = Root.binding act name at hr
