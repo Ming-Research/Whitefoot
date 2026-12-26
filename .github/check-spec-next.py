@@ -6,8 +6,8 @@ specification is drafted there and has no authority until the switch. The
 check reads spec/next/kernel-spec.md, spec/next/kernel-appendix.md,
 spec/next/rules/*.tsv, tests/conformance/next/ and, for the rules and cases of
 today, the active specification (spec/kernel-spec.md followed by
-spec/kernel-appendix.md) and tests/conformance/manifest.jsonl. It runs no
-compiler. Duplicate definitions, reference resolution and a case's verdict are
+spec/kernel-appendix.md), tests/conformance/manifest.jsonl and
+tests/conformance/annotations.jsonl. It runs no compiler. Duplicate definitions, reference resolution and a case's verdict are
 judged by the conformance runner's own functions, and a rule's block is cut as
 the Lean coverage check cuts it (proof/Coverage.lean, parseSpec), so this
 states none of them a second time in another form.
@@ -36,6 +36,8 @@ LEDGER = Path("tests/conformance/next/ledger")
 READY = Path("tests/conformance/next/ready")
 NEXT_CASES = Path("tests/conformance/next/cases")
 MANIFEST = Path("tests/conformance/manifest.jsonl")
+ANNOTATIONS = Path("tests/conformance/annotations.jsonl")
+NEXT_ANNOTATIONS = Path("tests/conformance/next/annotations.jsonl")
 CASES = Path("tests/conformance/cases")
 LIBRARY = Path("lib/std")
 # Each part of a lib/std record that the draft writes otherwise until the
@@ -1280,14 +1282,69 @@ def checked(root):
     draft = Draft(defined | set(reserved), destinations(rows), silent, semantic)
     entries, ready, waiting, ambiguous, ledger = ledger_errors(root, draft)
     errors += ledger
+    annotations, faults = overlaid_annotations(root, draft)
+    errors += faults
+    if errors:
+        return errors, None, draft
+    covered = {rule for line in overlay(root, draft) for rule in line["rules"]}
+    covered |= {annotation["rule"] for annotation in annotations}
+    uncovered = sorted(rule for rule in defined - covered if "." not in rule)
     sub = sum(1 for rule in active if "." in rule)
     summary = (f"spec-next: {len(rows)} map rows cover {len(active)} rule blocks "
                f"({len(active) - sub} rules, {sub} sub-ids); {len(reserved)} reserved ids, "
                f"{written} rules written, {property_rows} type property rows, "
                f"{records} host module records equal to {LIBRARY}, {entries} ledger entries, "
                f"{ready} ready lines; {waiting} manifest cases owe a ledger entry and wait in a ready line, "
-               f"{ambiguous} of them citing an id the map alone does not settle")
+               f"{ambiguous} of them citing an id the map alone does not settle; "
+               f"{len(annotations)} annotations; {len(uncovered)} draft rules covered by neither a case "
+               f"nor an annotation" + (f": {' '.join(uncovered)}" if uncovered else ""))
     return errors, summary, draft
+
+
+def read_annotations(path):
+    return load_manifest(path)[1] if path.is_file() else []
+
+
+def overlaid_annotations(root, draft):
+    """The draft's coverage annotations (README, "The overlay"), and the faults.
+
+    An annotation of today keeps its rule's id where that is a destination,
+    else takes the one destination; a retired rule's is dropped. A line of
+    NEXT_ANNOTATIONS replaces the one that would name its rule, settles an
+    annotation whose rule has several destinations and no own id, or adds one.
+    """
+    errors, written = [], {}
+    for annotation in read_annotations(root / NEXT_ANNOTATIONS):
+        rule = annotation.get("rule")
+        where = f"{NEXT_ANNOTATIONS}: {rule}"
+        if set(annotation) != {"rule", "covered_by", "reason"} or not all(annotation.values()):
+            errors.append(f"{where}: fields must be rule, covered_by and reason, each nonempty")
+        elif rule not in draft.known:
+            errors.append(f"{where}: the draft neither defines nor reserves this rule")
+        elif rule in written:
+            errors.append(f"{where}: annotated twice")
+        else:
+            written[rule] = annotation
+    result, sources = dict(written), {}
+    for annotation in read_annotations(root / ANNOTATIONS):
+        rule = annotation["rule"]
+        to = draft.routes.get(rule, Route([rule], False)).to
+        if not to:
+            continue
+        if rule not in to and len(to) > 1:
+            if not any(new in written for new in to):
+                errors.append(f"{ANNOTATIONS}: {rule} goes to {', '.join(to)}: write the annotation of each "
+                              f"that no case covers in {NEXT_ANNOTATIONS}")
+            continue
+        new = rule if rule in to else to[0]
+        if new in written:
+            continue
+        if new in result:
+            errors.append(f"{ANNOTATIONS}: {sources[new]} and {rule} both become {new}: "
+                          f"write its annotation in {NEXT_ANNOTATIONS}")
+            continue
+        result[new], sources[new] = annotation | {"rule": new}, rule
+    return list(result.values()), errors
 
 
 def overlay(root, draft):
@@ -1550,8 +1607,19 @@ FIXTURE_READY = {
 }
 
 
+def annotation(rule, reason="r"):
+    return {"rule": rule, "covered_by": "tests", "reason": reason}
+
+
+# Today's annotations of a kept, a split, a renumbered and a retired rule; the
+# draft writes its own for the renumbered one and adds one.
+FIXTURE_ANNOTATIONS = [annotation("OLD-1"), annotation("OLD-7"), annotation("OLD-2"), annotation("OLD-4"),
+                       annotation("OLD-3")]
+FIXTURE_NEXT_ANNOTATIONS = [annotation("NEW-2", "the draft's own"), annotation("TYPE-12", "added")]
+
+
 def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None, ledger=None,
-                  ready=None, manifest=None, active=FIXTURE_ACTIVE):
+                  ready=None, manifest=None, active=FIXTURE_ACTIVE, annotations=None, next_annotations=None):
     (root / "spec/next/rules").mkdir(parents=True)
     (root / CASES).mkdir(parents=True)
     (root / NEXT_CASES).mkdir(parents=True)
@@ -1572,6 +1640,9 @@ def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None,
         (root / RULES / name).write_text("\n".join(rows) + "\n")
     manifest = FIXTURE_MANIFEST if manifest is None else manifest
     (root / MANIFEST).write_text("".join(json.dumps(case) + "\n" for case in manifest))
+    for path, rows in ((ANNOTATIONS, FIXTURE_ANNOTATIONS if annotations is None else annotations),
+                       (NEXT_ANNOTATIONS, FIXTURE_NEXT_ANNOTATIONS if next_annotations is None else next_annotations)):
+        (root / path).write_text("".join(json.dumps(row) + "\n" for row in rows))
     for case in manifest:
         (root / CASES / f"{case['id']}.wf").write_text("fn main() {}\n")
     for name in ("fresh", "waiting"):
@@ -1903,6 +1974,20 @@ FAULTS = [
     ("a chapter 6 rule naming a lowercase type a row names, in inline code", {"core": core_with(
         "[TYPE-12] Every type form has one row.", "[TYPE-12] Every type form has one row, as `word` does.")},
      "[TYPE-12] names the type word, which a row of the type property table names, outside a table"),
+    # (h) the coverage annotations
+    ("an annotation of a rule that splits without keeping its id",
+     {"maps": with_02(("OLD-7", "1-2", "keep", "OLD-7"), ("OLD-7", "1-2", "merge", "OLD-6")),
+      "ledger": with_entry("split", {"rules": ["OLD-6"]}),
+      "ready": with_entry("split", {"rules": ["NEW-2"]}, files=FIXTURE_READY)},
+     "OLD-7 goes to OLD-6, NEW-1: write the annotation"),
+    ("two annotations that become one rule's",
+     {"annotations": [annotation("OLD-2"), annotation("OLD-7.S1")]}, "OLD-2 and OLD-7.S1 both become NEW-1"),
+    ("a draft annotation of an unknown rule", {"next_annotations": [annotation("NEW-9")]},
+     "NEW-9: the draft neither defines nor reserves this rule"),
+    ("a draft annotation without a reason", {"next_annotations": [annotation("NEW-2", "")]},
+     "NEW-2: fields must be rule, covered_by and reason, each nonempty"),
+    ("a rule the draft annotates twice", {"next_annotations": [annotation("NEW-2"), annotation("NEW-2")]},
+     "NEW-2: annotated twice"),
 ]
 
 
@@ -1917,6 +2002,31 @@ def self_test():
         elif ("cover 8 rule blocks (7 rules, 1 sub-ids)" not in summary or "6 ledger entries" not in summary
               or "2 ready lines; 0 manifest cases owe" not in summary):
             failures.append(f"the good fixture's summary is wrong: {summary}")
+        elif not summary.endswith("; 5 annotations; 1 draft rules covered by neither a case nor an annotation: OLD-5"):
+            failures.append(f"the good fixture's coverage is wrong: {summary}")
+        # The annotations of the good fixture: kept, split with its own id,
+        # merged, replaced by the draft's line, dropped with its retired rule,
+        # and added.
+        _, _, draft = checked(root)
+        found = {row["rule"]: row["reason"] for row in overlaid_annotations(root, draft)[0]}
+        if found != {"OLD-1": "r", "OLD-7": "r", "NEW-1": "r", "NEW-2": "the draft's own", "TYPE-12": "added"}:
+            failures.append(f"the overlaid annotations are wrong: {found}")
+        # A rule that no line covers is named, and fails nothing; a line of the
+        # draft settles an annotation whose rule keeps no id of its own.
+        for name, arguments, ending in (
+                ("an uncovered rule", {"next_annotations": FIXTURE_NEXT_ANNOTATIONS[:1]},
+                 "2 draft rules covered by neither a case nor an annotation: OLD-5 TYPE-12"),
+                ("a split settled by the draft's line",
+                 {"annotations": [annotation("OLD-7")], "next_annotations": [annotation("NEW-1"), annotation("TYPE-12")],
+                  "maps": with_02(("OLD-7", "1-2", "keep", "OLD-7"), ("OLD-7", "1-2", "merge", "OLD-6")),
+                  "ledger": with_entry("split", {"rules": ["OLD-6"]}),
+                  "ready": with_entry("split", {"rules": ["NEW-2"]}, files=FIXTURE_READY)},
+                 "2 annotations; 1 draft rules covered by neither a case nor an annotation: OLD-5")):
+            root = Path(scratch) / name.replace(" ", "-")
+            write_fixture(root, **arguments)
+            errors, summary = check(root)
+            if errors or not summary.endswith(ending):
+                failures.append(f"{name}: got {errors} {summary}")
         for number, (fault, arguments, message) in enumerate(FAULTS):
             root = Path(scratch) / f"fault-{number}"
             write_fixture(root, **arguments)
@@ -2038,17 +2148,17 @@ def main():
     if sys.argv[1:] == ["--self-test"]:
         self_test()
         return
-    if len(sys.argv) == 3 and sys.argv[1] == "--overlay":
+    if len(sys.argv) == 3 and sys.argv[1] in ("--overlay", "--annotations"):
         errors, _, draft = checked(ROOT)
         for error in errors:
             print(f"spec-next: {error}", file=sys.stderr)
         if errors:
             raise SystemExit(1)
-        Path(sys.argv[2]).write_text("".join(json.dumps(line, sort_keys=True) + "\n"
-                                             for line in overlay(ROOT, draft)))
+        lines = overlay(ROOT, draft) if sys.argv[1] == "--overlay" else overlaid_annotations(ROOT, draft)[0]
+        Path(sys.argv[2]).write_text("".join(json.dumps(line, sort_keys=True) + "\n" for line in lines))
         return
     if sys.argv[1:]:
-        raise SystemExit("usage: check-spec-next.py [--self-test | --overlay FILE]")
+        raise SystemExit("usage: check-spec-next.py [--self-test | --overlay FILE | --annotations FILE]")
     errors, summary = check(ROOT)
     for error in errors:
         print(f"spec-next: {error}", file=sys.stderr)

@@ -148,6 +148,23 @@ How the counted figures are made, so that anyone can repeat them:
 
 Parts marked "Not counted" are other projects, the machine's own, or a program's own definitions, and their size is not a property of this repository: the version of the C library and the kernel is whatever the host provides, and the crates are resolved by `compiler/Cargo.lock`. The LLVM release is pinned in `.github/toolchain/llvm-assets.json`.
 
+What AddressSanitizer checks of the memory the runtime manages itself:
+
+A build with `--sanitize address` instruments the program and the runtime. AddressSanitizer knows by itself only the memory that `malloc` hands out, which holds the program's heap storage. The runtime takes other memory from the host directly, for the frames of waiting functions, shared objects and concurrent maps, and marks in it what must not be read or written. These are checks of the runs that are made, by the project's tests or by a program's own; they prove nothing about a run that is not made, and no claim on this page rests on them.
+
+| Memory | An access is reported | Tested by |
+|---|---|---|
+| A block given back to the runtime's pool, until it is handed out again | yes | `frame_pool_poison_test.c` |
+| A frame that was released, and the frame memory of a context that no frame uses | yes; a live frame is open to its requested bytes only | `frame_pool_poison_test.c` |
+| A part of the pool's host memory that was never handed out | yes | `frame_pool_poison_test.c` |
+| The cell array a concurrent map keeps for reuse | yes | `concurrent_map_test.c` |
+| A concurrent map's old table while a statement may still use it | no: such a use is allowed, and nothing marks a use that is not | |
+| A freed cell array of 2 MiB or more, or another freed block over 2 MiB | only until its addresses are used again: before that the access is a fault | |
+| The unused end of a pool block that holds no frames, since a block's size is rounded up | no | |
+| A concurrent map's released entry that it keeps in a chunk of host memory for reuse | no | |
+| The child process's part of snapshot export (`fork_capsule.c`, `snapshot_export.c`) | no: these two files are compiled without instrumentation | |
+| The `io_uring` rings and buffers, and all other runtime memory not named here | not verified | |
+
 ## Reproducing
 
 Prerequisites are those of the README's *Try it*: rustup with the [pinned Rust nightly](../rust-toolchain.toml), clang, `make`, `perl` and `python3`. From a clone:
