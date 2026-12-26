@@ -543,7 +543,7 @@ def keyAfterLoop (use : Leaf T → Ev T) (made : List String := []) : Lowered :=
   let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
   let shelves : Src T := .leaf (lit (strct [bytes, bytes]))
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("m", "Map<u8>", .own), ("x", "ByteShelves", .own), ("v", "ByteShelves", .own),
           ("more", "bool", .own), ("k", "Range<u8>", .ref), ("y", "ByteShelves", .own)],
         syms := [(5, "k")],
@@ -558,8 +558,8 @@ def keyAfterLoop (use : Leaf T → Ev T) (made : List String := []) : Lowered :=
           nd [use (bare (at_ "m" [.key 5]))] [8],
           nd [.scopeExit [["m", "x", "v", "more", "k"] ++ made]] [9],
           nd [retStatus 0] []] },
-      { params := [("old", "ByteShelves", .own), ("n", "Option<u8>", .own)], result := some "ByteShelves",
-        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+      { params := [("old", "ByteShelves", .own), ("n", "Option<u8>", .own)], results := ["ByteShelves"],
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret [.leaf (mv (B "old"))] none] []] }],
     facts := [(0, .le 0 2), (0, .leLen 2 (at_ "x" [.field 0])), (0, .leLen 2 (at_ "x" [.field 1]))] }
 
 /-- An update of `target` whose second argument reads the entry. An update of
@@ -570,7 +570,7 @@ def updatesLoopKeySource (target : String) : Lowered :=
 
 /-- A call that moves `moved` and then reads the entry. -/
 def movesLoopKeySource (moved : String) : Lowered :=
-  keyAfterLoop (fun entry => .call 1 [.own (mv (B moved)), .own entry] [] (some "y") false) ["y"]
+  keyAfterLoop (fun entry => .call 1 [.own (mv (B moved)), .own entry] [] ["y"] false) ["y"]
 
 -- The key's reference is at the loop head's cover of the whole of `x`.
 #eval expectEq "the location of a key's reference after a loop"
