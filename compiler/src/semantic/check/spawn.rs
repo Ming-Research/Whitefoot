@@ -511,10 +511,7 @@ impl DeclarationInventory<'_> {
                 Production::ProofUse => {
                     let range = self
                         .tree
-                        .first_child_with(current, Production::UsePremise)?
-                        .map(|premise| self.tree.first_child_with(premise, Production::AtomList))
-                        .transpose()?
-                        .flatten()
+                        .first_child_with(self.tree.step_premise(current)?, Production::AtomList)?
                         .is_some();
                     return Ok(Some(if range {
                         SemanticRule::Range4

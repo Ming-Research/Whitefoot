@@ -231,6 +231,13 @@ fn maps_of_a_struct_inside_a_state_follow_its_value() {
     runs("map_nested_fields.wf", &["1"], 1);
 }
 
+/// [OP-11, SHARE-2] the library's hash map is the value of an entry of a map
+/// field, changed in place there and released with it.
+#[test]
+fn a_library_hash_map_is_changed_inside_an_entry_of_a_map_field() {
+    runs("map_hash_map_values.wf", &["1"], 1);
+}
+
 /// [PRE-1] a clear in no statement releases at once, after a statement that
 /// cleared left its block early and while others wait for a false guard.
 #[test]
