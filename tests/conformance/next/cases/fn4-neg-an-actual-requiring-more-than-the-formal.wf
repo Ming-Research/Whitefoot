@@ -10,7 +10,7 @@ fn make(n: u64) -> result: Box<Array<u64>> pure contract {
   ) {
     set made.inner[i] = i;
   }
-  return made;
+  return move made;
 }
 
 fn drive<fn build(n: u64) -> result: Box<Array<u64>> pure contract {
