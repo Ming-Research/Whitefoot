@@ -80,7 +80,7 @@ theorem shape_agg_inv {b : Held} {h : Bool} {t n : Nat} (e : b.shape = .agg h t 
     intro e
     cases e
 
-theorem shape_map_inv {b : Held} {k : Bool} (e : b.shape = .map k) :
+theorem shape_map_inv {b : Held} {k : EntryDefault} (e : b.shape = .map k) :
     ∃ s, b = .owned (.keyed s) ∧ s.numbers = k := by
   revert e
   unfold Held.shape
@@ -380,7 +380,7 @@ theorem whole_of_shapes {v w : Owned} (hv : ∀ h t ps, v ≠ .agg h t ps) (hk :
 
 /-- What it records at path `l` under the entry a map's stored payload `x`
 gives (`Sparse.get`). -/
-def payloadShape (k : Bool) (i : Nat) (x : Option Parts) (l : Path) : Option HeldShape :=
+def payloadShape (k : EntryDefault) (i : Nat) (x : Option Parts) (l : Path) : Option HeldShape :=
   match Sparse.unpack k i x with
   | some w => shapeAt w l
   | none => none
@@ -391,70 +391,118 @@ theorem shapeAt_keyed (s : Sparse) (i : Nat) (l : Path) :
   simp only [Owned.at?, Sparse.get]
   cases Sparse.unpack s.numbers i (s.find? i) <;> rfl
 
-theorem unpack_full {k : Bool} {i : Nat} {ps : Parts} (h : ps ≠ .nil) :
-    Sparse.unpack k i (some ps) = some (.agg false 1 ps) := by
-  cases ps with
-  | nil => exact (h rfl).elim
-  | vacant r => rfl
-  | full v r => rfl
+/-- The records under a value fix it. -/
+def Told (v : Owned) : Prop :=
+  ∀ w, (∀ l, shapeAt v l = shapeAt w l) → v = w
+
+/-- An aggregate is fixed by its records where its parts are. -/
+theorem told_agg {h : Bool} {t : Nat} {ps : Parts}
+    (ih : ∀ qs, ps.length = qs.length → (∀ i l, partShape ps i l = partShape qs i l) → ps = qs) :
+    Told (.agg h t ps) := by
+  intro w hs
+  have e : (Held.owned (.agg h t ps)).shape = (Held.owned w).shape := by
+    simpa [shapeAt, Owned.at?] using hs []
+  have ea : (Held.owned (.agg h t ps)).shape = .agg h t ps.length := rfl
+  obtain ⟨qs, hq, len⟩ := shape_agg_inv (e.symm.trans ea)
+  cases Held.owned.inj hq
+  exact congrArg (Owned.agg h t) (ih qs len.symm fun i l => by
+    rw [← shapeAt_cons h t ps, ← shapeAt_cons h t qs]
+    exact hs (i :: l))
+
+theorem told_empty (h : Bool) (t : Nat) : Told (.agg h t .nil) :=
+  told_agg fun qs len _ => by
+    cases qs with
+    | nil => rfl
+    | _ => simp [Parts.length] at len
+
+theorem told_fill (f : EntryFill) (qs : Parts) (len : f.parts.length = qs.length)
+    (hs : ∀ i l, partShape f.parts i l = partShape qs i l) : f.parts = qs := by
+  have width : f.parts.length = 1 := by cases f <;> rfl
+  rw [width] at len
+  have one : qs = .vacant .nil ∨ ∃ v, qs = .full v .nil := by
+    cases qs with
+    | nil => simp [Parts.length] at len
+    | vacant r =>
+      cases r with
+      | nil => exact .inl rfl
+      | _ => simp [Parts.length] at len
+    | full v r =>
+      cases r with
+      | nil => exact .inr ⟨v, rfl⟩
+      | _ => simp [Parts.length] at len
+  rcases one with rfl | ⟨v, rfl⟩
+  · have e := hs 0 []
+    cases f with
+    | hole => rfl
+    | _ => simp [EntryFill.parts, partShape, Parts.get?, shapeAt, Owned.at?] at e
+  · cases f with
+    | hole =>
+      have e := hs 0 []
+      simp [EntryFill.parts, partShape, Parts.get?, shapeAt, Owned.at?] at e
+    | int a b c =>
+      have same : Owned.int a b c = v :=
+        whole_of_shapes (fun _ _ _ e => by cases e) (fun _ e => by cases e) (hs 0 [])
+      rw [EntryFill.parts, same]
+    | bool b =>
+      have same : Owned.agg false (if b then 1 else 0) .nil = v := told_empty _ _ v fun l => hs 0 l
+      rw [EntryFill.parts, same]
+
+/-- A default is fixed by its records. -/
+theorem told_absent (k : EntryDefault) (i : Nat) : Told (Sparse.absent k i) := by
+  cases k with
+  | map b =>
+    cases b with
+    | false => exact told_empty _ _
+    | true =>
+      exact fun w hs => whole_of_shapes (fun _ _ _ e => by cases e) (fun _ e => by cases e) (hs [])
+  | filled f => exact told_agg (told_fill f)
+
+/-- The records under an entry whose value they fix fix the stored payload. -/
+theorem told_entry {k : EntryDefault} {i : Nat} {x y : Option Parts} {v : Owned}
+    (hx : Sparse.unpack k i x = some v) (told : Told v)
+    (hs : ∀ l, payloadShape k i x l = payloadShape k i y l) : x = y := by
+  have eq : Sparse.unpack k i x = Sparse.unpack k i y := by
+    cases hy : Sparse.unpack k i y with
+    | none =>
+      have e := hs []
+      simp [payloadShape, hx, hy, shapeAt, Owned.at?] at e
+    | some w =>
+      rw [hx, told w fun l => by simpa only [payloadShape, hx, hy] using hs l]
+  have packed := congrArg (Sparse.pack k i) eq
+  rw [Sparse.pack_unpack, Sparse.pack_unpack] at packed
+  exact Option.some.inj packed
 
 /-- The records under a key no cell stores, a default entry, fix the
 stored payload. -/
-theorem default_of_shapes {k : Bool} {i : Nat} {y : Option Parts}
+theorem default_of_shapes {k : EntryDefault} {i : Nat} {y : Option Parts}
     (hs : ∀ l, payloadShape k i none l = payloadShape k i y l) :
-    none = y := by
-  have e := hs []
-  cases k
-  all_goals rcases y with _ | (_ | _ | _)
-  all_goals
-    first
-    | rfl
-    | (simp [payloadShape, Sparse.unpack, Sparse.absent, shapeAt, Owned.at?, Held.shape] at e; done)
-    | cases e
+    none = y :=
+  told_entry rfl (told_absent k i) hs
 
 /-- The records under a consumed entry fix the stored payload. -/
-theorem consumed_of_shapes {k : Bool} {i : Nat} {y : Option Parts}
+theorem consumed_of_shapes {k : EntryDefault} {i : Nat} {y : Option Parts}
     (hs : ∀ l, payloadShape k i (some .nil) l = payloadShape k i y l) : some .nil = y := by
-  have e := hs []
-  cases k
-  all_goals rcases y with _ | (_ | _ | _)
-  all_goals
-    first
-    | rfl
-    | (simp [payloadShape, Sparse.unpack, shapeAt, Owned.at?, Held.shape] at e; done)
-    | cases e
+  have gone : Sparse.unpack k i (some .nil) = none := rfl
+  cases hy : Sparse.unpack k i y with
+  | some w =>
+    have e := hs []
+    simp [payloadShape, gone, hy, shapeAt, Owned.at?] at e
+  | none =>
+    have packed := congrArg (Sparse.pack k i) (gone.trans hy.symm)
+    rw [Sparse.pack_unpack, Sparse.pack_unpack] at packed
+    exact Option.some.inj packed
 
 /-- The records under an entry holding parts fix the stored payload, given
 that equal records under two sequences of parts make them equal. -/
-theorem payload_of_shapes {k : Bool} {j : Nat} {ps : Parts} (hp : ps ≠ .nil) {y : Option Parts}
+theorem payload_of_shapes {k : EntryDefault} {j : Nat} {ps : Parts} (hp : ps ≠ .nil) {y : Option Parts}
     (ih : ∀ qs, ps.length = qs.length → (∀ i l, partShape ps i l = partShape qs i l) → ps = qs)
     (hs : ∀ l, payloadShape k j (some ps) l = payloadShape k j y l) : some ps = y := by
-  have hu : ∀ l, payloadShape k j (some ps) l = shapeAt (.agg false 1 ps) l := by
-    intro l
-    simp only [payloadShape, unpack_full hp]
-  have top := hs []
-  rw [hu] at top
-  cases y with
-  | none =>
-    cases k <;> first
-    | (simp [payloadShape, Sparse.unpack, Sparse.absent, shapeAt, Owned.at?, Held.shape] at top; done)
-    | cases top
-  | some qs =>
-    by_cases hq : qs = .nil
-    · subst hq
-      first
-      | (simp [payloadShape, Sparse.unpack, shapeAt, Owned.at?, Held.shape] at top; done)
-      | cases top
-    · have hv : ∀ l, payloadShape k j (some qs) l = shapeAt (.agg false 1 qs) l := by
-        intro l
-        simp only [payloadShape, unpack_full hq]
-      rw [hv] at top
-      have len : ps.length = qs.length := by
-        simpa [shapeAt, Owned.at?, Held.shape] using top
-      refine congrArg some (ih qs len fun i l => ?_)
-      have e := hs (i :: l)
-      rw [hu, hv, shapeAt_cons, shapeAt_cons] at e
-      exact e
+  refine told_entry (Sparse.unpack_present hp) ?_ hs
+  rcases Sparse.present_cases k ps with eq | ⟨eq, _⟩
+  · rw [eq]
+    exact told_agg ih
+  · rw [eq]
+    exact told_empty _ _
 
 mutual
 /-- Equal records at every path under two values make them equal. -/
@@ -475,15 +523,7 @@ theorem owned_of_shapes : ∀ (v w : Owned), (∀ l, shapeAt v l = shapeAt w l) 
         rw [same] at right
         rw [← shapeAt_keyed s i l, ← right]
         exact hs (i :: l))
-  | .agg h t ps, w, hs => by
-    have e : (Held.owned (.agg h t ps)).shape = (Held.owned w).shape := by
-      simpa [shapeAt, Owned.at?] using hs []
-    have ea : (Held.owned (.agg h t ps)).shape = .agg h t ps.length := rfl
-    obtain ⟨qs, hq, len⟩ := shape_agg_inv (e.symm.trans ea)
-    cases Held.owned.inj hq
-    exact congrArg (Owned.agg h t) (parts_of_shapes ps qs len.symm (fun i l => by
-      rw [← shapeAt_cons h t ps, ← shapeAt_cons h t qs]
-      exact hs (i :: l)))
+  | .agg _ _ ps, w, hs => told_agg (fun qs len h => parts_of_shapes ps qs len h) w hs
 
 /-- Equal records under every part of two sequences of parts of one length
 make them equal. -/
@@ -509,7 +549,7 @@ theorem parts_of_shapes : ∀ (ps qs : Parts), ps.length = qs.length →
 /-- Equal records under the entry a map gives at one key make the stored
 payloads equal. The entry is at index `j` of a map with default `d`; `i` is
 its index in the tail reached. -/
-theorem find_of_shapes : ∀ (s : Sparse) (d : Bool) (j i : Nat) (y : Option Parts),
+theorem find_of_shapes : ∀ (s : Sparse) (d : EntryDefault) (j i : Nat) (y : Option Parts),
     (∀ l, payloadShape d j (s.find? i) l = payloadShape d j y l) → s.find? i = y
   | .nil _, _, _, _, _, hs => default_of_shapes (by simpa [Sparse.find?] using hs)
   | .cell k ps t, d, j, i, y, hs => by
@@ -1483,8 +1523,8 @@ theorem Progress.inOrder (h : Progress b m) (o : StrandId) (site k : Nat)
 
 variable {reach : StrandReach} {acts : List ActId}
 
-theorem Progress.reduce (h : Progress b m) {i : Nat} {c : Cell}
-    (ok : reduceCell m id reach acts i c = .ok n) : Progress b n := by
+theorem Progress.reduce (h : Progress b m) {c : CellPart}
+    (ok : reduceCell m id reach acts c = .ok n) : Progress b n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -1493,14 +1533,8 @@ theorem Progress.reduce (h : Progress b m) {i : Nat} {c : Cell}
     | (cases ok; apply Progress.emit h)
 
 theorem Progress.reductions (h : Progress b m) {i : Nat} {cells : List Cell}
-    (ok : reduceCells m id reach acts i cells = .ok n) : Progress b n := by
-  induction cells generalizing m i with
-  | nil => cases ok; exact h
-  | cons c cs ih =>
-    unfold reduceCells at ok
-    split at ok
-    · rename_i m₁ h₁; exact ih (h.reduce h₁) ok
-    · cases ok
+    (ok : reduceCells m id reach acts i cells = .ok n) : Progress b n :=
+  reduceCells_keeps (R := Progress b) ok (fun ks _ => h.emit id ks) (fun _ _ _ _ g first => g.reduce first)
 
 theorem Progress.results (h : Progress b m) {ids : List StrandId}
     (ok : joinResults m id reach ids = .ok n) : Progress b n := by

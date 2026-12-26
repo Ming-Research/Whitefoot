@@ -20,6 +20,7 @@ use super::Walk;
 use super::super::derive::Outcome;
 use super::super::derive::instances::{ATOMS, Ceiling};
 use super::derivation::Judged;
+use super::lost_facts::{Lost, lost};
 use super::obligations::{Formed, RecordKind};
 use super::range_text::{self, symbols};
 use super::Claim;
@@ -31,7 +32,7 @@ use crate::ir::{
 };
 use crate::semantic::RelationPlace;
 use crate::semantic::check::floats::float_value_spelling;
-use crate::semantic::entailment::integer_value;
+use crate::semantic::constant_conversion::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep,
@@ -120,6 +121,9 @@ pub(crate) struct Payload {
     pub(crate) range_read: Option<RangeRead>,
     /// The repair's alternatives [DIAG-5].
     pub(crate) repairs: Vec<String>,
+    /// What the goal lost on the way to it, where putting it back proves the
+    /// goal: the checker then words the repair by it.
+    pub(crate) lost: Option<Box<Lost>>,
 }
 
 /// The condition of a read in a range clause's ranges that is not derived.
@@ -150,6 +154,10 @@ pub(crate) fn payload(
         Outcome::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
     };
     name_called_reads(walk, state, point, formed.guarded)?;
+    let lost = match disposition {
+        Disposition::Unproved => lost(walk, state, point, formed)?.map(Box::new),
+        Disposition::Refuted | Disposition::OverCeiling(_) => None,
+    };
     let walk = &*walk;
     let of_type = walk.context.contracts.entry_place() == RelationPlace::TypeInvariant;
     let (rule, place) = match formed.kind {
@@ -286,6 +294,7 @@ pub(crate) fn payload(
         first_not_derived,
         range_read,
         repairs,
+        lost,
     }))
 }
 
