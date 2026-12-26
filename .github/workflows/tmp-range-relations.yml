@@ -1,0 +1,34 @@
+name: Range relation tests (temporary)
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  modules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up the machine
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sudo sysctl -w kernel.core_pattern=core
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build
+        run: perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --test=corpus --no-run
+      - name: Library tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          sh .github/host-toolchain.sh wait
+          perl .github/run-check.pl tmp-library cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-fail-fast -- driver::draft_rules semantic::kernel semantic::tests::kernel_derive driver::pinned_repairs driver::tests::relation_formation 2>&1 | grep -v ' \.\.\. ok$'
+      - name: Ledger
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-ledger cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test=corpus --no-fail-fast -- conformance::adapter::ledger 2>&1 | grep -v ' \.\.\. ok$'
