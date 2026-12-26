@@ -85,29 +85,17 @@ def siteStateSetting (src : Source) : StateSetting :=
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
       (rowRegions src true fn x).map (x, ·) }
 
-/-- Whether the basis alone decides a clause in a state [DER-3], read as
-`ObligationProblem.derivesStated` reads it. -/
-def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
-  open ObligationProblem in
-  let us := g.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    statedShapedB g &&
-    match g.checkedValues σ m [] with
-    | some g' => (problemOf t (mappedTyped st t m us) [] false g').any fun p =>
-        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
-    | none => false
-
-/-- The interval of an integer value of a state [OP-18]: the theory step with
-no case tried is the basis, asked for the negation of the bound the search
-adds. -/
+/-- The interval of an integer value of a state [OP-18], from the greatest
+integer its facts leave the value and the least: `StateSetting.theorySup` is the
+least bound above which the theory step finds a contradiction with no case tried
+(`ObligationProblem.sup_least`), so each end is the one [OP-18]'s search
+(`intervalOf`) looks for. -/
 def basisInterval {σ : StateSetting} (st : State σ) (x : String) (ty : IntTy) : Option Itv :=
-  let (view, ts) := st.bindOperands [x]
-  let refutes : List Rel → Bool := fun
-    | [.cmp .le a b] => basisDecides view (.rel (.cmp .lt b a))
-    | [] => basisDecides view (.rel (.cmp .lt (tK 0) (tK 0)))
-    | _ => false
-  ts.head?.bind fun t => intervalOf refutes [] t ty
+  if basisContradictory σ st then none
+  else
+    let v := st.canon x
+    let most := fun (t : Term) => σ.theorySup (st.plainRels ++ rangeRels σ st [v]) t
+    some ⟨((most (.sub (tK 0) (.name v))).map (- ·)).getD ty.lo, (most (.name v)).getD ty.hi⟩
 
 /-- The intervals of the operands of an exact multiplication, whose Domain
 reads them [OP-17]: a constant's is its value, and every other operand's is

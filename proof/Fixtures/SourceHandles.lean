@@ -5,14 +5,13 @@ import Fixtures.SiteViews
 /-!
 # The parts that make views tell the handles, on programs
 
-`Whitefoot/SourceHandles.lean` gives `ViewsTellHandles` from four statements:
-the answers follow types (`AnswersFollowTypes`), no view defines a binding
-(`ViewsDefineNothing`), each write is covered at its type
-(`MemberWritesTyped`), and handles lie at the types of handles
-(`HandlesLieAtHandleTypes`). Each has here a form that decides it at one
-machine or step. All four hold together, with both conclusions, of two
-overlapped pairs that the judgment permits beside a shared handle, and each
-form is false of an instance that breaks it. A view that answers wrongly of a
+`Whitefoot/SourceHandles.lean` gives `ViewsTellHandles` from three statements:
+the answers follow types (`AnswersFollowTypes`), each write is covered at its
+type, and one that defines a binding finds it empty (`MemberWritesTyped`), and
+handles lie at the types of handles (`HandlesLieAtHandleTypes`). Each has here a
+form that decides it at one machine or step. All three hold together, with both
+conclusions, of overlapped pairs that the judgment permits beside a shared
+handle, two `let` statements among them, and each form is false of an instance that breaks it. A view that answers wrongly of a
 consumed handle fails `ViewsTellHandles`.
 -/
 
@@ -42,7 +41,7 @@ def holdsSharedB : Nat → String → Bool
 
 #guard ["u64", "shared", "window", "unit"].map (holdsSharedB 3) == [false, true, false, false]
 
-/-- What the four statements read: the judges, the views and places at a
+/-- What the three statements read: the judges, the views and places at a
 machine, the type of a view's place, the declared type of a root, and the
 types of the roots a member may write outside itself. -/
 structure Reading (P Q : Type) where
@@ -104,6 +103,7 @@ def writesTypedAt (words : Bool) (R : Reading P Q) (m₀ m₁ : Machine P) : Boo
           !y.isPrefixOf e.origin || !a.writes || m₁.objectReleaseAt i || ownRootB y a.place.root ||
             (R.rootTy a.place.root).any fun t => R.outside.contains t &&
               ((S.view k.origin k.site).member k.index).accesses.any fun u => !u.own && u.use.writes &&
+                (!u.defines || (m₀.store.root? a.place.root).isNone) &&
                 match u.place with
                 | none => true
                 | some q => (S.place k.origin k.site k.index q).any fun x => x.covers a.place &&
@@ -125,16 +125,13 @@ def answersAt (R : Reading P Q) (m : Machine P) : Bool :=
     (viewed R m).all fun u => u.place.all fun q =>
       R.judges.holdsHandle (some q) || (R.typeOf q).any fun t => !holdsSharedB 3 t
 
-/-- `ViewsDefineNothing` of a machine's views. -/
-def definesNothingAt (R : Reading P Q) (m : Machine P) : Bool := (viewed R m).all fun u => !u.defines
-
 /-- Whether `ok` holds of every step every execution takes. -/
 def everyStep (c : C) (env : Env) (ok : Machine P → Machine P → Bool) : Bool :=
   everyMachine c env fun e m => (stepsFrom c e m).all fun (_, m') => ok m m'
 
-/-- The four statements at every machine and step. -/
+/-- The three statements at every machine and step. -/
 def partsHold (words : Bool) (R : Reading P Q) (c : C) (env : Env) : Bool :=
-  (everyMachine c env fun _ m => handlesTypedAt R.rootTy m && answersAt R m && definesNothingAt R m) &&
+  (everyMachine c env fun _ m => handlesTypedAt R.rootTy m && answersAt R m) &&
     everyStep c env (writesTypedAt words R)
 
 /-- `ViewsTellHandles` at every step. -/
@@ -230,6 +227,25 @@ def besideReading : Reading SourcePt SitePlace := readingOf besideWrites (pointV
 #guard witnesses besideWrites taken > 0
 #guard partsHold true besideReading besideWrites taken
 #guard tells besideReading besideWrites taken && covered besideReading besideWrites taken
+
+/-! ## Two `let` statements beside a shared handle -/
+
+/-- `main` holds a shared handle while two members each declare a word. -/
+def besideLets : SiteCode := (⟨·, [{ fn := "main", first := [1], count := 2 }]⟩) <| baseOf [
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let s = shared_new::<u64>(value: 0_u64);",
+  "  let a = 1_u64;",
+  "  let b = 2_u64;",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"] [("main", binderName "s" [0])]
+
+def besideLetsReading : Reading SourcePt SitePlace := readingOf besideLets (pointViews besideLets) besideTypes
+
+#guard besideLets.sites.all (sitePermitted besideLets.base.params besideLets.base.source)
+#guard witnesses besideLets taken > 0
+#guard (everyMachine besideLets taken fun _ m => (viewed besideLetsReading m).all (·.defines)) &&
+  partsHold true besideLetsReading besideLets taken
+#guard tells besideLetsReading besideLets taken && covered besideLetsReading besideLets taken
 
 /-! ## Two members that each append to a window -/
 
@@ -396,9 +412,13 @@ def typeOnly (t : String) (other : List (FootAccess Path')) : Reading Pt Path' :
 
 /-! ## Each part can fail -/
 
--- The answers, above (`untold`). A view with an access that defines a binding.
-#guard !everyMachine writesOne taken fun _ m =>
-  definesNothingAt (typeOnly "u64" [{ use := .write, place := some ["B"], defines := true }]) m
+-- The answers, above (`untold`). A view that says of a write of a word already
+-- there that it defines its binding.
+#guard !everyStep writesOne taken (writesTypedAt true
+  { typeOnly "u64" [] with
+    sites := fun m =>
+      { ((typeOnly "u64" []).sites m) with
+        view := (oneSite [{ accesses := [{ wr ["?", "u64"] with defines := true }] }, { accesses := [] }]).view } })
 -- A window's length whose view gives it another type than a word's.
 #guard !everyStep appends taken (writesTypedAt true (appendReading "unit"))
 -- A handle under a root declared a word.

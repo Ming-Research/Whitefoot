@@ -23,9 +23,8 @@ member, which `ViewsTellHandles` speaks of.
 The answers are about types, so it follows (`siteCode_viewsTellHandles`)
 where:
 
-* the answers follow the types of the view's places (`AnswersFollowTypes`),
-  and no access of a site's view defines a binding (`ViewsDefineNothing`):
-  conditions on the reader of the source [PAR-1, TYPE-12];
+* the answers follow the types of the view's places (`AnswersFollowTypes`), a
+  condition on the reader of the source [PAR-1, TYPE-12];
 * each write a taken member makes outside its own storage is covered by a write
   of its view whose place has, in the store, the type the view gives it
   (`MemberWritesTyped`);
@@ -70,13 +69,6 @@ structure AnswersFollowTypes (J : Judges Q) (tc : TypeCells Ty) (typeOf : Q → 
   resolved : ∀ q, J.holdsHandle (some q) = false → ∃ t, typeOf q = some t ∧ ¬ tc.HoldsShared t
   unresolved : J.holdsHandle none = false → ∀ t, outside t → ¬ tc.HoldsShared t
 
-/-- No access of a site's view defines a binding. The sites of a source are of
-call statements that bind no result, whose views have no such access
-(`treeAccesses`); a view of a `let` statement would need that the place it
-defines holds nothing before it is written. -/
-def ViewsDefineNothing (views : P → SiteView Q) : Prop :=
-  ∀ pt i, ∀ u ∈ ((views pt).member i).accesses, u.defines = false
-
 /-- Under a root of a declared type, a handle of a shared object lies only at
 a place whose type is a shared handle's [SHARE-1, TYPE-12]. -/
 def SharedHandlesTyped (tc : TypeCells Ty) (rootTy : Machine P → Root → Option Ty) (m : Machine P) : Prop :=
@@ -95,7 +87,9 @@ def DescriptorWordAt (tc : TypeCells Ty) (t : Ty) (v : Owned) (path : Path) : Pr
 of a declared type, and a write of its view covers it: one with no place, or
 one whose place, in the store before the step, is a part of the type the view
 gives it, or a descriptor word where that is the type of a word. The second
-case is a member's write of a window's length [WIN-1]. -/
+case is a member's write of a window's length [WIN-1]. Where the covering
+access defines its binding, as that of a `let` statement does, the binding holds
+nothing before the step, so no handle is written over. -/
 def WritesTyped (c : C) (env : Env) (V : Views Q) (den : Denotes Q) (tc : TypeCells Ty)
     (typeOf : Q → Option Ty) (outside : Ty → Prop) (rootTy : Machine P → Root → Option Ty) (m : Machine P) : Prop :=
   ∀ (m₀ m₁ : Machine P) (s : StepSource) (y : StrandId) (k : MemberKey) (i : Nat) (e : Event) (a : Access),
@@ -105,7 +99,7 @@ def WritesTyped (c : C) (env : Env) (V : Views Q) (den : Denotes Q) (tc : TypeCe
     m₁.objectReleaseAt i = false → ¬ OwnRoot y a.place.root →
     ∃ t, rootTy m₀ a.place.root = some t ∧ outside t ∧
       ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.own = false ∧ u.use.writes = true ∧
-        (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧ x.covers a.place = true ∧
+        (u.defines = true → m₀.store.root? a.place.root = none) ∧ (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧ x.covers a.place = true ∧
           ∀ v, m₀.store.root? a.place.root = some (.owned v) →
             typeAtPath tc t v x.path = typeOf q ∨ (typeOf q = some tc.word ∧ DescriptorWordAt tc t v x.path))
 
@@ -315,22 +309,13 @@ and each write of a permitted member is covered at its type. -/
 theorem viewsTellHandles_of_types {V : Views Q} {den : Denotes Q} {tc : TypeCells Ty} {typeOf : Q → Option Ty}
     {outside : Ty → Prop} {rootTy : Machine P → Root → Option Ty} {m : Machine P}
     (answers : AnswersFollowTypes J tc typeOf outside)
-    (plain : ∀ o n i, ∀ u ∈ ((V o n).member i).accesses, u.defines = false)
     (typed : ∀ m₀ m₁ src, Reaches c env (Machine.start c) m₀ → stepAt c env m₀ src = some m₁ →
       Reaches c env m₁ m → SharedHandlesTyped tc rootTy m₀ ∧ TakenWritesNoHandle J V m₀)
     (writes : WritesTyped c env V den tc typeOf outside rootTy m) : ViewsTellHandles c env J V den m := by
   intro m₀ m₁ s y k i e a reach step rest member taken under fresh record kind wr release far _ _ _ _ q o over leaf
   obtain ⟨handles, clear⟩ := typed m₀ m₁ s reach step rest
-  obtain ⟨t, root, out, u, listed, own, use, place⟩ :=
+  obtain ⟨t, root, out, u, listed, own, use, new, place⟩ :=
     writes m₀ m₁ s y k i e a reach step rest member taken under fresh record kind wr release far
-  have no : J.holdsHandle u.place = false := by
-    cases answer : J.holdsHandle u.place with
-    | false => rfl
-    | true =>
-      have yes : J.writesHandle ((V k.origin k.site).member k.index) = true :=
-        List.any_eq_true.mpr ⟨u, listed, by simp [own, use, plain _ _ _ u listed, answer]⟩
-      rw [clear y k member taken] at yes
-      cases yes
   refine Bool.eq_false_iff.mpr fun shared => ?_
   obtain ⟨v, stored, inside⟩ := rel_get?_owned (s := m₀.store) (r := q.root) (path := q.path) leaf
   have same : a.place.root = q.root := by
@@ -338,6 +323,21 @@ theorem viewsTellHandles_of_types {V : Views Q} {den : Denotes Q} {tc : TypeCell
     rcases over with h | h
     · exact (ov_covers_iff.mp h).1.symm
     · exact (ov_covers_iff.mp h).1
+  have plain : u.defines = false := by
+    cases defines : u.defines with
+    | false => rfl
+    | true =>
+      have nothing := new defines
+      rw [same, stored] at nothing
+      cases nothing
+  have no : J.holdsHandle u.place = false := by
+    cases answer : J.holdsHandle u.place with
+    | false => rfl
+    | true =>
+      have yes : J.writesHandle ((V k.origin k.site).member k.index) = true :=
+        List.any_eq_true.mpr ⟨u, listed, by simp [own, use, plain, answer]⟩
+      rw [clear y k member taken] at yes
+      cases yes
   rw [same] at root
   obtain ⟨ut, here, isHandle, isShared⟩ := handles q o v t root stored inside shared
   rcases place with none_ | ⟨p, x, eq, _, covers, atx⟩
@@ -400,22 +400,17 @@ theorem takenWritesNoHandle {views : P → SiteView Q} {den : Machine P → Fram
 named parts and the fit of the launches. -/
 theorem viewsTellHandles {views : P → SiteView Q} {den : Machine P → Frame P → Nat → Q → Place → Prop}
     {tc : TypeCells Ty} {typeOf : Q → Option Ty} {outside : Ty → Prop} {rootTy : Machine P → Root → Option Ty}
-    (answers : AnswersFollowTypes J tc typeOf outside) (plain : ViewsDefineNothing views)
+    (answers : AnswersFollowTypes J tc typeOf outside)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
     (permitted : PermittedLaunches c env J views (Machine.start c))
     (fits : LaunchesFitTheirViews c env J views den) :
     AfterRaceFree c env fun m => ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m := by
   intro w m src reach free step
-  refine viewsTellHandles_of_types answers ?_ ?_ (writes w m src reach free step)
-  · intro o n i u listed
-    unfold viewsAt at listed
-    split at listed
-    · exact plain _ i u listed
-    · simp [SiteView.member] at listed
-  · intro m₀ m₁ s start first rest
-    exact ⟨handles w m src reach free step m₀ m₁ s start first rest,
-      takenWritesNoHandle permitted fits reach free step start (.step _ _ _ s first rest)⟩
+  refine viewsTellHandles_of_types answers ?_ (writes w m src reach free step)
+  intro m₀ m₁ s start first rest
+  exact ⟨handles w m src reach free step m₀ m₁ s start first rest,
+    takenWritesNoHandle permitted fits reach free step start (.step _ _ _ s first rest)⟩
 
 end Composition
 
@@ -476,18 +471,18 @@ variable {Q Ty : Type} {c : SiteCode} {env : Env} {J : Judges Q} {views : Source
 /-- The views of a source's sites tell the handles of shared objects, one step
 from every machine of an execution whose trace has no race. -/
 theorem siteCode_viewsTellHandles (answers : AnswersFollowTypes J tc typeOf outside)
-    (plain : ViewsDefineNothing views) (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
+    (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
     (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
     (read : ViewsHaveTheirMembers c J views) :
     AfterRaceFree c env fun m => ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m :=
-  viewsTellHandles answers plain writes handles permitted (siteCode_launchesFit formed read den)
+  viewsTellHandles answers writes handles permitted (siteCode_launchesFit formed read den)
 
 /-- Both facts `HandleViewsFaithful` asks of the views, at one pair of views
 and places, at every machine a race-free execution of a source's code
 reaches. -/
 theorem siteCode_handleViews (answers : AnswersFollowTypes J tc typeOf outside)
-    (plain : ViewsDefineNothing views) (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
+    (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
     (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
     (read : ViewsHaveTheirMembers c J views) {m : Machine SourcePt}
@@ -505,7 +500,7 @@ theorem siteCode_handleViews (answers : AnswersFollowTypes J tc typeOf outside)
     exact absurd (SerialSites.members_kept start (.step _ _ _ src first rest) _ member) List.not_mem_nil
   · have clean : ¬ Race w.trace := fun race =>
       free (race_of_prefix race (prefix_of_reaches before (.step _ _ _ src step (.refl _))))
-    exact siteCode_viewsTellHandles answers plain writes handles permitted formed read w m src before clean step
+    exact siteCode_viewsTellHandles answers writes handles permitted formed read w m src before clean step
 
 end Source
 

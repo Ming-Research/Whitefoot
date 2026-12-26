@@ -15,7 +15,7 @@ A site inside a member of another is launched by a frame whose activation holds
 none of the bindings declared outside that member. A place names a binding by
 its name, which one position of the source declares, so the store is read with
 those bindings and the launching activation's of the same names exchanged
-(`exchange`). An exchange is its own inverse, so places apart in the store read
+(`swapOwner`). An exchange is its own inverse, so places apart in the store read
 so are apart in the machine.
 
 Of the three conditions `launchesSeparate` takes, the judges of a source's
@@ -37,22 +37,22 @@ namespace Kernel
 /-! ## The store as a member's frame names it -/
 
 /-- Exchange activation `act` with `owner n` in each binding named `n`. -/
-def exchange (act : ActId) (owner : String → ActId) : Root → Root
+def swapOwner (act : ActId) (owner : String → ActId) : Root → Root
   | .binding a n =>
     if a = act then .binding (owner n) n else if a = owner n then .binding act n else .binding a n
   | r => r
 
-theorem exchange_twice (act : ActId) (owner : String → ActId) (r : Root) :
-    exchange act owner (exchange act owner r) = r := by
+theorem swapOwner_twice (act : ActId) (owner : String → ActId) (r : Root) :
+    swapOwner act owner (swapOwner act owner r) = r := by
   cases r with
   | binding a n =>
     by_cases h : a = act
     · subst h
-      by_cases e : owner n = a <;> simp [exchange, e]
+      by_cases e : owner n = a <;> simp [swapOwner, e]
     · by_cases e : a = owner n
       · subst e
-        simp [exchange, h]
-      · simp [exchange, h, e]
+        simp [swapOwner, h]
+      · simp [swapOwner, h, e]
   | _ => rfl
 
 /-- A place under a root's other name. -/
@@ -192,9 +192,9 @@ def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace St
   side := siteSide
   joined := joinSides
   targets _ _ _ := none
-  store m f := m.store.renamed (exchange f.act (ownerOf f.point.inside f.act))
-  place pt act p := p.renamed (exchange act (ownerOf pt.inside act))
-  keeps pt act _ _ h := Place.renamed_overlaps (exchange_twice act (ownerOf pt.inside act)) h
+  store m f := m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
+  place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
+  keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
@@ -230,7 +230,7 @@ theorem siteAnswers_apart (prm : RowParams) (src : Source) (ask : Option (List S
 theorem siteCode_widenedApart (c : SiteCode) (env : Env) :
     WidenedApartHolds c env c.judges (siteReading c env) := by
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ answered
-  exact absurd ((siteAnswers_apart _ _ _ _ _ _ _).symm.trans answered.answer) Bool.false_ne_true
+  cases (show false = true from answered.answer)
 
 /-- Each answer the derivation gives about two places of two members of a
 launched site is true of the values the two members read. It is the soundness
@@ -252,7 +252,7 @@ theorem siteCode_launchFacts {c : SiteCode} {env : Env} (answers : SiteAnswersHo
   refine ⟨siteCells_lawful, fun _ _ _ _ _ v v' _ => ⟨joinSides_first v v', joinSides_second v v'⟩,
     answers m₀ f launching, ?_, references m₀ f launching⟩
   intro _ _ _ _ _ _ _ _ _ _ answered
-  exact absurd ((siteAnswers_apart _ _ _ _ _ _ _).symm.trans answered.answer) Bool.false_ne_true
+  cases (show false = true from answered.answer)
 
 /-- What the judges of a source's sites separate at a launch is apart, for a
 run, a counted loop and one with a certificate, where the derivation's answers
@@ -301,14 +301,17 @@ private theorem fold_plain (v : Valuation) (st : Store) : ∀ (ss : List (StepR 
     | index t i =>
       cases d : descriptor st b with
       | none =>
-        simp only [selStep, d, Option.bind_none, fold_none] at h
+        have none_ : selStep siteCells v st (.one b) (.index t i) = none := by simp only [selStep, d, Option.bind_none]
+        rw [none_, fold_none] at h
         cases h
       | some w =>
-        simp only [selStep, d, Option.bind_some, slotPlaces, List.map_cons, List.map_nil, List.head?_cons,
-          Option.map_some] at h
+        have here : selStep siteCells v st (.one b) (.index t i) = some (.one (b.below (Layout.slotPath (v i)))) := by
+          simp only [selStep, d, Option.bind_some]
+          rfl
+        rw [here] at h
         have rest := fold_plain v st ss _ x plain.2 h
         rw [rest]
-        simp [Place.below, plainPath, siteCells, directSubscript]
+        simp [Place.below, plainPath]
     | _ => exact absurd plain.1 (by simp [isPlain])
 
 /-- A place of field and element steps selects, below its root's place, the

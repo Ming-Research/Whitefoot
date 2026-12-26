@@ -346,6 +346,19 @@ def siteSeparate (prm : RowParams) (src : Source) (ask : Option (List Stated)) (
 
 /-! ## Certificates -/
 
+/-- Whether the basis alone decides a clause in a state [DER-3], read as
+`ObligationProblem.derivesStated` reads it. -/
+def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
+  open ObligationProblem in
+  let us := g.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
+    statedShapedB g &&
+    match g.checkedValues σ m [] with
+    | some g' => (problemOf t (mappedTyped st t m us) [] false g').any fun p =>
+        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
+    | none => false
+
 namespace CertifiedAt
 
 variable (l : CertifiedAt) (prm : RowParams) (src : Source)
