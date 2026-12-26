@@ -768,6 +768,18 @@ fn a_moved_clause_reads_no_dead_value_below_a_subscript_or_an_operation() {
             ended(&header("forall low(j in 0_u64..at^): 0_u64 <= table[j]")),
             ENDED,
         ),
+        (
+            "ended in a header's conclusion",
+            ended(&header("forall low(j in 0_u64..4_u64): at^ <= table[j] + 9_u64")),
+            ENDED,
+        ),
+        (
+            "ended in a header's guard",
+            ended(&header(
+                "forall low(j in 0_u64..4_u64) when at^ == table[j]: 0_u64 <= table[j]",
+            )),
+            ENDED,
+        ),
     ]);
 }
 
