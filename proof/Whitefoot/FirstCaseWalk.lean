@@ -10,9 +10,10 @@ The kernel follows every interleaving of `firstCaseCode` from its start under
 the empty environment with every order open (`walk`, `Walk.lean`). It checks
 the walk's top to depth `firstCaseSplit` here and the walks from the machines
 there in the parts of `FirstCaseProof/WalkPart0.lean` to `WalkPart3.lean`,
-which `firstCase_walk` joins. Safety, progress, the root context's
-preservation of the started context and the realization of chapter 7's bodies
-all use that theorem.
+which `firstCase_wholeWalk` joins. `firstCase_walk` and `firstCase_typedWalk`
+are that walk with one of its two carried values. Safety, progress, the root
+context's preservation of the started context and the realization of chapter
+7's bodies all use them.
 
 - The walk follows the steps of every source: each strand's and the host's.
   Under the empty environment no host outcome is given and the host never
@@ -31,8 +32,11 @@ all use that theorem.
   `firstCaseNode` is the three.
 - Along each sequence of steps it carries how far the shared object's state
   has got (`firstCasePhase`): 1 once it has held 1, then 2 once it has held 2
-  after that.
-- At each machine where no source has a step (`firstCaseEndsWell`) it tests
+  after that. It also carries the objects the path created, with their types,
+  and whether each begin on it was at the type its object was created with
+  (`Created.next`, `WalkRealizes.lean`).
+- At each machine where no source has a step (`firstCaseEndTest`) it tests that
+  every begin on the path was so typed, and (`firstCaseEndsWell`)
   that the execution ended with status 0; that its trace ends each handle of
   the shared object before the object's end of life and that before the end
   (`lifeEndsBeforeEnd`); that its trace has no race by the check by events
@@ -54,8 +58,8 @@ proofs unchanged. What the walk costs is in
 namespace Kernel
 
 theorem firstCase_top :
-    walkTopWith firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase firstCaseEndsWell
-      firstCaseFrontier firstCaseSplit 0 (Machine.start firstCaseCode) = true := by
+    walkTopWith firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry firstCaseEndTest
+      firstCaseFrontier firstCaseSplit firstCaseStart (Machine.start firstCaseCode) = true := by
   decide +kernel
 
 theorem firstCase_parts : ∀ k, k < firstCaseParts → firstCasePart k = true
@@ -86,13 +90,33 @@ theorem firstCase_parts : ∀ k, k < firstCaseParts → firstCasePart k = true
   | n + 24, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 24 n))
 
 /-- Every interleaving of the first case, under the empty environment with
-every order open, passes `firstCaseNode` at each machine and
+every order open, passes `firstCaseNode` at each machine and `firstCaseEndTest`
+with its phase and its path's creations where no source has a step, and none
+takes `firstCaseWalkSteps` steps. -/
+theorem firstCase_wholeWalk :
+    walk firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry
+      firstCaseEndTest firstCaseWalkSteps firstCaseStart (Machine.start firstCaseCode) = true :=
+  walk_of_split_at (n := firstCaseWalkSteps - firstCaseSplit) (d := firstCaseSplit) firstCase_top
+    (walkAt_of_parts (by decide) firstCase_parts)
+
+/-- The walk with its phase alone: every interleaving passes `firstCaseNode` at each machine and
 `firstCaseEndsWell` with its phase where no source has a step, and none takes
 `firstCaseWalkSteps` steps. -/
 theorem firstCase_walk :
     walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
       firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true :=
-  walk_of_split_at (n := firstCaseWalkSteps - firstCaseSplit) (d := firstCaseSplit) firstCase_top
-    (walkAt_of_parts (by decide) firstCase_parts)
+  walk_map (φ := Prod.fst) (fun _ _ => rfl) (fun _ _ h => (Bool.and_eq_true_iff.mp h).1)
+    firstCaseWalkSteps firstCaseStart (Machine.start firstCaseCode) firstCase_wholeWalk
+
+/-- The walk with its path's creations alone: where no source has a step, every
+begin on the path was at its object's creation type and the trace has no
+race. -/
+theorem firstCase_typedWalk :
+    walk firstCaseCode ({} : Env).unordered firstCaseNode
+      (Created.next firstCaseCode firstCaseCells firstCaseBodies firstCaseNodeOf) firstCaseEndsTyped
+      firstCaseWalkSteps (Created.start firstCaseCode firstCaseCells firstCaseBodies firstCaseNodeOf)
+      (Machine.start firstCaseCode) = true :=
+  walk_map (φ := Prod.snd) (fun _ _ => rfl) (fun _ _ h => firstCaseEndTest_typed h)
+    firstCaseWalkSteps firstCaseStart (Machine.start firstCaseCode) firstCase_wholeWalk
 
 end Kernel

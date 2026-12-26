@@ -362,7 +362,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   set := fun k hs _ _ _ _ _ src _ h => Fixed.set rows h (k h) hs src
   emit := fun k _ _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
-  drop := fun k _ h => (k h).keep rfl rfl
+  drop := fun k _ _ h => (k h).keep rfl rfl
   write := fun k ok _ h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)
   counts := fun k _ _ _ _ h => (k h).keep rfl rfl
   call := by

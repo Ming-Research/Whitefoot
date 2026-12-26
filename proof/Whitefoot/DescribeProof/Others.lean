@@ -22,9 +22,9 @@ strand whose record it leaves as it was:
   versions follow the store as they did (`versionsFollow_same`), where every
   root of the state is placed under a root the strand can read.
 
-`others_kept` puts them together: it is the clause `others` of `OthersKeep`
-with one premise more, that the roots of the state at the strand's point are
-placed so. That premise is #2021's.
+`others_kept` puts them together: it is the clause `others` of `OthersKeep`,
+but for the hidden slots, with one premise more, that the roots of the state at
+the strand's point are placed so. The slots and that premise are #2021's.
 -/
 
 namespace Kernel
@@ -498,8 +498,8 @@ theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (w.realized src env).Reached m ∧ (w.realized src env).AgreedRun m := by
   have all := reached_of_realizes (R := w.realized src env) (codeRealizes h.accepts h.ownership free)
     (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.walks free)
-    (h.ownership.starts free) m reach
-  exact ⟨all.1, all.2.1⟩
+    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) m reach
+  exact ⟨all.1, all.2.2.1⟩
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
@@ -510,8 +510,8 @@ theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
 /-- A step of an accepted program's execution that leaves a ready strand's
 record as it was, so one of another strand or of the host, leaves what the
 state at its point reads as it was, and the versions follow the store still:
-the clause `others` of `OthersKeep`, where each root of that state is placed
-under a root the strand can read. -/
+the clause `others` of `OthersKeep` but for the hidden slots, where each root of
+that state is placed under a root the strand can read. -/
 theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}

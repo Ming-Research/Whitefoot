@@ -308,11 +308,6 @@ def Elab.ctx (e : Elab) (s : Strategy) : Ctx :=
 /-- Whether the completed problem is refuted. -/
 def Elab.refuted (e : Elab) (s : Strategy) : Bool := (e.ctx s).refutes trialLevels e.st.lits
 
-/-- Insertion of a number into a sorted list without repeats. -/
-def insertSorted (n : Nat) : List Nat → List Nat
-  | [] => [n]
-  | m :: rest => if n < m then n :: m :: rest else if n == m then m :: rest else m :: insertSorted n rest
-
 /-- Whether probing decides a join's choice at a settled set: it is near and
 no two of its cases are left. -/
 def Ctx.decided (c : Ctx) (ls : List Lit) (ch : Choice) : Bool :=
@@ -380,15 +375,55 @@ def rowWays : Bool × List Lit → List (List Lit)
     | some l => sides l
     | none => [ms]
 
--- spec DER-3 e1badc2f61eb38a9
+-- spec DER-3 0021ce12063df7de
+/-- Whether the basis finds a literal contradictory: the theory step does each
+of its sides, or, where the literal is that a combination's truth value holds
+one variant, each case of a definition of that value but the one that says it
+holds the other, the case whole or one of its literals. The two definitions of
+a disjunction are of that shape, so a disjunction is contradictory where each
+member is, and a conjunction where one is; the one of an exclusive or is not,
+so its members say nothing. `k` bounds how deep a combination nests, each
+nested one having a definition of its own. -/
+def dead (ask : List Lit → Bool) (defs : List Def) : Nat → Lit → Bool
+  | 0, m => (sides m).all ask
+  | k + 1, m => (sides m).all ask || defs.any (fun d => [true, false].any (fun b =>
+      m == truthLit d.atom b &&
+        d.cases.filter (fun w => w == [truthLit d.atom (!b)]) == [[truthLit d.atom (!b)]] &&
+        d.cases.all (fun w => w == [truthLit d.atom (!b)] || ask w || w.any (dead ask defs k))))
+
+/-- Whether a fact states the disjunction that the conjunction `r` denies: the
+facts hold a truth value `True` whose ways to hold are the negations of the
+row's members, each of which the theory step finds contradictory beside the
+row. -/
+def statedIn (T : List Atom) (known : List Lit) (ask : List Lit → Bool)
+    (r : (Bool × List Lit) × Names) : Bool :=
+  let ways := (r.1.2.map (r.2.flip T)).flatMap sides
+  r.2.defs.any (fun d => known.contains (truthLit d.atom true) &&
+    ways.all (fun w => d.cases.contains w) &&
+    d.cases.all (fun w => w == [truthLit d.atom false] || (ways.contains w && ask (r.1.2 ++ w))))
+
+-- spec DER-3 0021ce12063df7de
+/-- Whether the basis finds the row `r` of an obligation's negation
+contradictory by its members, or by a fact that states the obligation: each
+member of a disjunction is contradictory, or one of a conjunction. -/
+def byMembers (T : List Atom) (known : List Lit) (ask : List Lit → Bool)
+    (r : (Bool × List Lit) × Names) : Bool :=
+  if r.1.1 then r.1.2.all (dead ask r.2.defs r.2.defs.length)
+  else r.1.2.any (dead ask r.2.defs r.2.defs.length) || statedIn T known ask r
+
+-- spec DER-3 a5873759831319b1
+-- spec DER-3 f9b5acf8017f1674
+-- spec DER-3 0021ce12063df7de
 /-- The basis decides an obligation when the theory step finds each way its
 negation holds contradictory with the facts of the state that hold with no
-condition, the join bounds and the type ranges: no instance formed, no
-definition opened, no join probed and no case tried. A combination of the
-facts or of the negation is the variant its truth value holds; the truth
-values are numbered from the completed problem's first unused atom, as the
-derivation numbers them, and their definitions and parities are left out. A
-range clause's negation is read as the literals the problem holds for it. -/
+condition, the join bounds and the type ranges, or when a fact or the
+obligation's members decide it (`byMembers`): no instance formed, no
+definition of a value opened, no join probed and no case tried. The theory
+step reads a combination of the facts or of the negation as the variant its
+truth value holds; the truth values are numbered from the completed problem's
+first unused atom, as the derivation numbers them, and it reads neither their
+definitions nor their parities. A range clause's negation is read as the
+literals the problem holds for it. -/
 def basis (ch : TheoryChoice) (p : Problem) : Bool :=
   let st := (St.init p .negated).1
   let T := truthTags p.ranges
@@ -396,8 +431,9 @@ def basis (ch : TheoryChoice) (p : Problem) : Bool :=
   match p.goal with
   | .rel g =>
     let known := Names.conj T (St.init p .absent).1.lits start
-    (rowWays (Names.row T g.neg true known.2).1).all
-      (fun w => theory ch st.reads (st.bounds ++ (known.1 ++ w)))
+    let ask := fun w => theory ch st.reads (st.bounds ++ (known.1 ++ w))
+    let r := Names.row T g.neg true known.2
+    (rowWays r.1).all ask || byMembers T known.1 ask r
   | .clause _ => theory ch st.reads (st.bounds ++ (Names.conj T st.lits start).1)
 
 -- spec DER-3 d9b4280d707d87fd

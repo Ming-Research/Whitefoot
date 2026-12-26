@@ -303,7 +303,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # This bounds a job, never a language verdict. Corpus assertions now share
     # one executable and job; phase logs distinguish construction from runs.
-    timeout-minutes: 15
+    # A macOS group runs whole on a slower host: the unit group builds in 9 to
+    # 12 minutes and then tests for about 11 (research/investigations/macos-gate).
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 40 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -446,7 +448,7 @@ jobs:
           CHECK_GROUP: ${{ matrix.group }}
           CHECK_SHARD: ${{ matrix.shard }}
           TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
-          WHITEFOOT_CHECK_TIMEOUT: 900
+          WHITEFOOT_CHECK_TIMEOUT: ${{ startsWith(matrix.os, 'macos') && 2100 || 900 }}
         run: |
           set -o pipefail
           make check-group GROUP="$CHECK_GROUP" SHARD="$CHECK_SHARD" 2>&1 | perl -MTime::HiRes=time -e '

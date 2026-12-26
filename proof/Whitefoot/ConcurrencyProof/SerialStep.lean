@@ -103,18 +103,19 @@ theorem agrees (h : Like Z K G L b.id m n) {p : Place} (z : Z p.root) : PlaceAgr
 
 /-- What a row's control uses, for a strand with record `b` at the machine `n`
 the row leaves. -/
-structure Uses (Z : Root → Prop) (G : StrandId → Bool) (L : Nat) (m n : Machine P) (b : Strand P)
+structure Uses (env : Env) (Z : Root → Prop) (G : StrandId → Bool) (L : Nat) (m n : Machine P) (b : Strand P)
     (f : Frame P) (ctl : Control P) : Prop where
   places : ∀ p ∈ ctl.places, Admits Z b.writes (b.reached p)
   dests : ∀ p ∈ f.dests, Admits Z b.writes (b.reached p)
   own : ∀ name, Z (.binding f.act name)
   children : ∀ i ∈ f.children, (n.strand? i).map (·.resultTo) = (m.strand? i).map (·.resultTo)
   fresh : ∀ j, (n.counts f.origin).started ≤ j → G (f.origin ++ [j]) = false
-  level : ctl.serialKind = .launch → f.origin.length ≠ L
+  level : ctl.serialKind = .launch → f.origin.length ≠ L ∨
+    env.overlap f.origin (n.counts f.origin).sites = false
   unique : HandleCount.Unique m.store
 
 theorem ret {results : List Owned} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id)
-    (use : Uses Z G L m n b f (.ret results))
+    (use : Uses env Z G L m n b f (.ret results))
     (ok : applyControl (env.below (L + 1)) n b f fs (.ret results) accs eff = .next n' e) :
     ∃ m', applyControl (env.below L) m a f fs (.ret results) accs eff = .next m' e ∧
       Like Z K G L b.id m' n' := by
@@ -202,8 +203,9 @@ theorem ret {results : List Owned} (h : Like Z K G L b.id m n) (same : a.bare = 
       exact ⟨_, rfl, (lastReturn h f.act).setStrand (alike same) rfl k⟩
 
 /-- The control of a row is carried out alike at the two levels, where a site
-it reaches is not of the level `L`. -/
-theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id) (use : Uses Z G L m n b f ctl)
+it reaches is not of the level `L` or is not taken. -/
+theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id)
+    (use : Uses env Z G L m n b f ctl)
     (ok : applyControl (env.below (L + 1)) n b f fs ctl accs eff = .next n' e) :
     ∃ m', applyControl (env.below L) m a f fs ctl accs eff = .next m' e ∧ Like Z K G L b.id m' n' := by
   have id := idSame same
@@ -275,15 +277,21 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     have choice : (env.below L).overlap f.origin (m.counts f.origin).sites =
         (env.below (L + 1)).overlap f.origin (n.counts f.origin).sites := by
       rw [h.counts]
-      show (_ && decide _) = (_ && decide _)
-      congr 1
-      exact decide_eq_decide.mpr (by omega)
+      show (env.overlap _ _ && decide _) = (env.overlap _ _ && decide _)
+      rcases level with other | no
+      · congr 1
+        exact decide_eq_decide.mpr (by omega)
+      · simp only [no, Bool.false_and]
     by_cases taken : (env.below (L + 1)).overlap f.origin (n.counts f.origin).sites = true
     · rw [taken_shape taken] at ok
       rw [taken_shape (choice.trans taken)]
       cases ok
       obtain ⟨like, ids⟩ := Like.start (site := (m.counts f.origin).sites) (cells := cells) (r := a.reach)
-        (y := b.id) level entries 0 base (by
+        (y := b.id) (level.resolve_right fun no => by
+          have yes : (env.overlap f.origin (n.counts f.origin).sites && decide (f.origin.length < L + 1)) = true :=
+            taken
+          rw [no, Bool.false_and] at yes
+          cases yes) entries 0 base (by
           intro j le
           unfold atSite at le
           rw [StepWalk.counts_setCounts] at le
@@ -345,7 +353,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     cases ok
     rw [ite_eq_left admits]
     refine ⟨_, rfl, Like.setStrand ?_ (alike same) rfl k⟩
-    cases ends.isEmpty
+    cases (ends.map (Root.binding f.act)).isEmpty
     · exact h.emit k _
     · exact h
   | atomicBegin o hd p =>
@@ -462,7 +470,7 @@ theorem owed {p : Pending} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) 
   | endOfLife o r =>
     simp only [pendingStep] at ok ⊢
     rw [pendingSame same, id]
-    rcases (h.life (y := b.id) use.1 use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
+    rcases (h.life (y := b.id) (y' := b.id) (fun _ => use.1) use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
     · simp only [er] at ok
       cases ok
     · simp only [hr] at ok

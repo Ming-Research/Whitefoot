@@ -39,7 +39,7 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
+    CheckedRangeSource, CheckedReferenceHolder, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
     WindowShape,
 };
 use super::super::place_graph::Side;
@@ -50,7 +50,7 @@ use super::super::places::{
 };
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
 use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
-use super::{CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
+use super::{AccessRole, CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
 /// The member of a `Segments<T>` place that names the run of every element
 /// in segment order [TYPE-9].
@@ -158,6 +158,9 @@ pub(super) enum InvalidationEvent {
     PrefixWritten,
     /// The path or a prefix of it was moved out of [OWN-1, WIN-3].
     PrefixMoved,
+    /// The path or a prefix of it was the target an in-place update took
+    /// before its later arguments [OP-12].
+    TargetTaken,
     /// The path or a prefix of it was released by a compiler-derived release
     /// [STOR-3]: a move out of a field releases the owner's other affine
     /// parts at the move [WIN-3].
@@ -181,11 +184,22 @@ pub(super) enum InvalidationEvent {
 }
 
 impl InvalidationEvent {
+    /// What makes a use after the event valid again.
+    pub(super) const fn repair(&self) -> &'static str {
+        match self {
+            Self::TargetTaken => super::repairs::USE_AFTER_UPDATE_TAKE,
+            _ => REF2_FORM_AGAIN,
+        }
+    }
+
     /// The exact event phrase the [REF-2] diagnostic carries.
     pub(super) const fn phrase(&self) -> &'static str {
         match self {
             Self::PrefixWritten => "a proper prefix of the reference's path was written",
             Self::PrefixMoved => "the reference's path or a prefix of it was moved out of",
+            Self::TargetTaken => {
+                "the in-place update took the reference's path or a prefix of it before evaluating this argument"
+            }
             Self::PrefixReleased => "the reference's path or a prefix of it was released",
             Self::CallWrite => "a call wrote a proper prefix of the reference's path",
             Self::RootScopeEnded => "the scope of the local variable the path starts at ended",
@@ -1004,6 +1018,7 @@ impl<'unit> Checker<'_, 'unit> {
         reference: &ReferenceInfo,
         node: NodeId,
     ) -> Result<(), CheckStop> {
+        self.body.note_update_reference_use(declaration, node);
         match &reference.validity {
             ReferenceValidity::Invalid(event) => self.types.declarations.issue_node(
                 SemanticRule::Ref2,
@@ -1011,7 +1026,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticIssueKind::InvalidReferenceUse {
                     binder: self.types.declarations.declaration_spelling(declaration)?,
                     event: event.phrase(),
-                    mechanical_fix: REF2_FORM_AGAIN.to_owned(),
+                    mechanical_fix: event.repair().to_owned(),
                 },
             ),
             ReferenceValidity::Valid if !reference.loop_dependencies().is_empty() => {
@@ -1151,7 +1166,7 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<TypedExpression, CheckStop> {
-        self.check_place_borrow_through(
+        let formed = self.check_place_borrow_through(
             context,
             carrier,
             site,
@@ -1161,7 +1176,12 @@ impl<'unit> Checker<'_, 'unit> {
             false,
             None,
             LexicalUseRole::PlaceBase,
-        )
+        )?;
+        // [OP-12, REF-2] the storage an update took holds no value to name.
+        if let Some(reference) = &formed.reference {
+            self.check_commit_places_live(&reference.paths, site)?;
+        }
+        Ok(formed)
     }
 
     /// [SHARE-2] the borrow of a place without its last step, which the
@@ -1294,15 +1314,7 @@ impl<'unit> Checker<'_, 'unit> {
                         );
                     }
                 }
-                if !local.live {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
-                        place_node,
-                        SemanticIssueKind::UseAfterMove {
-                            mechanical_fix: "introduce a new `let` binding before reuse",
-                        },
-                    );
-                }
+                self.types.declarations.require_live(local, place_node)?;
                 self.check_reference_valid(local, place_node)?;
                 (
                     PlaceRoot::Binding(local.binding),
@@ -1585,7 +1597,7 @@ impl<'unit> Checker<'_, 'unit> {
             accesses.extend(carried.accesses.into_iter().map(PlaceAccess::operand));
             accesses.push(PlaceAccess {
                 place: places.clone(),
-                selected: true,
+                role: AccessRole::Selected,
             });
             reference.selection =
                 Some(self.payload_selection_identity(&expression, &places, carrier, bindings)?);
@@ -1668,7 +1680,7 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         accesses.push(PlaceAccess {
             place: places.clone(),
-            selected: true,
+            role: AccessRole::Selected,
         });
         Ok(TypedExpression {
             expression,
@@ -1906,6 +1918,7 @@ impl<'unit> Checker<'_, 'unit> {
                 crate::semantic::CheckedSegmentSelect::All(CapturedRange {
                     start: CapturedValue::unknown(),
                     end: CapturedValue::unknown(),
+                    all: true,
                 })
             };
         let step = segment.place_step();
@@ -1927,7 +1940,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             carried.accesses.push(PlaceAccess {
                 place: length,
-                selected: false,
+                role: AccessRole::Operand,
             });
         }
         let element_type = self.types.element_type(element)?;
@@ -1946,7 +1959,7 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         accesses.push(PlaceAccess {
             place: places.clone(),
-            selected: true,
+            role: AccessRole::Selected,
         });
         let mut reference = ReferenceInfo::formed(
             ReferenceKind::Range,
@@ -2282,6 +2295,7 @@ impl<'unit> Checker<'_, 'unit> {
         let captured = CapturedRange {
             start: captured_start,
             end: captured_end,
+            all: false,
         };
         let places = base_places.below([PlaceStep::Range(captured)]);
         let expression = CheckedExpression::RangeOf {
@@ -2301,7 +2315,7 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         accesses.push(PlaceAccess {
             place: places.clone(),
-            selected: true,
+            role: AccessRole::Selected,
         });
         let mut reference = ReferenceInfo::formed(
             ReferenceKind::Range,
@@ -2686,6 +2700,20 @@ impl BodyChecker {
 }
 
 impl<'unit> DeclarationInventory<'unit> {
+    /// [OWN-1] refuses, at `node`, a use of a binding a consuming use ended.
+    pub(super) fn require_live(&self, local: &LocalBinding, node: NodeId) -> Result<(), CheckStop> {
+        if local.live {
+            return Ok(());
+        }
+        self.issue_node(
+            SemanticRule::Own1,
+            node,
+            SemanticIssueKind::UseAfterMove {
+                mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
+            },
+        )
+    }
+
     /// [ENT-2, REF-1] the declarations some `set` of this function names as
     /// its bare target, reachable or not: a syntactic scan, so a rebinding
     /// anywhere in the body counts wherever the variable is read.
@@ -2890,8 +2918,9 @@ impl<'unit> TypeContext<'unit> {
             let preservation = Rc::new(Preservation {
                 site: asked.path.clone(),
                 happened: asked.event.clone(),
-                holder,
+                holder: CheckedReferenceHolder::Variable(holder),
                 event: "a call left the reference's captured window bound unproved",
+                repair: REF2_FORM_AGAIN,
                 rule: PreservationRule::WindowBound,
                 written: window.clone(),
                 names: self.event_names([window, &paths], bindings),
@@ -3151,7 +3180,9 @@ impl<'unit> TypeContext<'unit> {
         let superseded = self.supersede_reference_offsets(bindings, written, false);
         let include_equal = matches!(
             event,
-            InvalidationEvent::PrefixMoved | InvalidationEvent::PrefixReleased
+            InvalidationEvent::PrefixMoved
+                | InvalidationEvent::TargetTaken
+                | InvalidationEvent::PrefixReleased
         );
         let ending_places = if include_equal {
             written.clone()
@@ -3209,8 +3240,9 @@ impl<'unit> TypeContext<'unit> {
             let preservation = Rc::new(Preservation {
                 site: asked.path.clone(),
                 happened: asked.event.clone(),
-                holder,
+                holder: CheckedReferenceHolder::Variable(holder),
                 event: event.phrase(),
+                repair: event.repair(),
                 rule: PreservationRule::Prefix {
                     include_equal,
                     superseded: superseded.clone(),

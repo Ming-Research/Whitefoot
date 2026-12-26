@@ -56,7 +56,7 @@ Read from the source unless marked.
    on a `bool` binding set to a literal, or through a patched row
    (`Fixtures/OwnershipTesting.lean:760-772`).
    `lake exe runs` compares a transcription's verdict with the manifest, not
-   its bodies with the source (`Runs.lean`, `checkOwnershipCases`).
+   its bodies with the source (`RunChecks/Ownership.lean`, `checkOwnershipCases`).
 5. **No code is proved to realize a program.** No theorem on main states
    `RealizesProgram` of a concrete code (grep of `proof/`). Item #1224 is
    proving it, in progress, for `OwnFixture.firstAtomic`, the first case
@@ -271,7 +271,6 @@ and 2 for `total`. Owners give the parts or items that supply these inputs.
 | `secondCaseTyping`, `secondCaseStateParams` | TYPE-5, TYPE-12, WAIT-3. Declarations and initializers give parameter, result, binding and expression types throughout W. Chapter 12 sees no starts or atomic statements. | L3, #762 |
 | `secondCaseRelSetting`, `secondCaseCells`, `secondCaseParams.subscript` | TYPE-12, WIN-1. An array's type fixes its length. The rows and ownership cells use the same direct subscript. State and relation reads use the machine slot path. | L3, #762 |
 | `secondCaseStateSetting` | EFF-1, STATE-6. At `main [1]` the write covers the whole referent. At `main [2]` the row only reads it. Each function forms one component. There are no carried clauses or written invariants. | L6, L11, #762 |
-| `Whitefoot/IntervalTheory.lean` | DER-1. One provisional derivation computes the states and answers the call and both subscript obligations. | L9, #1205 |
 | `secondCaseProg`, `secondCasePointOf` | GRAM-13, OWN-7. Hand transcription and source position for each node. | #762, #1225 |
 | `secondCaseFacts` | OP-4, OWN-7. The lowering lists both the written and resolved bases for the questions at (1, 3) and (2, 3). | #762, #1225 |
 | `secondCasePatches` | OP-17, GRAM-13. Equality at (0, 3), loop tests at (1, 0), (1, 5), (2, 1), (2, 6), sums at (1, 2), (2, 4), increments at (1, 4), (2, 5). | #762, #1225 |
@@ -468,7 +467,7 @@ entry for a source name with L8's `pointEntry`. For general states,
 consumed bindings can still lack content. L8's `DerivesSound` asks for
 `frameReads` as well. The second case retains its local obligation checks.
 The merge also supplies `SPath.canonical` for captured offsets and checks
-the names that `IntervalTheory` reads. At the call, `State.termOf` reads
+the names that the derivation reads. At the call, `State.termOf` reads
 the integer argument's literal directly from the evaluated value. The
 whole write to `values` uses L8's whole `RowRegion` with no path or suffix.
 
@@ -803,7 +802,7 @@ Before cleanup at (1, 7), the state still required `count` and `base`.
 derives them from the translated obligations. Each affirmative answer uses
 the named frame of that very prefix. The proof establishes `frameReads`
 and the truth of the obligation locally. It assumes no soundness result
-for the provisional interval theory. With the index missing at the first
+for the provisional interval theory the case then used. With the index missing at the first
 write, the [read check](https://github.com/Ming-Research/Whitefoot/actions/runs/50556311622)
 and the obligation both fail even though the state still derives the bound.
 At the second write, [substituting 0 for 1](https://github.com/Ming-Research/Whitefoot/actions/runs/50557229593)
@@ -872,8 +871,8 @@ What the comparison does not give, and who owes it:
 
 The goal for part 4 is to prove the bridge and discharge the case's
 premises from its walk, leaving the general L4 statements named.
-Replacing the provisional derivation (#1205) and typing (#762) remains
-separate work.
+Item #1205 has since replaced the provisional derivation with part L9's
+(`ObligationProblem.derives`). Typing (#762) remains separate work.
 
 ## What the owner chose
 

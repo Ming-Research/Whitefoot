@@ -136,6 +136,43 @@ def Rel.boundsWhere (σ : RelSetting) : Bool → Rel → List Lin
 def Rel.asBounds (σ : RelSetting) (r : Rel) : List Lin :=
   r.boundsWhere σ true
 
+/-- The measures of values a relation reads: each value with the measure
+read of it. -/
+def Rel.valueMeasures (r : Rel) : List (String × String) :=
+  r.reads.filterMap fun t =>
+    match t with
+    | .measure (.name y) m => some (y, m)
+    | _ => none
+
+/-- The measures of values the facts with no condition read, as relations. -/
+def plainMeasures (fs : List Fact) : List (String × String) :=
+  fs.flatMap fun f =>
+    if f.plain then
+      match f.stated with
+      | .rel r => r.valueMeasures
+      | _ => []
+    else []
+
+/-- A term with each measure of a value that `φ` names, among the summands
+and factors of the term, written as that name. -/
+def Term.nameMeasures (φ : String → String → Option String) : Term → Term
+  | .measure (.name y) m =>
+    match φ y m with
+    | some k => .name k
+    | none => .measure (.name y) m
+  | .add a b => .add (a.nameMeasures φ) (b.nameMeasures φ)
+  | .sub a b => .sub (a.nameMeasures φ) (b.nameMeasures φ)
+  | .mul a b => .mul (a.nameMeasures φ) (b.nameMeasures φ)
+  | t => t
+
+/-- A relation with `Term.nameMeasures` applied to the sides of each
+comparison it combines. -/
+def Rel.nameMeasures (φ : String → String → Option String) : Rel → Rel
+  | .truth1 k a => .truth1 k (a.nameMeasures φ)
+  | .truth2 k a b => .truth2 k (a.nameMeasures φ) (b.nameMeasures φ)
+  | .cmp op a b => .cmp op (a.nameMeasures φ) (b.nameMeasures φ)
+  | r => r
+
 /-- The values and the facts connected to a set of values: a value is
 connected when it is one of them or a value that a connected fact of `facts`
 names, and a fact of `facts` or of `bounds` when it names a connected value;
@@ -230,6 +267,55 @@ def plainRelsWhere (st : State σ) (keep : Fact → Bool) : List Rel :=
     match f.stated with
     | .rel r => some r
     | _ => none
+
+/-- The value that is the measure `m` of `y`, where the state has one whose
+type's facts it holds with no condition. -/
+def measureValue? (st : State σ) (y m : String) : Option String :=
+  (st.nodes.find? fun n =>
+    match n.kind with
+    | .val (.measure x k) => x == y && k == m && σ.sameTy n.ty (σ.int 64 false) && st.readPlain n.name
+    | _ => false).map (·.name)
+
+/-- Whether `y` is a value whose type has the measure `m`. Such a type has
+neither a range nor variants, so a relation that reads the measure has a
+truth value only where `y` has a content (`frameHeld`). -/
+def measured (st : State σ) (y m : String) : Bool :=
+  match st.node? y with
+  | some ⟨_, .val _, ty⟩ => σ.hasMeasure ty m && (defaultHeld σ ty).isNone
+  | _ => false
+
+/-- The state with a read of each measure of `todo`, and of each the facts
+those reads state read in turn. -/
+def measuresRead : Nat → List (String × String) → State σ → State σ
+  | 0, _, st => st
+  | _ + 1, [], st => st
+  | n + 1, (y, m) :: todo, st =>
+    if st.measured y m && (st.measureValue? y m).isNone then
+      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m
+      measuresRead n (todo ++ plainMeasures (st'.facts.drop st.facts.length)) st'
+    else measuresRead n todo st
+
+/-- Each fact with no condition that compares a measure the state has a value
+for, stated of that value as well, unless a join put the fact there. -/
+def measuresRestated (st : State σ) : State σ :=
+  st.facts.foldl (fun acc f =>
+    match f.stated with
+    | .rel r =>
+      let r' := r.nameMeasures st.measureValue?
+      if f.plain && f.source != FactSource.join && decide (r'.valueMeasures.length < r.valueMeasures.length) then
+        acc.addFact (f.id ++ ":measured") [] (.rel r') .measure
+      else acc
+    | _ => acc) st
+
+-- spec STATE-2 d7ebf074b0e86428
+/-- A relation that holds in the state reads the measures it names as a step
+that reads them does, so STATE-2's measure row states its facts of them. The
+measure is then a value of the state, which a join can bound as it bounds one
+a step read [STATE-4]. -/
+def readMeasures (st : State σ) : State σ :=
+  match plainMeasures st.facts with
+  | [] => st
+  | todo => (st.measuresRead (16 * todo.length) todo).measuresRestated
 
 /-- The nodes of the inputs of a join, each input's after the fork's, so that
 each node still follows the older ones it names. -/
