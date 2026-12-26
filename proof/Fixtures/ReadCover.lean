@@ -449,4 +449,14 @@ theorem selected_refused : ¬ FormationsRead cells [selected] := fun h => by
 
 end Mistyped
 
+#print axioms viewsCoverWrites
+#print axioms viewsCoverReads
+#print axioms guardReadsCovered
+#print axioms ViewsProof.rowDeclared_of_views
+#print axioms ViewsProof.resolveAccesses_position
+#print axioms ViewsProof.formation_typed
+#print axioms ViewsProof.range_typed
+#print axioms ViewsProof.selection_typed
+#print axioms ViewsProof.matchTy_binds
+
 end ReadCover
