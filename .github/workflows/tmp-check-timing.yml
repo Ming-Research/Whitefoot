@@ -4,80 +4,52 @@ on:
   push:
     branches: ['wf-try/**']
 jobs:
-  parts:
-    name: invariant parts and lint growth (linux)
+  linux:
+    name: proof-check history and rebalanced recipe (linux) ${{ matrix.sample }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: true
-      - name: Prepare
+      - name: Test of the Lean check at each change of it
         run: |
           sudo sysctl -w kernel.core_pattern=core
-          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/whitefoot"
-          sh .github/host-toolchain.sh start
-          sh .github/host-toolchain.sh wait
-          rustup component add clippy
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          git worktree add "$RUNNER_TEMP/before" f7ebb7c35
-          git worktree add "$RUNNER_TEMP/dec21" 6e17281e4
-          grep -m1 'model name' /proc/cpuinfo
-      - name: Each command of repository-invariants, before and now
-        run: |
-          cat > "$RUNNER_TEMP/parts.sh" <<'PARTS'
-          t() { s=$(date +%s.%N); "$@" > "$RUNNER_TEMP/part.log" 2>&1; r=$?; e=$(date +%s.%N); echo "$TREE round=$ROUND exit=$r $(echo "$e - $s" | bc) s : $*"; }
-          t sh .github/test-run-check.sh
-          t sh .github/host-toolchain.sh --self-test
-          t bash .github/test-proof-check.sh
-          t bash .github/test-measure-build-cache.sh
-          t python3 .github/test-measure-lock.py
-          t python3 .github/check-research-inputs.py --self-test
-          t python3 .github/check-research-inputs.py
-          t python3 .github/check-measure-declaration.py --self-test
-          t python3 .github/check-measure-declaration.py
-          t bash .github/test-measurement-details.sh
-          t python3 .github/measure-firn.py --self-test
-          t python3 .github/recompute-time-budgets.py --self-test
-          t perl .github/shard-tests.pl --self-test
-          t sh .github/test-gate-matrix.sh
-          t env WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
-          t env WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
-          t sh .github/test-gate-scope.sh
-          t sh .github/test-completion-scratch.sh
-          t sh .github/test-gate-both-platforms.sh
-          t sh .github/test-compiler-release-retention.sh
-          t bash .github/test-check-runtime-frames.sh
-          t python3 .github/toolchain/corpus-windows.py --self-test
-          t python3 .github/junit.py --self-test
-          t perl .github/check-english.pl
-          t make --no-print-directory repository-invariants
-          PARTS
-          for ROUND in 1 2; do
-            for TREE in before now; do
-              dir=$GITHUB_WORKSPACE; [ $TREE = before ] && dir=$RUNNER_TEMP/before
-              (cd "$dir" && TREE=$TREE ROUND=$ROUND bash "$RUNNER_TEMP/parts.sh")
+          echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+          for c in f7ebb7c35 52ad08b8a d7680b419 4a762eb29; do git worktree add -q "$RUNNER_TEMP/$c" $c; done
+          for round in 1 2; do
+            for c in f7ebb7c35 52ad08b8a d7680b419 4a762eb29; do
+              s=$(date +%s.%N)
+              (cd "$RUNNER_TEMP/$c" && bash .github/test-proof-check.sh > "$RUNNER_TEMP/t.log" 2>&1); r=$?
+              echo "history $c round=$round exit=$r $(echo "$(date +%s.%N) - $s" | bc) s"
             done
           done
-      - name: Where test-proof-check spends its time now
+      - name: Seconds per case of that test, before and now
         run: |
-          PS4='+ ${EPOCHREALTIME} ${LINENO} ' BASH_XTRACEFD=9 bash -x .github/test-proof-check.sh 9> "$RUNNER_TEMP/trace" > /dev/null 2>&1 || echo "exit $?"
-          awk '/^\++ [0-9]+\.[0-9]+ [0-9]+ /{ if (p != "") { d = $2 - p; sum[l] += d; n[l]++; c[l] = text } p = $2; l = $3; text = substr($0, 1, 200) }
-               END { for (i in sum) if (sum[i] > 0.15) printf "%.2f s line %s x%d %s\n", sum[i], i, n[i], c[i] }' "$RUNNER_TEMP/trace" | sort -rn | head -60
-      - name: Clippy on the Dec 10, Dec 21 and present compiler, same machine
+          for c in f7ebb7c35 4a762eb29; do
+            (cd "$RUNNER_TEMP/$c" && PS4='+ ${EPOCHREALTIME} ${name:-top} ' BASH_XTRACEFD=9 bash -x .github/test-proof-check.sh 9> "$RUNNER_TEMP/trace" > /dev/null 2>&1) || echo "exit $?"
+            awk -v c=$c '/^\++ [0-9]+\.[0-9]+ [^ ]+ /{ if (p != "") sum[k] += $2 - p; p = $2; k = $3 }
+              END { for (i in sum) printf "case %s %s %.2f\n", c, i, sum[i] }' "$RUNNER_TEMP/trace" | sort -k4 -rn > "$RUNNER_TEMP/cases-$c"
+            head -25 "$RUNNER_TEMP/cases-$c"
+            awk -v c=$c '{ t += $4; n++ } END { printf "cases %s: %d names, %.1f s\n", c, n, t }' "$RUNNER_TEMP/cases-$c"
+          done
+      - name: The recipe as it is and with the Lean check's test in a group of its own
         run: |
-          git worktree add "$RUNNER_TEMP/dec10" d94da2aff
-          for round in 1 2; do
-            for tree in dec10 dec21 now; do
-              dir=$GITHUB_WORKSPACE; [ $tree = now ] || dir=$RUNNER_TEMP/$tree
-              rm -rf "$dir/compiler/target"
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          perl -0pe 's/-j3 _repository-tools _repository-files/-j4 _repository-tools _repository-proof _repository-files/; s/\t\@bash \.github\/test-proof-check\.sh\n/\n_repository-proof:\n\t\@bash .github\/test-proof-check.sh\n/' Makefile > "$RUNNER_TEMP/Makefile.split"
+          diff Makefile "$RUNNER_TEMP/Makefile.split" || true
+          for round in 1 2 3; do
+            for kind in present split; do
+              file=Makefile; [ $kind = present ] || file=$RUNNER_TEMP/Makefile.split
               s=$(date +%s.%N)
-              (cd "$dir" && make -C compiler lint > "$RUNNER_TEMP/lint.log" 2>&1); r=$?
-              e=$(date +%s.%N)
-              echo "lint $tree round=$round exit=$r $(echo "$e - $s" | bc) s, $(cd "$dir" && git ls-files 'compiler/*.rs' | xargs cat | wc -l) Rust lines"
-              [ $r = 0 ] || tail -20 "$RUNNER_TEMP/lint.log"
+              make --no-print-directory -f "$file" repository-invariants > "$RUNNER_TEMP/ri.log" 2>&1; r=$?
+              echo "recipe $kind round=$round exit=$r $(echo "$(date +%s.%N) - $s" | bc) s"
+              [ $r = 0 ] || tail -30 "$RUNNER_TEMP/ri.log"
             done
           done
   macos:
@@ -87,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3]
+        sample: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,19 +72,31 @@ jobs:
           sh .github/host-toolchain.sh start
           rustup component add clippy rustfmt
           cargo fetch --locked --manifest-path compiler/Cargo.toml
-          sysctl -n hw.ncpu machdep.cpu.brand_string
+          # The fix of item 2072, without which the group stops on macOS.
+          perl -pi -e 's/\Q[ "\$\{RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail "a hosted runner has no GNU tar"\E/[ "\$(uname -s)" != Linux ] || fail "a hosted runner has no GNU tar"/' .github/test-proof-check.sh
+          git diff --stat
       - name: The static group as gate.yml runs it
         env:
           WHITEFOOT_CHECK_TIMEOUT: 2100
           TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
         run: make check-group GROUP=static SHARD=all
+      - name: Parts of repository-invariants
+        run: |
+          t() { s=$(perl -MTime::HiRes=time -e 'print time'); "$@" > "$RUNNER_TEMP/part.log" 2>&1; r=$?; echo "part exit=$r $(perl -MTime::HiRes=time -e "printf '%.1f', time - $s") s : $*"; }
+          t sh .github/test-run-check.sh
+          t bash .github/test-proof-check.sh
+          t bash .github/test-measure-build-cache.sh
+          t python3 .github/check-research-inputs.py
+          t python3 .github/junit.py --self-test
+          t sh .github/test-gate-scope.sh
+          t python3 .github/measure-firn.py --self-test
       - name: Clippy on the Dec 10 compiler and the present one
         run: |
-          git worktree add "$RUNNER_TEMP/dec10" d94da2aff
+          git worktree add -q "$RUNNER_TEMP/dec10" d94da2aff
           for tree in dec10 now; do
             dir=$GITHUB_WORKSPACE; [ $tree = now ] || dir=$RUNNER_TEMP/$tree
             rm -rf "$dir/compiler/target"
-            s=$(python3 -c 'import time; print(time.time())')
+            s=$(perl -MTime::HiRes=time -e 'print time')
             (cd "$dir" && make -C compiler lint > "$RUNNER_TEMP/lint.log" 2>&1); r=$?
-            python3 -c "import time; print('lint $tree exit=$r', round(time.time() - $s, 1), 's')"
+            echo "lint $tree exit=$r $(perl -MTime::HiRes=time -e "printf '%.1f', time - $s") s"
           done
