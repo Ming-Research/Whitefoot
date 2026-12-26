@@ -52,7 +52,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) use point::{Below, Evaluated, ReadBase};
+pub(crate) use point::{Below, Evaluated, ReadBase, SumOf};
 #[cfg(test)]
 pub(crate) use reading::Trial;
 pub(crate) use rows::{GivenResult, StorageRow};
@@ -603,8 +603,15 @@ impl<'f> State<'f> {
     /// The value of `row` applied to `operands` [OP-17]: a row applied to
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
-    /// program applies it.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    /// program applies it. A named constant's integer is that integer as an
+    /// operand [REL-2, CONST-2], so a row applied to the constant's name and
+    /// to its literal is one value.
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        for operand in &mut operands {
+            if let Some(constant) = self.declared_integer(*operand)? {
+                *operand = constant;
+            }
+        }
         if let IrOperation::Integer {
             operation: IrIntegerOperation::ShiftRightExact,
             operand_type,
