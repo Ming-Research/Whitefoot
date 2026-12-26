@@ -182,6 +182,7 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     exact holds.top
   · exact low_vals (V := R.val m) callers [dest] g (fun h hh => valued_low (below h hh)) old.low
 
+omit [Code C P] in
 /-- The first frame of the stack agrees and shares its targets after writes. -/
 theorem holds_of (after : Level R (leftFrames R m objects g callers b o v) N [dest]) (store : m'.store = N.store)
     (trace : m'.trace = N.trace)
@@ -432,8 +433,9 @@ theorem _root_.Kernel.Realized.LeftAtHost.resumed (left : R.LeftAtHost m s f) (f
   have strands : m'.strands = Strands.setL m.strands { x with steps := x.steps + 1, mode := .run } := by
     rw [eq]
     exact strands
-  refine ⟨{ x with steps := x.steps + 1, mode := .run }, g, callers,
-    own_strand from_ strands (ExitOthers.strand_id found), frames, act, .inl ⟨rfl, fn, j, b, o, _, _, [], point, prog, state, ?_⟩⟩
+  have sid : x.id = s := ExitOthers.strand_id found
+  refine ⟨{ x with steps := x.steps + 1, mode := .run }, g, callers, own_strand from_ strands sid, frames, act,
+    .inl ⟨rfl, fn, j, b, o, _, _, [], point, prog, state, ?_⟩⟩
   rw [← act, eq]
   exact top
 
