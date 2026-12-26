@@ -13,6 +13,7 @@ use super::super::state::facts::{Fact, FamilySum};
 use super::super::state::values::ValueId;
 use super::super::state::{State, StateFailure, integer_range};
 use crate::ir::{IrConversionMode, IrIntegerOperation, IrOperation, IrType, IrValueId};
+use crate::semantic::check::named_float_operation;
 use crate::semantic::constant_conversion::constant_domain;
 use crate::semantic::model::{CheckedNumericType, CheckedType, CheckedValue, FloatType, IntegerType};
 
@@ -423,9 +424,10 @@ pub(crate) fn operand_type(row: &SelectedRow, position: usize) -> Option<Integer
     }
 }
 
-/// The value of the row `row` selects applied to `operands`: an integer row
-/// or a conversion, whose operands and result are values of the state;
-/// `None` for any other row or one the phase has no type for.
+/// The value of the row `row` selects applied to `operands`: an integer or
+/// float row, a conversion or a reinterpretation, whose operands and result
+/// are values of the state; `None` for any other row or one the phase has no
+/// type for.
 pub(crate) fn application(
     state: &mut State<'_>,
     row: &SelectedRow,
@@ -464,11 +466,31 @@ pub(crate) fn application(
         }
         return Ok(Some(value));
     }
+    if let Some(operation) = named_float_operation(row.family) {
+        let [ty] = row.types.as_slice() else {
+            return Ok(None);
+        };
+        let Some(operand_type) = state.ir_type(*ty) else {
+            return Ok(None);
+        };
+        let arguments = vec![IrValueId(0); operands.len()];
+        let value = state.apply_row(
+            &IrOperation::Float {
+                operation: operation.into(),
+                operand_type,
+                arguments,
+            },
+            operands,
+        )?;
+        state.note_type(value, operation.result_type(*ty))?;
+        return Ok(Some(value));
+    }
     let mode = match row.family {
-        "cvt" => IrConversionMode::Exact,
-        "cvt.wrap" => IrConversionMode::Wrap,
-        "cvt.nearest" => IrConversionMode::Nearest,
-        "cvt.defined" => IrConversionMode::Defined,
+        "cvt" => Some(IrConversionMode::Exact),
+        "cvt.wrap" => Some(IrConversionMode::Wrap),
+        "cvt.nearest" => Some(IrConversionMode::Nearest),
+        "cvt.defined" => Some(IrConversionMode::Defined),
+        "reinterpret" => None,
         _ => return Ok(None),
     };
     let ([source, destination], [operand]) = (row.types.as_slice(), operands.as_slice()) else {
@@ -477,16 +499,21 @@ pub(crate) fn application(
     let (Some(source_type), Some(destination_type)) = (state.ir_type(*source), state.ir_type(*destination)) else {
         return Ok(None);
     };
-    let value = state.apply_row(
-        &IrOperation::NumericConversion {
+    let applied = match mode {
+        Some(mode) => IrOperation::NumericConversion {
             mode,
             source_type,
             destination_type,
             value: IrValueId(0),
         },
-        vec![*operand],
-    )?;
-    let result = if mode == IrConversionMode::Defined {
+        None => IrOperation::Reinterpret {
+            source_type,
+            destination_type,
+            value: IrValueId(0),
+        },
+    };
+    let value = state.apply_row(&applied, vec![*operand])?;
+    let result = if mode == Some(IrConversionMode::Defined) {
         CheckedType::Bool
     } else {
         *destination

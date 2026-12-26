@@ -289,6 +289,9 @@ import Fixtures.SettingLaws
 import Fixtures.ValidityDigest
 import Fixtures.ChapterSetting
 import Fixtures.ArrivalMoments
+import Fixtures.AtomicArrivals
+import Fixtures.SelectedReferencesTesting
+import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances

@@ -123,11 +123,7 @@ fn goal(
     };
     let binder = Binder::Body {
         at,
-        results: Some(Results {
-            value,
-            list: false,
-            route: None,
-        }),
+        results: Some(Results { value, list: false }),
     };
     let subject = Subject {
         root: Root::Result(0),

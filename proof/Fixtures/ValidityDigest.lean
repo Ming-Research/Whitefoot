@@ -43,6 +43,31 @@ def answersAlike (t : Array Event) : Bool :=
 #guard run.any fun m => !(boundRoots m.trace).isEmpty
 #guard run.any fun m => (boundRoots m.trace).any fun r => !refValid m.trace r
 
+/-! ## Where an atomic statement completes [SHARE-2] -/
+
+def object : ObjId := ([], 0)
+def inState (path : Path) : Place := { root := .state object, path }
+def holder (s : StrandId) : Root := .binding (s, 0) "p"
+def event (s : StrandId) (kind : EvKind) : Event := ⟨s, kind, s, false⟩
+
+/-- A reference into an object's state, a range over it, and one that a key set
+in it selects. -/
+def intoState : List Held :=
+  [.ref (inState []), .range (inState []).run [inState [2]], .ref (.binding ([], 0) "k") [inState [1]]]
+
+/-- The root strand binds a reference, and the strand `s` completes a statement
+on the object `o`. -/
+def completed (s : StrandId) (o : ObjId) (h : Held) : Array Event :=
+  #[event [] (.refBind (holder []) (h.targets.getD []) h.support), event s (.atomicEnd o)]
+
+-- The completion ends its own strand's references into the state, and those alone.
+#guard intoState.all fun h => !(ValidityDigest.ofTrace (completed [] object h)).valid (holder [])
+#guard intoState.all fun h => (ValidityDigest.ofTrace (completed [0] object h)).valid (holder [])
+#guard intoState.all fun h => (ValidityDigest.ofTrace (completed [] ([], 1) h)).valid (holder [])
+#guard intoState.all fun h => answersAlike (completed [] object h) && answersAlike (completed [0] object h)
+-- A range that ended there keeps its capture.
+#guard ((ValidityDigest.ofTrace (completed [] object (.range (inState []).run [inState [2]]))).range (holder [])).isSome
+
 /-! ## The keys with and without their digests -/
 
 /-- The keys that differ in something other than their digest. -/
