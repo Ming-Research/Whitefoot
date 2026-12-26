@@ -42,7 +42,9 @@ theorem rootTy_none {K : Machine P → Prop} (reach : R.ReachedWith K m) {r : Ro
     (hst : st ∈ m.strands) (s' : Store) : R.rootTy st.frames s' r = none := by
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, hpt, hb, hx⟩, rfl⟩ := hr
   cases hf : st.frames.find? (·.act == g.act) with
-  | none => simp [Realized.rootTy, stackRootTy, hf]
+  | none =>
+    simp only [Realized.rootTy, stackRootTy, hf]
+    exact StackOrder.callerTy_none reach hy hg x
   | some h =>
     have hmem := List.mem_of_find?_eq_some hf
     have hact : h.act = g.act := by simpa using List.find?_some hf

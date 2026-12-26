@@ -50,6 +50,8 @@ that the machine it starts with is the only one, where every row is stuck
 and realizes its node. -/
 structure Checked (L : Lowered) : Prop where
   static : staticPremises cells L.pr L.prog = true
+  params : L.prog[0]?.all (·.params.isEmpty) = true
+  rows : rowsOnRefParams L.prog = true
   rebound : noReboundHolders cells L.pr L.prog = true
   agree : L.insAgree = true
   answers : ∀ fn j q, L.pr fn j q = false
@@ -73,9 +75,9 @@ theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt
   cases one
 
 theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
-    RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
+    RealizesProgram L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
   refine realizes_of_walk (node := stuckTest L) h.static rfl
-    ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
+    (.empty rfl (fun _ => rfl) h.params h.rows) ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
   · intro env m s st f store evs k w v d n run ok
     exact absurd ok (h.no_row run)
   · intro x hx
@@ -103,8 +105,8 @@ a stop chapter 7 is to exclude. -/
 theorem Checked.stops_false {L : Lowered} (h : Checked L) {why : String}
     (stuck : stuckWhy (stepStrand L ({} : Env) (Machine.start L) []) = some why)
     (owner : stuckOwner why = some .ownership) :
-    RealizesProgram L ({} : Env) cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) ∧
-      ProvesHolds L ({} : Env) cells L.pr (fun p => some p) (fun _ _ => Sym.own) ∧
+    RealizesProgram L ({} : Env) cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      ProvesHolds L ({} : Env) cells L.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true ∧
       ¬ StopsExcluded L ({} : Env) .ownership := by
   refine ⟨h.realizes _, ?_, h.consts, fun excluded => ?_⟩
@@ -115,6 +117,8 @@ theorem Checked.stops_false {L : Lowered} (h : Checked L) {why : String}
 
 theorem readsMissing_checked : Checked readsMissing where
   static := by decide +kernel
+  params := by decide +kernel
+  rows := by decide +kernel
   rebound := by decide +kernel
   agree := by decide +kernel
   answers := fun _ _ _ => rfl
@@ -123,6 +127,8 @@ theorem readsMissing_checked : Checked readsMissing where
 
 theorem returnsReference_checked : Checked returnsReference where
   static := by decide +kernel
+  params := by decide +kernel
+  rows := by decide +kernel
   rebound := by decide +kernel
   agree := by decide +kernel
   answers := fun _ _ _ => rfl
@@ -131,9 +137,9 @@ theorem returnsReference_checked : Checked returnsReference where
 
 /-- A read of a binding that was never created. -/
 theorem readsMissing_stops :
-    RealizesProgram readsMissing ({} : Env) cells readsMissing.pr readsMissing.prog (fun p => some p)
+    RealizesProgram readsMissing ({} : Env) cells readsMissing.pr readsMissing.prog { node := fun p => some p }
         (fun _ _ => Sym.own) ∧
-      ProvesHolds readsMissing ({} : Env) cells readsMissing.pr (fun p => some p) (fun _ _ => Sym.own) ∧
+      ProvesHolds readsMissing ({} : Env) cells readsMissing.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells readsMissing.prog (Machine.start readsMissing : Machine Pt).store = true ∧
       ¬ StopsExcluded readsMissing ({} : Env) .ownership :=
   readsMissing_checked.stops_false
@@ -143,8 +149,8 @@ theorem readsMissing_stops :
 /-- A row that gives chapter 7's reason itself. -/
 theorem returnsReference_stops :
     RealizesProgram returnsReference ({} : Env) cells returnsReference.pr returnsReference.prog
-        (fun p => some p) (fun _ _ => Sym.own) ∧
-      ProvesHolds returnsReference ({} : Env) cells returnsReference.pr (fun p => some p) (fun _ _ => Sym.own) ∧
+        { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      ProvesHolds returnsReference ({} : Env) cells returnsReference.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells returnsReference.prog (Machine.start returnsReference : Machine Pt).store = true ∧
       ¬ StopsExcluded returnsReference ({} : Env) .ownership :=
   returnsReference_checked.stops_false (why := whyReturnRef) (by decide +kernel) (by decide +kernel)
@@ -161,7 +167,7 @@ def attemptsAt (L : Lowered) (m : Machine Pt) (val : ActId → Sym → Nat := fu
       match nodeAt? cells L.prog L.pr f.point.1 f.point.2 with
       | some (c, a, node) =>
         (Code.rowAt L f.point f.act).attemptsAll st.reach
-          (attemptRealizes c L.prog (fun p => some p) st.reach st.frames (val f.act) m.store f.act
+          (attemptRealizes c L.prog { node := fun p => some p } st.reach st.frames (val f.act) m.store f.act
             (rowStoreBefore L m st f) a node) m.store []
       | none => false
     | _, _, _ => true
@@ -177,7 +183,7 @@ def guardsAt (L : Lowered) (m : Machine Pt) : Bool :=
       | some (c, a, node) =>
         h.words[seen.length]?.isSome ||
           h.readOnly == readOnlyStatement c node && (h.test (seen.map (·.1))).attemptsAll [o]
-            (guardRealizes c L.prog (fun p => some p) st.frames Sym.own m.store f.act a node) m.store []
+            (guardRealizes c L.prog { node := fun p => some p } st.frames Sym.own m.store f.act a node) m.store []
       | none => false
     | _, _, _ => true
 

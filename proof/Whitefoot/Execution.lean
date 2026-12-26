@@ -212,9 +212,9 @@ before the object's end of life. Every one of them runs forward in the trace,
 whose order is the order the steps executed in.
 
 An atomic statement is one shared effect, at the step where it takes effect,
-and its reads and writes of its object's state take effect at that point
+and its reads and writes of its objects' states take effect at that point
 [SHARE-3]. The machine makes them in the steps between that point and the
-statement's completion, while no other statement holds the object, so in the
+statement's completion, while no other statement holds any of them, so in the
 order of shared effects the completion of a statement comes before the next
 statement on the same object takes effect. This holds of each object a
 statement names, its target or one beside it. -/

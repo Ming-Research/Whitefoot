@@ -174,7 +174,7 @@ The access is not said to be defined: whether its place exists, holds a value
 and admits it is what the statements on stuck reasons conclude. The read of a
 byte of a map's key is compared with that byte where its place holds a value
 (`keyHeld`). -/
-def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
     (row : Row P) (now : Store) (acc : List RowEvent) : Bool :=
@@ -243,7 +243,7 @@ read its statement's guard makes, in the store `now`: at a place that read's
 locations select (`accessMatches`), its written place as resolved then
 (`accessHeld`). A reason the test gives itself is not one of chapter 7's. The
 read is not said to be defined. -/
-def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
     (node : Node Ty) (t : Test) (acc : List Access) : Bool :=
   match t with
@@ -261,11 +261,12 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The header of a begun atomic statement is its statement's: at the point it
-is read-only exactly where the statement's handle is [SHARE-2], and each read
-its guard attempts there, completed or stuck, is the next one the statement's
-guard makes (`guardRealizes`). A guard is evaluated once its strand owes
+is read-only exactly where the handle of the statement's target is [SHARE-2],
+and each read its guard attempts there, completed or stuck, is the next one the
+statement's guard makes (`guardRealizes`). A guard is evaluated once its strand owes
 nothing, has read the one-word cells its header lists (a source's statement
-lists none), and no other statement holds the object (`atomicStep`); every step of the block comes after it.
+lists none), and no other statement holds any object the statement names
+(`atomicStep`); every step of the block comes after it.
 `controlMatches` does not read the header a begin carries, so
 `RealizesProgram` compares neither; part L2's construct table owes this. -/
 def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=

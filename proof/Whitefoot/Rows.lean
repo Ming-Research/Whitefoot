@@ -2158,8 +2158,8 @@ def withHandles {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope
 
 -- spec SHARE-2 7154f885d295a0a3
 /-- [SHARE-2]: the header of a source's atomic statement names no one-word
-cell, so its guard is tested on its object's state alone and no claim of a
-word wakes it. -/
+cell, so its guard is tested on the states of its objects alone and no claim of
+a word wakes it. -/
 theorem atomicHeaderBy_words (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
     (atomicHeaderBy info prm src pt act).words = [] := by
   unfold atomicHeaderBy
@@ -2273,8 +2273,8 @@ context it started before each return (phase 9) [WAIT-3]. A call of
 object or a further handle, written to the binding or to a delivery's
 receiver, or kept for phase 1 by an assignment or a return [EXEC-2]. As an
 expression statement it leaves the handle in a hidden slot, which the
-statement releases at phase 15 [STOR-3]. An atomic statement reads its handle,
-binds the reference to the object's state and begins; its block's end
+statement releases at phase 15 [STOR-3]. An atomic statement reads its handles,
+binds the reference to each object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
 break, a continue, a delivery, a return or a propagated failure that leaves
 the block evaluates its value and ends the block's bindings, then completes

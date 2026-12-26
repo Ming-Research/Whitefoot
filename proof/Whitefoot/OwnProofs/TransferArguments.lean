@@ -198,7 +198,7 @@ def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.pro
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by
-    refine ⟨List.mem_singleton_self _, fun fn j b pt hb moves => ?_⟩
+    refine ⟨EntryStart.act_mem _, fun fn j b pt hb moves => ?_⟩
     have entry : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (entry.symm.trans pt))
     exact ((follows form hb).1 moves).elim

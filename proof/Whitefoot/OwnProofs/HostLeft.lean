@@ -41,7 +41,8 @@ theorem valued_top : valued R m g v g = v := by simp [valued]
 omit [Code C P] [DecidableEq Ty] in
 theorem valued_low {h : Frame P} (ne : h.act ≠ g.act) : valued R m g v h = R.val m h := by simp [valued, ne]
 
-/-- The frames `g :: callers`, the first at state `o` of body `b`. -/
+/-- The frames `g :: callers`, the first at state `o` of body `b`. Of the storage
+of the entry's caller they say nothing. -/
 abbrev leftFrames (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (g : Frame P) (callers : List (Frame P))
     (b : Body Ty) (o : AState Ty) (v : Valuation) : Frames P Ty where
   f := g
@@ -51,6 +52,7 @@ abbrev leftFrames (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (
   v := valued R m g v
   objects := objects
   types := R.StateNamed m
+  top := False
 
 /-- State `o` of body `b` is what the events of frame `f`'s node leave. -/
 structure Leaves (R : Realized C P Ty) (f : Frame P) (b : Body Ty) (o : AState Ty) : Prop where
@@ -156,8 +158,10 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
   refine ⟨{ record := old.record, recorded := old.recorded
             rests :=
               { ranges := old.rests.ranges, nd := old.rests.nd, facts := ?_, names := ?_, shares := ⟨G, ?_⟩
-                keeps := fun h hh => ?_, roots := old.rests.roots, opened := old.rests.opened }
-            top := ?_, low := ?_, fits := old.fits }, order, ⟨fn, r, point, prog⟩, leaves.paths⟩
+                keeps := fun h hh => ?_, roots := old.rests.roots, opened := old.rests.opened
+                lent := old.rests.lent, bottom := old.rests.bottom }
+            top := ?_, low := ?_, fits := old.fits
+            lent := fun (no : False) => no.elim }, order, ⟨fn, r, point, prog⟩, leaves.paths⟩
   · rintro h c e (⟨eh, ec, ee⟩ | ⟨hh, rest⟩)
     · rw [eh, ec, ee]
       show UpdateReturn.Facts R.tc (valued R m g v g) m.store (R.rootTy (g :: callers) m.store) b g.act o

@@ -20,7 +20,7 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept Strands SharesKept
-open Realized (StackStatesFit HeaderFit)
+open Realized (StackStatesFit HeaderFit OpenFit CallerKept CallerFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' m₀ : Machine P} {x X : Strand P}
   {f : Frame P} {callers : List (Frame P)} {b : Body Ty} {a : AState Ty} {k : Nat} {dest : Place}
@@ -37,6 +37,7 @@ abbrev framesAt (R : Realized C P Ty) (m : Machine P) (x : Strand P) (f : Frame 
   v := R.val m
   objects := x.holding
   types := R.StateNamed m
+  top := x.id = []
 
 /-- The first frame of strand `x` is `f`, above `callers`, on entry to a node
 of body `b` with state `a`. -/
@@ -86,8 +87,9 @@ theorem _root_.Kernel.HostWrites.Lands.move {T T' : Frames P Ty} {u u' : Store} 
 omit [Code C P] in
 /-- The valuations and the objects of the frames say nothing of the places. -/
 theorem _root_.Kernel.HostWrites.Lands.valued {u : Store} {q : Place} {ty : Ty} {v v' : Frame P → Valuation} {o o' : List ObjId}
-    {types types' : ObjId → Ty → Prop} (old : Lands R { f, callers, b, a, v := v, objects := o, types } u q ty) :
-    Lands R { f, callers, b, a, v := v', objects := o', types := types' } u q ty :=
+    {types types' : ObjId → Ty → Prop} {p p' : Prop}
+    (old : Lands R { f, callers, b, a, v := v, objects := o, types, top := p } u q ty) :
+    Lands R { f, callers, b, a, v := v', objects := o', types := types', top := p' } u q ty :=
   old.move rfl rfl (fun g _ e here => ⟨g, e, here, rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩)
     (fun _ _ _ _ _ => rfl) fun above g rest suf => ⟨above, g, rest, suf, rfl⟩
 
@@ -199,6 +201,14 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
     exact facts_of reach order hg point body empty (fun _ live => state_own reach body state live)
       (state_paths reach body state) (names g hg point body) shared.1
+  have awaited : x.awaited = [dest] := by
+    unfold Strand.awaited
+    rw [mode]
+  have kept := ReturnPlaces.callerFit reach run x mem
+  have typed : ∀ y t, R.nodeOf.callerTy (callerRoot y) = some t →
+      R.rootTy (f :: callers) m.store (callerRoot y) = some t := fun y t typed =>
+    (ReturnPlaces.caller_type reach mem (gs := f :: callers) (fun k hk => by rw [frames]; exact hk)
+      (StackOrder.callerAct_of_typed reach typed) m.store y).trans typed
   refine
     { record := ExitHistory.recording reach
       recorded := fun r w ts root targets => ?_
@@ -207,11 +217,12 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
           nd := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
           facts := ?_, names := ?_, shares := ?_
           keeps := fun g hg => shares g (List.mem_cons_of_mem _ hg)
-          roots := fun above g rest suf p hp => ?_, opened := fun g hg opened o ho t named => ?_ }
+          roots := fun above g rest suf p hp => ?_, opened := fun g hg opened o ho t named => ?_
+          lent := typed, bottom := fun k last => kept.bottom k (by rw [frames]; exact last) }
       top := agree
       low := (Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m) (y := m) rfl rfl [dest] f callers
         fun _ _ => rfl).mpr low
-      fits := ?_ }
+      fits := ?_, lent := fun top y t given => ?_ }
   · obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach r w ts root targets
     exact ⟨i, last⟩
   · rintro g c e (⟨rfl, rfl, rfl⟩ | ⟨hg, fn, r, point, body, state⟩)
@@ -237,9 +248,9 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     rw [← frames]
     exact OpenStates.state_type reach mem ((Hold.hold_inv reach).sh x mem) (fun _ h => h) hg split opened ho named
   · have fits := (run.fits x mem).1
-    have awaited : x.awaited = [dest] := by
-      unfold Strand.awaited
-      rw [mode]
+    rw [awaited, frames] at fits
+    exact fits
+  · have fits := kept.fit (by rw [frames]; exact List.cons_ne_nil _ _) top y t given
     rw [awaited, frames] at fits
     exact fits
 
@@ -498,6 +509,19 @@ theorem production_fits (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandI
     rw [store, stands.frames]
     exact level.fits
 
+/-- The host's production keeps the storage of the entry's caller. -/
+theorem production_lent (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
+    (step : stepAt R.code R.env m (.host s) = some m') : CallerFit R m' := by
+  obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, _, id, _, stands, level, store, _, strands, _⟩ :=
+    production reach run step
+  refine ReturnPlaces.set_lent_one (st := x) (ReturnPlaces.callerFit reach run)
+    (st' := answered R x k dest writes next) strands rfl (fun y hy ne _ root z t _ => ?_) ?_
+  · exact OtherRoots.production_root reach step hy (by rw [← id]; exact ne) (r := callerRoot z) root.symm
+      fun _ h => nomatch h
+  · show CallerKept R m'.store (x.id = []) x.frames [dest]
+    rw [stands.frames]
+    exact level.lends store fun h => h
+
 /-! ## The step that takes the outcome -/
 
 /-- The strand once it has its outcome. -/
@@ -569,6 +593,16 @@ theorem resume_fits {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pendi
   show StackStatesFit R (R.StateNamed m) m'.store x.frames x.holding []
   rw [store, stands.frames]
   exact level.fits
+
+/-- The step that takes the outcome keeps the storage of the entry's caller. -/
+theorem resume_lent {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending = []) (waits : x.atHost) :
+    CallerFit R m' := by
+  obtain ⟨N, f, callers, b, a, stands, level, store, _, strands⟩ := resumed from_ owes waits
+  refine ReturnPlaces.set_kept_one (st := x) (ReturnPlaces.callerFit from_.1 from_.2.2.2.2.2.1) strands rfl
+    (Strand.awaited_run rfl) (others_lent from_ owes) ?_
+  show CallerKept R m'.store (x.id = []) x.frames []
+  rw [stands.frames]
+  exact level.lends store fun h => h
 
 end HostSites
 end Kernel
