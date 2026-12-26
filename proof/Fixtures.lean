@@ -26,6 +26,8 @@ import Fixtures.CallReadings
 import Fixtures.ComparedCalls
 import Fixtures.CallConditions
 import Fixtures.ArgumentPaths
+import Fixtures.ArgumentPathsTesting
+import Fixtures.ContractPositionsTesting
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
