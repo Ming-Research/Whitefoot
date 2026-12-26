@@ -57,10 +57,10 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       AllGood (Clean σ f rootTy) st (edge k q acts none owns) := fun _ _ _ _ h => made_good h
   have hQuiet : ∀ (k : Nat) q acts owns, Rootless acts → AllGood (Clean σ f rootTy) st (edge k q acts none owns) :=
     fun _ _ _ _ h => made_good (good_rootless h)
-  have hUpdate : ∀ (k : Nat) q u acts info put owns,
-      updateActs rd fuel u.1 u.2 nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
+  have hUpdate : ∀ (k : Nat) q dc u acts info put owns,
+      updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       AllGood (Clean σ f rootTy) st (edge k q acts (some { info, after := [put] }) owns) := by
-    intro k q u acts info put owns h
+    intro k q dc u acts info put owns h
     obtain ⟨quiet, still⟩ := update_rootless h
     exact call_good quiet fun _ _ => good_rootless (rootless_one still)
   have hJoin : ∀ (k : Nat) q info after owns, (∀ t, WF t → valueTy t info.result = some info.resultTy →
@@ -203,7 +203,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | exact good_nil
       | exact hObjectQuiet _ _ _ _
       | exact hStart _ _
-      | exact hUpdate _ _ (_, _) _ _ _ _ (by assumption)
+      | exact hUpdate _ _ _ _ _ _ _ _ (by assumption)
       | exact hEdge _ _ _ _ binder_good
       | exact hEdge _ _ _ _ (good_leave _)
       | (refine hQuiet _ _ _ _ ?_)
