@@ -73,6 +73,22 @@ theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨n
   · simp only [stmtEdges, early8, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early8, kind, next, ↓reduceIte]
 
+/-- The edge of a test that leaves a scope, taken by a row of its own. The row
+also ends the binding a returned value came through, `own` saying that no root
+of the state is that binding. -/
+theorem leaving_takes {phase : Nat}
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
+    (late : leavePhase 0 ≤ phase)
+    (own : ∀ x ∈ takenNames (R.params src) (R.source src) pi.stmt pos, ∀ y ∈ st0.roots, y.1 ≠ x)
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store acc := by
+  have late := eq_true late
+  have next : pi.next = followingWith fn.body pos := row.next
+  refine jump_takes row.toAtPoint
+    (target := testEdge fn.body pos pi.stmt (followingWith fn.body pos) (phase - leavePhase 0)) own ?_ ?_ begun
+  · simp only [stmtEdges, late, ↓reduceIte]
+  · simp only [stmtRow, late, next, ↓reduceIte]
+
 theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "break_stmt") (at_ : phase = 0 ∨ phase = 13)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :

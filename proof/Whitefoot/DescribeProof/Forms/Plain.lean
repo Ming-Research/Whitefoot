@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.Forms.Arms
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Writing
 
@@ -136,7 +137,12 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
             whole := fun e => absurd e first }⟩
           · unfold sourceRowOf sourceRowWith
             simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
-            rfl
+            have plain : ({ fn := pt.fn, pos := pt.pos, phase := pt.phase } : SourcePt) = pt := by
+              cases pt with
+              | mk name pos phase from_ =>
+                obtain rfl : from_ = none := caller
+                rfl
+            rw [plain]
           · unfold symEdgesOf
             simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
             rfl
@@ -157,10 +163,10 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
 /-- A strand that stands at a statement's row stands as a form is read by. -/
 theorem Here.atPoint (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
     (premises : DescribePremises w permits src env)
-    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtPoint R src m s f st0 strand fn f.point pi rd fuel := by
-  obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads arms
+  obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
+    (match_arms premises.reads h.mem h.stands)
   rw [read.edges] at some_ listed
   exact {
     ready := h.ready
@@ -198,10 +204,9 @@ theorem Here.begun (h : Here R src m prior s f strand fn s0 st0 inputs)
 theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
     (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
     (writes : WritesTake R src env m prior)
-    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtRow R src env m prior s f st0 strand fn f.point pi rd fuel written :=
-  { h.atPoint premises arms read with expressions, writes, reads := read.reads }
+  { h.atPoint premises read with expressions, writes, reads := read.reads }
 
 end Begins
 
