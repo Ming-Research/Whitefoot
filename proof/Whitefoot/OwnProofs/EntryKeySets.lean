@@ -545,6 +545,7 @@ theorem control_entries (reach : R.Reached m) (S : Hold.RowStep R m st f callers
     exact CallScope.EntriesFrom.bind (by rw [S.hM1c]; exact act_ne_started reach hy hg _) args
   | ret r => exact plain (StackOrder.ret_store .refl hss)
   | share o dest n => exact plain (StatementBindings.share_plain hss)
+  | close handle dest n => exact plain (close_ctl_plain hss)
   | create kind w v dest n => exact plain (StatementBindings.create_plain hss)
   | input dest n => exact plain (StackOrder.Plain.input .refl vals hss)
   | host name args waits dest writes n => exact plain (StackOrder.Plain.host .refl vals hss)
@@ -579,6 +580,11 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | ret r => exact (noRet r rfl).elim
   | share o dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
+  | close handle dest n =>
+    obtain ⟨x, place, _⟩ := S.rf.closes _ _ _ rfl
+    refine close_ctl_same hss S.hred (.other fun root => ?_)
+    rw [place] at root
+    exact key_off_top reach run live S.hmem S.hfr hy hg key x root.symm
   | create kind w v dest n =>
     refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
     intro same
@@ -877,6 +883,11 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
   | share o dest n =>
     have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, k, hk, _⟩ := S.rf.edge
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     rw [S.hM1s] at h2
     obtain ⟨_, k, hk, _⟩ := S.rf.edge
     exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)

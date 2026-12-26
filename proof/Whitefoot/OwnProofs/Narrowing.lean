@@ -796,6 +796,11 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       cases hc
       exact old.plain (StackOrder.Plain.share (u := mc) .refl he)
     · cases hc
+  case close handle dest n =>
+    obtain ⟨mc, _, closed, same, strands⟩ := ctlClose_strands hc
+    refine ⟨?_, replace _ strands id (.top rfl (nextPoint point stays))⟩
+    rw [same]
+    exact old.plain (StackOrder.Plain.close .refl closed)
   case atomicBegin o hd n =>
     refine ⟨?_, replace _ (ctlAtomicBegin_strands hc).2 id ?_⟩
     · simp only [applyControl] at hc

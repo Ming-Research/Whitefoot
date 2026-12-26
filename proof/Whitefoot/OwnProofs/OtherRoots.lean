@@ -171,15 +171,27 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
             (root.symm.trans bound)
         · exact off a _ own root.symm
     | endOfLife o recv =>
-      obtain rfl : recv = none := origin
-      cases hr : endOfLife m st.id o none with
+      have due : ExitFacts.lifeReceiver R st.frames recv rest := origin
+      cases hr : endOfLife m st.id o recv with
       | error err => simp [pendingStep, hr] at hss
       | ok res =>
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
         show RootKept.Same r m.store m₃.store
-        exact .of_eq (StoreSame.endOfLife_none_store hr)
+        refine StoreSame.endOfLife_same hr fun d to => ?_
+        subst to
+        obtain ⟨f, callers, x, stack, rfl⟩ := due.root
+        obtain ⟨ob, _, look, _, _, _, _, _⟩ := life_put hr
+        refine ⟨fun root => ?_, fun root => ?_, fun root => ?_, ?_⟩
+        · -- the object has no handle left, and the statement of another strand holds one
+          rw [root] at read
+          exact ended_unheld reach mem hp hy read
+        · rw [root] at read
+          exact read
+        · rw [root] at read
+          exact read
+        · exact off f.act x ((ExitHistory.frame_ids reach hend mem f (by rw [stack]; exact List.mem_cons_self)).trans id)
     | drop act =>
       obtain ⟨none, own, _⟩ := origin
       simp only [pendingStep] at hss
@@ -240,6 +252,9 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
             exact ret_same hss red (fun x => off f.act x fid) fun p hp =>
               .other (other p.root (dest_readable reach hend mem top hp))
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
+          | close handle dest n =>
+            obtain ⟨x, place, _⟩ := rf.closes _ _ _ rfl
+            exact close_ctl_same hss red (.other fun root => off f.act x fid (by rw [← root, place]; rfl))
           | create kind w v dest n =>
             refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
             intro same

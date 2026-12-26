@@ -119,7 +119,7 @@ continuation will wait for a call, a join or an atomic statement. -/
 def Landing (R : Realized C P Ty) (u : Store) (f : Frame P) : Control P → Prop
   | .call entry args _ n | .start entry args _ n _ =>
     RootAligned R u {f with point := n} ∧ Entry R entry args
-  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n
+  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n | .close _ _ n
   | .join n | .joinOne _ n | .atomicBegin _ _ n | .atomicEnd n | .input _ n | .host _ _ _ _ _ n =>
     RootAligned R u {f with point := n}
   | .ret _ | .endExecution .. => True

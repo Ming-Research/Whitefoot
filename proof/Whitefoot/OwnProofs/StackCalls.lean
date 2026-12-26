@@ -138,6 +138,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
     obtain ⟨k, hk, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩
   case share n => exact go n stays
+  case close n => exact go n stays
   case atomicBegin n =>
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩

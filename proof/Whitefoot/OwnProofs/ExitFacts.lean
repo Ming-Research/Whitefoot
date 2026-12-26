@@ -73,6 +73,30 @@ def bindingRelease {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (store
         ∀ held ts, store.root? (.binding f.act h.name) = some held → held.targets = some ts →
           rootsOf ts held.support (· ≠ p.root)
 
+/-- The place a close's end of life delivers to, read at the point the closing
+frame goes on at: the whole of a live owner of the frame's body, of the type of
+a close's result (`closeResult`) and no binding of an atomic statement
+[EXEC-2, PRE-1]. -/
+def closeReceiver {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P) (d : Place) : Prop :=
+  ∃ x tx t fn j b, d = Place.binding f.act x ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+    b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true ∧ x ∉ b.atomicBinders ∧
+    ∀ a, R.stateAt fn j = some a → x ∈ a.live
+
+/-- What an end of life may deliver to: nothing, or the binding of the close
+whose strand owes that end of life and nothing else. -/
+def lifeReceiver {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (fs : List (Frame P))
+    (receiver : Option Place) (tail : List Pending) : Prop :=
+  receiver = none ∨ ∃ f callers d, receiver = some d ∧ fs = f :: callers ∧ tail = [] ∧ closeReceiver R f d
+
+/-- A receiver is a binding of the strand's top frame. -/
+theorem lifeReceiver.root {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {fs : List (Frame P)} {d : Place}
+    {tail : List Pending} (h : lifeReceiver R fs (some d) tail) :
+    ∃ f callers x, fs = f :: callers ∧ d = Place.binding f.act x := by
+  rcases h with none_ | ⟨f, callers, d', eq, stack, _, x, _, _, _, _, _, place, _⟩
+  · cases none_
+  · cases eq
+    exact ⟨f, callers, x, stack, place⟩
+
 end ExitFacts
 
 /-- The strand has no redirects. The stack is newest first, and a waiting
@@ -117,8 +141,9 @@ def TransferRecords : Prop :=
       ∃ held ts, store.root? r = some held ∧ held.targets = some ts ∧
         ExitFacts.recorded trace m.trace.size r ts held.support ∧ refValid trace r = true
 
-/-- Only the head of the work due matters for this step. Ends of life owe
-no write to a receiver. Object releases consume whole object roots. A
+/-- Only the head of the work due matters for this step. An end of life owes
+a write only to the binding of a close, and is then all its strand owes
+(`lifeReceiver`) [EXEC-2]. Object releases consume whole object roots. A
 context a whole statement started, returning a result no binding receives,
 has no frame left: it releases that result, and the retirement of its last
 activation is the last work it owes [WAIT-3]. A realized transfer is a jump,
@@ -128,7 +153,7 @@ def PendingHeadOrigin : Prop :=
     (m : Machine P) (s : StrandId) (st : Strand P) (head : Pending) (tail : List Pending),
     R.Reached m → m.ended = none → m.strand? s = some st → st.pending = head :: tail →
     match head with
-    | .endOfLife _ receiver => receiver = none
+    | .endOfLife _ receiver => ExitFacts.lifeReceiver R st.frames receiver tail
     | .release p _ =>
       (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
       (∃ f callers, st.frames = f :: callers ∧ ExitFacts.bindingRelease R m.store f p tail) ∨

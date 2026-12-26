@@ -11,7 +11,7 @@ a place, an end of life, or the end of an activation. No such step writes the
 root of a statement's binding that holds a reference: an object's place is no
 binding, the places a scope exit queues are bindings that no statement binds
 (`PNs`), a discarded result's place is a machine name, the end of life of
-an object gives its state to no receiver, and the activation a drop ends has
+an object gives its state to no receiver or to a close's binding, and the activation a drop ends has
 no frame left. The work the step adds is the end of an object's handles, which
 queues only objects' ends of life and releases of their roots.
 -/
@@ -196,9 +196,8 @@ theorem pending_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
         have hne := due_release_ne reach hinv hmem due (by rw [hp]; exact List.mem_cons_self) hpr
         exact StoreSame.release_same hr (.other hne)
   | endOfLife o recv =>
-    have hrecv : recv = none := due
-    subst hrecv
-    cases hr : endOfLife m st.id o none with
+    have due : lifeReceiver R st.frames recv rest := due
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
@@ -219,7 +218,20 @@ theorem pending_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
           rw [hp]
           exact List.mem_cons_of_mem _ h
       · intro a x hpr
-        exact RootKept.Same.of_eq (StoreSame.endOfLife_none_store hr)
+        refine StoreSame.endOfLife_binding hr fun d eq root => ?_
+        rcases due with none_ | ⟨f, callers, d', eq', stack, _, x', _, _, fn, j, b, rfl, point, body, _, _, binder, _⟩
+        · rw [eq] at none_
+          cases none_
+        · obtain rfl := Option.some.inj (eq.symm.trans eq')
+          obtain ⟨e1, e2⟩ := Root.binding.inj root
+          obtain ⟨fn', j', b', hn', hb', hx'⟩ : ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧
+              R.prog[fn]? = some b ∧ x ∈ b.atomicBinders := by
+            rcases pr_frame reach hpr hmem (by rw [stack]; exact List.mem_cons_self) e1 with ho | ⟨_, _, _, hbg⟩
+            · exact ho.binder
+            · exact hbg.binder
+          obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans hn'))
+          obtain rfl := Option.some.inj (body.symm.trans hb')
+          exact binder (e2 ▸ hx')
   | drop act =>
     obtain ⟨hfr, ha1, _⟩ := due
     simp only [pendingStep] at hss

@@ -962,10 +962,12 @@ theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace 
 
 end
 
-/-- The places a step's control leaves to the strand to release: a scope
-exit's. -/
+/-- The places whose values a step's control ends, after its row: those a
+scope exit leaves to the strand to release, and the handle a close consumes
+itself [EXEC-2]. -/
 def Control.releasedPlaces {P : Type} : Control P → List Place
   | .scopeExit _ rel _ => rel.map (·.1)
+  | .close handle _ _ => [handle]
   | _ => []
 
 /-- The places of the releases a strand owes. An end of life and the drop of

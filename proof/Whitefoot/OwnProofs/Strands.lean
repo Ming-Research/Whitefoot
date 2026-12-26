@@ -456,6 +456,7 @@ def ControlStays (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty
   | .join n => ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
   | .joinOne _ n => ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
   | .share _ _ n => ∃ k, nodeOf n = some (fn, k)
+  | .close _ _ n => ∃ k, nodeOf n = some (fn, k)
   | .atomicBegin _ _ n =>
     (∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true) ∧
       ∃ x h gd, node.evs.getLast? = some (Ev.atomicBegin x h gd)
@@ -479,6 +480,9 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
   cases ctl
   case input dest n =>
     obtain ⟨_, _, _, _, k, at_, _⟩ := controlMatches_input h0
+    exact ⟨k, at_⟩
+  case close handle dest n =>
+    obtain ⟨_, _, _, _, _, k, at_, _⟩ := controlMatches_close h0
     exact ⟨k, at_⟩
   case host name args waits dest writes n =>
     obtain ⟨⟨k, at_, _⟩, _⟩ := controlMatches_host h0
@@ -884,6 +888,22 @@ theorem ctlShare_strands {o : ObjId} {dest : Place} {n : P}
   split at h
   · cases h
     (rw [setStrand_strands, OwnStep.share_strands (by assumption)]) <;> rfl
+  · cases h
+
+/-- A close goes on at its successor, owing what the end of the handle
+owes [EXEC-2]. -/
+theorem ctlClose_strands {handle dest : Place} {n : P}
+    (h : applyControl env m1 st f callers (.close handle dest n) accs eff = .next m₂ e) :
+    ∃ m' pend, Kernel.close m1 st.id st.writes (st.reached handle) (st.reached dest) = .ok (m', pend) ∧
+      m₂.store = m'.store ∧
+      m₂.strands = setL m1.strands
+        { st with frames := { f with point := n } :: callers, pending := pend ++ st.pending } := by
+  simp only [applyControl] at h
+  split at h
+  · rename_i m' pend closed
+    cases h
+    refine ⟨m', pend, closed, rfl, ?_⟩
+    (rw [setStrand_strands, OwnStep.close_strands closed]) <;> rfl
   · cases h
 
 /-- An atomic statement's begin leaves its strand waiting at the begin's node
@@ -1554,6 +1574,12 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             obtain ⟨k, hn⟩ := stays
             obtain ⟨a1, a2, a3⟩ := here n k hn
             have h2 := ctlShare_strands hss
+            unfold StrandsShape; rw [h2, hM1s]
+            exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
+          | close handle dest n =>
+            obtain ⟨k, hn⟩ := stays
+            obtain ⟨a1, a2, a3⟩ := here n k hn
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
             unfold StrandsShape; rw [h2, hM1s]
             exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
           | atomicBegin o hd n =>

@@ -141,6 +141,9 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
   | create kind w v dest n =>
     exact goes (ctlCreate_strands hss) rfl rfl rfl edge.1 edge.2
   | share o dest n => exact goes (ctlShare_strands hss) rfl rfl rfl edge.1 edge.2
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+    exact goes h2 rfl rfl rfl edge.1 edge.2
   | input dest n => exact goes (ctlInput_strands hss) rfl rfl rfl edge.1 edge.2
   | host name args waits d ws n =>
     obtain ⟨_, h2, _⟩ := ctlHost_strands hss

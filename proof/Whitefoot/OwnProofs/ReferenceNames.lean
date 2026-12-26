@@ -272,6 +272,7 @@ private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P
     obtain ⟨k, hk, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, trivial⟩
   case share n => exact go n stays
+  case close n => exact go n stays
   case atomicBegin n =>
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, trivial⟩

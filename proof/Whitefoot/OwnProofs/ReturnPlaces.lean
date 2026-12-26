@@ -497,6 +497,11 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     rw [S.hM1s] at h2
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | join n =>
     have h2 := join_strands hss
     rw [S.hM1s] at h2

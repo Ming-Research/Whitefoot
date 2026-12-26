@@ -110,6 +110,10 @@ inductive Arg (Ty : Type) where
   after the row.
 - `handle x h`: `x` is bound to a further handle to the object the handle at
   `h` names, a share of the object [EXEC-2].
+- `close x y`: the shared handle the binding `y` holds is closed, and `x`, a
+  binding of the option of the object's state type, is bound to the close's
+  result [EXEC-2, PRE-1]. The row writes `x` the result of a close that is not
+  the last end of a handle, and the control consumes `y`.
 - `atomicBegin x h guard`: an atomic statement begins on the object the
   handle at `h` names: it reads the handle once, and binds `x` to a reference
   to the object's whole state, the path `⟨.state x, []⟩` [SHARE-2]; `guard`
@@ -144,6 +148,7 @@ inductive Ev (Ty : Type) where
   | joinOne (x : String)
   | input (x : String) (t : Ty)
   | handle (x : String) (h : RPlace Ty)
+  | close (x y : String)
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)
 

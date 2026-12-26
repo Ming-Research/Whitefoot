@@ -431,6 +431,10 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
         have strands := ctlShare_strands control
         rw [rows, same] at strands
         exact .inl (running strands calm)
+      case close =>
+        obtain ⟨_, _, _, _, strands⟩ := ctlClose_strands control
+        rw [rows, same] at strands
+        exact .inl (running strands calm)
       case atomicEnd =>
         obtain ⟨_, strands⟩ := ctlAtomicEnd_strands control
         rw [rows, same] at strands

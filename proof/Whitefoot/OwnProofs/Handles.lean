@@ -359,8 +359,8 @@ private theorem begin_ok (hm : ReleaseTrace m) {s : StrandId} {o : ObjId}
     · cases h
   · cases h
 
-private theorem end_one (hm : ReleaseTrace m) {s : StrandId} {o : ObjId} {p : List Pending}
-    (h : endHandle m s o none = .ok (m', p)) : ReleaseTrace m' := by
+private theorem end_one (hm : ReleaseTrace m) {s : StrandId} {o : ObjId} {r : Option Place} {p : List Pending}
+    (h : endHandle m s o r = .ok (m', p)) : ReleaseTrace m' := by
   simp only [endHandle] at h
   split at h
   · cases h
@@ -438,6 +438,17 @@ private theorem release_ok (hm : ReleaseTrace m) {s : StrandId} {p : Place} {w :
     | (cases h; apply emit_quiet; exact hm; simp [quiet])
     | (refine end_many ?_ h; apply consume_free; exact hm)
     | (refine end_many ?_ h; apply emit_quiet; exact hm; simp [quiet])
+
+private theorem close_ok (hm : ReleaseTrace m) {s : StrandId} {hs : List ObjId} {p d : Place}
+    {ps : List Pending} (h : Kernel.close m s hs p d = .ok (m', ps)) : ReleaseTrace m' := by
+  simp only [Kernel.close] at h
+  split at h
+  · refine end_one ?_ h
+    apply emit_quiet
+    · exact hm
+    · simp [quiet]
+  · cases h
+  · cases h
 
 private theorem life_ok (hm : ReleaseTrace m) {s : StrandId} {o : ObjId} {r : Option Place}
     {ps : List Pending} (h : endOfLife m s o r = .ok (m', ps)) : ReleaseTrace m' := by
@@ -569,6 +580,13 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     · rename_i m2 hr
       cases h
       exact share_ok (m' := m2) hm hr
+    · cases h
+  case close handle dest n =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m2 pend hr
+      cases h
+      exact close_ok (m' := m2) hm hr
     · cases h
   case atomicBegin o hd n =>
     simp only [applyControl] at h

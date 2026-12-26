@@ -546,6 +546,13 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
     have pl := share_plain hss
     exact back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
       fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
+  | close handle dest n =>
+    obtain ⟨lp, hedge⟩ := rf.edge
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+    rw [hM1s] at h2
+    have pl := close_ctl_plain hss
+    exact back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
   | atomicEnd n =>
     obtain ⟨hedge, x0, hlast⟩ := rf.edge
     obtain ⟨ps, h2⟩ := ctlAtomicEnd_strands hss

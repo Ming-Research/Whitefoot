@@ -134,6 +134,32 @@ theorem endOfLife_none_store {m u : Machine P} {pend : List Pending} {sid : Stra
     | (cases h; done)
     | (cases h; exact Machine.emit_store _ _ _)
 
+/-- A close writes only the place of its handle. -/
+theorem close_same {m u : Machine P} {pend : List Pending} {sid : StrandId} {holding : List ObjId} {p d : Place}
+    {r : Root} (h : Kernel.close m sid holding p d = .ok (u, pend)) (hs : Spares m.store r p) :
+    Same r m.store u.store := by
+  obtain ⟨_, _, put⟩ := close_put h
+  exact put_spare put hs
+
+/-- An end of life writes only its object's root and the place it delivers to. -/
+theorem endOfLife_same {m u : Machine P} {pend : List Pending} {sid : StrandId} {o : ObjId} {recv : Option Place}
+    {r : Root} (h : endOfLife m sid o recv = .ok (u, pend))
+    (hr : ∀ d, recv = some d → r ≠ .state o ∧ r ≠ .frozen o ∧ r ≠ .word o ∧ r ≠ d.root) :
+    Same r m.store u.store := by
+  cases recv with
+  | none => exact .of_eq (endOfLife_none_store h)
+  | some d =>
+    obtain ⟨state, froz, word, dest⟩ := hr d rfl
+    obtain ⟨ob, _, _, _, _, _, put, _⟩ := life_put h
+    have own : r ≠ ob.kind.root o := by cases ob.kind <;> assumption
+    exact (setRoot_same _ _ own).trans (put_same put (Ne.symm dest))
+
+/-- An end of life leaves every binding but the one it delivers to. -/
+theorem endOfLife_binding {m u : Machine P} {pend : List Pending} {sid : StrandId} {o : ObjId}
+    {recv : Option Place} {a : ActId} {x : String} (h : endOfLife m sid o recv = .ok (u, pend))
+    (hr : ∀ d, recv = some d → d.root ≠ .binding a x) : Same (.binding a x) m.store u.store :=
+  endOfLife_same h fun d e => ⟨by simp, by simp, by simp, (hr d e).symm⟩
+
 /-- A join writes each joined strand's result to the place it names, and the
 joined strands' first activations end. -/
 theorem joinResults_same {s : StrandId} {sr : StrandReach} {r : Root} :

@@ -520,6 +520,9 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
+  | close handle dest n =>
+    obtain ⟨x, place, _⟩ := S.rf.closes _ _ _ rfl
+    exact close_ctl_same hss S.hred (.other (by rw [place]; exact (away _ x).symm))
   | create kind w v dest n =>
     refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
     intro same
@@ -727,6 +730,13 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
       (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | share o dest n =>
     have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
+    obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
+    exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
+      (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
     obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
