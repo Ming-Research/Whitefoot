@@ -21,6 +21,7 @@
 pub(crate) mod audit;
 pub(crate) mod branches;
 pub(crate) mod contracts;
+pub(crate) mod contradiction;
 pub(crate) mod derivation;
 pub(crate) mod loops;
 pub(crate) mod measures;
@@ -988,9 +989,6 @@ impl<'c> Walk<'c> {
                     payload,
                     order: self.next_order(),
                 }));
-                for (draft, drafted) in formed.drafts {
-                    self.draft(state, derivation, point, draft, drafted)?;
-                }
             }
             Err(unsupported) => self.stop(record, unsupported),
         }
@@ -1095,6 +1093,33 @@ impl<'c> Walk<'c> {
             self.open(point, Unsupported::RangeClause);
         }
         Ok(answer.map(|answer| answer.outcome))
+    }
+
+    /// Judges the bound `formed` of a subscript the relation at `clause` reads
+    /// and which has no record; whether it is proved, as one that owes no
+    /// bound is: a map's key selects an entry [TYPE-12].
+    pub(crate) fn draft_bound(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        kind: DraftKind,
+        (clause, formed): (&NodePath, Result<obligations::Formed, Unsupported>),
+    ) -> Result<bool, StateFailure> {
+        match formed {
+            Ok(formed) => {
+                let formed = obligations::Formed {
+                    relation: Some(clause.clone()),
+                    ..formed
+                };
+                Ok(self.draft(state, derivation, point, kind, formed)? == Some(Outcome::Proved))
+            }
+            Err(Unsupported::NoInstruction) => Ok(true),
+            Err(unsupported) => {
+                self.open(point, unsupported);
+                Ok(false)
+            }
+        }
     }
 
     /// Judges a carried invariant's goal and lists it under its identity
@@ -1543,7 +1568,6 @@ impl<'c> Walk<'c> {
                 site: None,
                 clause: None,
                 relation: None,
-                drafts: Vec::new(),
                 stated: None,
             },
         )?;

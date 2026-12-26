@@ -64,10 +64,12 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
     | .unit, .unit => true
     | w, .array t n => w.arraySlots.any fun ps =>
       ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
-    | w, .named ["[]", e] =>
-      match w, List.lookup e intTyNames with
-      | .agg false 0 ps, some t => ps.toList.all fun p => p.any (integerTyped t)
-      | _, _ => false
+    | w, .named ("[]" :: p) =>
+      match w with
+      | .agg false 0 ps => ps.toList.all fun x => x.any fun x => srcTypedIn d fuel x (namedType p)
+      | _ => false
+    | w, .named ("Array" :: n :: e :: p) => w.arraySlots.any fun ps =>
+      some ps.length == n.toNat? && ps.toList.all fun x => x.any fun x => srcTypedIn d fuel x (namedType (e :: p))
     | .handle _, .named ["Shared", e] => (List.lookup e intTyNames).isSome
     | _, .named ["Shared", _] => false
     | w, .named [n] =>
@@ -84,6 +86,7 @@ def srcTyped (w : Owned) (ty : Whitefoot.Ty) (d : TypeDecls := {}) : Bool := src
 /-- An array's `len` is its length, a constant measure. -/
 def srcMeasureFacts : Whitefoot.Ty → String → Term → Term → List Rel
   | .array _ n, "len", _, res => [.cmp .eq res (.lit 64 false n)]
+  | ty, "len", _, res => ((namedArray ty).map fun (n, _) => Rel.cmp .eq res (.lit 64 false n)).toList
   | _, _, _, _ => []
 
 /-- An operation row's Result value at machine values: the provisional row
@@ -99,7 +102,7 @@ def arrayCells : TypeCells Whitefoot.Ty where
   dropStatus _ := .unavailable
   fields _ := []
   variants _ := []
-  elem ty := (elementTy ty).map Whitefoot.Ty.int
+  elem := elementTy
   window _ := false
   subscript _ := directSubscript
   rangeKind ty := (elementTy ty).map fun _ => .contiguous
@@ -136,6 +139,8 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     partSteps := d.partSteps
     -- The nesting `srcTyped` admits.
     partDepth := 16 }
+
+instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
 
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}

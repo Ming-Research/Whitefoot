@@ -2,6 +2,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Realize
 import Whitefoot.Modules.Composition
@@ -101,12 +102,13 @@ structure Reader where
   Request : Type
   instances : Modules.InstanceChecks Request
   suppliedDecl : Modules.DeclRef → Bool
-  /-- Chapter 12: the typing its views read, and the judges and views of the
-  overlap sites. -/
+  /-- Chapter 12: the typing its views read, the judges of the overlap sites,
+  and the view of the site launched at each point of the code. An execution
+  reads a launch's view at the point it is made from (`viewsAt`). -/
   typing : SourceProgram → SourceTyping
   OverlapPlace : Type
   judges : SourceProgram → Judges OverlapPlace
-  views : SourceProgram → Views OverlapPlace
+  views : SourceProgram → SourcePt → SiteView OverlapPlace
   certified : SourceProgram → List (CertifiedLoop OverlapPlace)
   /-- Chapters 8, 10 and 11: the setting of the states, what the symbolic
   code and the judgments of its states read of typing, calls, relations and
@@ -177,10 +179,9 @@ delivers its values where GIVE-1 asks; the modules' check, which holds the
 judgments of chapters 3 to 6 and 10 on the records, accepts; and each judgment
 that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
-unproved. A projection that leaves out a reachable point or a call, has a
-step its states do not follow, or does not tell a join's inputs apart, gives
-no verdict, so it accepts nothing (`complete`); the theorems over accepted
-programs then say nothing of a program whose steps these definitions cannot
+unproved. A projection that leaves out a reachable point or a call, or has a
+step its states do not follow, gives no verdict, so it accepts nothing
+(`complete`); the theorems over accepted programs then say nothing of a program whose steps these definitions cannot
 yet express, though the draft may accept it. A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
 made (`requirements`). Every other obligation the states decide, of an
@@ -205,8 +206,7 @@ structure Accepts (src : SourceProgram) : Prop where
       (statesOf (R.symbolic src) (R.derives src)) = [] ∧
     missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
     unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
-    unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
-    sharedInputs (R.symbolic src) = []
+    unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src)) = []
   headers : HeadersAccepted (R.setting src) (R.symbolic src) (R.derives src)
   requirements : callRejections (R.symbolic src) (R.derives src) = []
   states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []
@@ -337,7 +337,7 @@ declaration's conditions met (`EntryMeets`), each step is defined, each
 access outside the activation lies at a place its row names, a write at a
 place its row writes, and the value it returns meets the declaration
 (`ResultMeets`). -/
-def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
+def SuppliedMeets [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
     (start : Machine P) : Prop :=
   ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)
@@ -434,7 +434,8 @@ one.
   its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
   of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
   `StopOwner.unmodeled`.
-- `choice`: the compiler overlaps only what the judgment permits [PAR-1].
+- `choice`: at each launch an execution reaches, the compiler overlaps only
+  what the judgment permits of the place it is made from [PAR-1].
 
 What else the trusted base holds correct, the rest of the compiler and the
 runtime, the allocator, the operating system and the target machine, is that
@@ -453,7 +454,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
   definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
     (R.startOf src start)
-  choice : PermittedChoice (R.judges src) (R.views src) env
+  choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (R.startOf src start)
 
 /-! ## The three statements -/
 

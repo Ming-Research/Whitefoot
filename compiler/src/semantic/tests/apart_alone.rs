@@ -658,8 +658,8 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
     // invariant says.
     let sequential = NESTED_PAIR.replace(
         "    let reached = p + a;\n",
-        "    if p == 900_u64 {\n      return 1_u64;\n    }\n    let reached = p + a;\n",
-    );
+        "    let p_probe = opaque_u64(value: p);\n    if p_probe == 900_u64 {\n      return 1_u64;\n    }\n    let reached = p + a;\n",
+    ) + "\nfn opaque_u64(value: u64) -> result: u64 pure {\n  return value;\n}\n";
     let judged = permissions(&sequential, "nested");
     assert!(
         matches!(refused(&judged, 0), LoopDenial::Exit { .. }),

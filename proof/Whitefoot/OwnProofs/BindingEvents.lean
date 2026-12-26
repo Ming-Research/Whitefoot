@@ -111,7 +111,7 @@ theorem resolve_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEv
       · exact reads s hs
       · exact resolveAccesses_read (inside ▸ List.mem_append_left _ hs)
     exact .inl ((bare_usable I eq count quiet ready parts named).resolves (by rw [inside]; simp) (by rw [eq]; simp) T
-      fun _ => by simp)
+      (fun _ => by simp) (by simp))
   · exact .inr after
 
 /-- The same with the read or the consumption of the place itself. -/
@@ -301,9 +301,9 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           obtain rfl := Option.some.inj eq
           exact (Bool.and_eq_true_iff.mp typed).1
         · cases typed
-      refine form ⟨shape, n.root, ?_⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
-        (whole_one r)
-      intro s hs i hi'
+      refine form ⟨no_deref shape, n.root, fun s hs i hi' => ?_,
+        fun i hi => n.keyed i ((List.mem_append.mp hi).resolve_right (by simp))⟩ (FirstEvent.formation ok)
+        (RowPrefixReferencesProof.formation_checks ok).1 whole (whole_one r)
       rcases List.mem_append.mp hs with hs | hs
       · exact n.syms s hs i hi'
       · rw [List.mem_singleton.mp hs] at hi'
