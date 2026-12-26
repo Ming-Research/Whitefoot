@@ -28,7 +28,7 @@ namespace Kernel
 namespace HostWrites
 
 open RowControl StoreEdits RowKept WaitingWrites WaitingKept UpdateReturn SharesKept
-open Realized (OpenAs StatesFit)
+open Realized (OpenAs StackStatesFit)
 
 /-! ## The trace -/
 
@@ -155,7 +155,7 @@ structure Level (R : Realized C P Ty) (T : Frames P Ty) (N : Machine P) (L : Lis
   rests : Rests R T N.store
   top : frameAgrees R.tc (T.v T.f) N.store N.trace (R.rootTy T.all N.store) T.b T.f.act L [] T.a = true
   low : (T.held R).SuspendedAgree N T.all L T.f T.callers
-  fits : StatesFit R N.store T.all T.objects L
+  fits : StackStatesFit R N.store T.all T.objects L
 
 omit [Code C P] in
 /-- A step that keeps the store and what each reference's validity reads keeps
@@ -341,7 +341,7 @@ omit reach S [Code C P] in
 /-- The states of the objects the strand holds keep the shape of their
 statements' types, and a write at a hole closes it. -/
 theorem fits_after (old : Rests R T N.store) (sub : ∀ p ∈ L₀, p ∈ q :: L)
-    (fits : StatesFit R N.store T.all T.objects L₀) : StatesFit R N'.store T.all T.objects L := by
+    (fits : StackStatesFit R N.store T.all T.objects L₀) : StackStatesFit R N'.store T.all T.objects L := by
   intro younger g older eq t opened o ho
   have typed := old.opened g (by rw [eq]; simp) t opened o ho
   refine w.fits (protect fun _ => Nat.zero_le _) ?_ (holdsFit_mono (fun p hp => ?_) (fits younger g older eq t opened o ho))

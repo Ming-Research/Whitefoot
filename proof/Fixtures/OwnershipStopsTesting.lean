@@ -406,7 +406,7 @@ took, twice, or the one it took and the further handle `g`
 (`RowsKeepHandles`). Each is a handle its operand held at the same type. -/
 def resultRepeats (twice : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("h", "Shared", .own), ("g", "Shared", .own), ("p", "RingSlots", .own)],
         nodes := [
           nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
