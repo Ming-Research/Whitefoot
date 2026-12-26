@@ -75,17 +75,25 @@ def SiteOffset.isRead : SiteOffset → Bool
 
 /-- A place a site's view names: a root and its steps, a binding by the name
 its binder has on the machine (`binderName`). The symbol `Sym.at i` in its
-steps is its offset number `i`. A place below a reference parameter says its
-function, and one with offsets says too whose they are: the function, and the
-member that makes the access, after the members it lies in. `mayHold` says that
-a value of the place may hold a shared handle. -/
+steps is its offset number `i`. It says too where the access is made, since two
+members' places are compared in what each has established there [PAR-1]: the
+function, the position `here` of the statement, and the members the statement
+lies in, the outermost first, of which the first `depth` are those the site lies
+in and the next is the site's own. `mayHold` says that a value of the place may
+hold a shared handle. -/
 structure SitePlace where
   place : RPlace String
   offsets : List SiteOffset := []
   fn : String := ""
   path : List SoloMember := []
+  depth : Nat := 0
+  here : SPos := []
   mayHold : Bool := false
   deriving DecidableEq, Repr
+
+/-- What a place names, whoever accesses it: its root and steps, its offsets and
+the function they are of. -/
+def SitePlace.storage (p : SitePlace) : RPlace String × List SiteOffset × String := (p.place, p.offsets, p.fn)
 
 /-- A binding as a place, of a type that holds no shared handle. -/
 def SitePlace.binding (r : String) : SitePlace := { place := ⟨.binding r, []⟩ }
@@ -346,19 +354,16 @@ def readPlace : Nat → SPos → Tree → Option ResolvedPlace
 /-- `readPlace` with fuel for as many references as the function declares. -/
 def placeAt (p : SPos) (t : Tree) : Option ResolvedPlace := c.readPlace ((fnPositions c.f).length + 1) p t
 
-/-- A resolved place as a view names it. -/
-def name (q : ResolvedPlace) : SitePlace :=
-  let mayHold := !q.ty.any handleFree
-  let fn := match q.place.root with
-    | .refParam _ => c.f.name
-    | _ => ""
-  if q.offsets.isEmpty then { place := q.place, fn, mayHold }
-  else { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.outer ++ [c.member], mayHold }
+/-- A resolved place as a view names it, for an access of the statement at a
+position. -/
+def name (p : SPos) (q : ResolvedPlace) : SitePlace :=
+  { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.outer ++ [c.member], depth := c.outer.length,
+    here := p, mayHold := !q.ty.any handleFree }
 
-/-- An access of a resolved place, the member's own where its root is a
+/-- An access of a resolved place by the statement at a position, the member's own where its root is a
 binding declared inside the member. -/
-def access (u : Use) (q : ResolvedPlace) : FootAccess SitePlace :=
-  { use := u, place := some (c.name q),
+def access (p : SPos) (u : Use) (q : ResolvedPlace) : FootAccess SitePlace :=
+  { use := u, place := some (c.name p q),
     own := match q.place.root with
       | .binding r => c.inner.contains r
       | _ => false }
@@ -434,7 +439,7 @@ file does not resolve has no place, and the evaluation of its steps, which
 may read, adds a read with no place. -/
 def placeAccess (p : SPos) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
   match c.placeAt p t with
-  | some q => [c.access u q]
+  | some q => [c.access p u q]
   | none => [{ use := u, place := none }, { use := .read, place := none }]
 
 /-- The variable a place is reached through, a place of its own that each use
@@ -444,7 +449,7 @@ def throughRead (p : SPos) (t : Tree) : List (FootAccess SitePlace) :=
   | .node "pbase" [.leaf x] :: s :: _ =>
     if isReferentStep s then
       match List.lookup x.text (scopeAt c.f p) with
-      | some r => [c.access .read { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }]
+      | some r => [c.access p .read { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }]
       | none => [{ use := .read, place := none }]
     else []
   | _ => []
@@ -477,7 +482,7 @@ def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (
       if e.below then { use := u, place := none }
       else
         match (args.lookup e.param).bind (c.referredPlace p) with
-        | some q => c.access u q
+        | some q => c.access p u q
         | none => { use := u, place := none }
 
 -- spec PAR-1 6fac68b2e90805a0
@@ -494,7 +499,7 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
   match declaredBy c.f p with
   | [] => unplaced k
   | rs => rs.map fun r =>
-    { c.access (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
+    { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
 
 /-- The accesses of the nodes of a statement's tree that no statement it nests

@@ -95,6 +95,12 @@ def pour (row : String) (body : List String) : Source :=
   programOf ([s!"fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
     ["  return unit;", "}"])
 
+/-- Two statements that write one element, the first where `test` holds and the
+second where `x` is four at the least. -/
+def split (test : String) : Source :=
+  programOf (["fn split(a: &Array<u64, 3>, x: u64) -> result: unit writes(a) {", s!"  if {test} \{",
+    "    set a^[0_u64] = 1_u64;", "  }", "  if 4_u64 <= x {", "    set a^[0_u64] = 2_u64;", "  }", "  return unit;", "}"])
+
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
@@ -145,6 +151,18 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 3 :: ["  for (i in 1_u64..3_u64) {", "    let x = a[0_u64];", "    set a[i] = x;", "  }"]),
     [([1], 1, .loop)]),
   ("a fixed element of the range", mainOf (array "a" 3 :: times 3 ["    let x = a[0_u64];", "    set a[i] = x;"]), []),
+  ("one element written where one iteration goes",
+    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a[0_u64] = i;", "    }"]), [([1], 1, .loop)]),
+  ("the same where two do",
+    mainOf (array "a" 3 :: times 3 ["    if i < 2_u64 {", "      set a[0_u64] = i;", "    }"]), []),
+  ("a whole array written where one iteration goes, beside a read of one element there",
+    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];",
+      "      set a = array_filled::<u64, 3>(value: x);", "    }"]), [([1], 1, .loop)]),
+  ("the read where another iteration goes",
+    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
+      "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"]), [([1, 0, 0], 2, .run)]),
+  ("two statements apart by the conditions of their branches", split "x < 4_u64", [([0], 2, .run)]),
+  ("two whose conditions one value meets", split "x < 5_u64", []),
   ("two elements", two 0 1, [([1], 2, .run)]),
   ("one element twice", two 1 1, []),
   ("a conditional beside an assignment",

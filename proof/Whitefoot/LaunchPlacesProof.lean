@@ -130,6 +130,8 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
   have pair : r.Pair J launch.choose.2.point k k' p q ask l l' := ⟨ne, lp, lq, asked, el, el'⟩
   have compared : r.Compared J launch.choose.1 launch.choose.2 p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
   have F := facts _ _ launching
+  have judged := (own7 _ _ launching _ _ _ _ _ _ _ pair).resolve_left
+    (Bool.eq_false_iff.mp (F.made _ _ _ _ _ _ _ compared))
   have left : ∀ s ∈ l.duringCall.syms, (r.joined p q v v' ∘ r.side p q false) s = v s := by
     rw [Loc.duringCall_syms]
     exact (F.joins _ _ _ _ _ _ _ compared).1
@@ -139,7 +141,7 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
   refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
   refine ViewsProof.locationsApart_duringCall (val := r.joined p q v v')
     (targets := r.targets launch.choose.1 launch.choose.2) F.cells (F.answers _ _ _ _ _ _ _ compared)
-    F.references (own7 _ _ launching _ _ _ _ _ _ _ pair) (fun answered => ?_) ?_ ?_ ?_ ?_
+    F.references judged (fun answered => ?_) ?_ ?_ ?_ ?_
     (x := selx) (y := sely) ?_ ?_ x px y qy
   · by_cases same : comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =
         comparedPaths (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true))

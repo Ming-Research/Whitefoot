@@ -1,4 +1,5 @@
 import Whitefoot.SiteReading
+import Whitefoot.MergedStates
 import Whitefoot.SideSymbols
 import Whitefoot.Permission
 import Whitefoot.RelRead
@@ -9,25 +10,28 @@ import Whitefoot.RelRead
 [PAR-1] asks whether two places of two members are disjoint wherever both
 accesses are made, from what holds at the launch and what each member
 establishes by itself up to its access. This file forms the state that says so
-(`SitePair.state`) and answers from it, by the one derivation, the questions
+(`pairMerged`) and answers from it, by the one derivation, the questions
 OWN-7's judgment asks (`siteAnswers`).
 
-The state is the launch's, with the integer values each of the two members has
-where it evaluates an offset, and the facts it has there, added under names of
-the member's own side: the two members may give one name two values. A value the
-launch has keeps its name on both sides. A fact enters with no condition and
-only where every value it reads is there, so what enters holds of both members
-at once; what does not enter only leaves more places overlapping (#2148). The
-iterations of a loop have two values of its binder, one below the other. Which
-of the two is lower a certificate says, by its names' order [PAR-3]; without one
-each order is asked, and the answer is yes when both give it [PAR-2].
+The state is the launch's with each member's whole state where its access is
+made, the values and versions a member has of its own under names of the member's
+side (`mergeSide`), so what each establishes, the conditions of the branches its
+access lies in among it, takes part. The iterations of a loop have two values of
+its binder, one below the other. Which of the two is lower a certificate says,
+by its names' order [PAR-3]; without one each order is asked, and the answer is
+yes when both give it [PAR-2].
+
+Where that state is contradictory, no two members make both accesses, and there
+is nothing to be apart (`neverBoth`): two iterations that write one place each
+under its own condition may be told apart by the conditions alone [PAR-1].
 
 Steps below two ranges are compared only where the ranges are one [OWN-7], that
 is where their ends are values that [STATE-3] makes one with no proof. Each end
 has a key for that (`valueKey`), and two offsets of one key have one symbol
 (`sameOffsets`).
 
-`separate` is OWN-7's `judgeLoc` with these answers, so that the premise of
+`separate` is OWN-7's `judgeLoc` with these answers, or that the two accesses are
+never both made, so that the premise of
 part L12's race statement that says so (`SeparatesAsOwn7`) holds of it by its
 definition, for every source.
 
@@ -56,38 +60,18 @@ def siteSide (same : List (Option Nat)) (second : Bool) : Sym → Sym
 /-- The prefix of the names one member's own values have. -/
 def sideTag (second : Bool) : String := if second then "%second " else "%first "
 
-/-- A state with what a member has at one of its points: each integer value the
-launch does not have, a row's result with its operands where those are there,
-and each unconditioned relation whose reads are all there and which the launch
-does not have. `shared` says which names are the launch's. -/
-def addSide {σ : StateSetting} (shared : String → Bool) (tag : String) (st here : State σ) : State σ :=
-  let named := fun (x : String) => let x := here.canon x; if shared x then x else tag ++ x
-  let st := here.nodes.reverse.foldl (init := st) fun st n =>
-    if shared n.name || (σ.range n.ty).isNone then st
-    else
-      match n.kind with
-      | .val (.lit v) => st.addValue (tag ++ n.name) (.lit v) n.ty
-      | .val (.row r args) =>
-        let args := args.map named
-        st.addValue (tag ++ n.name) (if args.all st.isVal then .row r args else .own) n.ty
-      | .val _ => st.addValue (tag ++ n.name) .own n.ty
-      | .ver _ => st
-  here.facts.foldl (init := st) fun st f =>
-    match f.stated with
-    | .rel r =>
-      let names := r.names
-      if f.plain && names.all fun x => st.isVal (named x) then
-        if names.all shared && st.facts.any (·.id == f.id) then st
-        else st.addFact (tag ++ f.id) [] (.rel (r.substMany (names.map fun x => (x, .name (named x))))) f.source
-      else st
-    | .range _ => st
-
-/-- The two members two places are compared for: whose they are, the members
-each lies in with itself last, and the state they are launched in. -/
+/-- The two members two places are compared for, by the paths that lead to the
+accesses: `outer` are the members their site lies in, and each path begins with
+the site's own member and goes on through the members inside it. -/
 structure SitePair where
   f : SourceFn
+  outer : List SoloMember
   first : List SoloMember
   second : List SoloMember
+
+/-- One member of a site beside itself, as an iteration is beside another. -/
+def SitePair.ofLoop (f : SourceFn) (outer : List SoloMember) (loop : SPos) : SitePair :=
+  { f, outer, first := [.iteration loop], second := [.iteration loop] }
 
 namespace SitePair
 
@@ -98,17 +82,16 @@ def path (second : Bool) : List SoloMember := if second then s.second else s.fir
 
 /-- The states of the points of one of the two members, run by itself. -/
 def states (second : Bool) : List (SPt × State (siteStateSetting src)) :=
-  statesOf (soloCode prm src s.f (s.path second)) (siteDerives src)
+  statesOf (soloCode prm src s.f (s.outer ++ s.path second)) (siteDerives src)
 
 /-- The point whose state both are launched in, the code that has it, and the
 binder's value and version there, which each iteration has its own of. -/
 def launch : Option (State (siteStateSetting src) × Option (String × String)) :=
-  match s.first.getLast? with
+  match s.first.head? with
   | some (.statement first _) =>
-    ((statesOf (soloCode prm src s.f s.first.dropLast) (siteDerives src)).lookup { fn := s.f.name, pos := first }).map
-      (·, none)
+    ((statesOf (soloCode prm src s.f s.outer) (siteDerives src)).lookup { fn := s.f.name, pos := first }).map (·, none)
   | some (.iteration q) =>
-    let c := soloCode prm src s.f s.first
+    let c := soloCode prm src s.f (s.outer ++ [.iteration q])
     let header : SPt := { fn := s.f.name, pos := q, tag := "header" }
     match (statesOf c (siteDerives src)).lookup header, c.table.lookup header with
     | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
@@ -118,38 +101,32 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
 /-- The binding that names offset `i` of a place of one of the two. -/
 def offsetName (second : Bool) (i : Nat) : String := s!"{sideTag second}offset {i}"
 
-/-- Where an iteration's body begins: every iteration that runs passes it, with
-its binder below the range's end. -/
-def begins : Option SPt :=
-  match s.first.getLast? with
-  | some (.iteration q) => some { fn := s.f.name, pos := q ++ [0, 0] }
-  | _ => none
+/-- The state of two members, each at one of its points, and the names their
+values have in it. -/
+structure Merged (σ : StateSetting) where
+  state : State σ
+  names : Bool → String → Option String
+  /-- The binder's value at the launch, where the members are iterations. -/
+  binder : Option String
 
-/-- The state both accesses are made in. `points` are the points of each member
-whose states enter it, after an iteration's header, which has its binder, and
-the beginning of its body. `lower` says which iteration's binder is the lower.
-It is none where a point has no state. -/
-def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteStateSetting src)) := do
-  let (st, binder) ← s.launch prm src
-  let own := match binder with
+/-- The state of the launch `launch` with the states `a` of the first member and
+`b` of the second (`mergeSide`). -/
+def merge {σ : StateSetting} (launch : State σ × Option (String × String)) (a b : State σ) : Merged σ :=
+  let own := match launch.2 with
     | some (v, ver) => [v, ver]
     | none => []
-  let shared := fun x => st.has x && !own.contains x
-  let header : List SPt := match s.first.getLast? with
-    | some (.iteration q) => [{ fn := s.f.name, pos := q, tag := "header" }]
-    | _ => []
-  let side := fun (st : State (siteStateSetting src)) (second : Bool) =>
-    let states := s.states prm src second
-    let first := s.begins.toList.filter fun p => (states.lookup p).isSome
-    (header ++ first ++ points second).foldlM (init := st) fun st p =>
-      (states.lookup p).map (addSide shared (sideTag second) st)
-  let st ← side st false
-  let st ← side st true
-  match binder with
-  | none => return st
-  | some (v, _) =>
-    let (a, b) := if lower then (true, false) else (false, true)
-    return st.addFact "%order" [] (.rel (.cmp .lt (.name (sideTag a ++ v)) (.name (sideTag b ++ v)))) .header
+  let (st, first) := mergeSide launch.1 own (sideTag false) launch.1 a
+  let (st, second) := mergeSide launch.1 own (sideTag true) st b
+  { state := st, names := fun side => if side then second else first, binder := launch.2.map (·.1) }
+
+/-- The state of two iterations with their order: `lower` says that the second's
+binder is the lower. Two statements of a run have none. -/
+def Merged.ordered {σ : StateSetting} (m : Merged σ) (lower : Bool) : State σ :=
+  match m.binder with
+  | none => m.state
+  | some v =>
+    let side := fun (second : Bool) => Term.name (sideTag second ++ v)
+    m.state.addFact "%order" [] (.rel (.cmp .lt (side lower) (side (!lower)))) .header
 
 end SitePair
 
@@ -185,13 +162,16 @@ def location : String := s!"{l.f.name} {l.loop}{if l.outer.isEmpty then "" else 
 /-- Its iteration, as a member. -/
 def path : List SoloMember := l.outer ++ [.iteration l.loop]
 
+/-- Two of its iterations. -/
+def pair : SitePair := .ofLoop l.f l.outer l.loop
+
 variable (prm : RowParams) (src : Source)
 
 /-- The products the body forms of the binder and a value the launch has, with
 the domain derived where the body begins [PRF-1]: each as the row's name and
 its operands, true for the binder. -/
 def products : List (String × List (String × Bool)) :=
-  let s : SitePair := { f := l.f, first := l.path, second := l.path }
+  let s := l.pair
   match s.launch prm src with
   | some (st, some (binder, ver)) =>
     let states := s.states prm src false
@@ -227,12 +207,6 @@ def named (binder : String) (st : State (siteStateSetting src)) : Option (State 
 
 end CertifiedAt
 
-/-- The certified loop a member is an iteration of. -/
-def certifiedOn (f : SourceFn) (path : List SoloMember) : Option CertifiedAt :=
-  match path.getLast? with
-  | some (.iteration loop) => some { f, loop, outer := path.dropLast }
-  | _ => none
-
 /-! ## The questions about two places -/
 
 /-- The value an offset has in the states of a member's points: a captured one
@@ -241,20 +215,15 @@ def SiteOffset.value? {σ : StateSetting} (fn : String) (states : List (SPt × S
   | .lit _ => none
   | .value r p | .captured r p _ _ _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
 
-/-- The points of the member where it evaluates the offsets of a place. -/
-def SitePlace.points (p : SitePlace) : List SPt :=
-  (p.offsets.filterMap fun
-    | .value _ q => some { fn := p.fn, pos := q }
-    | _ => none).eraseDups
+/-- The point where an access of a place is made: the beginning of its
+statement. -/
+def SitePlace.point (p : SitePlace) : SPt := { fn := p.fn, pos := p.here }
 
-/-- The members two places are of: the two sides, where each has offsets, and
-otherwise the one that has any on both, since the other's are none. -/
+/-- The two members of a site that two places are of. -/
 def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
-  let of := fun (x : SitePlace) (first second : List SoloMember) =>
-    (src.fn? x.fn).map fun f => { f, first, second : SitePair }
-  if p.offsets.isEmpty then of q q.path q.path
-  else if q.offsets.isEmpty then of p p.path p.path
-  else if p.fn == q.fn then of p p.path q.path
+  if p.fn == q.fn && p.depth == q.depth then
+    (src.fn? p.fn).map fun f =>
+      { f, outer := p.path.take p.depth, first := p.path.drop p.depth, second := q.path.drop q.depth }
   else none
 
 /-! ## Offsets that are one value -/
@@ -314,8 +283,7 @@ literals, which are read in no state. -/
 def SitePlace.states (prm : RowParams) (src : Source) (p : SitePlace) :
     Option ((String → Bool) × List (SPt × State (siteStateSetting src))) := do
   guard (p.offsets.any (· matches .value .. | .captured ..))
-  let g ← src.fn? p.fn
-  let s : SitePair := { f := g, first := p.path, second := p.path }
+  let s ← sitePairOf src p p
   return (← s.sharedAt prm src, s.states prm src false)
 
 /-- What `f` says of the value of an offset of a place, in the state the
@@ -363,16 +331,15 @@ def rangeUnfollowed (prm : RowParams) (src : Source) (p : SitePlace) : Bool :=
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
 where one has no value, or where a captured one's is none the launch's state
-has. A literal needs no name. -/
-def nameOffsets {σ : StateSetting} (shared : String → Bool) (second : Bool) (states : List (SPt × State σ))
-    (p : SitePlace) (st : State σ) : Option (State σ) :=
+has. `names` gives the name in the state of a value that `states` have at the
+points of the place's member. A literal needs no name. -/
+def nameOffsets {σ : StateSetting} (launch : State σ) (names : String → Option String) (second : Bool)
+    (states : List (SPt × State σ)) (p : SitePlace) (st : State σ) : Option (State σ) :=
   p.offsets.zipIdx.foldlM (init := st) fun st (o, i) =>
     match o with
     | .lit _ => some st
-    | _ => (o.value? p.fn states).bind fun v =>
-      let known := shared v || o.isRead
-      let v := if shared v then v else sideTag second ++ v
-      if known && st.isVal v then some (boundTo st (SitePair.offsetName second i) v) else none
+    | _ => ((o.value? p.fn states).bind names).bind fun v =>
+      if (o.isRead || launch.has v) && st.isVal v then some (boundTo st (SitePair.offsetName second i) v) else none
 
 /-- The term of a symbol of one of two places. -/
 def offsetTerm (p q : SitePlace) : Sym → Option Term
@@ -403,22 +370,23 @@ def answered (src : Source) (p q : SitePlace) (holds : Rel → Bool) : Query Str
   | .apart _ _ => rowSeparates src p q
   | x => (questionRel p q x).any holds
 
-/-- The state the questions about two places are asked in, each offset named,
-and, under a certificate, what it names (`CertifiedAt.named`). -/
-def pairState (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePlace) (lower : Bool) :
-    Option (State (siteStateSetting src)) := do
+/-- The state both of two accesses are made in, but for the order of two
+iterations: each member's own where its access is, with each offset named, and,
+under a certificate, what it names (`CertifiedAt.named`). An offset has the value
+its member read where it was evaluated, whatever the binding holds since. -/
+def pairMerged (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePlace) :
+    Option (SitePair.Merged (siteStateSetting src)) := do
   let s ← sitePairOf src p q
-  let (launch, binder) ← s.launch prm src
-  let own := match binder with
-    | some (v, ver) => [v, ver]
-    | none => []
-  let shared := fun x => launch.has x && !own.contains x
-  let st ← s.state prm src (fun second => (if second then q else p).points) lower
-  let st ← nameOffsets shared false (s.states prm src false) p st
-  let st ← nameOffsets shared true (s.states prm src true) q st
-  match certified, binder with
-  | true, some (v, _) => (certifiedOn s.f s.first).bind fun l => l.named prm src v st
-  | _, _ => some st
+  let launch ← s.launch prm src
+  let first := s.states prm src false
+  let second := if s.first == s.second then first else s.states prm src true
+  let m := SitePair.merge launch (← first.lookup p.point) (← second.lookup q.point)
+  let st ← nameOffsets launch.1 (m.names false) false first p m.state
+  let st ← nameOffsets launch.1 (m.names true) true second q st
+  match certified, m.binder, s.first.head? with
+  | true, some v, some (.iteration loop) =>
+    (({ f := s.f, loop, outer := s.outer } : CertifiedAt).named prm src v st).map ({ m with state := · })
+  | _, _, _ => some { m with state := st }
 
 /-- The orders of two iterations the questions about two places are asked in:
 the certificate's, the first being the lower, or each. -/
@@ -431,7 +399,9 @@ def ordersOf (ask : Option (List Stated)) : List Bool :=
 all the questions about the two, and not at all where none is asked. -/
 def pairStates (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) :
     Thunk (List (Option (State (siteStateSetting src)))) :=
-  .mk fun _ => (ordersOf ask).map (pairState prm src ask.isSome p q)
+  .mk fun _ =>
+    let m := pairMerged prm src ask.isSome p q
+    (ordersOf ask).map fun lower => m.map (·.ordered lower)
 
 /-- The answer to a question about two places where `holds` judges the relation
 it asks in each of their states. -/
@@ -446,6 +416,26 @@ is given. -/
 def siteAnswers (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) :
     Query String → Bool :=
   answersIn src p q (pairStates prm src ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
+
+/-- Whether a statement of a source, or what a function of it ensures, may make
+a point one that a member reaches only under a condition: a block inside a
+statement, a propagation [ERR-3], or a postcondition, without which a call does
+not return [CALL-6]. Without any, every member makes all its accesses. -/
+def Source.narrows (src : Source) : Bool :=
+  (src.fns.any fun f => (fnPositions f).any fun p => (stmtAt f.body p).any fun s =>
+    !(blocksOf s).isEmpty || s.stmt.own.any fun n => n.prod == "propagate_let_rhs") ||
+  src.decls.any fun d => d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "ensures_clause"
+
+/-- Whether no two members make both accesses: `holds` judges, in each of their
+states, the relation that no state makes true [PAR-1]. -/
+def neverBoth (src : Source) (states : Thunk (List (Option (State (siteStateSetting src)))))
+    (holds : State (siteStateSetting src) → Rel → Bool) : Bool :=
+  src.narrows && states.get.all fun st => st.any (holds · falsumRel)
+
+/-- `neverBoth` as the one derivation answers it, the certificate's relations
+among the premises where one is given. -/
+def siteNever (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) : Bool :=
+  neverBoth src (pairStates prm src ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
 
 /-! ## Separation -/
 
@@ -479,10 +469,22 @@ each side's symbols its own but for the offsets that are one value
 def separatedBy (same : List (Option Nat)) (answers : Query String → Bool) (p q : SitePlace) : Bool :=
   judgeLoc siteCells answers (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true)) == .disjoint
 
-/-- Whether the one derivation separates two places [OWN-7, PAR-1], with the
-relations of a certificate where one is given [PAR-3]. -/
+/-- Whether the one derivation separates two places [OWN-7, PAR-1], or finds
+that no two members make both accesses, with the relations of a certificate where
+one is given [PAR-3]. The states of the two are formed once for both questions. -/
 def siteSeparate (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) : Derived :=
-  if separatedBy (sameOffsets prm src p q) (siteAnswers prm src ask p q) p q then .proved else .unproved
+  let states := pairStates prm src ask p q
+  let holds := fun (st : State (siteStateSetting src)) (r : Rel) => siteDerives src st (.entails (ask.getD []) (.rel r))
+  if separatedBy (sameOffsets prm src p q) (answersIn src p q states holds) p q || neverBoth src states holds then
+    .proved
+  else .unproved
+
+/-- The same by the basis alone [DER-3], which [PAR-3] asks of a certificate's
+pairs without its relations. -/
+def siteBasis (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
+  let states := pairStates prm src (some []) p q
+  let holds := fun (st : State (siteStateSetting src)) (r : Rel) => basisDecides st (.rel r)
+  separatedBy (sameOffsets prm src p q) (answersIn src p q states holds) p q || neverBoth src states holds
 
 /-! ## Certificates -/
 
@@ -491,14 +493,14 @@ namespace CertifiedAt
 variable (l : CertifiedAt) (prm : RowParams) (src : Source)
 
 /-- The state the certificate's steps are judged in: the loop's after its
-endpoints, at two iterations, the first the lower, with what the certificate
+endpoints, at two iterations where each begins, with its binder in the range, the
+first the lower, with what the certificate
 names (`named`) [PAR-3, PRF-1]. -/
 def state : Option (State (siteStateSetting src)) := do
-  let s : SitePair := { f := l.f, first := l.path, second := l.path }
-  let (_, binder) ← s.launch prm src
-  let (binder, _) ← binder
-  let st ← s.state prm src (fun _ => []) false
-  l.named prm src binder st
+  let launch ← l.pair.launch prm src
+  let (binder, _) ← launch.2
+  let begins ← (l.pair.states prm src false).lookup { fn := l.f.name, pos := l.loop ++ [0, 0] }
+  l.named prm src binder ((SitePair.merge launch begins begins).ordered false)
 
 /-- What part L10 reads at a certificate of a source: the products of `state`,
 one value two names of it read, and no named invariant, since this reading has
@@ -588,8 +590,7 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun rels => siteSeparate prm src (some rels)
   steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src)).getD noSteps
-  basis := fun p q => separatedBy (sameOffsets prm src p q)
-    (answersIn src p q (pairStates prm src (some []) p q) fun st r => basisDecides st (.rel r)) p q
+  basis := siteBasis prm src
   identity := fun _ _ => false
   body := fun _ => []
   callees := []
@@ -608,62 +609,13 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
 
 /-! ## What a certificate's reading leaves out -/
 
-/-- Whether a state of a member has something that bears on the values `seeds`
-and that `addSide` leaves out or weakens: a fact under a condition or of a
-range, one that reads a value of another type than an integer's, or a value
-that is a read, a join's among them. A value bears on another where a fact
-names both or a row's result has it as its operand. -/
-def omits {σ : StateSetting} (shared : String → Bool) (launch here : State σ) (seeds : List String) : Bool :=
-  let names := fun (f : Fact) => f.stated.names.map here.canon
-  let kept := fun x => shared x || (here.node? x).any fun n => (σ.range n.ty).isSome
-  let step := fun (xs : List String) =>
-    ((here.facts.map names).filter (·.any xs.contains)).flatten ++
-      here.nodes.flatMap fun n =>
-        match n.kind with
-        | .val (.row _ args) => if xs.contains n.name then args.map here.canon else []
-        | _ => []
-  let rec closure : Nat → List String → List String
-    | 0, xs => xs
-    | n + 1, xs =>
-      let ys := (xs ++ step xs).eraseDups
-      if ys.length == xs.length then xs else closure n ys
-  let related := closure (here.nodes.length + (here.facts.flatMap names).length) (seeds.map here.canon).eraseDups
-  (here.facts.any fun f =>
-    !(launch.facts.any (·.id == f.id) && (names f).all shared) &&
-      match f.stated with
-      | .rel _ => (names f).any related.contains && !(f.plain && (names f).all kept)
-      | .range _ => true) ||
-    here.nodes.any fun n => related.contains n.name && !shared n.name &&
-      match n.kind with
-      | .val .own | .val (.lit _) => false
-      | .val (.row _ args) => !(args.map here.canon).all kept
-      | _ => true
-
-/-- Whether the reading of two places of two iterations is not all the draft
-has to compare them with: two parameters the row does not separate, a state or
-a value that is not formed, an end of a range that may be one value with another
-(`rangeUnfollowed`), or a state that leaves out something of the offsets
-(`omits`). -/
+/-- Whether the reading of two places of two iterations that it leaves
+overlapping is not all the draft has to compare them with: two parameters the
+row does not separate, a state or a value that is not formed, or an end of a
+range that may be one value with another (`rangeUnfollowed`). -/
 def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
-  if p.place.root != q.place.root then !rowSeparates src p q
-  else if p.offsets.isEmpty && q.offsets.isEmpty then false
-  else
-    match sitePairOf src p q with
-    | none => true
-    | some s =>
-      match s.launch prm src with
-      | none => true
-      | some (launch, binder) =>
-        let own := match binder with
-          | some (v, ver) => [v, ver]
-          | none => []
-        (pairState prm src true p q false).isNone ||
-          (p.ranged && q.ranged && (rangeUnfollowed prm src p || rangeUnfollowed prm src q)) ||
-          [(p, false), (q, true)].any fun (x, second) =>
-            let states := s.states prm src second
-            x.points.any fun at_ => (states.lookup at_).all fun here =>
-              omits (fun y => launch.has y && !own.contains y) launch here
-                (x.offsets.filterMap (·.value? x.fn states))
+  p.place.root != q.place.root || !(pairMerged prm src true p q).any (fun m => (m.ordered false).WellFormed) ||
+    (p.ranged && q.ranged && (rangeUnfollowed prm src p || rangeUnfollowed prm src q))
 
 namespace CertifiedAt
 
@@ -679,32 +631,18 @@ def mayAccumulate (w : SitePlace) : Bool :=
   let written := (c.member.positions l.f).filterMap fun p =>
     match c.stmt? p with
     | some (.node "set_stmt" (_ :: t :: _ :: e :: _)) =>
-      if (c.placeAt p t).map c.name == some w then some (p, e) else none
+      if ((c.placeAt p t).map fun q => (c.name p q).storage) == some w.storage then some (p, e) else none
     | _ => none
   !written.isEmpty && written.all fun (p, e) =>
     match e with
     | .node _ [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]] => (scopeAt l.f p).lookup x.text != binder
     | _ => true
 
-/-- Whether an iteration has at a statement a fact that the comparison of a
-place of it has not (`pairState`): one that holds neither where the iteration
-begins nor where an offset of the place is evaluated. The condition of a branch
-the access lies in is one, where the offsets are literals or were evaluated for
-a reference formed before the branch. Two iterations that take the branch may
-then be told apart by it [PAR-1]. -/
-def knowsMore (states : List (SPt × State (siteStateSetting src))) (p : SPos) (x : SitePlace) : Bool :=
-  let s : SitePair := { f := l.f, first := l.path, second := l.path }
-  let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ x.points
-  let ids := (compared.filterMap fun q => states.lookup q).flatMap fun st => st.facts.map (·.id)
-  (states.lookup { fn := l.f.name, pos := p }).all fun here => here.facts.any fun f => !ids.contains f.id
-
 /-- Whether something the draft judges a certificate by is left out where it
 could change the verdict: a step names a range fact or a type's invariant, whose
 lookup [PRF-2] this reading does not make, or of two accesses that the reading
 leaves overlapping, without the steps where there are any, the pair may
-accumulate one cell (#2115), was compared in part (`pairPartial`, #2148) or
-without a fact that holds where one of the accesses is made (`knowsMore`,
-#2148). -/
+accumulate one cell (#2115) or was compared in part (`pairPartial`). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let J := siteJudges prm src [] [l]
   let separated := fun p q => if v.steps.isEmpty then J.separateWith [] p q == .proved else J.basis p q
@@ -712,14 +650,13 @@ def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
     | .named _ _ => true
     | _ => false
   let c := MemberCtx.of prm src l.f l.outer (.iteration l.loop)
-  let accesses := (c.member.positions l.f).flatMap fun at_ => ((c.accessesAt at_).filter (!·.own)).map (at_, ·)
-  let states := SitePair.states prm src { f := l.f, first := l.path, second := l.path } false
-  named || accesses.any fun (at_, a) => accesses.any fun (at', b) =>
+  let accesses := c.accesses.filter (!·.own)
+  named || accesses.any fun a => accesses.any fun b =>
     (a.use.writes || b.use.writes) &&
       match a.place, b.place with
       | some p, some q => !separated p q &&
           (([(a, p), (b, q)].filter (·.1.use.writes)).all (fun x => l.mayAccumulate prm src x.2) ||
-            pairPartial prm src p q || l.knowsMore src states at_ p || l.knowsMore src states at' q)
+            pairPartial prm src p q)
       | _, _ => true
 
 end CertifiedAt

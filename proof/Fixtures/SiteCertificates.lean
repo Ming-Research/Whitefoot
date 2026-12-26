@@ -52,6 +52,18 @@ def outer : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", 
 /-- `r` leads to the run of all its elements. -/
 def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c[0_u64..64_u64];"]
 
+/-- Reads and writes at `c`, which the cases of a branch give. -/
+def chosen (first second : List String) : List String :=
+  ["let c = 0_u64;", "if i < 10_u64 {"] ++ first ++ ["} else {"] ++ second ++ ["}"]
+def sum : List String := ["  let m = i + 0_u64;", "  set c = m;"]
+/-- Each iteration writes twice its number and reads at `c`. -/
+def evens : List String := ["let e = i * 2_u64;"] ++ guarded "e" ++ ["if c < 64_u64 {", "  let seen = a^[c];", "}"]
+/-- `same` returns its argument. -/
+def same : List String :=
+  ["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}"]
+/-- The lines `body` where `test` holds. -/
+def where_ (test : String) (body : List String) : List String := ["if " ++ test ++ " {"] ++ body ++ ["}"]
+
 /-- An access as the source writes it: whether it writes, the binding it goes
 to and what it indexes that by. -/
 def accessText (a : FootAccess SitePlace) : String :=
@@ -135,13 +147,40 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("left out", false)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),
     [("holds", true)]),
-  ("an offset that is the binder's by the cases of a branch (#2148)",
-    fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = i;", "} else {", "  let m = i + 0_u64;",
-      "  set k = m;", "}", "if k < 64_u64 {", "  set a^[k] = i;", "}"], [("left out", false)]),
-  ("one element written in a branch one iteration takes (#2148)",
-    fill [] ["if i == 1_u64 {", "  set a^[0_u64] = i;", "}"], [("left out", false)]),
-  ("the same reached through a reference formed before the branch (#2148)",
-    fill [] ["let r = &a^[0_u64];", "if i == 1_u64 {", "  set r^ = i;", "}"], [("left out", false)]),
+  ("an offset that is the binder's by the cases of a branch", fill [] (chosen ["  set c = i;"] sum ++ guarded "c"),
+    [("holds", true)]),
+  ("the binder's by one sum in both cases", fill [] (chosen sum sum ++ guarded "c"), [("holds", true)]),
+  ("the binder's in one case by what a call ensures",
+    fill [] (chosen ["  set c = i;"] ["  let m = same(k: i);", "  set c = m;"] ++ guarded "c") (before := same),
+    [("holds", true)]),
+  ("one of two odd elements beside the even ones",
+    fill [] (chosen ["  set c = 1_u64;"] ["  set c = 3_u64;"] ++ evens), [("holds", true)]),
+  ("an odd one beside an even one",
+    fill [] (chosen ["  set c = 1_u64;"] ["  set c = 4_u64;"] ++ evens), [("PAR-3: write a[e], read a[c]", false)]),
+  ("an odd element that one case computes beside the even ones",
+    fill [] (chosen ["  set c = 1_u64;"] ["  let d = words * 2_u64;", "  let m = d + 1_u64;", "  set c = m;"] ++ evens),
+    [("holds", true)]),
+  ("an element a reference was formed for before a branch and an inner loop",
+    fill [] ["let k = i + 1_u64;", "if k < 64_u64 {", "  let r = &a^[k];", "  set k = 0_u64;", "  if i == 3_u64 {",
+      "    set k = 1_u64;", "  }", "  for (q in 0_u64..2_u64) {", "    set r^ = i;", "  }", "}"], [("holds", true)]),
+  ("one element written in a branch one iteration takes", fill [] (where_ "i == 1_u64" ["  set a^[0_u64] = i;"]),
+    [("holds", true)]),
+  ("the same in a branch two iterations take", fill [] (where_ "i < 2_u64" ["  set a^[0_u64] = i;"]),
+    [("PAR-3: write a[0], write a[0]", false)]),
+  ("one element through a reference formed before the branch",
+    fill [] ("let r = &a^[0_u64];" :: where_ "i == 1_u64" ["  set r^ = i;"]), [("holds", true)]),
+  ("the same in a branch two iterations take",
+    fill [] ("let r = &a^[0_u64];" :: where_ "i < 2_u64" ["  set r^ = i;"]),
+    [("PAR-3: write a[0], write a[0]", false)]),
+  ("a computed element through a reference formed before the branch",
+    fill [] ["let k = i - i;", "let r = &a^[k];", "if i == 1_u64 {", "  set r^ = i;", "}"], [("holds", true)]),
+  ("a binding declared outside, written in a branch one iteration takes",
+    fill [] (where_ "i == 1_u64" ["  set s = i;"]) (first := ["  let s = 0_u64;"]), [("holds", true)]),
+  ("the same in a branch two iterations take",
+    fill [] (where_ "i < 2_u64" ["  set s = i;"]) (first := ["  let s = 0_u64;"]), [("PAR-3: write s, write s", false)]),
+  ("a whole array written in a branch one iteration takes, beside a read of one element there",
+    fill [] (where_ "i == 1_u64" ["  let seen = c[0_u64];", "  set c = array_filled::<u64, 64>(value: seen);"])
+      (first := outer), [("holds", true)]),
   ("a step that names a range fact (#2148)",
     fill (row ++ ["use small(p);"]) ("let o = words * i;" :: guarded "o")
       (clause := ["  requires forall small(k in 0_u64..count): k < count;"]), [("left out", false)]),
@@ -171,6 +210,16 @@ theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.la
     else
       let full := (certifiedOf src).map fun l => reprStr (l.verdict secondCaseParams src)
       some s!"{what}: {got}, {full}"
+  -- The state two accesses are compared in is formed for every two.
+  let unformed := expected.filterMap fun (what, src, listed) =>
+    if ["none", "left out"].contains ((listed.head?.map (·.1)).getD "none") then none
+    else
+      let formed := (certifiedOf src).all fun l => (l.view secondCaseParams src).any fun v =>
+        let places := v.iteration.accesses.filterMap fun a => if a.own then none else a.place.map (a.use.writes, ·)
+        places.all fun (w, p) => places.all fun (w', q) => !(w || w') ||
+          (pairMerged secondCaseParams src true p q).any fun m => [false, true].all fun o => (m.ordered o).WellFormed
+      if formed then none else some s!"{what}: a state of two accesses is not formed"
+  let problems := problems ++ unformed
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteCertificates
