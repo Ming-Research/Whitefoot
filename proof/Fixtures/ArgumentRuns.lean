@@ -17,7 +17,8 @@ premise that said nothing of the case would show.
 Two premises hold of every case by construction and are evaluated in one part
 only or not at all: a path resolves step by step from a table of its roots'
 types (`PathsResolveByStep`, whose field `passed` is evaluated), and each
-position has one value throughout (`CoverPositionsKeptAt`).
+position has one value throughout (`CoverPositionsKeptAt`). Each entry takes
+no argument, so the call that starts the execution passes nothing.
 -/
 
 namespace ArgumentRuns
