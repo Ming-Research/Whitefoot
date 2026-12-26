@@ -192,7 +192,7 @@ theorem clause_not_rejected {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat
     {r : ClauseRead Ty} (hr : r ∈ node.reads) :
     accessRejection c (clauseState c a node.evs r) r.place = none := by
   obtain ⟨b, hb, hs, hnode, rfl⟩ := nodeAt?_some hn
-  have clean := (body_clean ha hb).2.2
+  have clean := (body_clean ha hb).2.2.2
   unfold clauseRejections at clean
   have lj := (List.getElem?_eq_some_iff.mp hnode).1
   have here := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)

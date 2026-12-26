@@ -31,6 +31,7 @@ theorem observation_reads (pos : Term → ObservationStep) (hp : ∀ t, readStep
   | .measure t _ => by simp [Term.observation, observation_reads pos hp t, readStep]
   | .deref _ => rfl
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => rfl
   | .entry _ => rfl
   | .row .. => rfl

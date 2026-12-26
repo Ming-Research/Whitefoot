@@ -24,6 +24,7 @@ mutual
 `A`, and each referent selection on a name at one of `D` that is not bound. -/
 def Rooted (A D : String → Prop) (V : List String) : Term → Prop
   | .lit .. => True
+  | .flt .. => True
   | .name x => x ∈ V ∨ A x
   | .entry t => Rooted A D V t
   | .field t _ => Rooted A D V t
@@ -94,6 +95,7 @@ theorem rooted_term (hL : StateLaws σ)
     (hA : ∀ x ty, ctx.rootTy k [] x = some ty → A x ∧ ((σ.referent ty).isSome = true → D x)) {V : List String} :
     ∀ t : Term, termFailure σ.toRelSetting ctx k V t = none → Rooted A D V t
   | .lit .., _ => trivial
+  | .flt .., _ => trivial
   | .name x, h => by
     by_cases hx : x ∈ V
     · exact Or.inl hx
@@ -216,12 +218,9 @@ theorem rooted_rel (hL : StateLaws σ)
       · cases h
       · next ha hb => exact ⟨rooted_term hL hA a ha, rooted_term hL hA b hb⟩
   | .isV t _ _, h => by
-    simp only [relFailure] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · next ht => exact rooted_term hL hA t ht
+    cases ht : termFailure σ.toRelSetting ctx k V t with
+    | some e => simp [relFailure, ht] at h
+    | none => exact rooted_term hL hA t ht
   | .paired _ _, h => by simp [relFailure] at h
   | .unchanged t, h => by
     have ht : termFailure σ.toRelSetting ctx k V t = none := by
@@ -237,10 +236,9 @@ theorem rooted_rel (hL : StateLaws σ)
   | .bare t, h => by
     cases t with
     | row q tys args =>
-      simp only [relFailure] at h
-      split at h
-      · exact rooted_term hL hA (.row q tys args) h
-      · cases h
+      cases h0 : termsFailure σ.toRelSetting ctx k V args with
+      | some e => simp [relFailure, h0] at h
+      | none => exact rooted_terms hL hA args h0
     | _ => simp [relFailure] at h
 
 private theorem rooted_binders (hL : StateLaws σ)
@@ -322,6 +320,7 @@ mutual
 theorem rooted_map :
     ∀ t : Term, Rooted A D V t → (∀ y ∈ Frames.occ t, ImgRooted A D A' D' V V' φ y) → Rooted A' D' V' (mapT φ t)
   | .lit .., _, _ => trivial
+  | .flt .., _, _ => trivial
   | .name y, hs, h => (h y (by simp [Frames.occ])).rooted hs
   | .entry t, hs, h => rooted_map t hs h
   | .field t _, hs, h => rooted_map t hs h
@@ -486,8 +485,8 @@ def RootUse (A D : String → Prop) (u : ReadUse) : Prop :=
 private theorem bareName_norm : ∀ (t : Term) (e : Bool), bareName (t.normAt e) = bareName t
   | .name _, e => by cases e <;> rfl
   | .entry t, _ => bareName_norm t true
-  | .lit .., _ | .field .., _ | .payload .., _ | .deref _, _ | .index .., _ | .measure .., _ | .row .., _
-  | .add .., _ | .sub .., _ | .mul .., _ => rfl
+  | .lit .., _ | .flt .., _ | .field .., _ | .payload .., _ | .deref _, _ | .index .., _ | .measure .., _
+  | .row .., _ | .add .., _ | .sub .., _ | .mul .., _ => rfl
 
 private theorem rooted_bare {V : List String} : ∀ (t : Term) (x : String), bareName t = some x → Rooted A D V t →
     x ∈ V ∨ A x
@@ -496,8 +495,8 @@ private theorem rooted_bare {V : List String} : ∀ (t : Term) (x : String), bar
     rw [← hy]
     exact r
   | .entry t, x, h, r => rooted_bare t x h r
-  | .lit .., _, h, _ | .field .., _, h, _ | .payload .., _, h, _ | .deref _, _, h, _ | .index .., _, h, _
-  | .measure .., _, h, _ | .row .., _, h, _ | .add .., _, h, _ | .sub .., _, h, _ | .mul .., _, h, _ => by
+  | .lit .., _, h, _ | .flt .., _, h, _ | .field .., _, h, _ | .payload .., _, h, _ | .deref _, _, h, _
+  | .index .., _, h, _ | .measure .., _, h, _ | .row .., _, h, _ | .add .., _, h, _ | .sub .., _, h, _ | .mul .., _, h, _ => by
     simp [bareName] at h
 
 private theorem deref_uses {bs : List Binder} {whole s : Term} {u : ReadUse}
@@ -520,6 +519,7 @@ mutual
 private theorem term_uses {V : List String} {bs : List Binder} (scope : ∀ x, x ∈ V ↔ bs.any (·.var == x) = true) :
     ∀ (e : Bool) (t whole : Term), Rooted A D V t → ∀ u ∈ Term.usesIn bs whole (t.normAt e), RootUse A D u
   | _, .lit .., _, _, u, hu => by simp [Term.normAt, Term.usesIn] at hu
+  | _, .flt .., _, _, u, hu => by simp [Term.normAt, Term.usesIn] at hu
   | e, .name x, whole, h, u, hu => by
     have hu : u ∈ Term.usesIn bs whole (.name x) := by
       cases e <;> simpa only [Term.normAt, Term.usesIn, ite_true, Bool.false_eq_true, ite_false] using hu
