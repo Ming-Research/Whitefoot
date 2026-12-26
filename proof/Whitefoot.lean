@@ -127,6 +127,7 @@ import Whitefoot.StateSummaries
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Values
@@ -646,6 +647,7 @@ import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
 import Whitefoot.HandlePremises
 import Whitefoot.HandlePremiseForms
+import Whitefoot.SourceHandles
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Strands
@@ -882,6 +884,10 @@ import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
+import Whitefoot.OpProof.JudgedDomain
+import Whitefoot.OperandViews
+import Whitefoot.StateProof.OperandViews
+import Whitefoot.StateProof.DomainAtom
 import Whitefoot.Interfaces
 import Whitefoot.Boundary
 import Whitefoot.RelLink
@@ -1275,6 +1281,9 @@ import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.StateProof.JudgedViews
+import Whitefoot.DescribeProof.Transfers
+import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
 

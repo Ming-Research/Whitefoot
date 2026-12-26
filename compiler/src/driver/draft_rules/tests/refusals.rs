@@ -55,6 +55,13 @@ fn judged(items: &str) -> (String, Vec<Decision>) {
 /// [`verdict_of`] in a module whose interface declares `types`, where a
 /// field may be `readonly` [MOD-6] and so read below a subscript [FN-8].
 pub(super) fn module_verdict_of(types: &str, items: &str) -> (bool, String) {
+    let (verdict, probe) = judged_as(|| module_judge(types, items, RuleSet::Draft));
+    let accepted = verdict == "accepted" && probe == [Decision::Decided { accepted: true }];
+    (accepted, format!("{verdict}; probe: {probe:?}"))
+}
+
+/// The verdict of `rules` on that module.
+pub(super) fn module_judge(types: &str, items: &str, rules: RuleSet) -> Result<(), CompilationFailure> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_graph(
         SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry main = pkg::main;\n"),
@@ -67,9 +74,7 @@ pub(super) fn module_verdict_of(types: &str, items: &str) -> (bool, String) {
     let body = format!("{items}{BOUNDS}{MAIN}");
     let records: [(&str, &[u8]); 2] = [("module.wfm", interface.as_bytes()), ("main.wf", body.as_bytes())];
     let inputs = crate::driver::tests::module_inputs(&graph, &records);
-    let (verdict, probe) = judged_as(|| crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft));
-    let accepted = verdict == "accepted" && probe == [Decision::Decided { accepted: true }];
-    (accepted, format!("{verdict}; probe: {probe:?}"))
+    crate::check_module_program_under(&graph, &inputs, limits, rules)
 }
 
 fn judged_as(judge: impl FnOnce() -> Result<(), CompilationFailure>) -> (String, Vec<Decision>) {

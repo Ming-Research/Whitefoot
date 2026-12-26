@@ -63,7 +63,8 @@ end DroppedWrite
 both, and the state proves `i < w.len`. A measure overlaps no slot [WIN-2], and
 the new element's slot is no other's, so both accept. In the store the
 lookup of element `i` reads the word the length is in, which takes no part in
-the comparison (`ComparedPart.compatible`).
+the comparison of the arguments (`ComparedPart.compatible`) nor, but for
+whether it admits `i`, in that of a call's writes (`protectedApart`).
 
 The two agree to refuse once the row also reads `a.len`, as the row of a
 function does that proves the bound from the length. -/
@@ -72,38 +73,58 @@ namespace LengthBesideElement
 open Probe.Calls RelProbe StateProbe StateCounter
 
 def next : RowRegion := { path := [], selection := .window "next" }
+def last : RowRegion := { path := [], selection := .window "last" }
+def filled : RowRegion := { path := [], selection := .window "filled" }
+def first : RowRegion := { path := [], selection := .window "first" }
 def len : RowRegion := { path := [], selection := .measure "len" }
 def element : RowRegion := { path := [.index "i"] }
 
-/-- Windows whose word 0 is the length, the slots after it. `grow` reads the
-length besides its element where `reads` says so; `place_back` has the
-prelude's row. -/
-def windows (reads : Bool) : StateSetting :=
+/-- The slots of a window part, `n` being the length. -/
+def partSlots (n : Nat) : String → Option (List Nat)
+  | "next" => some [n + 1]
+  | "last" => if n = 0 then none else some [n]
+  | "filled" => some ((List.range n).map (· + 1))
+  | "first" => some [1]
+  | _ => none
+
+/-- Windows whose word 0 is the length, the slots after it. `grow` reads
+through `a` what `shown` lists. `place_back` has the prelude's row; `resize`
+writes the length alone, and `put_first` element 0. -/
+def windows (shown : List RowRegion) : StateSetting :=
   { IndexSupport.layout with
-    rowPaths := fun fn x => if fn == "grow" && x == "a" then element :: (if reads then [len] else []) else []
-    rowWrites := fun fn => if fn == "grow" then [("b", next), ("b", len)]
-      else if fn == "place_back" then [("window", next), ("window", len)] else []
-    rowSlots := fun ty w sel idx => if sel == .window "next" then
-        (IndexSupport.lengthWord w).map fun n => [n.toNat + 1]
-      else WriteGaps.everySlot IndexSupport.layout.toRelSetting ty w sel idx }
+    rowPaths := fun fn x => if fn == "grow" && x == "a" then shown else []
+    rowWrites := fun fn => match fn with
+      | "grow" => [("b", next), ("b", len)]
+      | "place_back" => [("window", next), ("window", len)]
+      | "resize" => [("window", len)]
+      | "put_first" => [("window", first)]
+      | _ => []
+    rowSlots := fun ty w sel idx => match sel with
+      | .window p => (IndexSupport.lengthWord w).bind fun n => partSlots n.toNat p
+      | sel => WriteGaps.everySlot IndexSupport.layout.toRelSetting ty w sel idx }
 
 def window : T := T.arr u64
 
-def sig (reads : Bool) : EntrySig (windows reads) :=
+/-- What `grow` reads through `a`: an element, and the length where `reads`
+says so. -/
+def shows (reads : Bool) : List RowRegion := element :: if reads then [len] else []
+
+def sig (shown : List RowRegion) : EntrySig (windows shown) :=
   { fn := "grow", params := [("a", T.ref window, true), ("b", T.ref window, true), ("i", u64, false)],
     ctx := { params := [("a", T.ref window), ("b", T.ref window), ("i", u64)] },
     contract := { params := ["a", "b", "i"], result := "out", requires := [], ensures := [] } }
 
-/-- `grow` entered with element 0 of a window of one element, and room for
-another. -/
-def entered (reads : Bool) : ArrivalAt (windows reads) :=
-  let s := storeOf [("w", .owned (projV [1, 3, 7])), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o 0)]
+/-- `grow` entered with the position `i` of a window of one element, and room
+for another. -/
+def entered (shown : List RowRegion) (i : Int := 0) : ArrivalAt (windows shown) :=
+  let s := storeOf [("w", .owned (projV [1, 3, 7])), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o i)]
   { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
     place := fun r => some (pl (if r == "a^" || r == "b^" then "w" else r)) }
 
 /-- Whether the places `grow`'s row names are apart at the entry. -/
 def apart (reads : Bool) : Bool :=
-  comparedApart (windows reads) (sig reads) (entered reads).entry (entryFrame _ (sig reads) (entered reads)).roots
+  comparedApart (windows (shows reads)) (sig (shows reads)) (entered (shows reads)).entry
+    (entryFrame _ (sig (shows reads)) (entered (shows reads))).roots
 
 /-- `grow`'s boundary in chapter 9's view, and the call. -/
 def grow (reads : Bool) : Boundary FTy Clause :=
@@ -131,28 +152,131 @@ def judged (below : Bool) : OverlapAt FTy :=
 #guard !apart true
 #guard apart false
 
-/-! In `grow`, `place_back(window: &b, ..)` writes both places in one row. The
-write of the length is not apart from what `a` protects. -/
+/-! In `grow`, `place_back(window: &b, ..)` writes both places in one row, and
+both are apart from what `a` protects: of the length the lookup of `a[i]` takes
+only that it admits `i`. -/
 
-def body (reads : Bool) : State (windows reads) := entryRoots (windows reads) (sig reads)
+def body (shown : List RowRegion) : State (windows shown) := entryRoots (windows shown) (sig shown)
 
-def placeBack (reads : Bool) : CallInfo (windows reads) :=
-  { callee := "place_back", values := [], refs := [("window", "&b")], ctx := { params := [("window", T.ref window)] },
+/-- A call of `callee` with the parameter `through` of `grow`. -/
+def calling (shown : List RowRegion) (callee : String) (through : String := "b") : CallInfo (windows shown) :=
+  { callee, values := [], refs := [("window", "&" ++ through)], ctx := { params := [("window", T.ref window)] },
     contract := { params := ["window"], result := "out", requires := [], ensures := [] },
     result := "ret", resultTy := u64, site := "call" }
 
-def values (reads : Bool) : SValuation :=
-  { base := fun x => some (if x == entryVerName "i" then u 0 else projV [1, 3, 7]), own := fun _ => none,
-    place := (entered reads).place, took := fun _ => none }
+def values (shown : List RowRegion) (i : Int := 0) : SValuation :=
+  { base := fun x => some (if x == entryVerName "i" then u i else projV [1, 3, 7]), own := fun _ => none,
+    place := (entered shown).place, took := fun _ => none }
 
-/-- Each place `place_back` writes, with whether it is apart from what the
-other parameters of `grow` read. -/
-def written (reads : Bool) : List (Place × Bool) :=
-  (callPlaces (windows reads) (body reads) (placeBack reads) (values reads) (entered reads).store).map fun (r, p) =>
-    (p, placeApart (body reads) (entered reads) r p)
+/-- The arrival at which the window holds `xs`. -/
+def holding (shown : List RowRegion) (i : Int) (xs : List Int) : ArrivalAt (windows shown) :=
+  { entered shown i with store := (entered shown i).store.setRoot (rootOf "w") (some (.owned (projV xs))) }
 
-#guard (body false).WellFormed && WriteGaps.coveredBy (body false) (entered false) (values false)
-#guard written false == [((pl "w").below [2], true), ((pl "w").below [0], false)]
+def places (shown : List RowRegion) (i : Int) (callee : String) (through : String := "b") : List (String × Place) :=
+  callPlaces (windows shown) (body shown) (calling shown callee through) (values shown i) (entered shown i).store
+
+/-- Each place the call writes, with whether it is apart from what the other
+parameters of `grow` read before the call and after it, where the window holds
+`xs`. -/
+def written (shown : List RowRegion) (i : Int) (callee : String) (xs : List Int) : List (Place × Bool × Bool) :=
+  (places shown i callee).map fun (r, p) =>
+    (p, placeApart (body shown) (entered shown i) r p (atCall := true),
+      placeApart (body shown) (holding shown i xs) r p (atCall := true))
+
+/-- Whether each element is found after the call as it was before. -/
+def found (shown : List RowRegion) (i : Int) (callee : String) (xs : List Int) (through : String := "b") : Bool :=
+  lookupsKept (body shown) (entered shown i) (holding shown i xs) (places shown i callee through)
+
+def slot (k : Nat) : Place := (pl "w").below [k]
+
+#guard (body [element]).WellFormed && WriteGaps.coveredBy (body [element]) (entered [element]) (values [element])
+#guard written [element] 0 "place_back" [2, 3, 9] == [(slot 2, true, true), (slot 0, true, true)] &&
+  found [element] 0 "place_back" [2, 3, 9]
+-- A row that reads `a.len` compares the word whole.
+#guard written [element, len] 0 "place_back" [2, 3, 9] == [(slot 2, true, true), (slot 0, false, false)]
+-- The element's own slot is not passed over.
+#guard written [element] 0 "put_first" [1, 9, 7] == [(slot 1, false, false)]
+
+/-! Of `a[1]`, which nothing shows to lie below the length, `resize` brings the
+element into view. The word it writes is apart, and only `lookupsKept` refuses
+the call. An element that is out of range on both sides is accepted. -/
+
+#guard written [element] 1 "resize" [2, 3, 7] == [(slot 0, true, true)] && !found [element] 1 "resize" [2, 3, 7]
+#guard found [element] 5 "resize" [2, 3, 7]
+-- A length the call writes through `a` itself is what `a`'s version has after it.
+#guard found [element] 1 "resize" [2, 3, 7] (through := "a")
+
+/-! `a.last` and `a.filled` name their slots by the length, so a growth is still
+refused beside them. -/
+
+#guard written [last] 0 "resize" [2, 3, 7] == [(slot 0, false, false)]
+#guard written [filled] 0 "resize" [2, 3, 7] == [(slot 0, false, false)]
+
+/-! No write of the function's own reaches a measure [TYPE-2], and the
+comparison of one still refuses the word. -/
+
+#guard !placeApart (body [element]) (entered [element]) "b^" (slot 0)
+
+/-! After the growth through `b` the version of `a`'s referent has the length
+before it. A second call, which writes `a[0]` through `a`, shows nothing on
+which the two differ. -/
+
+#guard shownAlike (windows [element]) (body [element]) (values [element]) (holding [element] 0 [2, 3, 9])
+  (holding [element] 0 [2, 4, 9]) (places [element] 0 "put_first" "a")
+-- Where the version has another number of parts than the store, it does.
+#guard !shownAlike (windows [element]) (body [element]) (values [element]) (holding [element] 0 [2, 3])
+  (holding [element] 0 [2, 4]) (places [element] 0 "put_first" "a")
+
+/-! ### A clause's read beside the growth
+
+A clause that reads `a^[z]` reads the same before the growth and after it, but
+not where its element changed or lies in another slot. -/
+
+def clause (z : Int) : ReadUse :=
+  { scope := [], root := "a", term := .index (.deref (.name "a")) (.lit 64 false z), selection := some false }
+
+def frame : RelFrame (windows [element]).toRelSetting :=
+  entryFrame (windows [element]) (sig [element]) (entered [element])
+
+theorem clause_kept : (clause 0).sameObservation (windows [element]) window frame (projV [1, 3, 7]) (projV [2, 3, 9])
+    false :=
+  And.intro (by decide +kernel) (by decide +kernel)
+
+theorem clause_changed : ¬ (clause 0).sameObservation (windows [element]) window frame (projV [1, 3, 7])
+    (projV [2, 4, 9]) false :=
+  fun h => absurd (And.right (show _ ∧ _ from h)) (by decide +kernel)
+
+theorem clause_found : ¬ (clause 1).sameObservation (windows [element]) window frame (projV [1, 3, 7])
+    (projV [2, 3, 7]) false :=
+  fun h => absurd (And.right (show _ ∧ _ from h)) (by decide +kernel)
+
+/-! ### The laws of the length
+
+The windows above give a subscript its slot by the length's guard alone, as
+`StateLaws.len_path` and `StateLaws.slot_admitted` ask of a layout. -/
+
+theorem windows_len_path (shown : List RowRegion) (ty : (windows shown).Ty) (a b : Owned) :
+    (windows shown).measurePath ty a "len" = (windows shown).measurePath ty b "len" := rfl
+
+theorem windows_slot (shown : List RowRegion) (ty : (windows shown).Ty) (a : Owned) (z : Int) :
+    (windows shown).slot ty a z = if lengthAdmits (a.at? [0]) z then some (z.toNat + 1) else none := by
+  have e : (windows shown).slot ty a z = (IndexSupport.lengthWord a).bind fun k =>
+      (guard (0 ≤ z ∧ z < k) : Option Unit).bind fun _ => some (z.toNat + 1) := rfl
+  rw [e]
+  unfold IndexSupport.lengthWord lengthAdmits
+  cases a.at? [0] with
+  | none => rfl
+  | some x =>
+    cases x with
+    | int _ _ n => by_cases h : 0 ≤ z ∧ z < n <;> simp [guard, h]
+    | _ => rfl
+
+theorem windows_slot_admitted (shown : List RowRegion) (ty : (windows shown).Ty) (a b : Owned) (z : Int)
+    (h : ∀ p, (windows shown).measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) :
+    SameLayout (windows shown) ty a b (.slot z) := by
+  refine ⟨rfl, ?_⟩
+  show (windows shown).slot ty a z = (windows shown).slot ty b z
+  rw [windows_slot, windows_slot, h [0] rfl]
 
 end LengthBesideElement
 

@@ -50,7 +50,8 @@ def absentPart (base : Path) : ObservedPart := { path := base, support := true }
 /-- The layout words an indexed step depends on. -/
 def slotWords (σ : StateSetting) (base : Path) (ty : σ.Ty) (a : Owned) (z : Int) : List ObservedPart :=
   (layoutPaths σ ty a (.slot z)).map fun p =>
-    { path := base ++ p, value := a.at? p, support := true, descriptor := true }
+    { path := base ++ p, value := listedValue σ ty a (.slot z) p, support := true, descriptor := true,
+      lookup := lookupOf σ ty a (.slot z) p }
 
 theorem observe_nil (i : String → Option Int) (base : Path) (ty : σ.Ty) (w : Option Owned) :
     observePath σ i [] base ty w false =
@@ -199,7 +200,108 @@ def layoutWords (σ : StateSetting) (projected : Bool) (base : Path) (ty : σ.Ty
   | some a =>
     if projected then [] else
       (layoutPaths σ ty a q).map fun p =>
-        { path := base ++ p, value := a.at? p, support := true, descriptor := true }
+        { path := base ++ p, value := listedValue σ ty a q p, support := true, descriptor := true,
+          lookup := lookupOf σ ty a q p }
+
+/-- A word is taken of two contents alike where they hold one value there. -/
+theorem lookupOf_same (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) (p : Path)
+    (h : a.at? p = b.at? p) : lookupOf σ ty a q p = lookupOf σ ty b q p := by
+  cases q with
+  | slot z =>
+    unfold lookupOf
+    dsimp only
+    rw [laws.len_path ty a b, h]
+  | measure _ => rfl
+  | rowSlots _ => rfl
+
+theorem listedValue_same (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) (p : Path)
+    (h : a.at? p = b.at? p) : listedValue σ ty a q p = listedValue σ ty b q p := by
+  unfold listedValue
+  rw [lookupOf_same laws ty a b q p h, h]
+
+/-- Of the length an element is looked up by, a content that admits the
+position where the other does lists the same. -/
+theorem lookupOf_admits (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) (p : Path) {z : Int}
+    {y : Bool} (hl : lookupOf σ ty a q p = some (z, y)) (h : lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) :
+    lookupOf σ ty b q p = lookupOf σ ty a q p ∧ listedValue σ ty b q p = listedValue σ ty a q p := by
+  cases q with
+  | slot k =>
+    have hk : σ.measurePath ty a "len" = some p ∧ k = z := by
+      by_cases hm : σ.measurePath ty a "len" = some p
+      · have e1 : lookupOf σ ty a (.slot k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+        rw [e1] at hl
+        exact ⟨hm, congrArg Prod.fst (Option.some.inj hl)⟩
+      · rw [show lookupOf σ ty a (.slot k) p = none from ite_eq_right hm] at hl
+        cases hl
+    obtain ⟨hm, rfl⟩ := hk
+    have e1 : lookupOf σ ty a (.slot k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+    have e2 : lookupOf σ ty b (.slot k) p = some (k, lengthAdmits (b.at? p) k) :=
+      ite_eq_left ((laws.len_path ty b a).trans hm)
+    refine ⟨by rw [e1, e2, h], ?_⟩
+    unfold listedValue
+    rw [e1, e2]
+    rfl
+  | measure _ => cases hl
+  | rowSlots _ => cases hl
+
+/-- What a lookup lists of a length says whether the length admits the
+position. -/
+theorem lookupOf_bit {ty : σ.Ty} {a : Owned} {q : LayoutQuery} {p : Path} {z : Int} {y : Bool}
+    (hl : lookupOf σ ty a q p = some (z, y)) : lengthAdmits (a.at? p) z = y := by
+  cases q with
+  | slot k =>
+    by_cases hm : σ.measurePath ty a "len" = some p
+    · have e1 : lookupOf σ ty a (.slot k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+      rw [e1] at hl
+      cases hl
+      rfl
+    · rw [show lookupOf σ ty a (.slot k) p = none from ite_eq_right hm] at hl
+      cases hl
+  | measure _ => cases hl
+  | rowSlots _ => cases hl
+
+/-- A word a lookup does not mark is listed whole. -/
+theorem listedValue_whole {ty : σ.Ty} {a : Owned} {q : LayoutQuery} {p : Path} (hl : lookupOf σ ty a q p = none) :
+    listedValue σ ty a q p = a.at? p := by
+  unfold listedValue
+  rw [hl]
+  rfl
+
+/-- Two contents of one tag and one number of parts, of whose layout words a
+query lists the same, answer the query alike. -/
+theorem layout_listed (laws : StateLaws σ) {ty : σ.Ty} {a b : Owned} {q : LayoutQuery} (ht : a.tag? = b.tag?)
+    (hc : a.partCount = b.partCount) (h : ∀ p ∈ layoutPaths σ ty a q, lookupOf σ ty b q p = lookupOf σ ty a q p ∧
+      listedValue σ ty b q p = listedValue σ ty a q p) :
+    SameLayout σ ty a b q ∧
+      ∀ base, layoutWords σ false base ty (some b) q = layoutWords σ false base ty (some a) q := by
+  have hs : SameLayout σ ty a b q := by
+    cases q with
+    | slot z =>
+      refine laws.slot_admitted ty a b z ht hc (fun p hl => ?_) fun p hp hl => ?_
+      · have hp : p ∈ layoutPaths σ ty a (.slot z) := by
+          unfold layoutPaths
+          dsimp only
+          rw [hl]
+          exact List.mem_append_left _ List.mem_cons_self
+        have e1 : lookupOf σ ty a (.slot z) p = some (z, lengthAdmits (a.at? p) z) := ite_eq_left hl
+        have e2 : lookupOf σ ty b (.slot z) p = some (z, lengthAdmits (b.at? p) z) :=
+          ite_eq_left ((laws.len_path ty b a).trans hl)
+        have h1 := (h p hp).1
+        rw [e1, e2] at h1
+        exact (congrArg Prod.snd (Option.some.inj h1)).symm
+      · have e1 : lookupOf σ ty a (.slot z) p = none := ite_eq_right hl
+        have e2 : lookupOf σ ty b (.slot z) p = none :=
+          ite_eq_right fun e => hl ((laws.len_path ty a b).trans e)
+        have h2 := (h p hp).2
+        unfold listedValue at h2
+        rw [e1, e2] at h2
+        exact h2.symm
+    | measure m => exact laws.layout_stable ty a b _ ht hc fun p hp => ((h p hp).2).symm
+    | rowSlots sel => exact laws.layout_stable ty a b _ ht hc fun p hp => ((h p hp).2).symm
+  refine ⟨hs, fun base => ?_⟩
+  show (layoutPaths σ ty b q).map _ = (layoutPaths σ ty a q).map _
+  rw [← hs.1]
+  exact List.map_congr_left fun p hp => by rw [(h p hp).1, (h p hp).2]
 
 /-- The slot a position selects. -/
 def slotOf (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (w : Option Owned) (z : Int) : Option Nat :=
@@ -2224,18 +2326,36 @@ theorem readContent_parts {memo : List (String × Option Held)} {tyOf : String �
         obtain ⟨r, ty'⟩ := r
         exact ⟨V, r, ty', rfl, hr, by simpa [hV, hty, hr] using h⟩
 
-theorem holdsRead_value {s : State σ} (hw : s.WellFormed = true) {v : SValuation} {ver : String} {p : SPath}
+theorem holdsRead_value (hl : StateLaws σ) {s : State σ} (hw : s.WellFormed = true) {v : SValuation} {ver : String} {p : SPath}
     {n : SNode σ} (hn : n ∈ s.nodes) (hk : ∃ sv, n.kind = .val sv) (h : HoldsRead s ver p n) {w : Owned}
     (hc : readContent σ (evalAll σ v s) s.tyOf ver p = some (.owned w))
     (hr : inTypeRange σ (.owned w) n.ty = true) : Holds1 s v n.name w n.ty := by
   obtain ⟨sv, hk⟩ := hk
-  rcases h with h | ⟨hp, m, hm, hname, hmk⟩
-  · refine holds1_of_node hw hn h ?_ hr
+  have read : ∀ {u : String} {q : SPath}, n.kind = .val (.read u q) →
+      readContent σ (evalAll σ v s) s.tyOf u q = some (.owned w) → Holds1 s v n.name w n.ty := by
+    intro u q h h1
+    refine holds1_of_node hw hn h ?_ hr
     unfold nodeContent
     rw [h]
-    exact hc
-  · subst hp
-    refine ⟨⟨n, hn, rfl, rfl, sv, hk⟩, ?_⟩
+    exact h1
+  by_cases hp : p = []
+  case neg =>
+    have hV : (contentValue (evalAll σ v s) ver).isSome = true := by
+      obtain ⟨t, rest, rfl⟩ := List.exists_cons_of_ne_nil hp
+      unfold readContent at hc
+      cases hV : contentValue (evalAll σ v s) ver with
+      | none => simp [hV] at hc
+      | some _ => rfl
+    rcases holdsRead_link hl hw v h hp hV with ⟨u, q, h1, h2⟩ | h1
+    · exact read h1 (h2.symm.trans hc)
+    · rw [hc] at h1
+      obtain ⟨w', h2, h3⟩ := Option.map_eq_some_iff.1 h1.symm
+      cases h3
+      exact ⟨⟨n, hn, rfl, rfl, sv, hk⟩, contentValue_some h2⟩
+  subst hp
+  rcases h.whole_cases rfl with h | ⟨m, hm, hname, hmk⟩
+  · exact read h hc
+  · refine ⟨⟨n, hn, rfl, rfl, sv, hk⟩, ?_⟩
     have h1 : contentIn (evalAll σ v s) ver = some (.owned w) := hc
     rw [← hname, node_content hw v hm] at h1
     unfold evalNode nodeContent at h1
@@ -2276,7 +2396,7 @@ theorem readVer_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
     intro x hx
     obtain ⟨n, hn, rfl, ht, hk, hread⟩ := olderRead_spec hl hR hx
     subst ht
-    exact ⟨n, h0.mem n hn, rfl, rfl, holdsRead_value hw (h0.mem n hn) hk (holdsRead_sub h0.mem hread) hc hr⟩
+    exact ⟨n, h0.mem n hn, rfl, rfl, holdsRead_value hl hw (h0.mem n hn) hk (holdsRead_sub h0.mem hread) hc hr⟩
   have fact : ∀ {x : String}, Holds1 s v x w ty → ∀ f : Fact, f.stated ∈ typeFacts σ x ty → TypeFactHolds s v f := by
     rintro x ⟨⟨n, hn, rfl, rfl, hk⟩, hcx⟩ f hf
     exact ⟨n, hn, hk, by rw [hcx]; rfl, hf⟩
@@ -2284,7 +2404,7 @@ theorem readVer_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
   · obtain ⟨n, hn, hnn, hnt, hk, hread⟩ := readVer_found hl hR hhas hal hty'
     rw [hcp] at hread
     subst hnt
-    have hv : Holds1 s v n.name w n.ty := holdsRead_value hw (hg.mem n hn) hk (holdsRead_sub hg.mem hread) hc hr
+    have hv : Holds1 s v n.name w n.ty := holdsRead_value hl hw (hg.mem n hn) hk (holdsRead_sub hg.mem hread) hc hr
     rw [← hnn]
     refine ⟨hv, fun f hf => ?_⟩
     rcases (readVer_spec hl hR hhas hal hne ver path).facts f hf with h | ⟨n', hn', _, hname', hf'⟩
@@ -2313,7 +2433,7 @@ theorem readVer_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
       exact (hl.same_ty _ _ h2).symm
     have hv : Holds1 s v n.name w ty := by
       rw [← hnt] at hr ⊢
-      exact holdsRead_value hw hmem ⟨_, hk⟩ (Or.inl hk) hc hr
+      exact holdsRead_value hl hw hmem ⟨_, hk⟩ (.read hk) hc hr
     have hh : t.has n.name = true := has_of_mem hn
     have hcan : (t.readVer n.name ver path).canon n.name = n.name :=
       hg.canon_self hw ((grow_readVer (fun h => by rw [hh] at h; cases h) ver path).has hh)

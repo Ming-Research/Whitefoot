@@ -841,7 +841,7 @@ private theorem noRedeclaration {pr l3 stmts decls ls i l}
   | none => rfl
   | some x =>
     unfold localCondition at ok
-    simp only [eq, Option.map_some] at ok
+    simp only [eq] at ok
     repeat' first | contradiction | split at ok
 
 private theorem indexedAt (pre : List α) (x : α) (post : List α) :
