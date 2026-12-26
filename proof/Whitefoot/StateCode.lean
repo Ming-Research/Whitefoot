@@ -1746,7 +1746,8 @@ a measure lies in a word inside its value, the parts of a value lie apart from o
 from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
-fields, a lookup reads only the words the setting says it may, the words of a
+fields, two values of an equality type that hold the same variants and
+integers are equal, a lookup reads only the words the setting says it may, the words of a
 layout lie beside the slots, and a named const's bounds hold its folded value
 (L3);
 `sameTy` is
@@ -1893,14 +1894,27 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
-  /-- In a value of a type with elements each offset below the measure `len`
-  selects a slot [TYPE-12] (L3). -/
+  /-- In a value of a type whose subscript selects one element, each offset
+  below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
+  segments counts segments, each of which may be empty. -/
   slot_inside : ∀ (ty el : σ.Ty) (a : Owned) (z n : Int), σ.typed a ty = true → σ.element ty = some el →
+    σ.selectsElement ty = true →
     σ.measure ty "len" a = some n → 0 ≤ z → z < n → (σ.slot ty a z).isSome = true
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+  /-- Two values of an equality type are equal [OP-16] where, along the steps
+  into fields and payload fields, they hold the same variants and the same
+  integers, and those steps reach all they hold, no part having elements (L3).
+  An equality type has no float among its parts, and a float is not told from
+  another by what the steps compare. -/
+  equal_values : ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
+    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
+    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
+      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
+      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
+    eqValue a b = true
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
