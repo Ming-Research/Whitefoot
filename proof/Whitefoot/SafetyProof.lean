@@ -5,6 +5,7 @@ import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.LaunchPlacesProof
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.ConcurrencyProof.SourceStops
 
@@ -37,8 +38,8 @@ records (#762). Two things stand between them.
 
 `research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
 premise of `ChapterPremises`, and the item that owes it;
-`S5-PREMISES/1882.md` beside it does so for chapter 12, and
-`S5-PREMISES/1824.md` for what the entry receives.
+`S5-PREMISES/1882.md` and `S5-PREMISES/2067.md` beside it do so for chapter 12,
+and `S5-PREMISES/1824.md` for what the entry receives.
 -/
 
 namespace Kernel
@@ -85,8 +86,9 @@ of a member's copy. -/
 theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
     AfterRaceFree (R.started src start received) env fun m =>
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
-        (denotesAt (R.started src start received) env w.denotes m) m :=
-  .of_parts h.covered (siteCode_launchesFit (c := R.started src start received) h.sites h.views w.denotes) h.waits h.places h.counted
+        (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
+  .of_parts h.covered (siteCode_launchesFit (c := R.started src start received) h.sites h.views
+      (launchDenotes (w.launchReading src))) h.waits h.places h.counted
     (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain)
 
 /-- No execution has a race, by induction on its steps: the start makes
@@ -97,6 +99,9 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
       (Machine.start (R.started src start received)))
     (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
     RaceFreeRuns (R.started src start received) env := by
+  have separate : LaunchesSeparate (R.started src start received) env (R.judges src) (R.views src)
+      (launchDenotes (w.launchReading src)) :=
+    launchesSeparate (c := R.started src start received) (r := w.launchReading src) h.views h.own7 h.facts h.apart
   have along : ∀ m n : Machine SourcePt, Reaches (R.started src start received) env m n →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) m → ¬ Race m.trace → ¬ Race n.trace := by
     intro m n reach
@@ -107,8 +112,8 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
       have next := past.tail hs
       exact ih next (races (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
         (viewsAt (R.started src start received) (R.views src) m')
-        (denotesAt (R.started src start received) env w.denotes m') m'
-        (h.separation m m' s past free hs) (LaunchViews.permittedChoice_viewsAt choice next)
+        (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m') m'
+        (separate m m' s past free hs) (LaunchViews.permittedChoice_viewsAt choice next)
         (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain m m' s past free hs))
   intro m reach
   exact along _ m reach (.refl _) (start_raceFree _)
