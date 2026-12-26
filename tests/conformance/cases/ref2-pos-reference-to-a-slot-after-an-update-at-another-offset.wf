@@ -23,8 +23,8 @@ fn main() -> status: std::process::ExitStatus pure {
   let second = box_new::<Array<u8, 2>>(value: names);
   place_back(window: &v, value: move second);
   let other = box_new::<Array<u8, 2>>(value: names);
-  let apart = after(v: &v, other: &other, i: 0_u64, j: 1_u64);
-  if apart != 97_u8 {
+  let distinct = after(v: &v, other: &other, i: 0_u64, j: 1_u64);
+  if distinct != 97_u8 {
     return std::process::exit_status(code: 1_u8);
   }
   let same = after(v: &v, other: &other, i: 1_u64, j: 1_u64);

@@ -21,19 +21,45 @@ fn need(goal: &str) -> String {
     format!("{NEED}fn need(n: u64, most: u64) -> result: unit pure contract {{\n  requires {goal};\n}} {{\n  return unit;\n}}\n\n")
 }
 
-/// The branch `flag` takes: with `row`, it appends to `window` first, so that
-/// the length read has no read of its own.
-fn arm(flag: &str, window: &str, row: bool, then: &str) -> String {
-    if row {
-        format!("  if {flag} {{\n    if {window}^.len < {window}^.cap {{\n      place_back(window: {window}, value: 1_u64);\n      let m = {window}^.len;\n      {then}\n    }}\n  }}\n")
-    } else {
-        format!("  if {flag} {{\n    let m = {window}^.len;\n    {then}\n  }}\n")
-    }
+/// What a branch does with a window before it reads the length: nothing, so
+/// that the length has a read of its own; or a row, which leaves the length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Row {
+    None,
+    Place,
+    Take,
+    TakeTwice,
 }
 
-fn probe(goal: &str, row: bool, body: &str) -> String {
+/// The branch `flag` takes, `then` after the read of the length `m`.
+fn arm(flag: &str, window: &str, row: Row, then: &[&str]) -> String {
+    let (test, rows) = match row {
+        Row::None => (None, vec![]),
+        Row::Place => (Some(format!("{window}^.len < {window}^.cap")), vec![format!("place_back(window: {window}, value: 1_u64);")]),
+        Row::Take => (Some(format!("0_u64 < {window}^.len")), vec![format!("let gone = take_back(window: {window});")]),
+        Row::TakeTwice => (
+            Some(format!("1_u64 < {window}^.len")),
+            vec![format!("let gone = take_back(window: {window});"), format!("let more = take_back(window: {window});")],
+        ),
+    };
+    let pad = if test.is_some() { "      " } else { "    " };
+    let mut out = format!("  if {flag} {{\n");
+    if let Some(test) = &test {
+        out.push_str(&format!("    if {test} {{\n"));
+    }
+    for line in rows.iter().map(String::as_str).chain([format!("let m = {window}^.len;").as_str()]).chain(then.iter().copied()) {
+        out.push_str(&format!("{pad}{line}\n"));
+    }
+    if test.is_some() {
+        out.push_str("    }\n");
+    }
+    out.push_str("  }\n");
+    out
+}
+
+fn probe(goal: &str, row: Row, body: &str) -> String {
     let second = body.contains("b^");
-    let effects = match (row, second) {
+    let effects = match (row != Row::None, second) {
         (true, true) => "writes(a), writes(b)",
         (true, false) => "writes(a)",
         (false, true) => "reads(a.cap), reads(a.len), reads(b.cap), reads(b.len)",
@@ -42,45 +68,60 @@ fn probe(goal: &str, row: bool, body: &str) -> String {
     format!("{}fn probe(a: &Slots<u64>, b: &Slots<u64>, f1: Bool, f2: Bool, f3: Bool) -> result: unit {effects} {{\n{body}  return unit;\n}}\n", need(goal))
 }
 
-/// `v - cap`, over a struct's field two joins chose.
-fn relative(goal: &str, row: bool, known: &str) -> String {
-    let one = arm("f1", "a", row, &format!("{known}set p = Count(n: m);"));
-    let two = arm("f2", "a", row, &format!("{known}set q = Count(n: m);"));
-    probe(goal, row, &format!("  let c = a^.cap;\n  let p = Count(n: c);\n{one}  let q = Count(n: c);\n{two}  let t = p;\n  if f3 {{\n    set t = q;\n  }}\n  need(n: t.n, most: c);\n"))
-}
+const CHOOSE: &str = "  let t = p;\n  if f3 {\n    set t = q;\n  }\n";
 
-/// The same with one join.
-fn relative_once(goal: &str) -> String {
-    let one = arm("f1", "a", true, "set p = Count(n: m);");
-    probe(goal, true, &format!("  let c = a^.cap;\n  let p = Count(n: c);\n{one}  need(n: p.n, most: c);\n"))
+/// `v - cap`, over a struct's field two joins chose, or one.
+fn relative(goal: &str, row: Row, joins: usize, known: bool) -> String {
+    let then = |name: &'static str| {
+        let mut then = vec![];
+        if known {
+            then.push("invariant known: m <= c;");
+        }
+        then.push(name);
+        then
+    };
+    let one = arm("f1", "a", row, &then("set p = Count(n: m);"));
+    let two = arm("f2", "a", row, &then("set q = Count(n: m);"));
+    let start = "  let c = a^.cap;\n  let p = Count(n: c);\n";
+    if joins == 1 {
+        return probe(goal, row, &format!("{start}{one}  need(n: p.n, most: c);\n"));
+    }
+    probe(goal, row, &format!("{start}{one}  let q = Count(n: c);\n{two}{CHOOSE}  need(n: t.n, most: c);\n"))
 }
 
 /// The same with a plain binding in place of a field.
-fn plain(goal: &str) -> String {
-    let one = arm("f1", "a", true, "set p = m;");
-    let two = arm("f2", "a", true, "set q = m;");
-    probe(goal, true, &format!("  let c = a^.cap;\n  let p = c;\n{one}  let q = c;\n{two}  let t = p;\n  if f3 {{\n    set t = q;\n  }}\n  need(n: t, most: c);\n"))
+fn plain(goal: &str, row: Row) -> String {
+    let one = arm("f1", "a", row, &["set p = m;"]);
+    let two = arm("f2", "a", row, &["set q = m;"]);
+    probe(goal, row, &format!("  let c = a^.cap;\n  let p = c;\n{one}  let q = c;\n{two}{CHOOSE}  need(n: t, most: c);\n"))
 }
 
-/// `v - w`, over two fields of a struct two joins chose.
-fn pair(goal: &str, row: bool) -> String {
-    let body = |window: &str| format!("let k = {window}^.cap;\n      set NAME = Both(n: m, most: k);");
-    let one = arm("f1", "a", row, &body("a").replace("NAME", "p"));
-    let two = arm("f2", "b", row, &body("b").replace("NAME", "q"));
-    let text = probe(goal, row, &format!("  let p = Both(n: 0_u64, most: 0_u64);\n{one}  let q = Both(n: 0_u64, most: 0_u64);\n{two}  let t = p;\n  if f3 {{\n    set t = q;\n  }}\n  need(n: t.n, most: t.most);\n"));
-    if row { text } else { text.replace("\n      set ", "\n    set ") }
-}
-
-/// A comparison of two values that exist at the fork, which one arm reads.
-fn armed(goal: &str, row: bool, joins: usize) -> String {
-    let place = if row { "  if a^.len >= a^.cap {\n    return unit;\n  }\n  place_back(window: a, value: 1_u64);\n" } else { "" };
-    let mut body = format!("{place}  let c = a^.cap;\n  let p = c;\n  if f1 {{\n    let m = a^.len;\n    set p = m;\n  }}\n");
-    if joins > 1 {
-        body.push_str("  let q = c;\n  if f2 {\n    let m = a^.len;\n    set q = m;\n  }\n  let t = p;\n  if f3 {\n    set t = q;\n  }\n  need(n: t, most: c);\n");
-    } else {
-        body.push_str("  need(n: p, most: c);\n");
+/// `v - w`, over two fields of a struct two joins chose, or one.
+fn pair(goal: &str, row: Row, joins: usize) -> String {
+    let one = arm("f1", "a", row, &["let k = a^.cap;", "set p = Both(n: m, most: k);"]);
+    let two = arm("f2", "b", row, &["let k = b^.cap;", "set q = Both(n: m, most: k);"]);
+    let start = "  let p = Both(n: 0_u64, most: 0_u64);\n";
+    if joins == 1 {
+        return probe(goal, row, &format!("{start}{one}  need(n: p.n, most: p.most);\n"));
     }
-    probe(goal, row, &body)
+    probe(goal, row, &format!("{start}{one}  let q = Both(n: 0_u64, most: 0_u64);\n{two}{CHOOSE}  need(n: t.n, most: t.most);\n"))
+}
+
+/// A comparison of two values that exist at the fork, which each arm reads:
+/// the row runs before the first fork.
+fn armed(goal: &str, row: Row, joins: usize) -> String {
+    let before = match row {
+        Row::None => "",
+        Row::Place => "  if a^.len >= a^.cap {\n    return unit;\n  }\n  place_back(window: a, value: 1_u64);\n",
+        Row::Take | Row::TakeTwice => "  if a^.len <= 1_u64 {\n    return unit;\n  }\n  let gone = take_back(window: a);\n",
+    };
+    let one = arm("f1", "a", Row::None, &["set p = m;"]);
+    let two = arm("f2", "a", Row::None, &["set q = m;"]);
+    let start = format!("{before}  let c = a^.cap;\n  let p = c;\n{one}");
+    if joins == 1 {
+        return probe(goal, row, &format!("{start}  need(n: p, most: c);\n"));
+    }
+    probe(goal, row, &format!("{start}  let q = c;\n{two}{CHOOSE}  need(n: t, most: c);\n"))
 }
 
 const WINDOWS: &str = "enum Held {
@@ -89,7 +130,7 @@ const WINDOWS: &str = "enum Held {
 }
 
 enum Outer {
-  Full(held: Held);
+  Full(inner: Held);
   Empty();
 }
 
@@ -100,7 +141,7 @@ fn payload(below: usize, most: &str) -> String {
     let (ty, open) = if below == 1 {
         ("Held", format!("  match w^ {{\n    One(window: x) => {{\n      invariant last: x^.head <= {most};\n    }}\n    Nothing() => {{\n    }}\n  }}\n"))
     } else {
-        ("Outer", format!("  match w^ {{\n    Full(held: h) => {{\n      match h^ {{\n        One(window: x) => {{\n          invariant last: x^.head <= {most};\n        }}\n        Nothing() => {{\n        }}\n      }}\n    }}\n    Empty() => {{\n    }}\n  }}\n"))
+        ("Outer", format!("  match w^ {{\n    Full(inner: h) => {{\n      match h^ {{\n        One(window: x) => {{\n          invariant last: x^.head <= {most};\n        }}\n        Nothing() => {{\n        }}\n      }}\n    }}\n    Empty() => {{\n    }}\n  }}\n"))
     };
     format!("{WINDOWS}fn probe(a: &{ty}, b: &{ty}, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a), reads(b) {{\n  let r = a;\n  if f1 {{\n    set r = b;\n  }}\n  let s = a;\n  if f2 {{\n    set s = b;\n  }}\n  let w = r;\n  if f3 {{\n    set w = s;\n  }}\n{open}  return unit;\n}}\n")
 }
@@ -153,22 +194,20 @@ fn probe(f1: Bool, f2: Bool, f3: Bool) -> result: Option<Ring<u64, 8>> pure cont
 #[test]
 fn item_2036_verdicts() {
     let said = " contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n}";
-    let known = "invariant known: m <= c;\n      ";
     let mut programs = Vec::new();
     for (control, goal) in [("", "n <= most"), (", one less", "n < most")] {
-        programs.extend([
-            (format!("relative row{control}"), relative(goal, true, "")),
-            (format!("relative row, stated{control}"), relative(goal, true, known)),
-            (format!("relative row, one join{control}"), relative_once(goal)),
-            (format!("relative ordinary{control}"), relative(goal, false, "")),
-            (format!("plain row{control}"), plain(goal)),
-            (format!("pair row{control}"), pair(goal, true)),
-            (format!("pair ordinary{control}"), pair(goal, false)),
-            (format!("arm row, one join{control}"), armed(goal, true, 1)),
-            (format!("arm row{control}"), armed(goal, true, 3)),
-            (format!("arm ordinary, one join{control}"), armed(goal, false, 1)),
-            (format!("arm ordinary{control}"), armed(goal, false, 3)),
-        ]);
+        for row in [Row::None, Row::Place, Row::Take, Row::TakeTwice] {
+            programs.extend([
+                (format!("relative {row:?}{control}"), relative(goal, row, 3, false)),
+                (format!("relative {row:?}, one join{control}"), relative(goal, row, 1, false)),
+                (format!("relative {row:?}, stated{control}"), relative(goal, row, 3, true)),
+                (format!("plain {row:?}{control}"), plain(goal, row)),
+                (format!("pair {row:?}{control}"), pair(goal, row, 3)),
+                (format!("pair {row:?}, one join{control}"), pair(goal, row, 1)),
+                (format!("arm {row:?}{control}"), armed(goal, row, 3)),
+                (format!("arm {row:?}, one join{control}"), armed(goal, row, 1)),
+            ]);
+        }
     }
     for most in ["8_u64", "7_u64"] {
         programs.extend([
@@ -186,7 +225,7 @@ fn item_2036_verdicts() {
             let (verdict, made) = decisions(|| judge(&source, rules));
             let text = verdict.err().map_or_else(
                 || "accepted".to_owned(),
-                |failure| format!("{:?}: {}", failure.rule_id(), failure.to_string().chars().take(420).collect::<String>()),
+                |failure| format!("{:?}: {}", failure.rule_id(), failure.to_string().lines().next().unwrap_or_default().chars().take(160).collect::<String>()),
             );
             let made = made.iter().filter(|(function, _)| function.starts_with("probe")).map(|(_, made)| made).collect::<Vec<_>>();
             table.push_str(&format!("== {name} | {rules:?} | {text} | {made:?}\n"));
