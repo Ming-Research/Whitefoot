@@ -84,14 +84,15 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨_, run⟩ := Others.owned_reached h free reach
   obtain ⟨fn, k, b', a, node', point', body', state, here'⟩ :=
-    stateAt_running (R := w.realized src env) (codeRealizes h.accepts h.ownership free) running
+    stateAt_running (R := (w.realized src env).run) (Realized.run_realizes.mpr (codeRealizes h.accepts h.ownership free))
+      (Realized.run_running.mpr running)
   have same : some (i, j) = some (fn, k) := point.symm.trans point'
   cases same
   obtain rfl : b = b' := Option.some.inj (body.symm.trans body')
   obtain rfl : node = node' := Option.some.inj (here.symm.trans here')
   have at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) i j =
       some (ctxAt (R.cells src) (R.answers src i) b j, a, node) := by
-    have ins := Realized.ins_of_stateAt (R := w.realized src env) body' state
+    have ins := Realized.ins_of_stateAt (R := (w.realized src env).run) body' state
     change (analyzeBody (R.cells src) (R.answers src i) b).pass.ins[j]? = some (some a) at ins
     simp [nodeAt?, body, ins, here, ctxAt]
   have clean := clause_not_rejected h.accepts.ownership at_ mem

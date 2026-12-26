@@ -115,7 +115,7 @@ theorem low_vals {V W : Frame P → Valuation} {frames : List (Frame P)} :
       ({ R with val := fun _ h => W h } : SeqRun C P Ty).SuspendedAgree m frames holes above gs
   | [], _, _, _, _ => trivial
   | h :: gs, holes, above, same, old => by
-    simp only [Realized.SuspendedAgree] at old ⊢
+    simp only [SeqRun.SuspendedAgree] at old ⊢
     obtain ⟨⟨fn, j, c, a, point, body, state, agree⟩, waits, pending, older⟩ := old
     refine ⟨⟨fn, j, c, a, point, body, state, ?_⟩, waits, pending,
       low_vals gs _ h (fun y hy => same y (List.mem_cons_of_mem _ hy)) older⟩
