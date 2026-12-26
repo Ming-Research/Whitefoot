@@ -22,9 +22,10 @@ def offs : List Int := [-1, 0, 1, 2, 3, 4, 5]
 
 /-! ## The slot of an offset -/
 
-/-- `run_slots`, on the values `ws`. -/
+/-- `run_slots`, on a type whose values are `ws`. -/
 def runSlots (σ : StateSetting) (tc : TypeCells σ.Ty) (ty : σ.Ty) (ws : List Owned) : Bool :=
-  (((tc.rangeKind ty).isNone && tc.pageSize ty == 0 && !tc.segmented ty) || σ.slotsPath ty == [Layout.slots]) &&
+  (((tc.rangeKind ty).isNone && tc.pageSize ty == 0 && !tc.segmented ty) || ws.isEmpty ||
+      σ.slotsPath ty == [Layout.slots]) &&
     ((tc.rangeKind ty).isNone ||
       ((ws.all fun w => offs.all fun z => (σ.slot ty w z).all fun i => Int.ofNat i == z) &&
         [0, 1, 3].all fun h => [1, 4, 8].all fun c => (List.range 6).all fun j => (tc.subscript ty).slot h c j == j))
@@ -60,6 +61,12 @@ def cellsOf (k : Kind) (mode : Option RangeKind) : TypeCells T :=
 #guard runSlots (layout .plain) (cellsOf .plain (some .contiguous)) (T.arr u64) windows
 #guard runSlots (layout .paged) (cellsOf .paged (some .run)) (T.arr u64) windows
 #guard runSlots (layout .ring) (cellsOf .ring none) (T.arr u64) windows
+-- The type of the run a range refers to forms ranges and is no value's: the law
+-- leaves its elements where they are, and asks its offsets to be its slots.
+def runOf (slot : Int → Nat) : StateSetting :=
+  { layout .plain with slotsPath := fun _ => [], slot := fun _ _ z => if 0 ≤ z then some (slot z) else none }
+#guard runSlots (runOf Int.toNat) (cellsOf .plain (some .contiguous)) (T.arr u64) []
+#guard !runSlots (runOf Int.toNat) (cellsOf .plain (some .contiguous)) (T.arr u64) windows
 -- A ring said to form ranges.
 #guard !runSlots (layout .ring) (cellsOf .ring (some .contiguous)) (T.arr u64) windows
 -- A window with its slots elsewhere, for each kind of run.

@@ -303,6 +303,7 @@ theorem slotPlaces_slots {sub : Subscript} {b : Place} {h c : Nat} {offs : List 
 
 theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
     {b : Place} {ty : σ.Ty} {memo : List (String × Option Held)} {c : Capture} {g : Held}
+    (hval : c.parent? = none → ∃ w, σ.typed w ty = true)
     (h : selectionAt tc s b ty (contentIn memo) c = some g) :
     ∃ b' es ks, g = .range b' es ks ∧ SelectedRun σ memo b ty c b' es := by
   have laws := hl.run_slots tc ty hcells
@@ -343,7 +344,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
           σ.slotsPath ty = [Layout.slots] ∧
           slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat) =
             (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] :=
-        ⟨z1, z2, hz1, hz2, h1, by omega, laws.1 (Or.inl hkind), List.map_congr_left fun j _ =>
+        ⟨z1, z2, hz1, hz2, h1, by omega, laws.1 (Or.inl hkind) (hval rfl), List.map_congr_left fun j _ =>
           congrArg (fun k => b.below (Layout.slotPath k)) ((laws.2 hkind).2 hd cp j)⟩
       exact hres
     | some ref =>
@@ -379,7 +380,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
     obtain ⟨⟨n, hd, cp⟩, hdes, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     have hres : σ.slotsPath ty = [Layout.slots] ∧ ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k] := by
-      refine ⟨laws.1 (Or.inr (Or.inl (of_guard_some hg).1)), ?_⟩
+      refine ⟨laws.1 (Or.inr (Or.inl (of_guard_some hg).1)) (hval rfl), ?_⟩
       simp only [selStep] at hsel
       obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
       simp only [Sel.elems.injEq] at he
@@ -391,7 +392,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     have hres : σ.slotsPath ty = [Layout.slots] ∧ ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k] := by
-      refine ⟨laws.1 (Or.inr (Or.inr (of_guard_some hg))), ?_⟩
+      refine ⟨laws.1 (Or.inr (Or.inr (of_guard_some hg))) (hval rfl), ?_⟩
       simp only [selStep] at hsel
       split at hsel
       · obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
@@ -404,7 +405,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
     simp only [selectorPlaces] at hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     have hres : σ.slotsPath ty = [Layout.slots] ∧ ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k] := by
-      refine ⟨laws.1 (Or.inr (Or.inr (of_guard_some hg))), ?_⟩
+      refine ⟨laws.1 (Or.inr (Or.inr (of_guard_some hg))) (hval rfl), ?_⟩
       simp only [selStep] at hsel
       obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
       simp only [Sel.elems.injEq] at he
@@ -481,7 +482,7 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
 
 /-- What the reference a root's paths are selected through is, in the contents
 of a state that covers the arrival. -/
-theorem source_held (hl : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
+theorem source_held {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
     {root ver : String} {p : Place} {source : Held} (hr : (st.formal? root).isNone = true ∨ st.formalsRooted = true)
     (hver : st.rootVer root = some ver) (hp : a.place root = some p) (hs : rootSource st a root = some source) :
     (st.projectionOf root = none ∧ ∃ ks, source = .ref p ks) ∨
@@ -616,12 +617,16 @@ theorem canonical_parent {c : Capture} {f : String → String} (h : (c.canonical
 /-- The run a formation captures lies where its target says [REF-4]. A run of a
 formal's storage is captured through the formal's parameter, which the state
 still has, and a selector applied to a range formal's root itself takes a part
-of the run its reference names (`Act.formedIn`). -/
+of the run its reference names (`Act.formedIn`). A type a run of storage is
+formed of has a value, the storage itself, which the law on its slots asks for
+(`StateLaws.run_slots`). -/
 theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name root ver : String}
     {path : SPath} {ty : σ.Ty} {selector : Capture} {extent : Term} (hc : CoversUnder σ st a v)
     (hver : st.rootVer root = some ver)
     (hform : selector.parent? = none → ((st.formal? root).isNone || st.formalsRooted &&
       ((st.projectionOf root).isNone || !path.isEmpty)) = true)
+    (hval : selector.parent? = none → ∀ bt,
+      ((st.tyOf ver).bind fun t => pathTy σ t (path.canonical st.canon)) = some bt → ∃ w, σ.typed w bt = true)
     (h : rangeAt σ st v a name root path ty selector extent = true) :
     ∃ g, v.own name = some g ∧ RefTarget.fits
       ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none⟩
@@ -629,7 +634,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
   obtain ⟨tc, ver', baseTy, p, source, b, g, hcells, hver', hbase, hp, hsource, hb, hg, hown⟩ := rangeAt_parts h
   rw [hver] at hver'
   cases hver'
-  obtain ⟨b', es, ks, rfl, hrun⟩ := selectionAt_run hl hcells hg
+  obtain ⟨b', es, ks, rfl, hrun⟩ := selectionAt_run hl hcells (fun hn => hval (canonical_parent hn) _ hbase) hg
   refine ⟨_, hown, fits_of_run (b := b) (ty := baseTy) hrun fun hn => ?_⟩
   have hf := hform (canonical_parent hn)
   obtain ⟨rt, hrt, hpt⟩ := Option.bind_eq_some_iff.1 hbase
@@ -637,7 +642,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     rcases Bool.or_eq_true_iff.1 hf with h1 | h1
     · exact Or.inl h1
     · exact Or.inr (Bool.and_eq_true_iff.1 h1).1
-  have hheld := source_held hl hc hroots hver hp hsource
+  have hheld := source_held hc hroots hver hp hsource
   have hsel : selectedPlace σ a.store (contentIndex (evalAll σ v st)) rt source (path.canonical st.canon) = some b := by
     unfold runBase at hb
     by_cases he : path.canonical st.canon = []
@@ -736,12 +741,13 @@ theorem versionPath_range {src : RangeSource} {c : String} (hs : src.projection 
   | ref _ _ => cases h
   | range b es ks =>
     refine ⟨b, es, ks, rfl, ?_⟩
-    cases hf : es.find? fun x => x.covers q with
+    cases hf : es.find? fun x : Place => x.covers q with
     | none =>
       dsimp only at h
       rw [hf] at h
       cases h
-    | some x => exact List.any_eq_true.2 ⟨x, List.mem_of_find?_eq_some hf, List.find?_some (p := fun x => x.covers q) hf⟩
+    | some x =>
+      exact List.any_eq_true.2 ⟨x, List.mem_of_find?_eq_some hf, List.find?_some (p := fun y : Place => y.covers q) hf⟩
 
 theorem relative_range {src : RangeSource} {c : String} (hs : src.projection = some c) {base : Option Place}
     {parent : Held} {q : Place} (h : (src.relative base (some parent) q).isSome = true) :

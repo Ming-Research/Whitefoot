@@ -1335,7 +1335,7 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
           simp [contentValue, hc1]
         have hpq : (entryValuation σ sig a).place (referentName x) = some q := hq
         have own : (entryValuation σ sig a).own ("&" ++ x) = some (.ref q ks) := entryOwn_ref hf hp hpl hh
-        simp [hpq, hv1, hty1, walkPath, own, Held.selectors, Capture.isRun, Capture.mode?]
+        simp [hpq, hv1, hty1, walkPath, own, Held.selectors, Capture.isRun, Capture.mode?, Capture.isSaved]
       | owned w => simp [captureTyped] at hct
       | range b es => simp [captureTyped, hm] at hct
     | some m =>
