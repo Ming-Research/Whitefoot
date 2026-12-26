@@ -1510,7 +1510,8 @@ def partHeaderProblems : List String :=
     let changed := { sym with table := sym.table.map fun (q, i) =>
       (q, match i with | .header e acts h => .header e acts (other h) | i => i) }
     let judge := fun (s : SrcCode _) =>
-      (watchRun (Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding () [] [] 0)).2.cover.drifted.size
+      let case_ := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
+      (watchRun case_).2.cover.drifted.size
     let (clean, wrong) := (judge sym, judge changed)
     (if clean == 0 then [] else [s!"the part header probe: {clean} versions of the code as it is do not follow the store"]) ++
       (if wrong > 0 then []
