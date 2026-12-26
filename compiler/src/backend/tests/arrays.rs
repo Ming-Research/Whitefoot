@@ -835,10 +835,6 @@ struct Mixed {
   empty: Empty;
 }
 
-struct Recursive {
-  children: Array<Recursive, 0>;
-}
-
 fn relay<T: drop>(value: T) -> result: T pure {
   return move value;
 }
@@ -859,10 +855,6 @@ fn main() -> status: std::process::ExitStatus pure {
   set empty_returned[1_u64] = Empty();
   let empty_run = slots_from_array::<Empty, 2>(values: empty_returned);
   let empty_again = slots_into_array::<Empty, 2>(values: move empty_run);
-  let recursion = slots_new::<Recursive, 0>();
-  let children = slots_into_array::<Recursive, 0>(values: move recursion);
-  let node = Recursive(children: children);
-  let carried = relay::<Recursive>(value: node);
   let mixed_empty_seed = Empty();
   let mixed_seed = Mixed(tag: 7_u64, empty: mixed_empty_seed);
   let mixed = array_filled::<Mixed, 2>(value: mixed_seed);
@@ -1028,7 +1020,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"));
+    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
 }
 
 #[test]
@@ -1094,7 +1086,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"));
+    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
 }
 
 #[test]

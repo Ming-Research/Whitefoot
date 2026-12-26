@@ -265,7 +265,7 @@ fn behavior_actuals_preserve_ordinary_range_reference_calls_rows_and_contracts()
         );
         assert_eq!(
             compile_rejection(out_of_range.as_bytes()).rule_id(),
-            Some("FN-8")
+            Some("REL-6")
         );
         // Two directions [FN-4] refuses: an actual whose row writes a path the
         // formal does not declare, and an actual whose `requires` is stronger

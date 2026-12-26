@@ -3053,16 +3053,16 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let fresh = 0_u64;
   let present = 0_u64;
   let key = &handler_map_key[0_u64..1_u64];
-  atomic slot = &store[key] {
-    set absent = handler_map_run(value: slot, count: 2_u64);
+  atomic t = &store {
+    set absent = handler_map_run(value: &t^[key], count: 2_u64);
   }
-  atomic slot = &store[key] {
-    set fresh = handler_map_run(value: slot, count: 2_u64);
+  atomic t = &store {
+    set fresh = handler_map_run(value: &t^[key], count: 2_u64);
     let content = HandlerMapInner::Second(value: 7_u64);
-    set slot^ = Some<HandlerMapInner>(value: content);
+    set t^[key] = Some<HandlerMapInner>(value: content);
   }
-  atomic slot = &store[key] {
-    set present = handler_map_run(value: slot, count: 2_u64);
+  atomic t = &store {
+    set present = handler_map_run(value: &t^[key], count: 2_u64);
   }
   let unrelated = HandlerIndependent::First(value: 19_u64);
   let control = handler_independent_run(value: &unrelated, count: 2_u64);

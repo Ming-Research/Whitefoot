@@ -41,7 +41,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_loads_nothing(&module, "form");
 }
 
-/// The head a `Ring` element's slot is counted from.
+/// The head a `Ring` element's slot is counted from. The row names the
+/// element the formation reads [REF-1]; the emitted code loads no head that
+/// nothing uses.
 #[test]
 fn an_unused_ring_element_reference_loads_no_head() {
     let module = compile(
@@ -49,7 +51,7 @@ fn an_unused_ring_element_reference_loads_no_head() {
   return unit;
 }
 
-fn form(r: &Ring<u64, 4>, i: u64) -> result: unit pure contract {
+fn form(r: &Ring<u64, 4>, i: u64) -> result: unit reads(r[i]) contract {
   requires i < r^.len;
 } {
   touch(x: &r^[i]);

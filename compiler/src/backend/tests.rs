@@ -1585,7 +1585,7 @@ fn bare_infix_overflow_is_a_static_op2_rejection() {
 }
 "#;
     let failure = compile_rejection(source);
-    assert_eq!(failure.rule_id(), Some("OP-2"));
+    assert_eq!(failure.rule_id(), Some("OP-17"));
     assert!(failure.detail().contains("hi +defined one"));
 }
 
@@ -1747,6 +1747,6 @@ fn integer_overflow_has_no_op2_runtime_record_path() {
 }
 "#;
     let failure = compile_rejection(source);
-    assert_eq!(failure.rule_id(), Some("OP-2"));
+    assert_eq!(failure.rule_id(), Some("OP-17"));
     assert!(failure.detail().contains("hi +defined one"));
 }

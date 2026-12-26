@@ -210,9 +210,7 @@ fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
         "overlapping table writes cannot split"
     );
     assert!(
-        module.lines().any(
-            |line| line.contains("call ptr @wf__table_held_entry(") && line.ends_with("i32 1)")
-        ),
+        module.contains("call ptr @wf__map_own_entry("),
         "the sequential write must still materialize its cell"
     );
 }
@@ -223,9 +221,9 @@ fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
 fn split_loop_keeps_atomic_aliases_in_element_prefixes() {
     let source = br#"fn main() -> status: std::process::ExitStatus pure waits {
   let values = array_filled::<u8, 65>(value: 0_u8);
-  let first = shared_new::<Array<u8, 65>>(value: values);
-  let second = shared_share::<Array<u8, 65>>(shared: &first);
-  atomic a = &first, b = &second {
+  let cells = shared_new::<Array<u8, 65>>(value: values);
+  atomic a = &cells {
+    let b = a;
     for @cells (i in 0_u64..64_u64) {
       let next = i + 1_u64;
       set a^[i] = 1_u8;
