@@ -17,9 +17,6 @@ The statement now takes the node's own evaluation (`Realization.operand`).
 `valuesWellTyped` proves it of that program, and `matchStands` proves from it,
 with the program's cells matching its types, that the match is not undefined
 for want of an arm.
-
-`two_arms` is why `MatchSelectsExactlyOne` asks that the labels are of the
-scrutinee's type.
 -/
 
 namespace Probe.DispatchValues
@@ -263,19 +260,16 @@ theorem cellsMatch : CellsMatchTypes cells real.variantOf real.okTag real.errTag
 
 /-- The match's row is its evaluation and its selection. -/
 theorem matchRow (a : ActId) : MatchRow code real (0, 1) a .byte arms true (real.operand (0, 1) a) fun x => select x.2 := by
-  refine ⟨rfl, fun k => ReachesWith.consume _ _ fun h => ReachesWith.here (none, h) trivial, fun q x none_ => ?_,
-    fun x => Or.inr ?_⟩
-  · simp only [select] at none_
-    split at none_ <;> cases none_
-  · obtain ⟨q, h⟩ := x
-    cases h with
-    | owned x =>
-      simp only [select]
-      split
-      · exact RowEnds.finish _ trivial
-      · exact RowEnds.finish _ trivial
-    | ref => exact RowEnds.outside _ notL6_returnRef
-    | range => exact RowEnds.outside _ notL6_returnRef
+  refine ⟨rfl, fun k => ReachesWith.consume _ _ fun h => ReachesWith.here (none, h) trivial, fun x => ?_⟩
+  obtain ⟨q, h⟩ := x
+  cases h with
+  | owned x =>
+    simp only [select]
+    split
+    · exact RowEnds.finish _ trivial
+    · exact RowEnds.finish _ trivial
+  | ref => exact RowEnds.outside _ (Or.inr notL6_returnRef)
+  | range => exact RowEnds.outside _ (Or.inr notL6_returnRef)
 
 /-- What the premise is for: at the match no reached row is undefined for a
 reason chapter 9 excludes, the want of an arm among them. -/
@@ -287,22 +281,5 @@ theorem matchStands {m : Machine Pt} {s : StrandId} {st : Strand Pt} {fr : Frame
     (by simp [real, point]) main_named rfl (by decide) (by decide) rfl
   rw [point] at stuck typed
   exact matchDefined cellsMatch.exact (Option.isNone_iff_eq_none.mp (by decide +kernel)) (matchRow fr.act) typed stuck
-
-/-! ## Why a match's labels are of its scrutinee's type -/
-
-/-- One type that has both a variant and an integer. -/
-instance : TypeSys Unit where
-  intRange _ := some (3, 3)
-  variants _ := some ["a"]
-  resultParts _ := none
-  step _ _ := none
-
-/-- The match `{ a => .. 3 => .. }` passes ERR-2's judgment, which counts only
-the variants of a type that has them, and both arms select a value that shows
-the variant `a` and the integer 3. -/
-theorem two_arms : (err2Check () [[.variant "a"], [.int 3]] false).isNone = true ∧
-    armsSelecting (some "a") (some 3) [[.variant "a"], [.int 3]] false = 2 ∧
-    (Label.int 3).ofType () = false := by
-  decide +kernel
 
 end Probe.DispatchValues

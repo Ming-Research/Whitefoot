@@ -1,15 +1,13 @@
-import Whitefoot.CallStatements
+import Whitefoot.CallProof.MatchArms
 import Whitefoot.RowStops
 
 /-!
-# A covered match selects each value once (ERR-2), and what a typed dispatch excludes
+# What a dispatch at a typed value excludes (ERR-2, ERR-3)
 
 `armSelects_of_covered`: a match that passes `err2Check` has an arm for every
-value of its scrutinee's type. For an integer type the judgment only counts
-the distinct labels in range, so the proof counts too: as many distinct
-integers of a range as it has are all of it (`mem_of_count`).
-`matchSelectsExactlyOne` adds that no second arm selects the value, for which
-the labels must be of the type.
+value of its scrutinee's type, whatever the kinds of its labels.
+`matchSelectsExactlyOne` (`CallProof/MatchArms.lean`) counts the arms, for
+which the labels must be of the type.
 
 `matchDefined` and `forwardingDefined` say what `ValuesWellTyped` and
 `TypeValuesExact` are for: at a match and at the forwarding construct, the
@@ -18,65 +16,6 @@ row is not stuck for the two reasons those premises are about, `whyNoArm` and
 -/
 
 namespace Kernel
-
-/-! ## Counting -/
-
-private theorem count_range : ∀ (n : Nat) (lo : Int) (xs : List Int), xs.Nodup →
-    (∀ x ∈ xs, lo ≤ x ∧ x < lo + n) → xs.length ≤ n
-  | 0, lo, xs, _, range => by
-    cases xs with
-    | nil => exact Nat.le_refl 0
-    | cons x xs =>
-      have := range x (List.mem_cons_self ..)
-      omega
-  | n + 1, lo, xs, once, range => by
-    have rest : ∀ ys : List Int, ys.Nodup → (∀ y ∈ ys, lo < y ∧ y < lo + (n + 1 : Nat)) → ys.length ≤ n :=
-      fun ys hn hy => count_range n (lo + 1) ys hn fun y my => by
-        have := hy y my
-        omega
-    -- The least value leaves at most one place in the list.
-    have drop : ∀ ys : List Int, ys.Nodup → (∀ y ∈ ys, lo ≤ y ∧ y < lo + (n + 1 : Nat)) →
-        ys.length ≤ (ys.filter fun y => decide (lo < y)).length + 1 ∧
-          (lo ∉ ys → ys.length ≤ (ys.filter fun y => decide (lo < y)).length) := by
-      intro ys
-      induction ys with
-      | nil => intro _ _; exact ⟨Nat.zero_le _, fun _ => Nat.le_refl 0⟩
-      | cons y ys ih =>
-        intro hn hy
-        have hn' := List.nodup_cons.mp hn
-        have ih := ih hn'.2 fun z hz => hy z (List.mem_cons_of_mem _ hz)
-        have hy0 := hy y (List.mem_cons_self ..)
-        by_cases lt : lo < y
-        · have keep : (y :: ys).filter (fun y => decide (lo < y)) = y :: ys.filter fun y => decide (lo < y) :=
-            List.filter_cons_of_pos (by simpa using lt)
-          rw [keep, List.length_cons, List.length_cons]
-          exact ⟨Nat.succ_le_succ ih.1, fun no =>
-            Nat.succ_le_succ (ih.2 fun h => no (List.mem_cons_of_mem _ h))⟩
-        · have eq : y = lo := by omega
-          subst eq
-          have keep : (y :: ys).filter (fun z => decide (y < z)) = ys.filter fun z => decide (y < z) :=
-            List.filter_cons_of_neg (by simp)
-          rw [keep, List.length_cons]
-          exact ⟨Nat.succ_le_succ (ih.2 hn'.1), fun no => absurd (List.mem_cons_self ..) no⟩
-    have upper := rest (xs.filter fun y => decide (lo < y)) (List.Pairwise.filter _ once) fun y hy => by
-      have mem := List.mem_filter.mp hy
-      exact ⟨by simpa using mem.2, (range y mem.1).2⟩
-    exact Nat.le_trans (drop xs once range).1 (Nat.succ_le_succ upper)
-
-/-- Distinct integers of a range, as many as it has, are all of it. -/
-theorem mem_of_count {lo hi i : Int} {xs : List Int} (once : xs.Nodup)
-    (range : ∀ x ∈ xs, lo ≤ x ∧ x ≤ hi) (all : (xs.length : Int) = hi - lo + 1) (low : lo ≤ i) (high : i ≤ hi) :
-    i ∈ xs := by
-  by_cases mem : i ∈ xs
-  · exact mem
-  · exfalso
-    have le := count_range (hi - lo + 1).toNat lo (i :: xs) (List.nodup_cons.mpr ⟨mem, once⟩) fun x hx => by
-      rcases List.mem_cons.mp hx with rfl | hx
-      · omega
-      · have := range x hx
-        omega
-    rw [List.length_cons] at le
-    omega
 
 /-! ## What the judgment accepts -/
 
@@ -97,15 +36,6 @@ private theorem mem_named {lo hi k : Int} {labels : List Label} :
       · cases eq
   · rintro ⟨mem, low, high⟩
     exact ⟨.int k, mem, by simp [low, high]⟩
-
-private theorem nodup_of_noRepeat : ∀ {labels : List Label}, firstRepeat labels = none → labels.Nodup
-  | [], _ => List.nodup_nil
-  | l :: rest, h => by
-    unfold firstRepeat at h
-    split at h
-    · cases h
-    · rename_i no
-      exact List.nodup_cons.mpr ⟨fun mem => no (by simpa using mem), nodup_of_noRepeat h⟩
 
 private theorem named_nodup {lo hi : Int} : ∀ {labels : List Label}, labels.Nodup → (labelsIn lo hi labels).Nodup
   | [], _ => List.nodup_nil
@@ -146,7 +76,7 @@ private theorem covered {t : T} {arms : List (List Label)} {hasElse : Bool}
   cases rep : firstRepeat arms.flatten with
   | some l => rw [rep] at ok; simp at ok
   | none =>
-    refine ⟨nodup_of_noRepeat rep, fun no => ?_⟩
+    refine ⟨MatchArms.distinct rep, fun no => ?_⟩
     subst no
     rw [rep] at ok
     simp only at ok
@@ -206,96 +136,10 @@ theorem armSelects_of_covered (exact_ : TypeValuesExact tc r) {t : T} {arms : Li
       rw [is]
       simp [Label.selects]
     · obtain ⟨i, is, low, high⟩ := facts.1 lo hi range
-      have mem := mem_of_count (named_nodup (covered ok).1) (fun x hx => (mem_named.mp hx).2) count low high
+      have mem := MatchArms.full (named_nodup (covered ok).1) (fun x hx => (mem_named.mp hx).2) count low high
       refine select _ (mem_named.mp mem).1 ?_
       rw [is]
       simp [Label.selects]
-
-/-- Of arms whose labels are distinct, at most one holds a given label. -/
-private theorem one_arm {l : Label} : ∀ {arms : List (List Label)}, arms.flatten.Nodup →
-    (∀ sel : Label → Bool, (∀ m ∈ arms.flatten, sel m = true → m = l) →
-      (arms.filter fun ls => ls.any sel).length ≤ 1)
-  | [], _, _, _ => Nat.zero_le _
-  | ls :: rest, once, sel, only => by
-    rw [List.flatten_cons] at once only
-    have parts := List.nodup_append.mp once
-    have ih := one_arm parts.2.1 sel fun m hm => only m (List.mem_append_right _ hm)
-    by_cases hit : ls.any sel = true
-    · rw [List.filter_cons_of_pos (p := fun ls : List Label => ls.any sel) hit, List.length_cons]
-      have none_ : rest.filter (fun ls => ls.any sel) = [] := by
-        cases eq : rest.filter (fun ls => ls.any sel) with
-        | nil => rfl
-        | cons x xs =>
-          exfalso
-          have mem : x ∈ rest.filter (fun ls => ls.any sel) := by rw [eq]; exact List.mem_cons_self ..
-          obtain ⟨hx, hsel⟩ := List.mem_filter.mp mem
-          obtain ⟨m, hm, sm⟩ := List.any_eq_true.mp hsel
-          obtain ⟨k, hk, sk⟩ := List.any_eq_true.mp hit
-          have hm' : m ∈ rest.flatten := List.mem_flatten.mpr ⟨x, hx, hm⟩
-          have em := only m (List.mem_append_right _ hm') sm
-          have ek := only k (List.mem_append_left _ hk) sk
-          exact parts.2.2 k hk m hm' (ek.trans em.symm)
-      rw [none_]
-      exact Nat.le_refl 1
-    · rw [List.filter_cons_of_neg (p := fun ls : List Label => ls.any sel) hit]
-      exact ih
-
--- spec ERR-2 587a2adbc729761c
-theorem matchSelectsExactlyOne : MatchSelectsExactlyOne := by
-  intro T P _ _ tc r t arms hasElse v exact_ typed ok fit
-  have facts := exact_ t v fit
-  have some_ := armSelects_of_covered exact_ ok fit
-  -- Every label that selects the value is one label.
-  have only : ∃ l : Label, ∀ m ∈ arms.flatten, m.selects (r.variantOf t v) v.intValue = true → m = l := by
-    cases vars : TypeSys.variants t with
-    | some vs =>
-      obtain ⟨n, is, _⟩ := facts.2.1 vs vars
-      refine ⟨.variant n, fun m mem sel => ?_⟩
-      have ty := typed m mem
-      cases m with
-      | variant k =>
-        rw [is] at sel
-        simp only [Label.selects, beq_iff_eq] at sel
-        rw [sel]
-      | int k => simp [Label.ofType, vars] at ty
-    | none =>
-      cases range : TypeSys.intRange t with
-      | none =>
-        refine ⟨.int 0, fun m mem _ => ?_⟩
-        have ty := typed m mem
-        cases m <;> simp [Label.ofType, vars, range] at ty
-      | some b =>
-        obtain ⟨i, is, _, _⟩ := facts.1 b.1 b.2 range
-        refine ⟨.int i, fun m mem sel => ?_⟩
-        have ty := typed m mem
-        cases m with
-        | variant k => simp [Label.ofType, vars] at ty
-        | int k =>
-          rw [is] at sel
-          simp only [Label.selects, beq_iff_eq] at sel
-          rw [sel]
-  obtain ⟨l, only⟩ := only
-  have atMost := one_arm (covered ok).1 _ only
-  unfold armsSelecting
-  simp only
-  generalize count : (arms.filter fun ls => ls.any fun l => l.selects (r.variantOf t v) v.intValue).length = n
-    at atMost ⊢
-  have cases_ : n = 0 ∨ n = 1 := by omega
-  rcases cases_ with zero | one
-  · subst zero
-    cases hasElse with
-    | true => rfl
-    | false =>
-      exfalso
-      unfold armSelects at some_
-      rw [Bool.or_false] at some_
-      obtain ⟨ls, mem, sel⟩ := List.any_eq_true.mp some_
-      have : ls ∈ arms.filter fun ls => ls.any fun l => l.selects (r.variantOf t v) v.intValue :=
-        List.mem_filter.mpr ⟨mem, sel⟩
-      rw [List.eq_nil_of_length_eq_zero count] at this
-      cases this
-  · subst one
-    cases hasElse <;> rfl
 
 /-! ## The dispatches at typed values -/
 
@@ -316,15 +160,16 @@ theorem matchDefined {pt : P} {act : ActId} {t : T} {arms : List (List Label)} {
     (ok : err2Check t arms hasElse = none) (row : MatchRow c r pt act t arms hasElse ev sel)
     (typed : HandsTyped tc t ev reach store) {why : String}
     (stuck : execRow reach (Code.rowAt c pt act) store [] = .stuck why) : ¬ L6Stuck why := by
-  obtain ⟨is, _, noArm, ends⟩ := row
+  obtain ⟨is, _, ends⟩ := row
   rw [is] at stuck
   rcases typed with ⟨q, v, ⟨middle, events, passes⟩, fit⟩ | ⟨why', excluded, at_⟩
   · rw [passes sel] at stuck
-    rcases ends (q, .owned v) with none_ | ends
-    · have no := noArm q v none_
+    rcases ends_stuck (ends (q, .owned v)) stuck with (⟨_, w, same, no⟩ | h) | h
+    · cases (show Held.owned v = .owned w from same)
       rw [armSelects_of_covered exact_ ok fit] at no
       cases no
-    · rcases ends_stuck ends stuck with h | h <;> exact h
+    · exact h
+    · exact h
   · rw [at_ sel] at stuck
     cases stuck
     exact excluded
