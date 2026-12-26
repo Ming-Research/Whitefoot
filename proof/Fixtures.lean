@@ -288,6 +288,7 @@ import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
+import Fixtures.TypedWalks
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
