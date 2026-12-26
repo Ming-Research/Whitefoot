@@ -98,7 +98,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
     (legs : Legs (R.symbolic src) H End p made gone d) {st : State (R.setting src)}
     (state : R.stateAt src p = some st) : st.actsFormed made = true := by
-  have one : ∀ {q : SPt} {now : List (Act (R.setting src))}, Enters (R.symbolic src) p (made ++ now) q →
+  have one : ∀ {q : SPt} {now : List (Act (R.setting src))}, TransfersInto (R.symbolic src) p (made ++ now) q →
       st.actsFormed made = true := by
     intro q now enters
     obtain ⟨T, there⟩ := enters_stated stays state enters
