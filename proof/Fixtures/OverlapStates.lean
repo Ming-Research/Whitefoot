@@ -663,6 +663,19 @@ def movedDiffers (view : Machine SourcePt → Machine SourcePt) : Option (List D
   (DeclaredPlaces.treeOf movedText).map fun tree =>
     { subject tree (some [{ fn := "main", first := [5], count := 2 }]) with view }.differs
 
+/-! ### A reference to a local of an ended block -/
+
+/-- The arrivals the edges of the source do not lead to in a reading of a
+program's run: the position, and whether the arrival begins a site. -/
+def unled (source : String) (view : Machine SourcePt → Machine SourcePt) : List (SPos × Bool) :=
+  match DeclaredPlaces.treeOf source with
+  | none => []
+  | some tree => ({ subject tree with view }.steps.filter (·.value.isNone)).map fun s =>
+      (s.here.frame.point.pos, s.here.launch)
+
+/-- `endedLocal` in `main`. -/
+def endedOutside : String := text [] (["  let x = 0_u64;", "  let y = x;"] ++ endedLocal "y" "x")
+
 /-! ### Readings that are refused -/
 
 /-- The trace where the launch's binding of a given reference is the reaching
@@ -726,6 +739,16 @@ def refusedFor (source what : String) (names : List String) (view : Machine Sour
     refusedFor throughText "holds" [entryName "r"] (exchanging fun w own n =>
       if (w.outer.any fun e => entryName e.1 == n) then own else w.home own n) ++
     refusedFor loopOfThree "holds" ["i"] keepsLower ++
+    -- The arrivals read here have no history, in which the block's end would end
+    -- the reference, so no reading leads out of the block; the launch and what
+    -- follows it are led to.
+    (if unled endedOutside Machine.asSource == [([5], false)] && unled endedInside Machine.asSource == [([2, 0, 4], false)]
+      then [] else [s!"after an ended block: {unled endedOutside Machine.asSource}, {unled endedInside Machine.asSource}"]) ++
+    ([(endedOutside, [5]), (endedInside, [2, 0, 4])].filterMap fun (source, p) =>
+      let scoped := exchanging fun w own n =>
+        if w.outer.any fun e => e.1 == n || entryName e.1 == n then w.home own n else own
+      if (unled source scoped).contains (p, true) then none
+      else some "a reading by the names in scope alone is not refused at a launch after an ended block") ++
     (if loopRefused Machine.asSource betweenStatements == ([], 0) then [] else ["the loop is refused as it is read"]) ++
     (if (loopRefused keepsLower betweenStatements).1.contains (leavePhase 1) then []
       else ["a loop left with its binder at the lower endpoint is not refused"]) ++
