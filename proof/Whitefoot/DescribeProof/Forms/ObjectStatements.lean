@@ -43,7 +43,7 @@ theorem object_dispatched (object : objectOf prm src e = some (op, as)) : dispat
   unfold objectOf at object
   split at object
   · next ck kids =>
-    unfold dispatchedExpr
+    unfold dispatchedExpr scrutineeThrough?
     simp [kids]
   · cases object
 
@@ -115,8 +115,8 @@ theorem object_shaped (grown : Grown pi.stmt) (next : pi.next = followingWith fn
         List.mem_cons_self))) _ _ rfl
     have inner : (Tree.node v cs).kids.find? (·.prod == "expr") = some e := by
       simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
-      rcases right with rfl | rfl | rfl | rfl <;>
-        simpa [rowExprs, lets, kids, letRights, Tree.prod, Tree.kids] using mem
+      rw [eq] at mem
+      rcases right with rfl | rfl | rfl | rfl <;> simpa [rowExprs, letRights, Tree.prod, Tree.kids] using mem
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
     rcases right with rfl | rfl | rfl | rfl
     · have noValue : valueForm? pi.stmt = none := by simp [valueForm?, kids, Tree.prod]
@@ -139,13 +139,15 @@ theorem object_shaped (grown : Grown pi.stmt) (next : pi.next = followingWith fn
       simp only [stmtEdges, early0, test, lets, form, passed, declared, none_, Option.getD_none, Option.any_none,
         Bool.false_eq_true, ↓reduceIte]
     · have tests : valueForm? pi.stmt = some (.node "value_match" cs) := by
-        simp [valueForm?, lets, kids, Tree.prod]
+        rw [eq]
+        simp [valueForm?, Tree.prod, Tree.kids]
       have test : testKind? pi.stmt = some "match_stmt" := by simp [testKind?, tests, Tree.prod]
       refine absurd ?_ some_
       simp only [stmtEdges, early0, test, tests, inner, declared, object_dispatched object, none_, Option.getD_some,
         ↓reduceIte]
     · have tests : valueForm? pi.stmt = some (.node "value_if" cs) := by
-        simp [valueForm?, lets, kids, Tree.prod]
+        rw [eq]
+        simp [valueForm?, Tree.prod, Tree.kids]
       have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, tests, Tree.prod]
       refine absurd ?_ some_
       simp only [stmtEdges, early0, test, tests, inner, declared, none_, Option.getD_some, ↓reduceIte]
