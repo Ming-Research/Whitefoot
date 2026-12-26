@@ -1694,9 +1694,10 @@ theorem underRow_of_entry {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : Li
   | state y => unfold underRow; rw [resolved, root]; rfl
 
 /-- Whether an access is of the word `cap` of segmented storage. The word holds
-the run's element total, which the draft calls the run's `len`, and forming
-`&s^.all` reads it (`StepR.positionWords`). The word `cap` of any other storage
-is its capacity, which `len` does not name. -/
+the run's element total. Forming `&s^.all` reads it (`StepR.positionWords`), and
+the draft counts that read as one of the run's `len` [REF-4], which is itself
+the number of segments. The word `cap` of any other storage is its capacity,
+which no read of `len` stands for. -/
 def SAccess.ofTotal (c : Ctx Ty) (a : SAccess Ty) : Bool :=
   a.place.any fun p => p.lengthBeside.isSome &&
     (c.body.placeTy c.tc { p with steps := p.steps.dropLast }).any c.tc.segmented

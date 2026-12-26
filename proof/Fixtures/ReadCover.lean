@@ -276,8 +276,9 @@ def capacityPassed : Both :=
 def rowVerdicts (x : ViewsFixture.Both) : List String × Bool × List String :=
   (x.refusedBy, rowsCover x.tc x.pr x.low.prog, (verdicts x).2.1)
 
-/- The word `cap` of a ring is its capacity, which `r.len` does not name, though
-the word holds a run's length in segmented storage. A view that says `r.len` is
+/- The word `cap` of a ring is its capacity, which `r.len` does not name. Only
+in segmented storage, where the word holds the element total, is its read counted
+as one of `len` [REF-4]. A view that says `r.len` is
 read is not one of the program, and a row that says so does not cover it. -/
 #eval expectNone "a ring's capacity read under a row that names it" (capacity ("cap", Layout.cap)).failures
 #eval expectEq "a ring's capacity read, its length named"
