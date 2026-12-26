@@ -45,7 +45,7 @@ theorem value_side {s v : Tree} (form : valueForm? s = some v) :
 theorem found_prod {l : List Tree} {p : String} {k : Tree} (h : l.find? (·.prod == p) = some k) : k.prod = p := by
   simpa using List.find?_some h
 
-theorem let_expr {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
+theorem let_evaluates {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
     ∃ k ∈ s.kids, k.prod ∈ sideNames ∧ sideExpr k = some e := by
   cases h with
   | @tuple c _ _ call =>
@@ -68,7 +68,7 @@ theorem let_expr {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
   | alone other => simp [kind] at other
   | returned other => simp [kind] at other
 
-theorem other_expr {s e : Tree} (kind : s.prod ≠ "let_stmt") (h : RowCall s e) : otherExpr s = some e := by
+theorem other_evaluates {s e : Tree} (kind : s.prod ≠ "let_stmt") (h : RowCall s e) : otherExpr s = some e := by
   cases h with
   | tuple is => exact absurd is kind
   | value is => exact absurd is kind
@@ -84,11 +84,11 @@ theorem other_expr {s e : Tree} (kind : s.prod ≠ "let_stmt") (h : RowCall s e)
 theorem rowCall_same {s x y : Tree} (one : s.prod = "let_stmt" → sideCount s.kids ≤ 1) (hx : RowCall s x)
     (hy : RowCall s y) : x = y := by
   by_cases kind : s.prod = "let_stmt"
-  · obtain ⟨k, mem, side, is⟩ := let_expr kind hx
-    obtain ⟨k', mem', side', is'⟩ := let_expr kind hy
+  · obtain ⟨k, mem, side, is⟩ := let_evaluates kind hx
+    obtain ⟨k', mem', side', is'⟩ := let_evaluates kind hy
     obtain rfl := one_side (one kind) mem mem' side side'
     exact Option.some.inj (is.symm.trans is')
-  · exact Option.some.inj ((other_expr kind hx).symm.trans (other_expr kind hy))
+  · exact Option.some.inj ((other_evaluates kind hx).symm.trans (other_evaluates kind hy))
 
 /-- The call a row's expression is, is one the row's statement holds of its
 own. -/
