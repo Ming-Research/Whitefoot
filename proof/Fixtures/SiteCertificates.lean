@@ -52,6 +52,10 @@ def outer : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", 
 /-- `r` leads to the run of all its elements. -/
 def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c[0_u64..64_u64];"]
 
+/-- `r` leads to `c`, or to `d` where the branch is taken. -/
+def either : List String := outer ++ ["  let d = array_filled::<u64, 64>(value: 0_u64);", "  if count == 0_u64 {",
+  "    set r = &d;", "  }"]
+
 /-- An access as the source writes it: whether it writes, the binding it goes
 to and what it indexes that by. -/
 def accessText (a : FootAccess SitePlace) : String :=
@@ -64,6 +68,7 @@ def accessText (a : FootAccess SitePlace) : String :=
       let offsets := p.offsets.map fun
         | .lit n => toString n
         | .value x _ | .captured x .. => named x
+        | .header _ x _ n => s!"{named x} {n}"
       root ++ String.join (offsets.map fun o => "[" ++ o ++ "]")
   (if a.use.writes then "write " else "read ") ++ place
 
@@ -120,6 +125,12 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i" "r") (first := run), [("holds", true)]),
   ("one element of a run", fill [] ["set r^[0_u64] = i;"] (first := run),
     [("PAR-3: write c[0][64][0], write c[0][64][0]", false)]),
+  ("the binder's element through a reference that a branch has rebound",
+    fill [] (guarded "i" "r") (first := either), [("holds", true)]),
+  ("a row's first element through it, by its step",
+    fill row ("let o = words * i;" :: guarded "o" "r") (first := either), [("holds", true)]),
+  ("one element through it", fill [] ["set r^[0_u64] = i;"] (first := either),
+    [("PAR-3: write c[0], write c[0]", false)]),
   ("the binder's element of a parameter that is a run",
     fill [] (guarded "i") (clause := ["  requires 64_u64 <= a^.len;"]) (of := "&[u64]"), [("holds", true)]),
   ("one element of such a parameter",
