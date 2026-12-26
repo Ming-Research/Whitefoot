@@ -253,6 +253,8 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
   words t s z known word := by
     obtain ⟨rfl, _⟩ := ownType_spec known
     exact word
+  one t u s first second := by
+    rw [(ownType_spec first).1, (ownType_spec second).1]
 
 end ChapterInput
 end Kernel

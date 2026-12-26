@@ -57,12 +57,15 @@ theorem owned_below {s t : Store} {w d : Place} (same : t.get? w = s.get? w) (ab
 
 section Body
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits}
 
 /-- Each value above a place a reference of the caller holds has its tag after a
 call that ran a body, where the reference is valid before the call and after it. -/
-theorem body_tags (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    {ms prior : List (Machine SourcePt)} (ex : Execution (R.code src) env ms) (sub : prior <:+ ms) {s : StrandId}
+theorem body_tags (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (sub : prior <:+ ms) {s : StrandId}
     {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
     {passed : List (String × Held)} {dests : List Place}

@@ -18,7 +18,8 @@ open DescribeProof Others FrameStep StepHeads
 
 section Source
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits}
 
 /-- An activation below one the counts have numbered is one they have numbered. -/
 theorem allocated_below {P : Type} {m : Machine P} {a b : ActId} (h : Allocated m b) (same : a.1 = b.1)
@@ -65,8 +66,10 @@ theorem suffix_reaches {C P : Type} [Code C P] {c : C} {env : Env} {x : Machine 
 to the machine `atEnd` in which the call ended, each value strictly above a place
 to which a reference the activation held refers keeps its head, where the
 reference is valid at the end. -/
-theorem called_heads (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    {ms prior : List (Machine SourcePt)} (ex : Execution (R.code src) env ms) (sub : prior <:+ ms) {s : StrandId}
+theorem called_heads (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (sub : prior <:+ ms) {s : StrandId}
     {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
     {passed : List (String × Held)} {dests : List Place}
@@ -84,20 +87,20 @@ theorem called_heads (h : DescribePremises w permits src env) (free : RaceFreeRu
   have reachEnd := newest_reached (execution_suffix ms n later ex within)
   have reachedMade := (owned_reached h free reachMade).1
   have reachedEnd := (owned_reached h free reachEnd).1
-  have invMade : Inv made := inv_reaches reachMade (inv_start (R.code src))
-  have invEnd : Inv n := inv_reaches reachEnd (inv_start (R.code src))
+  have invMade : Inv made := inv_reaches reachMade (inv_start (R.started src start received))
+  have invEnd : Inv n := inv_reaches reachEnd (inv_start (R.started src start received))
   obtain ⟨quiet, allocated⟩ := called_quiet h free ex sub (c := .call entry passed dests resume) trivial row before after
   -- The last row of the call puts no reference into a binding of the caller.
   have other : act ≠ top.act := by
     intro eq
     refine row.last n later before after top ?_ ready
     rw [read_ready h free reachEnd ready, eq]
-  have closing : RunningFrame (R.code src) env n s under top := by
+  have closing : RunningFrame (R.started src start received) env n s under top := by
     obtain ⟨live, st, found, _, pending, mode, rest, stack⟩ := ready
     obtain rfl := Option.some.inj (running.symm.trans found)
     exact ⟨reachEnd, live, found, pending, mode, rest, stack⟩
   have quiet : FrameSteps.Quiet act made.trace (n.afterRow s last events').trace :=
-    quiet.trans (FrameSteps.row_quiet (R := w.realized src env) reachedEnd closing ran s other)
+    quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
   -- The execution takes one machine to the other.
   have path : StepHeads.Path made n := by
     refine reaches_heads (suffix_reaches (earlier := earlier) later n (execution_suffix ms n later ex within) ?_) invMade

@@ -26,7 +26,9 @@ converse of the parts.
 
 - `parts`: a field, or a payload field of the variant the value holds.
 - `slots`: an element, or a map's entry.
-- `words`: a word a reference may refer to [TYPE-2]. -/
+- `words`: a word a reference may refer to [TYPE-2].
+- `one`: no two types of the setting are one type of chapter 7, so the type steps lead to
+  is the one a parameter's reference names. -/
 structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (ownType : σ.Ty → Option Ty) : Prop where
   parts : ∀ (t : σ.Ty) (s v : Ty) (w : Owned) (i : Nat), ownType t = some s →
     (tc.primitive s || tc.handle s) = false → tc.elem s = none → partTy tc s w i = some v →
@@ -35,6 +37,7 @@ structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (ownType : σ.Ty �
     (tc.primitive s || tc.handle s) = false → tc.elem s = some v →
     ∃ u, ownType u = some v ∧ TypeStep σ tag t [Layout.slots, k] u
   words : ∀ (t : σ.Ty) (s : Ty) (z : Path), ownType t = some s → wordPath tc s z = true → σ.word t z = true
+  one : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s → t = u
 
 theorem tagsAt_below (st : Store) (q : Place) (a : Path) :
     tagsAt st (q.below a) = fun r => tagsAt st q (a ++ r) := by

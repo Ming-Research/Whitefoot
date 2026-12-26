@@ -267,13 +267,16 @@ end Step
 
 section Source
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits}
 
 /-- An activation of the caller's strand that the store had when the caller
 called one with a body is in the store of a later machine that runs, before
 which the caller executed no row again. -/
-theorem called_live (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    {ms prior : List (Machine SourcePt)} (ex : Execution (R.code src) env ms) (sub : prior <:+ ms) {s : StrandId}
+theorem called_live (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (sub : prior <:+ ms) {s : StrandId}
     {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
     {passed : List (String × Held)} {dests : List Place}
@@ -281,8 +284,8 @@ theorem called_live (h : DescribePremises w permits src env) (free : RaceFreeRun
     {n : Machine SourcePt} {later : List (Machine SourcePt)} (before : (n :: later) <:+ prior)
     (after : earlier.length < later.length) (live : n.ended = none) {a : ActId} (mine : a.1 = act.1)
     (there : a ∈ made.store.acts) : a ∈ n.store.acts := by
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
+      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => owned_reached h free reach
   have within := before.trans sub
   have exn := execution_suffix ms n later ex within
   have inside : (made :: earlier) <:+ (n :: later) := by
@@ -305,13 +308,16 @@ theorem called_live (h : DescribePremises w permits src env) (free : RaceFreeRun
   have on : act.1 = s := by
     rw [← own]
     exact (ExitHistory.frame_ids reached going mem g top).trans sid
+  by_cases outer : CallerAct (w.realized src env start received) a
+  · -- The activation of the entry's caller is in every store.
+    exact (FrameReach.lends_reaches (newest_reached exn) outer).2.1
   -- The activation is on the caller's stack when it calls.
   have listed : a ∈ act :: callers.map (·.act) := by
     have count := (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
       (h.ownership.starts free) reached run).resolve_right fun ended => by
         rw [going] at ended
         cases ended.1
-    obtain ⟨y, hy, id, covers⟩ := count.cover a there
+    obtain ⟨y, hy, id, covers⟩ := (count.cover a there).resolve_left outer
     have same : y = strand := by
       have look := OtherRoots.strand_of reached hy
       rw [← id, mine, on] at look
@@ -331,7 +337,7 @@ theorem called_live (h : DescribePremises w permits src env) (free : RaceFreeRun
   have first : ∃ X, n1.strand? s = some X ∧ (act :: callers.map (·.act)) <:+ stackActs X := by
     by_cases mine : from_ = .strand s
     · subst mine
-      have from_ := RootsLive.step_from (R := w.realized src env) good reach found step
+      have from_ := RootsLive.step_from (R := w.realized src env start received) good reach found step
       obtain ⟨n', e, control, eq⟩ := rowStep_of_stepFrom from_ pending mode frames row.row
       have set_ : ∀ {X : Strand SourcePt},
           n'.strands = Strands.setL (made.afterRow s store events).strands X → X.id = s → n1.strand? s = some X := by
@@ -351,7 +357,7 @@ theorem called_live (h : DescribePremises w permits src env) (free : RaceFreeRun
         rw [frames, ← own]
         exact List.suffix_refl _
       · have away : ¬ strand.atHost := ready_away row.ready found
-        exact absurd ((record_kept reached found mine (not_supplied (R := w.realized src env) found away step) step
+        exact absurd ((record_kept reached found mine (not_supplied (R := w.realized src env start received) found away step) step
           running).trans found) stays
   obtain ⟨Y, found', kept⟩ := below_kept first later n exn live sub1
     (fun x rest sub' size f own' ready => row.last x rest ((sub'.trans (List.suffix_cons _ _)).trans before)
