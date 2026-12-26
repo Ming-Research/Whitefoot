@@ -55,8 +55,8 @@ theorem on (h : Emptied x t s) {r : Root} (there : (s.root? r).isSome = true) : 
   ⟨fun q e => by rw [e]; exact h.agrees there, fun _ _ _ => by rw [h.acts]⟩
 
 theorem keeps (h : Emptied x t s) : KeepsComplete s t where
-  kept p y got _ := ((h.on (root_some got)).get? p.path rfl).symm.trans got
-  leaves p y z got there _ :=
+  kept p _ got _ := ((h.on (root_some got)).get? p.path rfl).symm.trans got
+  leaves p _ _ got there _ :=
     Option.some.inj ((got.symm.trans ((h.on (root_some got)).get? p.path rfl)).trans there)
 
 theorem setRoot (h : Emptied x t s) (r : Root) (w : Option Held) : Emptied x (t.setRoot r w) (s.setRoot r w) where
