@@ -402,7 +402,7 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
 pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
     let mut former = Former::new(env);
     let failure = former.define(node, &[], false).err()?;
-    if matches!(failure.kind, FailureKind::Preceded(_)) && former.stands_for(node, failure.node).unwrap_or(false) {
+    if matches!(failure.kind, FailureKind::Preceded { .. }) && former.stands_for(node, failure.node).unwrap_or(false) {
         return None;
     }
     Some(failure.at(env.tree(), node))
@@ -427,7 +427,7 @@ struct Failure {
 enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
-    Preceded(&'static str),
+    Preceded { rule: &'static str, run: bool },
     Untyped(Option<(CheckedType, CheckedType)>),
     Rangeless(CheckedType),
     Unsupported(Limit),
@@ -441,10 +441,10 @@ impl Failure {
             kind: FailureKind::Refused(reason),
         }
     }
-    fn preceded(node: NodeId, rule: &'static str) -> Self {
+    fn preceded(node: NodeId, rule: &'static str, run: bool) -> Self {
         Self {
             node: Some(node),
-            kind: FailureKind::Preceded(rule),
+            kind: FailureKind::Preceded { rule, run },
         }
     }
     fn unsupported(node: NodeId, limit: Limit) -> Self {
@@ -469,7 +469,7 @@ impl Failure {
             node: Some(node),
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
-                Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
+                Unanswered::Preceded(rule) => FailureKind::Preceded { rule, run: false },
                 Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
                     FailureKind::Untyped(Some((expected, found)))
                 }
@@ -500,7 +500,7 @@ impl Failure {
         match self.kind {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
-            FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
+            FailureKind::Preceded { rule, run } => FormationFailure::Preceded { node, rule, run },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
             FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
@@ -2015,9 +2015,8 @@ impl Former<'_> {
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
-            Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
-                Err(Failure::preceded(place, "TYPE-7"))
-            }
+            Selected::Holder { range: run, .. } => Err(Failure::preceded(place, "TYPE-7", run)),
+            Selected::Run(_) | Selected::Pages(_) => Err(Failure::preceded(place, "TYPE-7", true)),
         }
     }
 

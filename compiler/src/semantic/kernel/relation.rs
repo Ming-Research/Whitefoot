@@ -691,8 +691,9 @@ pub(crate) enum FormationFailure {
     /// rejection there [DIAG-4] and REL-5 cites nothing: a reference not
     /// followed by `^`, or a run or a window's pages read whole rather than
     /// by an element or a measure, which TYPE-7 rejects at the complete
-    /// place.
-    Preceded { node: NodePath, rule: &'static str },
+    /// place. `run` says that what is read whole there is a run, named by the
+    /// reference or selected, and no one value.
+    Preceded { node: NodePath, rule: &'static str, run: bool },
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7]: at the operation, or at the operand whose type is not
     /// the row's, with the type the row takes there and the operand's.

@@ -2461,7 +2461,7 @@ impl<'unit> DeclarationInventory<'unit> {
             SemanticRule::Type7,
             place,
             SemanticIssueKind::RangeReferentUse {
-                mechanical_fix: "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange",
+                mechanical_fix: super::super::repairs::RUN_READ_WHOLE,
             },
         )
     }

@@ -18,7 +18,13 @@ pub(in crate::semantic::check) fn array_range_argument(place: &str) -> String {
 
 /// [TYPE-7] the reference variable `name` stands where its referent is read.
 pub(in crate::semantic::check) fn dereference(name: &str) -> String {
-    format!("write `{name}^`")
+    dereference_before(name, "")
+}
+
+/// [TYPE-7] the reference variable `name` stands where its referent is read,
+/// before the `steps` below it.
+pub(in crate::semantic::check) fn dereference_before(name: &str, steps: &str) -> String {
+    format!("write `{name}^{steps}`")
 }
 
 /// [TYPE-7] `move name` stands where a copy of the referent is required.

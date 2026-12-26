@@ -69,9 +69,11 @@ pub(super) struct Shadow {
     record: Option<Recorded>,
     /// The draft's rejection of a refused form, under the draft's rules.
     draft: Option<DraftStop>,
-    /// The place [TYPE-7] rejects, which the draft defines before [REL-5] and
-    /// which is the one such rule the formation finds itself.
-    preceded: Option<SemanticLocation>,
+    /// The rejection of the place [TYPE-7] rejects, which the draft defines
+    /// before [REL-5] and which is the one such rule the formation finds
+    /// itself. It stands for an active rejection of how the relation is
+    /// written, whose own reason may be of a form the draft admits.
+    preceded: Option<CheckStop>,
     /// Whether the relation is refused at a concrete instance of its generic
     /// declaration, where it states nothing [REL-3].
     inactive: bool,
@@ -209,10 +211,7 @@ impl Shadow {
         }
         match (self.draft, self.preceded, active) {
             (Some(draft), _, active) if !draft.yields_to(&active) => Err(draft.stop),
-            (_, Some(location), Err(CheckStop::Issue(mut issue))) if issue.unformed.is_some() => {
-                (issue.rule, issue.location, issue.unformed) = (SemanticRule::Type7, location, None);
-                Err(CheckStop::Issue(issue))
-            }
+            (_, Some(stop), Err(CheckStop::Issue(issue))) if issue.unformed.is_some() => Err(stop),
             (_, _, active) => active,
         }
     }
@@ -326,14 +325,14 @@ impl Checker<'_, '_> {
             Err(FormationFailure::Unsupported { node, .. }) => Some(node.clone()),
             _ => None,
         };
+        let preceded = match &new {
+            Err(FormationFailure::Preceded { node, run, .. }) if draft => Some(self.implicit_read(node, *run)),
+            _ => None,
+        };
         let draft = if draft && symbolic {
             self.draft_rejection(site.site, &new, text.oversized)
         } else {
             None
-        };
-        let preceded = match &new {
-            Err(FormationFailure::Preceded { node, .. }) => self.types.declarations.source_location(node).ok(),
-            _ => None,
         };
         let record = if recording {
             // The same scope under every other site's environment, which
@@ -639,7 +638,11 @@ impl Checker<'_, '_> {
             });
             return Err(match rangeless {
                 Some(stop) => stop,
-                None => match self.definition_not_formed(formations.map(|(failure, _)| failure), stop) {
+                None => match self.definition_not_formed(
+                    &definition_site(context, bindings, Site::Requires),
+                    formations.map(|(failure, _)| failure),
+                    stop,
+                ) {
                     Some(stop) => stop,
                     None => return Ok(None),
                 },
@@ -672,24 +675,38 @@ impl Checker<'_, '_> {
             .map(Some)
     }
 
-    /// The draft's [REL-5] rejection of a contract definition the new
-    /// formation refuses in a requirement and in a postcondition, for the
-    /// active one's `stop` that says no more than that it is not formed. The
-    /// place is a requirement, whose roots a definition reads [REL-3].
-    fn definition_not_formed(&self, failures: [Option<FormationFailure>; 2], stop: &CheckStop) -> Option<CheckStop> {
+    /// The draft's rejection of a contract definition the new formation gives
+    /// no value in a requirement nor in a postcondition, for the active one's
+    /// `stop` that says no more than that it is not formed: [TYPE-7]'s of a
+    /// reference or a run read whole, else [REL-5]'s of a refused form. The
+    /// place is the requirement `site`, whose roots a definition reads
+    /// [REL-3]. A form refused at a concrete instance alone states nothing
+    /// there, and is not rejected.
+    fn definition_not_formed(
+        &self,
+        site: &RelationSite<'_>,
+        failures: [Option<FormationFailure>; 2],
+        stop: &CheckStop,
+    ) -> Option<CheckStop> {
         let CheckStop::Issue(issue) = stop else {
             return None;
         };
+        if issue.unformed.is_none() {
+            return None;
+        }
+        if let Some(FormationFailure::Preceded { node, run, .. }) = &failures[0] {
+            return Some(self.implicit_read(node, *run));
+        }
         // How a definition of too many nodes is made smaller is chosen where
         // a clause names it.
         let refused = |failure: &Option<FormationFailure>| {
             matches!(failure, Some(FormationFailure::Refused { reason, .. }) if *reason != Refusal::TooManyNodes)
         };
-        if issue.unformed.is_none() || !failures.iter().all(refused) {
+        if !self.at_symbolic_instance(site) || !failures.iter().all(refused) {
             return None;
         }
         let [failure, _] = failures;
-        let draft = self.draft_rejection(Site::Requires, &Err(failure?), None)?;
+        let draft = self.draft_rejection(site.site, &Err(failure?), None)?;
         Some(draft.stop)
     }
 
@@ -969,6 +986,42 @@ impl Checker<'_, '_> {
             earlier: reason.earlier_rules(),
             typing: false,
         })
+    }
+
+    /// [TYPE-7]'s rejection of the place at `node`, or the place `node` is a
+    /// step of: a reference not followed by `^`, or, where `run`, a run read
+    /// whole, which a reference names or `^` selects.
+    fn implicit_read(&self, node: &crate::NodePath, run: bool) -> CheckStop {
+        let tree = &self.types.declarations.tree;
+        let invalid = || CheckStop::Compiler(SemanticCompilerFailure::InvalidCanonicalTree);
+        let mut at = tree.node_with_path(node);
+        while let Some(step) = at
+            && !matches!(tree.production(step), Ok(Production::Place))
+        {
+            at = tree.parent(step).ok().flatten();
+        }
+        let Some(place) = at else {
+            return invalid();
+        };
+        let Ok(Some(pbase)) = tree.first_child_with(place, Production::Pbase) else {
+            return invalid();
+        };
+        let (Ok(name), Ok(written)) = (tree.source_spelling(pbase), tree.source_spelling(place)) else {
+            return invalid();
+        };
+        let steps = written.strip_prefix(&name).unwrap_or_default();
+        let kind = match (run, steps) {
+            (true, "") => SemanticIssueKind::MissingDereference {
+                mechanical_fix: format!("read one element of the run, such as `{name}^[i]`, or its length `{name}^.len`"),
+            },
+            (true, _) => SemanticIssueKind::RangeReferentUse {
+                mechanical_fix: super::repairs::RUN_READ_WHOLE,
+            },
+            (false, _) => SemanticIssueKind::MissingDereference {
+                mechanical_fix: super::repairs::writer_references::dereference_before(&name, steps),
+            },
+        };
+        self.types.declarations.issue_value(SemanticRule::Type7, place, kind)
     }
 
     /// The rejection of the range step at `node` over a base of type `base`,

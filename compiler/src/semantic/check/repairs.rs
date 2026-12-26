@@ -145,6 +145,9 @@ pub(super) const fn relation_too_large(form: Oversized, place: super::super::Rel
     })
 }
 
+/// [TYPE-7] a run read whole.
+pub(super) const RUN_READ_WHOLE: &str = "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange";
+
 /// [REF-4] a relation's range step over a base that is no run of elements.
 pub(super) const RANGE_STEP_OVER_NO_RUN: &str = "delete the range step: a relation reads the value itself, or a field, an element or a measure its type has";
 
