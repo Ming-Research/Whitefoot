@@ -497,66 +497,81 @@ def JoinReachesStart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine S
 its block [WAIT-3]. -/
 def JoinsReachTheirStarts : Prop := OfEntries JoinReachesStart
 
-/-- What the callee of a returned call guarantees (`ResultGiven`), whatever
-arrival after the call is `BodyKept`, or `JoinKept` at the join of a started
-call. -/
+/-- What the callee of a call that ran a body guarantees, whatever arrival after
+the call is `BodyKept`. -/
+def BodyGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+  ∀ made earlier g strand store events entry given dests resume,
+    CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
+  ∀ start before info after st inputs a1 args,
+    ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+    ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+      (.call entry given dests resume) a1 args →
+  ∀ a2 params result atEnd h rs,
+    BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
+      a1 args a2 params result atEnd h rs →
+    ResultGiven R src info a1 a2 params result
+
+/-- What a started call guarantees at its join, whatever arrival after it is
+`JoinKept`. -/
+def JoinGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+  ∀ made earlier g strand store events dest next,
+    CallRow R src prior s f.readAct made earlier g strand store events (.joinOne dest next) →
+  ∀ start before info after st inputs a1 args,
+    ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+  ∀ a2 params result atEnd t under n later h rs,
+    JoinKept R src prior s made earlier g store events dest next (st.applyAll before) info a1 args a2 params result
+      atEnd t under n later h rs →
+    ResultGiven R src info a1 a2 params result
+
+/-- What the callee of a returned call guarantees (`ResultGiven`). -/
 structure CalleeGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
-  body : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
-    ∀ made earlier g strand store events entry given dests resume,
-      CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
-    ∀ start before info after st inputs a1 args,
-      ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-      ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
-        (.call entry given dests resume) a1 args →
-    ∀ a2 params result atEnd h rs,
-      BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
-        a1 args a2 params result atEnd h rs →
-      ResultGiven R src info a1 a2 params result
-  joined : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
-    ∀ made earlier g strand store events dest next,
-      CallRow R src prior s f.readAct made earlier g strand store events (.joinOne dest next) →
-    ∀ start before info after st inputs a1 args,
-      ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-    ∀ a2 params result atEnd t under n later h rs,
-      JoinKept R src prior s made earlier g store events dest next (st.applyAll before) info a1 args a2 params result
-        atEnd t under n later h rs →
-      ResultGiven R src info a1 a2 params result
+  body : BodyGives R src m prior
+  joined : JoinGives R src m prior
 
 /-- #2180. -/
 def CalleesGuarantee : Prop :=
   JoinsReachTheirStarts → ReturnedReferencesValid → InPlaceCallsDescribed → OfCalls CalleeGuarantees
 
-/-- How the caller goes on after a returned call (`WayOn`): from one of the
-call's continuations, whatever arrival after the call is `BodyKept`; and at the
-join of a started call, from an arrival this gives, with the one at which the
-names of its arguments are read. -/
+/-- The caller goes on after a call that ran a body from one of the call's
+continuations, whatever arrival after the call is `BodyKept`. -/
+def BodyGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+  ∀ made earlier g strand store events entry given dests resume,
+    CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
+    PassesCall (R.symbolic src) (SPt.of g.point) →
+    ∃ start before info after,
+      SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
+      ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+        ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+          (.call entry given dests resume) a1 args →
+      ∀ a2 params result atEnd h rs,
+        BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
+          a1 args a2 params result atEnd h rs →
+        WayOn R src m prior s f start (st.applyAll before) info after a1 args a2 result
+
+/-- The caller goes on after the join of a started call from an arrival this
+gives, with the one at which the names of its arguments are read. -/
+def JoinGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+  ∀ made earlier g strand store events dest next,
+    CallRow R src prior s f.readAct made earlier g strand store events (.joinOne dest next) →
+    PassesCall (R.symbolic src) (SPt.of g.point) →
+    (R.symbolic src).opens (PointReading.statement g.point) = [] ∧
+      ∃ start before info after st inputs a1 args,
+        ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
+        ∃ a2 params result atEnd t under n later h rs,
+          JoinKept R src prior s made earlier g store events dest next (st.applyAll before) info a1 args
+            a2 params result atEnd t under n later h rs ∧
+          WayOn R src m prior s f start (st.applyAll before) info after a1 args a2 result
+
+/-- How the caller goes on after a returned call (`WayOn`). -/
 structure ReturnGoesOn (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
-  body : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
-    ∀ made earlier g strand store events entry given dests resume,
-      CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
-      PassesCall (R.symbolic src) (SPt.of g.point) →
-      ∃ start before info after,
-        SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
-        ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-          ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
-            (.call entry given dests resume) a1 args →
-        ∀ a2 params result atEnd h rs,
-          BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
-            a1 args a2 params result atEnd h rs →
-          WayOn R src m prior s f start (st.applyAll before) info after a1 args a2 result
-  joined : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
-    ∀ made earlier g strand store events dest next,
-      CallRow R src prior s f.readAct made earlier g strand store events (.joinOne dest next) →
-      PassesCall (R.symbolic src) (SPt.of g.point) →
-      (R.symbolic src).opens (PointReading.statement g.point) = [] ∧
-        ∃ start before info after st inputs a1 args,
-          ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
-          ∃ a2 params result atEnd t under n later h rs,
-            JoinKept R src prior s made earlier g store events dest next (st.applyAll before) info a1 args
-              a2 params result atEnd t under n later h rs ∧
-            WayOn R src m prior s f start (st.applyAll before) info after a1 args a2 result
+  body : BodyGoesOn R src m prior
+  joined : JoinGoesOn R src m prior
 
 /-- #2187. It takes the first half: the state after the call covers the arrival
 there because the callee's guarantees hold (`CallContinuationCovered`), and the
