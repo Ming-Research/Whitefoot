@@ -85,6 +85,9 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   primitive
     | .owned t => tc.primitive t
     | _ => false
+  scalar
+    | .owned t, v => tc.scalar t v
+    | _, _ => false
   releaseAction
     | .owned t => tc.releaseAction t
     | _ => false
@@ -402,9 +405,11 @@ def describes (t : Ty) (w : Owned) : Bool :=
     (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) (constCapacityOf t) w) &&
     (!I.cells.segmented t || w.boundaried)
 
-/-- What a value of a type is beyond its shape (`fitsTy`), at every level: an
-integer has its type's width and sign and lies in its range, and a float is an
-encoding of its format; a storage's words are the ones its type admits; a node
+/-- What the setting asks of a value of a type beside its fit (`fitsTy`), at
+every level. An integer has its type's width and sign and lies in its range,
+and a float is an encoding of its format: the fit asks these too
+(`TypeCells.scalar`), and they stand here so that a law reads a value's form
+from this one definition. A storage's words are the ones its type admits; a node
 is an allocation exactly for a `Box`, a map and a key set; a struct has tag 0;
 and an enum holds one of its variants, so one with none has no value. The fuel
 is the value's size, which every step down consumes. -/

@@ -262,6 +262,12 @@ def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [
 #guard typed keySetTy keys && measures keySetTy keys == [some 2, none, none, none, some 64]
 #guard ["len", "bytes"].all fun m => σ.measure (.owned keySetTy) m keys == Prelude.KeySet.measure keys m
 
+/-! ## The cells over modes judge a scalar as the type's cells do -/
+
+#guard fitsTy input.cells.overModes (.owned Ty.u8) (byte 5) && !fitsTy input.cells.overModes (.owned Ty.u8) (byte 256)
+#guard !fitsTy input.cells.overModes (.owned Ty.u8) (.int 16 false 5)
+#guard !fitsTy input.cells.overModes (.ref (.one Ty.u8)) (byte 5)
+
 /-! ## Two values that hold the same variants and integers (`equal_values`) -/
 
 /-- Without its premise that the type is an equality type the law fails at a
