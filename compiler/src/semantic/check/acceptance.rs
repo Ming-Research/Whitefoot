@@ -1201,7 +1201,7 @@ impl<'unit> TypeContext<'unit> {
                     node: self.declarations.source_location(&proof.block)?,
                 }));
             }
-            return self.no_selected_exit(self.declarations.cited(SemanticRule::Fn9, SemanticRule::Rel5), &proof.selector);
+            return self.no_selected_exit(SemanticRule::Fn9, &proof.selector);
         };
         let (disposition, repair) = match exit.disposition {
             PostconditionDisposition::Discharged => {

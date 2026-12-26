@@ -1,0 +1,10 @@
+fn doubled(i: u64) -> result: unit pure contract {
+  define d11 = 2048_u64 * i;
+  requires d11 <= d11;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

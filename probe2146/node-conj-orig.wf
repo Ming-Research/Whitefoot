@@ -1,0 +1,21 @@
+fn both(i: u64) -> result: unit pure contract {
+  define c0 = i <= 9_u64;
+  define c1 = band(c0, c0);
+  define c2 = band(c1, c1);
+  define c3 = band(c2, c2);
+  define c4 = band(c3, c3);
+  define c5 = band(c4, c4);
+  define c6 = band(c5, c5);
+  define c7 = band(c6, c6);
+  define c8 = band(c7, c7);
+  define c9 = band(c8, c8);
+  define c10 = band(c9, c9);
+  define c11 = band(c10, c10);
+  requires c11;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

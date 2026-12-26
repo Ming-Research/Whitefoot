@@ -1407,10 +1407,10 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<T, CheckStop> {
         match clause {
             ClauseKind::Requires => {
-                self.issue_node(self.cited(SemanticRule::Fn8, SemanticRule::Rel5), node, SemanticIssueKind::InvalidRequires)
+                self.issue_node(SemanticRule::Fn8, node, SemanticIssueKind::InvalidRequires)
             }
             ClauseKind::Postcondition(_) => self.issue_node(
-                self.cited(SemanticRule::Fn9, SemanticRule::Rel5),
+                SemanticRule::Fn9,
                 node,
                 SemanticIssueKind::InvalidPostconditionClause,
             ),

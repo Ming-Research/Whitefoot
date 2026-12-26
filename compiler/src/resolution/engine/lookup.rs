@@ -800,7 +800,7 @@ fn use_rule(role: LexicalUseRole, rules: crate::RuleSet) -> ResolutionRule {
         LexicalUseRole::GenericNumericSuffix => {
             rules.select(ResolutionRule::Form5, ResolutionRule::Type6)
         }
-        LexicalUseRole::InvariantValue => rules.select(ResolutionRule::Inv1, ResolutionRule::Rel5),
+        LexicalUseRole::InvariantValue => ResolutionRule::Inv1,
         LexicalUseRole::ProofValue => ResolutionRule::Prf1,
         LexicalUseRole::InvariantFact => rules.select(ResolutionRule::Inv1, ResolutionRule::Prf2),
     }

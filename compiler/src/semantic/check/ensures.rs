@@ -2085,7 +2085,7 @@ impl<'unit> DeclarationInventory<'unit> {
         expression: NodeId,
     ) -> Result<T, CheckStop> {
         self.issue_node(
-            self.cited(SemanticRule::Fn9, SemanticRule::Rel5),
+            SemanticRule::Fn9,
             expression,
             SemanticIssueKind::InvalidPostconditionRelation,
         )
@@ -2135,7 +2135,7 @@ impl<'unit> DeclarationInventory<'unit> {
         let node = self.tree.node_with_path(path);
         match node {
             Some(node) => self.issue_value(
-                self.cited(SemanticRule::Fn9, SemanticRule::Rel5),
+                SemanticRule::Fn9,
                 node,
                 SemanticIssueKind::InvalidPostconditionReturn,
             ),
@@ -2276,7 +2276,7 @@ impl<'unit> DeclarationInventory<'unit> {
                         .find(|bound| bound.spelling == field.candidate.spelling)
                     {
                         return Checker::issue_origin(
-                            self.cited(SemanticRule::Fn9, SemanticRule::Rel5),
+                            SemanticRule::Fn9,
                             &field.candidate.origin,
                             SemanticIssueKind::PostconditionCandidateNotFresh {
                                 spelling: field.candidate.spelling.clone(),
@@ -2286,7 +2286,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     }
                 }
                 return record.fields.iter().try_for_each(|field| {
-                    Checker::check_postcondition_candidate(&field.candidate, self.cited(SemanticRule::Fn9, SemanticRule::Rel5))
+                    Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Fn9)
                 });
             }
         };
@@ -2319,9 +2319,9 @@ impl<'unit> DeclarationInventory<'unit> {
         // [CALL-4] owns the result ordinal and the route's ambiguity; every
         // other selector rejection is [FN-9]'s admission.
         let rule = if matches!(kind, SemanticIssueKind::AmbiguousResultRoute { .. }) {
-            self.cited(SemanticRule::Call4, SemanticRule::Rel5)
+            SemanticRule::Call4
         } else {
-            self.cited(SemanticRule::Fn9, SemanticRule::Rel5)
+            SemanticRule::Fn9
         };
         let node = self
             .tree
@@ -2338,7 +2338,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .tree
             .node_with_path(origin.node())
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.issue_node(self.cited(SemanticRule::Fn9, SemanticRule::Rel5), node, kind)
+        self.issue_node(SemanticRule::Fn9, node, kind)
     }
 }
 
@@ -2469,7 +2469,7 @@ impl<'unit> TypeContext<'unit> {
                 },
                 _ => {
                     return Checker::issue_origin(
-                        self.declarations.cited(SemanticRule::Fn9, SemanticRule::Rel5),
+                        SemanticRule::Fn9,
                         &origin,
                         SemanticIssueKind::invalid_postcondition_selector(),
                     );

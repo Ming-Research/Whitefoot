@@ -1,0 +1,8 @@
+alias GrowVector = pkg::vec::GrowVector;
+
+public fn push_one<T, const ceiling: u64>(values: &GrowVector<T, ceiling>, value: T) -> length: u64 writes(values.storage) contract {
+  requires values^.storage.inner.len < ceiling;
+  ensures length == values^.storage.inner.len;
+  ensures values^.storage.inner.len == entry(values)^.storage.inner.len + 1_u64;
+  ensures values^.storage.inner.cap >= entry(values)^.storage.inner.cap;
+} doc "Appends one value through the vector module, repeating its boundary and effect row.";
