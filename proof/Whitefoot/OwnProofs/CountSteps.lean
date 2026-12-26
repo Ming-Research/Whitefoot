@@ -560,16 +560,22 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
   rcases atomic_full live found open_ more idle mode frames hss with ⟨seen', strands⟩ | strands
   · refine count.same live nd mv mem rfl (by exact rfl) strands rfl rfl (by simp [kids, awaited, mode]) (fun q => ?_)
       (fun _ h => h) idle idle open_ (fun k hk => ⟨k, hk, rfl⟩) (fun i hi => by cases hi) back
-      (fun a i link => Linked.back (by exact rfl) (fun k hk j hj => ⟨k, hk, rfl, hj⟩) link)
+      (fun a i link => by
+        refine Linked.back ?_ ?_ link
+        · exact rfl
+        · exact fun k hk j hj => ⟨k, hk, rfl, hj⟩)
     simp [mark, mode, Mode.begun]
   · refine count.same live nd mv mem rfl (by exact rfl) strands rfl rfl (by simp [kids, awaited, mode, frames])
       (fun q => ?_) (fun q hq => by rw [free] at hq; cases hq) idle idle open_ (fun k hk => ?_)
       (fun i hi => by cases hi) back
-      (fun a i link => Linked.back (by exact rfl) (fun k hk j hj => by
+      (fun a i link => by
+        refine Linked.back ?_ ?_ link
+        · exact rfl
+        intro k hk j hj
         rw [frames]
         rcases List.mem_cons.mp hk with rfl | hk
         · exact ⟨g, List.mem_cons_self, rfl, hj⟩
-        · exact ⟨k, List.mem_cons_of_mem _ hk, rfl, hj⟩) link)
+        · exact ⟨k, List.mem_cons_of_mem _ hk, rfl, hj⟩)
     · have marks := contains_one o q
       have here : mark st q = if ([] : List ObjId).contains q || o == q then 1 else 0 := by
         simp only [mark, free, mode, Mode.begun]
