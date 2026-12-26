@@ -87,24 +87,24 @@ variable {σ : StateSetting} {Ty : Type}
 def RootAt (state : SPt → Option (State σ)) (input : SPt × List (Act σ)) (x : String) : Prop :=
   ∃ st, state input.1 = some st ∧ ((st.applyAll input.2).rootVer x).isSome = true
 
-/-- The binding of the counter of the loop whose header an edge passes. -/
+/-- The name of the counter of the loop whose header an edge passes. -/
 def Arrive.counter (a : Arrive σ) : Option String :=
-  a.passes.bind fun p => p.1.counted.map (·.root)
+  a.passes.bind fun p => p.1.counted.map (·.name)
 
-/-- The counter's binding where the edge's `i`th relations are the header's:
+/-- The counter's name where the edge's `i`th relations are the header's:
 the last of those read up to it. -/
 def Arrive.counterAt (a : Arrive σ) (i : Nat) : Option String :=
   if i + 1 = a.reads.length then a.counter else none
 
 /-- Each binding a site's relations and their steps read is `listed`, with the
 mode its type in the state there gives it. A bound variable is no
-binding, a named constant has none, and `counter`, the counter of a loop
+binding, a named constant has none, and `counter`, the counter's name of a loop
 whose header the relations stand at, holds its value there by the loop's own
 rule (`BinderHolds`). -/
 def ReadSite.Listed (state : SPt → Option (State σ)) (r : ReadSite σ) (counter : Option String)
     (listed : RPlace Ty → Option BindMode → Prop) : Prop :=
   ∀ st, state r.input.1 = some st → ∀ u ∈ r.readUses, (∀ b ∈ u.scope, b.var ≠ u.root) →
-    ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x → counter ≠ some x →
+    counter ≠ some u.root → ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x →
       listed (u.placeOf x) ((st.applyAll r.input.2).modeOf x)
 
 /-- What a loop reads at its header beside its invariants, `st` being the state

@@ -677,12 +677,12 @@ private theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite
 
 private theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A}, (∀ x ∈ l, ∃ y, f x = .ok y) →
-      ∃ ys, l.mapM f = .ok ys ∧ ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
-  | [], _ => ⟨[], by rw [List.mapM_nil]; rfl, by simp⟩
+      ∃ ys, l.mapM f = .ok ys ∧ (∀ y ∈ ys, ∃ x ∈ l, f x = .ok y) ∧ ys.length = l.length
+  | [], _ => ⟨[], by rw [List.mapM_nil]; rfl, by simp, rfl⟩
   | x :: l, h => by
     obtain ⟨y, first⟩ := h x List.mem_cons_self
-    obtain ⟨ys, more, each⟩ := mapM_ok_each fun z hz => h z (List.mem_cons_of_mem _ hz)
-    refine ⟨y :: ys, by rw [List.mapM_cons, first, more]; rfl, ?_⟩
+    obtain ⟨ys, more, each, len⟩ := mapM_ok_each fun z hz => h z (List.mem_cons_of_mem _ hz)
+    refine ⟨y :: ys, by rw [List.mapM_cons, first, more]; rfl, ?_, congrArg (· + 1) len⟩
     intro z hz
     rcases List.mem_cons.mp hz with rfl | hz
     · exact ⟨x, List.mem_cons_self, first⟩
@@ -711,7 +711,7 @@ private theorem siteRow_ends {c : SiteCode} (formed : SitesFormed c) {s : Source
     (act : ActId) :
     RowEnds (Control.Settled c.Placed) Fine (siteRow c.base.params c.base.source s act) := by
   obtain ⟨_, f, fn, entries⟩ := formed s hs
-  obtain ⟨ms, launch, each⟩ := mapM_ok_each (entries act)
+  obtain ⟨ms, launch, each, _⟩ := mapM_ok_each (entries act)
   simp only [siteRow, fn, launch]
   split
   · exact .outside _ (by decide +kernel)
@@ -766,6 +766,40 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
       · have other : (pt.phase == memberReturnPhase) = false := by simpa using phase
         simp only [SiteCode.rowAt, site, called, other, Bool.false_eq_true, ↓reduceIte]
         exact siteRow_ends formed hs act
+
+/-- A control that launches the members of a site, one at least. -/
+def Control.Launches (k : Control P) : Prop := ∃ e ms cells next, k = .overlap (e :: ms) cells next
+
+/-- A row of a source's code at a point without a saved caller goes on at such
+points, but for a site's, which launches its members. -/
+theorem SiteCode.rowAt_plain {c : SiteCode} (formed : SitesFormed c)
+    (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} (plain : pt.caller = none) (act : ActId) :
+    RowEnds (fun k => k.Settled (fun q : SourcePt => q.caller = none) ∨ k.Launches) Fine (Code.rowAt c pt act) := by
+  show RowEnds _ Fine (c.rowAt pt act)
+  cases site : c.siteAt pt with
+  | none =>
+    simp only [SiteCode.rowAt, site]
+    exact (sourceRowWith_ends (G := fun q : SourcePt => q.caller = none) (mk := fun q _ => q) texts
+      (fun _ _ none => none) posInfo plain act).weaken fun _ => .inl
+  | some s =>
+    by_cases phase : pt.phase = memberReturnPhase
+    · simp only [SiteCode.rowAt, site, plain, phase, beq_self_eq_true, ↓reduceIte]
+      exact .finish _ (.inl True.intro)
+    · have other : (pt.phase == memberReturnPhase) = false := by simpa using phase
+      simp only [SiteCode.rowAt, site, plain, other, Bool.false_eq_true, ↓reduceIte]
+      obtain ⟨_, f, fn, entries⟩ := formed s (List.mem_of_find?_eq_some site)
+      obtain ⟨ms, launch, _, len⟩ := mapM_ok_each (entries act)
+      simp only [siteRow, fn, launch]
+      split
+      · exact .outside _ (by decide +kernel)
+      · rename_i found
+        refine .finish _ (.inr ?_)
+        cases ms with
+        | nil =>
+          have empty : s.positions = [] := List.length_eq_zero_iff.mp len.symm
+          rw [empty] at found
+          cases found
+        | cons e ms => exact ⟨e, ms, _, _, rfl⟩
 
 theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := by
   left

@@ -2,14 +2,16 @@ import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
 import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.ConcurrencyProof.SourceStops
 
 /-!
 # Runs that read an execution, and the executions before it (part L8)
 
 A run that reads an execution (`Reader.Traced`) is a run (`traced_run`) and
 reads every longer execution (`traced_later`). An execution that reaches no
-parallel group reached none before (`noMember_before`), and its records are
-those of its beginning (`arrivalRecords_append`).
+parallel group reached none before (`noMember_before`), none of its frames
+stands at a member's entry (`noMember_plain`), and its records are those of its
+beginning (`arrivalRecords_append`).
 -/
 
 namespace Kernel
@@ -63,6 +65,30 @@ theorem noMember_before {m m0 : Machine SourcePt} {before : List (Machine Source
   have none' : m.members = [] := none_
   rw [none'] at grow
   exact List.eq_nil_of_subset_nil grow
+
+/-- Where an execution reached no parallel group, no frame stands at a member's
+entry, whose point alone saves its caller. -/
+theorem noMember_plain (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (none_ : NoMember m) :
+    m.SettledIn fun q : SourcePt => q.caller = none := by
+  refine reaches_invariant (c := R.code src) (env := env) (m₀ := Machine.start (R.code src))
+    (fun m => m.members = [] → m.SettledIn fun q : SourcePt => q.caller = none) ?_ ?_ reach none_
+  · intro _ st hst
+    obtain rfl := List.mem_singleton.mp hst
+    refine ⟨fun f mem => ?_, True.intro⟩
+    obtain rfl := List.mem_singleton.mp mem
+    show (R.code src).base.source.entryPt.caller = none
+    unfold Source.entryPt
+    split
+    · exact entryWith_caller _
+    · rfl
+  · intro m n from_ before kept step none'
+    have grow := members_of_reaches before ((Reaches.refl m).tail step)
+    rw [none'] at grow
+    exact SourceStops.settled_step (L := Control.Launches)
+      (fun pt act plain => SiteCode.rowAt_plain formed texts plain act)
+      (fun l h same => SourceStops.launched l h (same.trans none')) (kept (List.eq_nil_of_subset_nil grow)) step
 
 /-! ## The records of the execution's beginning -/
 

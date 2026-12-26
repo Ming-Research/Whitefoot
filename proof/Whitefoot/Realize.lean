@@ -410,6 +410,16 @@ def RealizesCalls [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T 
     NodeRealized c prog r f b pt act i) ∧
   DestinationsRealized c env prog r
 
+theorem RowEnds.weaken {ctl ctl' : Control P → Prop} {out : String → Prop} {row : Row P}
+    (sub : ∀ c, ctl c → ctl' c) (h : RowEnds ctl out row) : RowEnds ctl' out row := by
+  induction h with
+  | read p k _ ih => exact .read p k ih
+  | consume p k _ ih => exact .consume p k ih
+  | write p v n _ ih => exact .write p v n ih
+  | claim p u k _ ih => exact .claim p u k ih
+  | outside why h => exact .outside why h
+  | finish c h => exact .finish c (sub c h)
+
 /-- A row each of whose ends satisfies `ctl` ends, wherever it executes,
 in a control that satisfies it. -/
 theorem RowEnds.exec {ctl : Control P → Prop} {out : String → Prop} {row : Row P} (h : RowEnds ctl out row)

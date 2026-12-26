@@ -1892,8 +1892,9 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
 loop's header with its next-header inputs' states, and a call. A further
-iteration reads the endpoints a counted loop took as it was entered, so the
-names that read them stand for the same roots there. -/
+iteration reads the endpoints a counted loop took as it was entered, and what
+the invariants read, the counter apart, so the names that read them stand for
+the same roots there. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
@@ -1911,7 +1912,8 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
       ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown reads) &&
         nexts.all fun s => s.namedPlacesKnown h.endpoints &&
-          h.endpoints.all fun y => s.names.lookup y == (st.applyAll acts).names.lookup y)).getD true
+          (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
+            s.names.lookup y == (st.applyAll acts).names.lookup y)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&

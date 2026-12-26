@@ -238,8 +238,12 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 
 variable [Code C P] {c : C} {env : Env}
 
-private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
-    (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
+private theorem own {L : Control P → Prop}
+    (rows : ∀ pt act, G pt → RowEnds (fun k => k.Settled G ∨ L k) Fine (Code.rowAt c pt act)) {s : StrandId}
+    {e : List Effect} (h : stepStrand c env m s = .next n e)
+    (never : ∀ {m0 : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {k : Control P}
+      {accs : List Access} {eff : List Effect}, L k → applyControl env m0 st f callers k accs eff ≠ .next n e)
+    (hm : m.SettledIn G) : n.SettledIn G := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
@@ -257,9 +261,9 @@ private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
         split at h
         · cases h
         · rename_i row
+          have ends := ((rows _ _ (frames f List.mem_cons_self)).exec row).resolve_right fun l => never l h
           refine control h (keep hm ?_) hst (frames f List.mem_cons_self)
-            (fun g hg => frames g (List.mem_cons_of_mem _ hg))
-            ((rows.rows _ _ (frames f List.mem_cons_self)).exec row)
+            (fun g hg => frames g (List.mem_cons_of_mem _ hg)) ends
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
       have mode : cells = [] ∧ G next := by
@@ -313,13 +317,13 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
       exact mode.elim
     · cases h
 
-/-- Every strand of a reached machine is settled. -/
-theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
-  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
-  · intro st hst
-    obtain rfl := List.mem_singleton.mp hst
-    exact ⟨cons rows.entry (fun _ mem => by cases mem), True.intro⟩
-  intro m n src _ hm step
+/-- A step keeps every strand settled where each row's control is, but for one
+of `L`, which leads to no machine with the members of the step's. -/
+theorem settled_step {L : Control P → Prop}
+    (rows : ∀ pt act, G pt → RowEnds (fun k => k.Settled G ∨ L k) Fine (Code.rowAt c pt act)) {src : StepSource}
+    (never : ∀ {m0 n0 : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {k : Control P}
+      {accs : List Access} {eff e : List Effect}, L k → applyControl env m0 st f callers k accs eff = .next n0 e →
+        n0.members ≠ n.members) (hm : m.SettledIn G) (step : stepAt c env m src = some n) : n.SettledIn G := by
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -338,8 +342,69 @@ theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own rows next hm) rfl
+      exact keep (own rows next (fun l h => never l h rfl) hm) rfl
     · cases step
+
+/-- Every strand of a reached machine is settled. -/
+theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
+  · intro st hst
+    obtain rfl := List.mem_singleton.mp hst
+    exact ⟨cons rows.entry (fun _ mem => by cases mem), True.intro⟩
+  intro m n src _ hm step
+  exact settled_step (L := fun _ => False) (fun pt act good => (rows.rows pt act good).weaken fun _ => .inl)
+    (fun l => l.elim) hm step
+
+/-! ## A launch leaves members -/
+
+private theorem emit_members (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).members = m.members := by
+  unfold Machine.emit
+  split <;> rfl
+
+private theorem launch_members (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+    ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.members ≠ [] →
+      (startMembers m s o site cells r i entries).1.members ≠ []
+  | [], _, _, h => h
+  | (entry, args) :: rest, i, m, _ => by
+    rw [startMembers_cons]
+    refine launch_members s o site cells r rest (i + 1) _ ?_
+    unfold startNext
+    rw [emit_members]
+    show m.members ++ [_] ≠ []
+    exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+
+private theorem inOrder_members (o : StrandId) (site : Nat) :
+    ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.members ≠ [] →
+      (inOrderMembers m o site i entries).1.members ≠ []
+  | [], _, _, h => h
+  | (entry, args) :: rest, i, m, _ => by
+    rw [inOrderMembers_cons]
+    refine inOrder_members o site rest (i + 1) _ ?_
+    show m.members ++ [_] ≠ []
+    exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+
+/-- The machine after a launch of one member or more has members. -/
+theorem launched {st : Strand P} {f : Frame P} {callers : List (Frame P)} {k : Control P} {accs : List Access}
+    {eff e : List Effect} (launches : k.Launches) (h : applyControl env m st f callers k accs eff = .next n e) :
+    n.members ≠ [] := by
+  obtain ⟨⟨entry, args⟩, ms, cells, next, rfl⟩ := launches
+  simp only [applyControl] at h
+  split at h
+  · cases h
+    show (startMembers _ _ _ _ _ _ _ ((entry, args) :: ms)).1.members ≠ []
+    rw [startMembers_cons]
+    refine launch_members _ _ _ _ _ ms _ _ ?_
+    unfold startNext
+    rw [emit_members]
+    show _ ++ [_] ≠ []
+    exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+  · cases h
+    show (Machine.emit _ _ _).members ≠ []
+    rw [emit_members, inOrderMembers_cons]
+    refine inOrder_members _ _ ms _ _ ?_
+    show _ ++ [_] ≠ []
+    exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
 
 /-! ## The reasons of the machine's own steps -/
 
