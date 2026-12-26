@@ -350,7 +350,8 @@ fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<S
             .collect();
         checked.data.overlap = table;
         let status = crate::lowering::lower_checked(checked, OverlapLowering::On).map_err(|failure| format!("{failure:?}")).map(|program| {
-            let module = crate::emit_llvm(&program).expect("the loops emit").into_string();
+            let mut module = crate::emit_llvm(&program).expect("the loops emit").into_string();
+            module.push_str(&crate::driver::launcher::render(&program, "main").expect("the runner emits").render());
             crate::backend::tests::compile_and_run_with(&module, &[]).status.code()
         });
         (status, splits)
