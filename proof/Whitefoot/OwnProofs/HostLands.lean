@@ -28,7 +28,7 @@ namespace Kernel
 namespace HostLands
 
 open HostPlaces HostWrites HostSites RowKept WaitingWrites WaitingKept WritableStates
-open Realized (OpenAs StatesFit)
+open Realized (OpenAs StackStatesFit)
 open ExitFacts (labelAt)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {T : Frames P Ty} {N m m₀ : Machine P}

@@ -17,7 +17,7 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept
-open Realized (OpenAs StatesFit HeaderFit OpenFit)
+open Realized (OpenAs StackStatesFit HeaderFit OpenFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -165,8 +165,8 @@ end Now
 /-- The states the strand holds fit the calling frame where it goes on as they
 fit it at the call, and the strand is read-only as it was. -/
 theorem moved_fit (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .host name args waits dest writes n) {u : Store}
-    {holes : List Place} (fits : StatesFit d.R u (d.f :: callers) d.st.holding holes) :
-    StatesFit d.R u ({ d.f with point := n } :: callers) d.st.holding holes ∧
+    {holes : List Place} (fits : StackStatesFit d.R u (d.f :: callers) d.st.holding holes) :
+    StackStatesFit d.R u ({ d.f with point := n } :: callers) d.st.holding holes ∧
       HeaderFit d.R ({ d.f with point := n } :: callers) d.st.readOnly := by
   obtain ⟨fn, j, b, node, facts⟩ := Hold.row_facts d.reached d.running d.ran
   have goes := facts.edge
