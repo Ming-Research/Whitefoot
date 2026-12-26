@@ -58,7 +58,7 @@ Requirements, postconditions, loop header invariants and struct type invariants 
 A relation reads a place below any subscript, whose offset may be any value a relation admits, and the subscript's bound is owed where the clause is.
 - rejected: an agent proposed admitting only the prelude's measures below a subscript; the owner rejected it, because a writer's readonly field changes by exactly the events that change a measure, and an arena tree could otherwise state no relation about one element's field.
 - rejected: an agent proposed a let-bound copy of the field instead of a term; the owner rejected it, because a copy is cut off from the storage it was read from, so a requirement cannot relate an element's field to another storage.
-- replaced: admitting a subscripted place only where it ends at a readonly integer field or a measure, below tracked or constant offsets, was on main; the owner changed it, because a fact is about a value of one version, so a write of another element neither ends it nor changes which element it names.
+- replaced: admitting a subscripted place only at a readonly integer field or a measure, below tracked or constant offsets, was on main; the owner changed it, because a fact is about a value of one version, so a write of another element neither ends it nor changes which element it names.
 
 ### decision one-proved-separation
 Index and range separation is proved by the one derivation and written proof steps, an unproved pair stays overlapping, and a counted loop's `apart` certificate separates iterations.
@@ -147,7 +147,7 @@ The result of a construction holds what it was given: a box's or frozen object's
 
 ### decision certificates-have-three-step-forms
 A certificate step is a comparison in parentheses, a named instance at written values, or a comparison multiplied by a named unsigned value.
-- replaced: decimal multiplicities, bare names and multiplied names as steps too were on main; the owner changed it, because one derivation already takes constant multiples and every fact of the state, so those forms prove nothing a comparison step does not.
+- replaced: a list of step forms with decimal multiplicities, bare names and multiplied names too was on main; the owner changed it, because one derivation already takes constant multiples and every fact of the state, so those forms prove nothing a comparison step does not.
 
 ### decision a-step-names-a-type-invariant-by-its-value
 A named step may state a type's invariant as `use NAME(value, ...)`, its name found among the invariants of the first value's type.

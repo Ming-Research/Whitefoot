@@ -92,4 +92,4 @@ An enum may declare no variant, and a value of such a type gives no range fact, 
 
 ### decision facts-are-about-values
 A fact is about values: a write gives its root a new version, whose reads are the older one's off the written place, and it removes no fact.
-- replaced: facts about named places, which writes, calls and joins killed by the places they overlap and which copies and exchanges carried by rules of their own, were on main; the owner changed it, because what was proved of a value was lost when it moved to another name, as after a `swap`.
+- replaced: a set of facts about named places, killed by overlapping writes, calls and joins and carried by rules for copies and exchanges, was on main; the owner changed it, because what was proved of a value was lost when it moved to another name, as after a `swap`.
