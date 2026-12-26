@@ -650,16 +650,23 @@ private theorem whole_call {t s' c : Tree} {rest ck : List Tree} (h : Carries sc
       exact ⟨ck0, rest0, rfl, alike⟩
 
 /-- An expression statement's row starts a call only where the statement is a
-starting call, so its function starts one as a whole statement. -/
-theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest ck : List Tree}
-    (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s') (prod : s'.prod = "expr_stmt")
-    (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) : startsWhole f.body = true := by
+starting call. -/
+theorem whole_here {t s' c : Tree} {rest ck : List Tree} (h : Carries scope t.stmt s') (prod : s'.prod = "expr_stmt")
+    (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) :
+    (spawnStatement? t).isSome = true := by
   have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
   obtain ⟨ck0, rest0, own, same⟩ := whole_call h prod kids call
   have marked : hasLeaf ck0 "spawn" = true := same.1.symm.trans (spawnCall_shape call).2
+  simp [spawnStatement?, kind, own, marked]
+
+/-- A function whose expression statement starts a call starts one as a whole
+statement. -/
+theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest ck : List Tree}
+    (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s') (prod : s'.prod = "expr_stmt")
+    (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) : startsWhole f.body = true := by
   refine List.any_eq_true.2 ⟨pos, mem_bodyPositions at', ?_⟩
   rw [at']
-  simp [spawnStatement?, kind, own, marked]
+  exact whole_here h prod kids call
 
 /-- In an accepted source an expression statement's row starts a call whose
 callee a starting call may have. -/

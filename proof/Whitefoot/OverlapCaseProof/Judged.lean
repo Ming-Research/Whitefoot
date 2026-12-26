@@ -160,22 +160,22 @@ theorem overlapCase_views_pass :
     sourceRejections overlapCaseParams overlapCaseSource firstCaseTyping = [] := by
   decide +kernel
 
-/-- The judgment of [PAR-1] derives for the case the one site of its two
-calls. -/
-theorem overlapCase_sites : sitesOf overlapCaseParams overlapCaseSource = overlapCaseSites := by
+/-- The judgment of [PAR-1] derives for the case the run of its two `let`
+statements and that of its two calls. -/
+theorem overlapCase_sites : sitesOf overlapCaseParams overlapCaseSource = overlapCaseLets :: overlapCaseSites := by
   decide +kernel
 
-/-- The judgment derives no site for the first control. -/
-theorem sameBinding_sites : sitesOf overlapCaseParams sameBindingSource = [] := by
+/-- The judgment derives no site of the first control's calls. -/
+theorem sameBinding_sites : sitesOf overlapCaseParams sameBindingSource = [overlapCaseLets] := by
   decide +kernel
 
-/-- The judgment derives no site for the second control. -/
-theorem operandRead_sites : sitesOf overlapCaseParams operandReadSource = [] := by
+/-- The judgment derives no site of the second control's calls. -/
+theorem operandRead_sites : sitesOf overlapCaseParams operandReadSource = [overlapCaseLets] := by
   decide +kernel
 
 /-- The judgment permits the run of the case's two calls. -/
 theorem overlapCase_run_permitted :
-    runPermitted overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } = true := by
+    sitePermitted overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } = true := by
   decide +kernel
 
 /-- The view of the case's code at its one site, under the judges of its

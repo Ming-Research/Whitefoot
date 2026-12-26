@@ -410,7 +410,7 @@ execution's newest machine. The activation that reached the site is at that
 statement already. -/
 def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    a.how = .enter ∧ f.point.caller.isSome = true
+    a.how = .enter ∧ f.point.callAct?.isSome = true
 
 /-- The edges the joins took that activation `act` of strand `s` had recorded
 before the newest machine: none where it had not arrived. -/
@@ -434,7 +434,7 @@ the activation that reached it (`Launches`), so a loop's iteration whose body
 begins with a site is counted once. -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    ¬ (a.how = .enter ∧ f.point.caller.isSome = true)
+    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true)
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/
@@ -1046,7 +1046,7 @@ def Machine.originsRun {P : Type} (m : Machine P) (s : StrandId) : List StrandId
 activation that reached the site. -/
 def callersStand : List (Frame SourcePt) → Bool
   | [] => true
-  | f :: below => (f.point.caller.all fun act => below.any (·.act == act)) && callersStand below
+  | f :: below => (f.point.callAct?.all fun act => below.any (·.act == act)) && callersStand below
 
 /-- What a machine that ran members in order holds of whose activations its
 strands' frames are.

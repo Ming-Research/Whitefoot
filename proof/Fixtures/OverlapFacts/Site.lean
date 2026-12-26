@@ -1,13 +1,14 @@
 import Fixtures.OverlapFacts.Program
 
 /-!
-# The site of the two calls, and that the execution takes it
+# The sites of the program, and that the execution takes it
 -/
 
 namespace Kernel.OverlapFacts
 
-/-- The site is the one the judgment derives. -/
-theorem sites_derived : sitesOf params storedSource = overlapCaseSites := by decide +kernel
+/-- The judgment derives the site of the two calls, and that of the two `let`
+statements, which `storedCode` leaves out as the first overlap case's code does. -/
+theorem sites_derived : sitesOf params storedSource = overlapCaseLets :: overlapCaseSites := by decide +kernel
 
 theorem overlapped_noneTaken : OverlapStatesProbe.noneTaken overlapped = false := by decide +kernel
 
