@@ -3,6 +3,7 @@ import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.MembersNeverWait
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.Realizes
 
 /-!
 # Why a strand of a source's code is stuck
@@ -268,15 +269,24 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 
 variable [Code C P] {c : C} {env : Env}
 
-private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
-    (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
+/-- Each row that a strand of a reached machine runs at a point of `G` ends in
+a settled control. -/
+def RowsRunSettled (c : C) (env : Env) (G : P → Prop) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (events : List RowEvent)
+    (k : Control P), RunningFrame c env m s st f → G f.point →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events k → k.Settled G
+
+private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+    {e : List Effect} (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · exact owed h hm hst
-  · split at h
-    · simp only [rowStep] at h
+  · rename_i owes
+    split at h
+    · rename_i mode
+      simp only [rowStep] at h
       split at h
       · cases h
       · rename_i f callers eq
@@ -289,7 +299,7 @@ private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
         · rename_i row
           refine control h (keep hm ?_) hst (frames f List.mem_cons_self)
             (fun g hg => frames g (List.mem_cons_of_mem _ hg))
-            ((rows.rows _ _ (frames f List.mem_cons_self)).exec row)
+            (rows m s st f _ _ _ ⟨reach, live, hs, owes, mode, callers, eq⟩ (frames f List.mem_cons_self) row)
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
       have mode : cells = [] ∧ G next := by
@@ -364,13 +374,15 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
       · cases h
     · cases h
 
-/-- Every strand of a reached machine is settled. -/
-theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
+/-- Every strand of a reached machine is settled, where the rows its strands
+ran are. -/
+theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G)
+    (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
   · intro st hst
     obtain rfl := List.mem_singleton.mp hst
-    exact ⟨cons rows.entry (fun _ mem => by cases mem), True.intro⟩
-  intro m n src _ hm step
+    exact ⟨cons entry (fun _ mem => by cases mem), True.intro⟩
+  intro m n src reached hm step
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -389,8 +401,12 @@ theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own rows next hm) rfl
+      exact keep (own rows reached next hm) rfl
     · cases step
+
+/-- Every strand of a reached machine is settled. -/
+theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G :=
+  settled_of_run rows.entry (fun _ _ _ _ _ _ _ _ point row => (rows.rows _ _ point).exec row) reach
 
 /-! ## The reasons of the machine's own steps -/
 
