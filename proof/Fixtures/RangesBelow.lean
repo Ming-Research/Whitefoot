@@ -18,7 +18,7 @@ namespace RangesBelow
 open Kernel
 open Probe (Pt v)
 open Probe.Calls (Clause ent)
-open OwnFixture (T cells u expectEq)
+open OwnFixture (T cells u natOf expectEq)
 open ViewsFixture (refP valP bnd fnName own par rd wr litArg callTo)
 open ArgumentRuns
 
