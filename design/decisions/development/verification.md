@@ -209,6 +209,11 @@ The conformance walk generates each accept case with an entry [MOD-9], overlap o
 A single-source conformance rejection may assert a half-open byte span, and the ordinary and cached adapters compare its source, span and cited rule from the same rejection.
 - replaced: Comparing only the cited rule was on main; the owner changed it, because a rule match alone missed a report marked at a type argument where PROV-6 selects the whole call [DIAG-1].
 
+### decision reference-table-pairs-paths-orders-and-forms
+`tests/conformance/reference-table.jsonl` pairs an event's path spelling with the reference's, a statement's own take or write with its later uses, and lists each event and use form once.
+- rejected: an agent proposed one table of statement forms by reference forms; the architect rejected it for the owner, because the known misses lie in how two paths relate and in the order within a statement, which it cannot show (data: `research/investigations/reference-validity-table/README.md`).
+- rejected: an agent proposed keeping that table beside the three; the architect rejected it for the owner, because it has the most cases, each new form is added in two places, and one shared function decides the extra cells, so they find nothing new.
+
 ### decision gate-linux-uses-one-pinned-llvm
 The gate's Linux jobs on GitHub's hosted x86-64 runners use one LLVM major from apt.llvm.org, pinned in `.github/llvm-major` for the gate and the releases; raising the pin is its own change.
 - replaced: Ubuntu's default clang was on main; the owner changed it, because the owner wants a recent clang held at one version, and under Ubuntu 24.04's clang 18 no gate job reached the `preserve_none` dispatch path (data: `research/investigations/match-dispatch/DESIGN.md`).
