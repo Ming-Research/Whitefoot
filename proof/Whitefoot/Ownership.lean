@@ -105,6 +105,9 @@ inductive Arg (Ty : Type) where
 - `joinOne x`: the activation joins the strand whose result goes to the
   binding `x`, where [WAIT-3] places that join; `x` holds the result from here
   on.
+- `input x t`: `x` is bound to a value of type `t` that is an input of the
+  execution and no host call's outcome [EXEC-7]. The step's control writes it,
+  after the row.
 - `handle x h`: `x` is bound to a further handle to the object the handle at
   `h` names, a share of the object [EXEC-2].
 - `atomicBegin x h guard`: an atomic statement begins on the object the
@@ -139,6 +142,7 @@ inductive Ev (Ty : Type) where
   | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
   | join
   | joinOne (x : String)
+  | input (x : String) (t : Ty)
   | handle (x : String) (h : RPlace Ty)
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)
@@ -203,6 +207,13 @@ structure RowEntry where
   path : RowPath
   deriving DecidableEq, Repr
 
+/-- A host function as its caller sees it beside its signature: its qualified
+name in its host module [HOST-3], and whether a call of it waits [WAIT-2]. -/
+structure HostSig where
+  name : String
+  waits : Bool
+  deriving DecidableEq, Repr
+
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
@@ -224,6 +235,9 @@ structure Body (Ty : Type) where
   them, since a row's written paths are those of a function that declares the
   same row. -/
   rowCalls : List Nat := []
+  /-- The host function whose signature this is, if it is one's: a host module
+  has no implementation record, so the body has no node (`hostsFormed`). -/
+  host : Option HostSig := none
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev OwnProgram (Ty : Type) := List (Body Ty)

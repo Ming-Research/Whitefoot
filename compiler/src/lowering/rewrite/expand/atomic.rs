@@ -20,7 +20,7 @@ use crate::lowering::builder::{
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
-    CheckedPlaceListing, CheckedPlaces, CheckedResolvedStep, CheckedStateParts, CheckedStatement, CheckedTarget,
+    CheckedPlaces, CheckedStateParts, CheckedStatement, CheckedTarget,
     CheckedTargetKind, CheckedType, CheckedValue, FunctionId,
 };
 use crate::{
@@ -1195,27 +1195,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     maps.extend(units.taken.iter().filter_map(|unit| unit.map));
                     other = true;
                 } else {
-                    for place in write_places.list(CheckedPlaceListing::HandOver) {
-                        let fields = place
-                            .path
-                            .iter()
-                            .map_while(|step| match step {
-                                CheckedResolvedStep::Field(field) => Some(*field),
-                                _ => None,
-                            })
-                            .collect::<Vec<_>>();
-                        match units.map(&fields) {
-                            // An entry of a map inside an entry is in a map
-                            // no other statement reaches at the same time.
-                            Some(map)
-                                if place.root == CheckedPlaceRoot::Binding(units.binding())
-                                    && place.path.len() == fields.len() + 1 =>
-                            {
-                                maps.insert(map);
-                            }
-                            _ => other = true,
-                        }
-                    }
+                    (maps, other) = units.entries_named(write_places);
                 }
                 borrows.push((*result, maps, other));
             }

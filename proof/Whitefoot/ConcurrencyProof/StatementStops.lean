@@ -80,14 +80,14 @@ theorem begin_names {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
   · cases hk
 
 /-- A statement begins outside every other, on an object that has a handle. -/
-theorem begins (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (reach : R.Reached m) (run : R.AgreedRun m) (unheld : BeginsUnheld R m)
-    (running : RunningFrame R.code R.env m s st f) (frames : st.frames = f :: callers)
+theorem begins (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R) (reach : R.Reached m) (run : R.AgreedRun m)
+    (unheld : BeginsUnheld R m) (running : RunningFrame R.code R.env m s st f) (frames : st.frames = f :: callers)
     (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n)) :
     st.reach.holding = [] ∧ ∀ w, beginStatement (m.afterRow st.id store evs) st.id o ≠ .error w := by
   obtain rfl : st.id = s := ExitOthers.strand_id running.2.2.1
   have count : StrandCount.Count R (fun _ => 0) m := by
-    rcases CountSteps.counted keeps exits starts reach run with count | ⟨ended, _⟩
+    rcases CountSteps.counted keeps bare exits starts reach run with count | ⟨ended, _⟩
     · exact count
     · rw [running.2.1] at ended
       cases ended
@@ -110,21 +110,22 @@ variable {G : P → Prop} (rows : RowsSettle R.code G)
   (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
   (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
   (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
-  (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+  (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+  (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
   (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
   (types : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
-include rows real holds constants keeps exits starts waiting contents types plain
+include rows real holds constants keeps bare exits starts waiting contents types plain
 
 /-- SHARE-2: no strand is stuck where an atomic statement begins. -/
 theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ statementStops := by
   obtain ⟨here, unheld, run, _⟩ :=
-    reached_of_realizes real holds constants keeps exits starts waiting contents types plain m reach
+    reached_of_realizes real holds constants keeps bare exits starts waiting contents types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_left _ mem))
   · cases stop with
     | beginning running frames ran at_ _ =>
-      obtain ⟨none_, runs⟩ := begins keeps exits starts here run unheld running frames ran
+      obtain ⟨none_, runs⟩ := begins keeps bare exits starts here run unheld running frames ran
       exact fun _ => at_.elim (fun held => held none_) (runs _)
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
     | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
@@ -142,7 +143,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ guardStops := by
   obtain ⟨here, _⟩ :=
-    reached_of_realizes real holds constants keeps exits starts waiting contents types plain m reach
+    reached_of_realizes real holds constants keeps bare exits starts waiting contents types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_right _ mem))
   · cases stop with

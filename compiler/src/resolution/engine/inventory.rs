@@ -77,6 +77,7 @@ struct InventoryTables<'a> {
     /// The first match-field role of each owner node, so a binder finds
     /// its paired field without scanning every role.
     match_fields: std::collections::HashMap<NodeId, usize>,
+    rules: crate::RuleSet,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -90,8 +91,7 @@ pub(super) fn check_declaration_inventory(
     declaration_by_role: &[Option<usize>],
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
-    modules: &[crate::ModuleRecord],
-    rules: crate::RuleSet,
+    modules: &super::lookup::ModuleView<'_>,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     check_inventory(
         topology,
@@ -104,7 +104,6 @@ pub(super) fn check_declaration_inventory(
         prelude_origins,
         alias_issues,
         modules,
-        rules,
         |_| true,
     )
 }
@@ -120,8 +119,7 @@ fn check_inventory(
     declaration_by_role: &[Option<usize>],
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
-    modules: &[crate::ModuleRecord],
-    rules: crate::RuleSet,
+    modules: &super::lookup::ModuleView<'_>,
     include: impl Fn(&ClassifiedRole) -> bool,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     if declarations.len() != metas.len()
@@ -148,6 +146,7 @@ fn check_inventory(
         index,
         prelude_origins,
         match_fields,
+        rules: modules.rules,
     };
     for (role_index, role) in roles.iter().enumerate() {
         if !include(role) {
@@ -169,11 +168,11 @@ fn check_inventory(
         if let Some((reserved_role, checked_spelling)) = reserved_role(topology, role)
             && let Some((class, inventory_ordinal)) = reserved_name(checked_spelling)
         {
-            let mechanical_fix = reserved_name_fix(rules, checked_spelling, |candidate| {
+            let mechanical_fix = reserved_name_fix(modules.rules, checked_spelling, |candidate| {
                 !index.with_spelling(candidate).is_empty()
             });
             return Ok(Some(ResolutionIssue {
-                rule: ResolutionRule::Form3,
+                rule: modules.rules.select(ResolutionRule::Form3, ResolutionRule::Type6),
                 origin: role.origin.clone(),
                 kind: ResolutionIssueKind::ReservedName {
                     spelling: checked_spelling.to_owned(),
@@ -244,11 +243,12 @@ fn check_inventory(
                 .as_bytes()
                 .first()
                 .is_some_and(u8::is_ascii_lowercase)
-            && let Some(parent) = modules.get(module.index())
+            && let Some(parent) = modules.modules.get(module.index())
         {
             let mut child = parent.path().to_vec();
             child.push(declaration.spelling.clone());
             if modules
+                .modules
                 .iter()
                 .any(|module| module.is_at(parent.package(), &child))
             {
@@ -395,7 +395,7 @@ fn match_binder_issue(
         || !arm_entry_conflicts.is_empty()
     {
         return Ok(Some(ResolutionIssue {
-            rule: ResolutionRule::Gram10,
+            rule: tables.rules.select(ResolutionRule::Gram10, ResolutionRule::Type6),
             origin: declaration.origin.clone(),
             kind: ResolutionIssueKind::MatchBinderFreshness {
                 spelling: declaration.spelling.clone(),
@@ -441,7 +441,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             prelude_conflicts,
-            declaration_collision_rule(declaration),
+            declaration_collision_rule(declaration, tables.rules),
             COLLIDES_WITH_PRELUDE,
         )));
     }
@@ -484,7 +484,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             same_scope,
-            declaration_collision_rule(declaration),
+            declaration_collision_rule(declaration, tables.rules),
             COLLIDES_IN_ONE_SCOPE,
         )));
     }
@@ -529,7 +529,7 @@ fn collision_issue(
         collision(
             declaration,
             shadows,
-            declaration_collision_rule(declaration),
+            declaration_collision_rule(declaration, tables.rules),
             if shadows_prelude {
                 COLLIDES_WITH_PRELUDE
             } else if shadows_top_level {
@@ -541,9 +541,12 @@ fn collision_issue(
     }))
 }
 
-const fn declaration_collision_rule(declaration: &DeclarationRecord) -> ResolutionRule {
+fn declaration_collision_rule(
+    declaration: &DeclarationRecord,
+    rules: crate::RuleSet,
+) -> ResolutionRule {
     if matches!(declaration.role(), DeclarationRole::Invariant) {
-        ResolutionRule::Inv1
+        rules.select(ResolutionRule::Inv1, ResolutionRule::Type6)
     } else {
         ResolutionRule::Type6
     }

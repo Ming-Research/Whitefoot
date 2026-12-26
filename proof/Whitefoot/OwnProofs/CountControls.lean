@@ -250,7 +250,7 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     Count R (fun _ => 0) m₂ hist' := by
   have strands := ctlCreate_strands hss
   rw [T.row.hM1s] at strands
-  obtain ⟨y, own⟩ := OpenStates.dest_own T.reach T.running T.res (fun _ _ _ _ h => nomatch h) dest List.mem_cons_self
+  obtain ⟨y, own⟩ := OpenStates.dest_own T.reach T.running T.res rfl dest List.mem_cons_self
   have root : dest.root = .binding f.act y := congrArg Place.root own
   have quiet : Quiet u dest := dest_quiet T.reach T.run T.running T.row.hfr T.res List.mem_cons_self
     (x := y) root
@@ -307,7 +307,7 @@ theorem share {o : ObjId} {dest : Place} {n : P}
     Count R (fun _ => 0) m₂ hist' := by
   have strands := ctlShare_strands hss
   rw [T.row.hM1s] at strands
-  obtain ⟨y, own⟩ := OpenStates.dest_own T.reach T.running T.res (fun _ _ _ _ h => nomatch h) dest List.mem_cons_self
+  obtain ⟨y, own⟩ := OpenStates.dest_own T.reach T.running T.res rfl dest List.mem_cons_self
   have root : dest.root = .binding f.act y := congrArg Place.root own
   have quiet : Quiet u dest := dest_quiet T.reach T.run T.running T.row.hfr T.res List.mem_cons_self
     (x := y) root
@@ -393,7 +393,7 @@ theorem joinOne {dest : Place} {n : P} (T : Taken R m st f callers u evs (.joinO
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   obtain ⟨i, y, hi, at_, to, strands⟩ := joinOne_strands hss
   rw [T.row.hM1s] at strands at_
-  obtain ⟨x, own⟩ := OpenStates.dest_own T.reach T.running T.res (fun _ _ _ _ h => nomatch h) dest List.mem_cons_self
+  obtain ⟨x, own⟩ := OpenStates.dest_own T.reach T.running T.res rfl dest List.mem_cons_self
   have root : dest.root = .binding f.act x := congrArg Place.root own
   have quiet : Quiet u dest := dest_quiet T.reach T.run T.running T.row.hfr T.res List.mem_cons_self
     (x := x) root
@@ -517,7 +517,7 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
   have store := (ControlSame.atomicEnd_store hss).trans T.row.hM1
   have fits : (u.root? (.state o)).isSome = true ∧
       ∀ v, u.root? (.state o) = some (.owned v) → fitsTy R.tc t v = true := by
-    have all := OpenStates.row_fit T.reach T.run (OpenStates.openFit T.reach T.run) T.running T.row.hfr T.res
+    have all := OpenStates.row_fit T.reach T.run T.run.fits T.running T.row.hfr T.res
       [] f callers (by rw [T.row.hfr]; rfl) t ⟨fn, j, b, xe, T.row.rf.point, T.row.rf.body, ha, hl, decl⟩ o
       (by rw [holds]; exact List.mem_cons_self)
     exact ⟨state_there all, fun v root => fit_state all root⟩

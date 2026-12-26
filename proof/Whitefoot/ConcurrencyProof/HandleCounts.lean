@@ -964,7 +964,7 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
       ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact goes_stop
     · exact (he.setCounts _ _).install no rfl
-  | endExecution fn args status =>
+  | endExecution fn args status _ =>
     simp only [applyControl, h.counts]
     split
     · exact goes_stop
