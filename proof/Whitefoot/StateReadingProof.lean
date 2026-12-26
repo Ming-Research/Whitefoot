@@ -244,7 +244,7 @@ theorem mtTyped_shared {w : Owned} {t : List Ty} {c : List CArg} {f : List FnTy}
 theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
     mtTyped (.int 64 false z) (.owned (.int 64 false)) = true := by
   simp [inRange] at h
-  simp [mtTyped, mtRange]
+  simp [mtTyped, MT.range]
   omega
 
 theorem ownedTy_some {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
