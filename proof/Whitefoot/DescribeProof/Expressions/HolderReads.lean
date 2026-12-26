@@ -1,6 +1,8 @@
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Expressions.ReadsValid
 import Whitefoot.DescribeProof.Since
+import Whitefoot.OwnProofs.PartBoundaries
+import Whitefoot.OwnProofs.RowStops
 
 /-!
 # A read of a row at an arrival on its edge (part L8, #2033)
@@ -23,6 +25,44 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {row : Row SourcePt}
   {u : Store} {acc : List RowEvent} {value : Option Held}
 
+/-- The frame a ready strand executes is one that part L4's statements speak
+of. -/
+theorem row_runs (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+    (found : m.strand? s = some strand) : (w.realized src env).Reached m ∧
+      RunningFrame (w.realized src env).code (w.realized src env).env m s strand f := by
+  obtain ⟨live, st, there, _, pending, mode, callers, frames⟩ := ready
+  have same : strand = st := Option.some.inj (found.symm.trans there)
+  subst same
+  exact ⟨(owned_reached h free reach).1, reach, live, found, pending, mode, callers, frames⟩
+
+/-- What a row does next is defined, wherever it came to stand. -/
+theorem row_goes (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+    (found : m.strand? s = some strand)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc) :
+    row.StartsDefined strand.reach u := by
+  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
+  exact RowStops.part_goes partBoundariesHold laterAccessesDefined transferAccessesDefined
+    (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
+    (h.ownership.headers free) h.ownership.transfers h.ownership.named h.ownership.states
+
+/-- Where a row reads a place, the read finds a value, and the row goes on with
+it. -/
+theorem row_reads (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+    (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.read p k) u acc) :
+    ∃ held, u.get? (p.redirectBy strand.reach.redirect) = some held ∧
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k held) u
+        (acc ++ [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none]) := by
+  obtain ⟨added, next, t, step⟩ : ∃ added next t, RowAdvance strand.reach (.read p k) u
+      { kind := .read, place := p.redirectBy strand.reach.redirect } added next t :=
+    row_goes h free reach ready found path
+  cases step with
+  | read _ defined holds => exact ⟨_, holds, .step path (.read rfl defined holds)⟩
+
 /-- Where a row reads a binding of its activation next, the binding holds an
 owned value, or a reference that is valid in the trace of the row's records. -/
 theorem row_reads_valid (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
@@ -34,12 +74,7 @@ theorem row_reads_valid (h : DescribePremises w permits src env) (free : RaceFre
     held.targets = none ∨
       Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding f.readAct x) = true := by
   rw [read_ready h free reach ready] at starts holds ⊢
-  obtain ⟨live, st, there, _, pending, mode, callers, frames⟩ := ready
-  have same : strand = st := Option.some.inj (found.symm.trans there)
-  subst same
-  have good := (owned_reached h free reach).1
-  have run : RunningFrame (w.realized src env).code (w.realized src env).env m s strand f :=
-    ⟨reach, live, found, pending, mode, callers, frames⟩
+  obtain ⟨good, run⟩ := row_runs h free reach ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have valid := EventCut.read_valid
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)

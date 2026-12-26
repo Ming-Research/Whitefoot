@@ -563,7 +563,7 @@ def subscriptThrough (syms : List (Sym × String)) (use : List (Ev T)) : Lowered
 def offsetRead : Arg T := .own (bare (at_ "a" [.index "Slots<u64>" 0]))
 
 /-- What chapter 7 says of a program, and whether its form names its places. -/
-def judged (L : Lowered) : List String × Bool := (rejectionsOf L, programPlacesNamed cells L.pr L.prog)
+def judged (L : Lowered) : List String × Bool := (OwnCounter.rejectionsOf L, programPlacesNamed cells L.pr L.prog)
 
 -- `let x = a[r^];`: `r^` is read before the element, which meets every premise.
 #eval expectEq "a subscript read through a reference"
