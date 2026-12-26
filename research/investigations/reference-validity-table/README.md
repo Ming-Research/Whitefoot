@@ -149,9 +149,10 @@ under a call that removes or inserts slots, and every form of event and of use
 that the model has. Each refusal has an accepted neighbour. The analysis accepts
 nothing there that REF-2 refuses.
 
-Beyond the fixture, it accepts more than REF-2 in one event: an update judges
-its later arguments before the take, which #2044 changes. Reads in invariants
-are #2028. The model has no event for:
+When the forms were first compared, it accepted more than REF-2 in one event: an
+update's later arguments were judged before the take. #2044 added that judgment
+(`updateArgumentRejections`), and `proof/Fixtures/MapReferencesTesting.lean`
+covers it. Reads in invariants are #2028. The model has no event for:
 
 - the uses in invariants, `use` steps, `apart` steps and range clauses, since
   its events are a body's and not its proofs';
