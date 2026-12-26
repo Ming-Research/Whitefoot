@@ -16173,7 +16173,9 @@ an attempt is defined.
 - `programPlacesNamed`: a place an event names or its guard reads is rooted at
   a binding or a constant, and the binding a captured subscript is read from is
   live, or is the valid reference a map's key is read through, before the event
-  and after the event's earlier accesses. The analysis
+  and after the event's earlier accesses. An offset's or endpoint's binding is
+  no reference variable: a subscript read through one is a read of its own.
+  The analysis
   judges a place's own root and the reference a key is read through, a guard's
   places included, and not a subscript's binding. Without this the first access
   of a place, or a guard's read, can be of a dead binding (`guardSubscript` in

@@ -313,6 +313,20 @@ def Ev.captures (e : Ev Ty) : List Sym :=
     | .formRange _ _ lo hi => [lo, hi]
     | _ => []
 
+/-- The captured values a step takes as offsets or endpoints: all but the
+reference a map's key is read through [OP-4]. -/
+def StepR.offsets : StepR Ty → List Sym
+  | .key _ => []
+  | s => s.syms
+
+/-- The captured values an event's places take as offsets or endpoints, those
+its guard reads included. -/
+def Ev.offsets (e : Ev Ty) : List Sym :=
+  ((e.places ++ e.guardPlaces).flatMap (·.steps.flatMap StepR.offsets)) ++
+    match e with
+    | .formRange _ _ lo hi => [lo, hi]
+    | _ => []
+
 variable [DecidableEq Ty]
 
 /-- Whether none of the accesses reads one of the bindings `xs` after an
@@ -333,9 +347,13 @@ def AState.readable (st : AState Ty) (x : String) : Bool :=
 is rooted at a binding or a named constant, and each captured value it is
 resolved with is read from a binding that holds one then: a live binding or a
 valid reference variable before the event (`AState.readable`), consumed by no
-earlier access of it [OWN-17, REF-2]. Chapter 7's analysis judges a place's
-own root and the reference a map's key is read through, not the binding a
-subscript's value is read from. That no write is of a constant [CONST-2] is
+earlier access of it [OWN-17, REF-2]. An offset or endpoint is the value of an
+integer binding, never a reference variable's, so a subscript read through a
+reference, `xs[r^]`, is a read of `r^` before the event and its symbol has no
+binding: a consumption that ends `r` leaves `r` itself, which the other two
+conditions do not see. Chapter 7's analysis judges a place's own root and the
+reference a map's key is read through, not the binding a subscript's value is
+read from. That no write is of a constant [CONST-2] is
 `rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
@@ -344,6 +362,7 @@ def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
       | .binding _ | .constant _ => true
       | _ => false) &&
     (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
+    (e.offsets.all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
     readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
 
 /-- Whether a body's atomic statement with the binding `x` names a read-only

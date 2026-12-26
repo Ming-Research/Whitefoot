@@ -17,11 +17,9 @@ by its own path or by a map's key, or a captured subscript is read from it.
 The judgment holds each variable of the first kind valid where the event
 evaluates the place, and the trace does too: after reads alone (`bare_valid`),
 after operands (`operand_valid`, `assign_valid`) and after an update's target
-(`update_valid`). Of a subscript the analysis says that its binding holds a
-value before the event and is not consumed in it (`programPlacesNamed`), which
-says nothing of a reference that a consumption of its target ends. So the
-statement asks that no subscript is read from a reference variable
-(`SubscriptsOwned`), as a subscript's value is an owned one.
+(`update_valid`). A captured subscript is read from no reference variable
+(`programPlacesNamed`), so a read of its binding finds an owned value
+(`Inside.subscripts_owned`).
 -/
 
 namespace Kernel
@@ -53,6 +51,19 @@ structure ReadsBinding (d : RowPart C P Ty) (acc : Access) (x : String) (h : Hel
   holds : d.store.get? (Place.binding d.f.act x) = some h
 
 /-! ## Which bindings a read finds a reference in -/
+
+/-- A program's form gives an event's subscripts no reference variable. -/
+theorem Inside.subscripts_owned (I : Inside d pre post e) : ∀ p ∈ e.places, SubscriptsOwned d.context p := by
+  rintro p hp x ⟨s, hs, plain, i, hi, y, found⟩
+  have names := RowOwners.evs_check _ I.named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
+  have offset : i ∈ s.offsets := by
+    cases s <;> first | exact hi | exact absurd rfl (plain _)
+  have mem : i ∈ e.offsets := List.mem_append_left _ (List.mem_flatMap.mpr
+    ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨s, hs, offset⟩⟩)
+  have found : d.b.syms.find? (·.1 == i) = some (y, x) := found
+  have ref := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp names).1).2 i mem
+  rw [found, Option.all_some, Bool.not_eq_true'] at ref
+  exact ref
 
 section Places
 variable {I : Inside d pre post e} {b : AState Ty} {gone taken : List String} {K : List Place} {p : RPlace Ty}
@@ -408,7 +419,6 @@ valid in the trace of the records it made so far. -/
 theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (owned : ∀ e ∈ d.node.evs, ∀ p ∈ e.places, SubscriptsOwned d.context p)
     (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
   have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
@@ -437,7 +447,7 @@ theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d
     have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
     obtain ⟨I⟩ := inside_at d headers transfers named states ordinary
       (partBoundariesHold C P Ty d transfers named ordinary) split (by omega)
-    exact event_reads I (owned e I.mem) eq count T R
+    exact event_reads I I.subscripts_owned eq count T R
 
 end EventCut
 end Kernel

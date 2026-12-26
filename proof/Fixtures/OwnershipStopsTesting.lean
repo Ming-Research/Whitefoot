@@ -533,4 +533,59 @@ def rangeEnd (live : Bool) : OwnProgram T :=
     [({ params := [("p", "u64", .ref)], nodes := [nd [.read ⟨.refParam "p", []⟩] []] } : Body T)])
   false
 
+/-! ## A subscript read through a reference
+
+`f(move s, a[r^])`, where `r` refers to the content of a box. An offset is a
+value of an integer binding (`Ev.offsets`), so `r^` is a read of its own and
+its symbol names no binding. -/
+
+/-- The events `use` on the element of `a` that symbol 0 selects, where `r`
+refers to the content of `s` and symbol 0 is read as `syms` gives. -/
+def subscriptThrough (syms : List (Sym × String)) (use : List (Ev T)) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("a", "Slots<u64>", .own), ("s", "Box<u64>", .own), ("j", "Box<u64>", .own), ("r", "u64", .ref),
+          ("x", "u64", .own)],
+        syms,
+        nodes := [
+          nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+          nd [.init "s" (.leaf (lit (boxed (u 0))))] [2],
+          nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
+          nd [.formRef "r" (at_ "s" [.field 0])] [4],
+          nd use [5],
+          nd [.scopeExit [["a", "s", "j", "r", "x"]]] [6],
+          nd [retStatus 0] []] },
+      { params := [("b", "Box<u64>", .own), ("n", "u64", .own)],
+        result := some "unit",
+        nodes := [nd [.scopeExit [["b", "n"]]] [1], nd [retUnit] []] }] }
+
+/-- The element, read as a value. -/
+def offsetRead : Arg T := .own (bare (at_ "a" [.index "Slots<u64>" 0]))
+
+/-- What chapter 7 says of a program, and whether its form names its places. -/
+def judged (L : Lowered) : List String × Bool := (rejectionsOf L, programPlacesNamed cells L.pr L.prog)
+
+-- `let x = a[r^];`: `r^` is read before the element, which meets every premise.
+#eval expectEq "a subscript read through a reference"
+  (let L := subscriptThrough [] [.read (via "r"), .init "x" (.leaf (bare (at_ "a" [.index "Slots<u64>" 0])))]
+   (judged L, missed L, (OwnStops.stop L).map (·.1)))
+  (([], true), [], none)
+
+-- A symbol read from `r` itself hides that the move of `s` ends `r`: the
+-- analysis accepts it, as `r` is readable before the call and no operand
+-- consumes it. The condition refuses it whatever the call moves, and accepts
+-- a symbol of an owned binding.
+#eval expectEq "a subscript whose symbol is a reference variable"
+  (["s", "j"].map fun moved =>
+    judged (subscriptThrough [(0, "r")] [.call 1 [.own (mv (B moved)), offsetRead] [] none false]))
+  [([], false), ([], false)]
+
+-- The events have one place for `r^`, before the call, where it is still
+-- valid, though the row moves `s` first. Read after the move, it is refused.
+#eval expectEq "a reference read before and after the move that ends it"
+  ([[.read (via "r"), .call 1 [.own (mv (B "s")), offsetRead] [] none false],
+    [.call 1 [.own (mv (B "s")), offsetRead] [] none false, .read (via "r")]].map fun use =>
+      judged (subscriptThrough [] use))
+  [([], true), (["REF-2 at node 4"], true)]
+
 end OwnStopsTesting
