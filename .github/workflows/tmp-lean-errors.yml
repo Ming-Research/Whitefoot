@@ -1,0 +1,152 @@
+# Temporary (W2121): lists the Lean errors of every module in one run, going on
+# past modules that have errors. Removed before the work is handed in.
+name: tmp-lean-errors
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  low:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [own, others]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            proof
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the kept build
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - uses: actions/cache/restore@v6
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Take the modules of earlier jobs and runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/earlier" "$RUNNER_TEMP/state"
+          take() {
+            [ -n "$2" ] || return 0
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$RUNNER_TEMP/$1.zip"
+            mkdir "$RUNNER_TEMP/earlier/$1"
+            unzip -q "$RUNNER_TEMP/$1.zip" -d "$RUNNER_TEMP/earlier/$1"
+            rm "$RUNNER_TEMP/$1.zip"
+          }
+          for part in own others users; do
+            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2121-$part&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')" &
+          done
+          wait
+          du -sh "$RUNNER_TEMP/earlier"
+      - name: errors
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 5400
+          MINUTES: 75
+          PART: ${{ matrix.part }}
+        run: |
+          export STATE="$RUNNER_TEMP/state" EARLIER="$RUNNER_TEMP/earlier"
+          perl .github/run-check.pl tmp-lean-errors python3 -B .github/tmp-lean-errors/build.py
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: lean-errors-w2121-${{ matrix.part }}
+          path: ${{ runner.temp }}/state
+          compression-level: 1
+          retention-days: 4
+  users:
+    needs: low
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            proof
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the kept build
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - uses: actions/cache/restore@v6
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Take the modules of earlier jobs and runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/earlier" "$RUNNER_TEMP/state"
+          take() {
+            [ -n "$2" ] || return 0
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$RUNNER_TEMP/$1.zip"
+            mkdir "$RUNNER_TEMP/earlier/$1"
+            unzip -q "$RUNNER_TEMP/$1.zip" -d "$RUNNER_TEMP/earlier/$1"
+            rm "$RUNNER_TEMP/$1.zip"
+          }
+          for part in own others users; do
+            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2121-$part&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')" &
+          done
+          wait
+          du -sh "$RUNNER_TEMP/earlier"
+      - name: errors
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 5400
+          MINUTES: 75
+          PART: users
+        run: |
+          export STATE="$RUNNER_TEMP/state" EARLIER="$RUNNER_TEMP/earlier"
+          perl .github/run-check.pl tmp-lean-errors python3 -B .github/tmp-lean-errors/build.py
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: lean-errors-w2121-users
+          path: ${{ runner.temp }}/state
+          compression-level: 1
+          retention-days: 4

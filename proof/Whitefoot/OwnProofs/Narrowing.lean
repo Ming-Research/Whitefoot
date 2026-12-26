@@ -230,7 +230,13 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part)
           (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode
             (Realized.ins_of_stateAt d.body d.state) events)
           arg param (List.any_eq_true.mpr ⟨e, of.rows he, by simp [hw]⟩) member
-      have conc := FirstEvent.extend_stored ht checks through hq
+      -- And one that enters a frozen object's value.
+      have outside : l.throughContent = false :=
+        PassesArgs.noContent_at (.inl ⟨_, _, _, _, rfl, rfl, d.body⟩)
+          (frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode
+            (Realized.ins_of_stateAt d.body d.state) events)
+          arg param (List.any_eq_true.mpr ⟨e, of.rows he, by simp [hw]⟩) member
+      have conc := FirstEvent.extend_stored ht checks through outside hq
       have ext : (l.extend (e.path.steps.map RowStep.toStepR)).known.root = l.known.root := by
         cases l <;> rfl
       obtain ⟨r, hr, wr, er, y, hy, hyq⟩ := selectedEntry under conc (.inr (by rw [ext]; exact fromParam))

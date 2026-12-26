@@ -880,7 +880,7 @@ private theorem binding_of_conc {now : Store} (hpass : passedRefsOutside entry a
     {q : Place} {x : String}
     (hc : concretizesB tc val (formationStore entry now act l.known.root) act l q = true)
     (hq : q.root = .binding act x) (hnd : l.known.hasDeref = false) : l.root = .binding x := by
-  obtain ⟨r, hr, cover⟩ := rootCovers hnd hc
+  obtain ⟨r, hr, cover⟩ := rootCovers hnd hc (by rw [hq]; rfl)
   have hok := root_ok_formation (now := now) hpass l.known.root r hr
   have hroot : q.root = r.root := (ov_covers_iff.mp cover).1
   rw [hq] at hroot

@@ -341,7 +341,11 @@ theorem written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
   have through : l.throughMeasure = false :=
     passes.noMeasure_at (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode
       (Realized.ins_of_stateAt d.body d.state) he) actual param (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩) hl
-  have stored := FirstEvent.extend_stored ht holds through hq
+  -- And one that enters a frozen object's value.
+  have outside : l.throughContent = false :=
+    passes.noContent_at (frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode
+      (Realized.ins_of_stateAt d.body d.state) he) actual param (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩) hl
+  have stored := FirstEvent.extend_stored ht holds through outside hq
   have uses : SelUses sel o := by
     have hq' := hq
     rw [hsel] at hq'

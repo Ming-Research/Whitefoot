@@ -217,7 +217,7 @@ theorem positives_within : ∀ x ∈ positives ++ morePositives, RowAloneSeparat
 
 -- The loop's reference is known only below `t^` where the body writes it.
 #guard match (carried.low.prog[1]?).bind fun b => ((analyzeBody cells (carried.pr 1) b).pass.ins[5]?).bind id with
-  | some st => (resolve st (via "cur" [.field 1])) == [.cover ⟨.refParam "t", []⟩ (2, "cur") [.field 1] false]
+  | some st => (resolve st (via "cur" [.field 1])) == [.cover ⟨.refParam "t", []⟩ (2, "cur") [.field 1] {}]
   | none => false
 
 end ViewsFixture

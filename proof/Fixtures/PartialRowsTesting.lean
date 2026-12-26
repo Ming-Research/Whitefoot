@@ -353,7 +353,7 @@ def shortened (act : ActId) (s : Store) : Option Store := do
 an unknown part of it, as a loop's header has it [REF-1]. -/
 def summarized (x : Site) : Site :=
   { x with input := { x.input with
-      holders := x.input.holders.map fun h => { h with targets := [.cover (B "a") (2, h.name) [] false] } } }
+      holders := x.input.holders.map fun h => { h with targets := [.cover (B "a") (2, h.name) [] {}] } } }
 
 -- A summarized location names no index, so only the count of the slot among
 -- the filled ones tells the two stores apart.

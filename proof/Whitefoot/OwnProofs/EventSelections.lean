@@ -72,9 +72,10 @@ below those of `z` is strictly above none of the places of `z`, where it is not 
 slots `z` is in. -/
 theorem not_above {X Y z : Sel} (sibs : SibsO (some z)) (below : Joins.Encloses (some z) Y.places Y.base?)
     (each : EqOrApart (some X) (some Y)) {P Q q : Place} (hP : P ∈ X.places) (hQ : Q ∈ Y.places) (hq : q ∈ z.places)
-    (nf : P.root.isFrozen = false) (slots : ∀ b es, z = .elems b es → P ≠ b.below [Layout.slots]) (over : P.covers q = true) : q.path.length ≤ P.path.length := by
+    (nf : P.root.isFrozen = false) (outside : Q.root.isFrozen = false)
+    (slots : ∀ b es, z = .elems b es → P ≠ b.below [Layout.slots]) (over : P.covers q = true) : q.path.length ≤ P.path.length := by
   refine Nat.le_of_not_lt fun strict => ?_
-  obtain ⟨r, hr, above⟩ := below.1 Q hQ
+  obtain ⟨r, hr, above⟩ := below.1 Q hQ outside
   rcases hr with hr | ⟨b, es, n, eq, _, rfl⟩
   rotate_left
   · -- `Q` is at or under the length of the entries `z` holds
@@ -309,7 +310,7 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
       rw [below, res]
       exact List.mem_map.mpr ⟨w.loc, hw.1.2.2.1, rfl⟩
     · obtain rfl := Option.some.inj (through.symm.trans eq)
-      exact ⟨held, z, root, sel, sibs, RowComparison.encloses_steps plain walk (RowComparison.encloses_self _)⟩
+      exact ⟨held, z, root, sel, sibs, (RowComparison.encloses_steps plain walk (RowComparison.encloses_self _)).outside⟩
   · have steps : (writtenSteps d.context p).2 = p.steps := by rw [written_none none_]
     rw [steps] at plain walk
     have root : rootSel I.S.store d.f.act p.root = some (.one ⟨R, []⟩) := by
@@ -357,6 +358,17 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
     have types := types_since (d := d) (gone := []) (by simp) fun R _ => same R
     exact ⟨x, (reaches_of_fresh I same named.root valid fresh).chosen entry valid within
       (Option.isSome_iff_exists.mpr ⟨T, by rw [← types]; exact top⟩), within⟩
+  · cases held
+
+/-- An access at a place itself is in no frozen value. -/
+theorem access_outside {p : RPlace Ty} (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty}
+    (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
+      acc ⟨kind, locs, mark, some p, key⟩ = true) : acc.place.root.isFrozen = false := by
+  simp only [accessHeld] at held
+  split at held
+  · obtain ⟨_, top⟩ := (RowShape.edit_placed (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2 nm ty).rooted
+    exact Realized.unfrozen_of_type top
   · cases held
 
 /-- The judgment keeps an event's arguments and an exchange's targets apart. -/

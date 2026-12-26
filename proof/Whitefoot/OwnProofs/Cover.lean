@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.Reach
 import Whitefoot.OwnProofs.RowSteps
 
 /-!
@@ -209,9 +210,10 @@ end
 section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
 
-/-- A place a location selects lies under one its known path reaches. For an
-exact path it is the accessed place itself. -/
-private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st act l p = true) :
+/-- A place a location selects outside every frozen value lies under one its
+known path reaches. For an exact path it is the accessed place itself. -/
+private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st act l p = true)
+    (nf : p.root.isFrozen = false) :
     ∃ q ∈ ovReach (concretize tc val st act l.known), q.covers p = true := by
   cases l with
   | path path =>
@@ -220,30 +222,36 @@ private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st
     exact List.contains_iff_mem.mp h
   | cover anchor _ _ _ =>
     obtain ⟨x, at', holds⟩ := any_witness h
+    have holds := (Bool.or_eq_true_iff.mp holds).resolve_right fun reached => by
+      obtain ⟨_, _, enters⟩ := List.any_eq_true.mp reached
+      rw [(entered_iff.mp enters).frozen] at nf
+      cases nf
     obtain ⟨a, cell, cover⟩ := ov_holds_iff.mp holds
     obtain ⟨y, hy, above⟩ := ov_cell_reach cell
     exact ⟨y, by simpa only [Loc.known, at'] using hy, ov_covers_trans above cover⟩
 
-/-- What a location with no referent step in its known path selects lies
-under a place its root selects. -/
+/-- What a location with no referent step in its known path selects outside
+every frozen value lies under a place its root selects. -/
 theorem rootCovers {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
-    (hc : concretizesB tc val st act l a = true) :
+    (hc : concretizesB tc val st act l a = true) (nf : a.root.isFrozen = false) :
     ∃ r ∈ ovReach (rootSel st act l.known.root), r.covers a = true := by
-  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc nf
   rw [ov_conc_fold] at hq
   have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
     intro s hs he
     subst s
     simp [RPlace.hasDeref] at nd
     exact nd hs
-  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd _ q hq
+  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd _ q hq (.inl (by rw [← ov_frozen_covers hqa]; exact nf))
   exact ⟨r, hr, ov_covers_trans hrq hqa⟩
 
 /-- What a location may be written at lies under a place its root selects. -/
 theorem storedRoot {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
     (hc : l.stored tc val st act a = true) :
     ∃ r ∈ ovReach (rootSel st act l.known.root), r.covers a = true := by
-  obtain ⟨q, hq, hqa⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hc).1
+  obtain ⟨covered, plain⟩ := Bool.and_eq_true_iff.mp hc
+  rw [Bool.not_eq_true'] at plain
+  obtain ⟨q, hq, hqa⟩ := List.any_eq_true.mp covered
   change q ∈ selPlaces tc val st act l.known at hq
   have hq := ov_places_reach (by rwa [ov_selPlaces] at hq)
   rw [ov_conc_fold] at hq
@@ -252,7 +260,7 @@ theorem storedRoot {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
     subst s
     simp [RPlace.hasDeref] at nd
     exact nd hs
-  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd _ q hq
+  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd _ q hq (.inr (leavesStorage_content plain))
   exact ⟨r, hr, ov_covers_trans hrq hqa⟩
 
 private theorem outsideRoot {r : SRoot} {q : Place} (hq : q ∈ ovReach (rootSel st act r))
@@ -302,7 +310,11 @@ private theorem outsideParam {p : RPlace Ty} {q a : Place}
     (hnd : ∀ s ∈ p.steps, s ≠ .deref) (hq : q ∈ ovReach (concretize tc val st act p))
     (hqa : q.covers a = true) (ho : OutsideActivation act a) : ∃ x, p.root = .refParam x := by
   rw [ov_conc_fold] at hq
-  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd p.steps hnd (rootSel st act p.root) q hq
+  have nf : q.root.isFrozen = false := by
+    obtain ⟨_, _, eq, _⟩ := ho
+    rw [← (ov_covers_iff.mp hqa).1, eq]
+    rfl
+  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd p.steps hnd (rootSel st act p.root) q hq (.inl nf)
   apply outsideRoot hr
   rw [OutsideActivation, ← (ov_covers_iff.mp (ov_covers_trans hrq hqa)).1]
   exact ho
@@ -312,12 +324,18 @@ reference parameter. -/
 theorem outsideLocation {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
     (hc : concretizesB tc val st act l a = true) (ho : OutsideActivation act a) :
     ∃ x, l.known.root = .refParam x := by
-  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc (by obtain ⟨_, _, eq, _⟩ := ho; rw [eq]; rfl)
   refine outsideParam ?_ hq hqa ho
   intro s hs he
   subst s
   simp [RPlace.hasDeref] at nd
   exact nd hs
+
+/-- A place the activation was passed is of no frozen value: another
+activation's binding or an object's state. -/
+theorem PassedIn.unfrozen {binders : List String} {s : Store} {act : ActId} {q : Place}
+    (h : PassedIn binders s act q) : q.root.isFrozen = false := by
+  rcases h with ⟨_, _, eq, _⟩ | ⟨_, eq, _⟩ <;> rw [eq] <;> rfl
 
 /-- A location that selects a place the activation was passed (`PassedIn`) is
 rooted at a reference parameter, where each root at a state is at one of the
@@ -329,7 +347,7 @@ theorem passedLocation {l : Loc Ty} {a : Place} {entry now : Store} {binders : L
     ∃ x, l.known.root = .refParam x := by
   rcases passed with outside | ⟨o, state, notOwn⟩
   · exact outsideLocation nd hc outside
-  · obtain ⟨q, hq, covers⟩ := rootCovers nd hc
+  · obtain ⟨q, hq, covers⟩ := rootCovers nd hc (by rw [state]; rfl)
     have same : a.root = q.root := (ov_covers_iff.mp covers).1
     cases root : l.known.root with
     | refParam x => exact ⟨x, rfl⟩
@@ -355,19 +373,19 @@ theorem passedLocation {l : Loc Ty} {a : Place} {entry now : Store} {binders : L
       · exact absurd hq ov_reach_none
 
 /-- Follow a selection back to the prefix the judgment compared with the row
-entry, over steps that take no length of selected elements. -/
+entry, over steps that stay in the storage a write may reach. -/
 private theorem prefixCovers {p : RPlace Ty} {q : Place}
     (hnd : ∀ s ∈ p.steps, s ≠ .deref) (hq : q ∈ selPlaces tc val st act p)
-    (plain : takesLength tc val st (rootSel st act p.root) p.steps = false) (n : Nat) :
+    (plain : leavesStorage tc val st (rootSel st act p.root) p.steps = false) (n : Nat) :
     (∃ r ∈ selPlaces tc val st act (p.take n), r.covers q = true) ∧
-      takesLength tc val st (rootSel st act p.root) (p.steps.take n) = false := by
+      leavesStorage tc val st (rootSel st act p.root) (p.steps.take n) = false := by
   rw [ov_selPlaces] at hq ⊢
   have he : p = ⟨p.root, p.steps.take n ++ p.steps.drop n⟩ := by rw [List.take_append_drop]
   rw [he, ov_conc_append] at hq
-  have cut : takesLength tc val st (rootSel st act p.root) (p.steps.take n ++ p.steps.drop n) = false := by
+  have cut : leavesStorage tc val st (rootSel st act p.root) (p.steps.take n ++ p.steps.drop n) = false := by
     rw [List.take_append_drop]
     exact plain
-  obtain ⟨before, after⟩ := takesLength_append cut
+  obtain ⟨before, after⟩ := leavesStorage_append cut
   exact ⟨ov_fold_stored (p.steps.drop n) (fun s h => hnd s (List.mem_of_mem_drop h))
     (concretize tc val st act (p.take n)) after q hq, before⟩
 
@@ -381,12 +399,12 @@ theorem accessed_of_places {o : Option Sel} {q : Place} (write : Bool) (h : q �
     | true => exact h
     | false => exact Sel.places_reach (x := x) h
 
-/-- An access at a place a location selects lies under what each prefix of the
-location's known path lets it reach: for a write, landing where one may be
+/-- An access at a place a location selects outside every frozen value lies under
+what each prefix of the location's known path lets it reach: for a write, landing where one may be
 (`Loc.stored`), under a place the prefix selects. -/
 theorem accessedPrefix {write : Bool} {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
     (selects : concretizesB tc val st act l a = true) (stored : write = true → l.stored tc val st act a = true)
-    (n : Nat) :
+    (nf : a.root.isFrozen = false) (n : Nat) :
     ∃ r ∈ ((concretize tc val st act (l.known.take n)).map (Sel.accessed write)).getD [], r.covers a = true := by
   have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
     intro s hs he
@@ -402,12 +420,12 @@ theorem accessedPrefix {write : Bool} {l : Loc Ty} {a : Place} (nd : l.known.has
     obtain ⟨⟨r, hr, cover⟩, _⟩ := prefixCovers hnd hq plain n
     exact ⟨r, hr, ov_covers_trans cover hqa⟩
   | false =>
-    obtain ⟨q, hq, hqa⟩ := knownCovers selects
+    obtain ⟨q, hq, hqa⟩ := knownCovers selects nf
     have parts : l.known = ⟨l.known.root, l.known.steps.take n ++ l.known.steps.drop n⟩ := by
       rw [List.take_append_drop]
     rw [parts, ov_conc_append] at hq
     obtain ⟨r, hr, cover⟩ := ov_fold_covers_nd (l.known.steps.drop n)
-      (fun s h => hnd s (List.mem_of_mem_drop h)) _ q hq
+      (fun s h => hnd s (List.mem_of_mem_drop h)) _ q hq (.inl (by rw [← ov_frozen_covers hqa]; exact nf))
     refine ⟨r, ?_, ov_covers_trans cover hqa⟩
     change r ∈ ovReach (concretize tc val st act (l.known.take n)) at hr
     cases at' : concretize tc val st act (l.known.take n) with
@@ -484,7 +502,8 @@ constant itself [CONST-2]. -/
 theorem constantSelected {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
     (hu : underRow tc pr row true l = true) (hc : concretizesB tc val st act l a = true)
     {c : String} (ho : a.root = .constant c) : ∃ x, l.known.root = .refParam x := by
-  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  have nf : a.root.isFrozen = false := by rw [ho]; rfl
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc nf
   have checked := hu
   unfold underRow at checked
   obtain ⟨hd, hrow⟩ := Bool.and_eq_true_iff.mp checked
@@ -495,6 +514,7 @@ theorem constantSelected {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc
     exact hd hs
   rw [ov_conc_fold] at hq
   obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd (rootSel st act l.known.root) q hq
+    (.inl (by rw [← ov_frozen_covers hqa]; exact nf))
   have rroot : r.root = .constant c := (ov_covers_iff.mp (ov_covers_trans hrq hqa)).1.symm.trans ho
   rcases constantRoot hr rroot with found | hx
   · exact found

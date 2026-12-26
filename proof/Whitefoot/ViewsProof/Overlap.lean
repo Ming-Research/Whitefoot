@@ -62,7 +62,7 @@ theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = 
     (ht : l.targetHeld tc val st act targets = true) (hx : l.select tc val st act targets = some x) (n : Nat) :
     Cut tc val st act (l.known.take n) x := by
   have whole : ∃ a : RPlace T, a = l.known ∧ a.heldAt tc val st act = true ∧
-      Encloses (concretize tc val st act a) x.places x.base? := by
+      EnclosesIn st (concretize tc val st act a) x.places x.base? := by
     cases l with
     | path p =>
       refine ⟨p, rfl, h, ?_⟩
@@ -86,16 +86,17 @@ theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = 
         exact encloses_steps nd' (stepsFrom_of_held steps hx) (cover_iff.mp ht.2)
   obtain ⟨a, rfl, held, enc⟩ := whole
   simp only [RPlace.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at held
-  refine ⟨.cover l.known (0, "") [] false, noDeref held.1.1, ?_, rfl, List.take_prefix _ _⟩
+  refine ⟨.cover l.known (0, "") [] {}, noDeref held.1.1, ?_, rfl, List.take_prefix _ _⟩
   exact Bool.and_eq_true_iff.mpr ⟨cover_iff.mpr enc, Bool.and_eq_true_iff.mpr ⟨held.1.2, held.2⟩⟩
 
 private theorem rooted {r : SRoot} {z : Sel}
-    (h : (∀ w ∈ z.places, RootOK act r w.root) ∧ ∀ b ∈ z.base?, RootOK act r b.root) (a : Place)
-    (ha : a ∈ z.places ∨ z.base?.map RunBase.toPlace = some a) : RootOK act r a.root := by
+    (h : (∀ w ∈ z.places, w.root.isFrozen = false → RootOK act r w.root) ∧
+      ∀ b ∈ z.base?, b.root.isFrozen = false → RootOK act r b.root) (a : Place)
+    (ha : a ∈ z.places ∨ z.base?.map RunBase.toPlace = some a) (nf : a.root.isFrozen = false) : RootOK act r a.root := by
   rcases ha with ha | ha
-  · exact h.1 a ha
+  · exact h.1 a ha nf
   · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp ha
-    exact h.2 b hb
+    exact h.2 b hb nf
 
 /-- Where the judgment separates two paths, what lies under a cut of one is
 apart from what lies under a cut of the other, the number of selected entries
@@ -120,15 +121,15 @@ theorem cutsApart (cells : LawfulCells tc)
     have start := ov_root_sibs (act := act) ranges p.root
     have h := ov_besideFrom cells answers ranges hj start.1 (fun _ => start.2) ox oy
     rw [ha, hb] at h
-    exact apart_under (apart_of_walk h) ex ey
+    exact apart_under (apart_of_walk h) ex.outside ey.outside
   split at hj
   · rename_i hr
     have outside := (Bool.and_eq_true_iff.mp held).1
-    exact apart_of_roots fun a ha b hb =>
-      ov_rootOK_apart (ov_rootsApartFor hr).1 (rooted (hx.roots outside) a ha) (rooted (hy.roots outside) b hb)
+    exact apart_of_roots fun a ha b hb nfa nfb =>
+      ov_rootOK_apart (ov_rootsApartFor hr).1 (rooted (hx.roots outside) a ha nfa) (rooted (hy.roots outside) b hb nfb)
   split at hj
   · rename_i says
-    exact apart_under (query_apart (answers _ says) ha hb) ex ey
+    exact apart_under (query_apart (answers _ says) ha hb) ex.outside ey.outside
   · contradiction
 
 /-- OWN-7 for two locations that meet their conditions: where the judgment

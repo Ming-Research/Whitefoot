@@ -1125,10 +1125,11 @@ theorem Progress.append {xs ys : List α}
 
 /-- An absent root contributes zero. The longest possible cover scores
 two, so even replacing an exact path at equal length makes progress. A cover
-that crossed a measure scores one more, so marking it makes progress too. -/
+that crossed a measure scores one more, and one that crossed a frozen handle
+too, so marking it makes progress too. -/
 def locScore (k : Nat) : Loc Ty → Nat
   | .path _ => 1
-  | .cover p _ _ crossed => k + 2 - p.steps.length + crossed.toNat
+  | .cover p _ _ crossed => k + 2 - p.steps.length + (crossed.measure.toNat + crossed.content.toNat)
 
 def Canonical (t : Nat × String) : Loc Ty → Prop
   | .path _ => True
@@ -1195,9 +1196,9 @@ theorem Slots.single (h : Slots b t m ls) (r : SRoot) :
 path. At equal length a prefix is the original sequence, so a canonical
 cover with the same mark would have triggered the unchanged-list branch. The
 mark only turns on. -/
-theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {crossed : Bool} {z : Loc Ty}
+theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {crossed : Crossed} {z : Loc Ty}
     (valid : Bounded b n z) (canon : Canonical t z) (root : z.root = p.root)
-    (pre : p.steps <+: z.known.steps) (keeps : z.throughMeasure = true → crossed = true)
+    (pre : p.steps <+: z.known.steps) (keeps : z.crossed.Within crossed)
     (ne : z ≠ .cover p t [] crossed) :
     locScore k z < locScore k (.cover p t [] crossed) := by
   have h := valid.2
@@ -1206,24 +1207,31 @@ theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {crossed : Bool} {z : Loc T
   | path q => simp only [locScore]; omega
   | cover q id ss old =>
     obtain ⟨rfl, rfl⟩ := canon
-    have mark : old = true → crossed = true := fun e => keeps (by simp [Loc.throughMeasure, e])
-    have marks : old.toNat ≤ crossed.toNat := by
-      cases old with
+    have within {x y : Bool} (h : x = true → y = true) : x.toNat ≤ y.toNat := by
+      cases x with
       | false => exact Nat.zero_le _
-      | true => rw [mark rfl]; exact Nat.le_refl _
+      | true => rw [h rfl]; exact Nat.le_refl _
+    have measure : old.measure = true → crossed.measure = true :=
+      fun e => keeps.measure (by simp [Loc.crossed, Loc.throughMeasure, e])
+    have content : old.content = true → crossed.content = true :=
+      fun e => keeps.content (by simp [Loc.crossed, Loc.throughContent, e])
+    have marks := Nat.add_le_add (within measure) (within content)
     have bound : q.steps.length ≤ n := h
     by_cases he : p.steps = q.steps
     · have same : q = p := by
         cases p; cases q
         simp only [Loc.root] at root
         simp_all
-      have off : old = false ∧ crossed = true := by
-        cases old <;> cases crossed
-        · exact (ne (by rw [same])).elim
-        · exact ⟨rfl, rfl⟩
-        · cases mark rfl
-        · exact (ne (by rw [same])).elim
-      simp only [locScore, off.1, off.2, he, Bool.toNat_false, Bool.toNat_true]
+      have more : old.measure.toNat + old.content.toNat < crossed.measure.toNat + crossed.content.toNat := by
+        have differ : old ≠ crossed := fun e => ne (by rw [same, e])
+        obtain ⟨m, c⟩ := old
+        obtain ⟨m', c'⟩ := crossed
+        cases m <;> cases c <;> cases m' <;> cases c' <;> first
+          | exact absurd rfl differ
+          | decide
+          | exact absurd (measure rfl) nofun
+          | exact absurd (content rfl) nofun
+      simp only [locScore, he]
       omega
     have lt : p.steps.length < q.steps.length := by
       obtain ⟨s, hs⟩ := pre
@@ -1242,7 +1250,7 @@ theorem contribute_progress [DecidableEq Ty] (hk : n ≤ k) (h : Slots b t n ls)
   let same := ls.filter (·.root == l.root)
   let rest := ls.filter (·.root != l.root)
   let p : RPlace Ty := ⟨l.root, Joins.anchor same l.known.steps⟩
-  let cov := Loc.cover p t [] (l.throughMeasure || same.any Loc.throughMeasure)
+  let cov := Loc.cover p t [] (l.crossed.or (crossedAny same))
   change Progress _ _ _ _ _ (if same.isEmpty then ls ++ [l.asOwn t] else
     if same == [cov] then ls else rest ++ [cov])
   split
@@ -1288,7 +1296,7 @@ theorem contribute_progress [DecidableEq Ty] (hk : n ≤ k) (h : Slots b t n ls)
   · have ne : z ≠ cov := by intro e; exact changed (by simp [hz, e])
     have lt : locScore k z < locScore k cov :=
       replace_score hk (h.bounds _ info.1) (h.form _ info.1) hr pre
-        (fun m => Joins.measured_of (.inr ⟨z, mem, m⟩)) ne
+        (Joins.crossed_of (.inr mem)) ne
     have he : total (locScore k) ls = total (locScore k) rest + total (locScore k) same :=
       split_root _ _ _
     rw [he, hz]
@@ -1375,10 +1383,10 @@ theorem summarize_step [DecidableEq Ty] {z : Loc Ty} (hk : n ≤ k)
   have pre := (Joins.common_pre l.known.steps z.known.steps).2
   refine ⟨fun _ h => ⟨root ▸ h.1, Nat.le_trans pre.length_le h.2⟩, ⟨rfl, rfl⟩, ?_⟩
   by_cases eq : z = .cover ⟨l.root, commonPrefix l.known.steps z.known.steps⟩ t []
-      (l.throughMeasure || [z].any Loc.throughMeasure)
+      (l.crossed.or (crossedAny [z]))
   · exact .inl eq
   · exact .inr (replace_score hk valid canon root pre
-      (fun m => Joins.measured_of (.inr ⟨z, List.mem_singleton_self z, m⟩)) eq)
+      (Joins.crossed_of (.inr (List.mem_singleton_self z))) eq)
 
 theorem asOwn_info (t : Nat × String) (k : Nat) {z : Loc Ty} (hk : n ≤ k) (h : Bounded b n z) :
     (z.asOwn t).root = z.root ∧ Bounded b n (z.asOwn t) ∧ Canonical t (z.asOwn t) ∧
@@ -1683,7 +1691,7 @@ def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
 def ceiling (b : Body Ty) := grow b * (slots b + 1)
 
 def limit (b : Body Ty) :=
-  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 3)
+  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 4)
 
 def depth (b : Body Ty) (ex : Joins.Summaries Ty) := grow b * total filled ex
 
@@ -1758,21 +1766,22 @@ theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
 
 theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     total (points (ceiling b)) (rows b f) ≤ limit b := by
-  let cap := width b * (ceiling b + 3) + 3
+  let cap := width b * (ceiling b + 4) + 3
   have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
     refine Nat.le_trans (total_le _ _ ?_) (Nat.mul_le_mul_right _ (holder_count hd))
     intro x hx
-    have unit (l : Loc Ty) : locScore (ceiling b) l ≤ ceiling b + 3 := by
+    have unit (l : Loc Ty) : locScore (ceiling b) l ≤ ceiling b + 4 := by
       cases l with
       | path => simp only [locScore]; omega
       | cover p _ _ crossed =>
-        have one : crossed.toNat ≤ 1 := Bool.toNat_le crossed
+        have one : crossed.measure.toNat ≤ 1 := Bool.toNat_le _
+        have two : crossed.content.toNat ≤ 1 := Bool.toNat_le _
         simp only [locScore]
         omega
     have below : total (locScore (ceiling b)) x.targets + total (depScore (ceiling b)) x.dependencies ≤
-        width b * (ceiling b + 3) := by
+        width b * (ceiling b + 4) := by
       apply Nat.le_trans _ (Nat.mul_le_mul_right _ (slot_count (hd.2 x hx)))
       unfold occupied
       rw [Nat.add_mul, Nat.mul_comm 2, Nat.mul_assoc]

@@ -64,7 +64,9 @@ index and the selector `all` go over it [REF-4]; a type is paged, so that a page
 selection goes over it, where its `pageSize` is positive. `state` is the
 state type of a shared object a handle of the type names, and `none` for a
 type that names no shared object [SHARE-1]: the type of the place an atomic
-statement's binding names [SHARE-2]. -/
+statement's binding names [SHARE-2]. `object` is
+the kind of object a handle of the type names, with the type of its state or
+value, and `none` for a type that names no object [SHARE-1, PRE-1]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -82,6 +84,7 @@ structure TypeCells (Ty : Type) where
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
+  object : Ty → Option (ObjKind × Ty) := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/

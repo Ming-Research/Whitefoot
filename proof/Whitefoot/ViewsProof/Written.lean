@@ -106,7 +106,7 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
         ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write { y.path with steps := y.path.steps.take n },
           z.covers q = true := by
       rintro ⟨i, eq⟩
-      obtain ⟨z, hz, covers⟩ := accessedPrefix resolved selects stored i
+      obtain ⟨z, hz, covers⟩ := accessedPrefix resolved selects stored passed.unfrozen i
       refine ⟨z, selected (w.known.take n) (by rw [reaches]; exact List.mem_cons_self) z ?_, covers⟩
       rw [eq]
       exact hz

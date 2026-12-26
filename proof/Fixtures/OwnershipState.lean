@@ -709,7 +709,7 @@ private def inheritedCover (len : Nat) : List Bool :=
   let after := before.setRoot (.binding act "r2") (some (.ref slot))
   let b : Body T := {}
   let f : Frame Pt := { point := (0, 1), act := act, origin := [] }
-  let cover : Loc T := .cover (B "w") (0, "cur") [] false
+  let cover : Loc T := .cover (B "w") (0, "cur") [] {}
   let path : Loc T := .path (at_ "w" [.index "Slots<u64>" 1])
   [bindingSlotOk cells before b f before rt slot,
    locHolds cells Sym.own after act cover [slot] none,

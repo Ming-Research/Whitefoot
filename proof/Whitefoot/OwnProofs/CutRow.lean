@@ -155,7 +155,7 @@ theorem binding_matches {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {entry
     (place : a.place = Place.binding act y) :
     accessMatches tc val entry u act dests a ⟨.write, [bindingLoc y], false, none, none⟩ = true := by
   simp [accessMatches, kind, mark, place, bindingLoc, concretizesB, concretize, rootSel, Sel.places, Loc.boundedAt,
-    Loc.known, Loc.stored, takesLength, ov_covers_refl, boundedIn, shapedAlong]
+    Loc.known, Loc.stored, leavesStorage, ov_covers_refl, boundedIn, shapedAlong]
 
 end Rows
 

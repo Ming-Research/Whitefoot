@@ -183,7 +183,9 @@ inductive RowCat where
 field or a descriptor word. A position a call's substitution keeps rests on a
 requirement [EFF-5], which this part does not model, so a row's path is cut
 before a subscript, a range or a window's part, which widens it to the place
-before, as EFF-5 widens a position it does not keep. -/
+before, as EFF-5 widens a position it does not keep. It is cut before a frozen
+handle's `inner` too: nothing writes below that field [SHARE-1], so a write
+overlaps a path through it exactly where it overlaps the handle. -/
 inductive RowStep where
   | field (i : Nat)
   | payload (variant i : Nat)
@@ -459,7 +461,8 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 /-- The judgments of a consumption written on a place, in the order this
 model reports them: a place rooted in no own-mode binding is [OWN-1]'s
 rejection, except a place reached through an object's state, which [SHARE-2]
-refuses; a consumption out of a slot or an element is [WIN-3]'s; the
+refuses; a consumption out of a slot or an element is [WIN-3]'s, and one out of
+a frozen object's value, which its handles share, is [SHARE-1]'s; the
 spelling is [OWN-16]'s. [PROV-7] checks enclosing declarations before
 the parts left behind. The consumed target of an atomic update is no
 consumption here (`Ev.update`), and a window operation that moves a boundary
@@ -470,6 +473,8 @@ def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
   | none, _ => some (c.reject "OWN-1" "a consumption of a place rooted in no own-mode binding")
   | some x, _ =>
     if p.steps.any StepR.isSlot then some (c.reject "WIN-3" "a consumption out of a slot or an element")
+    else if p.steps.any StepR.isContent then
+      some (c.reject "SHARE-1" "a consumption out of a frozen object's value")
     else
       match spellingRejection c p .move with
       | some r => some r
@@ -495,9 +500,9 @@ theorem consumeRejection_noDeclaredNodrop (c : Ctx Ty) (p : RPlace Ty)
       cases path : p.steps with
       | nil => exact (proper path).elim
       | cons s rest => simp [crossesNodrop, marked]
-    cases slots : p.steps.any StepR.isSlot <;>
+    cases slots : p.steps.any StepR.isSlot <;> cases content : p.steps.any StepR.isContent <;>
       cases spelling : spellingRejection c p .move <;>
-      simp [consumeRejection, root, slots, spelling, decl, blocked] at ok
+      simp [consumeRejection, root, slots, content, spelling, decl, blocked] at ok
 
 -- spec OWN-17 5fab6edb7a21382f
 -- spec OWN-17 a4da985390ff846d

@@ -507,7 +507,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
     refine (RowTail.advance_root move R fun nonread eq => ?_).trans (ih (by omega) (by omega) R off)
     obtain ⟨_, sa, index, matched, _, kind, _⟩ := CutRow.access_at d path move
     obtain ⟨y, mem, q, locs, root, plain⟩ := strikes _ sa (by omega) (by omega) index (kind ▸ nonread)
-    exact off y mem (eq.symm.trans (RowShape.path_root matched locs root plain))
+    exact off y mem (eq.symm.trans (RowShape.path_root matched locs root plain nonread))
 
 /-- A root that holds something at the cut exists. -/
 theorem roots_exist (d : RowPart C P Ty) : RootsExist d.store :=
@@ -650,7 +650,7 @@ theorem access_stored {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
       · cases held
     · refine .inr ⟨bindingLoc x, by rw [locs]; exact List.mem_singleton_self _, ?_⟩
       rw [at_binding matched locs]
-      simp [Loc.stored, bindingLoc, Loc.known, concretize, rootSel, Sel.places, takesLength, Place.binding,
+      simp [Loc.stored, bindingLoc, Loc.known, concretize, rootSel, Sel.places, leavesStorage, Place.binding,
         formationStore, ov_covers_refl]
   · exact .inr (match_stored matched read)
 
@@ -803,7 +803,7 @@ theorem matched_root {u : Store} {l : Loc Ty} {write : Bool}
     (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row write l = true) {W : Place}
     (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store u d.f.act l.known.root) d.f.act l W = true)
     {y : String} (root : W.root = .binding d.f.act y) : l.known.root = .binding y :=
-  known_root d (rootCovers (RowOwners.plain_of_under under) conc) root
+  known_root d (rootCovers (RowOwners.plain_of_under under) conc (by rw [root]; rfl)) root
 
 /-- The same of a place a location could be written at. -/
 theorem stored_root {u : Store} {l : Loc Ty} {write : Bool}

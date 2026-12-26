@@ -1895,7 +1895,7 @@ theorem rowEditKnown {P : Type} {reach : StrandReach} {row next : Row P} {a : Ac
 its steps are checked, its slot bases are typed, and it ends at what the
 reference holds. -/
 private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G : TargetMap}
-    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Bool} {start : Sel}
+    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Crossed} {start : Sel}
     (hold : w.held.targets = some w.targets) (hl : w.loc = .cover p id ss crossed) (hm : G id = some start)
     (old : w.loc.typedBelow tc val s rt G w.held = true) :
     start.wellFormed = true ∧ ∃ y, stepsFrom tc val s start ss = some y ∧
@@ -1930,7 +1930,7 @@ private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G :
 /-- A step of a cover's suffix taken from one place leaves every target
 strictly below that place, and a range's base at or below it. -/
 theorem suffix_encloses {rt : Root → Option Ty} {w : RowSelection Ty} {G : TargetMap}
-    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Bool}
+    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Crossed}
     {start : Sel} {q : Place} {a : StepR Ty} {n : Nat}
     (hold : w.held.targets = some w.targets) (resolved : w.loc.suffixResolved)
     (old : w.loc.typedBelow tc val s rt G w.held = true)

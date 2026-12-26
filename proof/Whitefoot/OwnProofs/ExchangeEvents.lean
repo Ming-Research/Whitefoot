@@ -209,7 +209,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     rw [exchange_shape, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
     exact h
   -- the read of the second place
-  obtain ⟨Y, Q, hY, hQ⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places := by
+  obtain ⟨Y, Q, hY, hQ, outside⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places ∧ Q.root.isFrozen = false := by
     obtain ⟨row, s, acc, path, a, size, matched, held⟩ := located_at I (n := (lead d pre p q).length + 1)
       (by omega) (at_ (i := 1) rfl)
     obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
@@ -221,7 +221,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
         · rw [List.mem_singleton.mp hs])
     obtain ⟨Y, hY, hQ⟩ := access_chosen (I.recut path) entry same namedq validq
       (RowEditEvents.nonmeasure_of_kept keptq hl) tyq held
-    exact ⟨Y, _, hY, hQ⟩
+    exact ⟨Y, _, hY, hQ, access_outside (d := d.cut path) (RowEditEvents.nonmeasure_of_kept keptq hl) tyq held⟩
   -- the first write
   obtain ⟨row₂, s₂, acc₂, a, added, next, u, _, path₂, move, size, _⟩ :=
     CutRow.cut_at d.path (i := (nodeAccesses d.widths d.context d.input pre).length + ((lead d pre p q).length + 2))
@@ -309,7 +309,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       rw [targets] at parts
       have mem : z ∈ z₀.places := Option.some.inj parts ▸ hz
       refine way above onway (not_above sibs below (exchange_chosen I hX hY) hP hQ mem
-        (Realized.unfrozen_of_address address₂) fun b es eq bad => ?_)
+        (Realized.unfrozen_of_address address₂) outside fun b es eq bad => ?_)
       -- the row of slots of a storage has no type, and the first place has one
       obtain ⟨_, storage⟩ := held_storage I (validq x through) root' (eq ▸ sel)
       have none_ := RowEdit.part_untyped Layout.slots

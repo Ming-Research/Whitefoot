@@ -54,6 +54,7 @@ inductive StepTag where
   | page
   | part (w : WinPart)
   | measure (m : Nat)
+  | content
   deriving DecidableEq, Repr
 
 /-- A captured value: an index offset, a range endpoint or a page index, fixed
@@ -83,7 +84,9 @@ cell and reference-origin column the judgment reads, and its captured
 symbols; two steps are identical exactly when they are equal, of one kind and
 selecting by the same field, variant and field, or captured symbols. `measure`
 is a word of a storage's descriptor (`Layout`), `part` a window's named part,
-and `segAll` the selector `all` over a run of segments [REF-4]. -/
+`segAll` the selector `all` over a run of segments [REF-4], and `content` the
+field `inner` of a handle of a frozen object, the value the handle names
+[SHARE-1]. -/
 inductive StepR (Ty : Type) where
   | deref
   | field (i : Nat)
@@ -97,6 +100,7 @@ inductive StepR (Ty : Type) where
   | page (base : Ty) (k : Sym)
   | part (base : Ty) (w : WinPart)
   | measure (m : Nat)
+  | content
   deriving DecidableEq, Repr
 
 /-- The kind of a step: the step with its base type and its captured values
@@ -115,6 +119,18 @@ def StepR.tag {Ty : Type} : StepR Ty → StepTag
   | .page .. => .page
   | .part _ w => .part w
   | .measure m => .measure m
+  | .content => .content
+
+/-- What the steps of a path crossed that no program writes through: a storage's
+descriptor word, and a handle of a frozen object into the value it names
+[TYPE-2, SHARE-1]. -/
+structure Crossed where
+  measure : Bool := false
+  content : Bool := false
+  deriving DecidableEq, Repr
+
+/-- What either of two paths crossed. -/
+def Crossed.or (a b : Crossed) : Crossed := ⟨a.measure || b.measure, a.content || b.content⟩
 
 /-- A place: a root and its steps. -/
 structure RPlace (Ty : Type) where
@@ -125,14 +141,14 @@ structure RPlace (Ty : Type) where
 /-- A location a reference may name: a path, or the description `R.**` of
 [REF-1]'s loop-header summary, a known prefix `anchor` followed by an unknown
 descendant cover, with the identity of its current selected target, the
-finite suffix a checked projection retains below that target, and whether a
-location the cover stands for crossed a measure (`Loc.throughMeasure`): a
+finite suffix a checked projection retains below that target, and what a
+location the cover stands for crossed (`Loc.crossed`): a
 summarized description retains every readonly restriction crossed at
 formation [REF-1], and the steps below its prefix are gone. -/
 inductive Loc (Ty : Type) where
   | path (p : RPlace Ty)
   | cover (anchor : RPlace Ty) (target : Nat × String) (suffix : List (StepR Ty))
-    (measured : Bool)
+    (crossed : Crossed)
   deriving DecidableEq, Repr
 
 /-- What of a page a reference selects, as far as the filled window must reach
@@ -221,7 +237,7 @@ def root : Loc Ty → SRoot
 /-- The location with steps appended. -/
 def extend : Loc Ty → List (StepR Ty) → Loc Ty
   | .path p, s => .path (p.extend s)
-  | .cover a t suf measured, s => .cover a t (suf ++ s) measured
+  | .cover a t suf crossed, s => .cover a t (suf ++ s) crossed
 
 /-- The known prefix of the location: its path, or its anchor. -/
 def known : Loc Ty → RPlace Ty
@@ -261,9 +277,9 @@ access at a location reads them first [EXEC-5], and a row that names the
 location by a position says nothing of them [EFF-2]. -/
 def Loc.positionReads (tc : TypeCells Ty) : Loc Ty → List (Loc Ty)
   | .path p => (positionSteps tc p.steps).map fun s => .path { p with steps := s }
-  | .cover a t suf measured =>
+  | .cover a t suf crossed =>
     ((positionSteps tc a.steps).map fun s => .path { a with steps := s }) ++
-      (positionSteps tc suf).map fun s => .cover a t s measured
+      (positionSteps tc suf).map fun s => .cover a t s crossed
 
 /-- Whether a step names a measure: a storage's descriptor word. -/
 def StepR.isMeasure : StepR Ty → Bool
@@ -276,7 +292,26 @@ a cover's anchor or suffix, with a `measure` step, or a cover of a location
 that crossed one. -/
 def Loc.throughMeasure : Loc Ty → Bool
   | .path p => p.steps.any StepR.isMeasure
-  | .cover a _ suf measured => measured || (a.steps ++ suf).any StepR.isMeasure
+  | .cover a _ suf crossed => crossed.measure || (a.steps ++ suf).any StepR.isMeasure
+
+/-- Whether a step enters the value of a frozen object through its handle. -/
+def StepR.isContent : StepR Ty → Bool
+  | .content => true
+  | _ => false
+
+/-- Whether a location may name a place in a frozen object's value: a path, or
+a cover's anchor or suffix, with a `content` step, or a cover of a location
+that crossed one [REF-1, SHARE-1]. -/
+def Loc.throughContent : Loc Ty → Bool
+  | .path p => p.steps.any StepR.isContent
+  | .cover a _ suf crossed => crossed.content || (a.steps ++ suf).any StepR.isContent
+
+/-- The readonly restrictions a location crossed, which a summary of it keeps
+[REF-1]. -/
+def Loc.crossed (l : Loc Ty) : Crossed := ⟨l.throughMeasure, l.throughContent⟩
+
+/-- What the locations of a list crossed. -/
+def crossedAny (ls : List (Loc Ty)) : Crossed := ⟨ls.any Loc.throughMeasure, ls.any Loc.throughContent⟩
 
 /-- Whether a step selects slots of a storage: an index, segment, range,
 selector `all`, page or window part step. -/
@@ -948,12 +983,14 @@ entries of a map the length is at the map's number of their count
 (`Layout.lengths`), and no range step forms among them, which lie in no run of
 storage [REF-4]; the length of any other range has no place. So a question
 about a written place, `cursor^.items` say, asks about the storage it selects
-and not about the reference variable's own root. -/
+and not about the reference variable's own root. A content step selects the
+value of the object the handle at the place names, a root of its own [EXEC-2,
+SHARE-1]; that value holds no reference, so a referent step stays in it. -/
 def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR Ty → Option Sel
   | .one q, .deref =>
     match st.get? q with
-    | some (.ref p _) => some (.one p)
-    | some (.range b es _) => some (.elems b es)
+    | some (.ref p _) => some (.one (if q.root.isFrozen then q else p))
+    | some (.range b es _) => some (if q.root.isFrozen then .one q else .elems b es)
     | _ => some (.one q)
   | s, .deref => some s
   | .one q, .field i => some (.one (q.below [i]))
@@ -992,6 +1029,10 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
     | _, _ => none
   | .one q, .part t w =>
     (descriptor st q).map fun (n, h, c) => .elems q.run (slotPlaces (tc.subscript t) q h c (partOffsets w n c))
+  | .one q, .content =>
+    match st.get? q with
+    | some (.owned (.handle o)) => some (.one ⟨.frozen o, []⟩)
+    | _ => none
   | _, _ => none
 
 private theorem drop_prefix (n : Nat) {xs ys : List Place} (h : xs <+: ys) :
@@ -1098,30 +1139,51 @@ def Sel.holds (x : Sel) (q : Place) : Bool :=
     | .one _ => false
     | .elems b _ => b.keyed && (b.below [Layout.lengths]).covers q && q != b.below [Layout.lengths]
 
+/-- Whether a chain of at most `n` handles leads from the value at a place to
+object `o`: a handle in it names `o`, or names an object from whose frozen value
+a shorter chain does. Only a frozen object has a value at a root `.frozen`. -/
+def leadsTo (st : Store) : Nat → Place → ObjId → Bool
+  | 0, _, _ => false
+  | n + 1, p, o =>
+    match st.get? p with
+    | some (.owned v) => v.handles.any fun x => x == o || leadsTo st n ⟨.frozen x, []⟩ o
+    | _ => false
+
+/-- Whether a place lies in the value of a frozen object that a chain of
+handles leads to from the value at `p` [EXEC-2, SHARE-1]. A chain that meets no
+object twice is no longer than the store has roots. -/
+def Place.enters (st : Store) (p q : Place) : Bool :=
+  match q.root with
+  | .frozen o => leadsTo st (st.roots.length + 1) p o
+  | _ => false
+
 /-- Whether a machine place is one that a location selects: one of a path's
-places, or a place under what a cover's anchor selects (`Sel.holds`). -/
+places, or a place under what a cover's anchor selects (`Sel.holds`) or in a
+frozen value reached from there (`Place.enters`) [REF-1]. -/
 def concretizesB (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (q : Place) : Bool :=
   match l with
   | .path p => (((concretize tc val st act p).map Sel.places).getD []).contains q
-  | .cover a _ _ _ => (concretize tc val st act a).any (·.holds q)
+  | .cover a _ _ _ => (concretize tc val st act a).any fun x => x.holds q || x.reach.any (Place.enters st · q)
 
-/-- Whether some step takes the length of selected elements, the steps going
-on from a selection. -/
-def takesLength (tc : TypeCells Ty) (val : Valuation) (st : Store) : Option Sel → List (StepR Ty) → Bool
+/-- Whether some step leaves the storage a write may reach, the steps going on
+from a selection: one that takes the length of selected elements, or one that
+enters a frozen object's value. -/
+def leavesStorage (tc : TypeCells Ty) (val : Valuation) (st : Store) : Option Sel → List (StepR Ty) → Bool
   | _, [] => false
   | o, s :: ss =>
     (match o, s with
+     | _, .content => true
      | some (.elems ..), .measure _ => true
-     | _, _ => false) || takesLength tc val st (o.bind fun x => selStep tc val st x s) ss
+     | _, _ => false) || leavesStorage tc val st (o.bind fun x => selStep tc val st x s) ss
 
 /-- Whether a machine place a location selects lies in storage a write may
 reach: under a place its known path selects, by steps that take no length of
-selected elements. Nothing writes such a length [TYPE-2]; a map's lies beside
-the entries it counts. -/
+selected elements and enter no frozen object's value. Nothing writes either
+[TYPE-2, SHARE-1]; a map's length lies beside the entries it counts. -/
 def Loc.stored (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty) (q : Place) : Bool :=
   (((concretize tc val st act l.known).map Sel.places).getD []).any (·.covers q) &&
-    !takesLength tc val st (rootSel st act l.known.root) l.known.steps
+    !leavesStorage tc val st (rootSel st act l.known.root) l.known.steps
 
 /-- A machine place is a concretization of a location. -/
 def Concretizes (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
@@ -1589,7 +1651,8 @@ theorem fitsTy_agg_steps {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a
 page or a segment, whose subscripts select elements, the word type for a
-measure, and the referent type for a referent step. -/
+measure, the referent type for a referent step, and for a content step the type
+of the value a handle of a frozen object names. -/
 def stepTy (tc : TypeCells Ty) (t : Ty) : StepR Ty → Option Ty
   | .deref => some t
   | .field i => (tc.fields t)[i]?
@@ -1602,6 +1665,10 @@ def stepTy (tc : TypeCells Ty) (t : Ty) : StepR Ty → Option Ty
   | .segment _ _ => some t
   | .page _ _ => some t
   | .measure _ => some tc.word
+  | .content =>
+    match tc.object t with
+    | some (.frozen, u) => some u
+    | _ => none
 
 /-- The type at the end of steps from a place of type `t`. -/
 def stepsTy (tc : TypeCells Ty) (t : Ty) (s : List (StepR Ty)) : Option Ty :=

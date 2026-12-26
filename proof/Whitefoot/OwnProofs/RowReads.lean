@@ -947,13 +947,15 @@ theorem move_after {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners
     exact nodup.not_mem_erase
 
 omit [Code C P] in
-/-- An access whose one location is a path of a binding, through no reference,
-is in that binding. -/
+/-- An access other than a read whose one location is a path of a binding,
+through no reference, is in that binding: it enters no frozen value. -/
 theorem path_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
     {acc : Access} {sa : SAccess Ty} (matched : accessMatches tc val entry now act dests acc sa = true)
     {p : RPlace Ty} (locs : sa.locs = [Loc.path p]) {y : String} (root : p.root = .binding y)
-    (plain : .deref ∉ p.steps) : acc.place.root = .binding act y := by
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+    (plain : .deref ∉ p.steps) (nonread : acc.kind ≠ .read) : acc.place.root = .binding act y := by
+  simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
+  obtain ⟨_, l, hl, _, _, stored⟩ := matched
+  replace stored := stored.resolve_left (by simpa using nonread)
   rw [locs] at hl
   obtain rfl := List.mem_singleton.mp hl
   have nd : (Loc.path p).known.hasDeref = false := by
@@ -961,7 +963,7 @@ theorem path_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act
     cases h : p.steps.contains .deref with
     | false => rfl
     | true => exact absurd (List.contains_iff_mem.mp h) plain
-  obtain ⟨r, hr, cover⟩ := rootCovers nd conc
+  obtain ⟨r, hr, cover⟩ := storedRoot nd stored
   have kroot : (Loc.path p).known.root = .binding y := root
   rw [kroot] at hr
   rw [(ov_covers_iff.mp cover).1, ov_reach_one.mp hr]
@@ -1047,6 +1049,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
       have wroot : x.access.place.root = .binding d.f.act y :=
         path_root matched (hlocs.trans (RowEditEvents.resolve_own hy)) proot plain
+          (by rw [made, skind, hkind]; decide)
       have ne : x.access.place.root ≠ R := by
         intro eq'
         rw [wroot] at eq'

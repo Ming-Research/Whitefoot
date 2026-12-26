@@ -2753,17 +2753,23 @@ private theorem called_place {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {p :
   | _ => simp [Ev.callee] at callee
 
 /-- A reference argument at a parameter its callee's row writes crosses no
-measure (`writesMeasure`) [TYPE-2]. -/
+measure (`writesMeasure`) and enters no frozen object's value (`writesFrozen`)
+[TYPE-2, SHARE-1]. -/
 private theorem RowDone.passedStorage (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : Body Ty}
     {ws : List (RPlace Ty)} {p : RPlace Ty} {x : String} {t : Ty} {l : Loc Ty}
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some cb) (arg : (callActuals e)[i]? = some (.ref p))
     (param : cb.params[i + callOffset e]? = some (x, t, .ref)) (written : cb.writesParam x = true)
-    (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p) : l.throughMeasure = false :=
-  (passes_of_callee callee body).noMeasure_at
+    (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p) :
+    l.throughMeasure = false ∧ l.throughContent = false :=
+  ⟨(passes_of_callee callee body).noMeasure_at
     (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state)
       (split_last last))
-    arg param written loc
+    arg param written loc,
+  (passes_of_callee callee body).noContent_at
+    (frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state)
+      (split_last last))
+    arg param written loc⟩
 
 /-- What a callee writes through an argument lies in storage a write may reach
 from the argument's location. -/
@@ -2786,7 +2792,7 @@ private theorem RowDone.passedStored (d : RowDone C P Ty) {e : Ev Ty} {fa i : Na
     simp [ht] at target
   | some ts =>
     rw [ht] at checks
-    exact FirstEvent.extend_stored ht checks through (FirstEvent.row_places hq)
+    exact FirstEvent.extend_stored ht checks through.1 through.2 (FirstEvent.row_places hq)
 
 /-- What a callee writes through an argument is of no frozen value: the
 caller's row covers it, so it lies under a place an entry of that row writes,

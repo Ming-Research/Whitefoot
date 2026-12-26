@@ -252,7 +252,8 @@ theorem parameterStateApart : ParameterStateApart := by
     obtain ⟨v, hv, vy⟩ := under_root nq hy
     rw [hp] at hu
     rw [hq] at hv
-    exact apart_under (apart_of_roots (roots u v ((restored _).trans hu) ((restored _).trans hv))) ux vy
+    exact apart_under (apart_of_roots fun a ha b hb _ _ => roots u v ((restored _).trans hu) ((restored _).trans hv) a ha b hb)
+      ux vy
   exact ⟨query_of_selections apart, query_of_selections fun y x hy hx => (apart x y hx hy).swap⟩
 
 end Kernel

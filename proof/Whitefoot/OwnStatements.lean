@@ -108,7 +108,7 @@ def RPlace.duringCall (p : RPlace Ty) : RPlace Ty := { p with steps := stepsDuri
 below its current target. -/
 def Loc.duringCall : Loc Ty → Loc Ty
   | .path p => .path p.duringCall
-  | .cover a t suffix measured => .cover a t (stepsDuringCall suffix) measured
+  | .cover a t suffix crossed => .cover a t (stepsDuringCall suffix) crossed
 
 end
 
@@ -223,24 +223,24 @@ def OverlapSound : Prop :=
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
 the same machine places; where every position is transparent, and where the
 two are equal or disjoint as the exchange reads it (`equalOrDisjoint`)
-[OP-11], every pair of them is equal or does not overlap outside the value
-of a frozen object (`Place.clashes`), in a store whose
-references the frame agrees with (`heldWellFormed`). -/
+[OP-11], every pair of them is equal or does not overlap, in a store whose
+references the frame agrees with (`heldWellFormed`). It holds in a frozen
+object's value too: two handles name one object, and then one place, or two. -/
 def SameOrDisjointSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
     ∀ p q : RPlace Ty,
       (judge R.tc (R.pr fn j) p q = .same → R.places m f p = R.places m f q) ∧
       (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
-        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.clashes b = false) ∧
+        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false) ∧
       (equalOrDisjoint p q = true →
-        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.clashes b = false)
+        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false)
 
 /-- OWN-7, line 12: a cover `R.**` overlaps R, every ancestor of R and every
 descendant of R, on either side of the judgment. -/
 def CoverSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (a : RPlace Ty)
-    (t : Nat × String) (s : List (StepR Ty)) (crossed : Bool) (q : RPlace Ty),
+    (t : Nat × String) (s : List (StepR Ty)) (crossed : Crossed) (q : RPlace Ty),
     q.root = a.root → (q.steps <+: a.steps ∨ a.steps <+: q.steps) →
       judgeLoc tc pr (.cover a t s crossed) (.path q) ≠ .disjoint ∧
         judgeLoc tc pr (.path q) (.cover a t s crossed) ≠ .disjoint

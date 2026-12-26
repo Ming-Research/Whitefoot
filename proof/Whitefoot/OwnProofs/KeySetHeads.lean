@@ -28,7 +28,7 @@ def HeadKeyed (rb : List String) (xs : List (Holder Ty)) : Prop :=
 
 variable {rb : List String} {xs : List (Holder Ty)} {j : Nat}
 
-theorem AllKeyed.known {l : Loc Ty} {p : RPlace Ty} {t : Nat × String} {crossed : Bool}
+theorem AllKeyed.known {l : Loc Ty} {p : RPlace Ty} {t : Nat × String} {crossed : Crossed}
     (h : AllKeyed l)
     (hp : p.steps <+: l.known.steps) : AllKeyed (.cover p t [] crossed) := by
   intro i hi

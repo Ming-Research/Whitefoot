@@ -1004,6 +1004,7 @@ def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : 
     | .page u _ => descriptor u (decide (0 < tc.pageSize t) && !tc.segmented t)
     | .segAll u | .segment u _ => descriptor u (tc.segmented t)
     | .part u _ => descriptor u (tc.window t)
+    | .content => (stepTy tc t s).isSome && !base.formsRange
   | _, _ => false
 
 /-- Slot paths have a typed root and every prefix leads to the type
@@ -1726,8 +1727,8 @@ def RPlace.lengthBeside (p : RPlace Ty) : Option (RPlace Ty) :=
 below the same target. -/
 def Loc.lengthBeside : Loc Ty → Option (Loc Ty)
   | .path p => p.lengthBeside.map .path
-  | .cover a t suf measured =>
-    (RPlace.lengthBeside { a with steps := suf }).map fun p => .cover a t p.steps measured
+  | .cover a t suf crossed =>
+    (RPlace.lengthBeside { a with steps := suf }).map fun p => .cover a t p.steps crossed
 
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
@@ -2264,15 +2265,16 @@ def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty
 [REF-1]. A further referent step has no reference to select [TYPE-7].
 For a cover the argument appends its written steps to the suffix, which
 the bound check on the anchor does not inspect. A location that crosses no
-measure selects storage a write may reach (`Loc.stored`): one that does is no
-argument the callee writes through (`writesMeasure`). -/
+measure and enters no frozen value selects storage a write may reach
+(`Loc.stored`): one that does is no argument the callee writes through
+(`writesMeasure`, `writesFrozen`). -/
 def argLocHolds (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId)
     (l : Loc Ty) (ts : List Place) (base : Option RunBase) : Bool :=
   !l.known.hasDeref &&
     (match l with
      | .path _ => true
      | .cover _ _ suf _ => !suf.contains .deref) &&
-    (l.throughMeasure || ts.all (l.stored tc val store act)) &&
+    (l.throughMeasure || l.throughContent || ts.all (l.stored tc val store act)) &&
     locHolds tc val store act l ts base
 
 -- A new capture through a holder inherits its already resolved keys.
@@ -2518,7 +2520,9 @@ def slotBase (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Sel)
 
 /-- A newly written field step depends on the current parent. Captured
 projections use formationStep without repeating the arm check [REF-1]. The
-length of selected entries is at a place that holds their number [OP-15]. -/
+length of selected entries is at a place that holds their number [OP-15]. A
+content step leaves a place that holds a handle of a frozen object, of a type of
+such handles [SHARE-1]. -/
 def parentFits (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Sel) (a : StepR Ty) : Bool :=
   match z, a with
   | .one q, .field i | .one q, .payload _ i =>
@@ -2534,6 +2538,12 @@ def parentFits (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Se
   | .one q, .measure i => ((addressTy tc s rt q).any fun t => wordPath tc t [i]) ||
     (storageAt tc s rt q).any fun t => tc.boundsPart t i
   | .elems q es, .measure _ => lengthPlace tc s rt (q.below [Layout.lengths, es.length])
+  | .one q, .content =>
+    ((addressTy tc s rt q).any fun t => (stepTy tc t (.content : StepR Ty)).isSome) &&
+      match s.get? q with
+      | some (.owned (.handle _)) => true
+      | _ => false
+  | .elems .., .content => false
   | _, .deref => false
   | _, _ => slotBase tc s rt z a
 

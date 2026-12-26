@@ -74,7 +74,7 @@ not [OWN-7]. A path of chapter 9 names the cover by its unknown descendant
 def deeper : RPlace T := at_ "x" [.field 1, .field 0]
 
 #guard judge cells (fun _ => false) (at_ "x" [.field 0]) deeper == .disjoint
-#guard judgeLoc cells (fun _ => false) (.cover (B "x") (0, "p") [.field 0] false) (.path deeper) == .overlap
+#guard judgeLoc cells (fun _ => false) (.cover (B "x") (0, "p") [.field 0] {}) (.path deeper) == .overlap
 
 /-- `f(p, &x.next.value)`, where `f` writes through its first parameter and
 reads through its second; `p`'s steps below `x` are `steps`. -/

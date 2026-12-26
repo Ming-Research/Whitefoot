@@ -299,7 +299,7 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
   · exact h
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ (j, name) []
-    (l.throughMeasure || same.any Loc.throughMeasure)
+    (l.crossed.or (crossedAny same))
   change TargetsAt j rb name (if same.isEmpty then ls ++ [l.asOwn (j, name)] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov])
   split

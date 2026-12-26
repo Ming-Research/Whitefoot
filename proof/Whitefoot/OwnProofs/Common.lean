@@ -840,7 +840,7 @@ theorem selStep_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} (sel : 
   | page t k =>
     have hk : v k = w k := h k (by simp [StepR.syms])
     cases sel <;> simp only [selStep, hk]
-  | part _ _ => cases sel <;> rfl
+  | part _ _ | content => cases sel <;> rfl
   | measure _ => cases sel <;> rfl
 
 omit [DecidableEq Ty] in
@@ -908,7 +908,7 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | range t lo hi =>
       have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
       simp only [Query.holds, hlen, hh]
-    | key _ | keys _ | segAll _ => rfl
+    | key _ | keys _ | segAll _ | content => rfl
     | page t i =>
       have hi : v i = w i := hsyms i (by simp [StepR.syms])
       simp only [Query.holds, concretize_congr (p.take n) hpre, hi]

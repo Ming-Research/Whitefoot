@@ -380,6 +380,9 @@ theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Read
 /-! ## Assignments -/
 
 /-- An event writes through no descriptor word. -/
+theorem Inside.outsideFrozen (I : Inside d pre post e) : writesFrozen d.R.prog (d.after pre) e = false :=
+  frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
+
 theorem Inside.unmeasured (I : Inside d pre post e) : writesMeasure d.R.prog (d.after pre) e = false :=
   measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
 

@@ -460,7 +460,7 @@ theorem contribute_cases (t : Nat × String) (ls : List (Loc Ty)) (l : Loc Ty) :
   · exact .inl hu
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
-    (l.throughMeasure || same.any Loc.throughMeasure)
+    (l.crossed.or (crossedAny same))
   change u ∈ (if same.isEmpty then ls ++ [l.asOwn t] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov]) at hu
   split at hu
@@ -481,7 +481,7 @@ theorem contribute_cases (t : Nat × String) (ls : List (Loc Ty)) (l : Loc Ty) :
 def SymsPlain (ls : List (Loc Ty)) : Prop := ∀ l ∈ ls, ∀ i ∈ l.syms, i.keyed = false
 
 omit [DecidableEq Ty] in
-theorem anchored {p : RPlace Ty} {t : Nat × String} {crossed : Bool} {l : Loc Ty} (hp : p.steps <+: l.known.steps)
+theorem anchored {p : RPlace Ty} {t : Nat × String} {crossed : Crossed} {l : Loc Ty} (hp : p.steps <+: l.known.steps)
     (hl : ∀ i ∈ l.syms, i.keyed = false) : ∀ i ∈ (Loc.cover p t [] crossed).syms, i.keyed = false := by
   intro i hi
   have hi' : i ∈ p.steps.flatMap StepR.syms := by

@@ -190,7 +190,7 @@ with the steps before it as its known prefix and those after it as its
 suffix. -/
 def locOf (p : CodePath) : Loc FTy :=
   match p.steps.span (!·.isBelow) with
-  | (anchor, .below h x :: suffix) => .cover ⟨p.root, anchor.map stepOf⟩ (h, x) (suffix.map stepOf) false
+  | (anchor, .below h x :: suffix) => .cover ⟨p.root, anchor.map stepOf⟩ (h, x) (suffix.map stepOf) {}
   | (steps, _) => .path ⟨p.root, steps.map stepOf⟩
 
 /-- What OWN-7's judgment reads at a call whose state proves the pairs of

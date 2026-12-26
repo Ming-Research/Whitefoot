@@ -208,25 +208,25 @@ theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
 end
 
 /-- The selection of a path without a referent step lies under what its root
-selects. -/
+selects, outside every frozen value. -/
 theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p : RPlace Ty} {x : Sel} (nd : p.hasDeref = false)
     (sel : concretize tc val s act p = some x) :
     ∃ u, rootSel s act p.root = some u ∧ Joins.Encloses (some u) x.places x.base? := by
-  have own : Joins.Encloses (concretize tc val s act p) x.places x.base? := by
+  have own : Joins.EnclosesIn s (concretize tc val s act p) x.places x.base? := by
     rw [sel]
-    refine ⟨fun w hw => .of_mem hw (ov_covers_refl w), ?_⟩
+    refine ⟨fun w hw => .inl (.of_mem hw (ov_covers_refl w)), ?_⟩
     intro b hb
     cases x with
     | one => cases hb
     | elems base es => cases hb; exact .inr ⟨es, rfl⟩
   rw [ov_conc_fold] at own
-  have outer := Joins.enclose_prefix _ _ (fun a ha eq => by
+  have outer := Joins.enclosed_prefix _ _ (fun a ha eq => by
     subst a
     simp [RPlace.hasDeref, ha] at nd) own
   obtain ⟨u, hu⟩ := RowComparison.present outer
   rw [hu] at outer
-  exact ⟨u, hu, outer⟩
+  exact ⟨u, hu, outer.outside⟩
 
 end StatesApart
 end Kernel

@@ -16,11 +16,11 @@ namespace Kernel.RowEditAccess
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- In the store `now`, the steps `s` lead from what the reference of holder `h`
-selects to a place at or below it. -/
+selects to a place at or below it, and enter no frozen object's value. -/
 def Reaches (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : ActId) (h : Holder Ty)
     (s : List (StepR Ty)) : Prop :=
   ∀ y, (now.root? (.binding act h.name)).bind Held.sel? = some y →
-    .deref ∉ s ∧ ∃ z, stepsFrom tc val now y s = some z ∧ z.places ≠ []
+    .deref ∉ s ∧ .content ∉ s ∧ ∃ z, stepsFrom tc val now y s = some z ∧ z.places ≠ []
 
 /-- What an event's judgment answers for one location of a static access and one reference that
 survives it: the test of a write (a marked take included) and of a consumption, or the cases
@@ -419,7 +419,7 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
       ⟨y0, hnone, hloc, cls⟩
     · exact RowEditAccess.write_tests k.compare hx hy yt yb (static _ member) mem (k.x.unfrozen nr)
     · have stored : k.x.before.root? (.binding d.f.act k.h.name) = some k.w.held := k.witness.1.1
-      obtain ⟨nd, z, hz, reached⟩ := reach y (by rw [stored]; exact hys)
+      obtain ⟨nd, noContent, z, hz, reached⟩ := reach y (by rw [stored]; exact hys)
       have sibs : SibsO (some y) := by
         cases held : k.w.held with
         | owned v => rw [held] at hys; cases hys
@@ -442,10 +442,18 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
           cases addr
         · have path := congrArg Place.path (eq.symm.trans whole)
           simp [Place.below, Place.binding] at path
-      have t := RowComparison.noProper_of_reached (x := .one k.x.access.place) sibs notSlots
-        (RowComparison.encloses_steps nd hz (RowComparison.encloses_self y)) reached
-        (fun w hw => by rw [List.mem_singleton.mp hw]; exact each _ mem)
       have nf := k.x.unfrozen nr
+      have t : RowComparison.NoProper (.one k.x.access.place) y := by
+        have walk := (ov_stepsFrom hz (RowComparison.shaped hz)).1
+        have side := ov_fold_side k.ranges sibs nd noContent walk
+        by_cases frozen : y.inFrozen = true
+        · exact (RowComparison.noAbove_frozen (x := .one k.x.access.place) trivial sibs (.inr frozen)).1
+        have after := ov_sibs_fold (tc := d.R.tc) (val := d.R.val d.m d.f) k.ranges s sibs
+        rw [walk] at after
+        exact RowComparison.noProper_of_reached (x := .one k.x.access.place) sibs notSlots
+          (RowComparison.encloses_steps nd hz (RowComparison.encloses_self y)) reached
+          (fun u hu => (ov_place_frozen after hu).trans (side.trans (Bool.eq_false_iff.mpr frozen)))
+          (fun w hw => by rw [List.mem_singleton.mp hw]; exact each _ mem)
       exact ⟨fun q hq => ov_unfrozen nf (t.1 _ (List.mem_singleton_self _) q (by rw [yt]; exact hq)),
         fun b hb => ov_unfrozen nf (t.2 _ (List.mem_singleton_self _) b (by rw [yb]; exact hb))⟩
     · obtain ⟨sel, _, _, _, typed⟩ := k.facts.2.2.2.1 p hp

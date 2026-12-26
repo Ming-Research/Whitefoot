@@ -404,7 +404,7 @@ def lengthOne : Place := (Place.binding ([], 0) "x").below [Layout.lengths, 1]
 
 /-- `w.next` and `w[1]` below the current target of a reference variable that
 is the window. -/
-def below (s : StepR Nat) : Loc Nat := .cover w (0, "r") [s] false
+def below (s : StepR Nat) : Loc Nat := .cover w (0, "r") [s] {}
 
 def target : Nat × String → Option Sel := fun _ => some (.one wPlace)
 

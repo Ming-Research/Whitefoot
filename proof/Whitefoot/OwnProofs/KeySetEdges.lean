@@ -60,7 +60,7 @@ theorem resolved_of_placed (h : l.known.steps.all StepR.placed = true) : Joins.R
   cases this
 
 /-- A head's cover for the key set reads it with no suffix. -/
-theorem own_below {p : RPlace Ty} {t : Nat × String} {crossed : Bool} (h : machineName t.2 = true) :
+theorem own_below {p : RPlace Ty} {t : Nat × String} {crossed : Crossed} (h : machineName t.2 = true) :
     Loc.typedBelow tc v s rt (G.atKey q) (.ref q []) (.cover p t [] crossed) = true := by
   simp [Loc.typedBelow, Loc.readsBelow, atKey_machine h, stepsFrom, basesTyped, Sel.wellFormed,
     Sel.matchesCapture, Held.targets, Held.base]

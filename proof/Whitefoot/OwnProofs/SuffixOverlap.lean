@@ -138,12 +138,158 @@ private theorem base_depth {p : RunBase} (hp : p ∈ sel.base?) : p.path.length 
     cases eq
     simp [Sel.pathDepth]
 
-private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
+/-! ## Selections in a frozen object's value -/
+
+/-- Whether a selection lies in the value of a frozen object [SHARE-1]. -/
+def Sel.inFrozen (x : Sel) : Bool := x.storage.root.isFrozen
+
+theorem ov_place_frozen {p : Place} (hs : SibsO (some sel)) (hp : p ∈ sel.places) :
+    p.root.isFrozen = sel.inFrozen := by
+  cases sel with
+  | one q =>
+    rw [ov_mem_one.mp hp]
+    rfl
+  | elems b es =>
+    obtain ⟨k, rfl⟩ := (hs : SlotsOf b es) p hp
+    rfl
+
+theorem ov_cell_frozen {p : Place} (hs : SibsO (some sel)) (hp : ovCell (some sel) p) :
+    p.root.isFrozen = sel.inFrozen := by
+  rcases hp with hp | ⟨b, es, n, eq, _, rfl⟩
+  · exact ov_place_frozen hs hp
+  · cases eq
+    rfl
+
+theorem ov_base_frozen {b : RunBase} (hb : b ∈ sel.base?) : b.root.isFrozen = sel.inFrozen := by
+  cases sel with
+  | one => cases hb
+  | elems p es =>
+    have eq : some p = some b := hb
+    cases eq
+    rfl
+
+/-- A step other than a referent or a content step stays on its side of a
+frozen value's boundary. -/
+theorem ov_step_side {a : StepR Ty} (hs : SibsO (some sel)) (ha : a ≠ .deref) (hc : a ≠ .content)
+    (he : ovStep tc val st (some sel) a = some x) : x.inFrozen = sel.inFrozen := by
+  cases x with
+  | one q =>
+    obtain ⟨k, rest, eq⟩ := ov_below_step (tc := tc) (val := val) (st := st) hs ha hc q
+      (by rw [he]; exact ov_reach_one.mpr rfl)
+    show q.root.isFrozen = _
+    rw [eq]
+    rfl
+  | elems b es =>
+    show b.toPlace.root.isFrozen = _
+    rw [ov_step_base (.inl ha) he]
+    rfl
+
+/-- A step other than a referent step leaves no frozen value, and a content
+step enters one. -/
+theorem ov_step_frozen {a : StepR Ty} (hs : SibsO (some sel)) (ha : a ≠ .deref)
+    (he : ovStep tc val st (some sel) a = some x) (h : sel.inFrozen = true ∨ a = .content) :
+    x.inFrozen = true := by
+  by_cases hc : a = .content
+  · subst hc
+    rw [ov_step_some] at he
+    rcases ov_content_shape (tc := tc) (val := val) (st := st) sel with e | ⟨_, _, _, _, e⟩ <;>
+      rw [e] at he <;> cases he
+    rfl
+  exact (ov_step_side hs ha hc he).trans (h.resolve_right hc)
+
+theorem ov_sibs_fold (hwf : rangesWellFormed st = true) (ss : List (StepR Ty)) {o : Option Sel} (ho : SibsO o) :
+    SibsO (ss.foldl (ovStep tc val st) o) := by
+  induction ss generalizing o with
+  | nil => exact ho
+  | cons a ss ih => exact ih (ov_sibs_step hwf ho a)
+
+omit [DecidableEq Ty] in
+theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
+    ss.foldl (ovStep tc val st) none = none := by
+  induction ss with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
+/-- A walk that takes no content step stays on its side of a frozen value's
+boundary. -/
+theorem ov_fold_side (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)) (hd : StepR.deref ∉ s)
+    (hc : StepR.content ∉ s) (he : s.foldl (ovStep tc val st) (some sel) = some x) :
+    x.inFrozen = sel.inFrozen := by
+  induction s generalizing sel with
+  | nil => cases he; rfl
+  | cons a ss ih =>
+    rw [List.foldl_cons] at he
+    cases hstep : ovStep tc val st (some sel) a with
+    | none =>
+      rw [hstep, ov_none] at he
+      contradiction
+    | some z =>
+      have hz := ov_sibs_step (tc := tc) (val := val) hwf hs a
+      rw [hstep] at hz he
+      rw [ih hz (fun h => hd (List.mem_cons_of_mem _ h)) (fun h => hc (List.mem_cons_of_mem _ h)) he]
+      exact ov_step_side hs (fun e => hd (by simp [e])) (fun e => hc (by simp [e])) hstep
+
+/-- A walk that ends outside every frozen value starts outside them and takes
+no content step. -/
+theorem ov_fold_frozen (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)) (hd : StepR.deref ∉ s)
+    (he : s.foldl (ovStep tc val st) (some sel) = some x) (h : sel.inFrozen = true ∨ .content ∈ s) :
+    x.inFrozen = true := by
+  induction s generalizing sel with
+  | nil =>
+    cases he
+    exact h.resolve_right List.not_mem_nil
+  | cons a ss ih =>
+    have ha : a ≠ .deref := fun e => hd (by simp [e])
+    have hss : StepR.deref ∉ ss := fun h => hd (List.mem_cons_of_mem _ h)
+    rw [List.foldl_cons] at he
+    cases hstep : ovStep tc val st (some sel) a with
+    | none =>
+      rw [hstep, ov_none] at he
+      contradiction
+    | some z =>
+      have hz := ov_sibs_step (tc := tc) (val := val) hwf hs a
+      rw [hstep] at hz he
+      refine ih hz hss he ?_
+      rcases h with h | h
+      · exact .inl (ov_step_frozen hs ha hstep (.inl h))
+      · rcases List.mem_cons.mp h with e | h
+        · exact .inl (ov_step_frozen hs ha hstep (.inr e.symm))
+        · exact .inr h
+
+/-- Where one of two selections lies in a frozen value, nothing the first
+selects is above what the second does outside such a value. -/
+theorem ov_frozen_beside (sx : SibsO (some x)) (sy : SibsO (some y))
+    (h : x.inFrozen = true ∨ y.inFrozen = true) {w : Place} (hw : w ∈ x.places) :
+    (∀ q ∈ y.places, (machineRel.properPrefix w q && !w.root.isFrozen) = false ∧ w.strikes q = false) ∧
+      ∀ b ∈ y.base?, w.strikes b = false := by
+  have other {q : Place} (hq : y.inFrozen = true → q.root.isFrozen = true) (nf : w.root.isFrozen = false) :
+      w.overlaps q = false := by
+    refine ov_overlaps_of_root fun e => ?_
+    rw [ov_place_frozen sx hw] at nf
+    have hq := hq (h.resolve_left (by rw [nf]; decide))
+    rw [← e, ov_place_frozen sx hw, nf] at hq
+    cases hq
+  have at_ (q) (hq : q ∈ y.places) (nf : w.root.isFrozen = false) : w.overlaps q = false :=
+    other (fun f => (ov_place_frozen sy hq).trans f) nf
+  refine ⟨fun q hq => ⟨ov_outside_of fun nf => (ov_no_prefix_of_apart (at_ q hq nf)).1,
+    ov_outside_of fun nf => (ov_no_prefix_of_apart (at_ q hq nf)).2⟩, fun b hb => ?_⟩
+  refine ov_outside_of fun nf => (ov_no_prefix_of_apart (other (fun f => ?_) nf)).2
+  cases y with
+  | one => cases hb
+  | elems p es =>
+    have eq : some p = some b := hb
+    cases eq
+    exact f
+
+/-! ## The depth of one step -/
+
+private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref) (hc : a ≠ .content)
     (he : selStep tc val st (.one q) a = some x) :
     x.base?.isSome = a.selectsElems ∧
       x.pathDepth = q.path.length + (if a.isSlot then 2 else 1) := by
   cases a with
   | deref => contradiction
+  | content => contradiction
   | field _ | payload _ _ | measure _ =>
     simp only [selStep, Option.some.injEq] at he
     subst x
@@ -171,8 +317,13 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
 /-- Which steps select elements does not depend on the store. -/
 theorem ov_step_kind {z : Sel} {a : StepR Ty} (ha : a ≠ .deref) (he : selStep tc val st z a = some x) :
     x.base?.isSome = a.selectsElems := by
+  by_cases hc : a = .content
+  · subst hc
+    rcases ov_content_shape (tc := tc) (val := val) (st := st) z with e | ⟨_, _, _, _, e⟩ <;>
+      rw [e] at he <;> cases he
+    rfl
   cases z with
-  | one => exact (depth_one ha he).1
+  | one => exact (depth_one ha hc he).1
   | elems b es =>
     cases a with
     | deref => contradiction
@@ -194,17 +345,12 @@ theorem ov_step_kind {z : Sel} {a : StepR Ty} (ha : a ≠ .deref) (he : selStep 
       · cases he
     | _ => cases he
 
-omit [DecidableEq Ty] in
-theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
-    ss.foldl (ovStep tc val st) none = none := by
-  induction ss with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
-/-- A successful walk has the computed depth for its actual starting kind.
-A range preserves its base through a re-slice, even one with no elements. -/
+/-- A successful walk that ends outside every frozen value has the computed
+depth for its actual starting kind. A range preserves its base through a
+re-slice, even one with no elements. -/
 theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel))
-    (hd : StepR.deref ∉ s) (he : s.foldl (ovStep tc val st) (some sel) = some x) :
+    (hd : StepR.deref ∉ s) (he : s.foldl (ovStep tc val st) (some sel) = some x)
+    (nf : x.inFrozen = false) :
     SibsO (some x) ∧ ∃ m, suffixDepth sel.base?.isSome s = some m ∧
       x.pathDepth = sel.pathDepth + m := by
   induction s generalizing sel with
@@ -212,6 +358,10 @@ theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)
   | cons a ss ih =>
     have ha : a ≠ .deref := fun e => hd (by simp [e])
     have hss : StepR.deref ∉ ss := fun h => hd (List.mem_cons_of_mem _ h)
+    have hc : a ≠ .content := by
+      rintro rfl
+      rw [ov_fold_frozen hwf hs hd he (.inr List.mem_cons_self)] at nf
+      cases nf
     rw [List.foldl_cons] at he
     cases hstep : ovStep tc val st (some sel) a with
     | none =>
@@ -226,7 +376,7 @@ theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)
       rw [ov_step_some] at hstep
       cases sel with
       | one q =>
-        obtain ⟨kind, len⟩ := depth_one ha hstep
+        obtain ⟨kind, len⟩ := depth_one ha hc hstep
         rw [kind] at hm
         refine ⟨(if a.isSlot then 2 else 1) + m, ?_, ?_⟩
         · have eq : suffixDepth false (a :: ss) =
@@ -309,6 +459,7 @@ theorem ov_prefixWalkFrom {entry : Store} (cells : LawfulCells tc)
     (hs : SibsO (some sel)) (hn : base.elemsDistinct tc = true → NodupO (some sel))
     (ex : s.foldl (ovStep tc val st) (some sel) = some x) (ox : OkFrom tc val st (some sel) s)
     (ey : t.foldl (ovStep tc val st) (some sel) = some y) (oy : OkFrom tc val st (some sel) t)
+    (fx : x.inFrozen = false) (fy : y.inFrozen = false)
     (cmp : Nat → Nat → Bool) (add : ∀ k m n, cmp (k + m) (k + n) = cmp m n)
     (h : (suffixMayReach cmp s t &&
       judgeSteps tc pr base s (takeLevels t (levelsOf s)) true != .disjoint) = false) :
@@ -324,8 +475,8 @@ theorem ov_prefixWalkFrom {entry : Store} (cells : LawfulCells tc)
   rw [bne_iff_ne.mpr hj, Bool.and_true] at h
   simp only [suffixMayReach, depthAt, Bool.or_eq_false_iff] at h
   obtain ⟨⟨⟨⟨_, ds⟩, dt⟩, one⟩, elems⟩ := h
-  obtain ⟨sx, m, hm, lx⟩ := ov_suffixDepth hwf hs (by simpa using ds) ex
-  obtain ⟨sy, n, hn', ly⟩ := ov_suffixDepth hwf hs (by simpa using dt) ey
+  obtain ⟨sx, m, hm, lx⟩ := ov_suffixDepth hwf hs (by simpa using ds) ex fx
+  obtain ⟨sy, n, hn', ly⟩ := ov_suffixDepth hwf hs (by simpa using dt) ey fy
   refine .inr ⟨sx, sy, ?_⟩
   rw [lx, ly, add]
   cases kind : sel.base?.isSome with
@@ -386,8 +537,23 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
     | elems p es => exact ov_range_ok (r := p.root) (keys := []) start
   obtain ⟨ex, ox⟩ := ov_stepsFrom hx hs
   obtain ⟨ey, oy⟩ := ov_stepsFrom hy ht
+  by_cases frozen : x.inFrozen = true ∨ y.inFrozen = true
+  · have sx := ov_sibs_fold (tc := tc) (val := val) hwf s init.1
+    have sy := ov_sibs_fold (tc := tc) (val := val) hwf t init.1
+    rw [ex] at sx
+    rw [ey] at sy
+    refine ⟨fun _ w hw => ?_, fun _ w hw => ?_, fun h w hw => ?_⟩
+    · have both := ov_frozen_beside sx sy frozen hw
+      exact ⟨fun q hq => (both.1 q hq).1, both.2⟩
+    · have both := ov_frozen_beside sx sy frozen hw
+      exact ⟨fun q hq => (both.1 q hq).2, both.2⟩
+    · have hj : judgeSteps tc pr a s t true = .disjoint := by simpa [overlapsLoc, judgeLoc] using h
+      have ha := ov_walkFrom cells hf hwf hj init.1 (fun _ => init.2) ox oy
+      rw [ex, ey] at ha
+      exact ⟨fun q hq => ha.1 w (ov_places_reach hw) q (ov_places_reach hq), ov_base_of_apart ha hw⟩
+  obtain ⟨fx, fy⟩ := not_or.mp frozen
   have pref := ov_prefixWalkFrom cells hf hwf (base := ⟨.binding "", []⟩) init.1
-    (fun _ => init.2) ex ox ey oy
+    (fun _ => init.2) ex ox ey oy (Bool.eq_false_iff.mpr fx) (Bool.eq_false_iff.mpr fy)
   refine ⟨?_, ?_, ?_⟩
   · intro h w hw
     simp only [mayProperPrefix, beq_self_eq_true, ↓reduceIte] at h

@@ -511,7 +511,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
             rw [at_]
             simp only [rootSel, unit]
           obtain ⟨x, _, places, base⟩ := RowEdit.held_selection selected.places
-          have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+          have encl := Joins.enclosed_of_selects (Bool.and_eq_true_iff.mp holds).1
           rw [← places, ← base] at encl
           obtain ⟨z, some_⟩ := RowComparison.present encl
           rw [concretize, none_, RowTail.foldl_none] at some_

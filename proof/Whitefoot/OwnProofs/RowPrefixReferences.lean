@@ -256,11 +256,17 @@ private theorem entry_outside {s : Store} {act : ActId} {name : String}
     have ok := ov_root_ok outside (.refParam name) p hp
     rw [← (ov_covers_iff.mp covers).1] at ok
     exact away q.root ok q.path
-  refine ⟨List.all_eq_true.mpr fun q hq => places q (enclosed.1 q hq), ?_⟩
+  refine ⟨List.all_eq_true.mpr fun q hq => ?_, ?_⟩
+  · cases nf : q.root.isFrozen with
+    | false => exact places q (enclosed.1 q hq nf)
+    | true => exact away q.root (fun n eq => by rw [eq] at nf; cases nf) q.path
   cases hb : base with
   | none => rfl
   | some q =>
-    rcases enclosed.2 _ hb with under | ⟨es, eq⟩
+    cases nf : q.root.isFrozen with
+    | true => exact away q.root (fun n eq => by rw [eq] at nf; cases nf) q.path
+    | false =>
+    rcases enclosed.2 _ hb nf with under | ⟨es, eq⟩
     · exact places q under
     · exact away q.root (RowComparison.root_base outside (.refParam name) eq) q.path
 
@@ -288,6 +294,7 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
   have hrow := List.all_eq_true.mp allowed l mem
   let s := formationStore d.m.store x.before d.f.act l.known.root
   obtain ⟨r, hr, cover⟩ := rootCovers (by simpa using (Bool.and_eq_true_iff.mp hrow).1) concrete
+    (by rw [localRoot]; rfl)
   have actual : r.root = .binding d.f.act name :=
     (ov_covers_iff.mp cover).1.symm.trans localRoot
   rw [Joins.known_root] at hr

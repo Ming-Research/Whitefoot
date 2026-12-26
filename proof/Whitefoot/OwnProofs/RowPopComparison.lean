@@ -24,7 +24,7 @@ private theorem singleton_walk {w : Sel} (h : (Sel.one q).IsPrefix w) : w = .one
 private theorem singleton_encloses (p : Place) :
     Encloses (some (.one p)) (Sel.one p).places (Sel.one p).base? := by
   refine ⟨?_, by simp [Sel.base?]⟩
-  intro w hw
+  intro w hw _
   have eq : w = p := by simpa [Sel.places] using hw
   subst w
   exact .of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)
@@ -61,7 +61,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
     (sibs : SibsO o) (distinct : p.elemsDistinct c.tc = true → NodupO o)
     (aok : OkFrom c.tc val now o as) (bok : OkFrom c.tc val now o bs)
     (resolved : ∀ i ∈ as, i ≠ .deref) (parts : PartFree as)
-    (holds : Encloses (as.foldl (ovStep c.tc val now) o) y.places y.base?)
+    (holds : EnclosesIn now (as.foldl (ovStep c.tc val now) o) y.places y.base?)
     (atWindow : bs.foldl (ovStep c.tc val now) o = some (.one q))
     (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
@@ -70,7 +70,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
   · obtain ⟨u, hu⟩ := present holds
     rw [hu] at holds
     rw [hu, atWindow] at beside
-    exact noProper (beside_under (apart_of_walk beside).swap (singleton_encloses q) holds)
+    exact noProper (beside_under (apart_of_walk beside).swap (singleton_encloses q) holds.outside)
   · have sub : as.drop bs.length ⊆ as := by
       intro a ha
       simpa only [List.take_append_drop] using List.mem_append_right (as.take bs.length) ha
@@ -78,7 +78,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
     have noDeref : ∀ a ∈ tail, a ≠ .deref := fun a ha =>
       resolved a (sub (by rw [steps]; exact List.mem_cons_of_mem _ ha))
     rw [sameWalk, atWindow, steps, List.foldl_cons] at holds
-    exact (clear i hi (enclose_prefix tail (some (.one (q.below [i]))) noDeref holds)).elim
+    exact (clear i hi (enclosed_prefix tail (some (.one (q.below [i]))) noDeref holds).outside).elim
 
 private theorem appended_cut (hx : Selected c.tc val now act G window (.one q))
     (roots : ∀ name, rootSel now act (.refParam name) = rootSel entry act (.refParam name)) :
@@ -124,7 +124,7 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
       exact noProper (swap (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)))
 
 private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
-    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)} {crossed crossed' : Bool}
+    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)} {crossed crossed' : Crossed}
     (hh : (.cover a id ss crossed : Loc Ty).selectsUnder c.tc val now act G y)
     (hw : (.cover b id ts crossed' : Loc Ty).selectsUnder c.tc val now act G (.one q))
     (parts : PartFree ss) (sep : judgeSteps c.tc c.proves a ss (ts ++ [.part t .filled]) true = .disjoint)
@@ -143,10 +143,10 @@ private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
     | one => exact ⟨trivial, trivial⟩
     | elems base slots => exact ov_range_ok (r := base.root) (keys := []) wf
   have py := Sel.matchesCapture_prefix captured
-  have enclosed : Encloses (some u) y.places y.base? := by
+  have enclosed : EnclosesIn now (some u) y.places y.base? := by
     refine ⟨?_, ?_⟩
     · intro v hv
-      exact .of_mem (py.places_subset hv) (ov_covers_refl _)
+      exact .inl (.of_mem (py.places_subset hv) (ov_covers_refl _))
     · intro base hbase
       have hb' : u.base? = some base := py.base_eq.symm.trans hbase
       cases u with
