@@ -296,14 +296,15 @@ theorem stands_before :
         cases walk
       | some z =>
         rw [hx] at walk held
-        rcases ih (fun r hr => plain r (List.mem_cons_of_mem _ hr)) (agree.2 vs.1 z hx) (vs.2 z hx) ⟨held.2, walk⟩ with h | h
+        rcases ih (fun r hr => plain r (List.mem_cons_of_mem _ hr)) (agree.2 vs.1 z hx) (vs.2 z hx)
+          ⟨held.2, walk⟩ with h | h
         · exact Or.inl (h.cons (bound.trans held.1.1) (shaped.trans held.1.2) (sel.trans hx))
         · exact Or.inr h
     cases x with
     | elems b es => exact go fun c hc => by cases hc
     | one c =>
       cases base : r.baseTy?.isSome with
-      | false => exact go fun _ _ hb => by cases hb
+      | false => exact go fun _ _ hb => absurd (base.symm.trans hb) Bool.false_ne_true
       | true =>
         rcases agree.1 c rfl base with same | ⟨d, hd, cov⟩
         · exact go fun c' hc _ => by cases hc; exact same
