@@ -912,3 +912,7 @@ In the Lean model a symbolic step that reads a reference out of a variable asks 
 The Lean model's ownership check judges what an invariant reads by the rule for any other access: each node of a body lists the places its invariants read and where among its events they stand.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
+
+### decision lean-rows-compose-from-covers-at-every-cut
+The Lean proof that a call stays within its caller's row rests on two covers, of a step's accesses and of what its call writes back, each proved apart for every cut of an exhibited path.
+- rejected: an agent proposed proving the written-back half inside the theorem, from premises on how paths resolve; the agent dropped it, because the prefix argument would be written twice and the theorem would carry more premises for its users to meet.

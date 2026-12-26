@@ -94,9 +94,9 @@ def hostUpdated : Both :=
   { updated with
     low := { updated.low with
       prog := (updated.low.prog.take 1 ++ ((updated.low.prog.drop 1).take 1).map body) ++ [operands]
-      patch := [((1, 0), patchRow (fun _ h => h) toHost)]
-      -- the two literals `main` passes are distinct
-      facts := (0, .ne (.at 104) (.at 103)) :: updated.low.facts }
+      patch := [((1, 0), patchRow (fun _ h => h) toHost)] }
+    -- the two literals `main` passes are distinct
+    answers := fun k _ q => k == 0 && q == .ne (.at 104) (.at 103) || updated.low.facts.contains (k, q)
     prog := updated.prog.take 1 ++ [
       fn 1 (bnd [refP "r" "Ring<u64>", valP "i" "u64", valP "j" "u64"]
           [ent .writes "r" [.index "i"], ent .writes "r" [.index "j"]])
