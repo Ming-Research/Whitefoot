@@ -113,6 +113,45 @@ def pending (x : String) (refused : Bool) : Asked :=
         loop "i" [s!"forall low({x} in 0_u64..2_u64): {x} <= 2_u64"] nothing ++ ["let t = q;", "return t;"]).map
           ("  " ++ · ++ "\n")) ++ "}\n\n") [] }
 
+/-! ## Where a binding is visible [TYPE-6]
+
+A local binding is visible after its complete statement through the end of its
+block, and an arm's binder in its arm's body, so a variable may have the name of
+a binding only outside that. -/
+
+def visible : List Asked :=
+  let low := fun (x : String) => loop "i" [s!"forall low({x} in 0_u64..2_u64): {x} <= 2_u64"] nothing
+  let matched := fun (inside after : List String) => ["let c = choose(count: 3_u64);", "match c {", "  Missing() => {"] ++
+    lines (lines after) ++ ["  }", "  Taken(amount: x, spare: y) => {"] ++ lines (lines inside) ++ ["  }", "}"]
+  pair "a variable named as a binding of an enclosing block"
+    (fun x => ["if a == 1_u64 {", "  let t = 4_u64;"] ++ lines (["if a == 1_u64 {"] ++ lines (low x) ++ ["}"]) ++ ["}"]) "t" "k" ++
+  pair "a variable named as an outer loop's counter" (fun x => loop "o" [] (low x)) "o" "k" ++
+  pair "a variable named as its arm's binder" (fun x => matched (low x) nothing) "x" "k" choiceDecl ++
+  [of "a variable named as another arm's binder" (matched nothing (low "x")) false choiceDecl,
+   of "a variable named as an arm's binder after the match" (matched nothing nothing ++ low "x") false choiceDecl,
+   of "a variable named as a binding of the other branch"
+     (["if a == 1_u64 {", "  let t = 4_u64;", "} else {"] ++ lines (low "t") ++ ["}"]),
+   of "a variable named as a later binding" (low "t" ++ ["let t = 4_u64;"]),
+   of "a variable named as the binding its loop's block gives a value"
+     (["let t = if a == 1_u64 {"] ++ lines (low "t") ++ ["  give 1_u64;", "} else {", "  give 2_u64;", "}"])]
+
+/-- The same of a binding a started call will deliver, from a loop in a block
+within its scope and from one in the block of a loop that starts it. -/
+def pendingWithin (what x : String) (refused : Bool) (within : List String → List String) : Asked :=
+  { what := s!"a variable {x} beside a started call's binding q, {what}", refused
+    text := program ("fn hand(a: u64) -> r: u64 pure waits {\n  return a;\n}\n\nfn work() -> r: u64 pure waits {\n" ++
+      String.join ((["let n = 2_u64;"] ++ within (loop "i" [s!"forall low({x} in 0_u64..2_u64): {x} <= 2_u64"] nothing) ++
+        ["return 1_u64;"]).map ("  " ++ · ++ "\n")) ++ "}\n\n") [] }
+
+def pendings : List Asked :=
+  let start := "let q = spawn hand(a: n);"
+  [("in a block", fun l => [start, "if n == 2_u64 {"] ++ lines l ++ ["}", "let t = q;"]),
+   ("in a loop", fun l => loop "o" [] ([start] ++ l ++ ["let t = q;"])) ].flatMap
+    (fun (what, within) => [pendingWithin what "q" true within, pendingWithin what "k" false within]) ++
+  -- Before its statement `q` is not visible, nor after its block.
+  [pendingWithin "before it starts" "q" false fun l => l ++ [start, "let t = q;"],
+   pendingWithin "after its block" "q" false fun l => ["if n == 2_u64 {", "  " ++ start, "  let t = q;", "}"] ++ l]
+
 /-! ## The roots and the forms [REL-3, REL-5] -/
 
 def forms : List Asked :=
@@ -157,6 +196,8 @@ def expectNothing (what : String) (bad : List String) : IO Unit :=
 
 #eval expectNothing "the variables of range clauses" (variables.flatMap (·.problems))
 #eval expectNothing "a variable beside a started call" ([pending "q" true, pending "k" false].flatMap (·.problems))
+#eval expectNothing "where a binding is visible" (visible.flatMap (·.problems))
+#eval expectNothing "where a started call's binding is visible" (pendings.flatMap (·.problems))
 #eval expectNothing "the forms of invariants" (forms.flatMap (·.problems))
 #eval expectNothing "references at loops" (references.flatMap (·.problems))
 
