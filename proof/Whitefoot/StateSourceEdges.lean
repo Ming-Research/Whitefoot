@@ -471,9 +471,9 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
             | _ => none
           let binds := fields.mapM fun (fld, b) => do
             let name := nm s!"field {b}"
-            let read ← match q.root, q.through with
-              | some root, _ => some (Act.read (σ := σ) name root (q.path ++ [.field fld]))
-              | none, some ref => some (.readThrough name ref (q.path ++ [.field fld]))
+            let read : Act σ ← match q.root, q.through with
+              | some root, _ => some (Act.read name root (q.path ++ [SStep.field fld]))
+              | none, some ref => some (Act.readThrough name ref (q.path ++ [SStep.field fld]))
               | none, none => none
             return (read, Act.declare b (binderName b pt.pos) name (nm s!"version {b}"))
           let ends : Option (List (Act σ)) :=
