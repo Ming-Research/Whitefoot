@@ -60,6 +60,20 @@ lines `after` follow. -/
 def elementAt (after : List String) : Source :=
   mainOf ([array "a" 3, "  let k = 1_u64;", "  let r = &a[k];"] ++ after)
 
+/-- The lines `body` over an array of six and two offsets of it, `lo` at most
+one and `hi` four at the least. -/
+def between (body : List String) : Source :=
+  programOf (["fn part(lo: u64, hi: u64) -> result: unit pure {", array "a" 6] ++
+    (["6_u64 < hi", "1_u64 < lo", "hi < 4_u64"].flatMap fun c => [s!"  if {c} \{", "    return unit;", "  }"]) ++
+    body ++ ["  return unit;", "}"])
+
+/-- `r` leads to the run of `a` from 2 up to 6, and `q` to the part of that run
+from its 1 up to its 3. -/
+def partOfRun : List String := ["  let r = &a[2_u64..6_u64];", "  let q = &r^[1_u64..3_u64];"]
+
+/-- An array of six, then the lines `body`. -/
+def six (body : List String) : Source := mainOf (array "a" 6 :: body)
+
 /-- `copy` has the lines `body` over two reference parameters. -/
 def copy (row : String) (body : List String) : Source :=
   programOf ([s!"fn copy(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
@@ -138,6 +152,47 @@ def expected : List (String × Source × List Listed) := [
     elementAt ["  set k = 2_u64;", "  set r^ = 1_u64;", "  set a[2_u64] = 2_u64;"], [lets, ([3], 3, .run)]),
   ("a reference that some statement rebinds, a limit of the model (#2138)",
     mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]), [lets]),
+  ("an element of a run each iteration's own", six ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[i] = i;"]),
+    [([2], 1, .loop)]),
+  ("one element of the run", six ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[0_u64] = i;"]), []),
+  ("a run between two values",
+    between ["  let n = hi - lo;", "  let r = &a[lo..hi];", "  for (i in 0_u64..n) {", "    set r^[i] = i;", "  }"],
+    [([6], 1, .loop)]),
+  ("two elements of one run formed twice",
+    between ["  let r = &a[lo..hi];", "  let q = &a[lo..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"],
+    [([6], 2, .run)]),
+  ("one element of it",
+    between ["  let r = &a[lo..hi];", "  let q = &a[lo..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"], []),
+  ("two offsets of two runs not known to be one",
+    between ["  let r = &a[lo..hi];", "  let q = &a[0_u64..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"], []),
+  ("one element of two runs, from two values of one binding",
+    six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  set k = 2_u64;", "  let q = &a[k..4_u64];",
+      "  set r^[1_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"], [lets]),
+  ("a run each iteration forms from a value it computes alike",
+    between (times 2 ["    let m = lo + 1_u64;", "    let q = &a[m..hi];", "    set q^[i] = i;"]), [([4], 1, .loop)]),
+  ("a run each iteration forms from a value of its own",
+    between (times 2 ["    let m = i + 1_u64;", "    let q = &a[m..hi];", "    set q^[0_u64] = i;"]), []),
+  ("a run formed from a binding each iteration assigns",
+    six ("  let x = 0_u64;" :: times 3 ["    let q = &a[x..6_u64];", "    set x = 1_u64;", "    set q^[i] = i;"]), [lets]),
+  ("elements of two runs that are apart",
+    six ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];", "  set r^[1_u64] = 1_u64;",
+      "  set q^[0_u64] = 2_u64;"], [([3], 2, .run)]),
+  ("elements of two runs that share one",
+    six ["  let r = &a[0_u64..2_u64];", "  let q = &a[1_u64..4_u64];", "  set r^[1_u64] = 1_u64;",
+      "  set q^[0_u64] = 2_u64;"], []),
+  ("an element of a run beside one past it",
+    six ["  let r = &a[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"], [([2], 2, .run)]),
+  ("an element of a run beside itself",
+    six ["  let r = &a[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set a[0_u64] = 2_u64;"], []),
+  ("an element of a run beside one that no fact places",
+    between ["  let r = &a[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set a[lo] = 2_u64;"], []),
+  ("an element of a part of a run",
+    six (partOfRun ++ times 2 ["    set q^[i] = i;"]), [([3], 1, .loop)]),
+  ("one element of the part", six (partOfRun ++ times 2 ["    set q^[0_u64] = i;"]), []),
+  ("an element of the part beside one of the run before it",
+    six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
+  ("the same beside the run's name for it",
+    six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
   ("a call of a function with no source body (#2138)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),

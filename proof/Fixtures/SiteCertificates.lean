@@ -47,6 +47,8 @@ def guarded (x : String) (r : String := "a") : List String :=
   ["if " ++ x ++ " < 64_u64 {", "  set " ++ r ++ "^[" ++ x ++ "] = i;", "}"]
 /-- `r` leads to an array that is no parameter's. -/
 def outer : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c;"]
+/-- `r` leads to the run of all its elements. -/
+def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c[0_u64..64_u64];"]
 
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=
@@ -79,6 +81,18 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element through an outer reference",
     fill [] (guarded "i" "r") (first := outer), [("holds", true)]),
   ("one element through the reference", fill [] ["set r^[0_u64] = i;"] (first := outer), [("PAR-3", false)]),
+  ("the binder's element of a run",
+    fill [] (guarded "i" "r") (first := run), [("holds", true)]),
+  ("one element of a run", fill [] ["set r^[0_u64] = i;"] (first := run), [("PAR-3", false)]),
+  ("the binder's element of a run each iteration forms alike",
+    fill [] ["let m = 1_u64 + 1_u64;", "let q = &c[m..64_u64];", "if i < 62_u64 {", "  set q^[i] = i;", "}"]
+      (first := outer), [("holds", true)]),
+  ("one element of runs that start apart",
+    fill [] ["if i < 60_u64 {", "  let m = i + 1_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]
+      (first := outer), [("PAR-3", false)]),
+  ("a run from an end that the cases of a branch give (#2138)",
+    fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
+      "if i < 60_u64 {", "  set q^[i] = i;", "}"] (first := outer), [("none", false)]),
   ("one constant written to one element, which may accumulate (#2115)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("none", false)]),
   ("a sum of a binding declared outside, which may accumulate (#2115)",
