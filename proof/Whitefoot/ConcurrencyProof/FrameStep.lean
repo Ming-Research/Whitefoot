@@ -165,6 +165,13 @@ theorem Edits.mono {S S' : Place → Option Held → Prop} {r : Root} {s t : Sto
   | put _ here root put ih => exact .put ih (sub _ _ here) root put
   | same _ eq ih => exact .same ih eq
 
+theorem Edits.within {S S' : Place → Option Held → Prop} {r : Root} {s t : Store} (h : Edits S r s t)
+    (sub : ∀ p w, S p w → p.root = r → S' p w) : Edits S' r s t := by
+  induction h with
+  | refl => exact .refl
+  | put _ here root put ih => exact .put ih (sub _ _ here root) root put
+  | same _ eq ih => exact .same ih eq
+
 theorem Edits.trans {S : Place → Option Held → Prop} {r : Root} {s t u : Store} (h : Edits S r s t)
     (h' : Edits S r t u) : Edits S r s u := by
   induction h' with

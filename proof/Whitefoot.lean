@@ -865,6 +865,7 @@ import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.WritesUnder
 import Whitefoot.OwnProofs.CallWrites
+import Whitefoot.OwnProofs.CallMoves
 import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.OwnProofs.PassedApart
 import Whitefoot.OwnProofs.EntryKeySets

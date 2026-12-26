@@ -104,6 +104,53 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     · contradiction
   all_goals simp [Control.pendingDest] at hq
 
+/-- The one place a control writes after its row is a binding of the frame's, or
+saved in the frame of the call the control makes. -/
+theorem dest_called {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Valuation}
+    {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
+    (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place} (hd : ctl.pendingDest = [q]) :
+    (∃ y, q = Place.binding act y) ∨ ∃ entry args resume, ctl = .call entry args [q] resume := by
+  rcases dest_shape hc (by rw [hd]; exact List.mem_singleton_self q) with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, hl, _⟩
+  · exact .inl ⟨y, eq⟩
+  cases ctl
+  case call entry args dests resume =>
+    obtain rfl : dests = [q] := hd
+    exact .inr ⟨entry, args, resume, rfl⟩
+  all_goals first
+    | (cases hd; done)
+    | (exfalso
+       unfold controlMatches at hc
+       generalize nodeReleases c st0 evs = pair at hc
+       obtain ⟨_, _⟩ := pair
+       simp only [hl, Bool.and_false, Bool.false_eq_true] at hc
+       done)
+    | (exfalso
+       rename_i k _ _ _ _
+       unfold controlMatches at hc
+       generalize nodeReleases c st0 evs = pair at hc
+       obtain ⟨_, _⟩ := pair
+       cases k <;> simp [hl] at hc)
+
+omit [DecidableEq Ty] in
+/-- A marked access of a step is at the one place its control writes later. -/
+theorem marked_dest {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId} {dests : List Place}
+    {as : List Access} : ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
+      accessesMatch tc val entry before act dests as ss = true →
+      ∀ a ∈ as, a.updateTarget = true → dests = [a.place] := by
+  induction as with
+  | nil => exact fun _ _ ha => by cases ha
+  | cons x xs ih =>
+    intro ss before h a ha mark
+    cases ss with
+    | nil => simp [accessesMatch] at h
+    | cons s ss =>
+      simp only [accessesMatch, Bool.and_eq_true] at h
+      rcases List.mem_cons.mp ha with rfl | ha
+      · obtain ⟨now, _, hm⟩ := any_witness h.1
+        simp only [accessMatches, Bool.and_eq_true, mark, Bool.not_true, Bool.false_or, beq_iff_eq] at hm
+        exact hm.1.2
+      · exact ih h.2 a ha mark
+
 omit [DecidableEq Ty] in
 /-- A node whose last event is no transfer and whose other events end no step makes
 no self transfer. -/

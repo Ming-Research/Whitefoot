@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Aliasing
+import Whitefoot.OwnProofs.ExitDests
 import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.RowDests
@@ -116,6 +117,21 @@ private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .acce
     rw [kind] at eq
     cases eq
     exact h
+
+/-- What an event of a step to `m'` leaves of the roots there before the call: it
+spares them, and a value it takes from one of their places to write a later one
+there (`Access.updateTarget`) leaves the place saved in the running frame, which
+is a later one than the callee's. -/
+structure Leaves (w : Ongoing R) (m' : Machine P) (e : Event) : Prop where
+  spares : w.Spares e
+  takes : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = true → w.Old a.place.root →
+    ∃ X k rest, m'.strand? w.call.strand = some X ∧ X.frames = k :: rest ∧ w.call.depth + 1 < X.frames.length ∧
+      a.place ∈ k.dests
+
+omit [Code C P] [DecidableEq Ty] in
+theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m' e where
+  spares := .of_apart h
+  takes a kind take _ old := (h.2.1 a kind (by rw [take]; decide) (.inl old)).elim
 
 omit [Code C P] [DecidableEq Ty] in
 /-- No binding of the callee's activation or of a later one is old. -/
@@ -378,7 +394,7 @@ theorem Ongoing.At.row (at' : w.At m) (reach : R.Reached m) (history : R.AgreedR
 them, moves the running frame on, pushes the frame of a call, or pops the
 running frame. A statement begins or ends only where no other frame has one
 open. -/
-private inductive Move (R : Realized C P Ty) (m : Machine P) (st X : Strand P) : Prop
+inductive Move (R : Realized C P Ty) (m : Machine P) (st X : Strand P) : Prop
   | same (frames : X.frames = st.frames) (holding : X.holding = st.holding)
   | top {f g : Frame P} {cs : List (Frame P)} (was : st.frames = f :: cs) (now : X.frames = g :: cs)
       (act : g.act = f.act) (dests : g.dests = f.dests)
@@ -388,10 +404,13 @@ private inductive Move (R : Realized C P Ty) (m : Machine P) (st X : Strand P) :
       (was : st.frames = f :: cs) (res : R.result m st f = .ok store evs (.call entry args ds resume))
       (now : X.frames = g :: f' :: cs) (saved : g.dests = ds) (act : f'.act = f.act) (dests : f'.dests = f.dests)
       (holding : X.holding = st.holding)
-  | pop {f : Frame P} {cs : List (Frame P)} (was : st.frames = f :: cs) (now : X.frames = cs)
+  | pop {f : Frame P} {cs : List (Frame P)} {store : Store} {evs : List RowEvent} {out : List Owned}
+      (pending : st.pending = []) (mode : st.mode = .run) (res : R.result m st f = .ok store evs (.ret out))
+      (was : st.frames = f :: cs) (now : X.frames = cs)
       (holding : X.holding = st.holding)
 
-private theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ Move R m st X := by
+/-- A step of a strand moves its stack so (`Move`). -/
+theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ Move R m st X := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
@@ -469,11 +488,11 @@ private theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some
           rw [strands]
           exact found
         · rw [rows, same] at strands
-          exact put strands mine (.pop (stack.trans (by rw [empty])) rfl rfl)
+          exact put strands mine (.pop pending mode res (stack.trans (by rw [empty])) rfl rfl)
         · rw [rows, same] at strands
-          exact put strands mine (.pop (stack.trans (by rw [empty])) rfl rfl)
+          exact put strands mine (.pop pending mode res (stack.trans (by rw [empty])) rfl rfl)
         · rw [rows, same] at strands
-          exact put strands mine (.pop (stack.trans (by rw [waiting])) rfl rfl)
+          exact put strands mine (.pop pending mode res (stack.trans (by rw [waiting])) rfl rfl)
       case create =>
         have strands := ctlCreate_strands control
         rw [rows, same] at strands
@@ -528,7 +547,7 @@ private theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some
           (by rw [stack]; exact List.mem_cons_of_mem _ hx)) opened).elim
 
 /-- A step of a strand leaves the record of every other strand there. -/
-private theorem other_record (h : R.StepFrom m s st m') {t : StrandId} {y : Strand P} (ne : t ≠ s)
+theorem other_record (h : R.StepFrom m s st m') {t : StrandId} {y : Strand P} (ne : t ≠ s)
     (found : m.strand? t = some y) : m'.strand? t = some y := by
   apply Classical.byContradiction
   intro changed
@@ -596,7 +615,7 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
         · rw [dests]
           exact saved f List.mem_cons_self
         · exact saved z (List.mem_cons_of_mem _ hz)
-    | @pop f cs was now kept =>
+    | @pop f cs _ _ _ _ _ _ was now kept =>
       rw [was] at shape
       cases above with
       | nil =>
@@ -642,7 +661,7 @@ object's life, releases the state of an object whose life has ended or a binding
 of its running frame, or retires the last activation of a strand with no frame. -/
 private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m') {p : Pending} {tail : List Pending}
     (pending : st.pending = p :: tail) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
   obtain ⟨reach, agree, found, step, _⟩ := id h
   obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape taken).1
@@ -817,7 +836,7 @@ private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st
 /-- A step of the call's own strand. -/
 private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m') (pending : st.pending = [])
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
@@ -825,7 +844,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
   have acts : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
   have calm : ∀ {k : Machine P}, OtherStrands.Quiet w.Kept k n →
-      ∃ new : List Event, m'.trace = k.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+      ∃ new : List Event, m'.trace = k.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
     intro k quiet
     obtain ⟨new, grows, apart⟩ := quiet.events
     exact ⟨new, by rw [eq]; exact grows, fun e he => .of_apart (apart e he).1⟩
@@ -842,12 +861,40 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
     have quiet : OtherStrands.Quiet w.Kept (m.afterRow w.call.strand store evs) (m.afterRow w.call.strand store evs) :=
       .refl ((Machine.afterRow_record _ _ _ _).trans recording)
     obtain ⟨first, grows, rows⟩ := ExitSeparate.afterRow_new m w.call.strand store evs recording
-    have row : ∀ e ∈ first, w.Spares e := by
+    have row : ∀ e ∈ first, w.Leaves m' e := by
       intro e he
       obtain ⟨ev, mem, kind⟩ := rows e he
-      exact at'.row reach h.2.2.2.2.2.1 run res mem kind
+      refine ⟨at'.row reach h.2.2.2.2.2.1 run res mem kind, fun x is take mark old => ?_⟩
+      have mem : x ∈ RowEvent.accesses evs := by
+        rw [kind] at is
+        cases ev with
+        | access y v =>
+          cases is
+          exact List.mem_filterMap.mpr ⟨_, mem, rfl⟩
+        | refBind => cases is
+      have acts := here.acts
+      simp only [stepActs, Bool.and_eq_true] at acts
+      have young' : g.act.2 ≤ f.act.2 := by
+        have order := order
+        have frames := frames
+        rw [stack] at order frames
+        exact (front_order frames order).2.2.1
+      rcases Dests.dest_called acts.2 (Dests.marked_dest acts.1.2 x mem mark) with
+        ⟨y, eq⟩ | ⟨entry, args, resume, rfl⟩
+      · rw [eq] at old
+        exact (Ongoing.young (by rw [← act]; exact young') old).elim
+      · have strands := call_strands control
+        rw [Machine.afterRow_strands] at strands
+        have now := SharesKept.own_strand h ((congrArg Machine.strands eq').trans strands)
+          (show st.id = _ from ExitOthers.strand_id found)
+        refine ⟨_, _, _, now, rfl, ?_, List.mem_singleton_self _⟩
+        have size := congrArg List.length frames
+        rw [stack, List.length_append, List.length_cons, List.length_cons, at'.depth] at size
+        simp only [List.length_cons]
+        omega
     have joined : (∃ new : List Event, n'.trace = (m.afterRow w.call.strand store evs).trace ++ new.toArray ∧
-        ∀ e ∈ new, w.Spares e) → ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+        ∀ e ∈ new, w.Leaves m' e) →
+        ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
       rintro ⟨second, more, rest⟩
       refine ⟨first ++ second, ?_, fun e he => ?_⟩
       · rw [eq']
@@ -892,7 +939,10 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
           rcases List.mem_append.mp he with he | he
           · exact .of_apart (apart e he).1
           · obtain ⟨d, hd, kind⟩ := writes e he
-            refine Spares.of_access kind fun _ old => ?_
+            refine ⟨Spares.of_access kind fun _ old => ?_, fun a is take => by
+              rw [kind] at is
+              cases is
+              cases take⟩
             obtain ⟨c, hc, over⟩ := saved f List.mem_cons_self d hd old
             exact ⟨c, hc, over, fun no => by cases no⟩
     · have un := control_unread at' h pending mode stack res fun r eq => returns ⟨r, eq⟩
@@ -925,7 +975,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
 under way, and spares what was there before it. -/
 theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
-    w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+    w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
   refine ⟨step_at at' h stays, ?_⟩
   cases pending : st.pending with
   | cons p tail => exact owed_spares at' h pending
@@ -961,7 +1011,9 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
         obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
         have run := allAgree_of_agreeing returnAgrees R m here
-        exact at'.step ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep
+        obtain ⟨now, new, grows, all⟩ :=
+          at'.step ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep
+        exact ⟨now, new, grows, fun e he => (all e he).spares⟩
       | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
       | terminate =>
         obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step

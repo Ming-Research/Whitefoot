@@ -341,7 +341,7 @@ private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List Ob
 /-- A return to an older frame drops the returning activation, writes its one
 result to the place its frame saved, if any, and leaves the callers in the
 strand's record. It starts no strand. -/
-private theorem returned {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])
+theorem returned {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])
     (hm : st.mode = .run) (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret results)) :
     let row := m.afterRow st.id store evs
     let ended := row.emit st.id (activationEnd row f.act)
