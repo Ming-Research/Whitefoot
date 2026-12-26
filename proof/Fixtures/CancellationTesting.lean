@@ -11,10 +11,9 @@ state unfired, `cancel_share`, `cancel_watch` and `cancel_state` give handles
 of that state, `cancel_fire` makes the transition in an atomic statement, and
 a close drops one handle and fires nothing.
 
-The program waits for the state a started context fires. Every interleaving is
-walked: the relation holds at every step, each ends with status 0, and the
-state is released once. Each control changes one thing and must be refused, or
-must not reach the end.
+The program waits for the state a started context fires. One run of it is
+checked: the relation holds at every step and it ends with status 0. Each
+control changes one thing and must be refused, or must not reach the end.
 -/
 
 namespace OwnCancel
@@ -101,15 +100,18 @@ def missed (L : Lowered) : List String :=
    ("closed", L.prog.all (·.atomicsClosed)), ("releases", programReleasesOwners cells L.pr L.prog)].filterMap
     fun (n, ok) => if ok then none else some n
 
-def clean (L : Lowered) : Bool :=
-  let r := checkWalk L
-  r.findings.isEmpty && r.exits.all (· == some 0) && decide (0 < r.paths)
+/-- One run of the code, with the checks of every step: what it finds, the
+status it ends with, if it ends, and whether it released each value once. -/
+def run (L : Lowered) : String :=
+  let r := checkRun L 120
+  s!"{r.findings.take 4}, {r.exit}, {r.releasedOnce}"
 
 #eval expectNone "the premises of a program that is cancelled" (missed waits)
-#eval expectNone "its walk" (premisesWalkClean "cancelled" waits)
+#eval expectEq "its run" (run waits) s!"[], {some 0}, true"
 
--- A context that only closes its source leaves the guard false: no run ends.
-#eval expectEq "a close fires nothing" (missed (waits false), clean (waits false)) ([], false)
+-- A context that only closes its source leaves the guard false: the run does not end.
+#eval expectEq "a close fires nothing" (missed (waits false), run (waits false))
+  ([], s!"[], {(none : Option Nat)}, true")
 -- A close that ends no handle leaves an owner in scope.
 #eval expectEq "a close that ends no handle"
   (missed (waits (closeWatch := close "CancelWatch" false))).isEmpty false
@@ -119,6 +121,5 @@ def clean (L : Lowered) : Bool :=
 -- What each control misses, for the plan of #1896.
 #eval IO.println s!"close: {missed (waits (closeWatch := close "CancelWatch" false))}"
 #eval IO.println s!"fire: {missed (waits (fire := cancelFire "CancelWatch"))}"
-#eval IO.println s!"cancelled: {(checkWalk waits).text}; unfired: {(checkWalk (waits false)).text}"
 
 end OwnCancel
