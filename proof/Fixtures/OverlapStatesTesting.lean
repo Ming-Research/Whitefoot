@@ -151,12 +151,12 @@ def part (what : String) (extra calls : List String) (first : Nat) : List String
 /-- The run of a loop that sets `pair.left`, with two changes made to its
 symbolic code.
 
-- The header lists `pair.right` instead: the edges then lead to no arrival with
-  the header's state, and `Subject.failures` reports the step.
-- The state after the assignment keeps the version its referent had before it.
-  The state covers the arrival still, since a reference parameter's version is
-  compared with the store only where a clause reads it, so every step passes and
-  `drifted` alone reports it. -/
+- The header lists `pair.right` instead. Its state does not cover the arrival,
+  since STATE-1 compares a version with the store at the places the function's
+  row names, so `Subject.failures` reports the step.
+- The state after the assignment keeps the version its referent had before it,
+  and has no row to compare it at. The state covers the arrival then and every
+  step passes, so `drifted` alone reports it. -/
 def partControl : List String :=
   match DeclaredPlaces.treeOf (partText ["set p^.pair.left = i;"] outside) with
   | none => ["the source has no tree"]
@@ -170,7 +170,12 @@ def partControl : List String :=
     let after := SPt.of { fn := "turn", pos := [0, 0, 1] }
     let old := (S.state (SPt.of { fn := "turn", pos := [0, 0, 0] })).bind fun st => (S.state after).map fun now =>
       now.roots.foldl (init := now) fun now (r, _) =>
-        if (now.formal? r).isNone then now else ((st.rootVer r).map (now.setRoot r)).getD now
+        match now.formal? r, now.rootVer r, st.rootVer r with
+        | some _, some new, some ver =>
+          if new == ver then now
+          else { now.setRoot r ver with
+            known := now.known.map fun (x, d) => (x, if x == r then { d with reads := [], writes := [] } else d) }
+        | _, _, _ => now
     let stale := { S with states := (old.map (after, ·)).toList ++ S.states }
     (if (drifted S).isEmpty then [] else ["the code as it is drifts"]) ++
       (if wrong.failures.isEmpty then ["a header that lists the other field goes unnoticed"] else []) ++
