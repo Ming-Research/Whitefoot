@@ -240,7 +240,7 @@ def allOfRun (formed : List PathAccess) : Both where
                | .ref q ks => .read (q.below [Layout.cap]) fun _ =>
                  match s.root with
                  | .binding act _ => .write (Place.binding act "a")
-                   (.range q [q.below [Layout.slots, 0], q.below [Layout.slots, 1]] ks) (.finish (.goto (1, 1)))
+                   (.range q.run [q.below [Layout.slots, 0], q.below [Layout.slots, 1]] ks) (.finish (.goto (1, 1)))
                  | _ => .outside "a parameter in no binding"
                | _ => .outside "`s` holds no place"
              | _ => .outside "the formation did not read `s`")] }
