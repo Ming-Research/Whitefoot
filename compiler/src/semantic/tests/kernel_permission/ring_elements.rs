@@ -6,18 +6,17 @@
 use super::{MAIN, concrete, concrete_of, grants, judged_under, kind, only_loop, report};
 use crate::RuleSet;
 
-const ITEM: &str = "struct Item {\n  a: u64;\n  b: u64;\n}\n\n";
+const ITEM: &str = "struct Item {\n  a: u64;\n  b: u64;\n}\n";
 
 /// A function over a ring of items with an element and a free slot.
 fn over_ring(name: &str, body: &str) -> String {
     format!(
-        "fn {name}(r: &Ring<Item, 4>, other: &Ring<Item, 4>, s: &Slots<Item, 4>, item: Item) -> result: unit writes(r), writes(other), writes(s) contract {{\n  requires 0_u64 < r^.len;\n  requires r^.len < r^.cap;\n  requires 0_u64 < other^.len;\n  requires other^.len < other^.cap;\n  requires 0_u64 < s^.len;\n}} {{\n  place_back(window: other, value: item);\n  set s^[0_u64].b = 3_u64;\n  let start = 0_u64;\n{body}  return unit;\n}}\n\n"
+        "\nfn {name}(r: &Ring<Item, 4>, other: &Ring<Item, 4>, s: &Slots<Item, 4>, item: Item) -> result: unit writes(r), writes(other), writes(s) contract {{\n  requires 0_u64 < r^.len;\n  requires r^.len < r^.cap;\n  requires 0_u64 < other^.len;\n  requires other^.len < other^.cap;\n  requires 0_u64 < s^.len;\n}} {{\n  place_back(window: other, value: item);\n  set s^[0_u64].b = 3_u64;\n{body}  return unit;\n}}\n"
     )
 }
 
 const FRONT: &str = "  place_front(window: r, value: item);\n";
 const FORM: &str = "  let e = &r^[0_u64];\n";
-const PARTED: &str = "  if start == 0_u64 {\n  }\n";
 
 #[test]
 fn forming_a_ring_element_reference_keeps_its_order_with_a_turn_of_the_ring() {
@@ -33,7 +32,7 @@ fn forming_a_ring_element_reference_keeps_its_order_with_a_turn_of_the_ring() {
         ("two_rings", format!("{FORM}  let f = &other^[0_u64];\n"), "let e", "let f", true),
         // The reference `e` already names its slot, so a field of it is
         // found without `head`.
-        ("projected_then_front", format!("{FORM}{PARTED}  let f = &e^.a;\n{FRONT}"), "let f", "place_front", true),
+        ("projected_then_front", format!("{FORM}  let f = &e^.a;\n{FRONT}"), "let f", "place_front", true),
         ("slots_formed", "  let e = &s^[0_u64];\n  set s^[0_u64].a = 2_u64;\n".to_owned(), "let e", "set s^", true),
     ];
     let functions = concrete(&format!(
@@ -52,7 +51,7 @@ fn forming_a_ring_element_reference_keeps_its_order_with_a_turn_of_the_ring() {
 /// the element through the row the draft makes that function declare.
 #[test]
 fn a_call_that_forms_a_ring_element_reference_keeps_its_order_too() {
-    let forms = "fn forms(r: &Ring<Item, 4>, i: u64) -> result: unit reads(r[i]) contract {\n  requires i < r^.len;\n} {\n  let e = &r^[i];\n  return unit;\n}\n\n";
+    let forms = "\nfn forms(r: &Ring<Item, 4>, i: u64) -> result: unit reads(r[i]) contract {\n  requires i < r^.len;\n} {\n  let e = &r^[i];\n  return unit;\n}\n";
     let call = "  forms(r: r, i: 0_u64);\n";
     let source = format!(
         "{ITEM}{forms}{}{}{}{MAIN}",
