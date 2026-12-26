@@ -15,9 +15,9 @@ every point's state by those rules, in an order the code gives, each state
 from states already computed. Which symbolic code a program's code has is
 the construct table's (parts L2 and L5). `SymRun` is a run of one
 activation over the symbolic code, and `Execution` lists the machines an
-execution passes through. `Describes` (`ReadyArrivals.lean`) states that a
-symbolic code is faithful to the machine, which SAFE-2's assembly
-concludes. `StateLaws` is what part L8 takes from the parts that define the
+execution passes through. `ArrivalsDescribedIn` (`ReadyArrivals.lean`) states
+that a symbolic code is faithful to the machine in one execution, which
+SAFE-2's assembly concludes of those that overlap no members. `StateLaws` is what part L8 takes from the parts that define the
 setting.
 -/
 
@@ -1058,7 +1058,7 @@ def FrameSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFr
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- What part L8 asks of the one derivation (part L9): what it derives in a
 state holds in each frame the state describes in which the obligation's
 reads of roots reach what the frame holds (`frameReads`), each reference it
