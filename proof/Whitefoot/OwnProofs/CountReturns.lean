@@ -286,7 +286,7 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned}
       exact ⟨t₀, typeUnder_walk (fun w hw => by
         rw [at_] at hw ⊢
         rw [dropped]
-        exact (FrameStep.root?_drop_other _ _ fun _ eq => nomatch eq).trans hw) under, good⟩
+        exact (FrameStep.root?_drop_other _ _ (by intro _ eq; cases eq)).trans hw) under, good⟩
     · cases decl
 
 theorem caller {g : Frame P} {rest : List (Frame P)}
@@ -368,7 +368,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
               T.received back (st' := { st with frames := g :: rest, steps := st.steps + 1 }) (by
                 rw [strands]
                 exact List.mem_map.mpr ⟨st, T.row.hmem, by simp⟩) rfl mem target nstore written
-                (by rw [eq]; exact wrote_store put written) before)
+                (by rw [eq]; exact (show y.store = _ from wrote_store put written)) before)
           exact all.weaken (fun _ h => h) (fun _ h => h) fun o => by simp [Held.handleList]
         · cases wrote
   have mv : Moves st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
