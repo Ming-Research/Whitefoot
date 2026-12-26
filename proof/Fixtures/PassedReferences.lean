@@ -1,6 +1,8 @@
 import Fixtures.OwnershipCases
 import Fixtures.TakenParts
 import Fixtures.TemporaryBases
+import Fixtures.TwoViews
+import Whitefoot.ViewsAgree
 
 /-!
 # The references a call passes, along real runs
@@ -200,16 +202,26 @@ def inAtomic := waiting seeDecl ["  let a = 1_u64;", "  let p = &a;", "  let cel
 
 /-! ## Controls: each clause is false where it should be -/
 
--- The binding referred to is moved by a later argument.
+-- The binding referred to is moved by a later argument. The callee does not read
+-- through its parameter, where the run would stop.
 #eval expectPassed "beside its own binding's move"
-  [("take", [{ made "slot" with made := false, typed := false, same := true }])] (here (beside "s"))
+  [("take", [{ made "slot" with made := false, typed := false }])] (here (argumentEnded "s"))
+#eval expectPassed "beside another's, of the same callee" [("take", [made "slot"])] (here (argumentEnded "o"))
 -- A reference to one place is not read as a run.
 #eval expectPassed "a place in a run's mode" [("see", [{ made "slot" with typed := false }])]
   (passed DeclaredPlaces.params temporary { mode := fun _ => some .contiguous })
 #eval expectPassed "other contents" [("see", [{ made "slot" with same := false }])]
   (passed DeclaredPlaces.params temporary { store := fun _ => none })
 
-/-! ## Programs chapter 7 refuses -/
+/-! ## Programs that are refused
+
+An update beside a reference to its own target is refused by REF-2. A call that
+moves a value, or a part of one, beside a reference into it is refused by EFF-5,
+which compares what the call consumes with what the callee's row reads. The part
+moved out of a value takes the whole of it [WIN-3], so a sibling field is no
+exception, and an empty run is none either. Chapter 7 alone accepts both calls, and
+where the row does not name the parameter EFF-5 does too; such calls are outside
+`OwnershipPremises`, whose `wholeCallOk` reads each reference parameter whole. -/
 
 open OwnFixture in
 /-- `f(r: &v[0..0], x: move v)`, or with `move w`. -/
@@ -252,23 +264,64 @@ def partOf (moved : String) : Lowered :=
 def expectRules (what : String) (low : OwnFixture.Lowered) (want : List String) : IO Unit :=
   expectRun what (· == want) (.ok (TakenParts.rejectedBy low))
 
-#eval expectRules "an empty run beside a move of another window" (runBeside "w") []
-#eval expectRules "an empty run beside a move of its base" (runBeside "v") ["REF-2"]
-#eval expectRules "a part of another binding moved" (partOf "y") []
-#eval expectRules "a sibling moved" (partOf "x") ["REF-2"]
+/-- EFF-5 of `f(r: &x.STEPS, owner: move y)`, in the words of chapter 9: with a row
+that reads `r`, with an empty one, and with the one `coarseCallsOk` asks of. -/
+def eff5Accepts (steps : List RStep) (moved : String) : List Bool :=
+  let site : CallSite := { callee := "f", args := [.ref [Probe.Calls.loc "x" steps],
+    .byValue true (some (Probe.Calls.loc moved)) [] moved] }
+  let callee := fun row => Probe.Calls.bnd [Probe.Calls.refP "r", Probe.Calls.valP "owner"] row
+  [(eff5Check (Probe.Calls.overlapAt []) (callee [Probe.Calls.ent .reads "r" []]) site).isNone,
+   (eff5Check (Probe.Calls.overlapAt []) (callee []) site).isNone,
+   wholeCallOk (callee []) (Probe.Calls.overlapAt []) site]
+
 -- An in-place update beside a reference to its own target.
 #eval expectRules "an update beside its target" (TakenParts.updateBeside [.field 0] []) ["REF-2"]
--- The run of the source's form of the third, of which the row ends `s` first.
-#eval expectPassed "a sibling moved, as it runs" [] (here (program (purseDecl ++ tokenDecl)
-  ["  let s = make_purse(first: 6_u64);", "  let a = keep(slot: &s.count, token: move s.token);", "  let e = a;"]))
+#eval expectRules "an empty run beside a move of another window" (runBeside "w") []
+#eval expectRules "an empty run beside a move of its base" (runBeside "v") []
+#eval expectRules "a part of another binding moved" (partOf "y") []
+#eval expectRules "a sibling moved" (partOf "x") []
+#guard eff5Accepts [.range "a" "a"] "y" == [true, true, true]
+#guard eff5Accepts [.range "a" "a"] "x" == [false, true, false]
+#guard eff5Accepts [.field "value"] "y" == [true, true, true]
+#guard eff5Accepts [.field "value"] "x" == [false, true, false]
 
-/-! ## References to the entries of a map -/
+def ignoreDecl := "fn drop_one(slot: &u64, token: Token) -> made: u64 pure {\n" ++
+  "  let Token(number: n, mark: m) = move token;\n  return n;\n}\n\n"
 
-def entries := "fn glance(slots: &Entries<u8>) -> made: u64 pure {\n  return 4_u64;\n}\n\n" ++
+/-- The reference is to a field of the value of which an argument moves another. -/
+def siblingMoved (moved : String) := program (purseDecl ++ ignoreDecl) ["  let s = make_purse(first: 6_u64);",
+  "  let o = make_purse(first: 7_u64);", s!"  let a = drop_one(slot: &s.count, token: move {moved}.token);",
+  "  let e = a;"]
+
+-- As it runs, the owner's other fields end with the move: the reference is ended
+-- and its place holds nothing.
+#eval expectPassed "a sibling moved, as it runs"
+  [("drop_one", [{ made "slot" with made := false, typed := false }])] (here (siblingMoved "s"))
+#eval expectPassed "another's part moved, of the same callee" [("drop_one", [made "slot"])] (here (siblingMoved "o"))
+
+/-! ## References to the entries of a map
+
+No run of the model passes one. The symbolic code has no edge for an atomic
+statement that names entries by a set of keys, so no call in its block has a state,
+and `RowsPassArguments` says nothing of it. -/
+
+def glanceDecl := "fn glance(slots: &Entries<u8>) -> made: u64 pure {\n  return 4_u64;\n}\n\n" ++
   "const name: Array<u8, 1> =[97_u8];\n\n"
-#eval expectPassed "entries" [("glance", [held "slots"])] (passed atomicParams (waiting entries
-  ["  let store = shared_map_new::<u8>(capacity: 1_u64);", "  let keys = key_set_new(capacity: 1_u64);",
-   "  let key = &name[0_u64..1_u64];", "  let index = key_set_insert(keys: &keys, key: key);",
-   "  atomic slots = &store[keys] {", "    let a = glance(slots: slots);", "  }"]))
+
+def ofEntries := waiting glanceDecl ["  let store = shared_map_new::<u8>(capacity: 1_u64);",
+  "  let keys = key_set_new(capacity: 1_u64);", "  let key = &name[0_u64..1_u64];",
+  "  let index = key_set_insert(keys: &keys, key: key);", "  atomic slots = &store[keys] {",
+  "    let a = glance(slots: slots);", "  }"]
+
+/-- How many edges the symbolic code has from the statement at `pos` of `main`. -/
+def edgesAt (text : String) (pos : SPos) : Option Nat := do
+  let tree ← treeOf text
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let _ ← stmtAt f.body pos
+  return (symEdgesOf atomicParams (tracedParams tree) src f { fn := "main", pos, phase := 0 }).length
+
+#guard edgesAt inAtomic [3] == some 1
+#guard edgesAt ofEntries [4] == some 0
 
 end PassedReferences
