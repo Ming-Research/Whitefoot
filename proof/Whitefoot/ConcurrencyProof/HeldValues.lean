@@ -107,7 +107,7 @@ theorem Holding.tempTyped (hold : Holding cells temps start h) (laws : cells.Law
       ∀ i, ∃ u, T u ∧ h i r = some (.owned u) := by
   obtain ⟨_, identity, combine, T, cell, holds⟩ := hold.temp _ _ temp
   have lawful : (AccRow.mk combine identity).Lawful T := laws _ _ _ cell
-  exact ⟨identity, combine, T, cell, holds.typed lawful.2.1 (hold.cellTyped laws cell)⟩
+  exact ⟨identity, combine, T, cell, Keeps.typed lawful.2.1 (hold.cellTyped laws cell) holds⟩
 
 /-- A cell's value read is its present value. -/
 theorem Holding.readCell {c : Root} (cell : ∃ identity combine T, cells c = some (.op identity combine, T)) {v : ι → Owned}
@@ -217,7 +217,7 @@ theorem Holding.toCell (hold : Holding cells temps start h) (laws : cells.Lawful
       refine ⟨none_, identity', combine', T', cell', ?_⟩
       rw [same]
       have lawful' : (AccRow.mk combine' identity').Lawful T' := laws _ _ _ cell'
-      exact holds.typed lawful'.2.1 (hold.cellTyped laws cell')
+      exact Keeps.typed lawful'.2.1 (hold.cellTyped laws cell') holds
     · rename_i other
       subst made
       refine ⟨none_, identity', combine', T', cell', ?_⟩
