@@ -309,13 +309,17 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           obtain rfl := Option.some.inj eq
           exact (Bool.and_eq_true_iff.mp typed).1
         · cases typed
-      refine form ⟨no_deref shape, n.root, ?_⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
-        (whole_one r)
-      intro s hs i hi'
-      rcases List.mem_append.mp hs with hs | hs
-      · exact n.syms s hs i hi'
-      · rw [List.mem_singleton.mp hs] at hi'
-        exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
+      refine form ⟨no_deref shape, n.root, ?_, ?_⟩ (FirstEvent.formation ok)
+        (RowPrefixReferencesProof.formation_checks ok).1 whole (whole_one r)
+      · intro s hs i hi'
+        rcases List.mem_append.mp hs with hs | hs
+        · exact n.syms s hs i hi'
+        · rw [List.mem_singleton.mp hs] at hi'
+          exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
+      · intro i hs
+        rcases List.mem_append.mp hs with hs | hs
+        · exact n.keyed i hs
+        · cases List.mem_singleton.mp hs
   | transfer f n => exact absurd rfl (List.any_eq_false.mp I.ordinary _ I.mem)
   | storeRef | scopeExit | join | joinOne | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
 
