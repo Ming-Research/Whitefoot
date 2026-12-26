@@ -80,7 +80,7 @@ theorem kept_holds (kept : BodyKept R src prior s made earlier g store events c 
     refine ⟨?_, ?_⟩
     · show sameHeld ((a2.store.emptied (c.vacated store)).get? p) (some v) = true
       rw [at_, there]
-      exact sameHeld_self _
+      exact FormsProof.sameHeld_self _
     · cases valid : (R.setting src).refValid a2.history p.root with
       | false => simp [valid]
       | true =>
@@ -89,7 +89,7 @@ theorem kept_holds (kept : BodyKept R src prior s made earlier g store events c 
         have eq : (a2.store.emptied (c.vacated store)).get? q = atEnd.store.get? q :=
           same.get? q.path (leads v there valid q hq)
         rw [eq]
-        exact sameHeld_self _
+        exact FormsProof.sameHeld_self _
 
 end DescribeProof
 
