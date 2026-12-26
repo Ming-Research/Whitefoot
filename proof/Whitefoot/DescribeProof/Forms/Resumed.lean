@@ -36,7 +36,7 @@ theorem let_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
 
 /-- A result list whose values a call has written, each to its own binding. -/
 theorem list_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
-    (kind : pi.stmt.prod = "let_stmt") {k : Tree} (form : formOf pi.stmt = some (k, "tuple"))
+    (kind : pi.stmt.prod = "let_stmt") {k : String} (form : formOf pi.stmt = some (k, "tuple"))
     (value : valueForm? pi.stmt = none) (passes : propagated? pi.stmt = none)
     (source : ((pi.stmt.kids.find? (·.prod == "call")).bind fun c =>
       instanceOf? (R.params src) (R.source src) name none (.node "expr" [c])) = none)
