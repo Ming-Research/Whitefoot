@@ -144,13 +144,16 @@ def expected : List (String × Source × List (String × Bool)) := [
 def rowCode : SiteCode :=
   siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
 
-/-- What the judges separate at the certified loop's launch is apart, given that
-the derivation's answers are true (#2088, at the states #1881 describes), that
-what the row keeps apart is apart (#1967) and that the references are
-well formed (#814). -/
-theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
-    (parameters : SiteParametersApart rowCode env) (references : SiteReferencesHold rowCode env) :
-    LaunchesSeparate rowCode env rowCode.judges rowCode.launchView (launchDenotes (siteReading rowCode env)) :=
+/-- What the judges separate at the certified loop's launch is apart, whatever
+the entry receives, given that the derivation's answers are true (#2088, at the
+states #1881 describes), that what the row keeps apart is apart (#1967) and that
+the references are well formed (#814). -/
+theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.Formed)
+    (answers : SiteAnswersHold ⟨rowCode, start, received⟩ env)
+    (parameters : SiteParametersApart ⟨rowCode, start, received⟩ env)
+    (references : SiteReferencesHold ⟨rowCode, start, received⟩ env) :
+    LaunchesSeparate (⟨rowCode, start, received⟩ : Started SiteCode) env rowCode.judges rowCode.launchView
+      (launchDenotes (siteReading rowCode env)) :=
   siteCode_launchesSeparate answers parameters references
 
 /-- Its views are of its sites' forms. -/
