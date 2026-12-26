@@ -7,6 +7,7 @@ import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
 import Whitefoot.StateStatements
+import Whitefoot.StateTypes
 import Whitefoot.ViewsStatements
 
 /-!
