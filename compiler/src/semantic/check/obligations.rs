@@ -8,7 +8,7 @@
 //! and of its reachability, which is what makes a judgment the engine skips a
 //! rejection instead of an acceptance.
 
-use super::super::entailment::ObligationFamily;
+use super::super::obligations::ObligationFamily;
 use super::super::model::{
     CheckedAffineExpressionKind, CheckedAffineRelation, CheckedContainerRoot,
     CheckedConversionMode, CheckedExpression, CheckedFunction, CheckedLoopId, CheckedLoopInvariant,
@@ -780,8 +780,8 @@ fn induction_inputs(
     site: &NodePath,
     body: &[CheckedStatement],
     branches: &[String],
-) -> Vec<super::super::entailment::LoopInductionInput> {
-    use super::super::entailment::{LoopInductionInput, LoopInductionRoute};
+) -> Vec<super::super::obligations::LoopInductionInput> {
+    use super::super::obligations::{LoopInductionInput, LoopInductionRoute};
     fn walk(
         statements: &[CheckedStatement],
         fallback: &NodePath,
