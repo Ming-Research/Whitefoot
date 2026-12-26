@@ -1,5 +1,5 @@
 import Whitefoot.ArgumentStatements
-import Whitefoot.CallProof.Walks
+import Whitefoot.CallProof.Covers
 import Fixtures.ComparedCalls
 
 /-!
@@ -248,9 +248,31 @@ theorem no_tail {prog : Prog FTy Clause} (h : noTails prog = true) {gn : String}
     have no := all _ (List.mem_of_getElem? at_)
     cases no
 
+/-- Whether no path of a reference argument takes a part or a measure. -/
+def plainArgs (prog : Prog FTy Clause) : Bool :=
+  prog.all fun f => f.body.all fun b => b.nodes.all fun n => n.callSite?.all fun site => site.args.all fun
+    | .ref paths => paths.all fun a => (a.steps.map placed).all fun t => !t.isNamed
+    | _ => true
+
+theorem plain_arg {prog : Prog FTy Clause} (h : plainArgs prog = true) {gn : String} {g : Fn FTy Clause}
+    {b : BodyView FTy} {k : Nat} {site : CallSite} {paths : List CodePath} {a : CodePath}
+    (hg : prog.fn? gn = some g) (hb : g.body = some b) (hk : (b.node k).callSite? = some site)
+    (arg : .ref paths ∈ site.args) (ha : a ∈ paths) : PlainSteps (a.steps.map placed) := by
+  have all := List.all_eq_true.mp h g (List.mem_of_find?_eq_some hg)
+  rw [hb] at all
+  have all : ∀ x ∈ b.nodes, _ := List.all_eq_true.mp all
+  have node := all _ (CallProof.call_node_mem hk)
+  rw [hk] at node
+  have args := List.all_eq_true.mp (show site.args.all _ = true from node) _ arg
+  have steps := List.all_eq_true.mp (show paths.all _ = true from args) a ha
+  intro t mem
+  have one := List.all_eq_true.mp steps t mem
+  simpa using one
+
 /-- Resolution step by step has the laws, in every program without a
-self-tail transfer. -/
-theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (at_ : Frame Pt → Nat) :
+self-tail transfer that passes no part and no measure. -/
+theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (plain : plainArgs prog = true)
+    (at_ : Frame Pt → Nat) :
     PathsResolveByStep prog (reading exact at_) where
   cells _ _ _ _ := rfl
   rooted fn i a l h := by
@@ -285,10 +307,15 @@ theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (at_ : F
       rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
         ((rd.param, ⟨.refParam rd.param, []⟩) :: own)).map placed from steps_of h]
       exact kept_shapes _ _ _
+  passed gn g gb k site paths a l hg hb _ hk arg ha h := by
+    rw [(exact_some h).2]
+    exact plain_arg plain hg hb hk arg ha
   selfTail gn g gb k site facts hg hb hk _ := (no_tail tails hg hb hk).elim
 
-theorem direct_resolves : PathsResolveByStep (program callsDirect) usual := resolves (by decide +kernel) _
-theorem through_resolves : PathsResolveByStep (program callsThrough) usual := resolves (by decide +kernel) _
+theorem direct_resolves : PathsResolveByStep (program callsDirect) usual :=
+  resolves (by decide +kernel) (by decide +kernel) _
+theorem through_resolves : PathsResolveByStep (program callsThrough) usual :=
+  resolves (by decide +kernel) (by decide +kernel) _
 
 /-- A reading that resolves the length of the window the call passes to that of
 another window. -/

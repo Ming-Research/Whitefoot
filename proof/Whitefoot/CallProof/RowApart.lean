@@ -110,7 +110,7 @@ theorem Setting.apart (H : Setting prog c r env ms p) {q : Nat} {act : ActId} {f
     intro path used s st fr i f' b' run same at' reached
     obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
     obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
-    have here : InUse c env m fr.act := by
+    have here : InUse c env ms p fr.act := by
       rw [same]
       exact used
     have referents := (H.passed _ here n s st fr fn i f b path run rfl at').2.2 same
