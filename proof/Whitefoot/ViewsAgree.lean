@@ -361,12 +361,14 @@ def nodesAgree : Bool :=
 contributes, a write a written one. A location under a reference parameter is
 one a contributed path of its root reaches (`OverlapAt.reached`): what the path
 resolves to, or, for a read, a descriptor word that says which place a position
-of it selects [OP-4]. -/
+of it selects [OP-4]. A location in the state of an object is at the binding of
+an atomic statement chapter 9 has the body open (`OverlapAt.opened`). -/
 def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (write : Bool) (l : Loc T) : Bool :=
   !l.known.hasDeref &&
     match l.root with
     | .refParam _ => contributed.any fun a => (!write || a.write) && a.path.root == l.root &&
         (o.reached write a.path).contains l
+    | .state x => o.opened.contains x
     | _ => true
 
 /-- Every access of an event, the reads of an atomic statement's guard

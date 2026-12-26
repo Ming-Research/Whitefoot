@@ -121,13 +121,14 @@ def ringElement : Both where
       [step 1 [rd (par "r" [.index "i"])], step 2, done]]
   nodes := [[0, 1, 2, 3], [0, 1, 2]]
 
-/-- Of the reads the first function `f1` makes in its caller's roots in the step
-at its node `j`: how many there are, how many lie under a place a path the
-body exhibits names (`OverlapAt.places`), and how many under one such a path
-reaches in the store the read is made in (`Realization.reachedAt`). A loop's
-summary names the target its reference variable holds, which no node of these
-programs changes between the loop's head and the step. -/
-def readsUnder (x : ViewsFixture.Both) (j : Nat := 0) : Option (Nat × Nat × Nat) := do
+/-- Of the reads, or the writes, the function `f1` makes at places it was passed
+(`PassedIn`) in the step at its node `j`: how many there are, how many lie under
+a place a path the body exhibits names (`OverlapAt.places`), a write's a written
+one, and how many under one such a path reaches in the store the access is made
+in (`Realization.reachedAt`). A loop's summary names the target its reference
+variable holds, which no node of these programs changes between the loop's head
+and the step. -/
+def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false) : Option (Nat × Nat × Nat) := do
   let m := (checkFrom x.tc x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
   let (st, f) ← rootFrame m
   guard (f.point == (1, j))
@@ -137,14 +138,17 @@ def readsUnder (x : ViewsFixture.Both) (j : Nat := 0) : Option (Nat × Nat × Na
   let val := valOf (stepVals x.low m [] x.tc) f.act
   let o := x.states (ViewsFixture.fnName 1) (x.map.node 1 j)
   let targets : Nat × String → Option Sel := fun t => (m.store.root? (.binding f.act t.2)).bind Held.sel?
-  let paths : List CodePath := (exhibited x.prog g.boundary b).map (·.path)
-  let reached : Store → CodePath → List Place := fun now p => (o.reached false p).flatMap fun l =>
+  let paths : List CodePath := ((exhibited x.prog g.boundary b).filter fun e => !write || e.write).map (·.path)
+  let reached : Store → CodePath → List Place := fun now p => (o.reached write p).flatMap fun l =>
     ((l.select o.tc val (formationStore m.store now f.act l.root) f.act targets).map Sel.places).getD []
   let accs := RowEvent.accesses evs
+  let passed : Store → Place → Bool := fun now q => match q.root with
+    | .binding act _ => act != f.act
+    | .state s => !o.opened.any fun x => (now.root? (.binding f.act x)).bind Held.targets == some [⟨.state s, []⟩]
+    | _ => false
   let reads : List (Nat × Place) := (List.range accs.length).filterMap fun n =>
-    (accs[n]?).bind fun a =>
-      if a.writes || (match a.place.root with | .binding act _ => act == f.act | _ => false) then none
-      else some (n, a.place)
+    (accs[n]?).bind fun a => (rowStoreBefore x.low m st f n).bind fun now =>
+      if a.writes == write && passed now a.place then some (n, a.place) else none
   let named := reads.filter fun (_, q) => paths.any fun p => (o.places val m.store f.act targets p).any (·.covers q)
   let under := reads.filter fun (n, q) =>
     match rowStoreBefore x.low m st f n with
@@ -156,7 +160,7 @@ def readsUnder (x : ViewsFixture.Both) (j : Nat := 0) : Option (Nat × Nat × Na
 of its three reads, of the words that say which slot `r[i]` is, are at no
 place the row's path names, and each of the three is at one it reaches. -/
 #eval expectEq "one element read through a position of the row"
-  (ringElement.failures, (checkRun ringElement.low).findings.take 3, readsUnder ringElement) ([], [], some (3, 1, 3))
+  (ringElement.failures, (checkRun ringElement.low).findings.take 3, accessesUnder ringElement) ([], [], some (3, 1, 3))
 
 /-! ## A formation -/
 
@@ -180,7 +184,7 @@ run finds, and the reads at node `j`. -/
 def verdicts (x : ViewsFixture.Both) (j : Nat := 0) :
     List String × List String × Bool × List Finding × Option (Nat × Nat × Nat) :=
   (x.refusedBy, x.prog.filterMap fun f => (fnCheck x.prog (x.states f.name) f).map ruleOf,
-    accepted x.tc x.pr x.low.prog, (checkRun x.low (cells := x.tc)).findings.take 3, readsUnder x j)
+    accepted x.tc x.pr x.low.prog, (checkRun x.low (cells := x.tc)).findings.take 3, accessesUnder x j)
 
 section Formations
 
@@ -272,6 +276,45 @@ def cursor : Both where
 
 end Formations
 
+/-! ## The state of an object -/
+
+section States
+
+open ViewsFixture Probe.Calls
+
+/-- `main` opens the state `v` of `c` and calls `f1(x: &v)`, whose row is
+`writes(x)` and whose body sets `x^`. `seen` is what chapter 9's view says the
+body does. -/
+def stateWritten (seen : List PathAccess) : Both where
+  low := { prog := [{
+      locals := [("c", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "v" (B "c") []] [2],
+        nd [.call 1 [.ref (via "v")] [via "v"] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["c"]]] [6],
+        nd [retStatus 0] []] },
+      { params := [("x", "u64", .ref)], row := [rowWrites "x"],
+        nodes := [nd [.assign (via "x") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, step 2, (callTo 1 [.ref [⟨.state "v", []⟩]], [3], []), step 4, step 5, step 6, done],
+    fn 1 (bnd [refP "x" "u64"] [ent .writes "x" []]) [step 1 seen, done]]
+  nodes := [[0, 1, 2, 3, 4, 5, 6], [0, 1]]
+
+/- The callee's write is in a state its caller opened, and lies under its row. -/
+#eval expectNone "a state's word written by a call" (stateWritten [wr (par "x")]).failures
+#eval expectEq "a state's word written by a call: the run, and the writes at places the callee was passed"
+  ((checkRun (stateWritten [wr (par "x")]).low).findings.take 3, accessesUnder (stateWritten [wr (par "x")]) 0 true)
+  ([], some (1, 1, 1))
+/- With the write left out of the view, the write lies under no path the body
+exhibits, and the views do not agree. -/
+#eval expectEq "a write of a state left out of the view"
+  ((stateWritten []).refusedBy, accessesUnder (stateWritten []) 0 true) (["accesses"], some (1, 0, 0))
+
+end States
+
 /-! ## A guard -/
 
 section Guards
@@ -322,6 +365,9 @@ def guardUnder (x : ViewsFixture.Both) : Option (Nat × Nat × Nat) := do
 #eval expectNone "a guard's read of an element" (guardedElement [rd (par "r" [.index "i"])]).failures
 #eval expectEq "a guard's reads of an element" (guardUnder (guardedElement [])) (some (3, 1, 3))
 #eval expectEq "a guard's read of an element left out" (guardedElement []).refusedBy ["accesses"]
+/- The block's write is in the state its own statement opens, which no row names. -/
+#eval expectEq "a write of the state the function opens"
+  (accessesUnder (guardedElement [rd (par "r" [.index "i"])]) 1 true) (some (0, 0, 0))
 
 end Guards
 

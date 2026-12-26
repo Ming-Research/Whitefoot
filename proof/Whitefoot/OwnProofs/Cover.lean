@@ -283,6 +283,41 @@ theorem outsideLocation {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
   simp [RPlace.hasDeref] at nd
   exact nd hs
 
+/-- A location that selects a place the activation was passed (`PassedIn`) is
+rooted at a reference parameter, where each root at a state is at one of the
+statement bindings `binders`. -/
+theorem passedLocation {l : Loc Ty} {a : Place} {entry now : Store} {binders : List String}
+    (nd : l.known.hasDeref = false)
+    (hc : concretizesB tc val (formationStore entry now act l.known.root) act l a = true)
+    (opened : ∀ x, l.known.root = .state x → x ∈ binders) (passed : PassedIn binders now act a) :
+    ∃ x, l.known.root = .refParam x := by
+  rcases passed with outside | ⟨o, state, notOwn⟩
+  · exact outsideLocation nd hc outside
+  · obtain ⟨q, hq, covers⟩ := rootCovers nd hc
+    have same : a.root = q.root := (ov_covers_iff.mp covers).1
+    cases root : l.known.root with
+    | refParam x => exact ⟨x, rfl⟩
+    | binding x =>
+      rw [root] at hq
+      have eq : q = Place.binding act x := ov_mem_one.mp hq
+      rw [state, eq] at same
+      cases (show Root.state o = .binding act x from same)
+    | constant x =>
+      rw [root] at hq
+      have eq : q = ⟨.constant x, []⟩ := ov_mem_one.mp hq
+      rw [state, eq] at same
+      cases (show Root.state o = .constant x from same)
+    | state x =>
+      rw [root] at hq
+      simp only [formationStore, rootSel] at hq
+      split at hq
+      · rename_i o' ks held
+        have eq : q = ⟨.state o', []⟩ := ov_mem_one.mp hq
+        rw [state, eq] at same
+        cases (show Root.state o = .state o' from same)
+        exact (notOwn ⟨x, opened x root, ks, held⟩).elim
+      · exact absurd hq ov_mem_none
+
 /-- Follow a successful selection back to the prefix the judgment compared
 with the row entry, dropping only steps that preserve coverage. -/
 theorem prefixCovers {p : RPlace Ty} {q : Place}

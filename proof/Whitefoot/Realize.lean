@@ -724,8 +724,9 @@ def CoverTargetsHeld [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog
 
 /-- Whether each access of one kind that the row of a running frame at a node
 of a function's body executes (`RowEvent.accesses` of `execRow`), at a place
-of another activation (`OutsideActivation`), lies under a machine place that a
-path the body exhibits (`exhibited`) reaches in the store the access is made in
+the activation was passed (`PassedIn`), one of another activation or of the
+state of an object no atomic statement of its own names, lies under a machine
+place that a path the body exhibits (`exhibited`) reaches in the store the access is made in
 (`Realization.reachedAt`, `rowStoreBefore`), a write under a written path. The
 store before the step would not do: a node that takes twice from a window
 takes the second element from below the place `last` names there
@@ -737,7 +738,8 @@ def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env)
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore c m st fr n = some now → a.writes = write → OutsideActivation fr.act a.place →
+      rowStoreBefore c m st fr n = some now → a.writes = write →
+        PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
         ∃ q ∈ r.reachedAt m now fr fn i write e.path, q.covers a.place = true
 
@@ -756,7 +758,7 @@ def RowReadsCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog 
   RowKindCovered false c env prog r
 
 /-- The effect-cover lemma [EFF-2] over chapter 9's view: every access of a
-running frame's row at a place of another activation lies under a place a path
+running frame's row at a place its activation was passed lies under a place a path
 the body exhibits reaches, a write under a written one. A control's writes are in
 neither half: the host's are `HostCallWithinRow`'s, and a return's write into
 an update's target is `CallRowComposes`'s. -/

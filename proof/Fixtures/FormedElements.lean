@@ -25,7 +25,7 @@ def ringCaller : Body T where
 /-- `f1(r: &Ring<u64>, i: u64)`, whose first node is `first` and contributes
 `formed`, and whose others are `rest`; and further functions `more`. -/
 def ringFn (row : List RowEntry) (row9 : EffRow) (first : Ev T) (first9 : NodeView T) (formed : List PathAccess)
-    (rest : List (Node T)) (rest9 : List View) (more : List (Body T × Fn T Clause) := []) : Both where
+    (rest : List (Node T)) (rest9 : List ViewsFixture.View) (more : List (Body T × Fn T Clause) := []) : Both where
   low := { prog := [ringCaller,
       { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)],
         locals := [("e", "u64", .ref), ("g", "u64", .ref)],

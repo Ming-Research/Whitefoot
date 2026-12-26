@@ -45,7 +45,7 @@ theorem fold_first {ok : AState T → Ev T → Bool} {next : AState T → Ev T �
 /-! ## One access -/
 
 /-- Where a location of chapter 7's that chapter 9's node contributes selects a
-place of another activation, some contributed path has the place under one that
+place the activation was passed, some contributed path has the place under one that
 each cut of the path reaches in the same store. -/
 theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
     {prog : Prog T K} {r : Realization T P} {vm : ViewMap} (va : ViewsAgree tc pr bodies prog r.states vm) {k j : Nat}
@@ -55,15 +55,18 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
       (r.states (vm.name k) (vm.node k j)).stepwise y.path = true)
     {m : Machine P} {now : Store} {fr : Frame P} {q : Place}
     (selects : concretizesB tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act l q = true)
-    (outside : OutsideActivation fr.act q) :
+    (passed : PassedIn (r.states (vm.name k) (vm.node k j)).opened now fr.act q) :
     ∃ y ∈ contributed, (write = true → y.write = true) ∧ ∃ x, y.path.root = .refParam x ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write
         { y.path with steps := y.path.steps.take n }, z.covers q = true := by
   unfold OverlapAt.sameAccess at same
   obtain ⟨resolved, same⟩ := Bool.and_eq_true_iff.mp same
   have resolved : l.known.hasDeref = false := (Bool.not_eq_true' _).mp resolved
-  obtain ⟨x, root⟩ := outsideLocation resolved selects outside
-  have root : l.root = .refParam x := by cases l <;> exact root
+  have known : l.root = l.known.root := by cases l <;> rfl
+  obtain ⟨x, root⟩ := passedLocation resolved selects (fun x state => by
+    rw [known, state] at same
+    exact List.contains_iff_mem.mp same) passed
+  have root : l.root = .refParam x := known.trans root
   rw [root] at same
   obtain ⟨y, hy, says⟩ := List.any_eq_true.mp same
   obtain ⟨says, member⟩ := Bool.and_eq_true_iff.mp says
@@ -148,7 +151,7 @@ theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → B
   rw [root] at each
   exact each
 
-/-- Each access of a step at another activation's place lies, in the store it
+/-- Each access of a step at a place the activation was passed lies, in the store it
 is made in, under a place each cut of some path the node contributes reaches,
 a write under a written path. -/
 theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
@@ -159,7 +162,8 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
     (site : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hv : f.body = some v)
     (result : execRow st.reach (Code.rowAt R.code fr.point fr.act) m.store [] = .ok store evs ctl) {n : Nat}
     {a : Access} {now : Store} (at_ : (RowEvent.accesses evs)[n]? = some a)
-    (before : rowStoreBefore R.code m st fr n = some now) (outside : OutsideActivation fr.act a.place) :
+    (before : rowStoreBefore R.code m st fr n = some now)
+    (passed : PassedIn (r.states fn i).opened now fr.act a.place) :
     f ∈ prog ∧ i < v.nodes.length ∧ ∃ y ∈ nodeContributes prog v i, (a.writes = true → y.write = true) ∧
       ∃ x, y.path.root = .refParam x ∧ ∀ n ≤ (anchorSteps y.path.steps).length,
         ∃ q ∈ r.reachedAt m now fr fn i a.writes { y.path with steps := y.path.steps.take n },
@@ -215,7 +219,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
     (ok := accessesAt prog r.states vm k (ctxAt R.tc (R.pr k) b j))
     (next := fun st e => (evStep (ctxAt R.tc (R.pr k) b j) st e).1) es _ _ fold)).2
   exact ⟨node'.listed, node'.bound, contributed_covers va mine (event_contributed hf hv first).2
-    (by rw [runs.2.2 m fr]; exact selects) outside⟩
+    (by rw [runs.2.2 m fr]; exact selects) passed⟩
 
 /-! ## The row -/
 
@@ -235,8 +239,9 @@ theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     RowKindCovered write R.code R.env prog r := by
-  intro m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind outside
-  obtain ⟨_, bound, y, hy, written, x, root, covers⟩ := access_covered va runs real run site hf hv result at_ before outside
+  intro m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
+  obtain ⟨_, bound, y, hy, written, x, root, covers⟩ :=
+    access_covered va runs real run site hf hv result at_ before passed
   rw [kind] at written covers
   obtain ⟨k, len, member⟩ := exhibited_cut (self := f.boundary) bound hy root
   exact ⟨_, member, written, covers k len⟩
@@ -248,7 +253,7 @@ theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizatio
   ⟨rowKind_of_views true va runs real, rowKind_of_views false va runs real⟩
 
 /-- EFF-2 and HOST-3: each access the row of a running frame of an accepted
-program makes at another activation's place lies, in the store it is made in,
+program makes at a place its activation was passed lies, in the store it is made in,
 under a place an entry of the function's declared row reaches, a write under
 one of a `writes` entry. -/
 theorem rowDeclared_of_views [TypeSys T] {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
@@ -260,12 +265,12 @@ theorem rowDeclared_of_views [TypeSys T] {R : Realized C P T} {prog : Prog T K} 
     (hf : prog.fn? fn = some f) (hv : f.body = some v)
     (result : execRow st.reach (Code.rowAt R.code fr.point fr.act) m.store [] = .ok store evs ctl) :
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore R.code m st fr n = some now → OutsideActivation fr.act a.place →
+      rowStoreBefore R.code m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true := by
-  intro n a now at_ before outside
+  intro n a now at_ before passed
   obtain ⟨listed, bound, y, hy, written, x, root, covers⟩ :=
-    access_covered va runs real run site hf hv result at_ before outside
+    access_covered va runs real run site hf hv result at_ before passed
   obtain ⟨k, len, member⟩ := exhibited_cut (self := f.boundary) bound hy root
   have eff2 := (accepted_function accepts listed hv).2.2
   have stated : f.boundary.row.any (·.states { y with path := { y.path with steps := y.path.steps.take k } }) = true := by

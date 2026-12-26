@@ -22,7 +22,7 @@ def Test.Attempts (holding : List ObjId) (s : Store) (q : Place) : Test → Prop
   | .outside _ => False
 
 /-- EFF-2 and SHARE-2: where an atomic statement's guard is evaluated, each
-place of another activation it attempts to read lies under a place that a path
+place the activation was passed (`PassedIn`) that it attempts to read lies under a place that a path
 the body exhibits reaches in the store of the statement's point. `RowCoverHyp`
 says nothing of these reads, which no row makes. The setting is
 `GuardReadsDefined`'s. -/
@@ -36,7 +36,7 @@ def GuardReadsCovered : Prop :=
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
     m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
     r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
-    (h.test (seen.map (·.1))).Attempts [o] m.store q → OutsideActivation f.act q →
+    (h.test (seen.map (·.1))).Attempts [o] m.store q → PassedIn (r.states fn i).opened m.store f.act q →
     ∃ e ∈ exhibited prog g.boundary v, ∃ p ∈ r.reachedAt m m.store f fn i false e.path, p.covers q = true
 
 namespace ViewsProof
@@ -79,7 +79,7 @@ open ViewsProof in
 /-- EFF-2 and SHARE-2: the reads of a waiting guard are covered. -/
 theorem guardReadsCovered : GuardReadsCovered := by
   intro C P T K _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs reach headers live hs hp hm words
-    others hf site hg hv attempts outside
+    others hf site hg hv attempts passed
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
@@ -135,7 +135,7 @@ theorem guardReadsCovered : GuardReadsCovered := by
       rfl
     exact (node_at va body atNode view).bound
   obtain ⟨y, hy, _, z, root, covers⟩ := contributed_covers va mine steps (m := m) (now := m.store) (fr := f)
-    (by rw [runs.2.2 m f]; exact selects) outside
+    (by rw [runs.2.2 m f]; exact selects) passed
   obtain ⟨n, len, exhibits⟩ := exhibited_cut (self := g.boundary) bound hy root
   exact ⟨_, exhibits, covers n len⟩
 
