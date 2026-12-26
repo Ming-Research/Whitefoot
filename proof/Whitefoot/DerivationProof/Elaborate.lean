@@ -2013,7 +2013,7 @@ theorem openRead_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
                 exact h.good.holds.1 m hm
               · rw [← List.map_take, ← List.map_take, hc.1.2]
           obtain ⟨J', hE, hb1, hb2, h1, h2⟩ := openMates_ext (old := old) (w := w)
-            (fun a ha => Nat.lt_of_lt_of_le (put_lt hW hd a ha) h.le) (st.mates r w.depth) h.good
+            (st.mates r w.depth) (fun a ha => Nat.lt_of_lt_of_le (put_lt hW hd a ha) h.le) h.good
             fun m hm => (hms m hm).1
           refine ⟨J', hE.trans (Ext.same (Good.addDef hE.good _ ?_ ?_) rfl)⟩
           · intro cs hcs
