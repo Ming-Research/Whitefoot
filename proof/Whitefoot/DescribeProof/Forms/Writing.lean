@@ -187,16 +187,8 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
-      · refine rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _) fun there w holds covers => ?_
-        have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
-          obtain ⟨after, mem⟩ := edge
-          have all := row.formed _ after mem
-          rw [actsFormed_append, Bool.and_eq_true] at all
-          simpa only [State.actsFormed, Bool.and_true] using all.2
-        refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
-        rw [State.applyAll_append] at covers ⊢
-        exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
-          (place_rootless found) value w holds covers
+      · exact rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _)
+          (target_written row found writes edge walked value is)
 
 variable (R src f st0) in
 /-- What each act on an edge of the point writes has the type of its place
