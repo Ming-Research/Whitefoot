@@ -384,15 +384,16 @@ def element (z : Int) : Term := .index (n "xs") (lit z)
 
 /-- `set s^[k] = 1;`. -/
 def written : St := cut.applyAll [.through "rs" [.index "vk"] (.value "one") "xs1"]
-#guard limit written (.rel (le (element 1) (lit 5)))
+#guard derived written (.rel (le (element 1) (lit 5)))
 #guard limit written (.rel (le (element 3) (lit 5)))
-#guard limit written (.rel (eq (len (n "xs")) (lit 9)))
+#guard derived written (.rel (eq (len (n "xs")) (lit 9)))
 #guard !derived written (.rel (le (element 3) (lit 1)))
 
 /-- `setSecond(q: s);`. -/
 def called : St := callContinuation stSetting cut (call "setSecond" "q" "rs" (.arr u64))
-#guard limit called (.rel (le (element 1) (lit 5)))
-#guard limit called (.rel (eq (len (n "xs")) (lit 9)))
+#guard derived called (.rel (le (element 1) (lit 5)))
+#guard derived called (.rel (le (element 6) (lit 5)))
+#guard derived called (.rel (eq (len (n "xs")) (lit 9)))
 #guard !derived called (.rel (le (element 3) (lit 5)))
 
 /-- `v: &[u64]`, `requires i < v^.len`. -/
