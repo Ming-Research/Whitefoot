@@ -1,7 +1,9 @@
 //! What a repair names of the facts a judgment lost [DIAG-1]: the calls whose
-//! writes removed them, and the header relation a join did not keep. Both
-//! checkers give their findings in these forms, and `check` words them.
+//! writes removed them, and the header relation a join did not keep; and a
+//! counted loop's header relation restated at one element. Both checkers give
+//! their findings in these forms, and `check` words them.
 
+use super::model::BindingId;
 use crate::NodePath;
 
 /// [DIAG-1] one write whose kill of a measure's facts an undischarged goal
@@ -26,4 +28,26 @@ pub(crate) struct LostHeaderRelationNote {
     pub(crate) conjunct: String,
     pub(crate) incoming: NodePath,
     pub(crate) calls: Vec<MeasureKillNote>,
+}
+
+/// [INV-1, RANGE-1] a counted loop's header relation with a fresh bound
+/// variable standing for the binder wherever it occurs. Over the processed
+/// prefix or over every element of the subscripted run it is the range form
+/// of the per-element fact the header relation states at the binder.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CountedElementRelation {
+    pub(crate) binder: BindingId,
+    /// The binder's source spelling, the processed prefix's end.
+    pub(crate) binder_name: String,
+    /// The counted range's lower endpoint, the processed prefix's start.
+    pub(crate) lower: String,
+    /// The bound variable, a name no binding or declaration spells.
+    pub(crate) variable: String,
+    /// The requirement's fact name, distinct from the invariant's so both
+    /// forms can stand together.
+    pub(crate) requirement: String,
+    /// Every free binding of the suggested requirement is a parameter.
+    pub(crate) requirement_in_scope: bool,
+    /// The relation with the bound variable for the binder.
+    pub(crate) relation: String,
 }

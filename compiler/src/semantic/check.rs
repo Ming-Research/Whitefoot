@@ -697,7 +697,7 @@ struct TypeContext<'unit> {
     /// The names a restated contract may not take, once a rejection asked.
     taken_names: std::sync::OnceLock<taken_names::TakenNames>,
     /// Under the draft's rules, what the new checker gave of each function
-    /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
+    /// it judged, each instance by itself [`crate::RuleSet::Draft`].
     draft_runs: HashMap<FunctionId, super::analysis_form::DraftRun>,
     /// Under the draft's rules, what the new checker's judgment of each
     /// contract with a postcondition gave [CALL-6].

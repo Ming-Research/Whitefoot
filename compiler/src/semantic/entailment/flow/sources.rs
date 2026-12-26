@@ -561,24 +561,6 @@ impl Vocabulary {
     }
 }
 
-/// [ENT-3] whether one fragment-integer expression is a computed value that
-/// an ordinary `let` relates to its operands: an exact integer conversion
-/// [ENT-3.S5] or one row of the [ENT-3.S7] table. A `give` binds such an
-/// expression to its given value [GIVE-1] and a `return` to its returned
-/// value [FN-9]; a place, literal or named const is handled as itself.
-pub(crate) fn computed_integer_image(value: &CheckedExpression) -> bool {
-    fragment_type(value.ty()).is_some()
-        && (matches!(
-            value,
-            CheckedExpression::NumericConversion {
-                mode: CheckedConversionMode::Exact,
-                source: CheckedNumericType::Integer(_),
-                destination: CheckedNumericType::Integer(_),
-                ..
-            }
-        ) || operation_shape(value).is_some())
-}
-
 fn commit_value_kind(node_path: &crate::NodePath, value: &CheckedExpression) -> Option<TermKind> {
     let ty = fragment_type(value.ty())?;
     Some(TermKind::CommitValue {
@@ -1932,7 +1914,7 @@ impl Vocabulary {
                 value: CheckedValue::Integer { .. },
                 ..
             } => DeliveryCarrier::Evaluated,
-            _ if computed_integer_image(value) => DeliveryCarrier::Evaluated,
+            _ if value.computes_an_integer() => DeliveryCarrier::Evaluated,
             _ => return None,
         };
         Some((carrier, fragment))

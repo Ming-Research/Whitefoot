@@ -67,7 +67,6 @@ use super::reliance;
 
 use results::{ResultDemand, ResultEvidence};
 pub(crate) use judge::separation_form;
-pub(crate) use sources::computed_integer_image;
 use sources::{MeasureCarry, ValueImage};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

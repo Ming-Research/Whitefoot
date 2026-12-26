@@ -780,8 +780,8 @@ fn induction_inputs(
     site: &NodePath,
     body: &[CheckedStatement],
     branches: &[String],
-) -> Vec<super::super::entailment::LoopInductionInput> {
-    use super::super::entailment::{LoopInductionInput, LoopInductionRoute};
+) -> Vec<super::super::obligations::LoopInductionInput> {
+    use super::super::obligations::{LoopInductionInput, LoopInductionRoute};
     fn walk(
         statements: &[CheckedStatement],
         fallback: &NodePath,

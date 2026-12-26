@@ -29,7 +29,7 @@ mod state;
 mod term;
 mod work;
 
-pub(crate) use flow::{computed_integer_image, matching_requirement, operation_facts, separation_form};
+pub(crate) use flow::{matching_requirement, operation_facts, separation_form};
 
 pub(crate) use state::DerivationId;
 #[cfg(test)]
@@ -66,6 +66,8 @@ use super::model::{
     CheckedLoopId, CheckedNominal, CheckedType, FunctionId, IntegerType,
 };
 pub(crate) use super::obligations::ObligationFamily;
+use super::explanations::CountedElementRelation;
+use super::obligations::{LoopInductionInput, LoopInductionRoute};
 use super::obligations::{ObligationSubject, RecordAnswer};
 use super::postcondition::{CheckedPostcondition, PayloadRoute};
 use crate::{DeclarationId, NodePath};
@@ -793,41 +795,6 @@ pub(crate) struct LoopInvariantOutcome {
     /// A counted loop's relation restated at one element, for the repair of
     /// a subscript at the binder that fails formation.
     pub(crate) element: Option<CountedElementRelation>,
-}
-
-/// [INV-1, RANGE-1] a counted loop's header relation with a fresh bound
-/// variable standing for the binder wherever it occurs. Over the processed
-/// prefix or over every element of the subscripted run it is the range form
-/// of the per-element fact the header relation states at the binder.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CountedElementRelation {
-    pub(crate) binder: BindingId,
-    /// The binder's source spelling, the processed prefix's end.
-    pub(crate) binder_name: String,
-    /// The counted range's lower endpoint, the processed prefix's start.
-    pub(crate) lower: String,
-    /// The bound variable, a name no binding or declaration spells.
-    pub(crate) variable: String,
-    /// The requirement's fact name, distinct from the invariant's so both
-    /// forms can stand together.
-    pub(crate) requirement: String,
-    /// Every free binding of the suggested requirement is a parameter.
-    pub(crate) requirement_in_scope: bool,
-    /// The relation with the bound variable for the binder.
-    pub(crate) relation: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum LoopInductionRoute {
-    Fallthrough,
-    Continue { statement: NodePath },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct LoopInductionInput {
-    pub(crate) site: NodePath,
-    pub(crate) branch: String,
-    pub(crate) route: LoopInductionRoute,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
