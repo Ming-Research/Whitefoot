@@ -72,7 +72,7 @@ section Walk
 variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {st : Store} {Fit : T → Owned → Prop}
   {idx : String → Option Int}
 
-theorem StandsFrom.cons {x x' y : Sel} {s : StepR T} {ts : List (StepR T)} (bound : x.stepBound tc val st s = true)
+theorem _root_.Kernel.StandsFrom.cons {x x' y : Sel} {s : StepR T} {ts : List (StepR T)} (bound : x.stepBound tc val st s = true)
     (shaped : x.stepShaped tc val st s = true) (hx : selStep tc val st x s = some x')
     (h : StandsFrom tc val st x' ts y) : StandsFrom tc val st x (s :: ts) y := by
   refine ⟨?_, ?_⟩
