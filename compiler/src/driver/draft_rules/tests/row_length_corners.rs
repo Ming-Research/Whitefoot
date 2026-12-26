@@ -228,6 +228,9 @@ fn the_repair_of_a_written_measure_in_a_part_names_the_length() {
         ("&Slots<Box<Slots<u64>>, 4>", "writes(w.last.inner.cap)"),
         ("&Slots<Held, 4>", "writes(w.last.items.head)"),
         ("&Paged<u64>", "writes(w.pages[k].len)"),
+        ("&Paged<u64>", "reads(w.pages[k].len), writes(w.pages[k].len)"),
+        ("&Slots<Box<Paged<u64>>, 4>", "writes(w.last.inner.pages[k].len)"),
+        ("&Slots<Box<Segments<u64>>, 4>", "writes(w.last.inner[k].len)"),
         // Two windows, and a length that an entry before or after names.
         ("&Slots<Slots<Held, 2>, 4>", "writes(w.last.last.items.head)"),
         ("&Slots<Held, 4>", "reads(w.len), writes(w.last.items.head)"),

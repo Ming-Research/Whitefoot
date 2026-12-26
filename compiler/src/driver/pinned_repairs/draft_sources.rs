@@ -553,6 +553,104 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
+        // [EFF-1] a segment gets another length only with another allocation, so the row writes the box.
+        name: "draft-source-written-length-of-a-segment.wf",
+        rejected: br#"fn renew(c: &Box<Segments<u64>>, fresh: Box<Segments<u64>>, i: u64) -> result: unit writes(c.inner[i].len) {
+  set c^ = move fresh;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  mechanical_fix: if the function changes `c.inner[i].len`, replace this entry with `writes(c)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `c`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn renew(c: &Box<Segments<u64>>, fresh: Box<Segments<u64>>, i: u64) -> result: unit writes(c) {
+  set c^ = move fresh;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] the length of a page changes with the window's, which the row names in its place.
+        name: "draft-source-written-length-of-a-page.wf",
+        rejected: br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.next), writes(p.pages[k].len) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  mechanical_fix: if the function changes `p.pages[k].len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] the row names the window's length already.
+        name: "draft-source-written-length-of-a-page-beside-the-window.wf",
+        rejected: br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next), writes(p.pages[k].len) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  mechanical_fix: delete this entry: another `writes` entry of the row covers the change\n",
+        ],
+        repaired: &[
+            br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
         name: "draft-source-domain-unproved.wf",
         rejected: br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {
   requires divisor <= 9_i64;

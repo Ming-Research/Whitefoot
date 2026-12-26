@@ -18,7 +18,7 @@ fn formal(ty: &str, row: &str) -> String {
 }
 
 /// The rows the draft refuses, each with the entry it cites.
-const REFUSED: [(&str, &str, &str); 21] = [
+const REFUSED: [(&str, &str, &str); 23] = [
     ("&Slots<u64, 4>", "writes(w.filled)", "writes(w.filled)"),
     ("&Slots<u64, 4>", "writes(w.last)", "writes(w.last)"),
     ("&Slots<u64, 4>", "writes(w.next)", "writes(w.next)"),
@@ -39,6 +39,8 @@ const REFUSED: [(&str, &str, &str); 21] = [
     ("&KeySet", "writes(w.len)", "writes(w.len)"),
     ("&KeySet", "writes(w.bytes)", "writes(w.bytes)"),
     ("&Paged<u64>", "writes(w.pages.len)", "writes(w.pages.len)"),
+    ("&Paged<u64>", "writes(w.len), writes(w.pages[k].len)", "writes(w.pages[k].len)"),
+    ("&Box<Segments<u64>>", "writes(w.inner[k].len)", "writes(w.inner[k].len)"),
     ("&Paged<u64>", "writes(w.next), writes(w.pages.len)", "writes(w.pages.len)"),
 ];
 
