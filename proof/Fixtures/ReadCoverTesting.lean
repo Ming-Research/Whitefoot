@@ -136,16 +136,21 @@ def guardedCapacityNamed : ViewsFixture.Both :=
 
 #eval expectEq "a guard reads a ring's capacity, a view that says so" guardedCapacityNamed.refusedBy []
 
-/-- `f2(r^.cap)`, a copied argument, in a node that contributes `seen`. -/
-def capacityCopied (seen : List PathAccess) : ViewsFixture.Both :=
+/-- `f2(r^.cap)`, a copied argument, in a function with the row `reads(r[i])`.
+Chapter 9's call says that it copies the path `told`. -/
+def capacityCopied (told : CodePath) : ViewsFixture.Both :=
   ringFn [rowReads "r"] readsElement (.call 2 [.own (bare (via "r" [.measure Layout.cap]))] [] none false)
-    (callTo 2 [copyArg (par "r" [.measure "cap"])]) seen
-    [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
+    (callTo 2 [copyArg told]) elementRead [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
     [({ params := [("x", "u64", .own)], nodes := [nd [.scopeExit [["x"]]] [1], nd [retUnit] []] },
       fn 2 (bnd [valP "x" "u64"] []) [step 1, done])]
 
+/- The call itself contributes the read of what it copies (`callAccesses`), so
+the row that names only the element is refused by chapter 9 [EFF-2]. -/
 #eval expectEq "a capacity copied as an argument: named, told as an element"
-  ([[rd (par "r" [.measure "cap"])], elementRead].map fun seen => refused (capacityCopied seen)) [false, true]
+  ([par "r" [.measure "cap"], par "r" [.index "i"]].map fun told =>
+    let x := capacityCopied told
+    (refused x, x.prog.filterMap fun f => (fnCheck x.prog (x.states f.name) f).map ReadCover.ruleOf))
+  [(false, ["EFF-2"]), (true, [])]
 
 /-- `segmentFormed` where `&s^[i]` is an argument of a function with an empty row. -/
 def segmentPassed (seen : List PathAccess) : ViewsFixture.Both :=
