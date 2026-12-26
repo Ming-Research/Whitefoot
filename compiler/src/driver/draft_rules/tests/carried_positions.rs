@@ -2,7 +2,7 @@
 //! under the draft's rules [REL-3, INV-2]. Each verdict expected here is read
 //! from the rule its test names, never from what the checker gave.
 
-use super::{MAIN, judge};
+use super::{LOOSE, MAIN, judge};
 use crate::{CompilationFailureKind, RuleSet};
 
 /// What the rules say of a program.
@@ -60,7 +60,8 @@ fn each(programs: &[(&str, &str, Want)]) {
     let mut wrong = Vec::new();
     for (name, functions, want) in programs {
         let pair = if functions.contains("Pair<") { PAIR } else { "" };
-        let verdict = judge(&format!("{TYPES}{pair}{functions}{MAIN}"), RuleSet::Draft);
+        let loose = if functions.contains("Loose") { LOOSE } else { "" };
+        let verdict = judge(&format!("{TYPES}{pair}{loose}{functions}{MAIN}"), RuleSet::Draft);
         let right = match (&verdict, want) {
             (Ok(()), Want::Accepted) => true,
             (Err(failure), Want::Rejected(rule)) => {
@@ -90,17 +91,9 @@ fn each(programs: &[(&str, &str, Want)]) {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
 }
 
-/// The end of a function that keeps the active verdict, for a certificate
-/// whose steps state relations [PRF-1].
-const KEPT: &str = "  let whole = out^.len;
-  let halves = whole / 2_u64;
-  for (pair in 0_u64..halves) {
-    invariant even: 2_u64 * pair + 2_u64 <= whole {
-      use (2_u64 * halves <= whole);
-      use 2 times (pair < halves);
-    }
-  }
-  for (k in 0_u64..count) {
+/// The end of a function that keeps the active verdict for its parameter of
+/// the type [`LOOSE`] declares.
+const KEPT: &str = "  for (k in 0_u64..count) {
     if k < out^.len {
       set out^[k] = k;
     }
@@ -116,11 +109,11 @@ const KEPT: &str = "  let whole = out^.len;
 #[test]
 fn a_record_of_one_type_answers_for_no_other_type() {
     let kept = |before: &str| {
-        format!("fn kept(out: &[u64], count: u64) -> result: unit writes(out) {{\n{before}{KEPT}")
+        format!("fn kept(loose: Loose, out: &[u64], count: u64) -> result: unit writes(out) {{\n{before}{KEPT}")
     };
     let shared = |before: &str| {
         format!(
-            "fn kept(one: Shared<Sealed>, two: Shared<Pair<u64>>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n{before}{KEPT}"
+            "fn kept(loose: Loose, one: Shared<Sealed>, two: Shared<Pair<u64>>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n{before}{KEPT}"
         )
     };
     let broken = "  let bad = Pair<u64>(first: 5_u64, second: 3_u64);\n";
@@ -152,7 +145,7 @@ fn a_recorded_invariant_answers_for_no_other_of_its_type() {
   b: u64;
 {}}}
 
-fn kept(out: &[u64], count: u64) -> result: unit writes(out) {{
+fn kept(loose: Loose, out: &[u64], count: u64) -> result: unit writes(out) {{
   let it = Mixed(a: 20_u64, b: {b}_u64);
 {KEPT}",
             invariants.concat()
@@ -174,19 +167,19 @@ fn an_own_range_invariant_is_owed_where_the_active_verdict_stays() {
         (
             "the edge of an atomic block",
             &format!(
-                "fn kept(state: Shared<Zeroes>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n{KEPT}"
+                "fn kept(loose: Loose, state: Shared<Zeroes>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n{KEPT}"
             ),
             Want::NotAccepted,
         ),
         (
             "an exit",
-            &format!("fn kept(z: &Zeroes, out: &[u64], count: u64) -> result: unit writes(z), writes(out) {{\n  {spoil}\n{KEPT}"),
+            &format!("fn kept(loose: Loose, z: &Zeroes, out: &[u64], count: u64) -> result: unit writes(z), writes(out) {{\n  {spoil}\n{KEPT}"),
             Want::NotAccepted,
         ),
         (
             "a formation",
             &format!(
-                "fn kept(out: &[u64], count: u64) -> result: unit writes(out) {{\n  let cells = array_filled::<u64, 2>(value: 1_u64);\n  let z = Zeroes(cells: cells);\n{KEPT}"
+                "fn kept(loose: Loose, out: &[u64], count: u64) -> result: unit writes(out) {{\n  let cells = array_filled::<u64, 2>(value: 1_u64);\n  let z = Zeroes(cells: cells);\n{KEPT}"
             ),
             Want::NotAccepted,
         ),

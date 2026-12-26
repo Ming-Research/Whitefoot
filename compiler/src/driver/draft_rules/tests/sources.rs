@@ -7,7 +7,7 @@
 //! does not judge. A postcondition no exit selects [REL-5] is judged in
 //! `variants`.
 
-use super::{KEPT, MAIN, assert_accepted, cited_span, judge, rejected, span};
+use super::{KEPT, LOOSE, MAIN, assert_accepted, cited_span, judge, rejected, span};
 use crate::{CompilationFailureKind, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -369,6 +369,7 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
     assert!(!source.contains("apart"), "{source}");
     let (active, active_cited) = rejected(&source, RuleSet::Active);
     assert_eq!(active.kind_name(), Some("InvalidPostconditionReturn"), "{active}");
+    let source = LOOSE.to_owned() + &source.replacen("fn forward(", "fn forward(loose: Loose, ", 1);
     let ((draft, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
     assert_eq!(draft.rule_id(), Some("FN-9"), "{draft}");
     assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
@@ -625,7 +626,7 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
 /// its other parameters and its first statements.
 fn kept(parameters: &str, row: &str, before: &str) -> String {
     format!(
-        "fn kept({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
+        "{LOOSE}fn kept(loose: Loose, {parameters}, out: &[u64], count: u64) -> result: unit {row} {{
 {before}{KEPT}  for (k in 0_u64..count) {{
     if k < out^.len {{
       set out^[k] = k;

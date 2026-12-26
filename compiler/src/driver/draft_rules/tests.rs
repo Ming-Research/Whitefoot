@@ -70,18 +70,19 @@ use crate::{
     SourceInput,
 };
 
-/// A certificate whose steps state relations, which the draft's grammar drops
-/// [PRF-1] and the new checker leaves to the active verdict with their
-/// function, and a write of the range `out`.
-const KEPT: &str = "  let whole = out^.len;
-  let halves = whole / 2_u64;
-  for (pair in 0_u64..halves) {
-    invariant even: 2_u64 * pair + 2_u64 <= whole {
-      use (2_u64 * halves <= whole);
-      use 2 times (pair < halves);
-    }
-  }
-  for (spot in 0_u64..2_u64) {
+/// A type whose range invariant concludes a domain query, which the new
+/// checker's derivation does not express: it leaves each function with a
+/// parameter `loose` of the type and an obligation to the active verdict.
+const LOOSE: &str = "struct Loose {
+  cells: Array<u64, 2>;
+  invariant(loose): forall room(k in 0_u64..2_u64): loose^.cells[k] +defined 1_u64;
+}
+
+";
+
+/// An obligation of a function with a parameter of the type [`LOOSE`]
+/// declares: a write of the range `out`.
+const KEPT: &str = "  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }

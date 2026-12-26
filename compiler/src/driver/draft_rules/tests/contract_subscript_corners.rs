@@ -5,7 +5,7 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{KEPT, MAIN, judge, span};
+use super::{KEPT, LOOSE, MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -543,13 +543,13 @@ fn a_type_invariant_s_nested_subscript_is_judged_by_the_draft_alone() {
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
-/// says nothing of the one selected after, also where a certificate leaves the
-/// function to the active verdict.
+/// says nothing of the one selected after, also in a
+/// function left to the active verdict.
 #[test]
 fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
     let page = "p^.pages[b^[0_u64].len].len";
     let source = |kept: bool, bound: &str, body: &str| {
-        let (head, writes, stays) = if kept { ("out: &[u64], ", "writes(out)", KEPT) } else { ("", "", "") };
+        let (head, writes, stays) = if kept { ("loose: Loose, out: &[u64], ", "writes(out)", KEPT) } else { ("", "", "") };
         let (read, grown) = if body.contains("place_back") { ("reads(p)", "writes(b)") } else { ("", "") };
         let row = [read, writes, grown].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
         function(
@@ -577,7 +577,8 @@ fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
             ("unbounded", source(kept, "", &low), false),
             ("read again after a write", source(kept, wide, &across(write)), false),
         ] {
-            let verdict = judge(&format!("{items}{MAIN}"), RuleSet::Draft);
+            let loose = if kept { LOOSE } else { "" };
+            let verdict = judge(&format!("{loose}{items}{MAIN}"), RuleSet::Draft);
             let right = match &verdict {
                 Ok(()) => accepted,
                 // A function the active verdict stands for may stop.

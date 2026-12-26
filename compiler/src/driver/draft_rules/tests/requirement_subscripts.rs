@@ -7,7 +7,7 @@
 //! derivation with the new one, is the second reference: it must accept and
 //! reject the same contracts, at the same bytes, citing OP-4.
 
-use super::{KEPT, MAIN, cited_span, judge, rejected, span};
+use super::{KEPT, LOOSE, MAIN, cited_span, judge, rejected, span};
 use crate::{CompilationFailure, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -271,8 +271,8 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
 }
 
 /// [REL-3, REL-4, REL-6] a definition's subscript is owed by the relation
-/// that reads it, a requirement before a postcondition, and a function a
-/// certificate leaves to the active verdict cites the same rule.
+/// that reads it, a requirement before a postcondition, and a function left
+/// to the active verdict cites the same rule.
 #[test]
 fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_the_draft_rules() {
     let width = "  define width = rows^[at].len;\n";
@@ -286,7 +286,7 @@ fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_
         ),
         (ROWS, "", format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
         (
-            "(rows: &[Slots<u8, 8>], at: u64, out: &[u64])",
+            "(loose: Loose, rows: &[Slots<u8, 8>], at: u64, out: &[u64])",
             KEPT,
             READ.to_owned(),
             "Requirement",
@@ -294,7 +294,8 @@ fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_
         ),
     ] {
         let row = if body.is_empty() { "pure" } else { "writes(out)" };
-        let source = probe(head, row, &contract, body);
+        let loose = if body.is_empty() { "" } else { LOOSE };
+        let source = loose.to_owned() + &probe(head, row, &contract, body);
         let ((failure, cited), made) = decisions(|| rejected(&source, RuleSet::Draft));
         let text = failure.to_string();
         let kept = made
@@ -305,7 +306,10 @@ fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_
         assert_eq!(cited, "[at]", "{text}");
         assert_eq!(field(&text, "place"), place, "{text}");
         assert!(field(&text, "clause").ends_with(&format!(" \"{clause}\"")), "{text}");
-        assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), span(&failure)), "{text}");
+        // The active grammar has no such invariant as the type's.
+        if body.is_empty() {
+            assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), span(&failure)), "{text}");
+        }
         let bounded = probe(head, "pure", &contract.replacen("  requires width", "  requires at < rows^.len;\n  requires width", 1), "");
         if contract.contains("requires width") {
             assert!(judge(&bounded, RuleSet::Draft).is_ok(), "{bounded}");

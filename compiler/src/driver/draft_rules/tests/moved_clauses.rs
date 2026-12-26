@@ -4,7 +4,7 @@
 //! formation refuses each, and the new checker alone judges it.
 
 use super::expansion::Modules;
-use super::{KEPT, MAIN, assert_accepted, judge, rejected};
+use super::{KEPT, LOOSE, MAIN, assert_accepted, judge, rejected};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::take_reads_met;
 use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet};
@@ -295,12 +295,12 @@ fn a_moved_clause_reads_no_private_field() {
 fn a_moved_clause_of_a_function_that_keeps_the_active_verdict_stops() {
     let bounded = "  requires n <= table[1_u64];\n";
     let kept = |parameters: &str, clauses: &str, body: &str| {
-        unit_fn("probe", &format!("{parameters}out: &[u64]"), clauses, &format!("{KEPT}{body}"))
+        unit_fn("probe", &format!("{parameters}loose: Loose, out: &[u64]"), clauses, &format!("{KEPT}{body}"))
             .replacen(" pure", " writes(out)", 1)
     };
-    stops("own clause", &format!("{TABLE}{}", kept("n: u64, ", bounded, "")));
+    stops("own clause", &format!("{LOOSE}{TABLE}{}", kept("n: u64, ", bounded, "")));
     let need = unit_fn("need", "n: u64", bounded, "");
-    stops("callee's clause", &format!("{TABLE}{need}{}", kept("", "", "  need(n: 5_u64);\n")));
+    stops("callee's clause", &format!("{LOOSE}{TABLE}{need}{}", kept("", "", "  need(n: 5_u64);\n")));
 }
 
 /// [REL-3, REL-4, REL-6] a type's invariant over a product with a const generic,
