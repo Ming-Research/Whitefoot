@@ -563,7 +563,7 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         split at step
         · rename_i m₄ h₄
           cases step
-          simp only [reduceCells] at h₃
+          simp only [reduceCells_nil] at h₃
           cases h₃
           exact h.join s ids st.reach h₄
         · cases step

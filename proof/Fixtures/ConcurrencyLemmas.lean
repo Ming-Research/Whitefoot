@@ -257,7 +257,9 @@ def membersJoinedB (m : Machine P) : Bool :=
       match m.strand? st.starter with
       | some x =>
         x.mode.joins st.id && st.within == x.reach.holding && st.withinReadOnly == x.reach.readOnly &&
-          x.reach.redirect.isSuffixOf st.redirect
+          decide (x.reach.redirect.length ≤ st.redirect.length) &&
+          Probe.Determinism.listSame Probe.Determinism.redirectSame x.reach.redirect
+            (st.redirect.drop (st.redirect.length - x.reach.redirect.length))
       | none => false
 
 /-- `HolderPrefixesMembers` at one machine. -/
@@ -1139,7 +1141,7 @@ def positionAt (places : Bool) (c : C) (env : Env) (m start : Machine P) (y : St
       match n.strand? y with
       | some t =>
         Probe.Determinism.listSame Probe.Determinism.frameSame st.frames t.frames &&
-          st.completed == t.completed && st.redirect == t.redirect &&
+          st.completed == t.completed && Probe.Determinism.listSame Probe.Determinism.redirectSame st.redirect t.redirect &&
           (m.origins.all fun (o, k) => !y.isPrefixOf o || Probe.Determinism.countsSame k (n.counts o)) &&
           (!places || (needsOf c env m n y t).any fun ps => ps.all fun p =>
             heldSame (m.store.get? p) (n.store.get? p) && m.store.placeExists p == n.store.placeExists p)

@@ -455,8 +455,8 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a m n y r acts i cells h ok own
     obtain ⟨x, hsx, rfl⟩ := own
     exact h.keep (OwnStep.reduceCells_strands _ ok)
-      (reducesLog (W := Source s a) ok (fun cl _ admitted => .held hsx (.of_admitted admitted))
-        fun act _ j => .held hsx fun o e => by simp [copyPlace, Place.binding] at e).1
+      (reducesLog (W := Source s a) ok (fun _ _ _ _ _ admitted => .held hsx (.of_admitted admitted))
+        fun act _ j path => .held hsx fun o e => by simp [copyPlace, Place.binding] at e).1
   results := by
     intro a m n y r ids h ok own
     obtain ⟨x, hsx, rfl⟩ := own

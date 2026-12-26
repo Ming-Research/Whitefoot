@@ -304,7 +304,7 @@ theorem call_lent {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : 
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} (from_ : R.StepFrom m s st m')
     (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) : CallerFit R m' := by
-  refine of_row (Goal := fun R => CallerFit R m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res (fun _ e => by cases e)
+  refine of_row (Goal := fun R _ => CallerFit R m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res (fun _ e => by cases e)
     fun d h frames below ctl => ?_
   cases waits with
   | true => exact waiting_lent h frames below ctl

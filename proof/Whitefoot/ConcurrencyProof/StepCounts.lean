@@ -515,38 +515,33 @@ theorem writtenPlain {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWri
     simp [hw] at adm
   · rfl
 
-theorem plainCopies (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map fun act => EvKind.access { kind := .read, place := copyPlace act i }, Plain k := by
+theorem plainCopies (acts : List ActId) (cl : CellPart) :
+    ∀ k ∈ acts.map fun act => EvKind.access { kind := .read, place := cl.copy act }, Plain k := by
   intro k hk
   obtain ⟨act, _, rfl⟩ := List.mem_map.mp hk
   exact rfl
 
-theorem Tally.reduceOne (h : Tally y m n es) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell n y r acts i cl = .ok u) : Tally y m u es := by
+theorem Tally.reduceOne (h : Tally y m n es) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell n y r acts cl = .ok u) : Tally y m u es := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
     | contradiction
-    | exact Tally.write (h.emit (plainCopies acts i)) ok
+    | exact Tally.write (h.emit (plainCopies acts cl)) ok
     | (refine Tally.write (h.emit ?_) ok
        intro k hk
        rcases List.mem_cons.mp hk with rfl | hk
        · exact writtenPlain ok
-       · exact plainCopies acts i k hk)
-    | (cases ok; exact h.emit (plainCopies acts i))
+       · exact plainCopies acts cl k hk)
+    | (cases ok; exact h.emit (plainCopies acts cl))
 
 theorem Tally.reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
-    (h : Tally y m n es) (ok : reduceCells n y r acts i cells = .ok u) : Tally y m u es := by
-  induction cells generalizing n i with
-  | nil =>
-    simp only [reduceCells] at ok
-    cases ok
-    exact h
-  | cons cl cs ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    exact ih (h.reduceOne first) ok
+    (h : Tally y m n es) (ok : reduceCells n y r acts i cells = .ok u) : Tally y m u es :=
+  reduceCells_keeps (R := fun u => Tally y m u es) ok
+    (fun ks reads => h.emit fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact rfl)
+    (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem Tally.results {r : StrandReach} {ids : List StrandId} (h : Tally y m n es)
     (ok : joinResults n y r ids = .ok u) : Tally y m u es := by

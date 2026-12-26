@@ -332,8 +332,7 @@ theorem inOrderMembers_begins {origin : StrandId} {site : Nat} :
       ?_ ⟨rfl, rfl⟩ (inOrderMembers_begins rest _ (k + 1))
     (rw [setCounts_kept]) <;> kept_close
 
-theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (h : reduceCell m s r acts i cl = .ok m') : m'.kept = m.kept := by
+theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart} (h : reduceCell m s r acts cl = .ok m') : m'.kept = m.kept := by
   simp only [reduceCell] at h
   split at h
   · split at h
@@ -346,16 +345,10 @@ theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {act
     · cases h
       (rw [emit_kept]) <;> kept_close
 
-theorem reduceCells_kept {s : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ {cs : List Cell} {m m' : Machine P} {i : Nat},
-      reduceCells m s r acts i cs = .ok m' → m'.kept = m.kept
-  | [], m, m', i, h => by cases h; rfl
-  | cl :: cs, m, m', i, h => by
-    simp only [reduceCells] at h
-    split at h
-    · rename_i n hn
-      (rw [reduceCells_kept h, reduceCell_kept hn]) <;> kept_close
-    · cases h
+theorem reduceCells_kept {s : StrandId} {r : StrandReach} {acts : List ActId} {cs : List Cell}
+    {m m' : Machine P} {i : Nat} (h : reduceCells m s r acts i cs = .ok m') : m'.kept = m.kept :=
+  reduceCells_keeps (R := fun n => n.kept = m.kept) h (fun ks _ => emit_kept m s ks)
+    (fun _ _ _ _ g first => (reduceCell_kept first).trans g)
 
 theorem joinResults_kept {s : StrandId} {r : StrandReach} :
     ∀ {is : List StrandId} {m m' : Machine P}, joinResults m s r is = .ok m' → m'.kept = m.kept

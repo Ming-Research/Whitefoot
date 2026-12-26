@@ -170,7 +170,7 @@ def Family.rename (r : Renaming) : Family → Family
     .op (identity.rename r) fun a b => (combine (a.rename r.symm) (b.rename r.symm)).rename r
   | .mark constant => .mark (constant.rename r)
 
-def Cell.rename (r : Renaming) (c : Cell) : Cell := ⟨c.cell.rename r, c.family.rename r⟩
+def Cell.rename (r : Renaming) (c : Cell) : Cell := { c with cell := c.cell.rename r, family := c.family.rename r }
 
 /-- Arguments bound to parameters, renamed. -/
 def renameArgs (r : Renaming) (args : List (String × Held)) : List (String × Held) :=

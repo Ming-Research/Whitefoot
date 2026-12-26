@@ -161,8 +161,8 @@ theorem complete_walks {s : StrandId} :
         rw [← h.1, complete_walks os h2, end_walks h1, emit_walks]
 
 /-- Reducing a join's cells adds no record. -/
-private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (h : reduceCell m s r acts i c = .ok m') : m'.walks = m.walks := by
+private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (h : reduceCell m s r acts c = .ok m') : m'.walks = m.walks := by
   simp only [reduceCell] at h
   repeat' split at h
   all_goals first
@@ -170,16 +170,10 @@ private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} 
     | exact (write_walks h).trans (emit_walks _ _ _)
     | (cases h; exact emit_walks _ _ _)
 
-theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
-      reduceCells m₁ s r acts i cs = .ok m₂ → m₂.walks = m₁.walks
-  | [], _, _, _, h => by simp only [reduceCells] at h; cases h; rfl
-  | c :: cs, i, m₁, m₂, h => by
-    simp only [reduceCells] at h
-    split at h
-    · rename_i m₃ h₃
-      exact (cells_walks cs (i + 1) _ _ h).trans (cell_walks h₃)
-    · cases h
+theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} (cs : List Cell) (i : Nat)
+    (m₁ m₂ : Machine P) (h : reduceCells m₁ s r acts i cs = .ok m₂) : m₂.walks = m₁.walks :=
+  reduceCells_keeps (R := fun n => n.walks = m₁.walks) h (fun _ _ => emit_walks _ _ _)
+    (fun _ _ _ _ g first => (cell_walks first).trans g)
 
 /-- Writing the joined strands' results adds no record. -/
 theorem results_walks {s : StrandId} {r : StrandReach} :

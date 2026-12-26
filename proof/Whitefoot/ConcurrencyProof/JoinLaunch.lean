@@ -90,17 +90,17 @@ private theorem foldSame (t v : Store) (a : ActId) (name : String) (args : Args)
     · have ne : Root.binding a name ≠ .binding a arg.1 := by simp [e]
       rw [Store.root?_setRoot_other _ _ ne, Store.root?_setRoot_other _ _ ne, prior]
 
-/-- The bindings of a member's copies: an operation's starts at its identity,
-a mark's holds nothing and has none. -/
+/-- The bindings of a member's copies: each starts as `Cell.initialCopy` says,
+and one that starts holding nothing has none. -/
 def copies (cells : List Cell) : Args :=
   ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-    cl.family.initialCopy.map fun h => (copyName i, h)
+    cl.initialCopy.map fun h => (copyName i, h)
 
 /-- Each copy has a reserved name. -/
 theorem copyNames (cells : List Cell) (arg : String × Held) (h : arg ∈ copies cells) :
     arg.1.startsWith copyPrefix = true := by
   obtain ⟨⟨i, cl⟩, _, e⟩ := List.mem_filterMap.mp h
-  change cl.family.initialCopy.map (fun v => (copyName i, v)) = some arg at e
+  change cl.initialCopy.map (fun v => (copyName i, v)) = some arg at e
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp e
   change (copyPrefix ++ toString i).startsWith copyPrefix = true
   rw [String.startsWith_string_iff, String.toList_append]
@@ -115,7 +115,7 @@ theorem bindAbsent (t : Store) (a : ActId) (name : String) (args : Args)
 private theorem copyIndex (cells : List Cell) (arg : String × Held) (h : arg ∈ copies cells) :
     ∃ i, i < cells.length ∧ arg.1 = copyName i := by
   obtain ⟨⟨i, cl⟩, mem, e⟩ := List.mem_filterMap.mp h
-  change cl.family.initialCopy.map (fun v => (copyName i, v)) = some arg at e
+  change cl.initialCopy.map (fun v => (copyName i, v)) = some arg at e
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp e
   exact ⟨i, List.mem_range.mp (List.of_mem_zip mem).1, rfl⟩
 
@@ -307,7 +307,7 @@ def childStrand (s o : StrandId) (cells : List Cell) (r : StrandReach)
   let z := o ++ [d]
   { id := z, frames := [childFrame o d e], member := true, starter := s,
     redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (z, 0) i)) ++ r.redirect,
+      (cl.places, copyPlace (z, 0) i)) ++ r.redirect,
     within := r.holding, withinReadOnly := r.readOnly }
 
 private theorem started (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
@@ -833,21 +833,15 @@ private theorem life (h : Keeps m n) {x : ObjId} {dest : Option Place}
 
 private theorem reduce (h : Keeps m n) {r : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell} (ok : reduceCells n s r acts i cells = .ok u) : Keeps m u := by
-  induction cells generalizing n i with
-  | nil => cases ok; exact h
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i v first
-    refine ih ?_ ok
-    simp only [reduceCell] at first
-    split at first
-    · split at first <;> try contradiction
-      split at first <;> try contradiction
-      exact (h.emit _ _).write first
-    · split at first
-      · exact (h.emit _ _).write first
-      · cases first; exact h.emit _ _
+  refine reduceCells_keeps (R := Keeps m) ok (fun _ _ => h.emit _ _) (fun a b x _ h first => ?_)
+  simp only [reduceCell] at first
+  split at first
+  · split at first <;> try contradiction
+    split at first <;> try contradiction
+    exact (h.emit _ _).write first
+  · split at first
+    · exact (h.emit _ _).write first
+    · cases first; exact h.emit _ _
 
 private theorem results (h : Keeps m n) {r : StrandReach} {ids : List StrandId}
     (ok : joinResults n s r ids = .ok u) : Keeps m u := by
@@ -2318,9 +2312,9 @@ theorem childRecord (wait : MemberWaiting c env m y key st b ids n)
     {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
     child.mode = .run ∧ child.pending = [] ∧ child.member = true ∧ child.completed = false ∧
       child.holding = [] ∧ child.within = b.starter.reach.holding ∧
-      ∃ A : List (Place × Place), child.redirect = A ++ b.starter.reach.redirect ∧
+      ∃ A : List (CellPlaces × Place), child.redirect = A ++ b.starter.reach.redirect ∧
         (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
-        ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A := by
+        ∀ cl ∈ b.cells, ∃ i, (cl.places, copyPlace (z, 0) i) ∈ A := by
   obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
     wait.launch
   obtain ⟨_, _, raw⟩ := stepBy_next step
@@ -2351,6 +2345,83 @@ theorem childRecord (wait : MemberWaiting c env m y key st b ids n)
     refine ⟨i, List.mem_map.mpr ⟨(i, b.cells[i]), ?_, rfl⟩⟩
     apply List.mem_iff_getElem.mpr
     exact ⟨i, by simp [hi], by simp⟩
+
+/-! ## What the launch puts at a copy -/
+
+private theorem foldLookup (t : Store) (a : ActId) (args : Args) (name : String) (h : Held)
+    (mem : (name, h) ∈ args) (one : ∀ arg ∈ args, arg.1 = name → arg = (name, h)) :
+    (args.foldl (writeArg a) t).root? (.binding a name) = some h := by
+  induction args generalizing t with
+  | nil => cases mem
+  | cons arg args ih =>
+    rw [List.foldl_cons]
+    by_cases later : (name, h) ∈ args
+    · exact ih _ later fun x hx => one x (List.mem_cons_of_mem _ hx)
+    · have here := (List.mem_cons.mp mem).resolve_right later
+      subst here
+      rw [foldOther _ a _ args fun x hx eq =>
+        later (one x (List.mem_cons_of_mem _ hx) (Root.binding.inj eq).2.symm ▸ hx)]
+      exact Store.root?_setRoot_self _ _ _
+
+private theorem copyName_inj {i j : Nat} (h : copyName i = copyName j) : i = j :=
+  Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp h)
+
+private theorem copyCell {cells : List Cell} {arg : String × Held} (h : arg ∈ copies cells) :
+    ∃ i cl, cells[i]? = some cl ∧ cl.initialCopy = some arg.2 ∧ arg.1 = copyName i := by
+  obtain ⟨⟨i, cl⟩, mem, e⟩ := List.mem_filterMap.mp h
+  change cl.initialCopy.map (fun v => (copyName i, v)) = some arg at e
+  obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp e
+  obtain ⟨k, hk, eq⟩ := List.mem_iff_getElem.mp mem
+  have bound : k < cells.length := by simpa using hk
+  rw [List.getElem_zip, List.getElem_range] at eq
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  exact ⟨k, _, List.getElem?_eq_getElem bound, hv, rfl⟩
+
+/-- A launch starts each member's copy of a cell as `Cell.initialCopy` says. -/
+theorem startedCopy (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
+    (r : StrandReach) (k : Nat) (es : Entries P) {j i : Nat} {e : P × Args} {cl : Cell}
+    (he : es[j]? = some e) (plain : ∀ arg ∈ e.2, arg.1.startsWith copyPrefix = false)
+    (empty : ∀ name, m.store.root? (.binding (o ++ [(m.counts o).started + j], 0) name) = none)
+    (hi : cells[i]? = some cl) :
+    (startMembers m s o site cells r k es).1.store.root?
+      (copyPlace (o ++ [(m.counts o).started + j], 0) i).root = cl.initialCopy := by
+  refine ((started m s o site cells r k es).1.args j e he (copyName i) (empty _)).trans ?_
+  have reserved : (copyName i).startsWith copyPrefix = true := by
+    rw [copyName, String.startsWith_string_iff, String.toList_append]
+    exact ⟨_, rfl⟩
+  have names : ∀ arg ∈ e.2 ++ copies cells, arg.1 = copyName i → cl.initialCopy = some arg.2 := by
+    intro arg mem same
+    rcases List.mem_append.mp mem with mem | mem
+    · have no := plain arg mem
+      rw [same, reserved] at no
+      cases no
+    · obtain ⟨i', cl', at', init, name⟩ := copyCell mem
+      obtain rfl := copyName_inj (name.symm.trans same)
+      rw [hi] at at'
+      obtain rfl := Option.some.inj at'
+      exact init
+  change (List.foldl (writeArg _) (({} : Store).beginActivation _) (e.2 ++ copies cells)).root? _ = _
+  cases init : cl.initialCopy with
+  | none =>
+    refine (foldOther _ _ _ _ fun arg mem eq => ?_).trans rfl
+    have h := names arg mem (Root.binding.inj eq).2.symm
+    rw [init] at h
+    cases h
+  | some h =>
+    refine foldLookup _ _ _ _ _ (List.mem_append_right _ ?_) fun arg mem same => ?_
+    · refine List.mem_filterMap.mpr ⟨(i, cl), ?_, ?_⟩
+      · have bound := (List.getElem?_eq_some_iff.mp hi).1
+        have value := (List.getElem?_eq_some_iff.mp hi).2
+        refine List.mem_iff_getElem.mpr ⟨i, by simpa using bound, ?_⟩
+        rw [List.getElem_zip, List.getElem_range, value]
+      · change cl.initialCopy.map _ = _
+        rw [init]
+        rfl
+    · have value := names arg mem same
+      rw [init] at value
+      obtain ⟨name, held⟩ := arg
+      obtain rfl := Option.some.inj value
+      exact congrArg (·, _) same
 
 end Launch
 

@@ -371,7 +371,7 @@ theorem joining_writes {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
   · cases h
   split at h
   · rename_i m₃ h₃
-    simp only [reduceCells] at h₃
+    simp only [reduceCells_nil] at h₃
     cases h₃
     split at h
     · rename_i m₄ h₄

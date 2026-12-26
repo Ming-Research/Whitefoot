@@ -142,7 +142,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
   have atLaunch :=
     launch sources locality C P Q c env J V den T m y k st b ids n start after next t ctx
   have away := apart sources C P Q c env J V den T m y k st b ids n start after next t ctx
-  have targetRoot : ∀ cl ∈ b.cells, ∀ x ∈ ids, ∀ name : String,
+  have targetRoot : ∀ cl : CellPart, b.Uses c env cl → ∀ x ∈ ids, ∀ name : String,
       (b.starter.reached cl.cell).root ≠ .binding (x, 0) name := by
     intro cl mem x hx name
     obtain ⟨_, _, _, apartRoot, _⟩ := ctx.available.targets cl mem
@@ -183,7 +183,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
         b.starter.reach := input.running.2.2.2.2
     have keep : ∀ p, MemberStorage out { current with frames := frames, steps := steps } p →
         (∀ name, p.root ≠ .binding (z', 0) name) →
-        (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+        (∀ cl : CellPart, b.Uses c env cl → p.overlaps (b.starter.reached cl.cell) = false) →
         ¬ InFootprint b.start u' p → PlaceAgrees q.store out.store p :=
       fun p storage other clear outside =>
         (replayed.other _ stack p storage other clear).1 fun h =>
@@ -211,7 +211,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
           (storage_of ord fun o root => by rw [reach]; exact held o root)
           (fun name' root => sourced.siblings a access ord z' input.child (Ne.symm ne)
             (by rw [root]; exact ownBinding z' 0 name'))
-          (sourced.targets a access)
+          (fun x used => sourced.targets a access x used.1)
           (accessesApart a ⟨access, ord, nc⟩)
         exact ⟨agree.1.symm.trans before.1, fun r hr => (agree.2 r hr).symm.trans (before.2 r hr)⟩
 

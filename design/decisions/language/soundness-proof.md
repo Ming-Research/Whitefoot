@@ -543,6 +543,11 @@ The draft's machine carries each release's type walk, holds a range reference as
 Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
 - rejected: an agent proposed a separate layer translating logical places to dense slots; the architect rejected it for the owner, because lookup, growth, reference transfer and release would each require a proof that the two layers agree.
 
+### decision lean-members-hold-one-sparse-copy-of-an-array
+Each member that accumulates elements of an array has one sparse copy in the Lean machine, where an element without a contribution reads as the identity, and the join combines only the others.
+- rejected: an agent proposed a copy for each element, made when a member first uses it; the architect rejected it for the owner, because a read could then change the store, and the many proofs that rest on reads leaving it unchanged would have to be done again.
+- rejected: an agent proposed leaving the machine as it was, listing only places known at the launch; the architect rejected it for the owner, because loops that choose their elements as they run, such as a histogram, would never have a proof of parallel safety.
+
 ### decision lean-references-carry-their-selecting-key-sets
 Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
