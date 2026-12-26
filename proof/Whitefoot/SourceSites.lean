@@ -265,10 +265,10 @@ def callStatement (prm : RowParams) (src : Source) (s : Tree) : Bool :=
 /-- The member the statement at `p` is, launched by activation `act` from
 inside `inside`. The bindings declared outside it are those in scope at the
 statement, with what it declares itself: a statement after the site names
-them. `given` are the reference variables it is given the values of. -/
+them. `refs` are the reference variables it is given the values of. -/
 def runMember (fn : String) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
-    (given : List String) : MemberAt :=
-  ⟨fn, p, outerNames inside act pi.here, given⟩
+    (refs : List String) : MemberAt :=
+  ⟨fn, p, outerNames inside act pi.here, refs⟩
 
 /-- The entry a site makes of one of its statements. A call launched outside
 any member evaluates its operands in the launching activation
@@ -292,8 +292,8 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) 
 /-- The member an iteration of the counted loop at `q` is. Its binder is its
 own; the bindings outside it are the others in scope at the loop's header. -/
 def loopMember (fn : String) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
-    (given : List String) : MemberAt :=
-  ⟨fn, q ++ [0], outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), given⟩
+    (refs : List String) : MemberAt :=
+  ⟨fn, q ++ [0], outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), refs⟩
 
 /-- The member a launching point stands in. -/
 def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
