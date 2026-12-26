@@ -361,6 +361,7 @@ theorem formation_alike {a b : StepR T} {z : Sel} (shape : a.shape = b.shape) (v
 
 end
 
+omit [DecidableEq T] in
 /-- A step that is no referent step selects under the roots it starts from. -/
 theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsIn ok) (nd : a ≠ .deref)
     (h : selStep tc val st z a = some y) : y.RootsIn ok := by
@@ -395,6 +396,7 @@ theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsI
       exact base
     | _ => simp [selStep] at h
 
+omit [DecidableEq T] in
 theorem steps_roots {ok : Root → Prop} {ts : List (StepR T)} {z x : Sel} (hz : z.RootsIn ok) (nd : .deref ∉ ts)
     (h : stepsFrom tc val st z ts = some x) : x.RootsIn ok := by
   induction ts generalizing z with
@@ -414,9 +416,9 @@ theorem entries_elems {q : Place} {code : Nat} {x : Sel} (h : entriesAt q code =
   · cases h
   · rename_i keys _
     by_cases nd : (keys.map q.entry).Nodup
-    · have e : some (Sel.elems q (keys.map q.entry)) = some x := (if_pos nd).symm.trans h
+    · have e : some (Sel.elems q (keys.map q.entry)) = some x := (ite_eq_left nd).symm.trans h
       exact ⟨_, _, (Option.some.inj e).symm⟩
-    · have e : none = some x := (if_neg nd).symm.trans h
+    · have e : none = some x := (ite_eq_right nd).symm.trans h
       cases e
 
 omit [DecidableEq T] in
@@ -505,6 +507,7 @@ theorem slice_alike {a b : StepR T} {q : Place} {es : List Place} (both : a.both
     | _ => cases both
   | _ => cases b <;> cases both
 
+omit [DecidableEq T] in
 /-- Steps read alike (`SameFrom`) whose positions have the same values select
 the same from one selection in two stores that agree at its roots. -/
 theorem steps_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes : SameFrom many ts us)
@@ -668,7 +671,7 @@ theorem find_filter (l : List (Root × Held)) (q : Root → Bool) (r : Root) :
     by_cases h : e.1 = r
     · subst h
       cases hq : q e.1 with
-      | true => simp [List.filter_cons, hq]
+      | true => simp [hq]
       | false =>
         rw [hq] at ih
         simpa [List.filter_cons, hq] using ih

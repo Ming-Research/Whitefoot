@@ -162,7 +162,7 @@ def OverlapAt.CoverAt [ContractReads K] (o : OverlapAt T) (self : Boundary T K) 
     (ts : List (StepR T)) : Prop :=
   ∃ c, (w, c) ∈ comparedCovers self ∧ c.root = .refParam x ∧ o.resolve c = some (.path ⟨.refParam x, ts⟩)
 
-/-- The covers a caller of `self` compares keep apart in a store, for
+/-- The covers a caller of `bnd` compares keep apart in a store, for
 activation `act`, as they resolve at a point (`o`): the caller compared
 exactly these across two arguments [EFF-5].
 
@@ -172,15 +172,15 @@ exactly these across two arguments [EFF-5].
 - `around`: where one of the two ends sooner, what the other selects clears the
   storage it ends at (`Sel.clears`).
 - `constant`: a parameter the row writes refers to no named constant. -/
-structure CoversApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (val : Valuation)
+structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o : OverlapAt T) (val : Valuation)
     (now : Store) (act : ActId) : Prop where
-  apart : ∀ v w x y xs ys, o.CoverAt self v x xs → o.CoverAt self w y ys → x ≠ y → (v || w) = true → ∀ X Y,
+  apart : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ X Y,
     (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → X.beside Y
-  around : ∀ v w x y xs ys, o.CoverAt self v x xs → o.CoverAt self w y ys → x ≠ y → (v || w) = true → ∀ k Z Y,
+  around : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ k Z Y,
     (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → Y.clears Z
-  constant : ∀ e ∈ self.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
+  constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
     u.RootsIn fun R => ∀ k, R ≠ .constant k
 
 /-- What a node's answer that two places of different roots are apart
@@ -254,13 +254,34 @@ structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K)
     facts.directSelf = true → site.callee = gn
 
 /-- `ch` names, for each reference argument of a call, the path of its set that
-the reference passed selects: what the parameter's referent is in the store
-after the call, the path selected at the call [REF-1]. -/
+the reference passed was formed from: what the parameter's referent is in the
+store after the call begins what the path selected at the call [REF-1]. A
+reference to a page holds the elements the page had when it was formed, and its
+path selects those placed since as well [REF-4]. -/
 def PassedPaths [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String) (k : Nat)
     (callee : Boundary T K) (args : List CallArg) (m₁ : Machine P) (act : ActId) (ch : String → CodePath) : Prop :=
   ∀ x paths, callee.argument args x = some (.ref paths) → ch x ∈ paths ∧
-    ∃ u, r.selectedAt m₀ g gn k (ch x) = some u ∧ rootSel m₁.store act (.refParam x) = some u
+    ∃ u u', r.selectedAt m₀ g gn k (ch x) = some u' ∧ rootSel m₁.store act (.refParam x) = some u ∧ u.IsPrefix u'
 
+/-- Owed by part L4 [REF-1, OP-4]: where a step before machine `m` began an
+activation at a call node, each reference passed was formed from a path of its
+argument's set (`PassedPaths`) that meets its bounds and shapes there
+(`Realization.standsAt`). A reference is formed within its bounds and ends when
+an operation takes its storage away, and chapter 9 judges neither. -/
+def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (m₁ : Machine P) (act : ActId) (gn : String)
+    (k : Nat) (gf : Fn T K) (gb : BodyView T) (site : CallSite) (callee : Boundary T K),
+    BeginsAt c env m₀ s st g m₁ act → Reaches c env m₁ m → AtNode prog r g.point gn k gf gb →
+    (gb.node k).callSite? = some site → boundaryOf prog site.callee = some callee →
+    ∃ ch, PassedPaths r m₀ g gn k callee site.args m₁ act ch ∧
+      ∀ x paths, callee.argument site.args x = some (.ref paths) → r.standsAt m₀ g gn k (ch x) = true
+
+/-- Owed by part L4's frame invariant (#814): at each frame of machine `m`, one
+that waits or owes releases included, the references the store holds are well
+formed for its activation (`heldWellFormed`). -/
+def FramesHoldReferencesAt (m : Machine P) : Prop :=
+  ∀ y ∈ m.strands, ∀ h ∈ y.frames, heldWellFormed m.store h.act = true
 /-- Owed by the reading's valuation (#762) and part L4's of a frame's captured
 symbols [EFF-1, STATE-6]: at each running frame of machine `n`, each position
 of a cover of its function, whatever term it is, has the value it had where the

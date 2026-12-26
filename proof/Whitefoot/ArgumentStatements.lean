@@ -1,7 +1,6 @@
 import Whitefoot.ArgumentPaths
 import Whitefoot.Concurrency
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.ViewsStatements
+import Whitefoot.ViewsAgree
 
 /-!
 # Argument paths still select what was passed [EFF-5, REF-1]
@@ -133,32 +132,39 @@ def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (
     key.origin = key'.origin → key.site = key'.site → y ≠ z → y <+: src.concerns → z <+: act.1 →
     InUse c env n' act → ActivationKeepsArguments c env prog r n act → ActivationKeepsArguments c env prog r n' act
 
-/-- In an execution of code that realizes an accepted program, whose two views
-agree, the paths passed for an activation's reference arguments select, while
-the activation is in use at machine `m`, what they selected when it began
-(`ArgumentsStillSelectAt`): nothing the activation or one beside it writes
-takes the storage they name away or moves it. A callee writes only under the
-paths its row substitutes, which the call proved apart from the other
-arguments; a started activation was passed values alone [WAIT-3], so its
-starter may write what it goes on with; the members of an overlapped run keep
-to themselves; a row names only places its frame may name; and a window whose
-elements move or leave has a write that names them. The premises on answers speak of the machines before `m`. #2064 proves it. -/
+/-- In an execution of code that realizes an accepted program, the paths passed
+for an activation's reference arguments select, while the activation is in use
+at machine `m`, what they selected when it began (`ArgumentsStillSelectAt`):
+nothing the activation or one beside it writes takes the storage they name away
+or moves it. A callee writes only under the paths its row substitutes, which
+the call proved apart from the other arguments; a started activation was passed
+values alone [WAIT-3], so its starter may write what it goes on with; the
+members of an overlapped run keep to themselves; a row names only places its
+frame may name; and a window whose elements move or leave has a write that
+names them. #2064 proves it.
+
+The premises are chapter 9's, those of `RowApartSound` among them, and speak of
+the machines up to `m`. Of chapter 7's judgments it takes two facts, that the
+paths stand at the call (`PassedPathsStandAt`) and that the references each
+frame holds are well formed (`FramesHoldReferencesAt`), and not that chapter 7
+accepts the calls: its rows end before a window part, so it holds `a[3]` and
+the append slot of `a` to overlap, and a call that passes `&a[3]` and `&a` to a
+callee that appends to the second is one this statement speaks of. -/
 def ArgumentsStillSelect : Prop :=
-  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
-    (r : Realization T P) (vm : ViewMap) (m : Machine P),
-    accepted R.tc R.pr R.prog = true → Accepted prog r.states →
-    ViewPremises R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
-    RealizesCalls R.code R.env prog r → ControlCellsStructural R.code prog r → MembersRealized R.code prog r →
-    SuppliedCodeConfined R.code prog r → PathsResolveByStep prog r → WritesNameOnlyLengths prog r →
-    LengthFallsWithElements R.code R.env prog r → RowWritesCovered R.code R.env prog r →
-    StartArgsAreValues (P := P) R.code → RowsStayLocalIn R.code R.env m → SiblingsKeepArguments R.code R.env prog r m →
-    Reaches R.code R.env (Machine.start R.code) m → R.AgreedRun m →
-    (∀ n, Reaches R.code R.env n m →
-      CoverPositionsKeptAt R.code R.env prog r n ∧ ParametersMissOpenedStatesAt R.code R.env prog r n ∧
-        ReferencesHeldAt R.code R.env n ∧ EntryReferentsApartAt R.code prog r n ∧
-        SuppliedWritesWithinCallAt R.code R.env prog r n) →
-    (∀ n src n', stepAt R.code R.env n src = some n' → Reaches R.code R.env n' m → AnswersHoldAt R.code R.env r n) →
-    ArgumentsStillSelectAt R.code R.env prog r m
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m : Machine P),
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
+    MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
+    PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →
+    (∀ f ∈ prog, f.boundary.NamesNoSummary) → WritesNameOnlyLengths prog r →
+    LengthFallsWithElements c env prog r → RowWritesCovered c env prog r → StartArgsAreValues (P := P) c →
+    Reaches c env (Machine.start c) m → m.ended = none → RowsStayLocalIn c env m →
+    SiblingsKeepArguments c env prog r m → PassedPathsStandAt c env prog r m →
+    (∀ n, Reaches c env n m →
+      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧
+        FramesHoldReferencesAt n ∧ CoverTargetsHeldAt c env prog r n ∧ EntryReferentsApartAt c prog r n ∧
+        SuppliedWritesWithinCallAt c env prog r n) →
+    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' m → AnswersHoldAt c env r n) →
+    ArgumentsStillSelectAt c env prog r m
 
 end Kernel
