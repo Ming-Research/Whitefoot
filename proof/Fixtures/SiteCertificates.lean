@@ -7,14 +7,15 @@ Each program holds one loop with a separation certificate. Its verdict
 a rejection cites, or none where this reading does not form what [PAR-3]
 judges. A holding certificate makes its loop a site unless another of [PAR-1]'s
 conditions refuses it. An entry marked #2138 is a limit of the model: the draft
-judges its certificate, and this reading gives no verdict. Its loop is a site
-nevertheless, since what separates its iterations is proved without the
-invariant, which can only add facts.
+judges its certificate, and this reading gives no verdict. The loop with the
+invariant is a site nevertheless, since what separates its iterations is proved
+without it, and it can only add facts. The entries marked #2115 are the same
+limit for writes that may accumulate.
 
 `rowSites_separate` is the race statement's part on what the judges separate,
 of the program whose pair only its step separates. Of its conditions this
-program leaves two: that the derivation's answers are true, and that references
-are well formed. -/
+program leaves three: that the derivation's answers are true, that what the row
+keeps apart is apart, and that references are well formed. -/
 
 namespace SiteCertificates
 
@@ -89,12 +90,13 @@ def rowCode : SiteCode :=
   siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
 
 /-- What the judges separate at the certified loop's launch is apart, given that
-the derivation's answers are true (#2088, at the states #1881 describes) and
-that the references are well formed (#814). -/
+the derivation's answers are true (#2088, at the states #1881 describes), that
+what the row keeps apart is apart (#1992, #1967) and that the references are
+well formed (#814). -/
 theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
-    (references : SiteReferencesHold rowCode env) :
+    (parameters : SiteParametersApart rowCode env) (references : SiteReferencesHold rowCode env) :
     LaunchesSeparate rowCode env rowCode.judges rowCode.launchView (launchDenotes (siteReading rowCode env)) :=
-  siteCode_launchesSeparate answers references
+  siteCode_launchesSeparate answers parameters references
 
 /-- Its views are of its sites' forms. -/
 theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.launchView :=
