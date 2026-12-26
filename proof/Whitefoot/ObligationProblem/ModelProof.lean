@@ -3446,7 +3446,7 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
               rw [List.getElem?_drop] at hp
               obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13⟩ := hheld _ p hp
               refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, fun s hs => ?_⟩
-              obtain ⟨⟨lo, hi⟩, hspan, rfl⟩ := Option.map_eq_some_iff.1 hs
+              obtain ⟨⟨lo, top⟩, hspan, rfl⟩ := Option.map_eq_some_iff.1 hs
               have h13 := (h13 _ hspan).1
               dsimp only at h13
               refine ⟨?_, ?_⟩
@@ -4506,9 +4506,9 @@ holds. -/
 theorem of_ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {k : α}
     (h : (if c then a else none) = some k) : c ∧ a = some k := by
   by_cases hc : c
-  · rw [if_pos hc] at h
+  · rw [ite_eq_left hc] at h
     exact ⟨hc, h⟩
-  · rw [if_neg hc] at h
+  · rw [ite_eq_right hc] at h
     cases h
 
 /-- A version a call leaves holds what the version found for it holds along each
