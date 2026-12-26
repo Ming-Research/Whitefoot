@@ -24,7 +24,7 @@ member already stands at the point the member goes on from, so the machine alone
 does not name it.
 
 `StatementsCovered` is no theorem: it is the part of `MemberAccessesCovered` and
-of `ObligationsSound` that #2158 has as its task for a member that is a call, and
+of `ObligationsSound` that #2185 has as its task for a member that is a call, and
 #2144 for the others. `statementCovers_of_test` proves one step's cover from an
 evaluated test.
 -/
@@ -214,7 +214,7 @@ whose environment decides which sites are taken, so of members overlapped and in
 order alike; `alone` of a member that runs alone from its launch, as
 `ObligationsSound` runs it, and of each member it lies in.
 
-Owners: #2158 for a member that is a call, #2144 for the others. -/
+Owners: #2185 for a member that is a call, #2144 for the others. -/
 structure StatementsCovered (c : SiteCode) (env : Env)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : Executing) (s : StrandId),
