@@ -714,7 +714,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     simp only [alone]
     split
     · exact goes_or (hDiscarding c) (resumeGoes h)
-    · exact goes_own (by decide) (by decide) (by decide) (by decide)
+    · exact goes_own (by decide) (by decide) (by decide) (by decide) (by decide)
     · exact hNext
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
     startEdge edge apart site listed discarding alone
