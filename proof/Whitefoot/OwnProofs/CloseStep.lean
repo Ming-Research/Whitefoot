@@ -298,7 +298,7 @@ theorem close_step (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames
 theorem close_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {handle dest : Place} {n : P}
-    (ctl : d.ctl = .close handle dest n) : d.R.AllAgree m' := by
+    (ctl : d.ctl = .close handle dest n) : d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   obtain ⟨x, y, _, rfl, _, entry, arg, _, dead, _⟩ := close_event d ctl
   obtain ⟨o, mc, pend, e, get, put, strands, places, eq, events⟩ := close_step d h frames ctl
   have goes := control_edge d
@@ -311,8 +311,8 @@ theorem close_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     rfl
   obtain ⟨running, below⟩ := consumed_agrees d row frames waits (by rw [ctl]; rfl) (by rw [ctl]; rfl) (by rw [ctl]; rfl)
     entry arg dead noRef put events
-  refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
-    (fun _ t x old new => none_started h eq strands rfl t x old new)
+  refine ⟨allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
+    (fun _ t x old new => none_started h eq strands rfl t x old new), left_with d running⟩
   refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
   show d.R.StackAgrees m' [] (pendingPlaces pend) _
   rw [places]
@@ -326,7 +326,7 @@ open RowControl
 theorem closeStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     CloseStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs handle dest n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
-    close_agrees d row others h frames waits ctl
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+    (close_agrees d row others h frames waits ctl).1
 
 end Kernel

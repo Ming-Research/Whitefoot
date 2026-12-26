@@ -159,15 +159,15 @@ impl SourceIssueKind {
     ///
     /// DIAG-1's raw lexical scanning paragraph fixes one rule per defect
     /// shape, and the scanner already branches on exactly those shapes: an
-    /// invalid UTF-8 encoding or a forbidden control byte cites FORM-2
-    /// everywhere it occurs, an `@` with no lowercase follower cites FORM-3,
+    /// invalid UTF-8 encoding or a forbidden control byte cites FORM-2, and
+    /// under the draft FORM-8, everywhere it occurs, an `@` with no lowercase follower cites FORM-3,
     /// a `//` or `/*` prefix cites FORM-4, every defect inside a quoted
     /// candidate, a character form or a STRING, cites FORM-5, and any other
     /// byte or scalar that cannot begin a specified token cites FORM-1.
     #[must_use]
-    pub const fn rule_id(self) -> &'static str {
+    pub fn rule_id(self, rules: crate::RuleSet) -> &'static str {
         match self {
-            Self::InvalidUtf8 | Self::InvalidSourceByte => "FORM-2",
+            Self::InvalidUtf8 | Self::InvalidSourceByte => rules.select("FORM-2", "FORM-8"),
             Self::UnexpectedByte => "FORM-1",
             Self::MissingLabelName => "FORM-3",
             Self::UnterminatedText | Self::InvalidTextByte | Self::InvalidTextEscape => "FORM-5",

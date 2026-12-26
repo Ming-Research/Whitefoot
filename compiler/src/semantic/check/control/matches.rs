@@ -102,6 +102,13 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .scrutinee_spelling(expression_node)?;
+        if self.types.declarations.names_run(scrutinee.mode) {
+            return self.types.reject_reference(
+                expression_node,
+                &scrutinee,
+                "an integer or enum scrutinee, whose values or variants the arms match",
+            );
+        }
         // [REF-1] a reference variable denotes the reference, and the storage
         // it names is reached only through `^`, so a bare holder written
         // where the enum itself is required is that missing step. A `Box` is
@@ -453,11 +460,13 @@ impl<'unit> Checker<'_, 'unit> {
         // through a holder is the implicit read, and its own `own Bool`
         // judgment forms no rejection. `RequiredReferent::Enum` already
         // admits `Bool`, the prelude enum this condition must be.
-        if self.types.reads_implicitly_through_holder(
-            condition.reference_value,
-            condition.expression.ty(),
-            RequiredReferent::Enum,
-        )? {
+        if !self.types.declarations.is_no_implicit_read(&condition)
+            && self.types.reads_implicitly_through_holder(
+                condition.reference_value,
+                condition.expression.ty(),
+                RequiredReferent::Enum,
+            )?
+        {
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 expression_node,
@@ -615,7 +624,10 @@ impl<'unit> Checker<'_, 'unit> {
                     condition.expression,
                     CheckedExpression::Constant(super::super::super::model::CheckedValue::Bool(_))
                 ) {
-                    label.push_str("; constant conditions do not remove this structural edge [FN-1]");
+                    label.push_str(self.types.declarations.rule_set().select(
+                        "; constant conditions do not remove this structural edge [FN-1]",
+                        "; constant conditions do not remove this structural edge [FN-11]",
+                    ));
                 }
                 label
             } else {
@@ -826,7 +838,7 @@ impl<'unit> Checker<'_, 'unit> {
             if header == MatchArmHeader::Else {
                 if fallback.is_some() || ordinal + 1 != arm_nodes.len() {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Gram12,
+                        self.types.declarations.cited(SemanticRule::Gram12, SemanticRule::Gram14),
                         arm_node,
                         SemanticIssueKind::InvalidIntegerMatchArm {
                             reason: "an integer match has at most one `else`, in its final arm"
@@ -910,7 +922,7 @@ impl<'unit> Checker<'_, 'unit> {
             };
             if let Some(earlier) = seen.insert(integer, arm_node) {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Gram12,
+                    self.types.declarations.cited(SemanticRule::Gram12, SemanticRule::Gram14),
                     arm_node,
                     SemanticIssueKind::DuplicateIntegerMatchValue {
                         value: integer,
@@ -931,7 +943,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if seen.is_empty() {
             return self.types.declarations.issue_node(
-                SemanticRule::Gram12,
+                self.types.declarations.cited(SemanticRule::Gram12, SemanticRule::Gram14),
                 node,
                 SemanticIssueKind::InvalidIntegerMatchArm {
                     reason: "an integer match has at least one value arm".to_owned(),
@@ -1138,7 +1150,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .is_some()
                 {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Win3,
+                        self.types.declarations.cited(SemanticRule::Win3, SemanticRule::Prov7),
                         arm,
                         SemanticIssueKind::InvalidElementMove {
                             mechanical_fix: "bind the linear payload in the arm and consume it: V(f: a, ..) => { ... }",
@@ -1339,7 +1351,7 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
     ) -> Result<ResultValue, CheckStop> {
         self.issue_node(
-            SemanticRule::Gram10,
+            self.cited(SemanticRule::Gram10, SemanticRule::Gram8),
             node,
             SemanticIssueKind::InvalidMatchFields {
                 variant: variant.name.clone(),

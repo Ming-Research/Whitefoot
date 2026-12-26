@@ -48,7 +48,7 @@ def FirstCaseArrivalsCovered : Prop :=
 
 theorem firstCaseArrivalsCovered_of_facts (h : FirstCaseFacts) : FirstCaseArrivalsCovered := by
   intro env ms ex x hx
-  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (h env) ms ex x hx
+  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ms ex (h env ms ex) x hx
 
 /-- Part L8's general statements give the first case's facts: where its
 symbolic code describes its code under every environment with every order
@@ -64,9 +64,9 @@ def FirstCaseFactsOfDescribed : Prop :=
     FirstCaseFacts
 
 theorem firstCaseFactsOfDescribed : FirstCaseFactsOfDescribed :=
-  fun hstep laws sound headers formed desc env =>
-    describedRunsCovered firstCaseStateSetting firstCaseSym firstCaseCode env.unordered firstCaseDerives
+  fun hstep laws sound headers formed desc env ms ex =>
+    describedRunsCovered firstCaseStateSetting firstCaseSym firstCaseDerives
       ValidityDigest.ofTrace firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of
-      hstep laws sound headers formed (desc env)
+      hstep laws sound headers formed ms (desc env ms ex)
 
 end Kernel
