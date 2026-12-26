@@ -1,4 +1,5 @@
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.RootNames
 import Whitefoot.SourceSites
 
 /-!
@@ -35,47 +36,6 @@ names (`concretize_kept`, `withSteps_element`).
 namespace Kernel
 
 /-! ## The store as a member's frame names it -/
-
-/-- Exchange activation `act` with `owner n` in each binding named `n`. -/
-def swapOwner (act : ActId) (owner : String → ActId) : Root → Root
-  | .binding a n =>
-    if a = act then .binding (owner n) n else if a = owner n then .binding act n else .binding a n
-  | r => r
-
-theorem swapOwner_twice (act : ActId) (owner : String → ActId) (r : Root) :
-    swapOwner act owner (swapOwner act owner r) = r := by
-  cases r with
-  | binding a n =>
-    by_cases h : a = act
-    · subst h
-      by_cases e : owner n = a <;> simp [swapOwner, e]
-    · by_cases e : a = owner n
-      · subst e
-        simp [swapOwner, h]
-      · simp [swapOwner, h, e]
-  | _ => rfl
-
-/-- A place under a root's other name. -/
-def Place.renamed (g : Root → Root) (p : Place) : Place := { p with root := g p.root }
-
-/-- What a root holds, each place it names under its root's other name. -/
-def Held.renamed (g : Root → Root) : Held → Held
-  | .owned v => .owned v
-  | .ref p ks => .ref (p.renamed g) (ks.map (·.renamed g))
-  | .range b es ks => .range ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (·.renamed g)) (ks.map (·.renamed g))
-
-/-- A store with its roots under other names. -/
-def Store.renamed (g : Root → Root) (s : Store) : Store :=
-  { s with roots := s.roots.map fun x => (g x.1, x.2.renamed g) }
-
-theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r) {x y : Place}
-    (h : (x.renamed g).overlaps (y.renamed g) = true) : x.overlaps y = true := by
-  have same : ∀ {a b : Place}, (a.renamed g).covers (b.renamed g) = true → a.covers b = true := by
-    intro a b h
-    simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
-    exact ⟨by rw [← inverse b.root, h.1, inverse], h.2⟩
-  simp only [Place.overlaps, Bool.or_eq_true] at h ⊢
-  exact h.imp same same
 
 /-- The activation that holds the binding `n`, as a frame of activation `act`
 names it: that of the member it stands in, for one declared outside, or for the
