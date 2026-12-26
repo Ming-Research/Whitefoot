@@ -292,9 +292,38 @@ theorem tail_self {prog : Prog FTy Clause} (h : tailsSelf prog = true) {gn : Str
     have name : (g.name == gn) = true := List.find?_some (p := fun f : Fn FTy Clause => f.name == gn) hg
     exact (eq_of_beq (show (site.callee == g.name) = true from own)).trans (eq_of_beq name)
 
-/-- Resolution step by step has the laws, in every program whose
-self-tail transfers name their own functions. -/
-theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (at_ : Frame Pt → Nat) :
+/-- Whether no path of a reference argument takes a part or a measure, or
+starts at a state. -/
+def plainArgs (prog : Prog FTy Clause) : Bool :=
+  prog.all fun f => f.body.all fun b => b.nodes.all fun n => n.callSite?.all fun site => site.args.all fun
+    | .ref paths => paths.all fun a => ((a.steps.map placed).all fun t => !t.isNamed) &&
+        match a.root with
+          | .state _ => false
+          | _ => true
+    | _ => true
+
+theorem plain_arg {prog : Prog FTy Clause} (h : plainArgs prog = true) {gn : String} {g : Fn FTy Clause}
+    {b : BodyView FTy} {k : Nat} {site : CallSite} {paths : List CodePath} {a : CodePath}
+    (hg : prog.fn? gn = some g) (hb : g.body = some b) (hk : (b.node k).callSite? = some site)
+    (arg : .ref paths ∈ site.args) (ha : a ∈ paths) :
+    PlainSteps (a.steps.map placed) ∧ ∀ s, a.root ≠ .state s := by
+  have all := List.all_eq_true.mp h g (List.mem_of_find?_eq_some hg)
+  rw [hb] at all
+  have all : ∀ x ∈ b.nodes, _ := List.all_eq_true.mp all
+  have node := all _ (CallProof.call_node_mem hk)
+  rw [hk] at node
+  have args := List.all_eq_true.mp (show site.args.all _ = true from node) _ arg
+  obtain ⟨steps, start⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp (show paths.all _ = true from args) a ha)
+  refine ⟨fun t mem => ?_, fun s root => ?_⟩
+  · have one := List.all_eq_true.mp steps t mem
+    simpa using one
+  · rw [root] at start
+    cases start
+
+/-- Resolution step by step has the laws, in every program whose self-tail
+transfers name their own functions and which passes no part and no measure. -/
+theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain : plainArgs prog = true)
+    (at_ : Frame Pt → Nat) :
     PathsResolveByStep prog (reading exact at_) where
   cells _ _ _ _ := rfl
   rooted fn i a l h := by
@@ -309,9 +338,15 @@ theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (at_ :
     refine ⟨_, ss.map placed, exact_of no.1, ?_, List.length_map _⟩
     rw [(exact_some h).2]
     simp [Loc.extend, RPlace.extend]
-  cut fn i a n l l' h h' := by
-    rw [(exact_some h).2, (exact_some h').2]
+  cut fn i a n l h := by
+    have no : (a.steps.take n ++ a.steps.drop n).any RStep.isBelow = false := by
+      rw [List.take_append_drop]
+      exact (exact_some h).1
+    rw [List.any_append, Bool.or_eq_false_iff] at no
+    refine ⟨_, exact_of (p := { a with steps := a.steps.take n }) no.1, ?_⟩
+    rw [(exact_some h).2]
     exact ⟨rfl, (List.take_prefix n a.steps).map placed⟩
+  covers fn f b i w c _ _ _ _ no := ⟨_, exact_of no⟩
   own fn f b i w c x l _ _ _ _ root h := by
     refine ⟨c.steps.map placed, ?_, fun j _ => ⟨c.steps.map placed, ?_, rfl⟩⟩
     · rw [(exact_some h).2, root]
@@ -329,12 +364,26 @@ theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (at_ :
       rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
         ((rd.param, ⟨.refParam rd.param, []⟩) :: own)).map placed from steps_of h]
       exact kept_shapes _ _ _
+  called gn g gb k site f b i paths a e l l' _ _ _ _ _ _ _ _ _ _ h h' := by
+    refine ⟨_, exact_of (p := { a with steps := a.steps ++ e.steps.map (substStep f.boundary site.args) }) ?_⟩
+    rw [List.any_append, (exact_some h').1, Bool.false_or, List.any_map]
+    have no : e.steps.any RStep.isBelow = false := (exact_some h).1
+    rw [← no]
+    refine congrArg (e.steps.any ·) (funext fun s => ?_)
+    cases s <;> rfl
+  passed gn g gb k site paths a l hg hb _ hk arg ha h := by
+    rw [(exact_some h).2]
+    exact (plain_arg plain hg hb hk arg ha).1
+  opened gn g gb k site paths a s hg hb _ hk arg ha root := ((plain_arg plain hg hb hk arg ha).2 s root).elim
   selfTail gn g gb k site facts hg hb hk direct := tail_self tails hg hb hk direct
 
-theorem direct_resolves : PathsResolveByStep (program callsDirect) usual := resolves (by decide +kernel) _
-theorem through_resolves : PathsResolveByStep (program callsThrough) usual := resolves (by decide +kernel) _
+theorem direct_resolves : PathsResolveByStep (program callsDirect) usual :=
+  resolves (by decide +kernel) (by decide +kernel) _
+theorem through_resolves : PathsResolveByStep (program callsThrough) usual :=
+  resolves (by decide +kernel) (by decide +kernel) _
 
-theorem tailing_resolves : PathsResolveByStep tailingProgram usual := resolves (by decide +kernel) _
+theorem tailing_resolves : PathsResolveByStep tailingProgram usual :=
+  resolves (by decide +kernel) (by decide +kernel) _
 
 /-- A reading that resolves the length of the window the call passes to that of
 another window. -/
@@ -396,7 +445,7 @@ def drifting : Realization FTy Pt :=
   { usual with states := fun fn i =>
       { usual.states fn i with resolve := fun p => if i == 0 then exact p else exact (otherField p) } }
 
-example : PathsResolveByStep reader usual := resolves (by decide +kernel) _
+example : PathsResolveByStep reader usual := resolves (by decide +kernel) (by decide +kernel) _
 
 example : ¬ PathsResolveByStep reader drifting := by
   intro h
@@ -541,7 +590,12 @@ def positionsKept : Bool :=
                 (at_.steps.drop a.steps.length).map fun (s : StepR FTy) => s.syms.map (r.val b.before b.frame)).getD false
         | _ => false
 
-/-- `CoversApart` of the running frame, its three clauses. -/
+/-- `Sel.Outside`: what `x` selects lies nowhere below `w`, and is no range of
+its elements. -/
+def outside (w : Place) (x : Sel) : Bool :=
+  (!w.covers x.storage || w == x.storage) && x.base?.all fun b => b.toPlace != w
+
+/-- `CoversApart` of the running frame, its four clauses. -/
 def coversApart (m : Machine Pt) : Bool :=
   (top m).all fun fr => (r.site fr.point).any fun (fn, i) => (boundaryOf prog fn).any fun self =>
     let covers := (comparedCovers self).filterMap fun (w, c) => match (r.states fn i).resolve c with
@@ -554,7 +608,13 @@ def coversApart (m : Machine Pt) : Bool :=
             (x.reach.all fun a => y.base?.all fun b => !a.covers b) &&
             y.reach.all fun a => x.base?.all fun b => !a.covers b) &&
         (List.range (p.steps.length + 1)).all fun n => (standing m.store fr.act (p.take n)).all fun z =>
-          !y.holds z.storage)) &&
+          !y.holds z.storage) &&
+      match q.steps.getLast? with
+      | some (.part _ part) => !part.holdsLast ||
+        ((standing m.store fr.act (q.take (q.steps.length - 1))).all fun z => z.base?.isSome ||
+          (List.range (p.steps.length + 1)).all fun n => (p.steps.take n).any StepR.isNamed ||
+            (standing m.store fr.act (p.take n)).all (outside z.storage))
+      | _ => true) &&
     self.row.all fun e => e.cat != .writes || (rootSel m.store fr.act (.refParam e.root)).all fun u =>
       (u.places ++ (u.base?.map RunBase.toPlace).toList).all fun p => match p.root with
         | .constant _ => false
@@ -773,6 +833,15 @@ theorem made : call.Made twiceFn.boundary (usual.states "f" 0) (fun _ => 3) (sto
     show (chosen y).root = .binding "a"
     unfold chosen
     split <;> rfl⟩
+  plain y l h := by
+    rw [(exact_some h).2]
+    show PlainSteps ((chosen y).steps.map placed)
+    unfold chosen
+    split
+    · intro t mem
+      cases List.mem_singleton.mp mem
+      rfl
+    · exact fun t mem => by cases mem
   cells := rfl
   rooted a l h := by
     rw [(exact_some h).2]

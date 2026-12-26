@@ -205,6 +205,32 @@ theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m
   · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp he
     exact quiet z hz
 
+/-- A step into a running machine that is neither one of strand `s` nor the
+host's production for it adds no event that ends a reference through a root `s`
+can read, or puts one there. -/
+theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
+    (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (other : src ≠ .strand s)
+    (away : src ≠ .host s) (found : m.strand? s = some st) (busy : st.frames ≠ []) :
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
+  cases src with
+  | strand t =>
+    have ne : s ≠ t := fun e => other (by rw [e])
+    have step' : stepBy R.code R.env m t = some m' := step
+    obtain ⟨z, foundT⟩ : ∃ z, m.strand? t = some z := by
+      obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit step'
+      obtain ⟨z, hz, _⟩ := (stepStrand_next_shape raw).2.1
+      exact ⟨z, hz⟩
+    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
+  | host t =>
+    have ne : s ≠ t := fun e => away (by rw [e])
+    obtain ⟨new, trace, apart⟩ :=
+      (OtherStrands.production_quiet reach (ExitHistory.recording reach) step ne found).events
+    exact ⟨new, trace, fun e he => (apart e he).1⟩
+  | terminate =>
+    have ended := terminate_ended step
+    rw [live] at ended
+    cases ended
+
 /-- A step into a running machine of a source that is not strand `s` puts no
 reference into a binding of an activation of `s`. -/
 theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
@@ -680,8 +706,8 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  exact plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites h.contexts.follow
-    h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
+  exact plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites h.contexts.follow h.rows.texts
+    (codeRealizes h.accepts h.ownership free) reach st
     (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
 
 /-- Two machines of an execution hold the same at every named constant. -/

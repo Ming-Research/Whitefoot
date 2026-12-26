@@ -24,7 +24,7 @@ theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) 
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (joins : JoinsAndHeaders) (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
-    (roots : InvariantRootsLive) (invariants : InvariantsReadThere)
+    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere)
     (returns : ReturnsReadThere) : ClauseReadsAvailable := by
   intro covered formed R w permits src env h free m prior so
   exact {
@@ -32,7 +32,7 @@ theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : Other
       ClauseReads.reads_at_entry h.reads h.laws so.execution (h.ownership.counted free) here formed same meets⟩
     toReturnReads := returns covered formed typed others rows R w permits src env h free m prior so
     toInvariantReads :=
-      invariants covered formed typed others rows joins (ways covered formed typed) references referents roots R w
+      invariants covered formed typed others rows joins (ways covered formed typed) references referents calls roots R w
         permits src env h free m prior so }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
