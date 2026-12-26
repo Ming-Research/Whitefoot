@@ -51,28 +51,27 @@ jobs:
       - run: sudo apt-get update > /dev/null && sudo apt-get install -y gdb > /dev/null
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Stacks
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1200
         run: |
-          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run > "$RUNNER_TEMP/out.txt" 2>&1 || { tail -50 "$RUNNER_TEMP/out.txt"; exit 1; }
-          bin=$(grep -oE '\(.*deps/[^)]*\)' "$RUNNER_TEMP/out.txt" | tail -1 | tr -d '()')
-          case "$bin" in /*) ;; *) bin="$PWD/$([ -e "$bin" ] && echo "$bin" || echo "compiler/$bin")" ;; esac
-          cd compiler
-          pids=()
-          for test in an_equality_past_the_ceiling a_requirement_past_the_ceiling a_postcondition_past_the_ceiling; do
-            timeout 600 "$bin" "$test" > "$RUNNER_TEMP/$test.txt" 2>&1 &
-            pids+=($!)
-          done
-          for at in 30 90 240; do
-            sleep $at
-            for pid in $(pgrep -f "deps/.*past_the_ceiling"); do
-              echo "== after $at more: $(tr '\0' ' ' < /proc/$pid/cmdline)"
-              sudo gdb -p "$pid" -batch -ex 'thread apply all bt 45' 2>/dev/null | grep -E '^#' | cut -c1-230 || true
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- value_equality past_the_ceiling > "$RUNNER_TEMP/out.txt" 2>&1 &
+          running=$!
+          for at in $(seq 1 70); do
+            sleep 10
+            kill -0 $running 2>/dev/null || break
+            for pid in $(pgrep -f "value_equality past_the_ceiling" || true); do
+              case "$(readlink /proc/$pid/exe)" in *whitefoot*) ;; *) continue ;; esac
+              case "$at" in *0|*5) ;; *) continue ;; esac
+              echo "== at $at: $(readlink /proc/$pid/exe) $(grep VmRSS /proc/$pid/status)"
+              sudo gdb -p "$pid" -batch -ex 'thread apply all bt -40' 2>/dev/null | grep -E '^(#|Thread)' | cut -c1-200 || true
+              sudo gdb -p "$pid" -batch -ex 'thread apply all bt 30' 2>/dev/null | grep -E '^(#|Thread)' | cut -c1-200 || true
             done
           done
-          for pid in "${pids[@]}"; do wait "$pid" || true; done
-          for test in an_equality_past_the_ceiling a_requirement_past_the_ceiling a_postcondition_past_the_ceiling; do
-            echo "== $test"; cut -c1-1500 "$RUNNER_TEMP/$test.txt" | head -60
-          done
+          wait $running || true
+          grep -E '^test |panicked|test result' -A3 "$RUNNER_TEMP/out.txt" | cut -c1-600 | tail -80
+          tail -5 "$RUNNER_TEMP/out.txt"
   halo:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -112,6 +111,7 @@ jobs:
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::draft_rules::tests::probe1955::library -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|panicked' -A12 "$RUNNER_TEMP/out.txt" | head -80; }
           grep -oE 'PROBE .*' "$RUNNER_TEMP/out.txt" | cut -c1-4000
   firn:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

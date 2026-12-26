@@ -3,7 +3,8 @@
 The question: whether the new checker, reading the contract and row a function
 parameter states, decides every function that calls one, and what the three
 forms that stop at a compiler limit need. Main at c9f4f7f1c, judged under
-`RuleSet::Draft`. The trial code is not on main; its commits are named by run.
+`RuleSet::Draft`. The trial's commits are named by run; the sections on
+bindings and subscripts give what the change that followed does.
 
 ## Calls through a function parameter
 
@@ -38,8 +39,7 @@ entry). The study of `driver::tests::shortcut_study`, which judges the fact
 sources under the active rules, reaches them and proves neither postcondition
 (`../downstream-gaps/README.md`, runs 51538659372 and 51557240617);
 `../downstream-gaps/probes/18-formal-ensures.wf` is the smallest program. The
-trial was not run on them, nor on Firn's binding `FirnCommands`, whose module
-is one of the refused.
+trial was not run on them; the change was, below.
 
 The draft derives the two invariants of the kept pair without their steps.
 With the steps deleted from the two sources all 136 functions are decided and
@@ -79,11 +79,11 @@ draft stops at the product's formation. `forall ...: a^[k] != b` over
 `Option<u32>` is refused by the active rules at RANGE-1, as is `a^ unchanged`
 in an interface member's postcondition.
 
-The plan for the product, by reading the draft: at a symbolic instance a
+The product, as built: at a symbolic instance a
 product by a constant expression over const generics [REL-2] is a term, one
 for every order and grouping of its factors. A body's exact product by a const
 generic gets `r == n * x` over that term, beside the hull of its operands'
-intervals that OP-17 gives now. Its domain is to be derived where either way
+intervals that OP-17 gives now. Its domain is derived where either way
 proves it: the relation over the term, or the four products of the interval
 endpoints. Taking the relation alone, as OP-17 does for a literal, would lose a
 proof the draft has today: `c * x` is linear in `x`, while `n * x` is one term
@@ -97,20 +97,37 @@ Two ways were left out:
 - distributing where both factors are sums: the terms double at each factor of
   `(n + 1) * (m + 1) * ...`.
 
-## Not tried
+## A binding judged as one call
 
-The implication between a parameter's contract and the actual's [REL-6], range
-clauses in either contract, the product as a term, and a payload disequality
-in a range clause.
+What the change does: `judge_supplied` (`check/behavior/supplied.rs`) judges a
+body with the formal's signature, requirements and postconditions that calls
+the actual once with its own parameters. It owes the actual's requirements at
+the call and the formal's postconditions, with their reads, at the exit. Range
+clauses enter as in any call. A failure is REL-6 at the binding's entry, the
+interface member or the argument.
 
-Item 1855's branch, which item 1946's holds, already judges a contract through
-one body that calls its own declaration (`analysis_form/self_call.rs`) and
-keeps an interface member's contract in a table of its own
-(`ContractTable::take_declaration`), both read at ef6e99985. It asks only
-whether the clauses contradict each other: it poses neither the call's
-requirements nor the postconditions at the exit, which a binding needs. A range
-clause in a parameter's or member's contract is still refused at RANGE-1 there
-(`check/behavior/contracts.rs:330-385`).
+- The draft's ledger: 4594 entries judged, 0 failed, 0 unsupported (run
+  51902610785 on 7bbcf6afc). Before the change, a binding with a range clause
+  in either contract was unsupported.
+- Halo at the pinned commit 555dac4f9, with the effect rows of 5 files put in
+  the draft's order (the same run): 881 function instances are decided, 880
+  accepted, `prepare_inner` among them. The one rejected is `move_results`, as
+  before the change, and no binding is.
+- Firn at the pinned commit, by the study under the active rules (the same
+  run): both checkers answer 19019 records and the new checker leaves none
+  unanswered. The postconditions of `answer_call` and `answer_call_entries`,
+  the two that rested on a function parameter, are proved. What it does not
+  prove is listed in `../downstream-gaps/README.md` and calls no function
+  parameter.
+- The draft refuses Firn's `scripting` and `commands` before their functions
+  are judged, so its bindings `FirnCommands` and `ScriptCommands` are not
+  judged in place. The compiler test
+  `function_parameters::a_function_that_writes_many_places_keeps_the_lengths_it_promises`
+  copies the two members' contracts and rows and is accepted.
+
+`grow_vector_truncate` and `priority_queue_sift_sink_indexed` are accepted with
+their one `use` step each removed, which item 480 has to do at the switch: the
+active rules need the steps.
 
 ## Against the draft's fourth condition of FN-4
 
@@ -154,13 +171,22 @@ which decides no verdict (`draft_acceptance.rs::clause_kind`).
 
 ## A contract read inside a subscript, passed on
 
-`requires a^[rows^[i].len].len <= 3_u64` stops as `CompositeValues` where the
-caller passes places below its own reference parameters on (item 1841, the
+`requires a^[rows^[i].len].len <= 3_u64` stopped as `CompositeValues` where the
+caller passed places below its own reference parameters on (item 1841, the
 program "two literal rows, the outer rows passed on" of
-`contract_subscript_corners.rs`; standard library and downstream programs hold
-none, run 51531124033). From reading the code: the contract-read footprint
-states a position only where it is a constant, a value parameter or an integer
-that no subscript or measure selects (`stated_position` in
-`check/contract_reads.rs`). At any other position the path ends with the
-clause's stop, and the question whether the caller names the place [EFF-5,
-clause 1], or the formal does [FN-4], returns that stop.
+`contract_subscript_corners.rs`; standard library and downstream programs held
+none, run 51531124033). The contract-read footprint stated a position only
+where it is a constant, a value parameter or an integer that no subscript or
+measure selects.
+
+It now also states a position that is one read, of an integer or a measure, at
+positions stated in the same way (`computed_position` in
+`check/contract_reads.rs`), in the form a range clause's positions already
+have. The pair judgment of a call, the caller's own contract [EFF-5, clause 1]
+and the formal's [FN-4] compare it by its whole path. The program is accepted,
+and with the caller's contract naming another row it is EFF-5 (run
+51902610785).
+
+A position that is a sum of reads, holds a payload or lies below a page still
+stops there as unsupported: two sums of the same values may be written in
+different orders, and the comparison is by form.

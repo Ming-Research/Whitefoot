@@ -191,7 +191,7 @@ fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
         ("", AT_MOST, Some("FN-4")),
         (AT_MOST, AT_MOST, None),
         ("  requires a^[b^[i].len].len <= 4_u64;\n", AT_MOST, Some("REL-6")),
-        ("  requires a^[b^[0_u64].len].len <= 3_u64;\n", AT_MOST, Some("FN-4")),
+        ("  requires b^[0_u64].len < a^.len;\n    requires a^[b^[0_u64].len].len <= 3_u64;\n", AT_MOST, Some("FN-4")),
         (RESULT, "", Some("REL-6")),
         (RESULT, "  ensures r == 0_u64;\n", None),
     ] {

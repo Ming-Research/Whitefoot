@@ -23,15 +23,15 @@ closing them changed over the corpus and these programs.
 
 Everything only the active checker proves or permits, or the new one does not answer, over
 the three programs with the present rules (2026-12-24, run
-51557240617). No obligation
+51557240617; `eval` is from run 51902610785, and unproved since `afd2dcac3`,
+`../checking-growth/README.md`). No obligation
 the active checker refutes is proved by the new one. "Rewrite" is a change of the program;
 "Forms to rewrite at the switch" gives each, and says which can be made now.
 
 | Program | Function | Obligation | Belongs to |
 |---|---|---|---|
 | Firn, Halo | `move_results` | the domain of `dest + i`; the bound of the subscript `[d]` | rewrite, now |
-| Firn | `answer_call` | the postcondition: the log is no shorter than at entry | #1955: the contract of a function-kind parameter |
-| Firn | `answer_call_entries` | the postcondition: `slots` keeps its length | #1955 |
+| Firn | `eval` | `invariant aligned`, `restore_access_entries`' requirement (two), `answer_call_entries`' requirement | bind one object in the `atomic` |
 | Firn | `run_del` | `&slots^[at]` | bind one object in the `atomic` |
 | Firn | `run_exists` | `invariant aligned`, `invariant group_offset`, `refresh_access_at`'s requirement, `log_group_commit`'s requirement | bind one object in the `atomic` |
 | Firn | `run_msetnx` | `invariant aligned`, `invariant group_offset`, `refresh_access_at`'s requirement (two), `&slots^[rank]`, `invariant stored_group_offset`, `log_group_commit`'s requirement | bind one object in the `atomic` |
@@ -213,8 +213,10 @@ of what #1704 had left open:
   With the first stated as an equality `17-wrap-wrap` is accepted and
   `classify_n_text` is proved (run 51538659372).
 - `answer_call` and `answer_call_entries`: each returns after a call through a
-  function-kind parameter, whose contract the new checker does not read
-  (`Unsupported::FormalContract`); `18-formal-ensures` shows it (run 51538659372).
+  function-kind parameter, whose contract the new checker did not read;
+  `18-formal-ensures` shows it (run 51538659372). It reads it since item 1955, and
+  both postconditions are proved (run 51902610785,
+  `../formal-contracts/README.md`).
 - `match_all`'s loop, and the other loops only the active checker permits: the
   permission is judged without the fact sources, so the exact products that keep
   the ranges apart are unknown. With the sources read, no loop of the three
