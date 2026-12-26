@@ -728,8 +728,10 @@ theorem idle' {X : CellPart} (hX : X ∈ o.parts) (out : X ∉ joinedParts n'.st
     · rw [← S.runs.once.acts]
       exact (S.alone _).mpr ((own_acts S.run (a := (x.id, 0)) (Lineage.self _)).mp (first_live S.run))
     · rw [← S.keys_left] at stored
-      exact CopyEntries.stored_joined inside (.inr ⟨key, sub, _, by rw [S.ends']; exact
-        List.mem_append_right _ List.mem_cons_self, stored⟩)
+      have last : ((x.id, 0) : ActId) ∈ ended o n' := by
+        rw [S.ends']
+        exact List.mem_append_right _ List.mem_cons_self
+      exact CopyEntries.stored_joined inside (.inr ⟨key, sub, _, last, stored⟩)
 
 /-- What the member leaves of a part: of what the reductions before it leave
 there, what the run `varied` holds in its copy. -/

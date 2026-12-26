@@ -146,7 +146,7 @@ theorem reduceNoneParts (y : StrandId) (r : StrandReach) (s : Store) (cs : List 
 /-- Without a member the join combines the cells that are one place alone. -/
 theorem parts_none {s : Store} {cells : List Cell} {x : CellPart} (h : x ∈ joinedParts s [] 0 cells) :
     x.In cells ∧ x.sub = [] :=
-  ⟨joinedParts_in h, (CopyEntries.joined_stored h).resolve_right fun ⟨_, _, _, none, _⟩ => List.not_mem_nil none⟩
+  ⟨joinedParts_in h, (CopyEntries.joined_stored h).resolve_right fun ⟨_, _, _, absent, _⟩ => List.not_mem_nil absent⟩
 
 /-- Reducing the copies of no member succeeds and keeps the store. -/
 theorem reduceNone (y : StrandId) (r : StrandReach) (cells : List Cell) (m : Machine P)
