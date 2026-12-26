@@ -292,7 +292,7 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
         simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed_
         obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed_
         simpa using (names _ (List.mem_of_getElem? place)).1
-      obtain ⟨u, hu, rfl⟩ := from_
+      obtain ⟨u, hu, _, rfl⟩ := from_
       have formedActs := formedEach _ (List.mem_of_getElem? input) st at_
       obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedActs u hu
       have grown := Grows.acts laws (wf _ _ at_) formedActs
