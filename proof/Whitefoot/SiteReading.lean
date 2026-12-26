@@ -47,24 +47,30 @@ deriving instance DecidableEq for Member
 /-! ## Places -/
 
 /-- Where a reference variable keeps an offset its formation captured: the
-slot of its place that `after` more path components follow. -/
+slot of its place that `after` more path components follow, or, of a run, the
+first of its elements or the one after its last. -/
 inductive HeldPart where
   | slot (after : Nat)
+  | first
+  | stop
   deriving DecidableEq, Repr
 
-/-- What an element's offset is: a literal; the value the binding `root` holds
+/-- What an element's offset, or an end of a range, is: a literal; the value the binding `root` holds
 where the statement at `here` begins; or, of a reference variable `holder` that
 the member finds formed, the value `root` had where the statement at `formed`
-formed it, which the variable keeps in its part `part` [REF-1]. -/
+formed it, which the variable keeps in its part `part` [REF-1]. An offset among
+the elements of a run is counted in the run that the variable `within` holds. -/
 inductive SiteOffset where
   | lit (n : Nat)
   | value (root : String) (here : SPos)
   | captured (root : String) (formed : SPos) (holder : String) (part : HeldPart)
+    (within : Option String)
   deriving DecidableEq, Repr
 
-/-- Whether an offset is one a formation before the member captured. -/
-def SiteOffset.isCaptured : SiteOffset → Bool
-  | .captured .. => true
+/-- Whether the member's own run reads an offset; a literal and a captured one
+are what they are at its launch. -/
+def SiteOffset.isRead : SiteOffset → Bool
+  | .value .. => true
   | _ => false
 
 /-- A place a site's view names: a root and its steps, a binding by the name
@@ -135,7 +141,7 @@ def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List S
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
   | .owned (.int ..) | .owned .unit => true
-  | .owned t => t == Ty.bool || t == exitStatusTy || (arrayOf? (.owned t)).isSome
+  | .owned t => t == Ty.bool || t == exitStatusTy || (elementOf? (.owned t)).isSome
   | _ => false
 
 /-- The position of a field in its struct, where one struct of the source alone
@@ -177,7 +183,7 @@ def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
     | _, _, _ => false
 
 /-- The place a reference variable of the source refers to, as a place. -/
-def referentOf (x : Tok) : Tree := .node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]]
+def referentPlaceOf (x : Tok) : Tree := .node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]]
 
 /-- Where a `let` gives the binding `r` the reference it holds, and the place
 that refers to: the one it borrows, or the referent of the reference variable it
@@ -191,7 +197,7 @@ def formedFrom (f : SourceFn) (r : String) : Option (SPos × Tree) :=
       let value : Option Tree := rhs.bind fun t => t.kids.find? (·.prod == "expr")
       match value with
       | some (.node _ [.node "atom" [.node "borrow_expr" [_, q]]]) => some (p, q)
-      | some (.node _ [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]]) => some (p, referentOf x)
+      | some (.node _ [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]]) => some (p, referentPlaceOf x)
       | _ => none
 
 /-- How many components of a path a field or an element step selects. -/
@@ -200,22 +206,50 @@ def stepWidth : StepR String → Nat
   | .index .. => 2
   | _ => 0
 
-/-- Where a reference variable formed for a place of these steps keeps the
-place's offset `n`. -/
-def capturedPart (n : Nat) (steps : List (StepR String)) : Option HeldPart :=
+/-- Whether a step selects a run of elements. -/
+def selectsRun : StepR String → Bool
+  | .range .. => true
+  | _ => false
+
+/-- Where a reference variable keeps offset `n` of the place it was formed for,
+which has these steps, and the variable that holds the run the offset is
+counted in, if it is counted in one. The borrow wrote the last `own` steps, below the referent
+of the variable `through` where it goes through one. The variable keeps no
+offset counted in a run that the borrow itself forms. -/
+def capturedPart (through : Option String) (own n : Nat) (steps : List (StepR String)) :
+    Option (HeldPart × Option String) :=
   (steps.findIdx? (·.syms.contains (.at n))).bind fun k =>
     let after := steps.drop (k + 1)
+    let within : Option (Option String) :=
+      if (steps.take k).getLast?.any selectsRun then
+        if k + own == steps.length then through.map some else none
+      else some none
     match steps[k]? with
-    | some (.index ..) => if after.all isPlain then some (.slot (after.map stepWidth).sum) else none
+    | some (.index ..) => if after.all isPlain then within.map (HeldPart.slot (after.map stepWidth).sum, ·) else none
+    | some (.range _ lo _) =>
+      if after.isEmpty then within.map (if lo == .at n then HeldPart.first else HeldPart.stop, ·) else none
     | _ => none
 
-/-- The place a borrow at `formed` names, as the variable `holder` it formed
-keeps it: each offset the borrow evaluated is one the variable captured. The
-offsets of a reference the borrow goes through stay that variable's. -/
-def ResolvedPlace.heldBy (q : ResolvedPlace) (holder : String) (formed : SPos) : Option ResolvedPlace :=
+/-- The reference variable that a place written at a position of a function goes
+through, if it goes through one, and how many steps it writes below that
+variable's referent or its base. -/
+def writtenBelow (f : SourceFn) (p : SPos) (t : Tree) : Option String × Nat :=
+  match t.kids with
+  | .node "pbase" [.leaf x] :: s :: rest =>
+    if isReferentStep s then ((scopeAt f p).lookup x.text, rest.length) else (none, rest.length + 1)
+  | _ => (none, 0)
+
+/-- The place `borrowed` that a borrow at `formed` names, as the variable
+`holder` it formed keeps it: each offset the borrow evaluated is one the
+variable captured. The offsets of a reference the borrow goes through stay that
+variable's. -/
+def ResolvedPlace.heldBy (q : ResolvedPlace) (f : SourceFn) (holder : String) (formed : SPos) (borrowed : Tree) :
+    Option ResolvedPlace :=
+  let (through, own) := writtenBelow f formed borrowed
   let kept : SiteOffset × Nat → Option SiteOffset := fun (o, n) =>
     match o with
-    | .value root _ => (capturedPart n q.place.steps).map (SiteOffset.captured root formed holder)
+    | .value root _ => (capturedPart through own n q.place.steps).map fun (part, within) =>
+        SiteOffset.captured root formed holder part within
     | _ => some o
   (q.offsets.zipIdx.mapM kept).map fun offsets => { q with offsets }
 
@@ -256,12 +290,21 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
       (fieldIndex c.src x.text).bind fun i =>
         selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.field i]⟩, offsets := q.offsets } rest
     | [.leaf _, a, .leaf _] =>
-      match q.ty.bind arrayOf?, c.offsetOf p a with
-      | some (e, _), some o =>
+      match q.ty.bind elementOf?, c.offsetOf p a with
+      | some e, some o =>
         selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.index arrayCell (.at q.offsets.length)]⟩,
                         offsets := q.offsets ++ [o], ty := some (.owned e) } rest
       | _, _ => none
-    | _ => none
+    | _ =>
+      match q.ty.bind elementOf?, rangeEnds? s with
+      | some e, some (lo, hi) =>
+        match c.offsetOf p lo, c.offsetOf p hi with
+        | some l, some h =>
+          let n := q.offsets.length
+          selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.range arrayCell (.at n) (.at (n + 1))]⟩,
+                          offsets := q.offsets ++ [l, h], ty := some (.owned (.run false e)) } rest
+        | _, _ => none
+      | _, _ => none
 
 /-- The place a `place` node at a position names. Through a reference it is
 below the target of a parameter, or below the place the variable was formed from
@@ -286,11 +329,12 @@ def readPlace : Nat → SPos → Tree → Option ResolvedPlace
             else if c.f.refParams.contains r then
               c.selectSteps p { place := ⟨.refParam r, []⟩, ty := (c.tys.lookup r).bind fun
                 | .ref (.one u) => some (.owned u)
+                | .ref (.run paged e) => some (.owned (.run paged e))
                 | _ => none } rest
             else
               (formedFrom c.f r).bind fun (q, borrowed) =>
                 (readPlace fuel q borrowed).bind fun from_ =>
-                  (if c.inner.contains r then some from_ else from_.heldBy r q).bind fun from_ =>
+                  (if c.inner.contains r then some from_ else from_.heldBy c.f r q borrowed).bind fun from_ =>
                     c.selectSteps p from_ rest
           else
             match c.tys.lookup r with
@@ -417,7 +461,7 @@ reference it names was formed from. -/
 def referredPlace (p : SPos) (a : Tree) : Option ResolvedPlace :=
   match a.kids with
   | [.node "borrow_expr" [_, t]] => c.placeAt p t
-  | [.node "place" [.node "pbase" [.leaf x]]] => c.placeAt p (referentOf x)
+  | [.node "place" [.node "pbase" [.leaf x]]] => c.placeAt p (referentPlaceOf x)
   | _ => none
 
 /-- The callee's effect row with each entry's reference parameter replaced by

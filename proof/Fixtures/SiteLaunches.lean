@@ -177,10 +177,11 @@ theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 ele
       decide +kernel
     obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
     exact ⟨u, mem, beq_iff_eq.mp same⟩
-  · intro i o at_ captured
-    have none_ : element.offsets.all (fun o => !o.isCaptured) = true := by decide +kernel
-    have own := List.all_eq_true.mp none_ o (List.mem_of_getElem? at_)
-    simp [captured] at own
+  · intro i o at_ given
+    have read : element.offsets.all SiteOffset.isRead = true := by decide +kernel
+    have own := List.all_eq_true.mp read o (List.mem_of_getElem? at_)
+    rw [given] at own
+    cases own
   · decide +kernel
   · intro i o at_ _
     have within : i < element.offsets.length := (List.getElem?_eq_some_iff.mp at_).1

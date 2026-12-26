@@ -22,6 +22,11 @@ iterations of a loop have two values of its binder, one below the other. Which
 of the two is lower a certificate says, by its names' order [PAR-3]; without one
 each order is asked, and the answer is yes when both give it [PAR-2].
 
+Steps below two ranges are compared only where the ranges are one [OWN-7], that
+is where their ends are values that [STATE-3] makes one with no proof. Each end
+has a key for that (`valueKey`), and two offsets of one key have one symbol
+(`sameOffsets`).
+
 `separate` is OWN-7's `judgeLoc` with these answers, so that the premise of
 part L12's race statement that says so (`SeparatesAsOwn7`) holds of it by its
 definition, for every source.
@@ -36,9 +41,16 @@ namespace Kernel
 
 /-! ## The state two members are compared in -/
 
-/-- The symbols of the first member's places and of the second's, apart. -/
-def siteSide (second : Bool) : Sym → Sym
-  | .at n => .at (2 * n + if second then 1 else 0)
+/-- The symbols of the first member's place and of the second's, apart but where
+`same` gives, for an offset of the second's, one of the first's that is the same
+value. -/
+def siteSide (same : List (Option Nat)) (second : Bool) : Sym → Sym
+  | .at n =>
+    if second then
+      match same[n]? with
+      | some (some i) => .at (2 * i)
+      | _ => .at (2 * n + 1)
+    else .at (2 * n)
   | .header l h r p e => .header (2 * l + if second then 1 else 0) h r p e
 
 /-- The prefix of the names one member's own values have. -/
@@ -219,7 +231,7 @@ def certifiedOn (f : SourceFn) (path : List SoloMember) : Option CertifiedAt :=
 where the reference was formed. -/
 def SiteOffset.value? {σ : StateSetting} (fn : String) (states : List (SPt × State σ)) : SiteOffset → Option String
   | .lit _ => none
-  | .value r p | .captured r p _ _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
+  | .value r p | .captured r p _ _ _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
 
 /-- The points of the member where it evaluates the offsets of a place. -/
 def SitePlace.points (p : SitePlace) : List SPt :=
@@ -237,6 +249,95 @@ def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
   else if p.fn == q.fn then of p p.path q.path
   else none
 
+/-! ## Offsets that are one value -/
+
+/-- What makes a value of a state the one it is, for [STATE-3]: a literal; one
+row's result at operands, in either order where the row takes them so; the
+read of a version the launch has along one path; or a value the launch has
+(`shared`). Two values with one key are one value, with no proof. It is
+none of a value of its own, as a binder is, and of one this reading does not
+follow (`unfollowed`). Each part begins with its kind and the number of what
+follows, so that no two values have one key by their spelling. -/
+def valueKey {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Option (List String)
+  | 0, _ => none
+  | fuel + 1, x =>
+    let x := here.canon x
+    let known := if shared x then some ["launch", x] else none
+    match (here.node? x).map (·.kind) with
+    | some (.val (.lit (.int bits signed n))) => some ["literal", toString bits, toString signed, toString n]
+    | some (.val (.row r args)) =>
+      (args.mapM (valueKey shared here fuel)).map fun ks =>
+        let ks := if σ.commutes r then ks.mergeSort fun a b => a == b || decide (a < b) else ks
+        "row" :: r :: toString ks.length :: ks.flatten
+    | some (.val (.read ver path)) =>
+      if !shared ver then known
+      else
+        let step : SStep → Option (List String) := fun
+          | .field f => some ["field", f]
+          | .payload v f => some ["payload", v, f]
+          | .index i => (valueKey shared here fuel i).map ("index" :: ·)
+        (path.mapM step).map fun ks => "read" :: ver :: toString ks.length :: ks.flatten
+    | _ => known
+
+/-- Whether a value may be one with another though it has no key: something it
+is made of is no value the launch has and none this reading follows, as a
+join's is. A value of its own is one with no other. -/
+def unfollowed {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Bool
+  | 0, _ => true
+  | fuel + 1, x =>
+    let x := here.canon x
+    !shared x &&
+      match (here.node? x).map (·.kind) with
+      | some (.val (.lit (.int ..))) | some (.val .own) => false
+      | some (.val (.row _ args)) => args.any (unfollowed shared here fuel)
+      | _ => true
+
+/-- What the launch of a site gives each member, with the binder's value and
+version left out, which each iteration has its own of. -/
+def SitePair.sharedAt (prm : RowParams) (src : Source) (s : SitePair) : Option (String → Bool) :=
+  (s.launch prm src).map fun (launch, binder) x =>
+    launch.has x && !(binder.any fun (v, ver) => x == v || x == ver)
+
+/-- What `f` says of the value of an offset of a place, in the state the
+offset is evaluated in. -/
+def SiteOffset.valueWith {A : Type} (prm : RowParams) (src : Source) (p : SitePlace)
+    (f : (String → Bool) → State (siteStateSetting src) → Nat → String → A) (o : SiteOffset) : Option A := do
+  let g ← src.fn? p.fn
+  let s : SitePair := { f := g, first := p.path, second := p.path }
+  let shared ← s.sharedAt prm src
+  let states := s.states prm src false
+  let at_ ← match o with
+    | .value _ q | .captured _ q _ _ _ => some q
+    | .lit _ => none
+  let here ← states.lookup { fn := p.fn, pos := at_ }
+  return f shared here (here.nodes.length + 1) (← o.value? p.fn states)
+
+/-- The key of an offset of a place (`valueKey`). -/
+def SiteOffset.key (prm : RowParams) (src : Source) (p : SitePlace) (o : SiteOffset) : Option (List String) :=
+  match o with
+  | .lit n => some ["literal", toString 64, toString false, toString (n : Int)]
+  | _ => (o.valueWith prm src p valueKey).join
+
+/-- Whether a place goes through a range. -/
+def SitePlace.ranged (p : SitePlace) : Bool := p.place.steps.any selectsRun
+
+/-- For each offset of the second of two places, the first offset of the first
+one that is the same value, if one is. It is read only of two places through
+ranges: at any other step OWN-7's judgment separates nothing by it. -/
+def sameOffsets (prm : RowParams) (src : Source) (p q : SitePlace) : List (Option Nat) :=
+  if p.ranged && q.ranged then
+    let keys := p.offsets.map (SiteOffset.key prm src p)
+    q.offsets.map fun o => (o.key prm src q).bind fun k => keys.findIdx? (· == some k)
+  else []
+
+/-- Whether an end of a range of a place may be one value with another though it
+has no key (`unfollowed`). -/
+def rangeUnfollowed (prm : RowParams) (src : Source) (p : SitePlace) : Bool :=
+  p.place.steps.any fun
+    | .range _ lo hi => p.offsets.zipIdx.any fun (o, i) =>
+        (lo == .at i || hi == .at i) && (o.valueWith prm src p unfollowed).getD (o matches .value .. | .captured ..)
+    | _ => false
+
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
 where one has no value, or where a captured one's is none the launch's state
 has. A literal needs no name. -/
@@ -246,7 +347,7 @@ def nameOffsets {σ : StateSetting} (shared : String → Bool) (second : Bool) (
     match o with
     | .lit _ => some st
     | _ => (o.value? p.fn states).bind fun v =>
-      let known := shared v || !o.isCaptured
+      let known := shared v || o.isRead
       let v := if shared v then v else sideTag second ++ v
       if known && st.isVal v then some (boundTo st (SitePair.offsetName second i) v) else none
 
@@ -320,8 +421,8 @@ def siteAnswers (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p
 /-! ## Separation -/
 
 /-- The cells of the types of the places this file resolves: an `Array`, whose
-subscript selects slot `i` [TYPE-12], and every other, of which nothing is
-said. -/
+subscript selects slot `i` [TYPE-12] and whose ranges are runs of those slots
+[REF-4], and every other, of which nothing is said. -/
 def siteCells : TypeCells String where
   copy := fun _ => false
   dropStatus := fun _ => .unavailable
@@ -330,7 +431,7 @@ def siteCells : TypeCells String where
   elem := fun t => if t == arrayCell then some "element" else none
   window := fun _ => false
   subscript := fun _ => directSubscript
-  rangeKind := fun _ => none
+  rangeKind := fun t => if t == arrayCell then some .contiguous else none
   pageSize := fun _ => 0
   segmentExtent := fun _ _ _ => none
   segmented := fun _ => false
@@ -342,15 +443,16 @@ def siteCells : TypeCells String where
 /-- The location a view's place names. -/
 def SitePlace.loc (p : SitePlace) : Loc String := .path p.place
 
-/-- OWN-7's judgment of two places of two members, each side's symbols its own,
-by answers to its questions. -/
-def separatedBy (answers : Query String → Bool) (p q : SitePlace) : Bool :=
-  judgeLoc siteCells answers (p.loc.mapSyms (siteSide false)) (q.loc.mapSyms (siteSide true)) == .disjoint
+/-- OWN-7's judgment of two places of two members by answers to its questions,
+each side's symbols its own but for the offsets that are one value
+(`sameOffsets`). -/
+def separatedBy (same : List (Option Nat)) (answers : Query String → Bool) (p q : SitePlace) : Bool :=
+  judgeLoc siteCells answers (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true)) == .disjoint
 
 /-- Whether the one derivation separates two places [OWN-7, PAR-1], with the
 relations of a certificate where one is given [PAR-3]. -/
 def siteSeparate (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) : Derived :=
-  if separatedBy (siteAnswers prm src ask p q) p q then .proved else .unproved
+  if separatedBy (sameOffsets prm src p q) (siteAnswers prm src ask p q) p q then .proved else .unproved
 
 /-! ## Certificates -/
 
@@ -457,7 +559,7 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun rels => siteSeparate prm src (some rels)
   steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src)).getD noSteps
-  basis := fun p q => separatedBy
+  basis := fun p q => separatedBy (sameOffsets prm src p q)
     (answered src p q fun r => (pairState prm src true p q false).any fun st => basisDecides st (.rel r)) p q
   identity := fun _ _ => false
   body := fun _ => []
@@ -510,8 +612,9 @@ def omits {σ : StateSetting} (shared : String → Bool) (launch here : State σ
 
 /-- Whether the reading of two places of two iterations is not all the draft
 has to compare them with: two parameters the row does not separate, a state or
-a value that is not formed, or a state that leaves out something of the
-offsets (`omits`). -/
+a value that is not formed, an end of a range that may be one value with another
+(`rangeUnfollowed`), or a state that leaves out something of the offsets
+(`omits`). -/
 def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
   if p.place.root != q.place.root then !rowSeparates src p q
   else if p.offsets.isEmpty && q.offsets.isEmpty then false
@@ -526,6 +629,7 @@ def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
           | some (v, ver) => [v, ver]
           | none => []
         (pairState prm src true p q false).isNone ||
+          (p.ranged && q.ranged && (rangeUnfollowed prm src p || rangeUnfollowed prm src q)) ||
           [(p, false), (q, true)].any fun (x, second) =>
             let states := s.states prm src second
             x.points.any fun at_ => (states.lookup at_).all fun here =>
