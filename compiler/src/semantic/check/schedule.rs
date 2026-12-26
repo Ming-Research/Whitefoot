@@ -595,6 +595,10 @@ impl Checker<'_, '_> {
                 }
             }
         }
+        let reused = &self.analysis;
+        self.types.judge_contracts(functions, callees, &contracts, &supplied_definitions, |index| {
+            selected(index) && judged.is_none_or(|judged| judged[index]) && !reused.analysis_reused(index)
+        })?;
         Ok(schedule)
     }
 

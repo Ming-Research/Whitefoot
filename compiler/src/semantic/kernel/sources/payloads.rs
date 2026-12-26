@@ -1006,12 +1006,36 @@ pub(crate) fn name_reads(
         let entry = entry.map(|at| (at, &mut at_entry));
         for (at, evaluated) in std::iter::once((point, &mut at_point)).chain(entry) {
             let binder = Binder::Body { at, results: None };
+            if matches!(read.root, Root::Apply(_)) && !written_in_present(state, binder, &read, text)? {
+                continue;
+            }
             if let Some(value) = binder.resolve_in(state, &read, evaluated)? {
                 walk.named.entry((value, at)).or_insert_with(|| text.clone());
             }
         }
     }
     Ok(())
+}
+
+/// Whether `text`, which writes the operation `read` applies, names it by the
+/// state at `binder`'s point: each value it is over holds there what it held
+/// at the version the relation reads.
+fn written_in_present(state: &mut State<'_>, binder: Binder<'_>, read: &Read, text: &str) -> Result<bool, StateFailure> {
+    if text.contains("entry(") {
+        return Ok(false);
+    }
+    let mut reads = Vec::new();
+    read_reads(read, &mut reads);
+    for below in reads.iter().filter(|below| below.version == Version::Entry) {
+        let present = Read {
+            version: Version::AtPoint,
+            ..below.clone()
+        };
+        if binder.resolve(state, below)? != binder.resolve(state, &present)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Keeps, for a goal of the call at the instruction `guarded`, the text of
@@ -1557,13 +1581,25 @@ fn spell_side(
         parts.push(if *coefficient == Num::ONE {
             spelled
         } else {
-            format!("{} * {}", literal(ty, coefficient), grouped(spelled))
+            format!("{} * {}", side_literal(ty, coefficient), grouped(spelled))
         });
     }
     if !constant.is_zero() || parts.is_empty() {
-        parts.push(literal(ty, constant));
+        parts.push(side_literal(ty, constant));
     }
     Ok(parts.join(" + "))
+}
+
+/// A constant of a comparison's side as a literal of `ty`, or of a 64-bit
+/// type where `ty` does not hold it: a comparison is of integers, whatever
+/// their types [REL-2].
+fn side_literal(ty: Option<IntegerType>, value: &Num) -> String {
+    let holds = |ty: &IntegerType| {
+        let (least, greatest) = integer_range(*ty);
+        value.small().is_some_and(|value| (least..=greatest).contains(&value))
+    };
+    let wide = [IntegerType::U64, IntegerType::I64];
+    literal(ty.filter(holds).or_else(|| wide.into_iter().find(holds)), value)
 }
 
 /// `text`, a value's spelling, as one factor of a larger expression: in

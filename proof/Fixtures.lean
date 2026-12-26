@@ -8,6 +8,7 @@ import Fixtures.KeyReads
 import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
+import Fixtures.ReferenceTable
 import Fixtures.MapScans
 import Fixtures.FragmentRelations
 import Fixtures.Examples
@@ -90,6 +91,7 @@ import Fixtures.Lowering
 import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
+import Fixtures.LaunchPlaces
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
@@ -221,6 +223,7 @@ import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.JoinPartBounds
+import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
@@ -260,8 +263,10 @@ import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.SiteViews
+import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
+import Fixtures.LaunchConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting
@@ -273,16 +278,21 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
+import Fixtures.OperationSites
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.StartedArguments
+import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
+import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards

@@ -127,6 +127,7 @@ import Whitefoot.StateSummaries
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Values
@@ -242,6 +243,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
+import Whitefoot.LaunchPlaces
 import Whitefoot.SourceSitesFormed
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
@@ -646,6 +648,7 @@ import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
 import Whitefoot.HandlePremises
 import Whitefoot.HandlePremiseForms
+import Whitefoot.SourceHandles
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Strands
@@ -880,6 +883,10 @@ import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
+import Whitefoot.OpProof.JudgedDomain
+import Whitefoot.OperandViews
+import Whitefoot.StateProof.OperandViews
+import Whitefoot.StateProof.DomainAtom
 import Whitefoot.Interfaces
 import Whitefoot.Boundary
 import Whitefoot.RelLink
@@ -1221,6 +1228,8 @@ import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.ViewsProof.DuringCall
+import Whitefoot.LaunchPlacesProof
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
@@ -1248,6 +1257,9 @@ import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
+import Whitefoot.DescribeProof.Runs
+import Whitefoot.DescribeProof.StartedCalls
+import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
@@ -1259,6 +1271,7 @@ import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
+import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
@@ -1272,6 +1285,9 @@ import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.StateProof.JudgedViews
+import Whitefoot.DescribeProof.Transfers
+import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
 
