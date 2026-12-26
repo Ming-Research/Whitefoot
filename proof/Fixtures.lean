@@ -300,6 +300,7 @@ import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
+import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.HiddenSlots

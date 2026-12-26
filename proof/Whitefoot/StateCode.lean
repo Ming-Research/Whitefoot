@@ -467,6 +467,19 @@ def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode
     return .range b es ks
   | .owned _ => none
 
+/-- The roots whose version holds the reference value `ref`, each with that
+version: the value is the read of the whole version, or the version was given
+it. -/
+def State.holdersOf {σ : StateSetting} (st : State σ) (ref : String) : List (String × String) :=
+  let x := st.canon ref
+  st.roots.filter fun (_, ver) =>
+    (match st.node? x with
+     | some ⟨_, .val (.read u []), _⟩ => u == ver
+     | _ => false) ||
+    (match st.node? ver with
+     | some ⟨_, .ver (.value y), _⟩ | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => x == y
+     | _ => false)
+
 /-- A named reference uses the history and content of its binding.
 A parent still held as a temporary can instead have its capture in
 the valuation alone. The live binding in the history must have captured
@@ -481,13 +494,7 @@ private def validReferenceSource {σ : StateSetting} (st : State σ) (a : Arriva
       if temporary && stored.isNone then
         (σ.rangeBinding a.history p.root).any fun (b, es, ks) => sameHeld (some (.range b es ks)) held
       else sameHeld stored held
-  let sources := st.roots.filter fun (_, ver) =>
-    (match st.node? x with
-     | some ⟨_, .val (.read u []), _⟩ => u == ver
-     | _ => false) ||
-    (match st.node? ver with
-     | some ⟨_, .ver (.value y), _⟩ | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => x == y
-     | _ => false)
+  let sources := st.holdersOf ref
   if sources.isEmpty then valid ref allowTemporary else sources.any fun r => valid r.1 false
 
 /-- Whether a valid binding holds the reference value: the binding from which

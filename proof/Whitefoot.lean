@@ -1259,6 +1259,7 @@ import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
+import Whitefoot.WriteActs
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.DuringCall

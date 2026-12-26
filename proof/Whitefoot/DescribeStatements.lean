@@ -3,6 +3,7 @@ import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRootTypes
+import Whitefoot.WriteActs
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -924,7 +925,9 @@ that chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
-permission.
+permission. `writes` says that chapters 7 and 9 list each write the acts make
+through a reference (`WriteActsListed`; #762), without which neither the validity
+of that reference nor the row's entry for the write says anything of the act.
 `lengths` is the limit on lookups beside a measure (`LookupLengthsRead`), which
 #2070 removes; only the proof of `CallWritesApart` may use it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
@@ -942,6 +945,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
   lengths : LookupLengthsRead (R.setting src) (R.source src) (R.functions src) = true
+  writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf (R.bodies src)
+    (writtenPaths (R.functions src) (R.nodeStates src) w.views)
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/
