@@ -24,6 +24,34 @@ open ReadyArrivalsProof
 
 namespace DescribeProof
 
+/-! ## The machines from the start -/
+
+section Machines
+
+variable {P : Type}
+
+/-- The machine at an index from the start, with those before it. -/
+theorem machine_at : ∀ (ms : List (Machine P)) (i : Nat) (n : Machine P), (fromStart ms)[i]? = some n →
+    ∃ more before, ms = more ++ n :: before ∧ before.length = i
+  | [], i, n, h => by simp [fromStart] at h
+  | m :: rest, i, n, h => by
+    have e : fromStart (m :: rest) = fromStart rest ++ [m] := by simp [fromStart]
+    have len : (fromStart rest).length = rest.length := by simp [fromStart]
+    rw [e, snoc_get, len] at h
+    by_cases lt : i < rest.length
+    · rw [ite_eq_left lt] at h
+      obtain ⟨more, before, eq, size⟩ := machine_at rest i n h
+      exact ⟨m :: more, before, by rw [eq]; rfl, size⟩
+    · rw [ite_eq_right lt] at h
+      by_cases last : i = rest.length
+      · rw [ite_eq_left last] at h
+        cases h
+        exact ⟨[], rest, rfl, last.symm⟩
+      · rw [ite_eq_right last] at h
+        cases h
+
+end Machines
+
 /-! ## One record of the list -/
 
 section Lists
@@ -544,22 +572,21 @@ theorem execution_suffix : ∀ (ms : List (Machine P)) (n : Machine P) (later : 
     · exact execution_suffix (m0 :: before) n later (execution_tail ex).2 shorter
 
 omit [BEq P] in
-/-- The row by which an activation left the machine `made`, where the strand
-arrives in the newest machine: a machine after `made` does not keep its
-record. -/
-theorem left_row {m : Machine P} {prior : List (Machine P)} (ex : Execution c env (m :: prior)) {s : StrandId}
+/-- The machine after `made`, by which an activation left its point, does not
+keep the strand's record, where the strand arrives in the newest machine. -/
+theorem left_changed {m : Machine P} {prior : List (Machine P)} (ex : Execution c env (m :: prior)) {s : StrandId}
     {act : ActId} {made : Machine P} {earlier : List (Machine P)} {f g : Frame P}
     (left : LeftFrom prior s act made earlier g)
     (arrives : ∃ a ∈ arrivalsAt (fromStart (m :: prior)) prior.length, a.strand = s ∧ a.frame = f)
-    {st : Strand P} (running : made.strand? s = some st) :
-    ∃ store events ctl, execRow st.reach (Code.rowAt c g.point g.act) made.store [] = .ok store events ctl := by
+    (live : m.ended = none) :
+    ∃ n from_, (n :: made :: earlier) <:+ (m :: prior) ∧ stepAt c env made from_ = some n ∧ n.ended = none ∧
+      ¬ n.strand? s = made.strand? s := by
   obtain ⟨sub, ready, act_, last⟩ := left
   have size : earlier.length + 1 < (m :: prior).length := by
     have := sub.length_le
     simp only [List.length_cons] at this ⊢
     omega
   obtain ⟨n, sub', from_, step⟩ := next_machine (m :: prior) made earlier ex (sub.trans (List.suffix_cons _ _)) size
-  have reach := newest_reached (execution_suffix (m :: prior) made earlier ex (sub.trans (List.suffix_cons _ _)))
   have exn := execution_suffix (m :: prior) n (made :: earlier) ex sub'
   rcases List.suffix_cons_iff.mp sub' with eq | shorter
   · injection eq with en ep
@@ -576,7 +603,7 @@ theorem left_row {m : Machine P} {prior : List (Machine P)} (ex : Execution c en
       exact ha
     have changed := arrival_changes (strandIds_nodup (newest_reached exn)) ha
     rw [as_] at changed
-    exact row_ran reach step (mem_stepArrivals ha).1 ready running changed
+    exact ⟨n, from_, sub', step, live, changed⟩
   · have after : n.ended = none := by
       have size' : (made :: earlier).length + 1 < (m :: prior).length := by
         have := shorter.length_le
@@ -584,11 +611,24 @@ theorem left_row {m : Machine P} {prior : List (Machine P)} (ex : Execution c en
         omega
       obtain ⟨_, _, _, step'⟩ := next_machine (m :: prior) n (made :: earlier) ex sub' size'
       exact running_of_stepAt step'
-    refine row_ran reach step after ready running fun same => ?_
+    refine ⟨n, from_, sub', step, after, fun same => ?_⟩
     have keeps : Ready n s g := by
       obtain ⟨_, st', hs, rest⟩ := ready
       exact ⟨after, st', by rw [same]; exact hs, rest⟩
     exact last n (made :: earlier) shorter (Nat.lt_succ_self _) g act_ keeps
+
+omit [BEq P] in
+/-- The row by which an activation left the machine `made`, where the strand
+arrives in the newest machine. -/
+theorem left_row {m : Machine P} {prior : List (Machine P)} (ex : Execution c env (m :: prior)) {s : StrandId}
+    {act : ActId} {made : Machine P} {earlier : List (Machine P)} {f g : Frame P}
+    (left : LeftFrom prior s act made earlier g)
+    (arrives : ∃ a ∈ arrivalsAt (fromStart (m :: prior)) prior.length, a.strand = s ∧ a.frame = f)
+    (live : m.ended = none) {st : Strand P} (running : made.strand? s = some st) :
+    ∃ store events ctl, execRow st.reach (Code.rowAt c g.point g.act) made.store [] = .ok store events ctl := by
+  obtain ⟨n, from_, _, step, after, changed⟩ := left_changed ex left arrives live
+  exact row_ran (newest_reached (execution_suffix (m :: prior) made earlier ex
+    (left.1.trans (List.suffix_cons _ _)))) step after left.2.1 running changed
 
 end Left
 

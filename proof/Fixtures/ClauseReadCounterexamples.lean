@@ -377,7 +377,7 @@ theorem fails_unlisted :
   intro h
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) edge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
     through (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
-  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat; cases hb; cases hn; cases mem
   · cases hat; cases hb; cases hn; cases mem
 
@@ -387,7 +387,7 @@ theorem holds_listed :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => (by cases hr), fun h entering last hp => (by cases hp)⟩
   match i with
   | i + 1 => simp [edge] at hr
   | 0 =>
@@ -399,7 +399,32 @@ theorem holds_listed :
     have : u = through := by simpa using hu'
     subst this
     cases hx
-    exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_singleton.2 rfl⟩
+    exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_singleton.2 rfl, declares_none _ _⟩
+
+/-! Chapter 7 refuses no read of a name that a body does not declare with the
+mode of its type, so the premise asks for the mode too. -/
+
+/-- The state has a value of type `u64` for the binding `r`. -/
+def typed : Cx :=
+  { nodes := [{ name := "v", kind := .val .own, ty := RelProbe.u64 }], roots := [("r", "v")], names := [("r", "r")] }
+
+def valueEdge : Arrive cx :=
+  { src := start, choice := none,
+    reads := [{ input := (SPt.of start, []), clauses := [.rel (.cmp .eq (.name "r") (.name "r"))] }] }
+
+def valueCode : SrcCode cx := { table := [], nexts := [], order := [], arrivals := [((start, next), [valueEdge])] }
+
+theorem fails_other_mode :
+    ¬ InvariantReadsListed valueCode (fun _ => some typed) [] nodeOf
+      (InBody.listing InBody.ended 3 [{ place := B "r" }]).prog := by
+  intro h
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) valueEdge (List.mem_singleton.2 rfl)).1 0 _ rfl typed rfl
+    ⟨[], "r", .name "r", none⟩ (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, -, mode⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    exact absurd (mode .own rfl "r" rfl).1 (by decide)
+  · cases hat; cases hb; cases hn; cases mem
 
 /-! `invariant low: x == x { use (r^ <= 3_u64); }` in the place of that
 invariant: its relation reads only the live binding `x`, and its step reads
@@ -431,7 +456,7 @@ theorem fails_without_step :
     simp
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) stepEdge (List.mem_singleton.2 rfl)).1 0 site rfl both rfl
     through mem_ (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
-  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
@@ -447,7 +472,7 @@ theorem holds_with_step :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => (by cases hr), fun h entering last hp => (by cases hp)⟩
   match i with
   | i + 1 => simp [stepEdge] at hr
   | 0 =>
@@ -460,10 +485,10 @@ theorem holds_with_step :
     rcases hu' with rfl | rfl
     · have at_ : both.names.lookup "x" = some "x" := by decide
       obtain rfl := Option.some.inj (at_.symm.trans hx)
-      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_self⟩
+      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_self, declares_none _ _⟩
     · have at_ : both.names.lookup "r" = some "r" := by decide
       obtain rfl := Option.some.inj (at_.symm.trans hx)
-      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self⟩
+      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self, declares_none _ _⟩
 
 -- The body that leaves the step out is accepted, and the one that lists it is
 -- refused.
@@ -514,7 +539,7 @@ theorem holds_between :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => (by cases hr), fun h entering last hp => (by cases hp)⟩
   match i with
   | i + 1 => simp [betweenEdge] at hr
   | 0 =>
@@ -527,7 +552,7 @@ theorem holds_between :
     have at_ : (named.applyAll [.leave "t"]).names.lookup "r" = some "r" := by decide
     obtain rfl := Option.some.inj (at_.symm.trans hx)
     refine Or.inr ⟨0, 4, _, _, { place := via "r", left := 1 }, rfl, rfl, rfl, List.mem_singleton.2 rfl, rfl,
-      Or.inr ⟨[["t"], ["k"]], rfl, ?_, ?_⟩⟩
+      declares_none _ _, Or.inr ⟨[["t"], ["k"]], rfl, ?_, ?_⟩⟩
     · show ∀ xs ∈ [["t"]], ∀ x ∈ xs, x ∈ ["t"]
       decide
     · show ∀ xs ∈ [["k"]], ∀ x ∈ xs, x ∉ ["t"]
@@ -538,7 +563,7 @@ theorem fails_before_both :
   intro h
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) betweenEdge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
     through (List.mem_cons_self) (by intro b hb; cases hb) "r" (by decide) (by intro e; cases e)
-  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, judged⟩
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, -, judged⟩
   · cases hat
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn

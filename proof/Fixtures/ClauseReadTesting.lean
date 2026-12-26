@@ -17,7 +17,9 @@ asks is compared with the draft's own rules, not with the model's output:
   multiplicities among them [PRF-1], but no bound variable and not the binder
   of the loop whose header it is;
 - a read is refused where the binding is moved [OWN-17] or the reference it goes
-  through has ended [REF-2].
+  through has ended [REF-2];
+- a counted loop's header reads both endpoints and the binder at each of its
+  inputs, whatever the invariants read [STATE-5].
 
 Each program has its bodies beside it, with the reads those rules give. The
 premise asks for exactly these reads: none is missing, and without any one of
@@ -44,13 +46,22 @@ def placeIs (p : RPlace T) (x : String) (through : Bool) : Bool :=
 def nodeAt (prog : OwnProgram T) (at_ : Option (Nat × Nat)) : Option (Node T) :=
   at_.bind fun (i, j) => (prog[i]?).bind (·.nodes[j]?)
 
+/-- `Declares`, decided. -/
+def declared (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool)
+    (mode : Option BindMode) : Bool :=
+  mode.isNone || (referentBinding x).isNone && (mode == some .ref) == through &&
+    (at_.bind fun (i, _) => (prog[i]?).bind fun b => (b.decl? x).map (·.2)) == mode
+
 /-- `ReadBefore`, decided. -/
-def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool) : Bool :=
-  (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through && r.after == 0 && r.left == 0
+def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool)
+    (mode : Option BindMode) : Bool :=
+  declared prog at_ x through mode &&
+    (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through && r.after == 0 && r.left == 0
 
 /-- `ReadAfter`, decided. -/
-def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (gone : List String) (x : String) (through : Bool) : Bool :=
-  (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
+def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (gone : List String) (x : String) (through : Bool)
+    (mode : Option BindMode) : Bool :=
+  declared prog at_ x through mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
     ((n.evs.all (fun | .scopeExit _ => false | _ => true) && r.after == n.evs.length && r.left == 0) ||
       match n.evs[r.after]? with
       | some (.scopeExit scopes) => (scopes.take r.left).all (·.all gone.contains) &&
@@ -63,17 +74,30 @@ def pointText (p : SourcePt) : String := s!"{p.pos}.{p.phase}"
 def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf : SourcePt → Option (Nat × Nat))
     (prog : OwnProgram T) : List Asked :=
   let missing := fun (edge : String) (i : Nat) (r : ReadSite σ) (counter : Option String)
-      (listed : String → Bool → Bool) =>
+      (listed : String → Bool → Option BindMode → Bool) =>
     match stateAt c (fun _ _ => false) r.input.1 with
     | none => [(edge ++ " has no state", i, "", false)]
     | some st => r.readUses.filterMap fun u =>
       if u.scope.any (·.var == u.root) then none else
       ((st.applyAll r.input.2).names.lookup u.root).bind fun x =>
-        if counter == some x || listed x u.selection.isSome then none else some (edge, i, x, u.selection.isSome)
+        if counter == some x || listed x u.selection.isSome ((st.applyAll r.input.2).modeOf x) then none
+        else some (edge, i, x, u.selection.isSome)
   ((c.arrivals.flatMap fun (e, edges) => edges.flatMap fun a =>
       let edge := s!"{pointText e.1}>{pointText e.2}"
-      (a.reads.zipIdx.flatMap fun (r, i) => missing edge i r (a.counterAt i) fun x t =>
-        before prog (nodeOf e.2) x t || after prog (nodeOf e.1) (a.goneBy i) x t) ++
+      (a.reads.zipIdx.flatMap fun (r, i) => missing edge i r (a.counterAt i) fun x t m =>
+        before prog (nodeOf e.2) x t m || after prog (nodeOf e.1) (a.goneBy i) x t m) ++
+      (match a.passes with
+        | none => []
+        | some (h, _, last) => match stateAt c (fun _ _ => false) last.1 with
+          | none => [(edge ++ " has no state", 0, "", false)]
+          | some st =>
+            let st := st.applyAll last.2
+            let i := a.reads.length - 1
+            (h.endpoints.filterMap st.names.lookup ++
+                (h.counted.map (·.next)).toList.filter fun x => (st.rootVer x).isSome).filterMap fun x =>
+              if before prog (nodeOf e.2) x false (st.modeOf x) ||
+                after prog (nodeOf e.1) (a.goneBy i) x false (st.modeOf x) then none
+              else some (edge, i, x, false)) ++
       a.afterHeader.flatMap fun r => missing (edge ++ " after the header") 0 r a.counter (before prog (nodeOf e.2))) ++
     fns.flatMap fun f => c.entryReads.flatMap fun (g, rs) =>
       if g == f.name then rs.zipIdx.flatMap fun (r, i) =>
@@ -157,6 +181,12 @@ def j := binderName "j" [4, 0, 1, 0]
 def t := binderName "t" [4, 0, 1, 0, 0]
 def e := binderName "e" [6]
 
+/-- The endpoints of the two loops, each in a binding of its own. -/
+def lower := hiddenName "lower" [4]
+def upper := hiddenName "upper" [4]
+def low := hiddenName "lower" [4, 0, 1]
+def high := hiddenName "upper" [4, 0, 1]
+
 def ps : List (SPos × Nat) :=
   [([0], 0), ([1], 0), ([2], 0), ([4], 0), ([4], 2), ([4, 0, 1], 0), ([4, 0, 1], 2), ([4, 0, 1, 0, 0], 0),
     ([4, 0, 1], 3), ([4, 0, 1], leavePhase 1), ([4], 3), ([4], leavePhase 1), ([6], 0), ([7], 0)]
@@ -166,31 +196,34 @@ loop's body, and `ended` what follows the inner loop. -/
 def body (deep ended : List (Ev T)) : Lowered := {
   prog := [{
     locals := [(x, "u64", .own), (y, "u64", .own), (r, "u64", .ref), (i, "u64", .own), (j, "u64", .own),
-      (t, "u64", .own), (e, "u64", .own), ("c", "bool", .own)],
+      (t, "u64", .own), (e, "u64", .own), ("c", "bool", .own), (lower, "u64", .own), (upper, "u64", .own),
+      (low, "u64", .own), (high, "u64", .own)],
     nodes := [
       nd [.init x (.leaf (lit (u 1)))] [1],
       nd [.init y (.leaf (lit (u 2))), .init "c" (.leaf (lit (bool false)))] [2],
       nd [.formRef r (B x)] [3],
-      nd [.init i (.leaf (lit (u 0)))] [4],
+      nd [.init lower (.leaf (lit (u 0))), .init upper (.leaf (lit (u 2))), .init i (.leaf (lit (u 0)))] [4],
       nd [.branch (B "c")] [5, 11] none (some i),
-      nd [.init j (.leaf (lit (u 0)))] [6],
+      nd [.init low (.leaf (lit (u 0))), .init high (.leaf (lit (u 2))), .init j (.leaf (lit (u 0)))] [6],
       nd [.branch (B "c")] [7, 9] none (some j),
       nd ([.init t (.leaf (bare (B j)))] ++ deep ++ [.scopeExit [[t]]]) [8],
       nd [] [] (some 6),
-      nd (ended ++ [.scopeExit [[j]]]) [10],
+      nd (ended ++ [.scopeExit [[j, high, low]]]) [10],
       nd [] [] (some 4),
-      nd [.scopeExit [[i]]] [12],
+      nd [.scopeExit [[i, upper, lower]]] [12],
       nd [.init e (.leaf (bare (B y)))] [13],
       nd [.scopeExit [[x, y, r, e, "c"]]] [14],
       nd [retStatus 0] []] }] }
 
 /-- The reads in the order of the invariants: `first`, `outer`, `enters`,
 `inner`, `deep`, `ends` and `last`. `inner` reads the binder `i` of the loop
-around it, and not its own `j`. -/
+around it, and not its own `j`. After them what the two headers count by. -/
 def reads : List (Nat × ClauseRead T) :=
   [(3, { place := via r }), (4, { place := via r }), (4, { place := B y }), (5, { place := B i }),
     (6, { place := B i }), (7, { place := B t, after := 1 }), (7, { place := B j, after := 1 }),
-    (9, { place := B i, left := 1 }), (12, { place := via r })]
+    (9, { place := B i, left := 1 }), (12, { place := via r }),
+    (4, { place := B lower }), (4, { place := B upper }), (4, { place := B i }),
+    (6, { place := B low }), (6, { place := B high }), (6, { place := B j })]
 
 def asked : List Asked :=
   [("[2].0>[4].0", 0, r, true),
@@ -201,7 +234,10 @@ def asked : List Asked :=
     ("[4, 0, 1].3>[4, 0, 1].2", 0, i, false),
     (s!"[4, 0, 1].{leavePhase 1}>[4].3", 0, i, false),
     ("[4].3>[4].2", 0, r, true), ("[4].3>[4].2", 0, y, false),
-    (s!"[4].{leavePhase 1}>[6].0", 0, r, true)]
+    (s!"[4].{leavePhase 1}>[6].0", 0, r, true)] ++
+  ["[4].0>[4].2", "[4].3>[4].2"].flatMap (fun edge => [lower, upper, i].map fun b => (edge, 0, b, false)) ++
+  ["[4, 0, 1].0>[4, 0, 1].2", "[4, 0, 1].3>[4, 0, 1].2"].flatMap fun edge =>
+    [low, high, j].map fun b => (edge, 0, b, false)
 
 #eval report "counted loops" (differencesOf text "main" ps (body [] []) reads asked)
 
@@ -270,6 +306,13 @@ def body (target : String) : Lowered := {
       nd [.scopeExit [[c, "b"], ["p", "q"]]] [9],
       nd [retUnit] []] }] }
 
+/-- The body with `x` declared in the other mode. -/
+def otherMode (L : Lowered) (x : String) : Lowered :=
+  { L with prog := L.prog.map fun b =>
+    let flip := (List.map fun (y, t, m) => (y, t, if y == x then (if m == .own then .ref else .own) else m) :
+      List (String × T × BindMode) → List (String × T × BindMode))
+    { b with params := flip b.params, locals := flip b.locals } }
+
 /-- `enters`; `both` and `mid` where the innermost block ends, before and after
 `t` leaves scope; `mid` where that block is not entered; `other`, the only
 thing in its block; and `joined`. -/
@@ -300,6 +343,15 @@ def needed (target : String) : List String :=
 
 #eval report "blocks, the reference set to c" (needed "c")
 #eval report "blocks, the reference set to t" (needed "t")
+
+-- The premise asks that each binding read is declared as its type is: as a
+-- reference or not [TYPE-12].
+#eval report "blocks, a mode that is not the type's" (
+  match DeclaredPlaces.treeOf (text "c") with
+  | none => ["the source does not parse"]
+  | some tree => ["p", "q", s, t, c].filter fun x =>
+      (unlisted (codeOf tree) (readSource tree).fns (points "look" ps)
+        (otherMode (withReads (body c) reads) x).prog).isEmpty)
 
 -- `q` refers to the binding `c`, which outlives `mid`, or to `t`, which does
 -- not [REF-2, STOR-3]. Only a step of `mid`'s certificate reads it [PRF-1].

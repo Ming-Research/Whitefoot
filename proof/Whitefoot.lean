@@ -1273,6 +1273,10 @@ import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.RootsSites
+import Whitefoot.DescribeProof.ClauseReads.RootsHeld
+import Whitefoot.DescribeProof.ClauseReads.RootsJudged
+import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
@@ -1291,6 +1295,7 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later
