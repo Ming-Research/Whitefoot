@@ -732,7 +732,7 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
     (good : Joins.Good (RowBinding.StateRoot d.b) a) (B : Bridge d gone p s u prior acc)
     (plain : holderOf d.context p = none → .deref ∉ p.steps) {q : RPlace Ty} (root : q.root = p.root)
     (through : holderOf d.context q = holderOf d.context p) (self : q = p ∨ ∃ i, q.steps.getLast? = some (.measure i))
-    {sa : SAccess Ty} (place : sy.place = some q) (locs : sa.locs = resolve a q)
+    {sa : SAccess Ty} (place : sa.place = some q) (locs : sa.locs = resolve a q)
     (under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {y : Access}
     (makes : Makes d u acc y sa) {h : Held} (get : u.get? y.place = some h) {t : Ty} (ty : d.b.placeTy d.tc q = some t)
     (nb : q.steps.getLast? ≠ some (.measure Layout.bounds)) : ∃ v, h = .owned v ∧ fitsTy d.tc t v = true := by
@@ -897,7 +897,9 @@ theorem compared_apart (En : d.Entered) (F : BoundaryFacts d pre s trace prior) 
   obtain ⟨l, hl, sl⟩ := RowComparison.operand (c := d.context) weak shared plainq (held validq) hy
   obtain ⟨r, hr, sr⟩ := RowComparison.operand (c := d.context) weak shared plainp (held validp) hx
   have comparisons : RowComparisons d.context d.val d.entry s d.f.act := fun p q _ _ answer px qy =>
-    groundedComparison (extra := []) F.apart (by simpa [RPlace.extend] using Ju.grounds p q answer)
+    groundedComparison (extra := []) F.apart (by
+      rw [show q.extend ([] : List (StepR Ty)) = q by simp [RPlace.extend]]
+      exact Ju.grounds p q answer)
       (fun _ _ _ _ cover _ => by simpa [RPlace.extend] using cover) px qy
   have facts : RowComparison.Facts d.context.tc d.context.proves d.val d.entry s d.f.act :=
     ⟨En.bodies.cells, F.wellFormed, Ju.answers _ (KeyVals.refl _), fun _ _ _ _ ha hx hy =>
@@ -914,12 +916,15 @@ theorem not_emptied {T W : Place} {h : Held} (put : s.put T none = some u) (get 
     refine Bool.eq_false_iff.mpr fun cover => ?_
     obtain ⟨root, path⟩ := ov_covers_iff.mp cover
     have none_ : W.path = [] := by
-      cases steps : W.path with
+      clear root path cover
+      obtain ⟨R, steps⟩ := W
+      cases steps with
       | nil => rfl
       | cons i rest =>
-        have get := get
-        simp only [Store.get?, steps] at get
-        split at get <;> simp at get
+        exfalso
+        cases top : u.root? R with
+        | none => simp [Store.get?, top] at get
+        | some v => cases v <;> simp [Store.get?, top] at get
     rw [none_, List.prefix_nil] at path
     have same : W = T := congr (congrArg Place.mk root) (none_.trans path.symm)
     rw [same, StateProof.get?_put_self put] at get
