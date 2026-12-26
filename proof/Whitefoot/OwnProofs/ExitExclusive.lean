@@ -233,6 +233,13 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             · rw [hgn]
               exact ⟨hf.2, hf.2⟩
             · exact own_head (f' := { f with point := resume }) hFf rfl rfl g hg
+          | tail entry args rel =>
+            rw [tail_strands hss, hM1s]
+            refine hinv.set (st := st) rfl fun g hg => ?_
+            rcases List.mem_cons.mp hg with hgn | hg
+            · rw [hgn]
+              exact ⟨hf.2, hf.2⟩
+            · exact hFf g (List.mem_cons_of_mem _ hg)
           | ret r =>
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · rw [h2, hM1s]

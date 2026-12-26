@@ -5,8 +5,8 @@ import Whitefoot.OwnProofs.ExitHoldRow
 
 A call pushes a frame at the first node of the callee, whose label is closed; the
 caller's frame is moved to its resume point with the label it had. A return pops the
-frame, which is open at no statement because a return is no quiet event, and a start
-makes a strand whose one frame is at the first node of its function.
+frame, which is open at no statement because a return is no quiet event, a self-tail
+transfer does both, and a start makes a strand whose one frame is at the first node of its function.
 -/
 
 namespace Kernel
@@ -124,7 +124,7 @@ theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List
     exact same g.act x (hopen g hg x ho)
   have sh' : stackHolding R m₂.store st'.frames st'.holding := by
     rw [hfr', hh']
-    exact sh_push (by exact hentry) hcb sh2
+    exact sh_enter (by exact hentry) hcb sh2
   have hnew : ∀ a x, Pr R m₂ a x → Pr R m a x := by
     intro a x hp
     obtain ⟨y, hy, hpy⟩ := hp
@@ -250,6 +250,73 @@ theorem ret_inv {r : List Owned} {K : Machine P → Prop} (reach : R.ReachedWith
       exact ⟨f2, by rw [S.hfr]; exact List.mem_cons_of_mem _ hf2, hd⟩
     exact set_inv hinv S.hmem hs hid same hprS hda sh' (wr_run hmode') (wl_run hmode')
       (pn_nil (by rw [hp']; exact S.hpend0))
+
+/-- A self-tail transfer replaces its frame, which is open at no statement, by
+one at the function's first node, whose label is closed. The releases it queues
+are of bindings of the activation it replaces [FN-10]. -/
+theorem tail_inv {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    {s : StrandId} {es' : List RowEvent} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es' (.tail entry args rel))
+    (S : RowStep R m st f callers u (.tail entry args rel) M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+      (.tail entry args rel) accs eff = .next m₂ e) : HoldInv R m₂ := by
+  have h2 := tail_strands hss
+  rw [S.hM1s] at h2
+  obtain ⟨st', hs, hid, hfr', hmode', hh', hp'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
+      st'.id = st.id ∧
+      st'.frames = ({ point := entry, act := (f.origin, (M1.counts f.origin).acts),
+                      dests := f.dests, origin := f.origin } : Frame P) :: callers ∧
+      st'.mode = .run ∧ st'.holding = st.holding ∧
+      st'.pending = st.pending ++ (rel.map fun (p, w) => (st.reached p, w)).map
+        (fun (p, w) => Pending.release p w) ++ [Pending.drop f.act] :=
+    ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
+  have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
+  have hentry : R.nodeOf entry = some (fn, 0) := S.rf.edge.2
+  have hnoopen : ∀ x, ¬ OpenAt R f x := fun x ho =>
+    (S.rf.tail entry args rel rfl).2 x (openAt_node S.rf.point S.rf.body ho).2
+  have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
+    intro a x hp
+    have hc := tail_same (r := .binding a x) hss fun y heq => by
+      obtain ⟨y0, hy0, g, hg, hact, _⟩ := hp
+      exact act_ne_called reach hy0 hg f.origin (by rw [hact, (Root.binding.inj heq).1, S.hM1c])
+    rw [S.hM1] at hc
+    exact (S.roots a x hp).1.trans hc
+  have sh0 := hinv.sh st S.hmem
+  rw [S.hfr] at sh0
+  have sh' : stackHolding R m₂.store st'.frames st'.holding := by
+    rw [hfr', hh']
+    refine sh_enter (by exact hentry) S.rf.body (sh_congr (store := m.store) _ _ ?_ (sh_pop sh0 hnoopen))
+    intro g hg x ho
+    exact same g.act x ⟨st, S.hmem, g, by rw [S.hfr]; exact List.mem_cons_of_mem _ hg, rfl, Or.inl ho⟩
+  have hprS : ∀ a x, PrS R st' a x → Pr R m a x := by
+    intro a x hp
+    obtain ⟨g, hg, hact, hop⟩ := hp
+    rw [hfr'] at hg
+    rcases hop with ho | ⟨⟨o', hd', seen', next', hm'⟩, _⟩
+    · rcases List.mem_cons.mp hg with rfl | hg
+      · exact (not_open_zero (by exact hentry) S.rf.body ho).elim
+      · exact ⟨st, S.hmem, g, by rw [S.hfr]; exact List.mem_cons_of_mem _ hg, hact, Or.inl ho⟩
+    · rw [hmode'] at hm'
+      cases hm'
+  have hda : ∀ f2 ∈ st'.frames, ∀ d ∈ f2.dests, ∃ f0 ∈ st.frames, d ∈ f0.dests := by
+    intro f2 hf2 d hd
+    rw [hfr'] at hf2
+    rcases List.mem_cons.mp hf2 with rfl | hf2
+    · exact ⟨f, hfm, hd⟩
+    · exact ⟨f2, by rw [S.hfr]; exact List.mem_cons_of_mem _ hf2, hd⟩
+  have pn' : PNs R st' := by
+    intro g rest hfr p w hit x root
+    obtain ⟨rfl, _⟩ := List.cons.inj (hfr'.symm.trans hfr)
+    exfalso
+    rw [hp', S.hpend0, List.nil_append] at hit
+    rcases List.mem_append.mp hit with hnew | last
+    · obtain ⟨pw, hpw, eq⟩ := mem_scope_pending hnew
+      obtain ⟨x', own⟩ := ScopeOwn.exit_places reach run res rfl pw hpw
+      have at' : p = pw.1 := (Pending.release.inj eq).1.trans (Strand.reached_nil S.hred pw.1)
+      rw [at', own] at root
+      exact act_ne_called reach S.hmem hfm f.origin (by rw [(Root.binding.inj root).1, S.hM1c])
+    · cases List.mem_singleton.mp last
+  exact set_inv hinv S.hmem hs hid same hprS hda sh' (wr_run hmode') (wl_run hmode') pn'
 
 /-- A start adds a strand whose pending queue is empty. -/
 theorem start_out {entry n : P} {args : List (String × Held)} {dest : Option Place}
