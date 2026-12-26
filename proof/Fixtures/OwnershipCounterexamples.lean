@@ -1259,14 +1259,47 @@ def rejectedNodes (L : Lowered) (fn : Nat) : List Nat :=
   | some b => (analyzeBody cells (L.pr fn) b).rejections.map (·.node)
   | none => []
 
-/- A check of what the conservative judgment does with a narrow row, as REF-2
-states it: the call's write of `p^` is compared with `r`'s whole target, which
-no row entry of `r` covers, so no answer keeps the two apart and `r` ends, and
-the read of `r^.0` at `f`'s node 1 is refused, though every premise holds and
-the listed answer is the row's. -/
+/- A narrow row keeps the reference. The call's write of `p^` is compared with
+`r`'s whole target, which no row entry of `r` covers, so no answer keeps the
+two apart. The row names `r^.0` below that target and the answer keeps `p^`
+apart from it, so `p^` is no place above `r^`, and `r` stays valid
+(`reachedApart`) [REF-2]. -/
 #guard (rowsMissed narrowRowRead).isEmpty && apartOffRowIn narrowRowRead == 0
-#guard !accepted cells narrowRowRead.pr narrowRowRead.prog
-#eval expectEq "narrowRowRead's nodes the analysis rejects in f" (rejectedNodes narrowRowRead 1) [1]
+#guard accepted cells narrowRowRead.pr narrowRowRead.prog
+#eval expectEq "narrowRowRead's nodes the analysis rejects in f" (rejectedNodes narrowRowRead 1) []
+#guard premisesHold narrowRowRead
+#guard
+  let r := checkRun narrowRowRead
+  r.machine.ended.isSome && r.exit == some 0 && r.findings.isEmpty && r.releasedOnce
+
+/-- `narrowRowRead` whose `f` reads `r^.1` alone, forms `s = &r^.0` before the
+write and passes `s` on after it to a callee that never reads it: the row
+names a place of `r`, none at or below what `s` selects. With `kept` false the
+last call passes `&r^.1`, which the row names. -/
+def otherFieldRow (kept : Bool) : Lowered :=
+  { writeThenRead.low with
+    prog := [writeThenRead.low.prog.getD 0 {},
+      { params := [("p", "Pair", .ref), ("r", "Pair", .ref)], locals := [("s", "u64", .ref)],
+        row := [rowWrites "p", rowReads "r" [.field 1]],
+        nodes := [
+          nd [.formRef "s" (via "r" [.field (if kept then 0 else 1)])] [1],
+          nd [.call 2 [.ref (via "p")] [via "p"] none false] [2],
+          nd [.call 3 [.ref (via "s")] [] none false] [3],
+          nd [.read (via "r" [.field 1])] [4],
+          nd [.scopeExit [["s"]]] [5],
+          nd [retUnit] []] },
+      writeThenRead.low.prog.getD 2 {},
+      { params := [("x", "u64", .ref)], row := [], nodes := [nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", [.field 1]⟩ }
+
+/- A known difference from the draft, not a hazard caught. The draft's REF-2
+keeps every reference below another parameter across a write of `p^`, since the
+body may form such a reference and pass it on without a read. The model keeps
+only those that some place the caller compared lies at or below, which is what
+its proof has from the call; so it refuses more, and admits nothing the draft
+refuses. -/
+#eval expectEq "otherFieldRow's nodes the analysis rejects in f" (rejectedNodes (otherFieldRow true) 1) [2]
+#guard accepted cells (otherFieldRow false).pr (otherFieldRow false).prog
 
 /-- `paramUnderParam` whose `f` reads `r^` after the assignment, its nodes
 answering that `p^` and `r^` are apart, as its row does. -/
@@ -2277,10 +2310,11 @@ derived walk with the same change of walk as in `walkOnShell` at node 3.
 The latter also ends the statement's handle when it reaches the empty owner.
 The binding `v` still names the state at the entry to node 4 [SHARE-2].
 The object a strand's atomic statement holds or has begun on lives at every
-machine of a realized run whose rows keep the handles (`StatementObjectsLive`,
-`reached_of_realizes`), which this lowering and `twice` below break at the end of life, before the
-statement completes. The step after the state release does not realize its
-node either, as the statement's state is gone at its row's end
+machine of a realized run whose rows keep the handles, whose waiting is formed
+and whose states' contents fit (`StatementObjectsLive`, `reached_of_realizes`),
+which this lowering and `twice` below break at the end of life, before the
+statement completes. The step after the state release fails its check of the
+open state too, as the statement's state is gone at its row's end
 (`openStateFit`). -/
 
 private def atomicShell : Lowered := { prog := [{
@@ -2328,8 +2362,8 @@ private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
 #guard premisesHold atomicShell && stepPremisesHold atomicShell
 #guard (checkRun atomicShell).exit == some 0 && (checkRun atomicShell).findings.isEmpty
 #guard premisesHold earlyEnd
--- The step after the state release is the only one that does not realize
--- its node: the open statement's state is gone at the end of its row
+-- The step after the state release is the only one the run's checks refuse
+-- under `realizes`: the open statement's state is gone at the end of its row
 -- (`openStateFit`).
 #eval expectEq "earlyEnd's unrealized step" ((checkRun earlyEnd).of "realizes")
   ["function 0 node 4: open state"]
@@ -2374,8 +2408,8 @@ private def twice : Lowered := { two with
 
 /-! ### A state release after which no row runs
 
-`earlyEnd` and `twice` fail realization at the row after the state release,
-which checks the open statement's state at its end (`openStateFit`). In
+`earlyEnd` and `twice` fail at the row after the state release, where the
+open statement's state is checked at the row's end (`openStateFit`). In
 `thrice` two moves write the handle of `h`'s object, so the exit ends that
 object's handles three times. The second end is the last. The object's end of
 life and its state's release come before the third end [EXEC-2], whose release
@@ -10287,7 +10321,7 @@ example {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
   releasesMatch_at h hk
 
 example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
@@ -10302,7 +10336,7 @@ example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
 -- Occupancy holds in the store left by the row, independently of distinctness.
 example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     {fn j : Nat} (hr : R.runs m st f fn j) (inputs : EdgeInputs R)
-    {store : Store} {evs : List RowEvent} {ends : List Root}
+    {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) :
     ∀ pw ∈ rel, store.holds pw.1 = true :=
@@ -11078,7 +11112,7 @@ private def savedRangeState : Option (List Bool) := do
   let foreign := bind input (1 :: f.act.1, f.act.2)
   let changed := conflict.setRoot saved (some (.range (other.below [1]) []))
   let check := fun before after =>
-    stepRealizesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
+    rowPassesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
       f.act (fun _ => some before) st.frames (.ok after events ctl)
   return [check input input, check foreign foreign, check conflict input,
     check input changed, check changed conflict]
@@ -11099,7 +11133,7 @@ private def holderAtBegin : Option (List Bool) := do
   let h : Holder T := { name := "v", targets := [.path ⟨.state "v", []⟩] }
   let check := fun invalid =>
     let input := { a with holders := a.holders ++ [{ h with invalid := invalid }] }
-    stepRealizesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 entry f.act
+    rowPassesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 entry f.act
       (stepStoreBefore l { m with store := entry }) st.frames (.ok s events ctl)
   return [check none, check (some "scope exit")]
 
@@ -11330,9 +11364,11 @@ def readPassedState : Lowered :=
 /-- Isolate the inputs of the state check at the reached begin, the
 frames below taken to hold no state but in the last case. A parameter that
 names the state refuses the begin whether or not the row reaches it, and with
-no parameter and no holder the begin is allowed. Two cases use a
-direct state location as a unit test of the premise alone, with and
-without the parameter. -/
+no parameter and no holder the begin is allowed. Three cases read a location
+rooted at the function's own statement. The check does not judge the location:
+its binding `w` names nothing here, so the read reaches no state, and a
+binding that names the parameter's state is refused by itself
+(`OwnershipHeldFit.lean`). -/
 private def stateSourceInputs : Option (List Bool) := do
   let l := shadowStateType false
   let (m, f, _) ← stepAt l (1, 0)
@@ -11346,7 +11382,7 @@ private def stateSourceInputs : Option (List Bool) := do
     check noParams noHolders node true, check c a localRead true, check noRow a localRead true,
     check noParams a localRead true, check noParams noHolders node false]
 
-#guard stateSourceInputs == some [false, false, false, true, false, false, true, false]
+#guard stateSourceInputs == some [false, false, false, true, true, true, true, false]
 
 
 /-! ## A release that consumes what a frame reads (#1631)

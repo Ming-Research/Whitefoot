@@ -123,7 +123,7 @@ theorem Waiter.covers (all : Everywhere (P := P) c env J T) (reach : Reaches c e
 above one of the two and not above the other. -/
 theorem Covers.unwritten (ord : Ordinary.State u u) (alive : HeldLive.All u) (counted : HandlesCountedIn u)
     (g : Covers o u st) (gy : u.strand? y.id = some y) (ly : y.completed = false)
-    (apart : ¬ Ordinary.Same u st.id y.id) {p : Place} (issued : Ordinary.Issued u u y p) :
+    (apart : ¬ Ordinary.Same u st.id y.id) {p : Place} (issued : Ordinary.Issuable u u y p) :
     ¬ o.region p.root := by
   intro inside
   have inBinding : ∀ a name, p.root = .binding a name → Ordinary.Same u st.id a.1 := by
@@ -147,6 +147,32 @@ theorem Covers.unwritten (ord : Ordinary.State u u) (alive : HeldLive.All u) (co
     · rw [root] at eq
       cases eq
       exact held
+
+/-- A step of an execution that goes on is a move of its strand. -/
+theorem moves (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some v) (live : u.ended = none) (after : v.ended = none) :
+    Ordinary.Move u u v src.concerns := by
+  have reach' := reach.tail step
+  obtain ⟨_, _, facts⟩ := all v reach'
+  have adv := Ordinary.advances facts after
+  have keeps := Ordinary.keepsAlong adv reach (.step _ _ _ src step (.refl _)) (.refl _)
+  have idx := (Ordinary.stateAlong adv ⟨reach', .refl _⟩).index
+  exact adv u u v src reach step (.refl _) (all.ordinary reach live) fun z k mem ctx =>
+    idx.apart z k mem (keeps.contexts z ctx)
+
+/-- No write of such a step is in the region. -/
+theorem Covers.writes (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) u)
+    (g : Covers o u st) (step : stepAt c env u src = some v) (live : u.ended = none) (after : v.ended = none)
+    (apart : ¬ Ordinary.Same u st.id src.concerns) {e : Event} (he : e ∈ stepEvents u v) {a : Access}
+    (kind : e.kind = .access a) (writes : a.writes = true) : ¬ o.region a.place.root := by
+  obtain ⟨_, _, facts⟩ := all u reach
+  obtain ⟨y, look, ly, log⟩ := (moves all reach step live after).trace
+  have id := Ordinary.idOf look
+  have ok := (log.events he).2.2
+  rw [kind] at ok
+  exact g.unwritten (all.ordinary reach live) (HeldLive.All.passed facts.faithful.counted ⟨reach, .refl _⟩)
+    (facts.faithful.counted u ⟨reach, .refl _⟩) (by rw [id]; exact look) ly (by rw [id]; exact apart)
+    (Ordinary.Issued.issuable (ok.2 writes))
 
 /-- A step of a strand a context tells apart from the region's own changes
 nothing in the region. -/
@@ -172,13 +198,7 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
   have free := fun p issued => g.unwritten ord alive counted gy ly apart' (p := p) issued
   cases ended : v.ended with
   | none =>
-    have after := reach.tail step
-    obtain ⟨_, _, facts'⟩ := all v after
-    have adv := Ordinary.advances facts' ended
-    have keeps := Ordinary.keepsAlong adv reach (.step _ _ _ src step (.refl _)) (.refl _)
-    have idx := (Ordinary.stateAlong adv ⟨after, .refl _⟩).index
-    have move := adv u u v src reach step (.refl _) ord fun z k mem ctx =>
-      idx.apart z k mem (keeps.contexts z ctx)
+    have move := moves all reach step live ended
     have acts : ∀ a, o.actRegion a → (a ∈ v.store.acts ↔ a ∈ u.store.acts) := by
       intro a ha
       refine Classical.byContradiction fun ne => ?_
@@ -192,11 +212,7 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
     refine Classical.byContradiction fun ne => ?_
     rcases frameWrites C P c env u v src ⟨r, []⟩ reach step ne with
       ⟨e, he, a, kind, writes, over⟩ | ⟨a, name, root, change⟩
-    · obtain ⟨y', look', _, log⟩ := move.trace
-      cases Option.some.inj (look.symm.trans look')
-      have ok := (log.events he).2.2
-      rw [kind] at ok
-      refine free _ (ok.2 writes) ?_
+    · refine g.writes all reach step live ended apart he kind writes ?_
       rw [JoinFrozen.overlaps_root over]
       exact hr
     · have root : r = .binding a name := root
@@ -223,9 +239,9 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
       refine ⟨fun r hr => ?_, fun a _ => by rw [acts]⟩
       refine Classical.byContradiction fun ne => ?_
       obtain ⟨a, value, he, writes, over⟩ := changed ⟨r, []⟩ ne
-      have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Writable u u y a.place) :=
+      have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Granted u u y a.place) :=
         checks _ (List.mem_map.mpr ⟨_, he, rfl⟩)
-      refine free a.place (.inl (ok.2 writes)) ?_
+      refine free a.place (.inl (ok.2 writes).1) ?_
       rw [JoinFrozen.overlaps_root over]
       exact hr
 
@@ -238,30 +254,23 @@ theorem record_kept (reach : Reaches c env (Machine.start c) u) (step : stepAt c
     rw [look] at none
     cases none
 
-/-- The step keeps each open site it is outside of, as `OutsideKeepsOpen`
-says. -/
-theorem outside_keeps (all : Everywhere (P := P) c env J T) (path : SerialReaches c env (Machine.start c) n)
-    {L : Nat} (level : o.site.frame.origin.length = L) (site : o.Open c env T n) (host : src ≠ .terminate)
-    (out : o.Outside src) (early : ¬ AfterIncomplete n (n.originOf src.concerns))
-    (step : stepAt c env n src = some v) : o.Open c env T v ∧ o.SameAt n v := by
-  have reach := path.reaches
+/-- The step of a strand a context tells apart from the starter of an open site
+keeps the site, where the strand is neither the starter nor a member. -/
+theorem apart_keeps (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) n)
+    {L : Nat} (site : o.Open c env T n) (w : Waiter L o n st) (host : src ≠ .terminate)
+    (step : stepAt c env n src = some v) (apart : ¬ Ordinary.Same n st.id src.concerns)
+    (other : src.concerns ≠ o.site.starter.id) (away : ∀ z ∈ o.ids, z ≠ src.concerns) :
+    o.Open c env T v ∧ o.SameAt n v := by
   have live : n.ended = none := by
     cases was : n.ended with
     | none => rfl
     | some w =>
       rw [endedTakesNoStep C P c env n src (by rw [was]; rfl)] at step
       cases step
-  obtain ⟨st, w⟩ := waiter all reach live (.refl n) level site
-  obtain ⟨y, look, ly, idle⟩ := stepping all reach step host
-  have id := Ordinary.idOf look
-  have gy : n.strand? y.id = some y := by rw [id]; exact look
-  obtain ⟨z, ctx, apart⟩ := outside_apart all path live w gy ly idle (by rw [id]; exact out.1)
-    (by rw [id]; exact out.2) (by rwa [Machine.originOf, look] at early)
-  have kept := (w.covers all reach live).kept all reach step host fun same =>
-    apart (by rw [id]; exact same z ctx)
-  have away : ∀ z ∈ o.ids, z ≠ src.concerns := fun z hz eq => out.2 z hz (by rw [eq]; exact Lineage.self _)
+  obtain ⟨y, look, ly, _⟩ := stepping all reach step host
+  have kept := (w.covers all reach live).kept all reach step host apart
   have starter : v.strand? o.site.starter.id = some st :=
-    record_kept reach step (by rw [← w.id]; exact w.look) (Ne.symm out.1)
+    record_kept reach step (by rw [← w.id]; exact w.look) (Ne.symm other)
   have here : n.strand? o.site.starter.id = some st := by rw [← w.id]; exact w.look
   have members : ∀ z ∈ o.ids, v.strand? z = n.strand? z := by
     intro z hz
@@ -296,6 +305,28 @@ theorem outside_keeps (all : Everywhere (P := P) c env J T) (path : SerialReache
         (keep.root _ (region_targets ⟨cl, List.mem_of_getElem? hc, rfl⟩)) put
       rw [put']
       rfl
+
+/-- The step keeps each open site it is outside of, as `OutsideKeepsOpen`
+says. -/
+theorem outside_keeps (all : Everywhere (P := P) c env J T) (path : SerialReaches c env (Machine.start c) n)
+    {L : Nat} (level : o.site.frame.origin.length = L) (site : o.Open c env T n) (host : src ≠ .terminate)
+    (out : o.Outside src) (early : ¬ AfterIncomplete n (n.originOf src.concerns))
+    (step : stepAt c env n src = some v) : o.Open c env T v ∧ o.SameAt n v := by
+  have reach := path.reaches
+  have live : n.ended = none := by
+    cases was : n.ended with
+    | none => rfl
+    | some w =>
+      rw [endedTakesNoStep C P c env n src (by rw [was]; rfl)] at step
+      cases step
+  obtain ⟨st, w⟩ := waiter all reach live (.refl n) level site
+  obtain ⟨y, look, ly, idle⟩ := stepping all reach step host
+  have id := Ordinary.idOf look
+  have gy : n.strand? y.id = some y := by rw [id]; exact look
+  obtain ⟨z, ctx, apart⟩ := outside_apart all path live w gy ly idle (by rw [id]; exact out.1)
+    (by rw [id]; exact out.2) (by rwa [Machine.originOf, look] at early)
+  exact apart_keeps all reach site w host step (fun same => apart (by rw [id]; exact same z ctx)) out.1
+    fun z hz eq => out.2 z hz (by rw [eq]; exact Lineage.self _)
 
 end
 

@@ -4,9 +4,9 @@ import Whitefoot.ConcurrencyProof.StepSquare
 /-!
 # The frame of reads at the class of objects: block F2 of part L12's proofs (#1859)
 
-`frameRepeatsObjects` proves `FrameRepeatsObjects`: a step of the class of
-objects is taken alike from every machine that agrees on what it reads. The
-class holds the row that creates an object, shares one, closes a handle,
+`FrameObjects.repeats`: a step of the class of objects is taken alike from
+every machine that agrees on what it reads, the two machines being `Framed`.
+The class holds the row that creates an object, shares one, closes a handle,
 exits a scope, or begins or ends an atomic statement; the release, the end of
 life and the drop of a replaced activation that a strand owes; and each step
 of a begun statement: a read of a guard's word, the point, and the return to
@@ -742,8 +742,8 @@ variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers :
 /-- A step built of operations that go the same way from every machine that
 agrees at what their events name is taken alike, with the whole conclusion of
 the frame of reads. -/
-theorem repeats_from (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n) (here : (m.strand? s).isSome = true)
+theorem repeats_from (rm : Framed m)
+    (rn : Framed n) (here : (m.strand? s).isSome = true)
     (step : stepStrand c env.unordered m s = .next m₁ e) (turn : stepInTurn env.unordered m s e = true)
     (ag : ReadsAgree env.unordered m n (commit m₁ e) s) (goes : Begins s (m.originOf s) new m m₁ R)
     (starts : ∀ k ∈ new, ∀ t, k ≠ .start t)
@@ -751,8 +751,8 @@ theorem repeats_from (rm : Reaches c env.unordered (Machine.start c) m)
     (again : (stepEvents m (commit m₁ e)).map (·.kind) = new → ∀ n₁, R n n₁ →
       stepStrand c env.unordered n s = .next n₁ e) :
     Repeats c env m (commit m₁ e) n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨_, _, own⟩ := goes _ m ⟨fun _ _ => trivial, fun _ _ _ _ => trivial, fun _ _ _ _ => trivial⟩
     (Twin.self im.record here _)
   have kinds : (stepEvents m (commit m₁ e)).map (·.kind) = new := own.pair.kinds
@@ -782,7 +782,7 @@ def Taken (env : Env) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (
 
 /-- A row whose control goes the same way. -/
 theorem repeats_control {t : Store} {evs : List RowEvent} {ctl : Control P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl)
@@ -877,7 +877,7 @@ theorem leave_plain (rs : List Root) : ∀ k ∈ leave rs, Plain k := by
   · exact plain_nil
   · exact plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil
 
-theorem taken_exit {ends : List Root} {rel : List (Place × (Owned → List ObjId))}
+theorem taken_exit {ends : List String} {rel : List (Place × (Owned → List ObjId))}
     (ok : applyControl env.unordered m st f callers (.scopeExit ends rel next) accs eff = .next m₁ e) :
     Taken env st f callers (.scopeExit ends rel next) accs eff m m₁ e := by
   simp only [applyControl] at ok
@@ -885,7 +885,7 @@ theorem taken_exit {ends : List Root} {rel : List (Place × (Owned → List ObjI
   · rename_i admits
     cases ok
     rw [leave_eq]
-    refine taken_plain (leave_plain ends) (((goes_emit _ _).set _ ?_).imp ?_)
+    refine taken_plain (leave_plain _) (((goes_emit _ _).set _ ?_).imp ?_)
     · rfl
     · rintro n n' ⟨_, rfl, rfl⟩
       simp only [applyControl]
@@ -985,8 +985,8 @@ theorem goes_owed (bound : FrameStep.Bound m.store) (no : ∀ act, p ≠ .drop a
       · rintro n n' ⟨n₂, right, rfl⟩
         simp only [pendingStep, right]
 
-theorem repeats_owed (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n) (hs : m.strand? s = some st)
+theorem repeats_owed (rm : Framed m)
+    (rn : Framed n) (hs : m.strand? s = some st)
     (owes : st.pending = p :: rest) (no : ∀ act, p ≠ .drop act)
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
@@ -996,7 +996,7 @@ theorem repeats_owed (rm : Reaches c env.unordered (Machine.start c) m)
   obtain rfl : st.id = s := StepWalk.found_id hs
   have run := hn
   rw [stepOwed going hs active owes] at run
-  obtain ⟨new, plain, g⟩ := goes_owed (o := m.originOf st.id) (inv_reaches rm (inv_start c)).bound no run
+  obtain ⟨new, plain, g⟩ := goes_owed (o := m.originOf st.id) rm.inv.bound no run
   refine repeats_from rm rn (by rw [hs]; rfl) hn turn ag g.begins (fun k hk => (plain k hk).2)
     (fun x hx => absurd rfl ((plain _ hx).1 x)) fun _ n₁ again => ?_
   exact (stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans again
@@ -1029,12 +1029,12 @@ theorem dropped {Z : Place → Prop} {A : ActId → Prop} {act : ActId} (h : Pai
   rw [Machine.emit_strands]
   exact here
 
-theorem repeats_drop {act : ActId} (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n) (hs : m.strand? s = some st)
+theorem repeats_drop {act : ActId} (rm : Framed m)
+    (rn : Framed n) (hs : m.strand? s = some st)
     (owes : st.pending = .drop act :: rest) (step : stepAt c env.unordered m (.strand s) = some m')
     (ag : ReadsAgree env.unordered m n m' s) : Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
@@ -1053,14 +1053,14 @@ theorem repeats_drop {act : ActId} (rm : Reaches c env.unordered (Machine.start 
       dsimp only
       rw [owes]
       exact List.mem_singleton.mpr rfl
-    have q := dropped p (mine _) (roots_nodup rm) (roots_nodup rn) (by rw [hs]; rfl)
+    have q := dropped p (mine _) rm.roots rn.roots (by rw [hs]; rfl)
       { st with steps := st.steps + 1, pending := rest,
                 completed := st.completed || (st.frames.isEmpty && rest.isEmpty) } rfl
     refine q.repeats (added := []) rfl rfl
       (stepAt_of ((stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans ?_)
       (turnAlike (fun i hi => absurd hi (Nat.not_lt_zero i)) turn))
       ((emit_members _ _ _).trans (List.append_nil _).symm) ((emit_members _ _ _).trans (List.append_nil _).symm) ?_ ?_
-    · rw [activation_alike (p.agree.acts act (mine _)) (roots_nodup rm) (roots_nodup rn)] at idle
+    · rw [activation_alike (p.agree.acts act (mine _)) rm.roots rn.roots] at idle
       simp only [pendingStep]
       rw [ite_eq_right idle]
     · intro x hx
@@ -1144,8 +1144,8 @@ theorem claimed_same {words : List Place} (same : ∀ p ∈ words, ∀ w, p.root
     exact one _ _ g
   | _ => rfl
 
-theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n) (hs : m.strand? s = some st) (owes : st.pending = [])
+theorem repeats_atomic (rm : Framed m)
+    (rn : Framed n) (hs : m.strand? s = some st) (owes : st.pending = [])
     (mode : st.mode = .atomic x h seen next) (step : stepAt c env.unordered m (.strand s) = some m')
     (ag : ReadsAgree env.unordered m n m' s) : Repeats c env m m' n (.strand s) := by
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
@@ -1230,14 +1230,12 @@ theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
 
 end Atomic
 
-end FrameObjects
-
-open FrameStep FrameSample FrameObjects in
 /-- A step of the class of objects is taken alike from every machine that
 agrees on what it reads. -/
-theorem frameRepeatsObjects : FrameRepeatsObjects := by
-  intro C P _ c env m m' n s rm rn cls step ag
-  cases s with
+theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+    (cls : sourceClass c m src = .objects) (step : stepAt c env.unordered m src = some m')
+    (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
+  cases src with
   | host s => exact absurd (show StepClass.rows = .objects from cls) (by decide)
   | terminate => exact absurd (show StepClass.rows = .objects from cls) (by decide)
   | strand s =>
@@ -1281,7 +1279,7 @@ theorem frameRepeatsObjects : FrameRepeatsObjects := by
                 unfold Machine.obj? at old
                 obtain ⟨z, hz, _⟩ := Option.map_eq_some_iff.mp old
                 have e : z.1 = (f.origin, (m.counts f.origin).creations) := by simpa using List.find?_some hz
-                have low := (Reachability.reached rm).bound z.1 z.2 (List.mem_of_find?_eq_some hz)
+                have low := rm.numbered z.1 z.2 (List.mem_of_find?_eq_some hz)
                 rw [e] at low
                 exact Nat.lt_irrefl _ low
             | share => exact repeats_share rm rn hs owes mode top row step ag
@@ -1290,5 +1288,7 @@ theorem frameRepeatsObjects : FrameRepeatsObjects := by
             | atomicBegin => exact repeats_control rm rn hs owes mode top row step ag fun _ _ _ _ _ => taken_begin
             | atomicEnd => exact repeats_control rm rn hs owes mode top row step ag fun _ _ _ _ _ => taken_end
             | _ => cases cls
+
+end FrameObjects
 
 end Kernel

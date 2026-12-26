@@ -133,7 +133,7 @@ TYPE-12 in chapter 6 holds the type property table and its table of values.
 The property table's header is fixed:
 
 ```
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
 ```
 
 A row's Type form cell either names type forms, each in backticks with its
@@ -142,9 +142,9 @@ nothing in backticks, such as "an enum". A named row may name several forms
 whose other cells are the same, and `Array<T, N>` and `Array<T>` are two forms.
 Appendix B holds, before its rule `[PRE-2]`, a second table with the same
 header, whose one row names the fieldless opaque structs of the host modules.
-A Changes by itself cell `by host table` is read from the module tables that
-the section "Appendix B" below describes, which are the one statement of each
-host opaque struct's `yes` or `no`.
+A Changes by itself or Settles once cell `by host table` is read from the module
+tables that the section "Appendix B" below describes, which are the one
+statement of each host opaque struct's `yes` or `no`.
 
 The table of values, with the header `Column | Value | Meaning`, is in
 TYPE-12's block: one row per value of a column, its `Column` a header cell of
@@ -183,27 +183,32 @@ of the standard library's graph. For each module of those rows, in their
 order, it has:
 
 - the marker line ``std::<m>`, the record `<m>/module.wfm`:``;
-- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`;
+- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`, but for
+  the order of an effect row's entries, which the active specification's text
+  of the same records does not follow; the switch writes the draft's order in
+  `lib/std`;
 - the module's host calls, each stated as the outcomes the host may produce and
   the histories of chapter 9's host execution events the module permits;
-- a table headed `| Opaque struct | Changes by itself |` with one row
-  `` | `Name` | yes | `` or `` | `Name` | no | `` for each opaque struct the
-  record declares, which is that type's cell in the type property table's
-  column of the same name.
+- a table headed `| Opaque struct | Changes by itself | Settles once |` with one
+  row for each opaque struct the record declares, such as
+  `` | `Name` | yes | no | ``, whose cells are that type's `yes` or `no` in the
+  type property table's columns of the same names.
 
 The check holds:
 
 - Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
   graph rows' modules, in their order.
-- Each record's fence equals its `lib/std` record, so the compiler's own check
-  of the library's records judges the appendix's text. One line differs: a map
-  is an ordinary value in the draft, so `release_map_reserve` takes
-  `&ConcurrentHashMap<V>` there and `&Shared<ConcurrentHashMap<V>>` in
-  `lib/std` until the switch. The script holds that difference in
-  `DRAFT_RECORD_LINES`, and the compiler forms the same record under the
-  draft's rules (`compiler/src/library.rs`).
+- Each record's fence equals its `lib/std` record but for that order, so the
+  compiler's own check of the library's records judges the appendix's text. Two
+  more lines differ until the switch: a map is an ordinary value in the draft,
+  so `release_map_reserve` takes `&ConcurrentHashMap<V>` there and
+  `&Shared<ConcurrentHashMap<V>>` in `lib/std`; and `CancelState` is `nocopy`
+  there, so that a program makes no state of its own from one. The script holds
+  these two differences in `DRAFT_RECORD_LINES`, and the compiler forms the
+  draft's records, every difference included, under the draft's rules
+  (`compiler/src/library.rs`).
 - Each opaque struct of a record has exactly one row in its module's table,
-  every row names one, and its cell is `yes` or `no`.
+  every row names one, and each of its two cells is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,
   enum or function the records declare. The rows of the tables that the
   construct and type check above exempts, and a grammar fence (one whose info
@@ -213,7 +218,8 @@ The check holds:
 ### What the switch changes for appendix B
 
 - `release_map_reserve` in `lib/std/process/module.wfm` takes the draft's
-  parameter, and `DRAFT_RECORD_LINES` in the script goes.
+  parameter, `CancelState` in `lib/std/time/module.wfm` becomes `nocopy`, and
+  `DRAFT_RECORD_LINES` in the script goes.
 - The doc strings of `exit_now` and `release_map_reserve` in
   `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
   appendix B now states. The switch changes them to cite PRE-2, in
@@ -410,7 +416,8 @@ two specifications share cannot be told apart by this report.
 
 No entry restates today's verdict: the manifest holds it. Laid over the
 manifest the ledger gives the complete verdict table of the redesigned
-language, and the switch writes it into the manifest:
+language, and the switch writes it into the manifest and its annotations into
+`tests/conformance/annotations.jsonl`:
 
 - A case's line is its ready line when it has one, since that gives the verdict
   of the draft's text, and otherwise its entry.
@@ -427,8 +434,9 @@ per case, and the Lean model reads it through `proof/Overlay.lean` alone.
 The check validates each line's overlaid case with the runner's own
 `expectation_errors`, over the ids defined in the two files or reserved in the
 map, and prints how many manifest cases have only a ready line where they need
-an entry. At the switch the written-back manifest goes through the runner's
-ordinary validation against the then active specification, which needs each of those lines to be reached.
+an entry. At the switch the written-back manifest and annotations go through the
+runner's ordinary validation against the then active specification, which needs
+each of those lines to be reached.
 
 The self-test of `.github/check-spec-next.py` holds one fixture for each row:
 

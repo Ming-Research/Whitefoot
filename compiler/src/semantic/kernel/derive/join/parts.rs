@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::super::number::Num;
 use super::super::super::sources::branches;
+use super::super::super::state::fact_chain::FactChain;
 use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::super::state::type_parts::{MEASURES, steps_below, type_below};
@@ -60,7 +61,7 @@ impl Holder {
     /// the variant: a routed postcondition [CALL-6], a checked row's `Ok`
     /// result [OP-17] and a bound an earlier join recorded. An input whose
     /// value cannot be of the variant states nothing.
-    pub(super) fn stated(&self, inputs: &[Vec<Fact>]) -> Vec<Vec<Fact>> {
+    pub(super) fn stated(&self, inputs: &[FactChain]) -> Vec<Vec<Fact>> {
         let mut out = vec![Vec::new(); self.arms.len()];
         for arm in &self.remaining {
             let selection = self.selection(self.arms[*arm]);
@@ -76,7 +77,7 @@ impl Holder {
 /// Whether a value an input with `facts` passes may be of `variant`: not one
 /// built as another variant, one a fact selects as another, nor a join's value
 /// made only of such. A value read back is the written one.
-fn may_be(state: &mut State<'_>, facts: &[Fact], value: ValueId, variant: u32) -> Result<bool, StateFailure> {
+fn may_be(state: &mut State<'_>, facts: &FactChain, value: ValueId, variant: u32) -> Result<bool, StateFailure> {
     let another = facts
         .iter()
         .filter_map(|fact| match fact {

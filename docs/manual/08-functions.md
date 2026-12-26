@@ -238,7 +238,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## 契约里读到的地方，也算这个参数读了一次
 
-`requires` 和 `ensures` 是擦掉的证明，不进行里，但比较实参时，契约读到的地方照样算一次读，要和别的实参的写错开。`swap` 不受这一条限制。
+`requires` 和 `ensures` 是擦掉的证明，不进行里，但比较实参时，契约读到的地方照样算一次读，要和别的实参的写错开。`swap` 不受这一条限制。范围引用参数的 `len` 在取引用时就定了，谁写都不会变，所以契约读它不算这样的读。
 
 能过：
 
@@ -288,6 +288,94 @@ fn caller() -> result: unit pure {
 }
 ```
 
+## 把两个引用参数传下去时，对方契约读到的地方要写进自己的边界
+
+函数体把自己的两个引用参数当作不重叠，是因为调用者比过它们；调用者只比效果行和契约里写到的地方。所以被调函数的契约读了一个参数下面的某处、又要写另一个参数时，那一处要写进自己的效果行或契约。补上被调函数的那条契约就行。范围引用参数的 `len` 不算这样的读（见上一条），不用写。
+
+能过：
+
+```whitefoot
+fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  requires p^ <= 9_u64;
+} {
+  set q^ = 10_u64;
+  return unit;
+}
+
+fn outer(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  requires p^ <= 9_u64;
+} {
+  note(p: p, q: q);
+  return unit;
+}
+```
+
+被拒：`outer` 没有提到 `p`，它的调用者可以把同一处传给 `p` 和 `q`，`note` 写完 `q` 以后，还以为 `p^` 不超过 9。
+
+```whitefoot reject EFF-5
+fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  requires p^ <= 9_u64;
+} {
+  set q^ = 10_u64;
+  return unit;
+}
+
+fn outer(p: &u64, q: &u64) -> result: unit writes(q) {
+  note(p: p, q: q);
+  return unit;
+}
+```
+
+## 当作函数实参的函数，契约只能谈形式签名写到的地方
+
+经函数参数调用时，只按形式签名的效果行和契约比较实参。实际函数的契约可以更强，但它读到的每个地方，形式签名都要写到：在形式签名里补上那条契约，或从实际函数里去掉。
+
+能过：
+
+```whitefoot
+fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+} {
+  set p^ = 9_u64;
+  return unit;
+}
+
+fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+}>(x: &u64) -> result: unit writes(x) {
+  let bound = 2_u64;
+  act(p: x, r: &bound);
+  return unit;
+}
+
+fn use_it(x: &u64) -> result: unit writes(x) {
+  apply::<fn bump>(x: x);
+  return unit;
+}
+```
+
+被拒：形式签名没有提到 `r`，`bump` 的契约却读了它。
+
+```whitefoot reject FN-4
+fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+} {
+  set p^ = 9_u64;
+  return unit;
+}
+
+fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p)>(x: &u64) -> result: unit writes(x) {
+  let bound = 2_u64;
+  act(p: x, r: &bound);
+  return unit;
+}
+
+fn use_it(x: &u64) -> result: unit writes(x) {
+  apply::<fn bump>(x: x);
+  return unit;
+}
+```
+
 ## 移走的按值实参，也算对那个位置的一次访问
 
 `move` 一个按值实参，就是对它所在位置的消耗。要是同一个调用的引用实参读的是这个所有者里的另一块，也算重叠，被拒。
@@ -333,6 +421,42 @@ fn main() -> status: std::process::ExitStatus pure {
   let pair = Pair(input: move a, other: move b);
   let seen = peek(input: &pair.input, consumed: move pair.other);
   return std::process::exit_status(code: 0_u8);
+}
+```
+
+按值传并发表的条目 `m^[key]`，也读了 `key` 指的那段字节，所以同一个调用里别的实参不能移走或写那段字节。
+
+能过：键指的是另一个局部变量。
+
+```whitefoot
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> result: unit pure {
+  return unit;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let key = &names[0_u64..2_u64];
+  keep(seen: m^[key], old: move w);
+  return unit;
+}
+```
+
+被拒：键指的是被移走的 `w` 里的字节。
+
+```whitefoot reject EFF-5
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> result: unit pure {
+  return unit;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let key = &w.inner[0_u64..2_u64];
+  keep(seen: m^[key], old: move w);
+  return unit;
 }
 ```
 

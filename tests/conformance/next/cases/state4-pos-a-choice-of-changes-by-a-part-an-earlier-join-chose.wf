@@ -1,0 +1,48 @@
+enum Pick {
+  First();
+  Second();
+  Third();
+}
+
+struct Pair {
+  low: u64;
+  high: u64;
+}
+
+fn probe(x: u64, a: u64, b: u64, first: u64, second: u64, flag: Bool, pick: Pick) -> result: unit pure contract {
+  requires x <= 100_u64;
+  requires first <= 50_u64;
+  requires second <= 50_u64;
+} {
+  let s = Pair(low: a, high: b);
+  if flag {
+    set s = Pair(low: b, high: a);
+  }
+  let one = x;
+  if s.low < first {
+    set one = x + s.low;
+  }
+  let two = x;
+  if s.low < second {
+    set two = x + s.low;
+  }
+  let y = one;
+  match pick {
+    First() => {
+    }
+    Second() => {
+      set y = two;
+    }
+    Third() => {
+    }
+  }
+  if s.low < 60_u64 {
+    let top = x + s.low;
+    invariant least: y <= top;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

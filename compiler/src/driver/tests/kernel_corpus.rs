@@ -17,7 +17,6 @@ use super::shortcut_study::compare_permissions;
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
-use crate::semantic::kernel::certificate::rejection::Rejection;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::property::recording::{Record as PropertyRecord, Recording as Properties};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
@@ -67,7 +66,7 @@ fn case_records(path: &Path) -> CaseRecords {
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.
-    let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);
+    let redundancy = judge_forms(&kept, 2).map_err(|failure| failure.0);
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
@@ -265,15 +264,19 @@ fn answers_to(slot: &Slot) -> Option<Vec<&Answer>> {
                 .collect(),
         ),
         Slot::Inputs(inputs) => Some(inputs.iter().map(|(_, answer)| answer).collect()),
-        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => None,
+        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => None,
     }
 }
 
 /// The new checker's outcome for one record: proved by every answer, at a
 /// point whose state is not known to be contradictory, or not. `None` for a
-/// record it did not answer. [`contradiction_unasked`] names the functions
+/// record it did not answer. A condition [OP-5] it admits is as one proved.
+/// [`contradiction_unasked`] names the functions
 /// where a comparison needs the question put.
 fn proved_by_the_new(slot: &Slot) -> Option<bool> {
+    if let Slot::Condition(decided) = slot {
+        return Some(decided.is_none());
+    }
     answers_to(slot).map(|answers| {
         !answers.is_empty()
             && answers
@@ -838,20 +841,7 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
     match verdict {
         Ok(Certified::Holds) => "holds".to_owned(),
         Ok(Certified::Rejected(rejection)) => {
-            let render = rejection.render();
-            let field = |key: &str| render.lines().find_map(|line| line.strip_prefix(key)).unwrap_or_default();
-            let words = match rejection {
-                Rejection::Prf1(_) => field("condition: ").to_owned(),
-                Rejection::Prf2(payload) => format!(
-                    "`{}`, found by {}{}",
-                    payload.name,
-                    field("found by: "),
-                    payload
-                        .takes
-                        .map_or_else(String::new, |takes| format!("; values its instance takes: {takes}"))
-                ),
-            };
-            format!("rejects {}: {words}", rejection.rule())
+            format!("rejects {}: {}", rejection.rule(), rejection.condition())
         }
         Ok(Certified::TargetNotDerived(judgment)) => format!(
             "rejects REL-6: the target is not derived with the steps, {}",
@@ -861,7 +851,7 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
                 Outcome::Open { .. } | Outcome::Proved => "unproved",
             }
         ),
-        Ok(Certified::Unsupported(why)) => format!("not judged: {why}"),
+        Ok(Certified::Unsupported { stage, why }) => format!("not judged {}: {why}", stage.words()),
         Err(NotPosed::Retired(retired)) => format!("not posed: the draft grammar refuses a {retired:?} step"),
     }
 }
@@ -919,7 +909,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
             for row in &sources.certificates {
                 reached.insert(row.node.clone());
                 let words = verdict_words(&row.verdict);
-                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported(_)));
+                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported { .. }));
                 if let Some(verdict) = decided {
                     verdicts.push(verdict.clone());
                 }
@@ -1031,7 +1021,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             })
                             .collect(),
                         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
+                        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory == Some(true) {
@@ -1617,6 +1607,12 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
         if loops != expected {
             wrong.push(format!("{name}: {loops:?}, where PAR-4 gives {expected:?}"));
         }
+    }
+    // One iteration updates `cells[i]` and `cells[i + 1]` by one row.
+    let shapes = case_loops(cases.get("par2-pos-indexed-shapes.wf").expect("par2-pos-indexed-shapes.wf is in the corpus"));
+    let two = shapes.iter().find(|(function, _, _)| function == "overlapping_maps");
+    if !two.is_some_and(|(_, verdict, cells)| verdict == "granted" && !cells.is_empty() && cells.iter().all(|cell| cell == "+wrap")) {
+        wrong.push(format!("par2-pos-indexed-shapes: overlapping_maps accumulates by +wrap: {shapes:?}"));
     }
     let helpers = cases.keys().filter(|name| name.starts_with("par2-neg-indexed-helper-")).count();
     assert_eq!(helpers, HELPERS.len(), "every helper case is stated");
