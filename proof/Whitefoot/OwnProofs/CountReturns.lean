@@ -430,10 +430,10 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
         have hd : f.dests[i]? = some d := hd
         have hv : (r.map Held.owned)[i]? = some h := hv
         rw [List.getElem?_map] at hv
-        obtain ⟨v, hv, held⟩ := Option.map_eq_some_iff.mp hv
+        obtain ⟨v, from_r, held⟩ := Option.map_eq_some_iff.mp hv
         subst held
         obtain ⟨t₀, result, site⟩ := saved.2 i d hd
-        have good : ∀ H, hist' = some H → GoodHeld R.tc H t₀ (.owned v) := fun H eq => T.returned eq result hv
+        have good : ∀ H, hist' = some H → GoodHeld R.tc H t₀ (.owned v) := fun H eq => T.returned eq result from_r
         obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, point, _, body, atNode, _, _, _, _, _, _, alt⟩ := site
         rcases alt with ⟨_, _, _, name, _, _, decl, place⟩ | ⟨_, _, _, last, _, ty, _⟩
         · refine says_put (fun H eq T' root => ?_) put before
