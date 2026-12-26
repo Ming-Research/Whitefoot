@@ -125,7 +125,7 @@ theorem end_places (h : Here R src m prior s f strand fn s0 st0 inputs) (kept : 
     obtain rfl := Option.some.inj at_
     exact (Root.binding.inj root).2
   · rw [← eq] at at_ ⊢
-    have is := kept.placed s f h.ready st0 h.state r' mem' p x at_ root
+    have is := kept.placed s f h.ready st0 h.state r' mem' p at_ (.inl ⟨x, root⟩)
     rw [is] at root
     exact (Root.binding.inj root).2
 

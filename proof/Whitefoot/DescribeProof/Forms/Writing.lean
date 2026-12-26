@@ -177,10 +177,14 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
         exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (place_rootless found) value w holds covers
 
-variable (R src f st0) in
-/-- What each act on an edge of the point writes has the type of its place
-[TYPE-5]. -/
-def WritesFit : Prop := ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done)
+variable (R src st0) in
+/-- The last of the acts that give the place `p` the value of `e` writes one of
+the place's type [TYPE-5]. -/
+def AssignsTyped (rd : ActReads (R.setting src)) (fuel : Nat) (p e : Tree) : Prop :=
+  ∀ tag tag' acts v ws,
+    exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel tag e = some (acts, v) →
+    targetActs rd fuel tag' v p = some ws → st0.actsFormed (acts ++ ws) = true →
+    ∀ before act, before ++ [act] = acts ++ ws → act.WritesTyped (st0.applyAll before)
 
 variable (R src m f) in
 /-- The temporary in which an assignment's row keeps the value it displaces is
@@ -319,7 +323,8 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
                 exact (Store.root?_setRoot_other _ _ ne).trans (beside.root r ne)
               apart := fun x mem => .inr (by
                 rw [List.mem_singleton.1 mem]
-                exact ⟨displaced_reserved, unnamed'⟩) }
+                exact ⟨displaced_reserved, unnamed'⟩)
+              owned := fun _ _ mem => by cases mem }
             refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
               simp only [execRow, same, hd, hg, hd1, hp1, hd2, hp2] at eq
             · exact rest.1 t' events c eq
@@ -345,7 +350,7 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (object : objectOf (R.params src) (R.source src) e = none)
     (spare : Spare R src m f strand)
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
-    (fits : WritesFit R src f st0)
+    (fits : AssignsTyped R src st0 rd fuel p e)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -375,6 +380,9 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       have edge_ : OnEdge R src f st0 (acts ++ ws) :=
         onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
           rootless.plain
+      have formed_ : st0.actsFormed (acts ++ ws) = true := by
+        obtain ⟨after, mem⟩ := edge_
+        exact row.formed _ after mem
       unfold Takes
       have stood := begun.stood
       revert stood
@@ -394,14 +402,14 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       split
       · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)
       · intro stood
-        refine does_write row.writes row.ready row.at_ row.plain along' edge' (fits _ _ edge') written stood
+        refine does_write row.writes row.ready row.at_ row.plain along' edge' (fits _ _ _ _ _ gives writes formed_ _ _ eq) written stood
           fun d last' acc along'' stood _ _ => ?_
         have valid := stood.valid
         rw [eq] at along'' valid
         exact row.goes rootless.within (row.places along'' edge_ rootless) along'' valid
       · intro stood
         have rootless' : DescribeProof.Formed.Rootless (before ++ [act]) := eq ▸ rootless
-        refine does_displaced row along' edge' (fits _ _ edge') written spare
+        refine does_displaced row along' edge' (fits _ _ _ _ _ gives writes formed_ _ _ eq) written spare
           (unnamed_after (fun x mem => rootless' x (List.mem_append_left _ mem)) unnamed)
           (unnamed_after rootless' unnamed) stood
           fun d last' t acc along'' left => ?_

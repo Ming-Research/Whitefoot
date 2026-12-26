@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Landing
+import Whitefoot.DescribeProof.RootTypes.Assigned
+import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The rows of the plain group go on by their edges (part L8, #2025)
@@ -71,7 +73,8 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
     (mem : fn ∈ (R.source src).fns) (typed : rd.exprTy = (R.stateParams src).exprTy fn f.point.pos)
     (group : openingGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt = .plain)
     (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0)
-    (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0)
+    (fits : s0.stmt.prod = "set_stmt" → ∀ p e, pi.stmt.kids.find? (·.prod == "place") = some p →
+      pi.stmt.kids.find? (·.prod == "expr") = some e → AssignsTyped R src st0 rd fuel p e)
     (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   obtain ⟨name, pos, phase, caller⟩ := pt
@@ -141,7 +144,7 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
       exact set_takes row kind target (place_walked here stands whole
         (by rw [← stmt]; exact List.mem_of_find?_eq_some target) live rfl) rfl expr (kid_typed here stands whole
         (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) live rfl) update call declared object (spare kind0)
-        (fun r there => (unnamed r there).1) (fits kind0) begun
+        (fun r there => (unnamed r there).1) (fits kind0 _ _ target expr) begun
   · obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
     have one : formOf (.node "let_stmt" ks) = none := by rw [← eq]; exact form
     obtain ⟨x, y, z, v, cs, rfl, _, _, _, right⟩ := let_kids (grown' _ _ eq) one
@@ -211,6 +214,24 @@ theorem onward_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd f
     exact loop_empty_takes row kind begun
   · exact absurd none_ later
 
+/-- An assignment's row writes a value of its target's type. -/
+theorem assigns_typed (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (kind : s0.stmt.prod = "set_stmt") {p e : Tree} (fuel : Nat)
+    (target : s0.stmt.kids.find? (·.prod == "place") = some p) (expr : s0.stmt.kids.find? (·.prod == "expr") = some e) :
+    AssignsTyped R src st0 (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel p e := by
+  intro tag tag' acts v ws gives writes formed before act last
+  obtain ⟨_, _, here⟩ := h.listed accepts reads
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads h.mem
+  obtain ⟨wf, typed⟩ := (RootTypes.coded R src accepts reads laws h.mem).rows f.point h.named st0 h.state h.caller
+  have whole := unguarded (grown_at reads h.mem h.stands) (.inl (by rw [kind]; decide))
+  have live : Listed.erased true s0.stmt.prod = false := by rw [kind]; decide
+  have place : p.prod = "place" := by simpa using List.find?_some target
+  have value : e.prod = "expr" := by simpa using List.find?_some expr
+  exact RootTypes.assigned_typed reads laws h.mem map here wf typed place
+    (kid_place here h.stands whole (List.mem_of_find?_eq_some target) live place)
+    (kid_typed here h.stands whole (List.mem_of_find?_eq_some expr) live value)
+    (target_passed here h.stands reads.types h.mem kind target expr) gives writes formed last
+
 /-- A row of the plain group goes on by an edge of its point, or reached an
 undefined site. -/
 theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
@@ -219,8 +240,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (source : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (group : pointGroup (R.params src) (R.stateParams src) (R.source src) f.point = .plain)
-    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0)
-    (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0) :
+    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
@@ -239,8 +259,11 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
         cases one
       · exact opening
     obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads
-    have takes := opening_takes row first (read.whole first).1 (grown_at premises.reads h.mem h.stands) here h.stands
-      premises.reads.types h.mem rfl opening spare unnamed fits begun
+    have stmt := (read.whole first).1
+    have takes := opening_takes row first stmt (grown_at premises.reads h.mem h.stands) here h.stands
+      premises.reads.types h.mem rfl opening spare unnamed (fun kind p e target expr =>
+        assigns_typed h premises.accepts premises.reads premises.laws kind _ (by rw [← stmt]; exact target)
+          (by rw [← stmt]; exact expr)) begun
     rw [source, read.row, read.edges, ← h.own]
     exact takes
   · obtain ⟨pi, rd, fuel, written, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group

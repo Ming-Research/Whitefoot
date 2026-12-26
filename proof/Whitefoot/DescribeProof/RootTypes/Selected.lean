@@ -77,6 +77,29 @@ theorem StepsAs.append : ∀ {ss : List Tree} {path : SPath} {ss' : List Tree} {
 theorem pathTy_any (t : σ.Ty) (path : SPath) : pathTy σ t (anyOffset path) = pathTy σ t path :=
   StateProof.ValueActs.pathTy_canonical _ path t
 
+/-- A step from which the setting's fields reach a type is no page selector. -/
+theorem reached_no_page {prm : RowParams} {src : Source} {s : Tree} {ss : List Tree} {st : SStep} {t v : σ.Ty}
+    (sel : StepsSelect prm src σ t (s :: ss)) (w : wildStep s = some st) (hv : pathTy σ t [st] = some v) :
+    pageStep σ t s = false ∧ selectsPage σ t st = false := by
+  have page : pageStep σ t s = selectsPage σ t st := by
+    unfold pageStep
+    rw [w]
+    rfl
+  suffices plain : selectsPage σ t st = false from ⟨page.trans plain, plain⟩
+  cases hp : selectsPage σ t st with
+  | false => rfl
+  | true =>
+    rw [StepsSelect, ite_eq_left (page.trans hp)] at sel
+    cases st with
+    | field f =>
+      unfold selectsPage at hp
+      rw [Bool.and_eq_true] at hp
+      rw [eq_of_beq hp.1] at hv
+      simp only [pathTy, sel.1, Option.bind_none] at hv
+      cases hv
+    | payload _ _ => cases hp
+    | index _ => cases hp
+
 /-- The steps before a place's last one are no page selector's where the acts'
 path reaches a type by the setting's fields. -/
 theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Option σ.Ty) :
@@ -88,29 +111,11 @@ theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Opt
     have first : pathTy σ t [st] = pathTy σ t [st'] := by rw [← e, pathTy_any]
     rw [pathTy_cons] at h
     obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
-    have page : pageStep σ t s = selectsPage σ t st' := by
-      unfold pageStep
-      rw [w]
-      rfl
-    have plain : selectsPage σ t st' = false := by
-      cases hp : selectsPage σ t st' with
-      | false => rfl
-      | true =>
-        rw [StepsSelect, ite_eq_left (page.trans hp)] at sel
-        cases st' with
-        | field f =>
-          unfold selectsPage at hp
-          rw [Bool.and_eq_true] at hp
-          rw [eq_of_beq hp.1] at first
-          rw [first] at hv
-          simp only [pathTy, sel.1, Option.bind_none] at hv
-          cases hv
-        | payload _ _ => cases hp
-        | index _ => cases hp
+    obtain ⟨page, plain⟩ := reached_no_page sel w (first.symm.trans hv)
     rw [anyOffset_cons, e, List.singleton_append, reachedPath.eq_def]
     dsimp only
     rw [ite_eq_right (by rw [plain]; decide), ← first, hv, Option.bind_some]
-    rw [stepsSelect_cons (page.trans plain)] at sel
+    rw [stepsSelect_cons page] at sel
     cases ss with
     | nil =>
       cases path with
@@ -123,6 +128,59 @@ theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Opt
       exact reached_of_path pageTy sel rest h
   | [], _ :: _, _, _, _, h, _ => False.elim h
   | _ :: _, [], _, _, _, h, _ => False.elim h
+
+/-- No type is reached along a place's steps by the setting's fields where the
+last step names a measure. -/
+theorem measured_untyped {prm : RowParams} {src : Source} {s : Tree} {o g : Tok} {how : MeasureRead}
+    (kids : s.kids = [.leaf o, .leaf g]) (measured : prm.measure src s = some how) :
+    ∀ {ss : List Tree} {path : SPath} {t u : σ.Ty}, StepsSelect prm src σ t ss → StepsAs ss path →
+      ss.getLast? = some s → pathTy σ t path ≠ some u
+  | [], _, _, _, _, _, last, _ => by cases last
+  | _ :: _, [], _, _, _, h, _, _ => False.elim h
+  | a :: ss, st :: path, t, u, sel, ⟨as, rest⟩, last, h => by
+    obtain ⟨st', e, w⟩ := as.wild
+    have first : pathTy σ t [st] = pathTy σ t [st'] := by rw [← e, pathTy_any]
+    rw [pathTy_cons] at h
+    obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+    have hv' := first.symm.trans hv
+    rw [stepsSelect_cons (reached_no_page sel w hv').1] at sel
+    cases ss with
+    | nil =>
+      have is : a = s := Option.some.inj last
+      rw [is] at sel w
+      have sel := sel.1
+      simp only [StepSelects, kids, List.isEmpty_nil, ↓reduceIte, measured] at sel
+      simp only [wildStep, kids] at w
+      split at w
+      · cases w
+        simp only [pathTy, sel.1, Option.bind_none] at hv'
+        cases hv'
+      · cases w
+    | cons s' ss =>
+      obtain ⟨x, hx, sel⟩ := sel.2.2 as.1 (by simp) st' w
+      rw [hv'] at hx
+      cases hx
+      exact measured_untyped kids measured sel rest (by simpa using last) h
+
+/-- The last step of a place that names a measure. -/
+theorem measured_last {prm : RowParams} {src : Source} {p : Tree} (h : (measured? prm src p).isSome = true) :
+    ∃ s o g how, p.kids.getLast? = some s ∧ s.kids = [.leaf o, .leaf g] ∧ prm.measure src s = some how := by
+  unfold measured? namedLast? at h
+  cases last : p.kids.getLast? with
+  | none =>
+    rw [last] at h
+    cases h
+  | some s =>
+    rw [last] at h
+    dsimp only at h
+    split at h
+    · next o g kids =>
+      cases measured : prm.measure src s with
+      | none =>
+        rw [Option.bind_some, measured] at h
+        cases h
+      | some how => exact ⟨s, o, g, how, rfl, kids, measured⟩
+    · cases h
 
 /-- A range step selects no page. -/
 theorem range_no_page {t : σ.Ty} {s : Tree} (range : hasNode s.kids "range_tail" = true) : pageStep σ t s = false := by
