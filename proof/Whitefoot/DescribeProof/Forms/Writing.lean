@@ -321,13 +321,13 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
           fun d last' acc along'' stood _ _ => ?_
         have valid := stood.valid
         rw [eq] at along'' valid
-        exact row.goes (fun _ h => by cases h) rootless.plain (row.places along'' edge_ rootless) along'' valid (.refl _)
+        exact row.goes (fun _ h => by cases h) rootless.within (row.places along'' edge_ rootless) along'' valid (.refl _)
       · intro stood
         refine does_displaced row along' edge' written (spare _ before c last acc along' edge'.before stood)
           (by have := unnamed _ edge'; rw [State.applyAll_append] at this; exact this) stood
           fun d last' t acc along'' valid beside => ?_
         rw [eq] at along'' valid
-        exact row.goes (fun x mem => by rw [List.mem_singleton.1 mem]) rootless.plain
+        exact row.goes (fun x mem => by rw [List.mem_singleton.1 mem]) rootless.within
           (row.places along'' edge_ rootless) along'' valid beside
 
 /-! ## A delivery to an initializer -/
@@ -379,7 +379,7 @@ theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_
       (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ kept => ?_
-    exact row.goes (fun _ h => by cases h) (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil))
+    exact row.goes (fun _ h => by cases h) (within_append (expr_rootless gives).within (within_one rfl))
       (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid
       (.refl _)
 
@@ -417,7 +417,7 @@ theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting sr
         mkEdge fn P [] 1 (testTarget posInfo fn P.pos P.phase [] stmt 1 other) (acts ++ [.branch v false no]) none [],
       e ∈ es)
     (typed : (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
-    (plain : Plain acts) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (within : Within acts) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (along : Along R src m prior s f st0 inputs acts a held)
     (valid : ValidAs m s f.readAct acc (st0.applyAll acts) a) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll acts) a w →
@@ -428,10 +428,10 @@ theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting sr
   revert value
   unfold branchRow
   split <;> intro value
-  · exact does_goOn (valid_branch valid) (stays 0) (quiet 0) (plain_append plain (plain_cons rfl plain_nil))
+  · exact does_goOn (valid_branch valid) (stays 0) (quiet 0) (within_append within (within_one rfl))
       places (along.step (taken_branch (truth := true) typed value)) fun e mem =>
       made e (List.mem_append_left _ mem)
-  · exact does_goOn (valid_branch valid) (stays 1) (quiet 1) (plain_append plain (plain_cons rfl plain_nil))
+  · exact does_goOn (valid_branch valid) (stays 1) (quiet 1) (within_append within (within_one rfl))
       places (along.step (taken_branch (truth := false) typed value)) fun e mem =>
       made e (List.mem_append_right _ mem)
   · exact does_outside fun owner => absurd owner (by decide +kernel)
@@ -478,7 +478,7 @@ theorem condition_takes {P : SourcePt} (row : AtRow R src env m prior s f st0 st
   rw [edges, steps]
   refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
   intro h b out acc along _ stood value
-  exact does_branch stays quiet (fun _ mem => mem) typed (expr_rootless gives).plain
+  exact does_branch stays quiet (fun _ mem => mem) typed (expr_rootless gives).within
     (row.places along edge_ (expr_rootless gives)) along stood.valid value
 
 theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
