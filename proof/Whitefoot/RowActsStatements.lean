@@ -340,6 +340,21 @@ def Act.changesStore {σ : StateSetting} : Act σ → Bool
   | .write .. | .through .. | .declare .. => true
   | _ => false
 
+/-- Whether what an act writes has the type of the place it is written at, in
+the state before the act: that of the path in the root's version, or in the
+referent of the reference it goes through. A consumption leaves nothing there,
+and a declaration makes a root of its value's own type. Forming the act asks
+this of a whole root alone (`Act.formedIn`), so the rest is the source's typing
+of the statement. An effect stands for whatever a call leaves [EFF-1], which
+has no type here; no act of the function's own is one. -/
+def Act.WritesTyped {σ : StateSetting} (st : State σ) : Act σ → Prop
+  | .write root path (.value x) _ => ∀ ty, st.versionType root path = some ty → st.tyOf (st.canon x) = some ty
+  | .through ref path (.value x) _ =>
+    ∀ ty, ((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · path) = some ty →
+      st.tyOf (st.canon x) = some ty
+  | .write _ _ .effect _ | .through _ _ .effect _ => False
+  | _ => True
+
 /-- Where the versions of the reference parameters' referents follow the store
 before an act on an edge of the frame's point, they follow it after the act,
 whichever arrival it is taken into. An expression writes too, as an exchange
@@ -380,7 +395,8 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
   where the row writes them. So the write is attributed to the
   function's row, and is apart from what another root reads (`PlaceApart`); a
   binding's place is fresh (`FreshPlacement`), whichever row makes it; and
-  what the store then holds is typed (`StoreTyped`). Where the arrival's store
+  what the store then holds is typed (`StoreTyped`), as the value written has
+  its place's type (`Act.WritesTyped`). Where the arrival's store
   has the references the row's has after that access (`KeepsReferences`), the
   arrival has the validity its records leave (`ValidOn`).
 - `follows`: the versions follow the store after each act that changes it.
@@ -388,7 +404,7 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
 structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →
-    ∀ act st a held acc, InRow R src m prior s f acc [act] st a held →
+    ∀ act st a held acc, InRow R src m prior s f acc [act] st a held → act.WritesTyped st →
     ∀ p h store, (∀ v, held v → CoversUnder (R.setting src) st a v → WrittenAt st v a p h act) →
       (act.writes = true →
         RowWrites strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p ∨
