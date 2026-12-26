@@ -12,7 +12,7 @@ file says where each observed part lies then (`seen_held`, `run_held`). It is
 support at the storage a beginning of chapter 9's path ends at, or it lies at or
 below what the whole path selects now, a range cut at the present length
 (`Sel.rangeBelow`). So a place that is apart from the second and does not cover
-the first (`RowApartOn`, `RowRangesApartOn`) can be written (`Lies.away`).
+the first (`RowApartOn`, `RowRangesApartOn`) can be written (`LiesOn.away`).
 
 The words of a layout are not in question here: `OwnWrite.lean` takes them from
 the other parts.
@@ -68,7 +68,8 @@ inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Pro
       σ.field t f = some (i, u) → Seen σ tc Fit idx val u o ts →
       Seen σ tc Fit idx val t (.field f :: o) (.field i :: ts)
   | payload {t u : σ.Ty} {vn f : String} {vs : List String} {v i : Nat} {o : ObservationPath} {ts : List (StepR T)} :
-      σ.variants t = some vs → σ.payloadField t vn f = some (i, u) → Seen σ tc Fit idx val u o ts →
+      σ.variants t = some vs → indexIn vn vs = some v → σ.payloadField t vn f = some (i, u) →
+      Seen σ tc Fit idx val u o ts →
       Seen σ tc Fit idx val t (.payload vn f :: o) (.payload v i :: ts)
   | index {t u : σ.Ty} {b : T} {s : Sym} {o : ObservationPath} {ts : List (StepR T)} : tc.segmented b = false →
       SlotsAlike σ tc Fit b t u → Seen σ tc Fit idx val u o ts →
@@ -104,11 +105,12 @@ section Lies
 
 variable (tc : TypeCells T) (val : Valuation) (st : Store)
 
-/-- Each value a step of the path counts slots in fits the step's type. -/
+/-- Each value a step of the path counts slots in fits the step's type, as far as
+the values hold the variants the path is taken of. -/
 def FitsAlong (Fit : T → Owned → Prop) : Sel → List (StepR T) → Prop
   | _, [] => True
   | x, s :: ss => (∀ q b a, x = .one q → s.baseTy? = some b → ownedAt st q = some a → Fit b a) ∧
-      ∀ y, selStep tc val st x s = some y → FitsAlong Fit y ss
+      (variantHeld st x s → ∀ y, selStep tc val st x s = some y → FitsAlong Fit y ss)
 
 /-- The steps lead from `x` to `y`, each within its bounds and shape. -/
 def StandsFrom [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : Sel) : Prop :=
@@ -122,9 +124,15 @@ def SelectsNow [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : Sel) : Prop 
 
 /-- The place is where a beginning of the path ends, for a part that is
 support, or lies at or below what the whole path selects now. -/
-def Lies [DecidableEq T] (x : Sel) (ts : List (StepR T)) (support : Bool) (z : Place) : Prop :=
+def LiesOn [DecidableEq T] (x : Sel) (ts : List (StepR T)) (support : Bool) (z : Place) : Prop :=
   (support = true ∧ ∃ k, StandsFrom tc val st x (ts.take k) (.one z)) ∨
     ∃ y, SelectsNow tc val st x ts y ∧ ∃ e ∈ y.places, e.covers z = true
+
+/-- `LiesOn` of a path whose values hold the variants it is taken of, as far as
+it goes. -/
+def Lies [DecidableEq T] (x : Sel) (ts : List (StepR T)) (support : Bool) (z : Place) : Prop :=
+  (support = true ∧ ∃ k, StandsFrom tc val st x (ts.take k) (.one z) ∧ VariantsHeld tc val st x (ts.take k)) ∨
+    ∃ y, SelectsNow tc val st x ts y ∧ VariantsHeld tc val st x ts ∧ ∃ e ∈ y.places, e.covers z = true
 
 end Lies
 
@@ -142,26 +150,38 @@ theorem StandsFrom.cons {x x' y : Sel} {s : StepR T} {ts : List (StepR T)} (boun
   · rw [walk_cons, hx]
     exact h.2
 
+theorem Lies.on {x : Sel} {ts : List (StepR T)} {support : Bool} {z : Place} (h : Lies tc val st x ts support z) :
+    LiesOn tc val st x ts support z :=
+  h.imp (fun ⟨hs, k, h, _⟩ => ⟨hs, k, h⟩) fun ⟨y, h, _, e, he, hc⟩ => ⟨y, h, e, he, hc⟩
+
+omit [DecidableEq T] in
+theorem variants_cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} (variant : variantHeld st x s)
+    (hx : selStep tc val st x s = some x') (h : VariantsHeld tc val st x' ts) : VariantsHeld tc val st x (s :: ts) := by
+  refine ⟨variant, fun y hy => ?_⟩
+  rw [hx] at hy
+  cases hy
+  exact h
+
 theorem Lies.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {support : Bool} {z : Place}
-    (bound : x.stepBound tc val st s = true) (shaped : x.stepShaped tc val st s = true)
+    (bound : x.stepBound tc val st s = true) (shaped : x.stepShaped tc val st s = true) (variant : variantHeld st x s)
     (hx : selStep tc val st x s = some x') (h : Lies tc val st x' ts support z) :
     Lies tc val st x (s :: ts) support z := by
-  rcases h with ⟨hs, k, h⟩ | ⟨y, h, e, he, hc⟩
-  · exact Or.inl ⟨hs, k + 1, h.cons bound shaped hx⟩
-  · refine Or.inr ⟨y, ?_, e, he, hc⟩
+  rcases h with ⟨hs, k, h, vs⟩ | ⟨y, h, vs, e, he, hc⟩
+  · exact Or.inl ⟨hs, k + 1, h.cons bound shaped hx, variants_cons variant hx vs⟩
+  · refine Or.inr ⟨y, ?_, variants_cons variant hx vs, e, he, hc⟩
     rcases h with h | ⟨front, t, lo, hi, w, rfl, h, hy⟩
     · exact Or.inl (h.cons bound shaped hx)
     · exact Or.inr ⟨s :: front, t, lo, hi, w, rfl, h.cons bound shaped hx, hy⟩
 
 /-- A mark at the value the path starts from. -/
 theorem Lies.here (p : Place) (ts : List (StepR T)) : Lies tc val st (.one p) ts true p :=
-  Or.inl ⟨rfl, 0, rfl, rfl⟩
+  Or.inl ⟨rfl, 0, ⟨rfl, rfl⟩, trivial⟩
 
 /-- One step that selects the elements below which the place lies. -/
 theorem Lies.last {x y : Sel} {s : StepR T} {support : Bool} {z e : Place} (bound : x.stepBound tc val st s = true)
-    (shaped : x.stepShaped tc val st s = true) (hx : selStep tc val st x s = some y) (he : e ∈ y.places)
-    (hc : e.covers z = true) : Lies tc val st x [s] support z :=
-  Or.inr ⟨y, Or.inl (StandsFrom.cons bound shaped hx ⟨rfl, rfl⟩), e, he, hc⟩
+    (shaped : x.stepShaped tc val st s = true) (variant : variantHeld st x s) (hx : selStep tc val st x s = some y)
+    (he : e ∈ y.places) (hc : e.covers z = true) : Lies tc val st x [s] support z :=
+  Or.inr ⟨y, Or.inl (StandsFrom.cons bound shaped hx ⟨rfl, rfl⟩), variants_cons variant hx trivial, e, he, hc⟩
 
 theorem untyped {x y : ObservedPart} (e : x = y) (h : y.typed = false) : ¬ x.typed = true := by
   rw [e, h]
@@ -283,26 +303,31 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
   | cut t o =>
     intro p base _ x hx _ _
     obtain ⟨r, hr⟩ := observe_prefix idx o base t _ x hx
-    exact ⟨r, hr.symm, Or.inr ⟨.one p, Or.inl ⟨rfl, rfl⟩, p, List.mem_singleton.2 rfl, ov_covers_below p r⟩⟩
+    exact ⟨r, hr.symm, Or.inr ⟨.one p, Or.inl ⟨rfl, rfl⟩, trivial, p, List.mem_singleton.2 rfl, ov_covers_below p r⟩⟩
   | @field t u f i o ts hf _ ih =>
     intro p base fits x hx hd ht
     rw [observe_field idx f o base t u i _ hf] at hx
     split at hx
     · rw [← part p i] at hx
-      obtain ⟨r, hr, held⟩ := ih (fits.2 (.one (p.below [i])) rfl) x hx hd ht
+      obtain ⟨r, hr, held⟩ := ih (fits.2 trivial (.one (p.below [i])) rfl) x hx hd ht
       rw [below_twice] at held
-      exact ⟨[i] ++ r, by rw [hr, List.append_assoc], held.cons rfl rfl rfl⟩
+      exact ⟨[i] ++ r, by rw [hr, List.append_assoc], held.cons rfl rfl trivial rfl⟩
     · exact mark _ (List.mem_singleton.1 hx) rfl rfl
-  | @payload t u vn f vs v i o ts hv hf _ ih =>
+  | @payload t u vn f vs v i o ts hv named hf _ ih =>
     intro p base fits x hx hd ht
     rw [observe_payload idx vn f o base t u i vs _ hv hf] at hx
     rcases List.mem_cons.1 hx with hx | hx
     · exact mark _ hx rfl rfl
     · split at hx
-      · rw [← part p i] at hx
-        obtain ⟨r, hr, held⟩ := ih (fits.2 (.one (p.below [i])) rfl) x hx hd ht
+      · rename_i tagged
+        have variant : variantHeld st (.one p) (.payload v i : StepR T) := by
+          have e := beq_iff_eq.1 (Bool.and_eq_true_iff.1 tagged).2
+          rw [named] at e
+          exact Option.bind_eq_some_iff.1 e.symm
+        rw [← part p i] at hx
+        obtain ⟨r, hr, held⟩ := ih (fits.2 variant (.one (p.below [i])) rfl) x hx hd ht
         rw [below_twice] at held
-        exact ⟨[i] ++ r, by rw [hr, List.append_assoc], held.cons rfl rfl rfl⟩
+        exact ⟨[i] ++ r, by rw [hr, List.append_assoc], held.cons rfl rfl variant rfl⟩
       · cases hx
   | @index t u b s o ts plain he _ ih =>
     intro p base fits x hx hd ht
@@ -342,9 +367,9 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             have value : a.at? (Layout.slotPath ((tc.subscript b).slot h c (val s))) =
                 ownedAt st (p.below (Layout.slotPath ((tc.subscript b).slot h c (val s)))) := (owned_below ha _).symm
             rw [value] at hx
-            obtain ⟨r, hr, held⟩ := ih (fits.2 _ sel) x hx hd ht
+            obtain ⟨r, hr, held⟩ := ih (fits.2 trivial _ sel) x hx hd ht
             rw [below_twice] at held
-            exact ⟨_ ++ r, by rw [hr, List.append_assoc], held.cons bound shaped sel⟩
+            exact ⟨_ ++ r, by rw [hr, List.append_assoc], held.cons bound shaped trivial sel⟩
   | @measure t m k o hm =>
     intro p base _ x hx hd _
     rw [step_measure] at hx
@@ -366,7 +391,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
         obtain ⟨a, _, ha⟩ := Option.bind_eq_some_iff.1 hp
         rw [hp, hm a q ha] at e
         exact ⟨[k], congrArg ObservedPart.path e,
-          Lies.last (y := .one (p.below [k])) rfl rfl rfl (List.mem_singleton.2 rfl) (ov_covers_refl _)⟩
+          Lies.last (y := .one (p.below [k])) rfl rfl trivial rfl (List.mem_singleton.2 rfl) (ov_covers_refl _)⟩
   | @interval t u lo hi b l h o plain hl hh he =>
     intro p base fits x hx hd ht
     cases ha : ownedAt st p with
@@ -416,7 +441,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) (j := i)
               (offs := offsets (val l) (min (val h) n)) (mem_offsets.2 ⟨inside.1, by omega⟩) r
             exact ⟨_ ++ r, by rw [← hr, List.append_assoc],
-              Or.inr ⟨_, Or.inr ⟨[], b, l, h, .one p, rfl, ⟨rfl, rfl⟩, cut⟩, e, mem, cov⟩⟩
+              Or.inr ⟨_, Or.inr ⟨[], b, l, h, .one p, rfl, ⟨rfl, rfl⟩, cut⟩, ⟨trivial, fun _ _ => trivial⟩, e, mem, cov⟩⟩
   | @page t u y b s o plain hy he =>
     intro p base fits x hx hd ht
     cases ha : ownedAt st p with
@@ -447,7 +472,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
           simp only [selStep, hdesc, Option.map_some]
         rw [slot_at he] at hr
         obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
-        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last bound shaped sel mem cov⟩
+        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last bound shaped trivial sel mem cov⟩
   | @segment t u y b s o runs hy he =>
     intro p base fits x hx hd ht
     cases ha : ownedAt st p with
@@ -479,7 +504,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             simp only [selStep, got, hdesc, ext, Option.map_some]
           rw [slot_at he] at hr
           obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
-          exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last bound shaped sel mem cov⟩
+          exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last bound shaped trivial sel mem cov⟩
   | @window t u b w o plain he =>
     intro p base fits x hx hd ht
     cases ha : ownedAt st p with
@@ -501,7 +526,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
           simp only [selStep, hdesc, Option.map_some]
         rw [slot_at he] at hr
         obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
-        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last rfl shaped sel mem cov⟩
+        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last rfl shaped trivial sel mem cov⟩
 
 /-! ## Through a reference to a range -/
 
@@ -561,7 +586,7 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
         cases hz'
       | some e =>
         rw [placed hp he hz]
-        exact Or.inr ⟨.elems b es, Or.inl ⟨rfl, rfl⟩, e, List.mem_of_getElem? he, ov_covers_below e r⟩
+        exact Or.inr ⟨.elems b es, Or.inl ⟨rfl, rfl⟩, trivial, e, List.mem_of_getElem? he, ov_covers_below e r⟩
   | measure m o =>
     rw [step_length, List.mem_singleton] at hx
     rw [hx] at hz
@@ -577,9 +602,9 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
         rfl
       have bound : (Sel.elems b es).stepBound tc val st (.index c s) = true :=
         decide_eq_true (List.getElem?_eq_some_iff.1 hej).1
-      obtain ⟨r, hr, held⟩ := seen_held rest (fits.2 _ sel) x hx hd ht
+      obtain ⟨r, hr, held⟩ := seen_held rest (fits.2 trivial _ sel) x hx hd ht
       rw [placed hr hej hz]
-      exact held.cons bound rfl sel
+      exact held.cons bound rfl trivial sel
   | @interval u lo hi c l h o he hl hh =>
     rw [observe_interval] at hx
     cases hoff : intervalOffsets idx lo hi with
@@ -621,14 +646,15 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
             rw [List.getElem?_take_of_lt (by omega), List.getElem?_drop, Nat.add_sub_cancel' inside.1]
             exact hej
           rw [placed hr.symm hej hz]
-          exact Or.inr ⟨_, Or.inr ⟨[], c, l, h, .elems b es, rfl, ⟨rfl, rfl⟩, cut⟩, e, mem, ov_covers_below e r⟩
+          exact Or.inr ⟨_, Or.inr ⟨[], c, l, h, .elems b es, rfl, ⟨rfl, rfl⟩, cut⟩, ⟨trivial, fun _ _ => trivial⟩,
+            e, mem, ov_covers_below e r⟩
 
 /-! ## A place apart from the path -/
 
 /-- A place apart from what the path selects now, which covers the storage of
 none of its beginnings, covers no support and overlaps no other part the state
 observes of the path. -/
-theorem Lies.away {x : Sel} {ts : List (StepR T)} {support : Bool} {z q : Place} (h : Lies tc val st x ts support z)
+theorem LiesOn.away {x : Sel} {ts : List (StepR T)} {support : Bool} {z q : Place} (h : LiesOn tc val st x ts support z)
     (apart : ∀ y, SelectsNow tc val st x ts y → ∀ e ∈ y.places, q.overlaps e = false)
     (clears : ∀ k w, StandsFrom tc val st x (ts.take k) (.one w) → q.covers w = false) :
     q.covers z = false ∧ (support = false → q.overlaps z = false) := by

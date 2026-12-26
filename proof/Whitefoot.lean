@@ -201,6 +201,7 @@ import Whitefoot.StateProof.Follows
 import Whitefoot.StateProof.PlacesAgree
 import Whitefoot.StateProof.PlacesSeen
 import Whitefoot.StateProof.MidRow
+import Whitefoot.StateProof.TypedPath
 import Whitefoot.StateProof.UnderRow
 import Whitefoot.CoverCheck
 import Whitefoot.Carried

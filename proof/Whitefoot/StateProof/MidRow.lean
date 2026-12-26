@@ -183,12 +183,13 @@ theorem put_head {tc : TypeCells T} (lawful : LawfulCells tc) {s s' : Store} {c 
 /-! ## Along a path -/
 
 /-- Each window a step of the path counts slots in is one `Keeps` holds of,
-the path taken in the store `st`. -/
+the path taken in the store `st`, as far as the values there hold its
+variants. -/
 def KeepsAlong (tc : TypeCells T) (val : Valuation) (st : Store) (Keeps : Place → Prop) :
     Sel → List (StepR T) → Prop
   | _, [] => True
   | x, r :: ts => (∀ c, x = .one c → r.baseTy?.isSome = true → Keeps c) ∧
-      ∀ y, selStep tc val st x r = some y → KeepsAlong tc val st Keeps y ts
+      (variantHeld st x r → ∀ y, selStep tc val st x r = some y → KeepsAlong tc val st Keeps y ts)
 
 theorem KeepsAlong.take {tc : TypeCells T} {val : Valuation} {st : Store} {Keeps : Place → Prop} :
     ∀ {ts : List (StepR T)} {x : Sel} (k : Nat), KeepsAlong tc val st Keeps x ts →
@@ -197,16 +198,16 @@ theorem KeepsAlong.take {tc : TypeCells T} {val : Valuation} {st : Store} {Keeps
     rw [List.take_nil]
     trivial
   | _ :: _, _, 0, _ => trivial
-  | _ :: _, _, k + 1, h => ⟨h.1, fun y hy => KeepsAlong.take k (h.2 y hy)⟩
+  | _ :: _, _, k + 1, h => ⟨h.1, fun vh y hy => KeepsAlong.take k (h.2 vh y hy)⟩
 
 theorem KeepsAlong.split {tc : TypeCells T} {val : Valuation} {st : Store} {Keeps : Place → Prop} :
     ∀ {front ts : List (StepR T)} {x z : Sel}, KeepsAlong tc val st Keeps x (front ++ ts) →
-      walkFrom tc val st (some x) front = some z →
+      walkFrom tc val st (some x) front = some z → VariantsHeld tc val st x front →
       KeepsAlong tc val st Keeps x front ∧ KeepsAlong tc val st Keeps z ts
-  | [], _, _, _, h, hz => by
+  | [], _, _, _, h, hz, _ => by
     cases hz
     exact ⟨trivial, h⟩
-  | r :: front, ts, x, z, h, hz => by
+  | r :: front, ts, x, z, h, hz, vs => by
     rw [walk_cons] at hz
     cases hx : selStep tc val st x r with
     | none =>
@@ -214,15 +215,20 @@ theorem KeepsAlong.split {tc : TypeCells T} {val : Valuation} {st : Store} {Keep
       cases hz
     | some y =>
       rw [hx] at hz
-      obtain ⟨_, rest⟩ := KeepsAlong.split (h.2 y hx) hz
-      refine ⟨⟨h.1, fun y' hy' => ?_⟩, rest⟩
+      obtain ⟨one, rest⟩ := KeepsAlong.split (h.2 vs.1 y hx) hz (vs.2 y hx)
+      refine ⟨⟨h.1, fun _ y' hy' => ?_⟩, rest⟩
       rw [hx] at hy'
       cases hy'
-      exact (KeepsAlong.split (h.2 y hx) hz).1
+      exact one
 
 /-- The window at `c` is as it was, or below a place of `D`. -/
 def Kept (tc : TypeCells T) (s s' : Store) (D : List Place) (c : Place) : Prop :=
   SameHead tc s s' c ∨ ∃ d ∈ D, d.covers c = true
+
+theorem variants_front {tc : TypeCells T} {val : Valuation} {st : Store} :
+    ∀ {front ts : List (StepR T)} {x : Sel}, VariantsHeld tc val st x (front ++ ts) → VariantsHeld tc val st x front
+  | [], _, _, _ => trivial
+  | _ :: _, _, _, h => ⟨h.1, fun y hy => variants_front (h.2 y hy)⟩
 
 section Path
 
@@ -267,13 +273,13 @@ theorem below_under {st : Store} {x y : Sel} {t : T} {lo hi : Nat} (h : x.rangeB
 earlier one, or to below a place written since. -/
 theorem stands_before :
     ∀ {ts : List (StepR T)} {x y : Sel}, (∀ r ∈ ts, plainStep r = true) →
-      KeepsAlong tc val s' (Kept tc s s' D) x ts → StandsFrom tc val s' x ts y →
+      KeepsAlong tc val s' (Kept tc s s' D) x ts → VariantsHeld tc val s' x ts → StandsFrom tc val s' x ts y →
       StandsFrom tc val s x ts y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
   intro ts
   induction ts with
-  | nil => exact fun _ _ h => Or.inl h
+  | nil => exact fun _ _ _ h => Or.inl h
   | cons r ts ih =>
-    intro x y plain agree h
+    intro x y plain agree vs h
     have nd : .deref ∉ r :: ts := fun hm => by
       have := plain _ hm
       cases this
@@ -290,7 +296,7 @@ theorem stands_before :
         cases walk
       | some z =>
         rw [hx] at walk held
-        rcases ih (fun r hr => plain r (List.mem_cons_of_mem _ hr)) (agree.2 z hx) ⟨held.2, walk⟩ with h | h
+        rcases ih (fun r hr => plain r (List.mem_cons_of_mem _ hr)) (agree.2 vs.1 z hx) (vs.2 z hx) ⟨held.2, walk⟩ with h | h
         · exact Or.inl (h.cons (bound.trans held.1.1) (shaped.trans held.1.2) (sel.trans hx))
         · exact Or.inr h
     cases x with
@@ -306,12 +312,14 @@ theorem stands_before :
 /-- `stands_before` of what a path selects now, a range at its end cut at the
 present length. -/
 theorem selects_before {ts : List (StepR T)} {x y : Sel} (plain : ∀ r ∈ ts, plainStep r = true)
-    (agree : KeepsAlong tc val s' (Kept tc s s' D) x ts) (h : SelectsNow tc val s' x ts y) :
+    (agree : KeepsAlong tc val s' (Kept tc s s' D) x ts) (vs : VariantsHeld tc val s' x ts)
+    (h : SelectsNow tc val s' x ts y) :
     SelectsNow tc val s x ts y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true := by
   rcases h with h | ⟨front, t, lo, hi, z, rfl, h, hy⟩
-  · exact (stands_before plain agree h).imp Or.inl id
-  · obtain ⟨along, last⟩ := agree.split h.2
-    rcases stands_before (fun r hr => plain r (List.mem_append.2 (Or.inl hr))) along h with h | ⟨d, hd, cov⟩
+  · exact (stands_before plain agree vs h).imp Or.inl id
+  · have vs := variants_front vs
+    obtain ⟨along, last⟩ := agree.split h.2 vs
+    rcases stands_before (fun r hr => plain r (List.mem_append.2 (Or.inl hr))) along vs h with h | ⟨d, hd, cov⟩
     · have go : (∀ c, z = .one c → SameHead tc s s' c) →
           SelectsNow tc val s x (front ++ [.range t lo hi]) y ∨ ∃ d ∈ D, ∀ e ∈ y.places, d.covers e = true :=
         fun same => Or.inl (Or.inr ⟨front, t, lo, hi, z, rfl, h, (below_same same t _ _).trans hy⟩)
@@ -329,12 +337,12 @@ theorem selects_before {ts : List (StepR T)} {x y : Sel} (plain : ∀ r ∈ ts, 
 place written since. -/
 theorem lies_before {ts : List (StepR T)} {x : Sel} {support : Bool} {z : Place}
     (plain : ∀ r ∈ ts, plainStep r = true) (agree : KeepsAlong tc val s' (Kept tc s s' D) x ts)
-    (h : Lies tc val s' x ts support z) : Lies tc val s x ts support z ∨ ∃ d ∈ D, d.covers z = true := by
-  rcases h with ⟨hs, k, h⟩ | ⟨y, h, e, he, hc⟩
-  · rcases stands_before (fun r hr => plain r (List.mem_of_mem_take hr)) (agree.take k) h with h | ⟨d, hd, cov⟩
+    (h : Lies tc val s' x ts support z) : LiesOn tc val s x ts support z ∨ ∃ d ∈ D, d.covers z = true := by
+  rcases h with ⟨hs, k, h, vs⟩ | ⟨y, h, vs, e, he, hc⟩
+  · rcases stands_before (fun r hr => plain r (List.mem_of_mem_take hr)) (agree.take k) vs h with h | ⟨d, hd, cov⟩
     · exact Or.inl (Or.inl ⟨hs, k, h⟩)
     · exact Or.inr ⟨d, hd, cov z List.mem_cons_self⟩
-  · rcases selects_before plain agree h with h | ⟨d, hd, cov⟩
+  · rcases selects_before plain agree vs h with h | ⟨d, hd, cov⟩
     · exact Or.inl (Or.inr ⟨y, h, e, he, hc⟩)
     · exact Or.inr ⟨d, hd, ov_covers_trans (cov e he) hc⟩
 
