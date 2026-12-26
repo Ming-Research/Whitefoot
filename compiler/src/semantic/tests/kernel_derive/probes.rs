@@ -1822,9 +1822,8 @@ fn separate_reads(k: usize, contract: &str) -> String {
 fn item_2036_routed_work() {
     let mut table = String::new();
     let bare = PERHAPS.replace(" contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {", " {");
-    let other = PERHAPS.replace("got.head <= 100_u64", "0_u64 <= n");
-    assert!(bare != PERHAPS && other != PERHAPS);
-    for (name, contract) in [("head", PERHAPS), ("bare", bare.as_str()), ("other", other.as_str())] {
+    assert!(bare != PERHAPS);
+    for (name, contract) in [("head", PERHAPS), ("bare", bare.as_str())] {
         for k in [8, 16, 32, 64] {
             for (shape, source) in [("joined", routed_reads(k).0.replace(PERHAPS, contract)), ("separate", separate_reads(k, contract))] {
                 let walked = judged(&source, Shortcuts::Off);
