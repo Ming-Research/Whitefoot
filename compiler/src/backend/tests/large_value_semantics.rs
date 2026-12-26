@@ -187,7 +187,8 @@ fn overwrite_after_copy(a: Big) -> result: u64 pure {
   set a.pad[3_u64] = 5_u64;
   set a.head = 6_u64;
   let lost = wrong(b: &kept, seed: 9_u64);
-  if a.pad[3_u64] != 5_u64 {
+  let kept_pad = forwarded(value: a.pad[3_u64]);
+  if kept_pad != 5_u64 {
     return 1_u64;
   }
   return lost;
@@ -204,7 +205,8 @@ fn main() -> status: std::process::ExitStatus pure {
 ",
     );
     main += &expect(1, "a", 1);
-    main += "  if b.pad[3_u64] != 99_u64 {
+    main += "  let b_pad = forwarded(value: b.pad[3_u64]);
+  if b_pad != 99_u64 {
     return std::process::exit_status(code: 2_u8);
   }
   set b = make(seed: 2_u64);
@@ -303,13 +305,16 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   let numbers = table;
   set numbers[1_u64] = 99_u64;
-  if table[1_u64] != 1_u64 {
+  let table_read = forwarded(value: table[1_u64]);
+  if table_read != 1_u64 {
     return std::process::exit_status(code: 27_u8);
   }
-  if numbers[1_u64] != 99_u64 {
+  let changed_read = forwarded(value: numbers[1_u64]);
+  if changed_read != 99_u64 {
     return std::process::exit_status(code: 28_u8);
   }
-  if numbers[3_u64] != 3_u64 {
+  let number_read = forwarded(value: numbers[3_u64]);
+  if number_read != 3_u64 {
     return std::process::exit_status(code: 29_u8);
   }
   return std::process::exit_status(code: 0_u8);
@@ -326,6 +331,10 @@ fn copies_of_large_values_stay_independent_on_both_sides_of_the_bound() {
 const WINDOWS: &str = r#"
 fn pass(w: Slots<u64, @N@>) -> result: Slots<u64, @N@> pure {
   return move w;
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
 
@@ -386,14 +395,14 @@ fn main() -> status: std::process::ExitStatus pure {
     let item = make(seed: i);
     place_back(window: &pages.inner, value: item);
   }
-  if 199_u64 < pages.inner.len {
+  let filled_length = opaque_u64(value: pages.inner.len);
+  if filled_length != 200_u64 {
+    return std::process::exit_status(code: 16_u8);
+  }
 ";
     main += &expect(14, "pages.inner[0_u64]", 0);
     main += &expect(15, "pages.inner[199_u64]", 199);
-    main += "  } else {
-    return std::process::exit_status(code: 16_u8);
-  }
-  let sizes = box_array_filled::<u64>(count: 2_u64, value: 3_u64);
+    main += "  let sizes = box_array_filled::<u64>(count: 2_u64, value: 3_u64);
   let segments = box_segments_filled::<Big>(lengths: &sizes.inner[0_u64..2_u64], value: three);
   if 2_u64 < segments.inner[1_u64].len {
 ";
@@ -419,10 +428,12 @@ fn main() -> status: std::process::ExitStatus pure {
   set full[2_u64] = 8_u64;
   let window = slots_from_array::<u64, @N@>(values: full);
   let dense = slots_into_array::<u64, @N@>(values: move window);
-  if dense[2_u64] != 8_u64 {
+  let third_dense = opaque_u64(value: dense[2_u64]);
+  if third_dense != 8_u64 {
     return std::process::exit_status(code: 24_u8);
   }
-  if dense[3_u64] != 4_u64 {
+  let fourth_dense = opaque_u64(value: dense[3_u64]);
+  if fourth_dense != 4_u64 {
     return std::process::exit_status(code: 25_u8);
   }
   return std::process::exit_status(code: 0_u8);
