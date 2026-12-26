@@ -510,9 +510,10 @@ def Act.divides? {σ : StateSetting} : Act σ → Option String
   | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
   | _ => none
 
-/-- The name an act gives a reference value it makes or reads. -/
+/-- The name an act gives a reference value it makes or reads. A part of a value is no
+reference [REF-1]. -/
 def Act.makesReference? {σ : StateSetting} : Act σ → Option String
-  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .read name .. => some name
+  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .read name _ [] => some name
   | _ => none
 
 /-- Whether an act can end a reference, or change what no root of the state reads. -/
@@ -543,7 +544,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
     let next := st.perform act
     let refers := fun (x : String) => ((st.tyOf (st.canon x)).bind σ.referent).isSome
     act.binds?.all (fun x => !refers x || made.contains (st.canon x)) &&
-      act.divides?.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
+      act.divides?.all (fun x => !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
       st.bindsWhole act &&
       next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
 
@@ -1897,7 +1898,7 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, and one replaced by another of that type
 leaves a value of the whole's, a measure's facts hold of the value it
-measures, an integer type has no referent, a type with elements has the
+measures, an integer type, a referent's and a part's have no referent, a type with elements has the
 measure `len`, outside which a subscript selects no slot, the length lies where
 the type says and bears on a subscript, of an element or a segment, only by
 whether it admits the position,
@@ -2044,6 +2045,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
+  /-- What a reference refers to is no reference [REF-1] (L3). -/
+  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
+  /-- Nor is a part of a value: no field, payload field or element has a type
+  of references [REF-1] (L3). -/
+  part_plain : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
+    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) → σ.referent el = none
   /-- Nor has it elements, so a measure, which is a `u64`, is no place a run
   is taken of [OP-15, REF-4] (L3). -/
   int_no_element : ∀ (b : Nat) (s : Bool), σ.element (σ.int b s) = none

@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Points
 
 /-!
@@ -21,9 +22,10 @@ variable {σ : StateSetting}
 /-! ## What a call is given -/
 
 /-- The acts `acts` evaluate the arguments of the call `dc` of a declared
-function, which is given `info`. -/
+function, each by what `value` gives it, and the call is given `info`. -/
 def GivenBy (sp : SourceStateParams σ) (dc : DeclaredCall σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
-  sp.declared dc.callee = some dc.decl ∧ ∃ value nm result site, callInfoBy value dc nm result site = some (acts, info)
+  sp.declared dc.callee = some dc.decl ∧ ∃ value nm result site, Evaluates value ∧
+    callInfoBy value dc nm result site = some (acts, info)
 
 /-- `GivenBy` for some call of a declared function. -/
 def Given (sp : SourceStateParams σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop := ∃ dc, GivenBy sp dc acts info
@@ -48,7 +50,7 @@ theorem given_of {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {dc
     {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
     (declared : sp.declared dc.callee = some dc.decl)
     (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : GivenBy sp dc acts info :=
-  ⟨declared, _, nm, result, site, h⟩
+  ⟨declared, _, nm, result, site, atoms_evaluate rd fuel, h⟩
 
 theorem given_update {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall}
     {nm : String → String} {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ}
@@ -56,18 +58,20 @@ theorem given_update {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
     (h : updateActs rd fuel dc u nm result site ver = some (acts, info, write)) : GivenBy sp dc acts info := by
   unfold updateActs at h
   simp only [Option.bind_eq_bind] at h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨as, q⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
+  have place := (walks_of_operands rd fuel).place _ _ _ found
+  dsimp only at h
   split at h
   case h_4 => cases h
   all_goals
     simp only [Option.bind_some, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨⟨_, _⟩, given, eq⟩ := h
     cases eq
-    exact ⟨declared, _, nm, result, site, given⟩
+    exact ⟨declared, _, nm, result, site, update_evaluates place rfl rfl, given⟩
 
 theorem GivenBy.callee {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts : List (Act σ)} {info : CallInfo σ}
     (h : GivenBy sp dc acts info) : info.callee = dc.callee := by
-  obtain ⟨_, value, nm, result, site, made⟩ := h
+  obtain ⟨_, value, nm, result, site, _, made⟩ := h
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq
@@ -77,11 +81,18 @@ theorem GivenBy.callee {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts 
 theorem Given.contract {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
     ∃ d, sp.declared info.callee = some d ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧
       info.resultTy = d.resultTy := by
-  obtain ⟨dc, declared, value, nm, result, site, made⟩ := h
+  obtain ⟨dc, declared, value, nm, result, site, _, made⟩ := h
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq
   exact ⟨dc.decl, declared, rfl, rfl, rfl⟩
+
+/-- What evaluates a call's arguments moves whole bindings and changes nothing
+else, and gives each reference the call is passed. -/
+theorem Given.evaluated {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
+    OperandActs acts ∧ ∀ x r, (x, r) ∈ info.refs → GivesValue acts r := by
+  obtain ⟨dc, _, value, nm, result, site, each, made⟩ := h
+  exact call_evaluates each made
 
 /-! ## The edges of a statement -/
 

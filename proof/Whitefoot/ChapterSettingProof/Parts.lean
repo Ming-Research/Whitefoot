@@ -227,6 +227,34 @@ theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_i
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
 
+theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.referent u = none := by
+  cases ty with
+  | ref k => cases k <;> (cases h; rfl)
+  | owned _ => cases h
+  | unread _ => cases h
+
+theorem part_plain (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
+    (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el) :
+    I.chapterSetting.referent el = none := by
+  suffices is : ∃ t, partMode t = some el by
+    obtain ⟨t, is⟩ := is
+    rw [(partMode_some is).1]
+    rfl
+  cases ty with
+  | owned t =>
+    rcases part with ⟨f, i, h⟩ | ⟨vn, f, i, h⟩ | h
+    · obtain ⟨_, _, _, h⟩ := field_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, _, _, _, _, _, _, h⟩ := payload_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, e, _, h⟩ := element_spec h
+      exact ⟨e, h⟩
+  | ref _ | unread _ =>
+    rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
+
 theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
   have none_ : I.cells.elem (.int b s) = none := by
     show L3.slotType I.inv (.int b s) = none
