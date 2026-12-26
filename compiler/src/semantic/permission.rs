@@ -137,7 +137,7 @@ use super::model::{
 };
 use super::overlap::recognize::{
     CallProjection, argument_places, call_projection, collect_introduced, container_steps,
-    field_steps, named_binding, substituted_steps,
+    field_steps, named_binding,
 };
 use super::overlap::storage::{
     CallStorageEffects, CallStoragePair, CalleeBoundary, PairSide,
@@ -147,7 +147,7 @@ use super::overlap::{Permitted, PermittedLoop, Site, conditional_call};
 use super::places::{
     CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
-    range_separation_candidate,
+    range_separation_candidate, substituted_steps,
 };
 use crate::NodePath;
 
@@ -1544,7 +1544,7 @@ impl<'check> Program<'check> {
                     continue;
                 };
                 for mut place in roots {
-                    place.path.extend(substituted_steps(path));
+                    place.path.extend(substituted_steps(&path.steps, &HashMap::new()));
                     let access = Access {
                         place,
                         argument: node.clone(),

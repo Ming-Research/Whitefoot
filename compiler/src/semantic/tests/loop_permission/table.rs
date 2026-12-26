@@ -63,3 +63,26 @@ impl Table {
         self.permission.named(name)
     }
 }
+
+/// The only counted loop of one function. Every fixture below keeps its
+/// interesting function to a single loop so the assertion cannot drift onto a
+/// neighbour; the nesting fixtures name their loops by ordinal instead.
+pub(super) fn only_loop<'table>(table: &'table Table, name: &str) -> &'table Judged {
+    let judged = &loops(table, name);
+    assert_eq!(
+        judged.len(),
+        1,
+        "{name} must have exactly one counted loop: {judged:?}"
+    );
+    judged[0]
+}
+
+pub(super) fn loops<'table>(table: &'table Table, name: &str) -> Vec<&'table Judged> {
+    let function = table
+        .permission
+        .functions
+        .iter()
+        .position(|function| function.function == name)
+        .unwrap_or_else(|| panic!("no permission table for {name}"));
+    table.loops[function].iter().collect()
+}

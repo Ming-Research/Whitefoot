@@ -91,7 +91,7 @@ use super::super::model::{
 use super::super::permission::{PermissionSeparationProof, PermissionSeparationQuery};
 use super::super::places::{
     BindingSummary, CaptureId, CapturedRange, CapturedTerm, CapturedValue, NamingForm, PlaceMap,
-    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place,
+    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place, substituted_steps,
 };
 use super::super::postcondition::{
     CheckedPostcondition, NormalizedRelation, ParameterDenotation, PostconditionPlaceRoot,

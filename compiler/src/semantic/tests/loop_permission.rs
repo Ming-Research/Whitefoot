@@ -35,7 +35,7 @@ mod split_advice;
 mod split_advice_corners;
 mod table;
 
-use table::{Judged, Table};
+use table::{Judged, Table, loops, only_loop};
 
 /// A loop that only reads its handle still changes the shared control verdict.
 /// Without the boundary judgment its empty write footprint permits a split.
@@ -77,29 +77,6 @@ fn dark_permission_of(source: &[u8]) -> Table {
         };
         Table::of(&program)
     })
-}
-
-/// The only counted loop of one function. Every fixture below keeps its
-/// interesting function to a single loop so the assertion cannot drift onto a
-/// neighbour; the nesting fixtures name their loops by ordinal instead.
-fn only_loop<'table>(table: &'table Table, name: &str) -> &'table Judged {
-    let judged = &loops(table, name);
-    assert_eq!(
-        judged.len(),
-        1,
-        "{name} must have exactly one counted loop: {judged:?}"
-    );
-    judged[0]
-}
-
-fn loops<'table>(table: &'table Table, name: &str) -> Vec<&'table Judged> {
-    let function = table
-        .permission
-        .functions
-        .iter()
-        .position(|function| function.function == name)
-        .unwrap_or_else(|| panic!("no permission table for {name}"));
-    table.loops[function].iter().collect()
 }
 
 /// The denial of one loop, asserted to cite the expected condition.

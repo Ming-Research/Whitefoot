@@ -7,12 +7,11 @@ use super::{LoopCombine, PlaceMap};
 use crate::NodePath;
 use crate::semantic::model::{
     BindingId, CheckedArrayRoot, CheckedBooleanOperation, CheckedContainerRoot, CheckedEffects,
-    CheckedExpression, CheckedIntegerOperation, CheckedPlaceStep, CheckedStatePath,
-    CheckedStatement, CheckedType, FunctionId, expression_children,
+    CheckedEnumType, CheckedExpression, CheckedIntegerOperation, CheckedMatchSelection,
+    CheckedMatchType, CheckedPlaceStep, CheckedPlaceSubscript, CheckedStatement, CheckedType,
+    FunctionId, expression_children,
 };
-use crate::semantic::places::{
-    CapturedRange, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, named_place,
-};
+use crate::semantic::places::{PlaceRoot, PlaceStep, ResolvedPlace, named_place};
 
 /// One call occurrence, reduced to what the [EFF-5] substitution reads.
 pub(in crate::semantic) struct CallProjection<'check> {
@@ -57,7 +56,7 @@ pub(crate) struct ConditionalCall<'check> {
 pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<ConditionalCall<'_>> {
     let CheckedStatement::Match {
         scrutinee,
-        match_type: crate::semantic::model::CheckedMatchType::Enum(crate::semantic::model::CheckedEnumType::Bool),
+        match_type: CheckedMatchType::Enum(CheckedEnumType::Bool),
         arms,
         ..
     } = statement
@@ -94,7 +93,7 @@ pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<Condition
             statement,
             site: call,
             tag: match arm.selection {
-                crate::semantic::model::CheckedMatchSelection::Variant(tag) => tag,
+                CheckedMatchSelection::Variant(tag) => tag,
                 _ => return None,
             },
         });
@@ -127,10 +126,10 @@ fn unconditional_argument(value: &CheckedExpression) -> bool {
         | CheckedExpression::BorrowAddressed { root, .. } => root.path.iter().all(|step| {
             matches!(
                 step,
-                crate::semantic::model::CheckedPlaceStep::Field(_)
-                    | crate::semantic::model::CheckedPlaceStep::Payload { .. }
-                    | crate::semantic::model::CheckedPlaceStep::BoxReferent(_)
-                    | crate::semantic::model::CheckedPlaceStep::Measure(_)
+                CheckedPlaceStep::Field(_)
+                    | CheckedPlaceStep::Payload { .. }
+                    | CheckedPlaceStep::BoxReferent(_)
+                    | CheckedPlaceStep::Measure(_)
             )
         }),
         _ => false,
@@ -204,7 +203,7 @@ pub(in crate::semantic) fn field_steps(fields: &[u32]) -> Vec<PlaceStep> {
 }
 
 /// The resolved steps of one checked storage path.
-pub(in crate::semantic) fn container_steps(root: &crate::semantic::model::CheckedContainerRoot) -> Vec<PlaceStep> {
+pub(in crate::semantic) fn container_steps(root: &CheckedContainerRoot) -> Vec<PlaceStep> {
     root.path.iter().map(CheckedPlaceStep::place_step).collect()
 }
 
@@ -219,37 +218,6 @@ pub(in crate::semantic) fn argument_places(
 ) -> Option<Vec<ResolvedPlace>> {
     let resolved = named_place(argument)?.resolve(places, false);
     (!resolved.is_empty()).then_some(resolved)
-}
-
-/// The resolved steps of one declared [EFF-1] path below its substituted root.
-///
-/// An index or range position of a signature names a value parameter of the
-/// same callable, and [EFF-5] replaces it with the value that parameter's own
-/// argument supplies. This analysis does not hold the call's argument values,
-/// so such a position becomes an unknown captured value, which no admitted
-/// family separates [checker-facts]. That is conservative in the direction
-/// permission must fail in: an unknown index overlaps every index.
-pub(in crate::semantic) fn substituted_steps(path: &CheckedStatePath) -> Vec<PlaceStep> {
-    path.steps
-        .iter()
-        .map(|step| match step {
-            crate::semantic::model::CheckedEffectStep::Field(field) => PlaceStep::Field(*field),
-            crate::semantic::model::CheckedEffectStep::Deref => PlaceStep::Deref,
-            crate::semantic::model::CheckedEffectStep::Payload { variant, field } => PlaceStep::Payload {
-                variant: *variant,
-                field: *field,
-            },
-            crate::semantic::model::CheckedEffectStep::Index(_) => PlaceStep::Index(CapturedValue::unknown()),
-            crate::semantic::model::CheckedEffectStep::Page(_) => PlaceStep::Page(CapturedValue::unknown()),
-            crate::semantic::model::CheckedEffectStep::Range { .. } => PlaceStep::Range(CapturedRange {
-                start: CapturedValue::unknown(),
-                end: CapturedValue::unknown(),
-                all: false,
-            }),
-            crate::semantic::model::CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
-            crate::semantic::model::CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),
-        })
-        .collect()
 }
 
 /// Whether two mapped roots positively name the same storage.
@@ -582,7 +550,7 @@ pub(in crate::semantic) fn nested_bodies(statement: &CheckedStatement) -> Vec<&[
 /// separate from its projection makes sibling families share one read policy.
 pub(in crate::semantic) fn indexed_parts(
     target: &CheckedContainerRoot,
-) -> Option<(usize, &crate::semantic::model::CheckedPlaceSubscript, Vec<u32>)> {
+) -> Option<(usize, &CheckedPlaceSubscript, Vec<u32>)> {
     let position = target
         .path
         .iter()

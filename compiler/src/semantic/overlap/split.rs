@@ -21,7 +21,7 @@ use super::recognize::{
     CallProjection, argument_places, boolean_combine, call_projection, collect_introduced,
     combine_of, container_steps, field_steps, indexed_parts, integer_combine, named_binding,
     nested_bodies, operation_arguments, reference_root, same_element_root, same_update_atom,
-    same_update_path, statement_value, substituted_steps,
+    same_update_path, statement_value,
 };
 use super::storage::target_places;
 use super::{IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, Split};
@@ -31,7 +31,7 @@ use crate::semantic::model::{
     CheckedPlaceStep, CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue, FunctionId,
     WindowShape, expression_children,
 };
-use crate::semantic::places::{PlaceMap, PlaceRoot, ResolvedPlace, UnprovedSeparations, named_place};
+use crate::semantic::places::{PlaceMap, PlaceRoot, ResolvedPlace, UnprovedSeparations, named_place, substituted_steps};
 
 /// The splits of one program's loops, with the updates each helper makes
 /// through a reference parameter read once.
@@ -730,7 +730,7 @@ impl<'s, 'f> Updates<'s, 'f> {
                 .and_then(|actual| argument_places(self.places, actual));
             actual.is_none_or(|actual| {
                 actual.into_iter().any(|mut place| {
-                    place.path.extend(substituted_steps(path));
+                    place.path.extend(substituted_steps(&path.steps, &HashMap::new()));
                     meets(&place)
                 })
             })
