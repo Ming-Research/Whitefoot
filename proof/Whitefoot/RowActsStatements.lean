@@ -400,6 +400,19 @@ inductive LeavesIn {σ : StateSetting} (act : ActId) (t : Array Event) (ends : L
       LeavesIn act t ends (st.perform (.leave root)) gone a' mid b out →
       LeavesIn act t ends st (.leave root :: gone) a prior b out
 
+/-- The names of a started call's arguments stand, in the state `st` after the
+acts of its edge, for the values the row gave the started function. An edge
+that has an act settles them under each valuation `out` admits, whether or not
+it covers the arrival (`FormsProof.value_everywhere`). -/
+def Reader.StartGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
+    (st : State (R.setting src)) (out : SValuation → Prop) : Prop :=
+  ∀ strand store events entry args dest next rel, m.strand? s = some strand →
+    execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store events (.start entry args (some dest) next rel) →
+    ∀ acts info, (SPt.of f.point, acts, info) ∈ (R.symbolic src).starts →
+      ∀ y x h, (y, x) ∈ info.values → (y, h) ∈ args → ∀ v, out v →
+        contentIn (evalAll (R.setting src) v st) (st.canon x) = some h
+
 /-- Strand `s`, whose record a step leaves as `st1` in the machine `m1`, took an
 edge from the point of its frame `f` to that of `g`: the acts of an edge that
 makes no call are taken from the reading of the machine `m` before the step.
@@ -417,7 +430,10 @@ the strand holds. The store of `b` and that of `m1`, once the releases the
 strand owes are done, hold the same wherever the state after the acts reads,
 and the versions follow the second. Elsewhere they differ: the row fills or
 empties a hidden slot, or makes an object or a context, and no act does. What
-the hidden slots of the next point hold in `m1` is therefore said apart. -/
+the hidden slots of the next point hold in `m1` is therefore said apart. The
+run at the row has the arguments of the calls the activation started before
+(`StartedHold`), and a row that starts one gives those of its own
+(`StartGives`). -/
 def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) (t : Array Event)
     (ends : List Root) : Prop :=
@@ -426,6 +442,7 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
     e.dst = g.point ∧ e.call = none ∧ e.exit = none ∧
     R.stateAt src (SPt.of f.point) = some st0 ∧
     R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    R.StartedHold src (m :: prior) s f inputs ∧ R.StartGives src m s f (st0.applyAll e.acts) out ∧
     e.acts = made ++ gone ∧ (∀ root, made.getLast? ≠ some (.leave root)) ∧
     ActsTaken (R.setting src) st0 made (R.reading src m prior s f) a inputs mid ∧
     LeavesIn g.act t ends (st0.applyAll made) gone a mid b out ∧
@@ -469,7 +486,7 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start :
     ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
-      R.EndsAt src (m :: prior) s f rs
+      R.EndsAt src m prior s f rs (m.afterRow s store events)
   stops : R.Described src env start (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
