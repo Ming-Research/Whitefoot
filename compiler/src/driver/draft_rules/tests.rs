@@ -29,6 +29,7 @@ mod library;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod moved_clause_corners;
 mod moved_clauses;
 mod misplaced_types;
 mod measures;
