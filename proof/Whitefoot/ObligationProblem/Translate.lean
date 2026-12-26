@@ -1291,7 +1291,7 @@ def Env.runsOf (E : Env σ) : Nat → String → Option (List RunAt)
   | n + 1, x =>
     match E.st.node? (E.holder x) with
     | some ⟨_, .ver (.joined _ ins), _⟩ => (ins.mapM fun y => E.runsOf n y).map List.flatten
-    | some ⟨_, .val (.ref ts), _⟩ => (ts.mapM fun t =>
+    | some ⟨_, .val (.ref ts), _⟩ => (ts.mapM fun (t : RefTarget) =>
         match t.capture, t.projection with
         | .interval _ l h none, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, lo := { names := [l] }, hi := { names := [h] } }]
