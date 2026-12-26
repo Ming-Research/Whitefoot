@@ -574,12 +574,14 @@ def nodes : List (SPos × Tree) :=
     | some s => s.own.map (p, ·)
     | none => []
 
+/-- Every access of the statement at a position. -/
+def accessesAt (p : SPos) : List (FootAccess SitePlace) :=
+  match c.stmt? p with
+  | some s => c.treeAccesses p ((s.tokens.length + 1) * 128) s
+  | none => [unresolvedWrite]
+
 /-- Every access of the member's statements. -/
-def accesses : List (FootAccess SitePlace) :=
-  (c.member.positions c.f).flatMap fun p =>
-    match c.stmt? p with
-    | some s => c.treeAccesses p ((s.tokens.length + 1) * 128) s
-    | none => [unresolvedWrite]
+def accesses : List (FootAccess SitePlace) := (c.member.positions c.f).flatMap fun p => c.accessesAt p
 
 /-- Whether the member contains a waiting step [WAIT-1]: an atomic statement, a
 call of a function that waits, a starting call, or a statement inside it that

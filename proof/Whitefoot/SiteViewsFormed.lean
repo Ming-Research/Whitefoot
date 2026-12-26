@@ -135,6 +135,7 @@ theorem treeAccesses : ∀ (fuel : Nat) (t : Tree), NoCells (c.treeAccesses p fu
 theorem accesses : NoCells c.accesses := by
   unfold MemberCtx.accesses
   refine flatMap fun p _ => ?_
+  unfold MemberCtx.accessesAt
   split
   · exact treeAccesses c p _ _
   · exact unresolved
