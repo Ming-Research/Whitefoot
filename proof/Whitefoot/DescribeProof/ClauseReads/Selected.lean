@@ -112,11 +112,11 @@ structure TargetAlike (A B : State σ) (u w : SValuation) (t : RefTarget) : Prop
   taken : ∀ y ∈ t.capture.operands, contentIn (evalAll σ w B) y = contentIn (evalAll σ u A) y ∧ B.tyOf y = A.tyOf y
   passed : ∀ c, t.projection = some c → contentIn (evalAll σ w B) c = contentIn (evalAll σ u A) c
 
-/-- A place lies in a slot of the storage the target's path names in both or in neither. -/
-theorem TargetAlike.slot {A B : State σ} {u w : SValuation} {t : RefTarget} (h : TargetAlike A B u w t) (q : Place) :
-    t.inSlot σ (contentIndex (evalAll σ w B)) (w.place t.root) (t.projection.bind (contentIn (evalAll σ w B)))
+/-- What is left of a place's path below the place the target's path names is one in both. -/
+theorem TargetAlike.past_ {A B : State σ} {u w : SValuation} {t : RefTarget} (h : TargetAlike A B u w t) (q : Place) :
+    t.past σ (contentIndex (evalAll σ w B)) (w.place t.root) (t.projection.bind (contentIn (evalAll σ w B)))
         ((B.rootVer t.root).bind B.tyOf) q =
-      t.inSlot σ (contentIndex (evalAll σ u A)) (u.place t.root) (t.projection.bind (contentIn (evalAll σ u A)))
+      t.past σ (contentIndex (evalAll σ u A)) (u.place t.root) (t.projection.bind (contentIn (evalAll σ u A)))
         ((A.rootVer t.root).bind A.tyOf) q := by
   have parent : t.projection.bind (contentIn (evalAll σ w B)) = t.projection.bind (contentIn (evalAll σ u A)) := by
     cases c : t.projection with
@@ -129,7 +129,6 @@ theorem TargetAlike.slot {A B : State σ} {u w : SValuation} {t : RefTarget} (h 
   have types : (B.rootVer t.root).bind B.tyOf = (A.rootVer t.root).bind A.tyOf := by
     obtain ⟨k, k', b, hk, hk', _, _, tk, tk'⟩ := h.ver
     rw [hk, hk', Option.bind_some, Option.bind_some, tk, tk']
-  unfold RefTarget.inSlot
   rw [h.place, types, parent, past_congr t idx]
 
 theorem TargetAlike.proj {A B : State σ} {u w : SValuation} {t : RefTarget} (h : TargetAlike A B u w t) :

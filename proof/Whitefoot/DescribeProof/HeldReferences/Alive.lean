@@ -111,10 +111,46 @@ theorem spares_of_event {p : Place} {w : WriteKind} {y : Option Held} {h : Held}
 def ReadOnly (st : State σ) (root : String) : Prop :=
   ∃ d, st.formal? root = some d ∧ d.writes = []
 
+/-- What is left of the path of `q` below the place the target's path names, with the type
+there. -/
+def pastAt (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (q : Place) : Option (σ.Ty × Path) :=
+  tg.past σ (contentIndex (evalAll σ v st)) (v.place tg.root) (tg.projection.bind (contentIn (evalAll σ v st)))
+    ((st.rootVer tg.root).bind st.tyOf) q
+
+/-- What is known of a reference that holds `h` and of its target whatever the store holds.
+
+- `proj`: a target taken of another reference has the projection its root has.
+- `proper`: no element of a run is the whole that the run is taken of.
+- `apart`, `source`: the elements of the run held, or of the one a part is taken of, lie
+  apart.
+- `slots`: the elements of a run lie in slots of the storage the target's path names.
+- `sunk`: so does the one place held, unless it is the place the path names. -/
+structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
+  proj : tg.capture ≠ .plain → tg.projection = st.projectionOf tg.root
+  proper : ∀ b es ks, h = .range b es ks → ∀ e ∈ es, b.toPlace ≠ e
+  apart : ∀ b es ks, h = .range b es ks → placesApart es = true
+  source : ∀ par way b es ks, tg.capture = .element par way → contentIn (evalAll σ v st) par = some (.range b es ks) →
+    placesApart es = true
+  slots : ∀ b es ks, h = .range b es ks → ∀ e ∈ es, ∀ el r, pastAt σ st v tg e = some (el, r) →
+    r ≠ [] ∧ (σ.element el = none ∨ (slotUnder σ el r).isSome = true)
+  sunk : ∀ q ks, h = .ref q ks → ∀ el r, pastAt σ st v tg q = some (el, r) →
+    (r = [] ∧ el = ty) ∨ (r ≠ [] ∧ (σ.element el = none ∨ (slotUnder σ el r).isSome = true))
+
+theorem Fixed.move {A B : State σ} {u w : SValuation} {tg : RefTarget} {h : Held} {ty : σ.Ty}
+    (alike : TargetAlike A B u w tg) (was : Fixed σ A u tg h ty) : Fixed σ B w tg h ty := by
+  have past : ∀ q, pastAt σ B w tg q = pastAt σ A u tg q := alike.past_
+  refine ⟨fun ne => (was.proj ne).trans alike.proj.symm, was.proper, was.apart, ?_, ?_, ?_⟩
+  · intro par way b es ks hc hg
+    rw [(alike.taken par (by rw [hc]; exact List.mem_append_right _ List.mem_cons_self)).1] at hg
+    exact was.source par way b es ks hc hg
+  · intro b es ks eq e among el r one
+    exact was.slots b es ks eq e among el r ((past e).symm.trans one)
+  · intro q ks eq el r one
+    exact was.sunk q ks eq el r ((past q).symm.trans one)
+
 /-- A reference holds `h`, to a value of the type `ty`, and `tg` is the target it selects:
 the target resolves to what it holds, and what it holds and the places the target
-resolves through are of the set `A`, or words. The elements of a run lie in slots of the
-storage the target's path names, and none is the whole that the run is taken of. -/
+resolves through are of the set `A`, or words. -/
 structure Settled (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop)
     (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
   at_ : targetAt σ st v s tg h ty = true
@@ -126,10 +162,7 @@ structure Settled (σ : StateSetting) (st : State σ) (v : SValuation) (s : Stor
   source : ∀ par way sourceTy g, tg.capture = .element par way → (st.tyOf par).bind σ.referent = some sourceTy →
     contentIn (evalAll σ v st) par = some g → ∀ y ∈ g.typedPlaces sourceTy,
       (∃ x ∈ anchors h, y.1.covers x = true) → Placed σ s A y
-  proper : ∀ b es ks, h = .range b es ks → ∀ e ∈ es, b.toPlace ≠ e
-  slots : ∀ b es ks, h = .range b es ks → ∀ e ∈ es, tg.inSlot σ (contentIndex (evalAll σ v st)) (v.place tg.root)
-    (tg.projection.bind (contentIn (evalAll σ v st))) ((st.rootVer tg.root).bind st.tyOf)
-      e = true
+  fixed : Fixed σ st v tg h ty
 
 theorem covers_antisymm {p q : Place} (h : p.covers q = true) (h' : q.covers p = true) : p = q := by
   obtain ⟨r, a⟩ := covers_iff.1 h
@@ -176,7 +209,7 @@ theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t 
     (was : Settled σ st v s A tg h ty) : Settled σ st v t (Spared p A) tg h ty := by
   refine ⟨targetAt_moved ?_ ?_ ?_ was.at_, fun x mem => placed_put led put (was.places x mem)
     (spares.held h rfl x.1 (places_held mem)), fun x mem word => was.word x mem
-      (word_before (was.places x mem) (spares.held h rfl x.1 (places_held mem)) word), ?_, ?_, was.proper, was.slots⟩
+      (word_before (was.places x mem) (spares.held h rfl x.1 (places_held mem)) word), ?_, ?_, was.fixed⟩
   · intro p0 ver baseTy parent q0 x hp hr hty hb ne sel mem over
     refine source_kept laws al led put sel (fun _ z hz above =>
       was.base ne p0 ver baseTy parent hp hr hty hb z hz ⟨x, mem, covers_through above over⟩)
@@ -222,8 +255,7 @@ theorem settled_move {A B : State σ} {u w : SValuation} {s : Store} {S : Place 
     {h : Held} {ty : σ.Ty} (alike : TargetAlike A B u w tg) (was : Settled σ A u s S tg h ty) :
     Settled σ B w s S tg h ty := by
   obtain ⟨k, k', b, hk, hk', _, _, tk, tk'⟩ := alike.ver
-  refine ⟨(alike.at_ s h ty).trans was.at_, was.places, fun x mem word => ?_, ?_, ?_, was.proper,
-    fun b es ks eq e among => (alike.slot e).trans (was.slots b es ks eq e among)⟩
+  refine ⟨(alike.at_ s h ty).trans was.at_, was.places, fun x mem word => ?_, ?_, ?_, was.fixed.move alike⟩
   · obtain ⟨d, formal, none_⟩ := was.word x mem word
     exact ⟨d, alike.formal.trans formal, none_⟩
   · intro ne p ver baseTy parent hp hr hty hb
@@ -294,7 +326,7 @@ theorem settled_more {st : State σ} {v : SValuation} {s : Store} {A B : Place �
     fun x mem word => was.word x mem fun y ty at_ => word y ty (down y ty at_),
     fun ne p ver baseTy parent hp hr hty hb y hy over => placed y (was.base ne p ver baseTy parent hp hr hty hb y hy over),
     fun par way sourceTy g hc hrt hg y hy over => placed y (was.source par way sourceTy g hc hrt hg y hy over),
-    was.proper, was.slots⟩
+    was.fixed⟩
 
 /-! ## An arrival -/
 
