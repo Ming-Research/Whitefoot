@@ -517,8 +517,6 @@ struct Former<'env> {
     in_operand: bool,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
-    /// Whether that is a conclusion.
-    in_conclusion: bool,
     range_reads: Vec<Read>,
     /// Collect the obligations of a range endpoint or named arguments
     /// while the selections and their source spellings are available.
@@ -553,7 +551,6 @@ impl<'env> Former<'env> {
             defined: HashMap::new(),
             in_operand: false,
             in_range_relation: false,
-            in_conclusion: false,
             range_reads: Vec::new(),
             read_checks: None,
             variants: Variants::default(),
@@ -932,11 +929,9 @@ impl Former<'_> {
         self.count_afresh();
         self.defined.clear();
         self.in_range_relation = true;
-        self.in_conclusion = !is_guard;
         self.variants = Variants::default();
         let formed = self.range_relation_parts(node, is_guard);
         self.in_range_relation = false;
-        self.in_conclusion = false;
         let variants = std::mem::take(&mut self.variants);
         Ok((formed?, variants))
     }
