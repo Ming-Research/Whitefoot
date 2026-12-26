@@ -226,21 +226,21 @@ theorem launchWordsApart_of {c : C} {r : LaunchReading P Q T}
     refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
     exact (ViewsProof.wordOf sl.held sl.target ex reads esel mem).beside x px
 
-private theorem own7_of {c : SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c J r)
+private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (m₀ : Machine SourcePt) (f : Frame SourcePt) (launching : LaunchingAt c env m₀ f) :
     SeparatesAt J r f.point := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩ := launching
-  obtain ⟨s, here, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, here, _⟩ := SiteCode.launch_row (c := c.code) row
   exact own7 f.point s here
 
 /-- For a source's code with sites, of whichever form. -/
-theorem launchesSeparate {c : SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c J r)
+theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) :
     LaunchesSeparate c env J r.views (launchDenotes r) :=
   launchesSeparate_of (own7_of own7) facts widened
 
 /-- `launchWordsApart_of` for a source's code with sites, of whichever form. -/
-theorem launchWordsApart {c : SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c J r)
+theorem launchWordsApart {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r)
     (spared : WritesSpareWords c env r) : LaunchWordsApart c env J r.views (launchDenotes r) :=
   launchWordsApart_of (own7_of own7) facts widened spared
