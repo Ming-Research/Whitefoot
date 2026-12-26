@@ -218,6 +218,8 @@ const REPORTED: &str = "fn probe(i: u64) -> result: unit pure contract {
 #[test]
 fn item_2036_verdicts() {
     let programs = [
+        ("6 the measure's bound alone", carried("", "n <= most")),
+        ("6 one less", carried("", "n < most")),
         ("7 routed payload", routed("8_u64")),
         ("7 routed payload, one less", routed("7_u64")),
         ("7 routed whole", routed_whole("8_u64")),
