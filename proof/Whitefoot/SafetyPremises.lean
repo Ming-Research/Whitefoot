@@ -283,7 +283,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   `noMember` says who owes it elsewhere.
 - `ordered`: the symbolic code read from the source lists its points in an
   order (part L8, #1881 from the statements of its five pieces, #1910 to
-  #1913, #2021 and #2011). That each of its steps is formed is a condition
+  #1912, #2020, #2021 and #2011). That each of its steps is formed is a condition
   of acceptance (`unformedSteps`).
 - `noMember`: the executions that reach no parallel group (#1881, from the
   same statements). What a sound derivation asks of an arrival is among them:
