@@ -132,7 +132,7 @@ theorem let_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
       · exact word
       · exact word
       · exact word
-        rw [isRhs]
+      · rw [isRhs]
         decide
     unfold propagated?
     rw [none_] <;> rfl
