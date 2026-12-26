@@ -235,17 +235,54 @@ structure Read (σ : StateSetting) : Prop where
     ty = σ.int bits signed
   unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none
 
+/-- The callee's signature `sig` at its entry, as the call `info` has it: the
+parameters and the contract are the same, and the call owes each type invariant
+the entry takes. -/
+structure Entered (sig : EntrySig σ) (info : CallInfo σ) : Prop where
+  formed : sig.formed = true
+  params : sig.params.map (fun p => (p.1, p.2.1)) = info.ctx.params
+  contract : info.contract = sig.contract
+  required : ∀ x c, (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
+    (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting info.ctx
+
+theorem Entered.same {sig : EntrySig σ} (h : Entered sig info) : info.sig.params = sig.params := by
+  show (info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome)) = sig.params
+  rw [← h.params, List.map_map]
+  conv => rhs; rw [← List.map_id sig.params]
+  refine List.map_congr_left fun p hp => ?_
+  show (p.1, p.2.1, (σ.referent p.2.1).isSome) = p
+  rw [((params_apart h.formed).2.2 p hp).2]
+
+/-- The call owes each clause of the entry. -/
+theorem Entered.owes {sig : EntrySig σ} (h : Entered sig info) :
+    ∀ s ∈ entryClauses σ sig, s ∈ entryClauses σ info.sig := by
+  intro s hs
+  rcases List.mem_append.1 hs with hs | hs
+  · refine List.mem_append_left _ ?_
+    show s ∈ info.contract.requires
+    rw [h.contract]
+    exact hs
+  · refine List.mem_append_right _ ?_
+    unfold entryInvariants at hs ⊢
+    obtain ⟨⟨x, c, k⟩, mem, eq⟩ := List.mem_map.1 hs
+    obtain ⟨mem, kind⟩ := List.mem_filter.1 mem
+    have kind : k = .requirement := beq_iff_eq.1 kind
+    subst kind
+    refine List.mem_map.2 ⟨(x, c, .requirement), List.mem_filter.2 ⟨h.required x c mem, rfl⟩, ?_⟩
+    rw [h.same]
+    exact eq
+
 /-- Each clause of a callee's entry holds in its frame where the caller's
 judgment derives what the call owes. -/
 theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ → Obligation → Bool}
     (sound : DerivesSound σ derives) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) (folds : StoresFold a)
     (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
     (apart : st.bindingsApart (st.names.map (·.1)) = true) (formed : info.argumentsFormed st = true)
-    (entered : info.sig.formed = true)
+    {sig : EntrySig σ} (entered : Entered sig info)
     (derived : rejectAt (stateDerivation σ derives) (callArgView st info).1 info.site
       (info.owed (callArgView st info).2) = none)
     (h : Handed st info v a params callee) :
-    ∀ s ∈ entryClauses σ info.sig, Holds σ.toRelSetting callee s := by
+    ∀ s ∈ entryClauses σ sig, Holds σ.toRelSetting callee s := by
   intro s hs
   obtain ⟨names, passes⟩ := given formed h.args
   have param : ∀ x ∈ info.contract.params, ∃ e ∈ params, e.name = x := fun x hx => by
@@ -294,21 +331,20 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
     | some e =>
       have mem := h.only x (by rw [look]; rfl)
       rw [names] at mem
-      have listed : x ∈ info.sig.params.map (·.1) := by
-        have same : info.sig.params.map (·.1) = info.ctx.params.map (·.1) := by
-          show (info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome)).map (·.1) = _
-          rw [List.map_map]
+      have listed : x ∈ sig.params.map (·.1) := by
+        have same : sig.params.map (·.1) = info.ctx.params.map (·.1) := by
+          rw [← entered.params, List.map_map]
           rfl
         rw [same, ← h.args.1, List.map_map]
         rw [← names] at mem
         exact mem
       obtain ⟨p, hp, rfl⟩ := List.mem_map.1 listed
-      rw [Option.isNone_iff_eq_none.1 ((params_apart entered).2.2 p hp).1] at hx
+      rw [Option.isNone_iff_eq_none.1 ((params_apart entered.formed).2.2 p hp).1] at hx
       cases hx
-  obtain ⟨k, i, owed⟩ := clause_owed (args := args) hs
-  have over := entryClause_over entered s hs
-  have rooted := entry_rooted laws read.constants entered s hs
-  have carries : Carries (EntryName σ info.sig) (EntryReference σ info.sig)
+  obtain ⟨k, i, owed⟩ := clause_owed (args := args) (entered.owes s hs)
+  have over := entryClause_over entered.formed s hs
+  have rooted := entry_rooted laws read.constants entered.formed s hs
+  have carries : Carries (EntryName σ sig) (EntryReference σ sig)
       (ReadsName (viewFrame σ st V v a' (fun _ => root) bs))
       (ReadsThrough V (viewValuation st V v) (viewFrame σ st V v a' (fun _ => root) bs))
       (info.contract.params.zip args) := by
@@ -320,6 +356,7 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
       · refine ⟨fun _ => .inr (bound_reads hw hV hb g), ?_⟩
         rintro ⟨ty, mem⟩ x' hx'
         cases Option.some.inj hx'
+        rw [← entered.same] at mem
         obtain ⟨⟨x0, ty0⟩, mem0, same⟩ := List.mem_map.1 mem
         simp only [Prod.mk.injEq] at same
         obtain ⟨rfl, rfl, refers⟩ := same
@@ -350,7 +387,8 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
       have out : x ∉ info.contract.params := by
         have := not_mem_of_lookup_none look
         rwa [fst_zip _ _ length.symm] at this
-      have unlisted : ∀ ty r, (x, ty, r) ∉ info.sig.params := fun ty r mem => by
+      have unlisted : ∀ ty r, (x, ty, r) ∉ sig.params := fun ty r mem => by
+        rw [← entered.same] at mem
         obtain ⟨⟨x0, ty0⟩, mem0, same⟩ := List.mem_map.1 mem
         simp only [Prod.mk.injEq] at same
         obtain ⟨rfl, -⟩ := same

@@ -73,10 +73,12 @@ section Facts
 variable {σ : StateSetting} [DecidableEq σ.Ty]
 
 /-- Whether an entry has a function's name, its parameters and which of them
-are references. -/
+are references, and each parameter's name is neither a referent's nor one a
+statement declares. -/
 def entryRead (sp : SourceStateParams σ) (f : SourceFn) : Bool :=
   (sp.entry f).any fun sig => sig.fn == f.name && sig.params.map (·.1) == f.params &&
-    sig.params.all fun p => p.2.2 == f.refParams.contains p.1
+    (sig.params.all fun p => p.2.2 == f.refParams.contains p.1) &&
+    f.params.all fun x => (referentBinding x).isNone && !declaredInBody x
 
 /-- Whether a call of a function reads its entry's parameters, and its
 result's type once. -/
@@ -173,7 +175,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     | some sig =>
       rw [he] at h
       simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-      exact ⟨sig, rfl, h.1.1, h.1.2, h.2⟩
+      exact ⟨sig, rfl, h.1.1.1, h.1.1.2, h.1.2⟩
   contract := contract
   declared := by
     intro f hf d hd
@@ -232,6 +234,54 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   counts := counts
   integers := integers
   unmeasured := unmeasured
+  parameters := by
+    intro f hf x hx
+    have h := List.all_eq_true.mp facts.entries f hf
+    unfold entryRead at h
+    cases he : sp.entry f with
+    | none => rw [he] at h; exact absurd h (by simp)
+    | some sig =>
+      rw [he] at h
+      simp only [Option.any_some, Bool.and_eq_true, List.all_eq_true] at h
+      have own := h.2 x hx
+      simp only [Bool.not_eq_true', Option.isNone_iff_eq_none] at own
+      exact own
+  required := by
+    intro f _ sig d _ _ x c h
+    -- No type carries an invariant, so there is no position of a requirement.
+    unfold invariantPositions at h
+    dsimp only at h
+    exfalso
+    rcases List.mem_append.1 h with h | h
+    · split at h
+      · cases h
+      · obtain ⟨⟨_, ty⟩, _, h⟩ := List.mem_flatMap.1 h
+        obtain ⟨_, h, _⟩ := List.mem_map.1 h
+        rcases List.mem_append.1 h with h | h
+        · have h : _ ∈ σ.carries ty := h
+          rw [carries ty] at h
+          cases h
+        · cases hr : σ.toRelSetting.referent ty with
+          | none =>
+            rw [hr] at h
+            cases h
+          | some t =>
+            rw [hr] at h
+            have h : _ ∈ σ.carries t := h
+            rw [carries t] at h
+            cases h
+    · split at h
+      · cases h
+      · rcases List.mem_append.1 h with h | h
+        · obtain ⟨⟨_, _⟩, _, h⟩ := List.mem_flatMap.1 h
+          obtain ⟨_, _, same⟩ := List.mem_map.1 h
+          cases same
+        · obtain ⟨⟨_, _⟩, _, h⟩ := List.mem_flatMap.1 h
+          dsimp only at h
+          split at h
+          · obtain ⟨_, _, same⟩ := List.mem_map.1 h
+            cases same
+          · cases h
 
 end Facts
 

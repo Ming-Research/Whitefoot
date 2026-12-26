@@ -37,27 +37,32 @@ structure RanRow (c : C) (m : Machine P) (s : StrandId) (st : Strand P) (f : Fra
 
 /-- The step from `m` to `m'` starts the activation of the frame `g` of the
 strand `s`: a call of that strand, or a start of another. The store is the
-row's with the arguments bound in the new activation. -/
+row's with the arguments bound in the new activation, where each reference among
+them is valid. -/
 inductive Began (c : C) (m m' : Machine P) : StrandId → Frame P → Prop
   | call {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
       {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
       (row : RanRow c m s st f callers store events (.call entry args dests resume))
-      (stored : m'.store = bindArgs store (f.origin, (m.counts f.origin).acts) args) :
+      (stored : m'.store = bindArgs store (f.origin, (m.counts f.origin).acts) args)
+      (valid : m.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
+        refValid m'.trace (.binding (f.origin, (m.counts f.origin).acts) x) = true) :
       Began c m m' s { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
   | start {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
       {events : List RowEvent} {entry next : P} {args : List (String × Held)} {dest : Option Place}
       {walk : Option (Owned → List ObjId)}
       (row : RanRow c m s st f callers store events (.start entry args dest next walk))
-      (stored : m'.store = bindArgs store (f.origin ++ [(m.counts f.origin).started], 0) args) :
+      (stored : m'.store = bindArgs store (f.origin ++ [(m.counts f.origin).started], 0) args)
+      (valid : m.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
+        refValid m'.trace (.binding (f.origin ++ [(m.counts f.origin).started], 0) x) = true) :
       Began c m m' (f.origin ++ [(m.counts f.origin).started])
         { point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
           origin := f.origin ++ [(m.counts f.origin).started] }
 
-theorem Began.stores {n : Machine P} {g : Frame P} (h : Began c m m' s g) (same : n.store = m'.store) :
-    Began c m n s g := by
+theorem Began.stores {n : Machine P} {g : Frame P} (h : Began c m m' s g) (same : n.store = m'.store)
+    (trace : n.trace = m'.trace) : Began c m n s g := by
   cases h with
-  | call row stored => exact .call row (same.trans stored)
-  | start row stored => exact .start row (same.trans stored)
+  | call row stored valid => exact .call row (same.trans stored) (by rw [trace]; exact valid)
+  | start row stored valid => exact .start row (same.trans stored) (by rw [trace]; exact valid)
 
 /-- Each frame of the record `y` is of an activation a frame of `x` is of, and
 both records are of one strand. -/
@@ -115,6 +120,47 @@ theorem call_store {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : L
   simp only [applyControl] at h
   cases h
   exact Machine.emit_store _ _ _
+
+/-- A call binds each reference it passes, and nothing ends one after. -/
+theorem call_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {entry resume : P}
+    {args : List (String × Held)} {dests : List Place} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f callers (.call entry args dests resume) accs eff = .next m₂ e)
+    (record : m.record = true) {x : String} {v : Held} {ts : List Place} (mem : (x, v) ∈ args)
+    (refers : v.targets = some ts) :
+    refValid m₂.trace (.binding (f.origin, (m.counts f.origin).acts) x) = true := by
+  simp only [applyControl] at h
+  cases h
+  exact bindEvents_valid
+    ({ m with store := bindArgs m.store (f.origin, (m.counts f.origin).acts) args } : Machine P) _ _ args _ record
+    (.inr ⟨x, v, ts, mem, refers, rfl⟩)
+
+/-- Events emitted after one are those emitted at the machine that has it. -/
+theorem emit_after (n : Machine P) (record : n.record = true) (y : StrandId) (k : EvKind) (ks : List EvKind) :
+    (n.emit y (k :: ks)).trace = (({ n with
+      trace := n.trace.push { strand := y, kind := k, origin := n.originOf y } } : Machine P).emit y ks).trace := by
+  rw [FrameStep.emit_eq n y (k :: ks) record, FrameStep.emit_eq _ y ks record]
+  exact history_cons _ _ _
+
+/-- A start binds each reference it passes, and nothing ends one after. -/
+theorem start_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {entry next : P}
+    {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)} {accs : List Access}
+    {eff e : List Effect}
+    (h : applyControl env m st f callers (.start entry args dest next walk) accs eff = .next m₂ e)
+    (record : m.record = true) {x : String} {v : Held} {ts : List Place} (mem : (x, v) ∈ args)
+    (refers : v.targets = some ts) :
+    refValid m₂.trace (.binding (f.origin ++ [(m.counts f.origin).started], 0) x) = true := by
+  let child := f.origin ++ [(m.counts f.origin).started]
+  let n : Machine P := ({ m with
+      store := bindArgs m.store (child, 0) args
+      strands := m.strands ++ [{ id := child, frames := [{ point := entry, act := (child, 0), origin := child }],
+        resultTo := dest, resultRelease := walk }] } : Machine P).setCounts f.origin
+    { m.counts f.origin with started := (m.counts f.origin).started + 1 }
+  have same : m₂.trace = (n.emit st.id (.start child :: bindEvents (child, 0) args)).trace := by
+    simp only [applyControl] at h
+    cases h
+    rfl
+  rw [same, emit_after n record]
+  exact bindEvents_valid _ _ _ args _ record (.inr ⟨x, v, ts, mem, refers, rfl⟩)
 
 /-- What a start's control does to the store and the records. -/
 theorem start_grown {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {entry next : P}
@@ -174,7 +220,7 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
     intro y hy
     refine (all y hy).imp_right ?_
     rintro ⟨g, below, frames, done, owes, mode, began, rest⟩
-    exact ⟨g, below, frames, done, owes, mode, began.stores rfl, rest⟩
+    exact ⟨g, below, frames, done, owes, mode, began.stores rfl rfl, rest⟩
   obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
   have same : ∀ {X : Strand P}, X.id = x.id → X.frames = x.frames → ActsKept x X :=
     fun id_ frames => ⟨id_, fun g hg => ⟨g, frames ▸ hg, rfl⟩⟩
@@ -217,13 +263,18 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
       | call entry args dests resume =>
         have hs := Strands.call_strands raw
         have stored := call_store raw
+        have valid : m.record = true → ∀ y v ts, (y, v) ∈ args → v.targets = some ts →
+            refValid m₂.trace (.binding (f.origin, (m.counts f.origin).acts) y) = true := by
+          intro record y v ts mem refers
+          have now := call_valid raw (afterRow_record record _ _ _) mem refers
+          rwa [Machine.afterRow_counts] at now
         rw [Machine.afterRow_strands] at hs
         rw [Machine.afterRow_store] at stored
         rw [Machine.afterRow_counts] at hs stored
         intro y hy
         rw [hs] at hy
         rcases mem_setL hy with rfl | old
-        · refine .inr ⟨_, _, rfl, active, hp, hm, .call row stored, fun h hh => ?_⟩
+        · refine .inr ⟨_, _, rfl, active, hp, hm, .call row stored valid, fun h hh => ?_⟩
           refine ⟨x, List.mem_of_find?_eq_some look, rfl, ?_⟩
           rcases List.mem_cons.1 hh with rfl | hh
           · exact ⟨f, by rw [frames]; exact List.mem_cons_self, rfl⟩
@@ -238,6 +289,11 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
       | tail entry args rel => exact (noTail row).elim
       | start entry args dest next walk =>
         obtain ⟨stored, hs⟩ := start_grown raw
+        have valid : m.record = true → ∀ y v ts, (y, v) ∈ args → v.targets = some ts →
+            refValid m₂.trace (.binding (f.origin ++ [(m.counts f.origin).started], 0) y) = true := by
+          intro record y v ts mem refers
+          have now := start_valid raw (afterRow_record record _ _ _) mem refers
+          rwa [Machine.afterRow_counts] at now
         rw [Machine.afterRow_strands] at hs
         rw [Machine.afterRow_store] at stored
         rw [Machine.afterRow_counts] at hs stored
@@ -248,7 +304,7 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
         · rcases List.mem_append.1 old with old | new
           · exact .inl ⟨y, old, .refl y⟩
           · obtain rfl := List.mem_singleton.1 new
-            exact .inr ⟨_, _, rfl, rfl, rfl, rfl, .start row stored, fun _ hh => absurd hh List.not_mem_nil⟩
+            exact .inr ⟨_, _, rfl, rfl, rfl, rfl, .start row stored valid, fun _ hh => absurd hh List.not_mem_nil⟩
       | join next => exact keep (Strands.join_strands raw) (.top frames rfl rfl rfl)
       | joinOne dest next =>
         obtain ⟨_, _, _, _, _, hs⟩ := Strands.joinOne_strands raw

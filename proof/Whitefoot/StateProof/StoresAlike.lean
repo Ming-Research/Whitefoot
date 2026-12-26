@@ -33,7 +33,7 @@ def within (f : RelFrame σ) (s : Store) : RelFrame σ := { f with entry := s, n
 named constants. -/
 structure Agree (f : RelFrame σ) (s1 s2 : Store) : Prop where
   held : ∀ e ∈ f.roots, HeldAgree s1 s2 e.held
-  constants : ∀ x, s1.get? ⟨.constant x, []⟩ = s2.get? ⟨.constant x, []⟩
+  constants : ∀ x ty k, σ.constant x = some (ty, k) → s1.get? ⟨.constant x, []⟩ = s2.get? ⟨.constant x, []⟩
 
 theorem Agree.bind {f : RelFrame σ} (h : Agree f s1 s2) (x : String) (z : Int) : Agree (f.bind x z) s1 s2 :=
   ⟨h.held, h.constants⟩
@@ -220,13 +220,14 @@ def agreeSim (f : RelFrame σ) (s1 s2 : Store) : ReadSim (within f s1) (within f
 theorem constRead_agree {f : RelFrame σ} (h : Agree f s1 s2) (a : Bool) (x : String) :
     ReadsAgree s1 s2 (constRead σ (within f s1) a x) (constRead σ (within f s2) a x) := by
   simp only [constRead, within, ite_self]
-  cases σ.constant x with
+  cases hc : σ.constant x with
   | none => exact .none
   | some c =>
     obtain ⟨ty, k⟩ := c
-    simp only [h.constants x]
+    have same := h.constants x ty k hc
+    simp only [same]
     split
-    · exact .some _ _ _ _ (.place _ (h.constants x))
+    · exact .some _ _ _ _ (.place _ same)
     · exact .none
 
 theorem name_agree {f : RelFrame σ} (h : Agree f s1 s2) (a : Bool) (x : String) :
