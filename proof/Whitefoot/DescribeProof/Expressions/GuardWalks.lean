@@ -14,9 +14,10 @@ of the test is one of the statement's (`GuardReads.attempts_checked`), so it is
 defined, and a binding it reads that holds a reference is valid in the trace.
 What takes a place, or writes, the test refuses itself.
 
-`guard_stands` begins the walk: the header of the statement the strand waits at
-is the one its row gave it (`waitingHeader_of_rows`), whose test walks the
-guard's tree.
+The header of the statement the strand waits at is the one its source gives it
+(`waitingHeader_of_rows`), and its whole test is checked (`guard_checked`). That
+the test is a walk of the guard's tree, which `GuardAt` asks of where a walk
+begins, is not proved here (#2182).
 -/
 
 namespace Kernel
