@@ -70,7 +70,7 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   rows : ∀ w ∈ (R.setting src).rowWrites t.name, w.1 ∈ t.referenceParams
   host : ∀ fn writes ends, t.kind = .host fn writes ends →
     fn = t.name ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
-      (∀ w ∈ (R.setting src).rowWrites t.name, w.2.whole = true) ∧
+      (∀ w ∈ (R.setting src).rowWrites t.name, w.2 = { path := [] }) ∧
       written.map some = ((R.setting src).rowWrites t.name).map (fun w =>
         (sig.params.find? (·.1 == w.1)).bind fun p => (R.setting src).referent p.2.1) ∧
       ∀ e ∈ sig.contract.ensures, ∀ u ∈ e.body.readUses, u.selection = none
