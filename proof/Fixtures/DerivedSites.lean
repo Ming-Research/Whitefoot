@@ -59,7 +59,7 @@ def unlessBelow : List String := ["  if 3_u64 <= k {", "    return unit;", "  }"
 
 /-- A call after which `words` is at least one, then a loop whose certificate
 needs that, with the requirement `clause`. -/
-def rows (clause : String) : Source :=
+def rowed (clause : String) : Source :=
   programOf (["fn need(w: u64) -> result: unit pure contract {", "  ensures 1_u64 <= w;", "} {", "  if 1_u64 <= w {",
     "    return unit;", "  }", "  loop {", "  }", "}",
     "fn fill(a: &Array<u64, 64>, words: u64) -> result: unit writes(a) contract {", "  requires words <= 8_u64;"] ++
@@ -141,8 +141,8 @@ def expected : List (String × Source × List Listed) := [
     bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "  }"], [([0], 2, .run)]),
   ("one that a subscript needs",
     bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "    set a^[k] = 1_u64;", "  }"], []),
-  ("an inner certificate that only an earlier member's fact gives", rows "", [([1], 1, .certified)]),
-  ("the same given by a requirement", rows "  requires 1_u64 <= words;", [([0], 2, .run), ([1], 1, .certified)]),
+  ("an inner certificate that only an earlier member's fact gives", rowed "", [([1], 1, .certified)]),
+  ("the same given by a requirement", rowed "  requires 1_u64 <= words;", [([0], 2, .run), ([1], 1, .certified)]),
   ("a bound the inner binder's range gives", held ["    for (q in 0_u64..3_u64) {"] "q",
     [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
   ("an offset no fact bounds", mainOf (array "a" 3 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]), []),
