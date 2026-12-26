@@ -3,10 +3,11 @@ import Whitefoot.Realizes
 /-!
 # The accesses the source alone gives
 
-A static access list holds one read of each key's bytes (`oneRead`); the
-list a step realizes holds as many as the key is long (`keyWidths`). Every
-access of the second is, up to which byte of a key it reads, one of the
-first, so a judgment of each access's kind, locations and written place
+A static access list holds one read of each key's bytes and one of a length
+that a range reference captured (`oneRead`); the list a step realizes holds as
+many reads of a key as it is long and none of such a length, which is in the
+reference it reads (`keyWidths`). Every access of the second is, up to which
+byte of a key it reads, one of the first, so a judgment of each access's kind, locations and written place
 carries from the static list to the realized one.
 -/
 
@@ -38,7 +39,7 @@ theorem Listed.flatMap {α : Type} {f g : α → List (SAccess Ty)} {xs : List �
   obtain ⟨b, hb, same⟩ := h x a ha
   exact ⟨b, List.mem_flatMap.mpr ⟨x, hx, hb⟩, same⟩
 
-theorem keyAccesses_listed {kw : KeyWidths} (b : Body Ty) (st : AState Ty) (i : Sym) :
+theorem keyAccesses_listed {kw : ReadWidths} (b : Body Ty) (st : AState Ty) (i : Sym) :
     Listed (keyAccesses kw b st i) (keyAccesses oneRead b st i) := by
   unfold keyAccesses
   cases b.keyVar? i with
@@ -50,7 +51,7 @@ theorem keyAccesses_listed {kw : KeyWidths} (b : Body Ty) (st : AState Ty) (i : 
     · obtain ⟨n, _, rfl⟩ := List.mem_map.mp ha
       exact ⟨_, List.mem_cons_of_mem _ (List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩), rfl, rfl, rfl⟩
 
-theorem resolveAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+theorem resolveAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Listed (resolveAccesses kw c st p) (resolveAccesses oneRead c st p) := by
   unfold resolveAccesses
   generalize writtenSteps c p = w
@@ -64,27 +65,37 @@ theorem resolveAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (p
     | key i => exact keyAccesses_listed c.body st i
     | _ => exact .refl _
 
-theorem leafAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
+theorem readAt_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Listed (readAt kw c st p) (readAt oneRead c st p) := by
+  intro a ha
+  rw [readAt_static, readAt_mem ha]
+  exact ⟨_, List.mem_singleton_self _, rfl, rfl, rfl⟩
+
+theorem leafAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     Listed (leafAccesses kw c st l) (leafAccesses oneRead c st l) := by
   cases l with
   | lit => exact .refl _
-  | use p m => cases m <;> exact .append (resolveAccesses_listed c st p) (.refl _)
+  | use p m =>
+    cases m with
+    | bare => exact .append (resolveAccesses_listed c st p) (readAt_listed c st p)
+    | move => exact .append (resolveAccesses_listed c st p) (.refl _)
 
 variable [DecidableEq Ty]
 
-theorem evAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
+theorem evAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     Listed (evAccesses kw c st k e) (evAccesses oneRead c st k e) := by
   cases e <;> simp only [evAccesses]
   all_goals
     repeat' first
       | exact leafAccesses_listed _ _ _
       | exact resolveAccesses_listed _ _ _
+      | exact readAt_listed _ _ _
       | apply Listed.append
       | (apply Listed.flatMap; intro x; try dsimp only)
       | exact Listed.refl _
       | split
 
-theorem nodeAccessesFrom_listed {kw : KeyWidths} (c : Ctx Ty) (k : Nat) (st : AState Ty) (es : List (Ev Ty)) :
+theorem nodeAccessesFrom_listed {kw : ReadWidths} (c : Ctx Ty) (k : Nat) (st : AState Ty) (es : List (Ev Ty)) :
     Listed (nodeAccessesFrom kw c k st es) (nodeAccessesFrom oneRead c k st es) := by
   induction es generalizing k st with
   | nil => exact .refl _
@@ -92,7 +103,7 @@ theorem nodeAccessesFrom_listed {kw : KeyWidths} (c : Ctx Ty) (k : Nat) (st : AS
 
 /-- Every access of a node with its keys' lengths is one of its static list,
 but for the byte of a key it reads. -/
-theorem nodeAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) :
+theorem nodeAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) :
     Listed (nodeAccesses kw c st evs) (nodeAccesses oneRead c st evs) :=
   nodeAccessesFrom_listed c 0 st evs
 

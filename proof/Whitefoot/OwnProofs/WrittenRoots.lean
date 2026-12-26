@@ -17,7 +17,7 @@ activation, or in the state a statement binding names then
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace WriteSource
 
 open WholeNames
@@ -78,7 +78,12 @@ private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allo
   cases l with
   | lit => exact .nil
   | use p mode =>
-    cases mode <;> simp only [leafAccesses] <;>
+    cases mode with
+    | bare =>
+      simp only [leafAccesses]
+      exact .append (rooted_resolve c a p) (.reads fun _ h => readAt_read h)
+    | move =>
+      simp only [leafAccesses]
       exact .append (rooted_resolve c a p)
         (.cons (fun _ _ hl => good.resolve_root (place p _ rfl) hl) .nil)
 
@@ -159,7 +164,10 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     simp only [evAccesses]
     exact .append (.append (rooted_resolve _ _ _) (rooted_resolve _ _ _))
       (.cons (fun h => absurd rfl h) (.cons (fun _ => binder r) .nil))
-  | read p | test p v | branch p | handle x p =>
+  | read p =>
+    simp only [evAccesses]
+    exact .append (rooted_resolve _ _ _) (.reads fun _ h => readAt_read h)
+  | test p v | branch p | handle x p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil)
   | selectRef p v bs =>

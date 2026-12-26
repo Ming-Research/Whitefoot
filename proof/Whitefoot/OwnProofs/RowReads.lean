@@ -24,7 +24,7 @@ still read are as the boundary left them (`Mid`).
 
 namespace Kernel.RowShape
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 open RowHeldFit
 
@@ -920,12 +920,6 @@ theorem Here.locs_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store}
   rw [← M.res p] at hl
   exact (resolve_cases M.inv.declared M.inv.targets ready.1 hl).imp_left fun live => ⟨live.1, live.2, named⟩
 
-omit [DecidableEq Ty] in
-theorem leaf_snoc (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (m : Spell) :
-    ∃ sa : SAccess Ty, leafAccesses kw c a (.use p m) = resolveAccesses kw c a p ++ [sa] ∧ sa.place = some p ∧
-      sa.locs = resolve a p ∧ sa.kind = (match m with | .bare => .read | .move => .consume) := by
-  cases m <;> exact ⟨_, rfl, rfl, rfl, rfl⟩
-
 omit [Code C P] in
 /-- An accepted consumption ends the binding its place is rooted at, and
 nothing else of the state that a later operand is resolved with. -/
@@ -999,7 +993,6 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
   | lit v => exact ⟨u, M, by simpa [leafAccesses] using at', lit_good v⟩
   | use p m =>
     have noState := RowTail.place_not_state d.toRowRun H.mem (places p m rfl)
-    obtain ⟨sa, eq, hplace, hlocs, hkind⟩ := leaf_snoc d.context (d.captures pre).input p m
     have accept : accessRejection d.context a p = none := by
       cases h : accessRejection d.context a p with
       | none => rfl
@@ -1009,6 +1002,24 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       cases h : namesPart p with
       | false => rfl
       | true => simp [accessRejection, placeRejection, h] at accept
+    rcases leaf_split d.widths d.context (d.captures pre).input p m with
+      ⟨kind, hkind, eq, value⟩ | ⟨rfl, eq, last, _, value⟩
+    rotate_left
+    · -- a captured length: the reference is read, and nothing after it
+      have state : (useLeaf d.context a (.use p .bare)).1 = a := by simp only [useLeaf]; split <;> rfl
+      rw [eq] at inside ⊢
+      refine ⟨u, by rw [state]; exact M, H.reads_keep _ left right (RowEditEvents.allRead_resolveAccesses _ _ p) inside at',
+        fun v h => (by cases h), fun w t hw typed => ?_⟩
+      rw [value] at hw
+      obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp hw
+      obtain ⟨n, rfl⟩ := capturedCount_some counted
+      obtain rfl := measure_ty last (beq_iff_eq.mp typed)
+      exact ⟨_, 1, rfl, by simp [fitsF, (RowEditAccess.lawful d).word_primitive]⟩
+    obtain ⟨sa, hsa⟩ : ∃ sa : SAccess Ty, sa = ⟨kind, resolve (d.captures pre).input p, false, some p, none⟩ := ⟨_, rfl⟩
+    have hplace : sa.place = some p := by rw [hsa]
+    have hlocs : sa.locs = resolve (d.captures pre).input p := by rw [hsa]
+    have skind : sa.kind = kind := by rw [hsa]
+    rw [← hsa] at eq
     rw [eq] at inside
     have at1 := H.reads_keep _ left (sa :: right) (RowEditEvents.allRead_resolveAccesses _ _ p)
       (by simpa using inside) at'
@@ -1016,19 +1027,16 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       (left := left ++ resolveAccesses d.widths d.context (d.captures pre).input p) (right := right) (sa := sa)
       (by simpa using inside)
     have bef := before_eq count at1
-    have kind : x.access.kind = sa.kind := kind_eq ev
+    have made : x.access.kind = sa.kind := kind_eq ev
     have locs := H.locs_at M ready noState
     rw [← hlocs] at locs
     have found : leafValue d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
         ((d.captures pre).accesses + left.length) (.use p m) = u.get? x.access.place := by
       have index : (d.captures pre).accesses + left.length +
-          (leafAccesses d.widths d.context (d.captures pre).input (.use p m)).length - 1 =
+          (resolveAccesses d.widths d.context (d.captures pre).input p).length =
           (RowEvent.accesses x.prior).length := by
-        rw [count, eq]
-        simp only [List.length_append, List.length_cons, List.length_nil]
-        omega
-      show foundAt _ _ _ = _
-      rw [index, ← bef]
+        rw [count, List.length_append, Nat.add_assoc]
+      rw [value, index, ← bef]
       exact x.found
     have good : LeafGood d (.use p m) (u.get? x.access.place) := by
       refine ⟨fun v h => (by cases h), fun w t hw typed => ?_⟩
@@ -1038,7 +1046,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     refine ⟨x.after, ?_, by rw [eq]; simpa [Nat.add_assoc] using next, good⟩
     cases m with
     | bare =>
-      have same := advance_read x.advance (kind.trans hkind)
+      have same := advance_read x.advance (made.trans (skind.trans hkind))
       have state : (useLeaf d.context a (.use p .bare)).1 = a := by simp [useLeaf, accept]
       rw [state, same, bef]
       exact M

@@ -323,7 +323,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
     rcases List.mem_append.mp member with resolving | itself
     · exact resolved_there (acc := { kind := .read, place := q }) law (fun _ => ground q) roots parts (no_deref steps) rooted
         (by simp) resolving matched held
-    · rw [List.mem_singleton.mp itself] at held
+    · rw [readAt_mem itself] at held
       have found := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts rooted
         held).1
       exact ⟨found.1.origin, found.2⟩

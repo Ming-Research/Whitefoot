@@ -874,7 +874,7 @@ theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List
 /-- Each read of a place's resolution is at a place that exists and holds a
 value, where no descriptor word it reads is at or under a place of `gone`. The
 read of a key's byte needs nothing of the store (`key_there`). -/
-theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuation} {entry : Store}
+theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuation} {entry : Store}
     {dests : List Place} {acc : Access} {prior : List RowEvent}
     (ground : ¬ KeyByte sa → Ground c s rt act (boundSoFar act prior) gone acc.place p) (roots : RootsExist s)
     (parts : namesPart p = false) (direct : DirectSlots c p)

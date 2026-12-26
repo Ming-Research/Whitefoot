@@ -15,7 +15,7 @@ awaiting a self transfer.
 
 namespace Kernel.ReleaseOwners
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 variable {Ty : Type}
 
@@ -842,7 +842,11 @@ private theorem targets_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] targets_resolve
+omit [DecidableEq Ty] in
+private theorem targets_readAt (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Targets ok (readAt kw c a p) :=
+  fun _ h kind => by rw [readAt_read h] at kind; cases kind
+
+attribute [local simp] targets_resolve targets_readAt
 
 omit [DecidableEq Ty] in
 private theorem targets_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
@@ -1178,7 +1182,12 @@ private theorem consumes_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) .consume :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] consumes_resolve
+omit [DecidableEq Ty] in
+private theorem consumes_readAt (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    Targets ok (readAt kw c a p) .consume :=
+  fun _ h kind => by rw [readAt_read h] at kind; cases kind
+
+attribute [local simp] consumes_resolve consumes_readAt
 
 omit [DecidableEq Ty] in
 private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Leaf Ty)

@@ -29,7 +29,7 @@ theorem RowPrefix.last {P : Type} {r : StrandReach} {start row : Row P} {initial
 namespace PartRows
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty}
 
 /-- A write ends references and forms none. -/
 theorem write_restricts (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
@@ -63,7 +63,7 @@ theorem literal_values {before : Nat → Option Store} {accs : List Access} : �
 
 /-- A selection that takes a whole binding and binds one field makes two
 accesses. -/
-theorem select_accesses (kw : KeyWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
+theorem select_accesses (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
     evAccesses kw c a k (.select (.use (wholeOf y) .move) v [(x, i)] []) =
       [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
   simp [evAccesses, leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf, resolve, bindingLoc,

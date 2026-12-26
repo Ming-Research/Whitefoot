@@ -26,7 +26,7 @@ open PlaceReads FirstAccess
 /-! ## The operands before an access -/
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {a b : AState Ty} {gone : List String}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a b : AState Ty} {gone : List String}
 
 /-- The binding whose value an operand consumes. -/
 def takes (c : Ctx Ty) : Arg Ty → List String
@@ -202,7 +202,7 @@ theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.arg
       | bare =>
         rcases List.mem_append.mp mem with h | h
         · exact absurd (resolveAccesses_read h) nonread
-        · exact absurd (by rw [List.mem_singleton.mp h]) nonread
+        · exact absurd (readAt_read h) nonread
       | move =>
         rcases List.mem_append.mp mem with h | h
         · exact absurd (resolveAccesses_read h) nonread
@@ -316,7 +316,7 @@ end Static
 /-! ## The locations a place's reads name -/
 
 section Locations
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
 
 /-- `x` is the binding a captured value of the place `p` is of. -/
 def Captured (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=

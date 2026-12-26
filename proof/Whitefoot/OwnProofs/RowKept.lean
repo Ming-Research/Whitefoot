@@ -18,7 +18,7 @@ from the classification of the edit the matched static access gives.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace RowKept
 
 variable {Ty : Type} {s t : Store} {p q : Place}
@@ -1630,11 +1630,21 @@ theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (
   fun _ h _ nonread => absurd (resolveAccesses_read h) nonread
 
 omit [DecidableEq Ty] in
+theorem bound_readAt (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (readAt kw c st p) :=
+  fun _ h _ nonread => absurd (readAt_read h) nonread
+
+omit [DecidableEq Ty] in
 theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafAccesses kw c st l) := by
   cases l with
   | lit => exact .nil
   | use p mode =>
-    cases mode <;> simp only [leafAccesses] <;> exact .append (bound_resolve c st p) (.cons bound_placed .nil)
+    cases mode with
+    | bare =>
+      simp only [leafAccesses]
+      exact .append (bound_resolve c st p) (bound_readAt c st p)
+    | move =>
+      simp only [leafAccesses]
+      exact .append (bound_resolve c st p) (.cons bound_placed .nil)
 
 theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     AllBound (evAccesses kw c st k e) := by
@@ -1646,6 +1656,7 @@ theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       | exact AllBound.nil
       | exact leaves _
       | exact bound_resolve _ _ _
+      | exact bound_readAt _ _ _
       | exact bound_leaf _ _ _
       | exact bound_word _ _ _
       | exact bound_binding

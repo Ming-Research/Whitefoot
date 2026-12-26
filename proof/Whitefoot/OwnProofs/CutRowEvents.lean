@@ -19,7 +19,7 @@ open AttemptsRealized RowOwners
 /-! ## Accesses without the update mark -/
 
 section Marks
-variable {Ty : Type} {kw : KeyWidths} {c : Ctx Ty}
+variable {Ty : Type} {kw : ReadWidths} {c : Ctx Ty}
 
 /-- None of the accesses carries an update's mark [OP-12]. -/
 def Unmarked (xs : List (SAccess Ty)) : Prop := ∀ x ∈ xs, x.updateTarget = false
@@ -70,7 +70,11 @@ private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
   · intro n _
     split <;> simp [wordRead] <;> split <;> simp
 
-attribute [local simp] unmarked_resolve
+omit [DecidableEq Ty] in
+private theorem unmarked_readAt (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Unmarked (readAt kw c st p) :=
+  fun _ h => by rw [readAt_mem h]
+
+attribute [local simp] unmarked_resolve unmarked_readAt
 
 omit [DecidableEq Ty] in
 private theorem unmarked_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : Unmarked (leafAccesses kw c st l) := by
@@ -122,7 +126,7 @@ end Marks
 /-! ## Values that are no references -/
 
 section Values
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty}
   {st : AState Ty} {before : Nat → Option Store} {accs : List Access}
 
 /-- Each access among `sas`, the first at index `n`, that is of a written
@@ -150,17 +154,14 @@ theorem leaf_owned {n : Nat} {l : Leaf Ty} (h : Found before accs n (leafAccesse
     cases hv
     rfl
   | use p m =>
-    have size : (leafAccesses kw c st (.use p m)).length = (resolveAccesses kw c st p).length + 1 := by
-      cases m <;> simp [leafAccesses]
-    have at_ : ∃ sa, (leafAccesses kw c st (.use p m))[(resolveAccesses kw c st p).length]? = some sa ∧
-        sa.place.isSome = true := by
-      cases m
-      · exact ⟨⟨.read, resolve st p, false, some p, none⟩, by simp [leafAccesses], rfl⟩
-      · exact ⟨⟨.consume, resolve st p, false, some p, none⟩, by simp [leafAccesses], rfl⟩
-    obtain ⟨sa, at_, place⟩ := at_
-    refine h _ sa at_ (.inl place) v ?_
-    simp only [leafValue, size] at hv
-    rwa [show n + ((resolveAccesses kw c st p).length + 1) - 1 = n + (resolveAccesses kw c st p).length by omega] at hv
+    rcases leaf_split kw c st p m with ⟨kind, _, eq, value⟩ | ⟨_, _, _, _, value⟩
+    · rw [value] at hv
+      rw [eq] at h
+      exact h (resolveAccesses kw c st p).length ⟨kind, resolve st p, false, some p, none⟩ (by simp) (.inl rfl) v hv
+    · rw [value] at hv
+      obtain ⟨_, _, count⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨_, rfl⟩ := capturedCount_some count
+      rfl
 
 omit [DecidableEq Ty] in
 theorem leaves_owned : ∀ (ls : List (Leaf Ty)) (n : Nat), Found before accs n (ls.flatMap (leafAccesses kw c st)) →
@@ -342,7 +343,7 @@ end Values
 /-! ## The bindings an event forms, by its accesses -/
 
 section Binds
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty}
   {st : AState Ty} {before : Nat → Option Store} {accs : List Access}
 
 /-- An event forms ranges only of places that have a type. -/
@@ -406,11 +407,11 @@ theorem event_binds {k n : Nat} {e : Ev Ty} (typed : RangesTyped c e) : ∃ lead
   | _ => exact ⟨_, (List.append_nil _).symm, fun h => absurd rfl h⟩
 
 /-- For each access of an event, the reference variable it binds. -/
-def evBinds (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) : List (Option String) :=
+def evBinds (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) : List (Option String) :=
   List.replicate ((evAccesses kw c st k e).length - e.boundRefs.length) none ++ e.boundRefs.map some
 
 /-- `evBinds` of each event of a run of them. -/
-def nodeBinds (kw : KeyWidths) (c : Ctx Ty) : Nat → AState Ty → List (Ev Ty) → List (Option String)
+def nodeBinds (kw : ReadWidths) (c : Ctx Ty) : Nat → AState Ty → List (Ev Ty) → List (Option String)
   | _, _, [] => []
   | k, st, e :: es => evBinds kw c st k e ++ nodeBinds kw c (k + 1) (evStep c st e).1 es
 
@@ -482,7 +483,7 @@ theorem nodeWriteAt_at {e : Ev Ty} {post : List (Ev Ty)} :
 /-- What a write of an event that goes on is: of a value; of a reference to
 a variable the event binds; or of a reference argument's temporary, past the
 operands of a self-tail call. -/
-inductive EventWrite (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (i : Nat) (sa : SAccess Ty) (v : Held)
+inductive EventWrite (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (i : Nat) (sa : SAccess Ty) (v : Held)
     (w : Written Ty) (bound : Option (Option String)) : Prop where
   | value (owned : v.targets = none) (none_ : bound = some none)
   | bind (y : String) (ts : List Place) (mem : y ∈ e.boundRefs) (locs : sa = ⟨.write, [bindingLoc y], false, none, none⟩)
