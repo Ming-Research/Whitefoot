@@ -94,9 +94,9 @@ def At (D : StrandId → Option Place) (f : Frame P) : Prop :=
 variable {w} {D D' : StrandId → Option Place} {f : Frame P} {n : P} {i : StrandId} {k : K}
 
 theorem At.clear (clear : w.Clear f.point) (none_ : f.children = []) : w.At D f :=
-  ⟨[], [], List.nodup_nil, fun k => ⟨fun h => by cases h, fun h => absurd h (clear k)⟩,
-    by rw [none_]; exact List.Perm.refl _, fun _ h => by cases h, fun h => absurd rfl h,
-    by rw [none_]; exact List.nodup_nil⟩
+  ⟨[], [], List.nodup_nil, fun k => ⟨fun h => (by cases h), fun h => absurd h (clear k)⟩,
+    (by rw [none_]; exact List.Perm.refl _), fun _ h => (by cases h), fun h => absurd rfl h,
+    (by rw [none_]; exact List.nodup_nil)⟩
 
 theorem At.same (h : w.At D f) (next : w.Same f.point n) : w.At D { f with point := n } := by
   obtain ⟨O, rest, nodup, all, perm, none_, some_, kids⟩ := h
@@ -217,11 +217,11 @@ theorem facing_run (run : st.mode = .run) : st.facing = st.frames := by
 theorem Ok.run (run : y.mode = .run) (frames : ∀ f ∈ y.frames, w.At D f)
     (result : y.resultTo.isSome = true →
       (y.completed = true → y.result.isSome = true) ∧ (y.completed = false → y.frames ≠ [])) : w.Ok D y :=
-  ⟨by rw [facing_run run]; exact frames, fun _ _ _ _ _ eq => by rw [run] at eq; cases eq, result⟩
+  ⟨(by rw [facing_run run]; exact frames), fun _ _ _ _ _ eq => (by rw [run] at eq; cases eq), result⟩
 
 theorem Ok.running (run : y.mode = .run) (active : y.completed = false) (some_ : y.frames ≠ [])
     (frames : ∀ f ∈ y.frames, w.At D f) : w.Ok D y :=
-  .run run frames fun _ => ⟨fun done => by rw [active] at done; cases done, fun _ => some_⟩
+  .run run frames fun _ => ⟨fun done => (by rw [active] at done; cases done), fun _ => some_⟩
 
 theorem Ok.waiting (on : y.mode.onward = some n) (eq : y.frames = f :: fs) (active : y.completed = false)
     (head : w.At D { f with point := n }) (tail : ∀ g ∈ fs, w.At D g) : w.Ok D y := by
@@ -323,13 +323,26 @@ private theorem inOrder (o : StrandId) (site : Nat) :
 
 private theorem received {to : Option Place} {results : List Owned} (some_ : to.isSome = true)
     (len : ¬ (!to.toList.isEmpty && results.length != to.toList.length) = true) :
-    (if (!to.toList.isEmpty) = true then results.head?.map Held.owned else none).isSome = true := by
+    (results.head?.map Held.owned).isSome = true := by
   cases to with
   | none => cases some_
   | some d =>
     cases results with
     | nil => simp at len
-    | cons r rs => simp
+    | cons r rs => rfl
+
+private theorem unreceived {to : Option Place} (some_ : to.isSome = true) (no : ¬ (!to.toList.isEmpty) = true) :
+    False := by
+  cases to with
+  | none => cases some_
+  | some d => simp at no
+
+private theorem child_found {y st : Strand P} (same : m'.strands = m.strands ++ [y]) (absent : m.strand? y.id = none)
+    (ne : y.id ≠ st.id) : (m'.setStrand st).strand? y.id = some y := by
+  rw [FrameStep.strand?_setStrand_other _ ne]
+  unfold Machine.strand? at absent ⊢
+  rw [same, FrameStep.find?_append_none absent]
+  simp
 
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff e : List Effect} (h : applyControl env m st f callers ctl accs eff = .next m' e)
@@ -374,7 +387,9 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | (cases h
          refine set (keep hm (Machine.lastReturn_strands _ _ _))
            (.run run (fun _ mem => by cases mem) fun some_ => ⟨fun _ => ?_, fun open_ => by cases open_⟩)
-         exact received some_ (by assumption))
+         first
+           | exact received some_ (by assumption)
+           | exact (unreceived some_ (by assumption)).elim)
   | tail entry args rel => exact hk.elim
   | start entry args dest next walk =>
     simp only [applyControl] at h
@@ -384,15 +399,11 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       rw [e, found] at absent
       cases absent
     have to : D (f.origin ++ [(m.counts f.origin).started]) = dest := by
-      refine new _ { id := f.origin ++ [(m.counts f.origin).started],
-                     frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
-                                  origin := f.origin ++ [(m.counts f.origin).started] }],
-                     resultTo := dest, resultRelease := walk } ?_
-      refine (FrameStep.strand?_setStrand_other _ apart).trans ?_
-      refine (StrandOrigins.strand?_same (m := { m with strands := m.strands ++ [_] })
-        ((Machine.emit_strands _ _ _).trans rfl) _).trans ?_
-      refine (FrameStep.find?_append_none absent).trans ?_
-      simp
+      exact new _ { id := f.origin ++ [(m.counts f.origin).started],
+                    frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
+                                 origin := f.origin ++ [(m.counts f.origin).started] }],
+                    resultTo := dest, resultRelease := walk }
+        (child_found (Machine.emit_strands _ _ _) absent apart)
     have fresh : f.origin ++ [(m.counts f.origin).started] ∉ f.children := fun mem => by
       obtain ⟨x, there⟩ := kids _ mem
       rw [there] at absent
@@ -532,9 +543,14 @@ private theorem control_to {env : Env} {st y : Strand P} {f : Frame P} {callers 
   all_goals first
     | (cases h; done)
     | (cases h
-       exact congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy id))
+       exact (congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy id)).trans rfl)
     | (cases h
-       exact still y ((StrandOrigins.strand?_same (Machine.emit_strands _ _ _) s).symm.trans hy))
+       refine still y ?_
+       rw [← hy]
+       refine Eq.symm (StrandOrigins.strand?_same ?_ s)
+       exact Machine.emit_strands _ _ _)
+
+private theorem commit_found {e : List Effect} {s : StrandId} : (commit m e).strand? s = m.strand? s := rfl
 
 private theorem produce_to {env : Env} {s : StrandId} {st y : Strand P} (h : produceStep env m s = some m')
     (hs : m.strand? s = some st) (hy : m'.strand? s = some y) : y.resultTo = st.resultTo := by
@@ -544,7 +560,7 @@ private theorem produce_to {env : Env} {s : StrandId} {st y : Strand P} (h : pro
   · split at h
     · split at h
       · cases h
-        exact congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy id)
+        exact (congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found (commit_found.symm.trans hy) id)).trans rfl
       · cases h
     · cases h
   · cases h
@@ -571,7 +587,7 @@ private theorem own (rows : w.Kept c G) (settled : m.SettledIn G) {s : StrandId}
   have hid : st.id = s := by simpa using List.find?_some hs
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
   split at h
-  · exact owed h hm active (hst.beside rfl rfl rfl rfl rfl)
+  · exact owed h hm rfl (hst.beside rfl rfl rfl active.symm rfl)
   · rename_i owes
     have owes : st.pending = [] := owes
     have some_ : st.frames ≠ [] := by
@@ -604,7 +620,7 @@ private theorem own (rows : w.Kept c G) (settled : m.SettledIn G) {s : StrandId}
             rw [Machine.noteClaims_strands, Machine.emit_strands]
           have looks := fun (evs : List RowEvent) (store : Store) (accs : List Access) (i : StrandId) =>
             StrandOrigins.strand?_same (strands evs store accs) i
-          refine control h (keep hm (strands _ _ _)) mode eq active (frames f List.mem_cons_self)
+          refine control h (keep hm (strands _ _ _)) mode eq rfl (frames f List.mem_cons_self)
             (fun g hg => frames g (List.mem_cons_of_mem _ hg)) ⟨st, ?_⟩ (fun i z hz => old i z ?_) new ?_
             (fun i hi => ?_) (own_execRow_finishes st.reach (rows.rows _ _ point) row)
           · refine (looks _ _ _ _).trans ?_
@@ -625,7 +641,7 @@ private theorem own (rows : w.Kept c G) (settled : m.SettledIn G) {s : StrandId}
           split at h
           · rename_i joined
             cases h
-            refine set (keep hm ?_) (hst.goto (by rw [eq]; rfl) rfl rfl active some_)
+            refine set (keep hm ?_) (hst.goto (by rw [eq]; rfl) rfl rfl rfl some_)
             exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined).trans
               ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
@@ -652,11 +668,11 @@ private theorem own (rows : w.Kept c G) (settled : m.SettledIn G) {s : StrandId}
       all_goals first
         | (cases h; done)
         | (cases h
-           exact set (keep hm (Machine.emit_strands _ _ _)) (faced rfl rfl active))
+           exact set (keep hm (Machine.emit_strands _ _ _)) (faced rfl rfl rfl))
         | (cases h
-           exact set (keep hm (Machine.emit_strands _ _ _)) (hst.goto (by rw [eq]; rfl) rfl rfl active some_))
+           exact set (keep hm (Machine.emit_strands _ _ _)) (hst.goto (by rw [eq]; rfl) rfl rfl rfl some_))
         | (cases h
-           exact set hm (faced rfl rfl active))
+           exact set hm (faced rfl rfl rfl))
 
 /-- A step leaves the stepping strand the place its result goes to. -/
 private theorem step_to {s : StrandId} {e : List Effect} {st y : Strand P}
@@ -672,14 +688,14 @@ private theorem step_to {s : StrandId} {e : List Effect} {st y : Strand P}
     all_goals first
       | (cases h; done)
       | (cases h
-         exact congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy id))
+         exact (congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy id)).trans rfl)
   · split at h
     · simp only [rowStep] at h
       split at h
       · cases h
       · split at h
         · cases h
-        · refine control_to h id (fun y there => ?_) hy
+        · refine (control_to h id (fun y there => ?_) hy).trans rfl
           have there : m.strand? s = some y :=
             (StrandOrigins.strand?_same
               (by rw [Machine.noteClaims_strands, Machine.emit_strands]) s).symm.trans there
@@ -705,7 +721,7 @@ private theorem step_to {s : StrandId} {e : List Effect} {st y : Strand P}
       all_goals first
         | (cases h; done)
         | (cases h
-           exact congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy id))
+           exact (congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy id)).trans rfl)
         | (cases h
            exact (congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy (goto_id.trans id))).trans goto_to)
 
