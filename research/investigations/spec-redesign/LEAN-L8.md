@@ -3587,7 +3587,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | --- | --- | --- | --- | --- |
 | 1 | 894 | `Values.lean` | `ValueActsCovered`, and `SourceFactsHold` from it and `EdgeActsCovered` | `TransfersExtend`, `EdgeActsCovered` |
 | 2a | 895 | `Edges.lean` | `StoreChangeKeepsCovered`, `EdgeActsCovered` (`edgeActsCovered_of`) | `TransfersExtend`, `ValuesForCovered` |
-| 2b | 1684 | `Writes.lean`, over `Writes/` | `WriteKeepsCovered`, proved outright (`writeKeepsCovered`), over `writeThrough_contents` and `writeThrough_covers`, the `writeThrough` fold over any per-target update | none |
+| 2b | 1684 | `Writes.lean`, over `Writes/` | `WriteKeepsCovered`, proved outright (`writeKeepsCovered`), over `writeThrough_contents`, the `writeThrough` fold over any per-target update, and `Wrote.covers`, which both of a step's writes go through | none |
 | 3 | 896 | `Extend/`, `Extend.lean` | `ValuesForExtends`, `LocalInvariantExtends`, `EntryWellFormed`, and `TransfersExtend` from its seven clauses (`transfersExtend_of`) | none |
 | 3b | 1709 | `Extend/Acts.lean`, `Extend/Call.lean` | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
 | 3c | 1710 | `Extend/Header.lean` | `HeaderExtends`, proved outright (`headerExtends`): the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |

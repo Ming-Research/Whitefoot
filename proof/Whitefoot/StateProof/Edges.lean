@@ -1796,6 +1796,41 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
       · exact operands call.targets hts hm
     | _ => cases hm
 
+/-- What the state has after a declaration, and what it had before. -/
+theorem declare_state {st : State σ} {x root y ver : String}
+    (hform : (Act.declare x root y ver : Act σ).formedIn st = true) :
+    ∃ ty, st.tyOf (st.canon y) = some ty ∧
+      (st.perform (.declare x root y ver)).nodes = { name := ver, kind := .ver (.value (st.canon y)), ty } :: st.nodes ∧
+      (st.perform (.declare x root y ver)).roots = (root, ver) :: st.roots.filter (·.1 != root) ∧
+      (st.perform (.declare x root y ver)).joins = st.joins ∧ (st.perform (.declare x root y ver)).facts = st.facts ∧
+      (st.perform (.declare x root y ver)).known = st.known ∧
+      (st.perform (.declare x root y ver)).names = (x, root) :: st.names := by
+  have hform' : (st.fresh ver && st.placementFresh root && st.readsVal y) = true := hform
+  simp only [Bool.and_eq_true] at hform'
+  obtain ⟨⟨hver, _⟩, hy⟩ := hform'
+  obtain ⟨m, hm, hmn, _⟩ := isVal_mem (show st.isVal (st.canon y) = true from hy)
+  obtain ⟨ty, hty⟩ := tyOf_of_node ⟨m, hm, hmn⟩
+  have hst : st.perform (.declare x root y ver) =
+      { (st.addNode ver (.ver (.value (st.canon y))) ty).setRoot root ver with names := (x, root) :: st.names } := by
+    show st.declare x root y ver = _
+    simp only [State.declare, hty]
+  refine ⟨ty, hty, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rw [hst]
+  · exact addNode_nodes st ver _ ty (fresh_parts hver).1
+  · show (root, ver) :: (st.addNode ver _ ty).roots.filter (·.1 != root) = _
+    rw [addNode_roots]
+  · exact addNode_joins st ver _ ty
+  · exact addNode_facts st ver _ ty
+  · exact addNode_known st ver _ ty
+
+/-- A declaration leaves which other roots are referents of reference
+parameters. -/
+theorem declared_formal? {st S : State σ} {x root r : String} (known : S.known = st.known)
+    (names : S.names = (x, root) :: st.names) (hr : r ≠ root) : S.formal? r = st.formal? r := by
+  rw [formal?_eq, formal?_eq, known, names, List.any_cons]
+  have hne : (root == r) = false := by simpa using fun he : root = r => hr he.symm
+  show (if ((root == r) || _) = true then _ else _) = _
+  rw [hne, Bool.false_or]
+
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
     {a a' : ArrivalAt σ} {v : SValuation} {x root y ver : String}
     (hform : (Act.declare x root y ver : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
@@ -1809,30 +1844,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
   obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
   have hyv : st.isVal (st.canon y) = true := hy
   obtain ⟨m, hm, hmn, _⟩ := isVal_mem hyv
-  obtain ⟨ty, hty⟩ := tyOf_of_node ⟨m, hm, hmn⟩
-  have hhas := (fresh_parts hver).1
-  have hst : st.perform (.declare x root y ver) =
-      { (st.addNode ver (.ver (.value (st.canon y))) ty).setRoot root ver with names := (x, root) :: st.names } := by
-    show st.declare x root y ver = _
-    simp only [State.declare, hty]
-  have hnodes : (st.perform (.declare x root y ver)).nodes =
-      { name := ver, kind := .ver (.value (st.canon y)), ty } :: st.nodes := by
-    rw [hst]
-    exact addNode_nodes st ver _ ty hhas
-  have hroots : (st.perform (.declare x root y ver)).roots = (root, ver) :: st.roots.filter (·.1 != root) := by
-    rw [hst]
-    show (root, ver) :: (st.addNode ver _ ty).roots.filter (·.1 != root) = _
-    rw [addNode_roots]
-  have hjoins : (st.perform (.declare x root y ver)).joins = st.joins := by
-    rw [hst]
-    exact addNode_joins st ver _ ty
-  have hfacts : (st.perform (.declare x root y ver)).facts = st.facts := by
-    rw [hst]
-    exact addNode_facts st ver _ ty
-  have hknown : (st.perform (.declare x root y ver)).known = st.known := by
-    rw [hst]
-    exact addNode_known st ver _ ty
-  have hnames : (st.perform (.declare x root y ver)).names = (x, root) :: st.names := by rw [hst]
+  obtain ⟨ty, _, hnodes, hroots, hjoins, hfacts, hknown, hnames⟩ := declare_state hform
   have hsub : ∀ n ∈ st.nodes, n ∈ (st.perform (.declare x root y ver)).nodes := fun n hn => by
     rw [hnodes]
     exact List.mem_cons_of_mem _ hn
@@ -1863,12 +1875,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
       · exact List.not_mem_nil
       · exact hoff n hn)
     hroots hjoins
-    (by
-      intro r hr
-      rw [formal?_eq, formal?_eq, hknown, hnames, List.any_cons]
-      have hne : (root == r) = false := by simpa using fun he : root = r => hr he.symm
-      show (if ((root == r) || _) = true then _ else _) = _
-      rw [hne, Bool.false_or])
+    (fun r hr => declared_formal? hknown hnames hr)
     (by rw [formal?_eq, hnames]; simp)
     hp hcontent htyped (has_new hnew hnoEntry)
     (fun f hf => Or.inl (by rw [← hfacts]; exact hf))
