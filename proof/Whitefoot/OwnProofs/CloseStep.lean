@@ -287,11 +287,11 @@ theorem close_step (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames
   obtain ⟨o, store, get, put, grows, life⟩ := ConsumeKeeps.close_shape closed
   rw [Machine.afterRow_store] at get put
   obtain ⟨evs, traced, harmless⟩ := grows.trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
+  rw [pend, List.append_nil] at eq
   refine ⟨o, mc, ps, _, get, ?_, grows.strands.trans (Machine.afterRow_strands d.m d.strand d.store d.events),
-    ConsumeKeeps.pendingPlaces_of_ends life, ?_, evs, ?_, harmless⟩
+    ConsumeKeeps.pendingPlaces_of_ends life, eq, evs, ?_, harmless⟩
   · rw [eq]
     exact put.trans (congrArg some grows.store.symm)
-  · rw [eq, pend, List.append_nil]
   · rw [eq]
     exact traced
 

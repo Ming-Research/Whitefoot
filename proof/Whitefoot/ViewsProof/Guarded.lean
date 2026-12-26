@@ -22,8 +22,8 @@ def Test.Attempts (holding : List ObjId) (s : Store) (q : Place) : Test → Prop
   | .outside _ => False
 
 /-- EFF-2 and SHARE-2: where an atomic statement's guard is evaluated, each
-place the activation was passed (`PassedIn`) that it attempts to read lies under a place that a path
-the body exhibits reaches in the store of the statement's point. `RowCoverHyp`
+place the activation was passed (`PassedIn`) that it attempts to read lies under a place that each
+cut of a path the body exhibits reaches in the store of the statement's point. `RowCoverHyp`
 says nothing of these reads, which no row makes. The setting is
 `GuardReadsDefined`'s. -/
 def GuardReadsCovered : Prop :=
@@ -37,7 +37,25 @@ def GuardReadsCovered : Prop :=
     m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
     r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
     (h.test (seen.map (·.1))).Attempts [o] m.store q → PassedIn (r.states fn i).opened m.store f.act q →
-    ∃ e ∈ exhibited prog g.boundary v, ∃ p ∈ r.reachedAt m m.store f fn i false e.path, p.covers q = true
+    ∃ e ∈ exhibited prog g.boundary v, r.underEachCut m m.store f fn i false e.path q
+
+/-- EFF-2 and SHARE-2: each such read of an accepted program lies under a place
+an entry of the function's declared row reaches in that store. It is apart from
+`CallRowComposes`, which speaks of running frames: a strand whose guard is
+evaluated is in the atomic statement's own mode. -/
+def GuardReadsDeclared : Prop :=
+  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
+    (r : Realization T P) (vm : ViewMap) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
+    (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn : String)
+    (i : Nat) (g : Fn T K) (v : BodyView T) (q : Place),
+    Accepted prog r.states →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.Reached m →
+    HeadersMatchTheirStatements R → m.ended = none → m.strand? s = some st → st.pending = [] →
+    st.mode = .atomic o h seen next → h.words[seen.length]? = none →
+    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
+    (h.test (seen.map (·.1))).Attempts [o] m.store q → PassedIn (r.states fn i).opened m.store f.act q →
+    ∃ e ∈ g.boundary.row, ∃ p ∈ r.reachedAt m m.store f fn i false ⟨.refParam e.root, e.steps⟩, p.covers q = true
 
 namespace ViewsProof
 
@@ -139,7 +157,22 @@ theorem guardReadsCovered : GuardReadsCovered := by
     exact (node_at va body atNode view).bound
   obtain ⟨y, hy, _, z, root, covers⟩ := contributed_covers va mine steps (m := m) (now := m.store) (fr := f)
     (by rw [runs.2.2 m f]; exact selects) (fun write => nomatch write) passed
-  obtain ⟨n, len, exhibits⟩ := exhibited_cut (self := g.boundary) bound hy root
-  exact ⟨_, exhibits, covers n len⟩
+  obtain ⟨e, exhibits, _, cuts⟩ := exhibited_cut (self := g.boundary) bound hy root
+  refine ⟨e, exhibits, fun n len => ?_⟩
+  obtain ⟨anchored, path⟩ := cuts n len
+  rw [path]
+  exact covers n anchored
+
+open ViewsProof in
+/-- EFF-2 and SHARE-2: the reads of a waiting guard lie under the declared row. -/
+theorem guardReadsDeclared : GuardReadsDeclared := by
+  intro C P T K _ _ _ _ R prog r vm m s st f callers o h seen next fn i g v q accepts va runs reach headers live hs hp
+    hm words others hf site hg hv attempts passed
+  obtain ⟨e, member, covers⟩ := guardReadsCovered C P T K R prog r vm m s st f callers o h seen next fn i g v q va runs
+    reach headers live hs hp hm words others hf site hg hv attempts passed
+  obtain ⟨w, hw, _, len, path⟩ := entry_states (accepted_function accepts (List.mem_of_find?_eq_some hg) hv).2.2 member
+  refine ⟨w, hw, ?_⟩
+  rw [← path]
+  exact covers w.steps.length len
 
 end Kernel

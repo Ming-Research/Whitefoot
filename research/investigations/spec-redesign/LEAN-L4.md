@@ -10750,8 +10750,9 @@ object that is written.
   entry returns with the handle left. `Fixtures/OwnershipHandleCycle.lean`
   reports 3 handles given, 2 ended and 1 in the state; with the state left
   empty, 3, 3 and 0. `HandlesEndedOrKept` says that the handles given are
-  those ended and those the states of shared objects hold, and that an object
-  whose state is there to hold one has a handle left. A trace that loses a
+  those ended and those the states and values of objects hold, frozen values
+  included ([1899.md](LEAN-L4/1899.md)), and that an object
+  whose state or value is there to hold one has a handle left. A trace that loses a
   handle no state holds is still refused (`lostHandle`). Where no object leads
   back to itself through the states left, every handle has ended
   (`HandlesEndedOrKept.allEnded`), and in every sequential program
@@ -12404,7 +12405,7 @@ the releases and ends of life these statements are about
 | `ConsumeKeepsFrames` | the consumed place's root holds no reference (`NoRef`); where only a part is consumed, another owed release under the root (`hpart`); no frame reads the root (`RootUnheld`) |
 | `ReleaseOfBindingKeepsFrames` | `ExitStackOrigins`; the head frame's release of one of its bindings (`ExitFacts.bindingRelease`); `NoRef` |
 | `ReleaseOfObjectKeepsFrames` | `ExitStackOrigins`, `StateRootsHeld`; the place is the root of an object |
-| `EndOfLifeKeepsFrames` | `PendingHeadOrigin` (which gives the end of life no receiver) |
+| `EndOfLifeKeepsFrames` | `PendingHeadOrigin` (which gave the end of life no receiver). Since a close is admitted this is a lemma of the end of life without one (`ConsumeKeeps.allAgree_endOfLife`); [1899.md](LEAN-L4/1899.md) has the end of life that delivers |
 
 The conclusion of each is `(R.valuedAt m).AllAgree m'`: every strand of the
 machine after the step agrees, the running frame but at the places the strand
@@ -12561,6 +12562,9 @@ and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
   ([below](#the-steps-a-strand-owes-assembled-1630)).
 
 ### The owed step that changes no store (#1632): `OwedEndOfLifeAgrees`
+
+The statement held while no close was admitted. An end of life that a close owes
+writes the store, and [1899.md](LEAN-L4/1899.md) says how both are proved since.
 
 `OwnProofs/OwedNoStore.lean`. The statements of #1631 conclude
 `(R.valuedAt m).AllAgree m'`; `OwedStepAgrees` concludes `R.AllAgree m'`, each

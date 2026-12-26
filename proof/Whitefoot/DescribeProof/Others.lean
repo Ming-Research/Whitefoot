@@ -617,6 +617,7 @@ theorem versionsFollow_same (entry : a'.entry = a.entry) (place : a'.place = a.p
   unfold versionsFollow
   dsimp only
   refine all_same fun r hr => ?_
+  unfold rootFollows
   cases formal : st.formal? r.1 with
   | none =>
     have same : rootProblems σ st a' (evalAll σ v st) r.1 r.2 = rootProblems σ st a (evalAll σ v st) r.1 r.2 := by
@@ -687,8 +688,9 @@ theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
-  (SourcePt.reading_plain (plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites h.contexts.follow
-    h.rows.texts (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame)).1 f.act
+  (SourcePt.reading_plain (plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
+    (List.mem_of_find?_eq_some found) f frame)).1 f.act
 
 /-- `read_own` of the frame a strand executes a row of next. -/
 theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
@@ -704,8 +706,8 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  exact plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites h.contexts.follow h.rows.texts
-    (codeRealizes h.accepts h.ownership free) reach st
+  exact plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
     (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
 
 /-- Two machines of an execution hold the same at every named constant. -/

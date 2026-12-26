@@ -75,7 +75,7 @@ A loop header whose counted binder has a known formal's referent root is refused
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
 ### decision lean-join-premises-are-asked-at-the-join
-The Lean model's join formation asks more than well-formed inputs: no bound's id or entry version's name taken, `u64` measures, no whole content of a projected root, no alias among the fork's nodes.
+The Lean model's join formation asks more than well-formed inputs: free bound and entry version names, `u64` measures, each known parameter's root, no whole projected root, no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
 - rejected: an agent proposed taking the fork's condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and a merged piece's statement and proof would be reopened.
 
@@ -269,7 +269,7 @@ Part L4's `CallAliasing` covers each write during a call by a place its written 
 - replaced: selecting the call's written paths again in the store before each write was on main; the overseer changed it for the owner, because EFF-5 fixes their indices at the call, and no fact about descriptor words is then needed (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 
 ### decision l4-terminal-clause-counts-handles-left-in-states
-At the entry's return with a handle-free status, L4's release statement says the handles given are those ended and those left in the states of shared objects not released.
+At the entry's return with a handle-free status, L4's release statement says the handles given are those ended and those left in the states and values of all objects not released.
 - replaced: requiring that every handle has ended was on main; the overseer changed it for the owner, because an accepted program can store an object's handle in its own state, where it never ends, and the count still shows that only such cycles leak.
 - rejected: an agent proposed promising full release only for programs with no cycle at the end; the overseer rejected it for the owner, because one cycle would leave a program with no promise at all, not even for its other handles.
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
@@ -633,9 +633,14 @@ Part L4 checks that every atomic begin records the binding of its state referenc
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
-L4 takes a begin's agreement with the creation and the state's fit at guards and row ends as facts of the machines passed, but for a consumed update destination until its result arrives.
+L4 takes a begin's agreement with the creation and the state's fit at guards, row ends and a close's delivery as facts of the machines passed, but for a consumed update destination.
 - replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
 - rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
+
+### decision l4-a-close-writes-none-until-the-state-arrives
+In the Lean model a close first writes a whole `None` at its result, and the end of the object's life replaces it with `Some` of the state if the closed handle was the last.
+- replaced: a `Some` whose payload stayed empty until the end of life filled it was on main; the architect changed it for the owner, because the result's place then always holds a normal value and later proofs need no exception, at the cost of changing some merged concurrency proofs.
+- rejected: an agent proposed that the ownership invariant tolerate an empty part in a close's result; the architect rejected it for the owner, because every proof about a step added later would have to provide for that one exception.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form checks the type of an old value displaced after the right side; event typing checks the types of fields covered by a consuming arm or destructuring.
@@ -885,6 +890,15 @@ The Lean proof that sites' views tell where shared handles lie takes two premise
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
 
+### decision lean-state-says-where-references-lead
+In the Lean state a reference to a run, or one a loop's header saved, has content only where it leads to the place the state records for it.
+- rejected: an agent proposed that the derivation's soundness take as a premise that each past reference leads where the state records it; the architect rejected it for the owner, because forming a reference already proves it, and kept in the state it needs no premise.
+
+### decision lean-range-elements-hold-typed-values
+The Lean model takes, of a range reference a clause reads through, that each element of the range holds a value of the element type.
+- replaced: taking that each element holds a typed value or nothing was on main; the architect changed it for the owner, because the draft guarantees that elements have values, and a reference to a single place is stated the same way.
+- rejected: an agent proposed using only what holds at a function's entry; the architect rejected it for the owner, because after a call that changes elements the model would still refuse reads the draft accepts.
+
 ### decision lean-ownership-and-call-views-agree-by-a-condition
 The Lean model keeps chapter 7's and chapter 9's descriptions of a program apart, and `ViewsAgree` says item by item that they describe the same program.
 - rejected: an agent proposed one shared resolved body from which both views are computed; the architect rejected it for the owner, because it would change both chapters' proofs, fix now how source is read, and wait for unfinished work that dependent items would then wait for too.
@@ -894,7 +908,7 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 - rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
 
 ### decision joins-and-guards-are-defined-by-acceptance
-The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and of the reader's overlap sites that they are formed and no join stands between two members.
+The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and that the reader's overlap sites are formed, which leaves no join between two members.
 - rejected: an agent proposed that the reader also give, as conditions of its own, that a start calls a function of the source and a guard only reads; the architect rejected it for the owner, because acceptance already judges both.
 
 ### decision lean-warnings-fail-the-proof-check

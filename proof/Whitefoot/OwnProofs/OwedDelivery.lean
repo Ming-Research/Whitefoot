@@ -432,7 +432,8 @@ theorem delivery_shares {d : Place} {tail : List Pending} (h : R.StepFrom m s st
   have wf : rangesWellFormed m.store = true :=
     ranges_at L.live agree found (g := f) (by rw [L.frames]; exact List.mem_cons_self)
   rcases strand_after L.strands (show st.id = s from ExitOthers.strand_id found) hy with ⟨rfl, rfl⟩ | ⟨ne, before⟩
-  · refine (L.stack_shares h g mem).land reach (L.ranges wf) (carried reach step found hy L.frames L.frames rfl ?_)
+  · refine (L.stack_shares h g mem).land reach (L.ranges wf)
+      (SharesKept.carried reach step found hy L.frames L.frames rfl ?_)
     have mem : g ∈ st.frames := mem
     rw [L.frames] at mem
     rcases List.mem_cons.mp mem with rfl | hg

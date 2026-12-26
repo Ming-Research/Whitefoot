@@ -2598,10 +2598,10 @@ private theorem life_keeps {o : ObjId} {r : Option Place} (safe : ∀ d, r = som
       rw [emit_store] at put
       have delivered := Preserves.put put (fun _ => safe d rfl)
       rw [emit_store]
-      refine Preserves.trans ⟨rfl, ?_⟩ delivered
-      intro a x _ hx
-      change (m.store.setRoot (ob.kind.root o) none).root? (.binding a x) ≠ none at hx
-      rwa [Store.root?_setRoot_other _ _ (by cases ob.kind <;> (intro h; cases h))] at hx
+      have taken : Preserves m.store (m.store.setRoot (ob.kind.root o) none) := by
+        refine ⟨rfl, fun a x _ hx => ?_⟩
+        rwa [Store.root?_setRoot_other _ _ (by cases ob.kind <;> (intro h; cases h))] at hx
+      exact taken.trans delivered
 
 private theorem complete_keeps : ∀ (os : List ObjId) {m m' : Machine P} {ps : List Pending},
     completeStatement m s os = .ok (m', ps) → m'.store = m.store ∧ SafePending ps

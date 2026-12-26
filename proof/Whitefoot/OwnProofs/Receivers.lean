@@ -390,6 +390,7 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
       exact ⟨tx, dx⟩
     · cases typed
   obtain ⟨u, shape⟩ : ∃ u, d.output = (writeEffect d.context u (wholeOf x)).bind x := by
+    have last : d.node.evs.getLast? = some (.close x y) := last
     rw [d.output_after, Creation.last_event last, List.foldl_append]
     exact ⟨_, rfl⟩
   obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
