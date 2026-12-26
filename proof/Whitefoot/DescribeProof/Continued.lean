@@ -70,26 +70,26 @@ theorem move_on (move : Move c new fs md gs md') (on : GoesOnAt act Q md fs) (kn
     (apart : md = .run → ∀ f rest, fs = f :: rest → f.act ≠ act) : GoesOnAt act Q md' gs := by
   have opened : ∀ {b : ActId}, new b → b = act → False := fun h e => known (e ▸ h)
   cases move with
-  | still goes _ => exact on.same goes
+  | still goes _ _ => exact on.same goes
   | leave goes =>
     refine goes_head (fun own => ?_) on.below
     have head := on _ List.mem_cons_self own
     rw [goes] at head
     exact head
   | leaveNone => exact goes_none
-  | next _ _ => exact goes_head (fun own => absurd own (apart rfl _ _ rfl)) on.below
-  | enter _ _ _ _ _ => exact goes_head (fun own => absurd own (apart rfl _ _ rfl)) on.below
+  | next _ _ => exact goes_head (fun own => (apart rfl _ _ rfl own).elim) on.below
+  | enter _ _ _ _ _ _ => exact goes_head (fun own => (apart rfl _ _ rfl own).elim) on.below
   | call _ fresh =>
     refine goes_head (fun own => (opened fresh own).elim) fun g there own => ?_
     rcases List.mem_cons.1 there with rfl | there
-    · exact absurd own (apart rfl _ _ rfl)
+    · exact (apart rfl _ _ rfl own).elim
     · exact on.below g there own
   | inOrder _ all =>
     refine goes_run fun g there own => ?_
     rcases List.mem_append.1 there with there | there
     · exact (opened (all g there).2.2 own).elim
     · rcases List.mem_cons.1 there with rfl | there
-      · exact absurd own (apart rfl _ _ rfl)
+      · exact (apart rfl _ _ rfl own).elim
       · exact on.below g there own
   | ret _ => exact goes_run on.below
   | tail _ fresh => exact goes_head (fun own => (opened fresh own).elim) on.below
@@ -108,7 +108,7 @@ theorem row_on {f : Frame P} {ctl : Control P} (move : RowMove new ctl f fs gs m
     absurd own (others g there)
   cases move with
   | next mem => exact goes_head (fun _ => mem) below
-  | enter mem goes _ _ =>
+  | enter mem goes _ _ _ =>
     refine goes_head (fun _ => ?_) below
     rw [goes]
     exact mem

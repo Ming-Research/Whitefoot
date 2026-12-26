@@ -249,7 +249,7 @@ theorem follows_entering {ctl : Control SourcePt} {e : SourcePt} (on : ctl.conti
 
 theorem follows_none {ctl : Control SourcePt} (on : ctl.continuations = []) (aside : ∀ e ∈ entries ctl, Aside src e) :
     Follows src f p ctl :=
-  ⟨fun n' mem => absurd (on ▸ mem) List.not_mem_nil, aside⟩
+  ⟨fun _ mem => absurd (on ▸ mem) List.not_mem_nil, aside⟩
 
 /-- A function's first point is inside no atomic statement. -/
 theorem entry_aside {e : SourcePt} {ps : List Passed} (found : src.fn? g.name = some g) (h : entryWith g = (e, ps)) :

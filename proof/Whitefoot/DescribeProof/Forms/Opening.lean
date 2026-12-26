@@ -1,4 +1,3 @@
-import Whitefoot.DescribeProof.SiteEdges
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.SyntaxProof.ReferentOperand
 
@@ -19,11 +18,75 @@ namespace Kernel
 
 namespace DescribeProof.Opening
 
-open DescribeProof.Formed DescribeProof.SiteEdges
+open DescribeProof.Formed
 
 variable {σ : StateSetting}
 
 /-! ## Lists of acts that open no state -/
+
+/-- Whether an act opens an atomic statement's state. -/
+def opening : Act σ → Bool
+  | .atomic .. => true
+  | _ => false
+
+/-- No act of a list opens a state. -/
+def Closed (acts : List (Act σ)) : Prop := ∀ a ∈ acts, opening a = false
+
+theorem closed_append {xs ys : List (Act σ)} (h : Closed xs) (h' : Closed ys) : Closed (xs ++ ys) :=
+  fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem closed_nil : Closed ([] : List (Act σ)) := fun _ h => by cases h
+
+theorem closed_rootless {acts : List (Act σ)} (h : Rootless acts) : Closed acts := fun a mem => by
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [rooting])
+
+theorem opens_closed {e : SymEdge σ} (h : Closed e.acts) : e.opens = [] := by
+  unfold SymEdge.opens
+  refine List.filterMap_eq_nil_iff.2 fun a mem => ?_
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [opening])
+
+theorem mkEdge_closed {f : SourceFn} {pt : SourcePt} {established : List String} {k : Nat} {q : Option Arrival}
+    {acts : List (Act σ)} {call : Option (SymCall σ)} {owns : List (String × String)} (h : Closed acts) :
+    ∀ e ∈ mkEdge f pt established k q acts call owns, Closed e.acts := by
+  intro e he
+  unfold mkEdge at he
+  obtain ⟨⟨⟨pos, phase⟩, passed⟩, _, he⟩ := List.mem_map.1 he
+  have leaves : ∀ l : List String, Closed (l.map (Act.leave (σ := σ))) := by
+    intro l a mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    rfl
+  cases call with
+  | none =>
+    subst he
+    exact closed_append h (leaves _)
+  | some c =>
+    subst he
+    exact h
+
+theorem call_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
+    {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : Rootless acts := by
+  suffices Gives (callInfoOf rd fuel dc nm result site) fun x => Rootless x.1 from this _ h
+  unfold callInfoOf callInfoBy
+  dsimp only
+  refine gives_map (Q := fun ys => ∀ y ∈ ys, Rootless y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
+    rootless_flat fun y hy => hys y hy
+  refine gives_bind (gives_any _) fun ty _ => ?_
+  refine gives_bind ((walks_rootless rd fuel).atom _ _) fun ⟨_, _⟩ ha => ?_
+  exact gives_some ha
+
+theorem start_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
+    {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) : Rootless acts := by
+  suffices Gives (startCall prm sp src rd fuel e launch result site) fun x => Rootless x.1 from this _ h
+  unfold startCall
+  refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  dsimp only
+  refine gives_bind (Q := fun x => Rootless x.1) (fun x found => call_rootless (info := x.2) found) fun ⟨_, _⟩ h => ?_
+  exact gives_bind (gives_any _) fun _ _ => gives_some h
 
 theorem closed_cons {a : Act σ} {acts : List (Act σ)} (h : opening a = false) (rest : Closed acts) :
     Closed (a :: acts) := fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (rest b)
@@ -534,6 +597,34 @@ theorem mem_of_lookup {α β : Type} [BEq α] [LawfulBEq α] {k : α} {b : β} :
       cases h
       exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_lookup h)
+
+/-- A function of a source's symbolic code is built with some settled
+headers. -/
+theorem part_opened (R : Reader) (src : SourceProgram) (reads : R.Reads src) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) :
+    (partOf R src f).opened = (liveEdges (R.params src) (R.stateParams src) (R.source src) f).filterMap
+        (fun e => if e.opens.isEmpty then none else some (e.src, e.opens)) ∧
+      (partOf R src f).joins = ((fnJoined (R.params src) (R.stateParams src) (R.source src) f).filterMap (·.2.2)).map
+        fun (q, j, _) => (q, j) := by
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  have built : ∀ settled : List (SPt × HeaderInfo),
+      (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).opened =
+        (liveEdges (R.params src) (R.stateParams src) (R.source src) f).filterMap
+          (fun e => if e.opens.isEmpty then none else some (e.src, e.opens)) ∧
+      (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).joins =
+        ((fnJoined (R.params src) (R.stateParams src) (R.source src) f).filterMap (·.2.2)).map
+          fun (q, j, _) => (q, j) := by
+    intro settled
+    unfold buildFn
+    rw [entry]
+    exact ⟨rfl, rfl⟩
+  unfold partOf settledFn
+  dsimp only
+  split
+  · exact built []
+  · split
+    · exact built _
+    · exact built []
 
 theorem symbolic_opened : (R.symbolic src).opened = (R.source src).fns.flatMap fun f => (partOf R src f).opened := by
   change ((R.source src).fns.map (partOf R src)).flatMap (·.opened) = _
