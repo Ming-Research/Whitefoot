@@ -63,6 +63,19 @@ def Lies [DecidableEq T] (x : Sel) (ts : List (StepR T)) (support : Bool) (z : P
   (support = true ∧ ∃ k, StandsFrom tc val st x (ts.take k) (.one z) ∧ VariantsHeld tc val st x (ts.take k)) ∨
     ∃ y, SelectsNow tc val st x ts y ∧ VariantsHeld tc val st x ts ∧ ∃ e ∈ y.places, e.covers z = true
 
+/-- The place is a word of the layout of a window the path passes: the value a
+beginning of the path ends at, which the next step counts slots in or takes a
+measure of. The word is outside the window's slots. -/
+def WordOn [DecidableEq T] (x : Sel) (ts : List (StepR T)) (z : Place) : Prop :=
+  ∃ k c r a i rest, StandsFrom tc val st x (ts.take k) (.one c) ∧ VariantsHeld tc val st x (ts.take k) ∧
+    ts[k]? = some r ∧ (r.baseTy?.isSome = true ∨ ∃ m, r = .measure m) ∧ ownedAt st c = some a ∧ i ≠ Layout.slots ∧
+    z = c.below (i :: rest)
+
+/-- The part `y`, observed at the place `z`, lies on the path, or is a word of the
+layout of a window the path passes. -/
+def Found [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
+  Lies tc val st x ts y.prefixOnly z ∨ y.descriptor = true ∧ WordOn tc val st x ts z
+
 end Lies
 
 section Walk
@@ -101,6 +114,22 @@ theorem Lies.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {support : Bo
     rcases h with h | ⟨front, t, lo, hi, w, rfl, h, hy⟩
     · exact Or.inl (h.cons bound shaped hx)
     · exact Or.inr ⟨s :: front, t, lo, hi, w, rfl, h.cons bound shaped hx, hy⟩
+
+theorem Found.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {y : ObservedPart} {z : Place}
+    (bound : x.stepBound tc val st s = true) (shaped : x.stepShaped tc val st s = true) (variant : tagHeld st x s)
+    (hx : selStep tc val st x s = some x') (h : Found tc val st x' ts y z) : Found tc val st x (s :: ts) y z := by
+  rcases h with h | ⟨word, k, c, r, a, i, rest, hc, vs, hr, hw, ha, hi, e⟩
+  · exact Or.inl (h.cons bound shaped variant hx)
+  · exact Or.inr ⟨word, k + 1, c, r, a, i, rest, hc.cons bound shaped hx, variants_cons variant hx vs, hr, hw, ha, hi,
+      e⟩
+
+/-- A word of the layout of the value the path starts from. -/
+theorem word_here {t : σ.Ty} (words : WordsBesideSlots σ t) {p : Place} {a : Owned} (ha : ownedAt st p = some a)
+    {s : StepR T} {ts : List (StepR T)} (hs : s.baseTy?.isSome = true ∨ ∃ m, s = .measure m) {base wd : Path}
+    {q : LayoutQuery} (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hd : x.descriptor = true)
+    (hx : x.path = base ++ wd) : ∃ r, x.path = base ++ r ∧ Found tc val st (.one p) (s :: ts) x (p.below r) := by
+  obtain ⟨i, rest, rfl, hi⟩ := words a q wd hwd
+  exact ⟨_, hx, Or.inr ⟨hd, 0, p, s, a, i, rest, ⟨rfl, rfl⟩, trivial, rfl, hs, ha, hi, rfl⟩⟩
 
 /-- A mark at the value the path starts from. -/
 theorem Lies.here (p : Place) (ts : List (StepR T)) : Lies tc val st (.one p) ts true p :=
@@ -150,17 +179,19 @@ theorem length_of {p : Place} {a : Owned} {n : Nat} (ha : ownedAt st p = some a)
   show wordAt st p Layout.len = some n
   rw [wordAt_eq ha, wn]
 
-/-- What a subscript observes beside words of the layout: a mark at the value,
-or what lies at or below the slot of the offset. -/
+/-- What a subscript observes: a word of the layout, a mark at the value, or what
+lies at or below the slot of the offset. -/
 theorem index_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {z : Int} {o : ObservationPath} {base : Path}
-    {x : ObservedPart} (hx : x ∈ observePath σ idx (.index z :: o) base t (some a) false) (hd : x.descriptor = false) :
-    (x.support = true ∧ x.path = base) ∨
+    {x : ObservedPart} (hx : x ∈ observePath σ idx (.index z :: o) base t (some a) false) :
+    (x.descriptor = true ∧ ∃ wd q, wd ∈ layoutPaths σ t a q ∧ x.path = base ++ wd) ∨
+      (x.prefixOnly = true ∧ x.path = base) ∨
       ∃ k, σ.slot t a z = some k ∧ (base ++ σ.toRelSetting.slotPath t k) <+: x.path := by
   rw [observe_index idx z o base t u a he] at hx
   rcases List.mem_append.1 hx with hx | hx
-  · obtain ⟨p, _, rfl⟩ := List.mem_map.1 hx
-    cases hd
-  · cases hk : σ.slot t a z with
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hx
+    exact Or.inl ⟨rfl, p, _, hp, rfl⟩
+  · refine Or.inr ?_
+    cases hk : σ.slot t a z with
     | none =>
       rw [hk, List.mem_singleton] at hx
       rw [hx]
@@ -172,17 +203,20 @@ theorem index_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {z : 
         exact Or.inl ⟨rfl, rfl⟩
       · exact Or.inr ⟨k, rfl, observe_prefix idx o _ _ _ x hx⟩
 
-/-- What a selector of slots observes beside words of the layout. -/
+/-- What a selector of slots observes, in the same way. -/
 theorem group_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {sel : SRowSelection}
     (hs : ∀ lo hi, sel ≠ .interval lo hi) {o : ObservationPath} {base : Path} {x : ObservedPart}
-    (hx : x ∈ observePath σ idx (.group sel :: o) base t (some a) false) (hd : x.descriptor = false)
-    (ht : x.typed = true) : (x.support = true ∧ x.path = base) ∨ ∃ ks, σ.rowSlots t a sel idx = some ks ∧
+    (hx : x ∈ observePath σ idx (.group sel :: o) base t (some a) false) (ht : x.typed = true) :
+    (x.descriptor = true ∧ ∃ wd q, wd ∈ layoutPaths σ t a q ∧ x.path = base ++ wd) ∨
+      (x.prefixOnly = true ∧ x.path = base) ∨ ∃ ks, σ.rowSlots t a sel idx = some ks ∧
       ∃ k ∈ ks, (base ++ σ.toRelSetting.slotPath t k) <+: x.path := by
   rw [observe_group idx sel o base t a hs] at hx
   rcases List.mem_append.1 hx with hx | hx
-  · rw [(layoutWords_marks base t a _ x hx).1] at hd
-    cases hd
-  · cases hk : σ.rowSlots t a sel idx with
+  · rw [layoutWords_list] at hx
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hx
+    exact Or.inl ⟨rfl, p, _, hp, rfl⟩
+  · refine Or.inr ?_
+    cases hk : σ.rowSlots t a sel idx with
     | none =>
       rw [hk] at hx
       exact absurd ht (untyped (List.mem_singleton.1 hx) rfl)
@@ -213,37 +247,39 @@ theorem page_counted {B n z : Nat} (hB : 0 < B) (h : z * B < n) : z < pageCount 
   rw [Nat.add_mul, Nat.one_mul]
   omega
 
-/-- Each part a state observes of the value at `p`, words of a layout apart, is
-where chapter 9's path from `p` goes (`Lies`). -/
-theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : Seen σ tc Fit idx val t o ts) :
+/-- Each part a state observes of the value at `p` is where chapter 9's path from `p`
+goes, or a word of a window the path passes (`Found`). -/
+theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : Seen σ tc Fit idx val t o ts) :
     ∀ {p : Place} {base : Path}, FitsAlong tc val st Fit (.one p) ts →
-      ∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.descriptor = false → x.typed = true →
-        ∃ r, x.path = base ++ r ∧ Lies tc val st (.one p) ts x.support (p.below r) := by
-  have mark : ∀ {x y : ObservedPart} {p : Place} {base : Path} (ts : List (StepR T)), x = y → y.support = true →
-      y.path = base → ∃ r, x.path = base ++ r ∧ Lies tc val st (.one p) ts x.support (p.below r) := by
+      ∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.typed = true →
+        ∃ r, x.path = base ++ r ∧ Found tc val st (.one p) ts x (p.below r) := by
+  have mark : ∀ {x y : ObservedPart} {p : Place} {base : Path} (ts : List (StepR T)), x = y → y.prefixOnly = true →
+      y.path = base → ∃ r, x.path = base ++ r ∧ Found tc val st (.one p) ts x (p.below r) := by
     intro x y p base ts e hs hp
     rw [e]
     refine ⟨[], by rw [hp, List.append_nil], ?_⟩
+    unfold Found
     rw [hs, below_nil]
-    exact Lies.here p ts
+    exact Or.inl (Lies.here p ts)
   have part : ∀ (p : Place) (i : Nat), ownedAt st (p.below [i]) = (ownedAt st p).bind fun a => a.at? [i] :=
     fun p i => ownedAt_suffix st p [i]
   induction alike with
   | cut t o =>
-    intro p base _ x hx _ _
+    intro p base _ x hx _
     obtain ⟨r, hr⟩ := observe_prefix idx o base t _ x hx
-    exact ⟨r, hr.symm, Or.inr ⟨.one p, Or.inl ⟨rfl, rfl⟩, trivial, p, List.mem_singleton.2 rfl, ov_covers_below p r⟩⟩
+    exact ⟨r, hr.symm, Or.inl (Or.inr ⟨.one p, Or.inl ⟨rfl, rfl⟩, trivial, p, List.mem_singleton.2 rfl,
+      ov_covers_below p r⟩)⟩
   | @field t u f i o ts hf _ ih =>
-    intro p base fits x hx hd ht
+    intro p base fits x hx ht
     rw [observe_field idx f o base t u i _ hf] at hx
     split at hx
     · rw [← part p i] at hx
-      obtain ⟨r, hr, held⟩ := ih (fits.2 trivial (.one (p.below [i])) rfl) x hx hd ht
+      obtain ⟨r, hr, held⟩ := ih (fits.2 trivial (.one (p.below [i])) rfl) x hx ht
       rw [below_twice] at held
       exact ⟨[i] ++ r, by rw [hr, List.append_assoc], held.cons rfl rfl trivial rfl⟩
     · exact mark _ (List.mem_singleton.1 hx) rfl rfl
   | @payload t u vn f vs v i o ts hv named hf _ ih =>
-    intro p base fits x hx hd ht
+    intro p base fits x hx ht
     rw [observe_payload idx vn f o base t u i vs _ hv hf] at hx
     rcases List.mem_cons.1 hx with hx | hx
     · exact mark _ hx rfl rfl
@@ -254,12 +290,12 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
           rw [named] at e
           exact Option.bind_eq_some_iff.1 e.symm
         rw [← part p i] at hx
-        obtain ⟨r, hr, held⟩ := ih (fits.2 variant (.one (p.below [i])) rfl) x hx hd ht
+        obtain ⟨r, hr, held⟩ := ih (fits.2 variant (.one (p.below [i])) rfl) x hx ht
         rw [below_twice] at held
         exact ⟨[i] ++ r, by rw [hr, List.append_assoc], held.cons rfl rfl variant rfl⟩
       · cases hx
   | @index t u b s z o ts plain named he _ ih =>
-    intro p base fits x hx hd ht
+    intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_index_none, List.mem_singleton] at hx
@@ -270,8 +306,8 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
       have hdesc := described ha wn wh wc
       rw [ha, observe_index idx _ o base t u a he.element] at hx
       rcases List.mem_append.1 hx with hx | hx
-      · obtain ⟨q, _, rfl⟩ := List.mem_map.1 hx
-        cases hd
+      · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx
+        exact word_here he.layout ha (Or.inl rfl) hq rfl rfl
       · cases hk : σ.slot t a z with
         | none =>
           rw [hk, List.mem_singleton] at hx
@@ -296,11 +332,11 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             have value : a.at? (Layout.slotPath ((tc.subscript b).slot h c (val s))) =
                 ownedAt st (p.below (Layout.slotPath ((tc.subscript b).slot h c (val s)))) := (owned_below ha _).symm
             rw [value] at hx
-            obtain ⟨r, hr, held⟩ := ih (fits.2 trivial _ sel) x hx hd ht
+            obtain ⟨r, hr, held⟩ := ih (fits.2 trivial _ sel) x hx ht
             rw [below_twice] at held
             exact ⟨_ ++ r, by rw [hr, List.append_assoc], held.cons bound shaped trivial sel⟩
-  | @measure t m k o hm =>
-    intro p base _ x hx hd _
+  | @measure t m k o hm words =>
+    intro p base _ x hx _
     rw [step_measure] at hx
     rcases List.mem_append.1 hx with hx | hx
     · cases ha : ownedAt st p with
@@ -308,9 +344,9 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
         rw [ha] at hx
         exact absurd (show x ∈ ([] : List ObservedPart) from hx) List.not_mem_nil
       | some a =>
-        rw [ha] at hx
-        rw [(layoutWords_marks base t a _ x hx).1] at hd
-        cases hd
+        rw [ha, layoutWords_list] at hx
+        obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx
+        exact word_here words ha (Or.inr ⟨k, rfl⟩) hq rfl rfl
     · have e := List.mem_singleton.1 hx
       cases hp : (ownedAt st p).bind fun a => σ.measurePath t a m with
       | none =>
@@ -320,9 +356,10 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
         obtain ⟨a, _, ha⟩ := Option.bind_eq_some_iff.1 hp
         rw [hp, hm a q ha] at e
         exact ⟨[k], congrArg ObservedPart.path e,
-          Lies.last (y := .one (p.below [k])) rfl rfl trivial rfl (List.mem_singleton.2 rfl) (ov_covers_refl _)⟩
+          Or.inl (Lies.last (y := .one (p.below [k])) rfl rfl trivial rfl (List.mem_singleton.2 rfl)
+            (ov_covers_refl _))⟩
   | @interval t u lo hi b l h o plain hl hh he =>
-    intro p base fits x hx hd ht
+    intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
@@ -341,7 +378,8 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
         rcases List.mem_cons.1 hx with hx | hx
         · exact mark _ hx rfl rfl
         · obtain ⟨j, hj, hx⟩ := List.mem_flatMap.1 hx
-          rcases index_parts he.element hx hd with ⟨hs, hp⟩ | ⟨k, hk, r, hr⟩
+          rcases index_parts he.element hx with ⟨hd, wd, q, hq, hp⟩ | ⟨hs, hp⟩ | ⟨k, hk, r, hr⟩
+          · exact word_here he.layout ha (Or.inl rfl) hq hd hp
           · exact mark _ rfl hs hp
           · obtain ⟨i, hi', below, rfl⟩ := he.slot plain a n d c fit wn wh wc _ _ hk
             have e : i = j := by
@@ -370,9 +408,10 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) (j := i)
               (offs := offsets (val l) (min (val h) n)) (mem_offsets.2 ⟨inside.1, by omega⟩) r
             exact ⟨_ ++ r, by rw [← hr, List.append_assoc],
-              Or.inr ⟨_, Or.inr ⟨[], b, l, h, .one p, rfl, ⟨rfl, rfl⟩, cut⟩, ⟨trivial, fun _ _ => trivial⟩, e, mem, cov⟩⟩
+              Or.inl (Or.inr ⟨_, Or.inr ⟨[], b, l, h, .one p, rfl, ⟨rfl, rfl⟩, cut⟩, ⟨trivial, fun _ _ => trivial⟩, e,
+                mem, cov⟩)⟩
   | @page t u y b s o plain hy he =>
-    intro p base fits x hx hd ht
+    intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
@@ -382,7 +421,9 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
       obtain ⟨n, d, c, wn, wh, wc, le⟩ := he.words a fit
       have hdesc := described ha wn wh wc
       rw [ha] at hx
-      rcases group_parts he.element (fun _ _ e => by cases e) hx hd ht with ⟨hs, hp⟩ | ⟨ks, hks, k, hk, r, hr⟩
+      rcases group_parts he.element (fun _ _ e => by cases e) hx ht with
+        ⟨hd, wd, q, hq, hp⟩ | ⟨hs, hp⟩ | ⟨ks, hks, k, hk, r, hr⟩
+      · exact word_here he.layout ha (Or.inl rfl) hq hd hp
       · exact mark _ rfl hs hp
       · obtain ⟨size, rfl⟩ := he.page plain a n d c fit wn wh wc y idx (val s) ks hy hks
         obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hk
@@ -401,9 +442,9 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
           simp only [selStep, hdesc, Option.map_some]
         rw [slot_at he] at hr
         obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
-        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last bound shaped trivial sel mem cov⟩
+        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Or.inl (Lies.last bound shaped trivial sel mem cov)⟩
   | @segment t u y b s o runs hy he =>
-    intro p base fits x hx hd ht
+    intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
@@ -414,7 +455,9 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
       have hdesc := described ha wn wh wc
       have got := held_of_owned ha
       rw [ha] at hx
-      rcases group_parts he.element (fun _ _ e => by cases e) hx hd ht with ⟨hs, hp⟩ | ⟨ks, hks, k, hk, r, hr⟩
+      rcases group_parts he.element (fun _ _ e => by cases e) hx ht with
+        ⟨hd, wd, q, hq, hp⟩ | ⟨hs, hp⟩ | ⟨ks, hks, k, hk, r, hr⟩
+      · exact word_here he.layout ha (Or.inl rfl) hq hd hp
       · exact mark _ rfl hs hp
       · rcases he.segment runs a n d c fit wn wh wc y idx (val s) ks hy hks with
           none_ | ⟨below, lo, hi, ext, ord, top, rfl⟩
@@ -433,9 +476,9 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             simp only [selStep, got, hdesc, ext, Option.map_some]
           rw [slot_at he] at hr
           obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
-          exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last bound shaped trivial sel mem cov⟩
+          exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Or.inl (Lies.last bound shaped trivial sel mem cov)⟩
   | @window t u b w o plain he =>
-    intro p base fits x hx hd ht
+    intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
@@ -445,7 +488,9 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
       obtain ⟨n, d, c, wn, wh, wc, le⟩ := he.words a fit
       have hdesc := described ha wn wh wc
       rw [ha] at hx
-      rcases group_parts he.element (fun _ _ e => by cases e) hx hd ht with ⟨hs, hp⟩ | ⟨ks, hks, k, hk, r, hr⟩
+      rcases group_parts he.element (fun _ _ e => by cases e) hx ht with
+        ⟨hd, wd, q, hq, hp⟩ | ⟨hs, hp⟩ | ⟨ks, hks, k, hk, r, hr⟩
+      · exact word_here he.layout ha (Or.inl rfl) hq hd hp
       · exact mark _ rfl hs hp
       · cases he.window plain a n d c fit wn wh wc w idx ks hks
         obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hk
@@ -455,7 +500,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
           simp only [selStep, hdesc, Option.map_some]
         rw [slot_at he] at hr
         obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
-        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Lies.last rfl shaped trivial sel mem cov⟩
+        exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Or.inl (Lies.last rfl shaped trivial sel mem cov)⟩
 
 /-! ## Through a reference to a range -/
 
@@ -479,13 +524,13 @@ theorem run_index {t u : σ.Ty} (he : σ.element t = some u) {es : List Place} {
     rw [List.mem_singleton.1 hx]
     exact Or.inl rfl
 
-/-- `seen_held` through a reference to a range: the parts that lie in a place,
+/-- `seen_found` through a reference to a range: the parts that lie in a place,
 as a mark of the range itself does not. -/
-theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : RunSeen σ tc Fit idx val t o ts)
+theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : RunSeen σ tc Fit idx val t o ts)
     {b : RunBase} {es ks : List Place} (ranged : ∀ c l h, ts = [.range c l h] → b.keyed = false)
     (fits : FitsAlong tc val st Fit (.elems b es) ts) :
-    ∀ x ∈ observePath σ idx o [] t (some (projectRange st es)) true, x.descriptor = false → x.typed = true →
-      ∀ z, physicalObservation (.range b es ks) x = some z → Lies tc val st (.elems b es) ts x.support z := by
+    ∀ x ∈ observePath σ idx o [] t (some (projectRange st es)) true, x.typed = true →
+      ∀ z, physicalObservation (.range b es ks) x = some z → Found tc val st (.elems b es) ts x z := by
   have at_none : ∀ {x : ObservedPart} {z : Place}, x.path = [] → physicalObservation (.range b es ks) x = some z →
       False := by
     intro x z hp hz
@@ -500,7 +545,7 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
     have hz' : es[j]?.map (fun p => (⟨p.root, p.path ++ r⟩ : Place)) = some z := hz
     rw [he] at hz'
     exact (Option.some.inj hz').symm
-  intro x hx hd ht z hz
+  intro x hx ht z hz
   cases alike with
   | cut =>
     cases hp : x.path with
@@ -515,7 +560,7 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
         cases hz'
       | some e =>
         rw [placed hp he hz]
-        exact Or.inr ⟨.elems b es, Or.inl ⟨rfl, rfl⟩, trivial, e, List.mem_of_getElem? he, ov_covers_below e r⟩
+        exact Or.inl (Or.inr ⟨.elems b es, Or.inl ⟨rfl, rfl⟩, trivial, e, List.mem_of_getElem? he, ov_covers_below e r⟩)
   | measure m o =>
     rw [step_length, List.mem_singleton] at hx
     rw [hx] at hz
@@ -531,7 +576,7 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
         rfl
       have bound : (Sel.elems b es).stepBound tc val st (.index c s) = true :=
         decide_eq_true (List.getElem?_eq_some_iff.1 hej).1
-      obtain ⟨r, hr, held⟩ := seen_held rest (fits.2 trivial _ sel) x hx hd ht
+      obtain ⟨r, hr, held⟩ := seen_found rest (fits.2 trivial _ sel) x hx ht
       rw [placed hr hej hz]
       exact held.cons bound rfl trivial sel
   | @interval u lo hi c l h o he hl hh =>
@@ -575,8 +620,8 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
             rw [List.getElem?_take_of_lt (by omega), List.getElem?_drop, Nat.add_sub_cancel' inside.1]
             exact hej
           rw [placed hr.symm hej hz]
-          exact Or.inr ⟨_, Or.inr ⟨[], c, l, h, .elems b es, rfl, ⟨rfl, rfl⟩, cut⟩, ⟨trivial, fun _ _ => trivial⟩,
-            e, mem, ov_covers_below e r⟩
+          exact Or.inl (Or.inr ⟨_, Or.inr ⟨[], c, l, h, .elems b es, rfl, ⟨rfl, rfl⟩, cut⟩,
+            ⟨trivial, fun _ _ => trivial⟩, e, mem, ov_covers_below e r⟩)
 
 /-! ## A place apart from the path -/
 

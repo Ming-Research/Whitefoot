@@ -6,15 +6,11 @@ import Whitefoot.StateProof.PlacesSeen
 # A write under one parameter's entry and what another parameter observes
 
 `RowApartOn` says that what one parameter's row entry selects now is apart from
-what another's selects. This file takes it to the places a state observes of
-the other parameter's referent (`protectedApart_of`): a place under the written
-entry overlaps none of them and covers no support of them. It is said at the
-machine that runs the row, of its store alone, and of no comparison made when
-the call began.
-
-A call's own writes lie under its entries in the same way, so
-`away_of_rowApart` and `observed_away` serve them too. The words a lookup reads
-need `InsideAPart`, which a function's own writes have.
+what another's selects. This file takes it to a place under the written entry and
+the other parameter's path (`away_of_rowApart`), at the machine that runs the
+row, of its store alone, and of no comparison made when the call began. A
+call's writes lie under its entries in the same way as the function's own.
+`AwayMidRow.lean` takes it on to the parts a state observes.
 -/
 
 namespace Kernel
@@ -107,76 +103,6 @@ def SeenFrom (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop)
   | .ref _ _ => Seen σ tc Fit idx val ty o ts
   | .range b _ _ => RunSeen σ tc Fit idx val ty o ts ∧ ∀ c l h, ts = [.range c l h] → b.keyed = false
   | .owned _ => False
-
-/-- A place away from each path the state observes of a parameter covers none
-of the places observed, words of a layout apart, and overlaps none that is no
-support. -/
-theorem observed_away {st : State σ} {a : ArrivalAt σ} {d : FormalReads} {ty : σ.Ty} {h : Held} {x : Sel} {q : Place}
-    (sel : h.sel? = some x) (hmode : heldRange h = d.mode.isSome)
-    (paths : ∀ o ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false, ∃ ts,
-      SeenFrom σ tc Fit (fun n => frozenIndex st a.entry (a.inputs d) d (.name n)) val ty o ts h ∧
-        FitsAlong tc val a.store Fit x ts ∧ Away tc val a.store q x ts) :
-    ∀ y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), y.descriptor = false →
-      y.typed = true → ∀ z, physicalObservation h y = some z →
-        q.covers z = false ∧ (y.support = false → q.overlaps z = false) := by
-  intro y hy hd ht z hz
-  obtain ⟨L, hL, hy⟩ := List.mem_flatten.1 (show y ∈ (observedEach st d (a.inputs d) a.entry ty
-    (captureContents a.store h)).flatten from hy)
-  obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hL
-  obtain ⟨ts, seen, fits, away⟩ := paths o ho
-  cases h with
-  | owned => cases sel
-  | ref p ks =>
-    cases sel
-    rw [← show false = d.mode.isSome from hmode] at hy
-    obtain ⟨r, hr, lies⟩ := seen_held seen (base := []) fits y hy hd ht
-    have e : z = p.below r := by
-      have hz' : some (⟨p.root, p.path ++ y.path⟩ : Place) = some z := hz
-      rw [hr, List.nil_append] at hz'
-      exact (Option.some.inj hz').symm
-    rw [e]
-    exact lies.on.away away.1 away.2
-  | range b es ks =>
-    cases sel
-    rw [← show true = d.mode.isSome from hmode] at hy
-    exact (PlacesSeen.run_held seen.1 seen.2 fits y hy hd ht z hz).on.away away.1 away.2
-
-/-- A write under a place away from what the state observes of a parameter
-leaves the parameter protected. -/
-theorem protectedApart_of (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {d : FormalReads} {ver : String}
-    {ty : σ.Ty} {h : Held} {p q : Place} (capture : a.capture d = some h) (hty : st.tyOf ver = some ty)
-    (hmode : heldRange h = d.mode.isSome)
-    (typed : ∀ y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true)
-    (away : ∀ y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), y.descriptor = false →
-      y.typed = true → ∀ z, physicalObservation h y = some z →
-        q.covers z = false ∧ (y.support = false → q.overlaps z = false))
-    (under : q.covers p = true) (inside : InsideAPart a d ty h p) : protectedApart st a d ver p = true := by
-  unfold protectedApart
-  rw [capture, hty]
-  refine List.all_eq_true.2 fun y hy => ?_
-  rw [typed y hy, Bool.true_and, Bool.false_and, Bool.false_or]
-  cases hz : physicalObservation h y with
-  | none => rfl
-  | some z =>
-    show (if y.prefixOnly then !p.covers z else !z.overlaps p) = true
-    cases hd : y.descriptor with
-    | true =>
-      have words := word_apart laws (fun y hy hd z hz => (away y hy hd (typed y hy) z hz).1) under hmode inside
-        y hy hd z hz
-      simp only [ObservedPart.prefixOnly, hd, words, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-        Bool.not_false]
-    | false =>
-      obtain ⟨one, two⟩ := away y hy hd (typed y hy) z hz
-      cases hs : y.support with
-      | true =>
-        have h1 : p.covers z = false := Bool.eq_false_iff.2 fun hc =>
-          Bool.eq_false_iff.1 one (ov_covers_trans under hc)
-        simp only [ObservedPart.prefixOnly, hd, hs, h1, Bool.not_false, Bool.and_self, ↓reduceIte]
-      | false =>
-        have h1 : z.overlaps p = false := by
-          rw [overlaps_comm]
-          exact ov_apart_of_covers (two hs) under (ov_covers_refl z)
-        simp only [ObservedPart.prefixOnly, hs, h1, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
 
 end UnderRow
 end StateProof

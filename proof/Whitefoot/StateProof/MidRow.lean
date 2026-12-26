@@ -220,6 +220,12 @@ theorem KeepsAlong.split {tc : TypeCells T} {val : Valuation} {st : Store} {Keep
 def Kept (tc : TypeCells T) (s s' : Store) (D : List Place) (c : Place) : Prop :=
   SameHead tc s s' c ∨ ∃ d ∈ D, d.covers c = true
 
+theorem KeepsAlong.kept {tc : TypeCells T} {val : Valuation} {s t : Store} {D : List Place} :
+    ∀ {ts : List (StepR T)} {x : Sel}, KeepsAlong tc val t (SameHead tc s t) x ts →
+      KeepsAlong tc val t (Kept tc s t D) x ts
+  | [], _, _ => trivial
+  | _ :: _, _, h => ⟨fun c hc hb => Or.inl (h.1 c hc hb), fun vh y hy => KeepsAlong.kept (h.2 vh y hy)⟩
+
 theorem variants_front {tc : TypeCells T} {val : Valuation} {st : Store} :
     ∀ {front ts : List (StepR T)} {x : Sel}, VariantsHeld tc val st x (front ++ ts) → VariantsHeld tc val st x front
   | [], _, _, _ => trivial

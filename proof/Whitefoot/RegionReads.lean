@@ -25,12 +25,18 @@ variable {σ : StateSetting} {T K : Type} {tc : TypeCells T}
 
 /-! ## An observation and a path that go one way -/
 
+/-- No word of the layout that a state reads of a value of type `t` lies in the
+value's slots. -/
+def WordsBesideSlots (σ : StateSetting) (t : σ.Ty) : Prop :=
+  ∀ a q wd, wd ∈ layoutPaths σ t a q → ∃ i rest, wd = i :: rest ∧ i ≠ Layout.slots
+
 /-- The state's type `t`, with the elements `u`, and chapter 9's type `b` have
 the same slots in each value that fits `b`: a slot the state finds for an
 offset or for a row's selector is the one `b`'s cells give. -/
 structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (b : T) (t u : σ.Ty) : Prop where
   element : σ.element t = some u
   sequence : σ.slotsPath t = [Layout.slots]
+  layout : WordsBesideSlots σ t
   words : ∀ a, Fit b a → ∃ n h c, wordIn a Layout.len = some n ∧ wordIn a Layout.head = some h ∧
     wordIn a Layout.cap = some c ∧ (tc.segmented b = false → n ≤ c)
   slot : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
@@ -70,7 +76,8 @@ inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Pro
       tc.segmented b = false → (∀ k : Nat, z = k → val s = k) → SlotsAlike σ tc Fit b t u →
       Seen σ tc Fit idx val u o ts → Seen σ tc Fit idx val t (.index z :: o) (.index b s :: ts)
   | measure {t : σ.Ty} {m : String} {k : Nat} {o : ObservationPath} :
-      (∀ a p, σ.measurePath t a m = some p → p = [k]) → Seen σ tc Fit idx val t (.measure m :: o) [.measure k]
+      (∀ a p, σ.measurePath t a m = some p → p = [k]) → WordsBesideSlots σ t →
+      Seen σ tc Fit idx val t (.measure m :: o) [.measure k]
   | interval {t u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {o : ObservationPath} : tc.segmented b = false →
       idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) → SlotsAlike σ tc Fit b t u →
       Seen σ tc Fit idx val t (.group (.interval lo hi) :: o) [.range b l h]
@@ -122,7 +129,8 @@ inductive PathTyped (tc : TypeCells T) : T → List (StepR T) → Prop
       tc.elem b = some u → tc.keyed b = false → PathTyped tc u ts → PathTyped tc b (.index b k :: ts)
   | many {b u : T} {r : StepR T} : (tc.primitive b || tc.handle b) = false → tc.elem b = some u →
       tc.keyed b = false → r.baseTy? = some b → PathTyped tc b [r]
-  | measure (b : T) (m : Nat) : PathTyped tc b [.measure m]
+  | measure {b u : T} (m : Nat) : (tc.primitive b || tc.handle b) = false → tc.elem b = some u →
+      PathTyped tc b [.measure m]
 
 theorem PathTyped.plain {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) : ∀ r ∈ ts, plainStep r = true := by
   induction h with
