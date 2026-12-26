@@ -3,7 +3,7 @@ import Fixtures.DeclaredPlaces
 import Whitefoot.RowActsStatements
 
 /-!
-# The references valid at the arrivals on the way to a machine's
+# The references and the store at the arrivals on the way to a machine's
 
 A setting that reads validity of the trace (REF-2) is run over the steps of
 real runs. For each step of an activation, from one of its points to the next,
@@ -25,6 +25,14 @@ row (`owedConsumes`) and the edge by acts of its own, so the records `InRow`
 and `WritesTake.takes` are given for the later of these acts have them too
 (`RowReleases`). The releases of `u64` bindings are the stand-in `releasing`
 gives; what they are of does not bear on which references they end.
+
+The store at each arrival on the way is compared with the moment's too
+(`Reader.holdsAt`), and so is the store before the roots leave that an edge's
+end takes away. The references alone do not tell an arrival whose outer binding
+is emptied, or one of an earlier round of a loop, from the step's. Four more
+runs serve this: an outer owner whose release is still owed at an invariant
+statement between two block ends, a call that ends a block before one, a
+conditional's arm with one alone, and a loop gone round.
 -/
 
 namespace ArrivalMoments
