@@ -27,6 +27,7 @@ its target have different keys.
 namespace Probe.StatementsOnSeveral
 
 open Kernel Probe Probe.ConcurrencyCounterexamples
+open Probe.Determinism (heldSame)
 
 /-- The object the root context's statement names first, and the one beside. -/
 def objA : ObjId := ([], 0)
