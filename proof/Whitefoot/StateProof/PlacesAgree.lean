@@ -1,3 +1,4 @@
+import Whitefoot.PathStands
 import Whitefoot.StateRows
 import Whitefoot.StateProof.Writes.Observations
 import Whitefoot.DescribeProof.ClauseReads.Shape
@@ -245,11 +246,6 @@ def stepSeen (idx : String → Option Int) : SStep → ObservationStep
   | .payload v f => .payload v f
   | .index x => ((idx x).map ObservationStep.index).getD .missing
 
-/-- The selection the steps lead to, from another. -/
-def walkFrom (tc : TypeCells T) (val : Valuation) (st : Store) (x : Option Sel) (steps : List (StepR T)) :
-    Option Sel :=
-  steps.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) x
-
 theorem walk_none : ∀ steps : List (StepR T), walkFrom tc val st none steps = none
   | [] => rfl
   | _ :: steps => walk_none steps
@@ -325,17 +321,6 @@ theorem step_place (laws : StateLaws σ) (named : ∀ x s, pos x s → idx x = s
         exact supports_marked base _
     · rw [shown, observe_index idx _ rest base t u a he.element, slot]
       simp only [slot_path he, hw, List.append_assoc, List.singleton_append]
-
-/-- Whether the value at a selection holds the variant a payload step is taken
-of, as chapter 7 asks of a place an access names (`Query.variant`). -/
-def tagHeld (st : Store) : Sel → StepR T → Prop
-  | .one p, .payload v _ => ∃ a, ownedAt st p = some a ∧ a.tag? = some v
-  | _, _ => True
-
-/-- Each payload step of a walk is taken of a value that holds its variant. -/
-def VariantsHeld (tc : TypeCells T) (val : Valuation) (st : Store) : Sel → List (StepR T) → Prop
-  | _, [] => True
-  | x, s :: steps => tagHeld st x s ∧ ∀ y, selStep tc val st x s = some y → VariantsHeld tc val st y steps
 
 /-- A path of steps below a value: chapter 9 comes to one place below it, and
 the state goes on from the same part after some support. -/

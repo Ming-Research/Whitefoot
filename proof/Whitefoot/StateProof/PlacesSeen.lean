@@ -34,17 +34,6 @@ section Lies
 
 variable (tc : TypeCells T) (val : Valuation) (st : Store)
 
-/-- Each value a step of the path counts slots in fits the step's type, as far as
-the values hold the variants the path is taken of. -/
-def FitsAlong (Fit : T → Owned → Prop) : Sel → List (StepR T) → Prop
-  | _, [] => True
-  | x, s :: ss => (∀ q b a, x = .one q → s.baseTy? = some b → ownedAt st q = some a → Fit b a) ∧
-      (tagHeld st x s → ∀ y, selStep tc val st x s = some y → FitsAlong Fit y ss)
-
-/-- The steps lead from `x` to `y`, each within its bounds and shape. -/
-def StandsFrom [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : Sel) : Prop :=
-  stepsHeld tc val st x ts = true ∧ walkFrom tc val st (some x) ts = some y
-
 /-- What the steps select from `x` now, a range at their end cut at the present
 length (`Sel.rangeBelow`). -/
 def SelectsNow [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : Sel) : Prop :=

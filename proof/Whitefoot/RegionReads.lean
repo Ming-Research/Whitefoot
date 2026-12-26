@@ -285,7 +285,7 @@ def RegionsListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T)
 
 /-- `SelectionsEnd` of each parameter a state of the symbolic code knows. -/
 def AllSelectionsEnd (σ : StateSetting) (transfers : List (SPt × Option (State σ) × List (Act σ))) : Prop :=
-  ∀ p st acts, (p, some st, acts) ∈ transfers → ∀ r d, st.formal? r = some d → SelectionsEnd d = true
+  ∀ p st acts, (p, some st, acts) ∈ transfers → ∀ r d, (r, d) ∈ st.known → SelectionsEnd d = true
 
 end RegionReads
 end Kernel

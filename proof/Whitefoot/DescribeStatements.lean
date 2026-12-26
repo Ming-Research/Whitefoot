@@ -4,6 +4,7 @@ import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRootTypes
 import Whitefoot.LedPlaces
+import Whitefoot.RegionReads
 import Whitefoot.WriteActs
 
 /-!
@@ -1085,7 +1086,11 @@ apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
 through a reference (`WriteActsListed`; #2081), without which neither the validity
-of that reference nor the row's entry for the write says anything of the act. -/
+of that reference nor the row's entry for the write says anything of the act.
+`regions` says that the regions a state reads of a parameter are the paths
+chapter 9 compares (`RegionsListed`; #2081), and `ends` that none goes on after a
+selection of many elements, below which a path selects nothing
+(`AllSelectionsEnd`; #2090 takes the condition away). -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
@@ -1106,6 +1111,9 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     RowRangesApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  regions : RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src))
+    w.nodeOf (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

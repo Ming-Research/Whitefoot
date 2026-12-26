@@ -1,4 +1,5 @@
 import Whitefoot.DescribeStatements
+import Whitefoot.PathStands
 
 /-!
 # The parts of `RowTakesActs` (part L8)
@@ -419,16 +420,81 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine S
           ValidOn m s f.readAct acc added st a (st.perform act) a1
   follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
 
+/-! ## What the ownership views say of the storage a row's acts reach -/
+
+/-- What chapters 7 and 9 say of the storage the reference parameters of a running
+frame lead to, at the machine that runs its row and at each arrival part of the way
+along an edge from there. `fn` is chapter 9's function, `n` its node with the
+answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the store.
+
+- `positions`: a position of a parameter's regions, which the state reads of the
+  entry arguments (`frozenIndex`), has the value of the symbol chapter 9's path has
+  there.
+- `referents`: what a parameter leads to has the type the parameter's type gives, or
+  that of a word of a window's layout, which has no parts; and the values below
+  it are whole.
+- `placed`: an act writes at a place that has a type.
+- `reached`: a write through a reference to storage of the parameter `d` lies under
+  a path the node contributes to write at that parameter, which stands in the store
+  before the write.
+
+`placed` and `reached` speak of acts, where chapter 9's `RowCovers` speaks of the
+accesses of a row: that lists the write, but not the parameter it is made through.
+-/
+structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (body : Body R.BodyTy)
+    (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy)
+    (rt : Root → Option R.BodyTy) : Prop where
+  positions : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →
+    RegionReads.CoversRead fn.boundary o (RegionReads.positionTerms (R.setting src) d)
+      (frozenIndex st a.entry (a.inputs d) d) (w.callVal m f)
+  referents : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ x, rootSel m.store f.act (.refParam y) = some x →
+    ∃ u, (match x with
+        | .one _ => t = u
+        | .elems base _ => (R.cells src).elem t = some u ∧ ((R.cells src).entryView t = none → base.keyed = false)) ∧
+      ∀ q ∈ x.places,
+        (RowEdit.addressTy (R.cells src) m.store rt q = some u ∨
+          ((R.cells src).primitive u || (R.cells src).handle u) = true) ∧
+        ∀ c v val, q.covers c = true → RowEdit.addressTy (R.cells src) m.store rt c = some v →
+          ownedAt m.store c = some val → ∃ k, fitsF (R.cells src) k v val [] = true
+  placed : ∀ act st a held, OnEdge R src m prior s f [act] st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p h act →
+      (RowEdit.addressTy (R.cells src) a.store rt p).isSome = true
+  reached : ∀ ref path what ver st a held, OnEdge R src m prior s f [.through ref path what ver] st a held → ∀ v,
+    held v → CoversUnder (R.setting src) st a v → ∀ t ∈ st.targetsOf st.nodes.length ref,
+      t.selected v (evalAll (R.setting src) v st) = true → ∀ d, st.formal? t.root = some d → ∀ p,
+        throughPlace (R.setting src) st v a.store ref t path = some p →
+        ∃ y ∈ nodeContributes (R.functions src) b n, y.write = true ∧ y.path.root = .refParam d.parameter ∧
+          ∃ l x X, o.resolve y.path = some l ∧ rootSel m.store f.act (.refParam d.parameter) = some x ∧
+            (∀ k, StepR.measure k ∉ l.known.steps) ∧
+            StandsFrom (R.cells src) (w.callVal m f) a.store x l.known.steps X ∧
+            VariantsHeld (R.cells src) (w.callVal m f) a.store x l.known.steps ∧
+            FitsAlong (R.cells src) (w.callVal m f) a.store (RegionReads.Shaped (R.cells src)) x l.known.steps ∧
+            ∃ z ∈ X.places, z.covers p = true
+
+/-- `ParametersReach` holds at each running frame of an execution whose machines so
+far are described, under one typing of the store's roots. The frames agree with
+chapter 7's analysis (`FramesAgree`), and part L4's proofs relate the values the two
+chapters and the state give a position. -/
+def ParametersReachStorage : Prop :=
+  FramesAgree → ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
+    DescribePremises w permits src env → RaceFreeRuns (R.code src) env →
+      ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)), DescribedSoFar (R := R) src env m prior →
+        ∀ s f, Ready m s f → ∀ i j, w.nodeOf f.point = some (i, j) →
+          ∀ body fn b n o, (R.bodies src)[i]? = some body →
+            viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
+              ∃ rt, ParametersReach R w src m prior s f body fn b n o rt
+
 def WritesTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → OthersAndAtomic →
-    EveryDescribed WritesTake
+    FramesAgree → ParametersReachStorage → EveryDescribed WritesTake
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
 root's version, which is the source's (`SourceRootsTyped`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → OthersAndAtomic → EveryDescribed ExpressionsTake
+    EveryDescribed WritesTake → OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
 
@@ -580,7 +646,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
+    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
 
 /-- From the step that executed a row to the strand's next arrival, the
 releases it owes, its wait and the steps of other sources leave what its edge's
@@ -589,12 +655,12 @@ passes the joins, headers and invariant statements between, its arrivals agreein
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
+    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed FormsTake
+    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed FormsTake
 
 end Kernel

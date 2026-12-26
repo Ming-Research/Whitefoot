@@ -193,9 +193,11 @@ theorem window_wrote (lawful : LawfulCells tc) {D : List Place} {t : Store} (w :
 /-! ## Along a typed path -/
 
 /-- The path has come to a place of its type, or to one with no value in either
-store. -/
+store, or its type has no parts, as that of a word of a window's layout, which is
+no part of the window's type. -/
 def Comes (tc : TypeCells T) (rt : Root → Option T) (s t : Store) (c : Place) (b : T) : Prop :=
-  RowEdit.addressTy tc s rt c = some b ∨ ownedAt s c = none ∧ ownedAt t c = none
+  RowEdit.addressTy tc s rt c = some b ∨ (ownedAt s c = none ∧ ownedAt t c = none) ∨
+    (tc.primitive b || tc.handle b) = true
 
 theorem none_below {st : Store} {c : Place} (h : ownedAt st c = none) (l : Path) : ownedAt st (c.below l) = none := by
   have e := ownedAt_suffix st c l
@@ -233,13 +235,13 @@ theorem comes_field (w : Wrote tc rt s D t) {c : Place} {b u : T} {i : Nat}
     (plain : (tc.primitive b || tc.handle b) = false) (elem : tc.elem b = none) (struct_ : tc.variants b = [])
     (field : (tc.fields b)[i]? = some u) (free : Clear D c) (comes : Comes tc rt s t c b) :
     Comes tc rt s t (c.below [i]) u := by
-  rcases comes with addr | ⟨one, two⟩
+  rcases comes with addr | ⟨one, two⟩ | leaf
   · cases ha : ownedAt s c with
     | none =>
       have tags := tag_wrote w free
       rw [ha] at tags
       have gone : ownedAt t c = none := Option.map_eq_none_iff.1 tags.symm
-      exact Or.inr ⟨none_below ha _, none_below gone _⟩
+      exact Or.inr (Or.inl ⟨none_below ha _, none_below gone _⟩)
     | some v =>
       obtain ⟨m, hm⟩ := fit v addr ha
       have tagged := tagged_of_fit plain hm
@@ -251,14 +253,16 @@ theorem comes_field (w : Wrote tc rt s D t) {c : Place} {b u : T} {i : Nat}
         exact Or.inl (RowHeldFit.addressTy_below addr
           (RowHeldFit.route_field (held_of_owned ha) plain elem part))
       all_goals cases tagged
-  · exact Or.inr ⟨none_below one _, none_below two _⟩
+  · exact Or.inr (Or.inl ⟨none_below one _, none_below two _⟩)
+  · rw [plain] at leaf
+    cases leaf
 
 theorem comes_payload (w : Wrote tc rt s D t) {c : Place} {b u : T} {v i : Nat} {fs : List T}
     (plain : (tc.primitive b || tc.handle b) = false) (elem : tc.elem b = none) (variant : (tc.variants b)[v]? = some fs)
     (field : fs[i]? = some u) (free : Clear D c) (tagged : ∃ a, ownedAt t c = some a ∧ a.tag? = some v)
     (comes : Comes tc rt s t c b) : Comes tc rt s t (c.below [i]) u := by
   obtain ⟨a, ha, tag⟩ := tagged
-  rcases comes with addr | ⟨one, two⟩
+  rcases comes with addr | ⟨one, two⟩ | leaf
   · have tags := tag_wrote w free
     rw [ha] at tags
     obtain ⟨a', ha', same⟩ := Option.map_eq_some_iff.1 tags
@@ -280,12 +284,16 @@ theorem comes_payload (w : Wrote tc rt s D t) {c : Place} {b u : T} {v i : Nat} 
     all_goals cases same
   · rw [two] at ha
     cases ha
+  · rw [plain] at leaf
+    cases leaf
 
 theorem comes_slot {c : Place} {b u : T} (j : Nat) (plain : (tc.primitive b || tc.handle b) = false)
     (elem : tc.elem b = some u) (comes : Comes tc rt s t c b) : Comes tc rt s t (c.below (Layout.slotPath j)) u := by
-  rcases comes with addr | ⟨one, two⟩
+  rcases comes with addr | ⟨one, two⟩ | leaf
   · exact Or.inl (RowHeldFit.addressTy_below addr (RowHeldFit.route_slot plain elem))
-  · exact Or.inr ⟨none_below one _, none_below two _⟩
+  · exact Or.inr (Or.inl ⟨none_below one _, none_below two _⟩)
+  · rw [plain] at leaf
+    cases leaf
 
 /-- What holds of a window the path passes, where no written place covers it. -/
 theorem head_of (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
@@ -294,7 +302,7 @@ theorem head_of (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
     {c : Place} {b e : T} (under : q.covers c = true) (comes : Comes tc rt s t c b) (elem : tc.elem b = some e)
     (plain : (tc.primitive b || tc.handle b) = false) (keyed : tc.keyed b = false) (free : Clear D c) :
     SameHead tc s t c ∧ ∀ a, ownedAt t c = some a → Shaped tc b a := by
-  rcases comes with addr | ⟨one, two⟩
+  rcases comes with addr | ⟨one, two⟩ | leaf
   · obtain ⟨head, shape⟩ := window_wrote lawful w elem addr free
     refine ⟨head, shape fun a ha => ?_⟩
     obtain ⟨m, hm⟩ := fit c b a under addr ha
@@ -304,6 +312,8 @@ theorem head_of (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
     · rw [extent_none one, extent_none two]
     · rw [two] at ha
       cases ha
+  · rw [plain] at leaf
+    cases leaf
 
 /-- What `cut_along` finds of a path: the windows it passes keep their words and
 their shape up to its end, or up to a place below a written one. -/
@@ -695,17 +705,19 @@ theorem word_before (w : Wrote tc rt s D t) {x : Sel}
       · exact Or.inr (below cov)
       · rw [List.drop_eq_getElem_cons inside, at_] at ty
         generalize ts.drop (k + 1) = more at ty
-        have elem : ∃ e, tc.elem b = some e := by
+        have elem : ∃ e, tc.elem b = some e ∧ (tc.primitive b || tc.handle b) = false := by
           cases ty with
           | field => rcases hw with hw | ⟨_, hw⟩ <;> cases hw
           | payload => rcases hw with hw | ⟨_, hw⟩ <;> cases hw
-          | index _ elem | many _ elem | measure _ _ elem => exact ⟨_, elem⟩
-        obtain ⟨e, elem⟩ := elem
+          | index plain elem | many plain elem | measure _ plain elem => exact ⟨_, elem, plain⟩
+        obtain ⟨e, elem, plain⟩ := elem
         by_cases free : Clear D c
-        · rcases come with addr | ⟨_, two⟩
+        · rcases come with addr | ⟨_, two⟩ | leaf
           · exact Or.inl ⟨k, c, b, e, i, rest, hs, (address_wrote w free).trans addr, elem, hi, rfl⟩
           · rw [two] at ha
             cases ha
+          · rw [plain] at leaf
+            cases leaf
         · refine Or.inr (below (Classical.byContradiction fun none_ => free fun d hd => ?_))
           exact Bool.eq_false_iff.2 fun cov => none_ ⟨d, hd, cov⟩
     · exact Or.inr ⟨d, hd.front, ov_covers_trans (cov c List.mem_cons_self) (ov_covers_below _ _)⟩

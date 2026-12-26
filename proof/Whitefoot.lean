@@ -252,6 +252,7 @@ import Whitefoot.NamedStep
 import Whitefoot.Certificate
 import Whitefoot.CertStatements
 import Whitefoot.CertProofs
+import Whitefoot.PathStands
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
