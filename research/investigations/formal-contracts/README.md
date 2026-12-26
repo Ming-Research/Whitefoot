@@ -108,8 +108,9 @@ clauses enter as in any call, and what a promise's ranges read is owed before
 what it concludes. A failure is REL-6 at the binding's entry, the interface
 member or the argument.
 
-The counts are of run 51932308742, on c5a89e319 with a temporary workflow and
-probe. Halo and Firn gave the same counts on 7bbcf6afc (run 51902610785).
+The counts are of run 51942155289, on ddd131ebc with a temporary workflow and
+probe. Halo and Firn gave the same counts on 7bbcf6afc (run 51902610785) and on
+c5a89e319 (run 51932308742).
 
 - The draft's ledger: 4713 entries judged, 0 failed, 0 unsupported. Before the
   change, a binding with a range clause in either contract was unsupported.
