@@ -473,8 +473,12 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     rw [List.isEmpty_map, List.isEmpty_map] at one two
     rw [two, ← one]
     exact owes
-  obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = { src := ⟨name, pos, 9, none⟩, k := 0,
-      dst := { fn := name, pos, phase := 4 }, passed := [], acts := rs.map fun r => Act.write r [] .consumed (ver r),
+  obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = {
+      src := ⟨name, pos, 9, none⟩
+      k := 0
+      dst := { fn := name, pos, phase := 4 }
+      passed := []
+      acts := rs.map fun r => Act.write r [] .consumed (ver r)
       owns := [] } := ⟨_, rfl⟩
   have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 9, none⟩ pi.stmt rd fuel =
       [e] := by
@@ -497,7 +501,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
   have firstSlots : ∀ x ∈ first, x ∈ slots := fun x mem => by
     rw [← isFirst, releasedRoots_filter walks] at mem
     exact (List.mem_filter.1 mem).1
-  have scoped : ∀ x ∈ rs, x ∈ scope := fun x mem => by
+  have inScope : ∀ x ∈ rs, x ∈ scope := fun x mem => by
     rw [← isRs, releasedRoots_filter walks] at mem
     exact (List.mem_filter.1 mem).1
   have listed : EdgeListed R src f st0 e := row.listed e (by rw [edges]; exact List.mem_singleton.2 rfl)
@@ -525,7 +529,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     (owned _ _ _ ran) ver rs begun.along edge before (keepsReferences_refl _ _ _)
     (fun r mem => by
       rw [begun.along.begins]
-      exact reading_place (names r (scoped r mem)))
+      exact reading_place (names r (inScope r mem)))
     (fun r mem => by
       have there : Place.binding f.readAct r ∈
           ((R.params src).release ⟨name, pos, 9, none⟩ f.readAct scope).map (·.1) := by
