@@ -122,17 +122,22 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
   all_goals simp [Control.pendingDest] at hq
 
 /-- The one place a control writes after its row is a binding of the frame's, or
-saved in the frame of the call the control makes. -/
+saved in the frame of the call the control makes, or takes the outcome of the
+host call it makes. -/
 theorem dest_called {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Valuation}
     {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place} (hd : ctl.pendingDest = [q]) :
-    (∃ y, q = Place.binding act y) ∨ ∃ entry args resume, ctl = .call entry args [q] resume := by
+    (∃ y, q = Place.binding act y) ∨ (∃ entry args resume, ctl = .call entry args [q] resume) ∨
+      ∃ name args waits writes next, ctl = .host name args waits q writes next := by
   rcases dest_shape hc (by rw [hd]; exact List.mem_singleton_self q) with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, hl, -⟩
   · exact .inl ⟨y, eq⟩
   cases ctl
   case call entry args dests resume =>
     obtain rfl : dests = [q] := hd
-    exact .inr ⟨entry, args, resume, rfl⟩
+    exact .inr (.inl ⟨entry, args, resume, rfl⟩)
+  case host name args waits dest writes next =>
+    obtain rfl : dest = q := List.singleton_inj.mp hd
+    exact .inr (.inr ⟨name, args, waits, writes, next, rfl⟩)
   all_goals first
     | (cases hd; done)
     | (exfalso
