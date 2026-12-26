@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.ReadRecords.ItemsProof
+        Whitefoot.ReadRecords.ProgramProof Whitefoot.ReadRecords.InstanceNamesProof
     steps:
       - uses: actions/checkout@v7
         with:

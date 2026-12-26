@@ -1466,6 +1466,19 @@ import Whitefoot.ReadRecords.Items
 import Whitefoot.ReadRecords.Graphs
 import Whitefoot.ReadRecords.Program
 import Whitefoot.ReadRecords.InstanceNames
+import Whitefoot.ReadRecords.Derived
+import Whitefoot.ReadRecords.Facts
+import Whitefoot.ReadRecords.TypesProof
+import Whitefoot.ReadRecords.LiteralsProof
+import Whitefoot.ReadRecords.ValuesProof
+import Whitefoot.ReadRecords.ClausesProof
+import Whitefoot.ReadRecords.ExprsProof
+import Whitefoot.ReadRecords.HeadersProof
+import Whitefoot.ReadRecords.BodiesProof
+import Whitefoot.ReadRecords.ItemsProof
+import Whitefoot.ReadRecords.GraphsProof
+import Whitefoot.ReadRecords.ProgramProof
+import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-!
 The model of the redesigned specification in `spec/next/`

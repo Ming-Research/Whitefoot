@@ -228,6 +228,33 @@ theorem ident_start {n : String} (h : SourceRecord.token [.ident] n = true) :
 private theorem cont_char : ∀ b, b < 128 → isLowerCont b = true → Char.ofNat b ≠ ':' := by
   decide +kernel
 
+private theorem letter_char : ∀ b, b < 128 → (isUpperByte b || isLowerByte b) = true → Char.ofNat b ≠ '@' := by
+  decide +kernel
+
+/-- A written name starts with a letter. -/
+theorem name_start {n : String} (h : SourceRecord.token [.ident, .typeid, .opname] n = true) :
+    n.toList.head? ≠ some '@' := by
+  obtain ⟨t, _, role, start⟩ := token_word h
+  have sh : t.shape = .upper ∨ t.shape = .lower ∨ t.shape = .opname := by
+    simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, satisfies, Bool.and_eq_true,
+      beq_iff_eq] at role
+    rcases role with e | e | e
+    · exact .inr (.inl e.1)
+    · exact .inl e
+    · exact .inr (.inr e)
+  obtain ⟨b, rest, text, up, low, op⟩ := start sh
+  have hb : (isUpperByte b || isLowerByte b) = true := by
+    rcases sh with e | e | e
+    · rw [up e]; rfl
+    · rw [(low e).1, Bool.or_true]
+    · rw [op e, Bool.or_true]
+  have lt : b < 128 := by
+    simp only [isUpperByte, isLowerByte, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hb
+    omega
+  rw [text, ascii_cons]
+  intro e
+  exact letter_char b lt hb (Option.some.inj e)
+
 /-- An IDENT has no colon. -/
 theorem ident_colon {n : String} (h : SourceRecord.token [.ident] n = true) : ':' ∉ n.toList := by
   obtain ⟨t, _, role, start⟩ := token_word h
