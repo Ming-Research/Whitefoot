@@ -31,7 +31,8 @@ theorem releaseParam_follows {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty)
     (edge : SourcePt → List String → Body Ty × AState Ty × List (List String))
     (names : ∀ n, f (.binding a n) = .binding a' n) (pt : SourcePt) (gone : List String) :
     releaseParam tc edge pt a' gone = releasesRenamed f (releaseParam tc edge pt a gone) :=
-  bindings_follow names (·.1) (fun e => releaseWalk tc e.2) (edgeReleases (edge pt gone).1 (edge pt gone).2.1 (edge pt gone).2.2)
+  bindings_follow (α := String × Ty) names (fun e => e.1) (fun e => releaseWalk tc e.2)
+    (edgeReleases (edge pt gone).1 (edge pt gone).2.1 (edge pt gone).2.2)
 
 theorem releasesOf_follows (live : List ((String × String) × String)) (names : ∀ n, f (.binding a n) = .binding a' n)
     (pt : SourcePt) (gone : List String) : releasesOf live pt a' gone = releasesRenamed f (releasesOf live pt a gone) := by

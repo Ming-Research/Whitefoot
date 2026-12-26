@@ -373,12 +373,10 @@ theorem Machine.named_emit (m : Machine P) (s : StrandId) (ks ks' : List EvKind)
   rw [origin]
   cases h : m.record with
   | true =>
-    have h' : (m.named g F).record = true := h
-    simp only [h, h', ite_true, Machine.named, Machine.noteBindings, ended, Array.map_append, List.map_toArray,
+    simp only [h, ite_true, Machine.named, Machine.noteBindings, ended, Array.map_append, List.map_toArray,
       List.map_map, Function.comp_def, events]
   | false =>
-    have h' : (m.named g F).record = false := h
-    simp only [h, h', Bool.false_eq_true, ite_false, Machine.named, Machine.noteBindings, ended]
+    simp only [h, Bool.false_eq_true, ite_false, Machine.named, Machine.noteBindings, ended]
 
 /-- How a trace's events are read where a strand releases what a place holds:
 the consumption of the place is that of the place under its other name, and
@@ -506,6 +504,9 @@ theorem valid_push {t : History} {e : Event} {r : Root} {i : Nat} {ts : List Pla
     rw [Creation.get_old t e (List.mem_range.mp (List.mem_filter.mp hk).1)]
   · simp only [List.filter_cons, lt, decide_true, ite_true, List.filter_nil, List.all_cons, List.all_nil,
       Bool.and_true, there, survives]
+    cases invEvOf (fun _ => none) e with
+    | none => rfl
+    | some ev => cases ev <;> rfl
 
 def support (g : Root → Root) (b : RefSupport) : RefSupport :=
   ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
@@ -596,7 +597,7 @@ private theorem last_other {t : History} {e : Event} {r : Root} (other : ∀ us 
   rw [Creation.last_push]
   split
   · rename_i q us c kind
-    refine if_neg fun h => ?_
+    refine ite_eq_right fun h => ?_
     rw [beq_iff_eq] at h
     subst h
     exact other us c kind
@@ -605,7 +606,7 @@ private theorem last_other {t : History} {e : Event} {r : Root} (other : ∀ us 
 private theorem last_bound {t : History} {e : Event} {r : Root} {us : List Place} {c : RefSupport}
     (kind : e.kind = .refBind r us c) : lastBind (t.push e) r = some (t.size, us, c) := by
   rw [Creation.last_push, kind]
-  exact if_pos (beq_self_eq_true r)
+  exact ite_eq_left (beq_self_eq_true r)
 
 private theorem other_renamed (inj : ∀ a b, g a = g b → a = b) {e : Event} {r : Root}
     (other : ∀ us c, e.kind ≠ .refBind r us c) : ∀ us c, (e.renamed g).kind ≠ .refBind (g r) us c := by
@@ -657,17 +658,18 @@ theorem refValid_named (inj : ∀ a b, g a = g b → a = b) {F : Event → Event
     refValid ((before.push bound ++ after.toArray).map F) (g r) = refValid (before.push bound ++ after.toArray) r := by
   have split_ : (before.push bound ++ after.toArray).map F =
       (before.map F).push (bound.renamed g) ++ (after.map (Event.renamed g)).toArray := by
-    rw [Array.map_append, Array.map_push, List.map_toArray, seen bound List.mem_cons_self,
-      List.map_congr_left fun e he => seen e (List.mem_cons_of_mem _ he)]
+    have tail : after.toArray.map F = (after.map (Event.renamed g)).toArray := by
+      rw [List.map_toArray, List.map_congr_left fun e he => seen e (List.mem_cons_of_mem _ he)]
+    rw [Array.map_append, Array.map_push, seen bound List.mem_cons_self, tail]
   have kind' : (bound.renamed g).kind = .refBind (g r) (ts.map (Place.renamed g)) (MemberValid.support g b) := by
     simp only [Event.renamed, kind, EvKind.renamed, MemberValid.support]
   have last : lastBind (before.push bound) r = some (before.size, ts, b) := by
     rw [Creation.last_push, kind]
-    exact if_pos (beq_self_eq_true r)
+    exact ite_eq_left (beq_self_eq_true r)
   have last' : lastBind ((before.map F).push (bound.renamed g)) (g r) =
       some (before.size, ts.map (Place.renamed g), MemberValid.support g b) := by
     rw [Creation.last_push, kind', Array.size_map]
-    exact if_pos (beq_self_eq_true (g r))
+    exact ite_eq_left (beq_self_eq_true (g r))
   rw [split_]
   refine MemberValid.valid_append inj after _ _ before.size ts b ?_ last last' ?_ calm
   · simp only [Array.size_push, Array.size_map]
@@ -741,13 +743,13 @@ theorem viewNames_member {xs ys : List (ActId × MemberAt)} {own : ActId} {w : M
         intro h
         funext r
         have rest := congrFun (ih fun y hy => h y (List.mem_cons_of_mem _ hy)) (v.exchange o r)
-        have here := swapOwner_commute (h z List.mem_cons_self) r
+        have here := swapOwner_commute (h (o, v) List.mem_cons_self) r
         simp only [Function.comp, viewNames] at rest ⊢
         rw [rest]
         exact congrArg (viewNames zs) here
     rw [viewNames_append, viewNames_append]
-    show (viewNames ys ∘ w.exchange own) ∘ viewNames xs = _
-    rw [Function.comp_assoc, pass xs fun y hy => apart y (List.mem_append_left _ hy)]
+    show viewNames ys ∘ (w.exchange own ∘ viewNames xs) = _
+    rw [pass xs fun y hy => apart y (List.mem_append_left _ hy)]
     rfl
   · generalize xs ++ ys = zs at apart
     intro n
