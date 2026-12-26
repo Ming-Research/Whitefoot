@@ -363,7 +363,7 @@ theorem Parts.covers {c : CalleeParts} (h : Parts c) {w : Where} {r : RecordView
   unfold fnArgNameUse
   have ordinary : ∀ {pre : List Tok} {x : Tok}, c.member = none → c.path = pre ++ [x] → Front pre →
       roleCovered w.file r (match (pathOf c.whole).memberQualifier? with
-        | some group => groupUse group none default
+        | some g => groupUse g none default
         | none => fnArgUse (pathOf c.whole) none default) = true := by
     intro pre x hm hp front
     have hw : c.whole = pre ++ [x] := by simp [CalleeParts.whole, hp, hm]
@@ -382,8 +382,8 @@ theorem Parts.covers {c : CalleeParts} (h : Parts c) {w : Where} {r : RecordView
       dsimp only
       rw [role_group, ← hp]
       simpa [hm] using cov
-  | @function pre x pk hm names front _ => exact ordinary hm (by simp [CalleeParts.path, pk, names]) front
+  | @function pre x pk hm names front _ => exact ordinary (pre := pre) (x := x) hm (by simp [CalleeParts.path, pk, names]) front
   | @operation x pk hm names _ =>
-    exact ordinary (pre := []) hm (by simp [CalleeParts.path, pk, names]) trivial
+    exact ordinary (pre := []) (x := x) hm (by simp [CalleeParts.path, pk, names]) trivial
 
 end Kernel.ReadRecords
