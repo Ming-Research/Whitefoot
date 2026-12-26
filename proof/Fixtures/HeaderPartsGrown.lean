@@ -85,9 +85,10 @@ def unlisted (listed : List ChangedPlace) : List String :=
     ((input.rootVer "w^").getD "") ((entering.rootVer "w^").getD "")
 
 -- The iteration writes the capacity and nothing else that the header has to
--- list, though the call gives the whole cell a version of its own.
+-- list, though the call gives the whole cell a version of its own. A list
+-- without it lacks the row's change and the place of the header's version.
 #guard (unlisted [capacity]).isEmpty
-#guard (unlisted [{ path := [.field "inner"], word := some "len" }]).length == 1
+#guard (unlisted [{ path := [.field "inner"], word := some "len" }]).length == 2
 
 end HeaderPartsGrown
 
