@@ -183,7 +183,7 @@ def secondCasePointOf : Nat × Nat → Option SPt
 /-- The symbolic code has no join inputs and no atomic statement. Read
 ordinary and referent roots in the activation [STATE-1]. -/
 def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
-  history _ := ()
+  history := ValidityDigest.ofTrace
   joinOf _ := none
   preds _ := []
   opens _ := []
