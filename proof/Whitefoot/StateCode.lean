@@ -558,13 +558,10 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   | _, _ => false
 
 /-- Direct accesses below a private formal root use the validity of
-its parameter at this arrival, independently of version reuse. The parameter's
-binding holds what the activation was passed there: where the body assigns the
-parameter another reference, no path names the root (`referentAt`), and the
-binding's validity is the other reference's. -/
+its parameter at this arrival, independently of version reuse. -/
 def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Bool :=
   (st.formal? root).all fun d =>
-    (a.place d.parameter).any fun p => σ.refValid a.history p.root && sameHeld (a.store.get? p) (a.entry.get? p)
+    (a.place d.parameter).any fun p => σ.refValid a.history p.root
 
 /-- Where a root's place holds a reference, whether its binding is valid at
 this arrival [REF-2]. A read of the root copies that reference. Without this the
