@@ -53,7 +53,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::PoisonError;
 
-use super::references::{self, InvalidationEvent};
+use super::acceptance::unpreserved_use;
+use super::references::InvalidationEvent;
 use super::{CheckStop, TypeContext, repairs};
 use crate::diagnostic_repairs::redundant::condition_fix;
 use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
@@ -660,11 +661,8 @@ impl TypeContext<'_> {
                     .get(query as usize)
                     .and_then(|question| question.reference_use.as_ref())
                     .ok_or(missing)?;
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder: used.binder.clone(),
-                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened },
-                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
-                }
+                let event = if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened };
+                unpreserved_use(used, event)
             }
             CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
         };

@@ -7,8 +7,7 @@ import Whitefoot.StateAcceptance
 Each program's run is compared with its symbolic code at every step: an
 arrival over no edge, or a root whose content differs from its version's, is
 a problem (`DeclaredPlaces.problems`), so a sibling the state loses is one too.
-The stand-in derivation reads no value past a write beside it (`readTerm`), so
-no trial asks it for a sibling's value. What a run should hold, and what the
+No trial asks the derivation for a sibling's value. What a run should hold, and what the
 state at a point should derive, is read off the draft: a write through a
 reference changes the place it refers to and keeps the rest of its owner
 [STATE-3], a delivery binds the nearest value initializer [GIVE-1], a

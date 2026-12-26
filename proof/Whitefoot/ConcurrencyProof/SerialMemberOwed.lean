@@ -119,7 +119,7 @@ theorem queued_step (F : ReplaySides.SoloFacts c env J V den k u z) (quiet : Rep
     case tail entry args rel =>
       exact go _ rfl fun x hx => place _ (List.mem_map.mpr ⟨x, hx, rfl⟩)
     case scopeExit ends rel next =>
-      exact go _ rfl fun x hx => place _ (List.mem_append_right _ (List.mem_map.mpr ⟨x, hx, rfl⟩))
+      exact go _ rfl fun x hx => place _ (List.mem_map.mpr ⟨x, hx, rfl⟩)
     case host fn args waiting dest writes next =>
       cases waiting
       · exact go _ rfl free
