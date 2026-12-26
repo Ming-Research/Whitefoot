@@ -255,6 +255,11 @@ theorem rooted : ∃ t, d.R.rootTy d.st.frames I.s₁ T.root = some t := by
   rw [E.types₁] at top
   exact ⟨t, top⟩
 
+/-- The place taken has a declared type, so it is of no frozen value. -/
+theorem unfrozen : T.root.isFrozen = false := by
+  obtain ⟨_, top⟩ := E.rooted
+  exact Realized.unfrozen_of_type top
+
 /-- The place taken is in no reference variable. -/
 theorem not_ref {x : String} (ref : d.b.isRef x = true) : T.root ≠ .binding d.f.act x := by
   intro eq

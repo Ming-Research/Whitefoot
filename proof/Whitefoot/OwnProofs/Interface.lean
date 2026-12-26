@@ -1599,6 +1599,7 @@ theorem Realized.unfrozen_of_type {R : Realized C P Ty} {frames : List (Frame P)
   | frozen o => cases h
   | _ => rfl
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Realized.unfrozen_of_address {R : Realized C P Ty} {tc : TypeCells Ty} {frames : List (Frame P)}
     {s u : Store} {q : Place} {t : Ty} (h : RowEdit.addressTy tc s (R.rootTy frames u) q = some t) :
     q.root.isFrozen = false := by
