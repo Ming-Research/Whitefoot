@@ -249,7 +249,8 @@ join where it stands, the edge from the member's statement. -/
 theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) {r : ArrivalRecord SourcePt}
-    (record : recordOf R src prior s f.readAct = some r) (member : r.last.caller.isSome = true) :
+    (record : recordOf R src prior s f.readAct = some r)
+    (here : joinPoint r.last f.point = PointReading.statement f.point) :
     ∃ r', recordOf R src (m :: prior) s f.readAct = some r' ∧
       r'.took = match (R.symbolic src).joinOf (PointReading.statement f.point) with
         | some j => setTook r.took j
@@ -268,18 +269,6 @@ theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     have old : (R.recordsOf src (m0 :: before)).bind (·.get (arr.strand, arr.frame.readAct)) = some r := record
     rw [hw', Option.bind_some] at old
     have e : R.recordsOf src (m :: m0 :: before) = _ := recordsAt_cons (m := m) hw
-    have here : joinPoint r.last arr.frame.point = PointReading.statement arr.frame.point := by
-      have apart : (PointReading.statement r.last == r.last) = false := beq_false_of_ne fun e => by
-        have stands : (PointReading.statement r.last).caller = none := by
-          have eq : PointReading.statement r.last = { r.last with
-              phase := if r.last.phase == discardPhase then discardPhase else 0, caller := none } :=
-            ite_eq_left member
-          rw [eq]
-        rw [← e, stands] at member
-        cases member
-      unfold joinPoint
-      rw [apart]
-      exact ite_eq_right Bool.false_ne_true
     unfold recordOf
     rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) mem, step_get_self, old]
     refine ⟨_, rfl, ?_⟩

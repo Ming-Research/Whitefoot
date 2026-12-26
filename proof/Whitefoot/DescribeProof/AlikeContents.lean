@@ -37,12 +37,6 @@ theorem alike_free {at_ : Path} (h : free at_ = true) (x y : Owned) : ownedAlike
   unfold ownedAlike
   rw [h, Bool.true_or]
 
-theorem slot_free {at_ : Path} (h : free at_ = true) : ∀ x y : Option Owned, SlotAlike free at_ x y
-  | some x, some y => alike_free h x y
-  | none, none => trivial
-  | some _, none => h
-  | none, some _ => h
-
 /-- Parts are alike where they are as many and each is. -/
 theorem parts_slots {at_ : Path} : ∀ (ps qs : Parts) (k : Nat), partsAlike free at_ k ps qs = true →
     ps.length = qs.length ∧ ∀ i, SlotAlike free (at_ ++ [k + i]) (ps.get? i).join (qs.get? i).join

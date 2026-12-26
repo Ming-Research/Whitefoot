@@ -3209,7 +3209,7 @@ the plain statement, so the field asks what it asks of a program with no site.
 | `Reader.StartedHold`, in each field that gives it | as the statement | as the statement: the starts and the points in their reach are those of the activation that reached the site, and a member starts no call whose result a binding takes (`siteMember`) | as at the point after the statement's call, which stands in the same statement |
 | `ReadsThere.entry`, `.returns` | they name no frame, but activations and symbolic points | the same | the same |
 | `ReadsThere.enters`, `.goesOn`, `.invariants`; `JoinsTake.enters`, `.goesOn` | as the statement: the way there passes what lies before it | the first is no arrival; between two members of a site lies no header and no invariant (`runLength`) | says nothing: the way ends at the continuation, which no transfer reaches |
-| `JoinsTake.took` | as the statement | a join is asked of the machine's own point, and a member's takes none, so the record is unchanged | the same |
+| `JoinsTake.took` | as the statement | the first member's: no join is asked, since the activation stood at its statement already and that join's edge is on record. A later one's last point is a member's return, whose edge leads to this member's statement, so the join is asked of that statement (`joinPoint`, `member_record`) | no join is asked: the last point is the member's entry, a point of the same statement (`joinPoint`), or the release, which one edge alone goes to |
 | `JoinsTake.apart` | names no machine | the same | the same |
 | `SelectsReferences` | as the statement | the same: it speaks of a run that stands in the activation that reached the site | the same |
 | `SiteStepsTake.launches` | says nothing: it speaks of the machine after | the first member's: the reading is the one before, the hidden slots hold what they did, and no call is started | says nothing |
@@ -3221,7 +3221,7 @@ member's return as its last point: `FormsTake.arrives` leaves it out,
 way are those of the last statement's edge, of which `ReadsThere` and
 `JoinsTake` speak from the point after the call.
 
-`Fixtures/OverlapStates.lean` checks each step of five programs run in order,
+`Fixtures/OverlapStates.lean` checks each step of six programs run in order,
 with statements that release their results and without, against the acts of the
 symbolic code, and at every machine the row condition of `CallsTake` and
 `SiteFrames`.

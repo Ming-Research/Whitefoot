@@ -97,7 +97,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   -- The record before the step, which is that of the machine the return left.
   obtain ⟨r, record, last⟩ : ∃ r, recordOf R src (made :: earlier) s f.readAct = some r ∧ r.last = g.point :=
     Option.map_eq_some_iff.mp point
-  obtain ⟨r', record', took'⟩ := member_record ex arrives record (by rw [last, called]; rfl)
+  obtain ⟨r', record', took'⟩ := member_record ex arrives record (by rw [last]; exact resumed.apart)
   obtain ⟨place, entry⟩ := places_kept ex arrives point resumed.closed made earlier left fun _ h => h
   have tookBefore := took_left (R := R) (src := src) (g := g) own record record
   -- The run where the member returned.

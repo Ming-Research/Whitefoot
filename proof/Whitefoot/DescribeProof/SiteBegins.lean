@@ -8,7 +8,7 @@ import Whitefoot.ContextParts
 The activation that reached a site stands, after the step that begins the
 members, at the statement it stood at, now its first member's (`launches`). Its
 record keeps the entry store, the edges the joins took and the states it
-opened (`launch_record`), and the store is as it was at every root the state
+opened (`arrival_record`), and the store is as it was at every root the state
 is placed at. A member's row takes no hidden slot, and the step starts no call.
 -/
 
@@ -56,13 +56,14 @@ theorem newest_last {m : Machine SourcePt} {before : List (Machine SourcePt)}
   rw [ready_frame ready there]
   exact point.symm
 
-/-- An arrival at a point where no join is, by a step from a point that opens
-no state, keeps what its activation's record holds. -/
+/-- An arrival at a point of the statement the activation stood at, where no
+join is, by a step from a point that opens no state, keeps what its activation's record holds. -/
 theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals m0 m) {r : ArrivalRecord SourcePt}
     (record : recordOf R src (m0 :: before) arr.strand arr.frame.readAct = some r)
-    (plain : r.last.caller = none) (closed : (R.symbolic src).opens (PointReading.statement r.last) = [])
+    (stays : PointReading.statement arr.frame.point = PointReading.statement r.last)
+    (closed : (R.symbolic src).opens (PointReading.statement r.last) = [])
     (apart : (R.symbolic src).joinOf arr.frame.point = none) :
     ∃ r', recordOf R src (m :: m0 :: before) arr.strand arr.frame.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.took = r.took ∧ r'.opened = r.opened := by
@@ -78,8 +79,7 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
   refine ⟨_, rfl, rfl, ?_, ?_⟩
   · have here : joinPoint r.last arr.frame.point = arr.frame.point := by
       unfold joinPoint
-      rw [(SourcePt.reading_plain plain).2.1]
-      simp
+      exact ite_eq_left (beq_iff_eq.2 stays)
     simp only [here, apart]
   · simp only [closed, openedAfter, List.foldl_nil]
 
@@ -180,6 +180,15 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
   have spt : SPt.of f0.point = SPt.of arr.frame.point := by
     have entry : SPt.of (site.entry f0.act site.first) = { fn := site.fn, pos := site.first, phase := 0 } := rfl
     rw [point, entry, SPt.of_plain at_.plain, inFn, atPos, phase]
+  have stays : PointReading.statement arr.frame.point = f0.point := by
+    have made : ∀ q : SourcePt, site.fn = q.fn → site.first = q.pos → q.phase = 0 → q.caller = none →
+        ({ fn := site.fn, pos := site.first } : SourcePt) = q := by
+      intro ⟨_, _, _, _⟩ sameFn samePos phase plain
+      dsimp only at sameFn samePos phase plain
+      subst sameFn samePos phase plain
+      rfl
+    rw [point]
+    exact made f0.point inFn atPos phase at_.plain
   -- The statement there is a call, whose row opens no state.
   obtain ⟨e, made⟩ := each f0.act site.first (by rw [first]; exact List.mem_cons_self)
   obtain ⟨s0, statement⟩ := SiteEdges.member_statement made
@@ -193,7 +202,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
   have last := newest_last earlier ready0 record
   obtain ⟨r', record', entry, took, opened⟩ := arrival_record ex mem (r := r) (by rw [← same]; exact record)
-    (by rw [last]; exact at_.plain)
+    (by rw [last, (SourcePt.reading_plain at_.plain).2.1]; exact stays)
     (by rw [last, (SourcePt.reading_plain at_.plain).2.1]; exact closed) (SiteEdges.joinOf_member reads member)
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened
   refine ⟨m0, before, f0, rfl, ready0, same, spt, fun inputs _ => ?_⟩
