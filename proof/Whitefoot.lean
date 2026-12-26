@@ -245,6 +245,7 @@ import Whitefoot.ContextParts
 import Whitefoot.SourceSitesFormed
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
+import Whitefoot.BodyPositions
 import Whitefoot.SourceNames
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals

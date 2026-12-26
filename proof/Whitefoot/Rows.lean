@@ -552,6 +552,11 @@ def positionsIn : Nat → List Tree → SPos → List SPos
       let blocks := blocksOf s
       p :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (p ++ [k])
 
+/-- Every statement position of a function's body `body`: the fuel is the
+count of the body's nodes, and no block nests deeper than that
+(`mem_bodyPositions`, `BodyPositions.lean`). -/
+def bodyPositions (body : List Tree) : List SPos := positionsIn (Tree.sizeList body) body []
+
 /-- The nodes of a statement that no statement it nests holds: its own
 expressions, places and calls, without the statements of its blocks or the
 else-position conditional of a chain, which is a block of its own.
@@ -588,7 +593,7 @@ def positionsUnder (body : List Tree) (q : SPos) : List SPos :=
   | none => []
   | some s =>
     let blocks := blocksOf s
-    let fuel := s.tokens.length + 1
+    let fuel := s.size
     q :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (q ++ [k])
 
 /-- Whether position `t` lies inside the block at `b`. -/
@@ -694,7 +699,7 @@ def joinsAt (body : List Tree) (b : SPos) (ss : List Tree) (key : Option Nat) : 
 statement, whose join comes when the activation leaves by any edge
 [WAIT-3]. -/
 def startsWhole (body : List Tree) : Bool :=
-  (positionsIn ((body.map (·.tokens.length)).sum + 1) body []).any fun p =>
+  (bodyPositions body).any fun p =>
     match stmtAt body p with
     | some s => (spawnStatement? s).isSome
     | none => false
@@ -837,8 +842,7 @@ abbrev Memo := Std.HashMap (String × SPos) PosInfo
 /-- The memo of a source. -/
 def Memo.of (src : Source) : Memo :=
   src.fns.foldl (init := {}) fun m f =>
-    let depth := (f.body.map (·.tokens.length)).sum + 1
-    (positionsIn depth f.body []).foldl (init := m) fun m p =>
+    (bodyPositions f.body).foldl (init := m) fun m p =>
       match posInfo f p with
       | some i => m.insert (f.name, p) i
       | none => m

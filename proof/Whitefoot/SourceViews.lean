@@ -33,8 +33,7 @@ structure SourceTyping where
   resultDrops : String → Bool
 
 /-- Every statement position of a function's body. -/
-def SourceFn.positions (f : SourceFn) : List SPos :=
-  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+def SourceFn.positions (f : SourceFn) : List SPos := bodyPositions f.body
 
 /-- The written path of a call node's callee. -/
 def callPath (call : Tree) : List String :=
