@@ -167,7 +167,7 @@ theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places
   refine .inr fun p at_ h found => ?_
   have off : ∀ x ∈ aside, p.root ≠ .binding act x := by
     intro x hx e
-    rcases left.apart x hx with ⟨_, only⟩ | none_
+    rcases left.apart x hx with ⟨_, only⟩ | ⟨_, none_⟩
     · have none_ : T.root? p.root = none := by
         rw [e]
         exact empty x hx only
@@ -185,7 +185,7 @@ theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places
 where the stores can differ: those of `aside`, and `names`, which it has no
 more. -/
 theorem end_placed {gone names : List String} (sub : ∀ x ∈ extra, x ∈ gone)
-    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
+    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ¬ OpenName x ∧ ∀ r ∈ st.roots, r.1 ≠ x)
     (ended : ∀ x ∈ names, ∀ y ∈ (st.applyAll (gone.map Act.leave)).roots, y.1 ≠ x) (places : OwnPlaces act st a) :
     ∀ r ∈ (st.applyAll (gone.map Act.leave)).roots, ∀ p, a.place r.1 = some p →
       ∀ x ∈ aside ++ names, p.root ≠ .binding act x := by
@@ -193,7 +193,7 @@ theorem end_placed {gone names : List String} (sub : ∀ x ∈ extra, x ∈ gone
   obtain ⟨mem, off⟩ := left_roots (done := []) there
   have it := places r mem p at_ x e
   rcases List.mem_append.1 hx with hx | hx
-  · rcases apart x hx with ⟨_, hx⟩ | none_
+  · rcases apart x hx with ⟨_, hx⟩ | ⟨_, none_⟩
     · exact off (it ▸ sub x hx)
     · exact none_ r mem it
   · exact ended x hx r there it
@@ -203,7 +203,7 @@ variable {gone names : List String} {store : Store}
 /-- The arrival's store and the machine's with its releases done hold the same at
 each root the state after the edge is read under. -/
 theorem end_same (kept : Beside act (aside ++ names) a.store store) (sub : ∀ x ∈ extra, x ∈ gone)
-    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
+    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ¬ OpenName x ∧ ∀ r ∈ st.roots, r.1 ≠ x)
     (ended : ∀ x ∈ names, ∀ y ∈ (st.applyAll (gone.map Act.leave)).roots, y.1 ≠ x) (places : OwnPlaces act st a) :
     SameOn (ReadUnder (st.applyAll (gone.map Act.leave)) a) a.store store := by
   refine sameOn_fewer kept fun x under n mem => ?_
@@ -214,7 +214,7 @@ theorem end_same (kept : Beside act (aside ++ names) a.store store) (sub : ∀ x
 /-- The versions follow the machine's store after the edge. -/
 theorem end_follows (cover : CoversUnder σ st a v) (follows : versionsFollow σ st v a = true)
     (kept : Beside act (aside ++ names) a.store store) (sub : ∀ x ∈ extra, x ∈ gone)
-    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
+    (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ¬ OpenName x ∧ ∀ r ∈ st.roots, r.1 ≠ x)
     (ended : ∀ x ∈ names, ∀ y ∈ (st.applyAll (gone.map Act.leave)).roots, y.1 ≠ x) (places : OwnPlaces act st a)
     (formal : ∀ x ∈ gone, st.formal? x = none) :
     versionsFollow σ (st.applyAll (gone.map Act.leave)) v { a with store } = true := by
@@ -296,7 +296,7 @@ theorem end_refs {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {
   refine ⟨rfl, fun valid => ?_⟩
   have off : ∀ x ∈ aside, r.1 ≠ x := by
     intro x hx e
-    rcases left.apart x hx with ⟨_, only⟩ | none_
+    rcases left.apart x hx with ⟨_, only⟩ | ⟨_, none_⟩
     · rw [e, unbound x hx only] at valid
       cases valid
     · exact none_ r mem e

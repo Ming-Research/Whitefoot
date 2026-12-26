@@ -28,9 +28,10 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {x : String} {s0 : Store}
 
 variable (R src m f) in
-/-- No reference the trace holds or the row makes selects a place of the hidden
-binding `x`. -/
+/-- The name `x` is one the construct table keeps for itself, and no reference
+the trace holds or the row makes selects a place of that binding. -/
 structure SlotFree (strand : Strand SourcePt) (x : String) : Prop where
+  reserved : ¬ OpenName x
   trace : Unreferred m.trace (.binding f.readAct x)
   records : ∀ next t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
     RefsApart (.binding f.readAct x) acc
@@ -112,7 +113,8 @@ theorem target_quiet_with {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : 
 theorem past_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {stmt : Tree} {k i : Nat}
     {established : List String} {target : Option Arrival} {owns : List (String × String)}
     {es : List (SymEdge (R.setting src))} {row : Row SourcePt}
-    (past : Past R src m s f st0 strand x row acc done a s0) (unnamed : ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ x)
+    (past : Past R src m s f st0 strand x row acc done a s0) (reserved : ¬ OpenName x)
+    (unnamed : ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ x)
     (stays : leavesAtomic fn.body P.pos P.pos (leavePhase i) = false)
     (quiet : leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase i) [] = [])
     (within : Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
@@ -138,9 +140,10 @@ theorem past_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
       acts, along, places
       early := fun _ mem => (within.leaves mem).elim
       bound := fun _ h => by simp at h
+      extras := fun _ h => by cases h
       leads := .inl ⟨.inl rfl, rfl⟩
       hidden := fun _ h => by cases h
-      left := past.leaves unnamed }⟩
+      left := past.leaves reserved unnamed }⟩
     unfold mkEdge
     rw [Option.map_some, fixed]
     exact List.mem_singleton.2 rfl
@@ -219,7 +222,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand 
         exact value w holds covers)
     refine past_goOn (row := branchRow P (testTarget posInfo fn P.pos P.phase established pi.stmt 0 first)
       (testTarget posInfo fn P.pos P.phase established pi.stmt 1 other) h) (done := [.branch v truth site])
-      ⟨past.path, fun r mem => past.valid r ?_, past.emptied⟩ ?_ (stays k) (quiet k) (within_one rfl) places along made
+      ⟨past.path, fun r mem => past.valid r ?_, past.emptied⟩ free.reserved ?_ (stays k) (quiet k) (within_one rfl) places along made
     · rw [roots] at mem
       exact mem
     · rw [roots]

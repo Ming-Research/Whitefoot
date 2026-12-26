@@ -187,11 +187,24 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
-      · exact rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _)
-          (target_written row found writes edge walked value is)
+      · refine rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _) fun there w holds covers => ?_
+        have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
+          obtain ⟨after, mem⟩ := edge
+          have all := row.formed _ after mem
+          rw [actsFormed_append, Bool.and_eq_true] at all
+          simpa only [State.actsFormed, Bool.and_true] using all.2
+        refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
+        rw [State.applyAll_append] at covers ⊢
+        exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+          (place_rootless found) value w holds covers
+
+variable (R src f st0) in
+/-- What each act on an edge of the point writes has the type of its place
+[TYPE-5]. -/
+def WritesFit : Prop := ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done)
 
 /-- An assignment's write over a value: the row reads the value, keeps it in
-the temporary, which was empty, and writes. The edge has only the write. -/
+the temporary and writes. The edge has only the write. -/
 theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
     {done : List (Act (R.setting src))} {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
@@ -208,8 +221,8 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
       Does strand.reach Post (R.SiteReached src) next t acc) :
     Does strand.reach Post (R.SiteReached src)
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) a.store acc :=
-  past_displaced (x := displacedName) row along edge typed written spare unnamed unnamed' unnamed'
-    ⟨stood.path, stood.valid, .refl _ _⟩ fun b out t acc along' left => rest b out t acc along' fun walk =>
+  past_displaced (x := displacedName) row along edge typed written spare unnamed unnamed' displaced_reserved
+    unnamed' ⟨stood.path, stood.valid, .refl _ _⟩ fun b out t acc along' left => rest b out t acc along' fun walk =>
       { valid := (left walk).valid
         beside := ⟨fun r ne => (left walk).beside.root r fun y mem => ne y (by simpa using mem),
           fun c n ne => (left walk).beside.act c n fun y mem => ne y (by simpa using mem)⟩
@@ -245,8 +258,8 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (spare : Spare R src m f strand)
-    (fits : ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done))
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
+    (fits : WritesFit R src f st0)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]

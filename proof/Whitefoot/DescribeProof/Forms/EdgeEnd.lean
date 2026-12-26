@@ -165,7 +165,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     rw [going.acts] at mem
     obtain ⟨before, off⟩ := left_roots mem
     rcases List.mem_append.1 hn with hn | hn
-    · rcases going.hidden r.1 hn with none_ | ⟨_, there⟩
+    · rcases going.hidden r.1 hn with ⟨_, none_⟩ | ⟨_, there⟩
       · exact absurd rfl (none_ r before)
       · exact there next state
     · exact absurd (List.mem_append_right _ hn) off
@@ -254,7 +254,7 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
       rw [going.acts] at hy
       obtain ⟨before, off⟩ := left_roots hy
       rcases List.mem_append.1 mem with hn | hn
-      · rcases going.hidden x hn with none_ | ⟨_, there⟩
+      · rcases going.hidden x hn with ⟨_, none_⟩ | ⟨_, there⟩
         · exact absurd eq (none_ y before)
         · exact there T state
       · exact absurd (List.mem_append_right _ (by rw [eq]; exact hn)) off

@@ -87,8 +87,8 @@ theorem set_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
     (within : Walked fn f.point.pos written p) (place : p.prod = "place")
     (update : updateOf (R.params src) (R.source src) pi.stmt = none)
     (updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none) (spare : Spare R src m f strand)
-    (fits : ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done))
-    (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName) (free : SlotFree R src m f strand (hiddenName "result" pos))
+    (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName) (fits : WritesFit R src f st0)
+    (free : SlotFree R src m f strand (hiddenName "result" pos))
     (unslotted : ∀ r ∈ st0.roots, r.1 ≠ hiddenName "result" pos)
     (slot : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w →
@@ -127,7 +127,7 @@ theorem set_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
         (k := 0) (target := followingWith fn.body pos) (owns := []) (aside := aside) (first := first) (t := t)
         (es := mkEdge fn ⟨name, pos, 1, caller⟩ [] 0 (followingWith fn.body pos) ws none [])
         row.named rfl row.released
-        (fun y mem => by rw [taken_slot mem]; exact unslotted_after rootless unslotted)
+        (fun y mem => by rw [taken_slot mem]; exact ⟨free.reserved, unslotted_after rootless unslotted⟩)
         (fun y mem q ph n hn same => by
           rw [temporary y mem] at same
           have same : displacedName = n := (Root.binding.inj same).2
@@ -164,11 +164,11 @@ theorem set_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
     · intro past
       refine past_write row along edge' (fits _ _ edge') written past fun d last' acc s2 along past => ?_
       rw [eq] at along past
-      exact ends along (past.leaves (unslotted_after rootless unslotted)) fun _ mem => nomatch mem
+      exact ends along (past.leaves free.reserved (unslotted_after rootless unslotted)) fun _ mem => nomatch mem
     · intro past
       refine past_displaced row along edge' (fits _ _ edge') written spare
         (unnamed_after (fun y mem => rootless' y (List.mem_append_left _ mem)) unnamed)
-        (unnamed_after rootless' unnamed) (unslotted_after rootless' unslotted) past
+        (unnamed_after rootless' unnamed) free.reserved (unslotted_after rootless' unslotted) past
         fun d last' t acc along left => ?_
       rw [eq] at along left
       exact ends along (left _) fun y mem => by rw [List.mem_singleton.1 mem]
