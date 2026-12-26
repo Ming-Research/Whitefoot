@@ -154,7 +154,10 @@ fn a_read_at_entry_names_where_its_referent_step_goes() {
 /// [MSR-3] the steps inside the entry former apply before those after it, so
 /// `entry(xs^)[j]`, `entry(xs)^[j]` and `entry(xs^[j])` are one read: under
 /// either rule set a postcondition over them has one verdict, whether the body
-/// keeps the element, writes it, or a caller takes the fact.
+/// keeps the element, writes it, or a caller takes the fact. The active rules
+/// admit no subscript inside the former in an ordinary relation, nor an element
+/// there at all, so they are asked only for the range clauses over the two
+/// spellings that keep the subscript outside.
 #[test]
 fn the_spellings_of_a_read_at_entry_have_one_verdict() {
     let body = "  requires 4_u64 <= xs^.len;\n";
@@ -180,6 +183,10 @@ fn the_spellings_of_a_read_at_entry_have_one_verdict() {
             ("a caller that asks for a written element", false),
         ] {
             for (before, after) in [("entry(xs)^[", "]"), ("entry(xs^[", "])"), ("entry(xs^)[", "]")] {
+                let outside = after == "]";
+                if rules == RuleSet::Active && !(outside && name.contains("range") && !name.contains("caller")) {
+                    continue;
+                }
                 let at = |index: &str| format!("{before}{index}{after}");
                 let range = |start: &str| format!("forall same(j in {start}..xs^.len): xs^[j] == {}", at("j"));
                 let one = |index: &str| format!("xs^[{index}] == {}", at(index));
@@ -360,21 +367,42 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
             wrong.push(format!("{name}: {found}"));
         }
     }
-    // A step of an `apart` clause is a certificate's step too.
-    let apart = |step: &str| {
-        format!(
-            "fn probe(xs: &[u64], j: u64) -> r: unit writes(xs) {{\n  for (\n    k in 0_u64..xs^.len,\n    apart(a, b) {{\n      use (a + 1_u64 <= b);\n      use ({step});\n    }}\n  ) {{\n    set xs^[k] = j;\n  }}\n  return unit;\n}}\n{MAIN}"
-        )
-    };
-    let found = text(&apart("missing <= j"));
-    if !found.contains("[PRF-1]") {
-        wrong.push(format!("a missing root in an apart step: {found}"));
-    }
     let header = body("  for (\n    k in 0_u64..4_u64,\n    invariant low: i <= xs^\n  ) {\n  }\n");
-    for (name, source) in [("a step", step("i <= xs^")), ("a header", header), ("an apart step", apart("j <= xs^"))] {
+    for (name, source) in [("a step", step("i <= xs^")), ("a header", header)] {
         let found = text(&source);
         if !found.contains("[TYPE-7]") || !found.contains("such as `xs^[i]`, or its length `xs^.len`") {
             wrong.push(format!("{name}, a run: {found}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PAR-3, PRF-1, TYPE-7] a step of an `apart` clause is a certificate's step
+/// as one after a local invariant is: one that does not form is rejected as
+/// that step is, and does not stop the compiler as unsupported.
+#[test]
+fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
+    let apart = |steps: &str| {
+        format!(
+            "fn same(x: u64) -> r: u64 pure {{\n  return x;\n}}\n\nfn probe(xs: &[u64], j: u64) -> r: unit writes(xs) {{\n  for (\n    k in 0_u64..xs^.len,\n    apart(a, b) {{{steps}}}\n  ) {{\n    set xs^[k] = j;\n  }}\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let step = |step: &str| apart(&format!("\n      use ({step});\n    "));
+    let mut wrong = Vec::new();
+    // Without the step the loop's certificate holds, so the step alone decides.
+    let bare = text(&apart("\n    "));
+    if bare != "accepted" {
+        wrong.push(format!("no step: {bare}"));
+    }
+    for (name, relation, rule) in [
+        ("a missing root", "missing <= j", "PRF-1"),
+        ("a missing root of an operand", "iand(missing, 3_u64) <= j", "PRF-1"),
+        ("a call of a function", "same(x: j) <= j", "PRF-1"),
+        ("a run", "j <= xs^", "TYPE-7"),
+    ] {
+        let found = text(&step(relation));
+        if !found.contains(&format!("[{rule}]")) {
+            wrong.push(format!("{name}: {found}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
