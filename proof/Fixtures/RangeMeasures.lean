@@ -164,6 +164,63 @@ private def attempts (row : Row Pt) : Option Bool := do
   [attempts (readRef "run" (keep "n" (u 2) 2)), attempts (readWord (readRef "run" (keep "n" (u 2) 2)))]
   [some true, some false]
 
+/-! ## In a guard -/
+
+/-- An atomic statement at node 3 whose guard reads `run^.len` and is
+evaluated by `test`. -/
+private def guarded (test : Test) : Lowered :=
+  { prog := [{
+      locals := [("bytes", "Array<u8>", .own), ("run", "Range<u8>", .ref), ("h", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.init "bytes" (.leaf (lit (full [byte 7, byte 97, byte 255, byte 0])))] [1],
+        nd [.formRange "run" (B "bytes") 1 3] [2],
+        nd [.share "h" (.leaf (lit (u 1))) "u64"] [3],
+        nd [.atomicBegin "v" (B "h") [count]] [4],
+        nd [.atomicEnd "v"] [5],
+        nd [.scopeExit [["v"]]] [6],
+        nd [.scopeExit [["bytes", "run", "h"]]] [7],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))],
+    patch := [((0, 3), fun _ =>
+      .read (Place.binding main "h") fun
+        | .owned (.handle o) =>
+          .write (Place.binding main "v") (.ref ⟨.state o, []⟩) (.finish (.atomicBegin o { test := fun _ => test } (0, 4)))
+        | _ => .outside "a handle's place that holds no handle")] }
+
+/-- The reference read, and whether it names two elements. -/
+private def two : Test := .read (Place.binding main "run") fun
+  | .range _ es _ => .result (es.length == 2)
+  | _ => .result false
+
+private def wordFirst : Test := .read ((Place.binding main "bytes").below [Layout.len]) fun _ => two
+private def wordAfter : Test := .read (Place.binding main "run") fun _ =>
+  .read ((Place.binding main "bytes").below [Layout.len]) fun _ => .result true
+private def twice : Test := .read (Place.binding main "run") fun _ => two
+
+/-- Whether some machine of the run evaluates the guard, and whether every
+read it attempts is its statement's (`OwnStuck.guardsAt`). -/
+private def guardReadsMatch (L : Lowered) : Bool × Bool :=
+  let ms := (List.range 40).filterMap (OwnStuck.after L)
+  (ms.any fun m => m.strands.any fun st => match st.mode with
+    | .atomic .. => true
+    | _ => false, ms.all (OwnStuck.guardsAt L))
+
+#eval expectEq "a guard that reads a range's length: rejections, premises, its reads, exit"
+  (let L := guarded two
+   (rejectionsOf L, premisesMissed L, guardReadsMatch L, (checkRun L).exit))
+  ([], [], (true, true), some 0)
+#eval expectEq "a guard that also reads the array's length, before or after, or reads the reference twice"
+  ([wordFirst, wordAfter, twice].map fun test => guardReadsMatch (guarded test)) (List.replicate 3 (true, false))
+
+/-- The written places the guard's reads are at, as in `listed`. -/
+private def guardListed (kw : ReadWidths) : Option (List (Option (RPlace T))) := do
+  let L := guarded two
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 3
+  return (guardReads kw c a node).map (·.place)
+
+#guard guardListed oneRead == some [none, some count]
+#guard guardListed (keyWidths Sym.own) == some [none]
+
 /-! ## Refused -/
 
 #eval expectEq "a row that lists the length, and one that does not"
