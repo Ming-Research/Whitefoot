@@ -86,7 +86,7 @@ def withinTwice : St := callContinuation stSetting within
 /-- One target of `r` is the referent of a parameter, of which nothing says
 that it holds the variant. -/
 def variants (reqs : List Stated) : St := ite ((stateAtEntry stSetting
-    (sig [("a", .ref .insn, false), ("b", .ref .insn, false), ("m", u64, false)] reqs)).applyAll small)
+    (sig [("a", .ref .insn, true), ("b", .ref .insn, true), ("m", u64, false)] reqs)).applyAll small)
   [.read "ra" "a" [], .declare "r" "r" "ra" "r1"] [.read "rb" "b" [], .declare "r" "r" "rb" "r2"]
 def branches (x : String) : Stated := .rel (.isV (deref x) false "Branch")
 #guard derived (variants [branches "a", branches "b"]) (branches "r")
@@ -95,14 +95,19 @@ def branches (x : String) : Stated := .rel (.isV (deref x) false "Branch")
 
 /-- `let r = if m < 10 { a } else { b };`, two reference parameters. -/
 def params (ty : T) (reqs : List Rel) : St := ite ((stateAtEntry stSetting
-    (sig [("a", .ref ty, false), ("b", .ref ty, false), ("m", u64, false)] (reqs.map .rel))).applyAll small)
+    (sig [("a", .ref ty, true), ("b", .ref ty, true), ("m", u64, false)] (reqs.map .rel))).applyAll small)
   [.read "ra" "a" [], .declare "r" "r" "ra" "r1"] [.read "rb" "b" [], .declare "r" "r" "rb" "r2"]
 def numbers : St := params u64 [le (deref "a") (lit 3), le (deref "b") (lit 4)]
 #guard derived numbers (.rel (le (deref "r") (lit 4)))
 #guard !derived numbers (.rel (le (deref "r") (lit 3)))
-def pairs : St := params .pair [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 6)]
+def los : List Rel := [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 6)]
+def pairs : St := params .pair (eq (deref "a") (deref "b") :: los)
 #guard derived pairs (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived pairs (.rel (eq (hi (deref "r")) (lit 6)))
+-- Clauses that read `a^.lo` alone say nothing of the whole of `a^`, which is
+-- what `r^` reads (#2074).
+#guard limit (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
+#guard !derived (params .pair los) (.rel (eq (hi (deref "r")) (lit 6)))
 
 end TwoTargets
 

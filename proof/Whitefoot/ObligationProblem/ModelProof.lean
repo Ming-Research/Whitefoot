@@ -1530,7 +1530,8 @@ theorem Base.target_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds 
       obtain ⟨hn, hname⟩ := node?_mem hnode
       obtain ⟨tk, h1, h2⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨y, h3, h4⟩ := Option.bind_eq_some_iff.1 h2
-      have hj : tk.join = j := beq_iff_eq.1 (List.find?_some h1)
+      have hj := List.find?_some h1
+      rw [beq_iff_eq] at hj
       have htook := took_of_holds hc (List.mem_of_find?_eq_some h1)
       rw [hj] at htook
       rw [← hname] at hcap
@@ -1544,7 +1545,7 @@ theorem Base.target_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds 
       · next t1 hf =>
         split at h
         · next hplain =>
-          cases h
+          rw [Option.some.inj h] at hplain hf
           rw [← hname] at hcap
           have h5 := Growing.val_content B.wf hn (sv := .ref ts) rfl hcap
           simp only [nodeContent] at h5
@@ -1564,8 +1565,8 @@ theorem Base.target_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds 
               rw [hab.1, took_of_holds hc hb] at h7
               exact hab.2 (Option.some.inj h7).symm
             rw [hf] at hin
-            cases List.mem_singleton.1 hin
-            obtain ⟨cond, root, ver, path, capture, projection, choice⟩ := t2
+            rw [List.mem_singleton.1 hin] at h5
+            obtain ⟨cond, root, ver, path, capture, projection, choice⟩ := t
             rw [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hplain
             obtain ⟨h8, h9⟩ := hplain
             dsimp only at h8 h9
@@ -1634,7 +1635,7 @@ theorem Base.row_place (B : Base E v entry now hist) {c : Cond} {src : RangeSour
         cases hr
       | some r =>
         rw [hr1] at hr
-        have hr2 : ((pathTy σ ty t'.path).any (σ.sameTy r) && (fieldsAt σ r (fieldSteps more)).isSome) = true := hr
+        have hr2 : ((pathTy σ ty t.path).any (σ.sameTy r) && (fieldsAt σ r (fieldSteps more)).isSome) = true := hr
         rw [Bool.and_eq_true, hpt] at hr2
         have hr3 : r = el := B.laws.same_ty _ _ hr2.1
         subst hr3
@@ -1735,7 +1736,7 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
             cases he
             unfold RangeSource.versionPath at hp2
             rw [hproj, hb] at hp2
-            cases (relative_plain hproj b _ q1).symm.trans hp2
+            rw [← Option.some.inj ((relative_plain hproj b _ q1).symm.trans hp2)] at hput
             have hnil := hbelow [] fun r' _ t el ht => by
               cases ht
               exact List.prefix_refl _
@@ -1850,9 +1851,9 @@ theorem Base.leads_sound (B : Base E v entry now hist) {ty : σ.Ty} {path : SPat
               rw [Bool.or_eq_true] at hchosen
               rcases hchosen with hch | hch
               · exact (ih chosen (by simpa using hch)).2 w (Growing.contentValue_of h1)
-              · obtain ⟨k, hk, hch⟩ := opt_any hch
-                obtain ⟨hk, rfl⟩ := node?_mem hk
-                exact hrow hk hcase.1 hch w (Growing.contentValue_of h1)
+              · obtain ⟨k, hk, hkeeps⟩ := opt_any hch
+                obtain ⟨hkn, rfl⟩ := node?_mem hk
+                exact hrow hkn hcase.1 hkeeps w (Growing.contentValue_of h1)
             · exact (ih other hother).2 w (Growing.contentValue_of h1)
           · next j ins =>
             rw [Bool.and_eq_true] at hc
@@ -1950,7 +1951,7 @@ theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ 
         · exact lead_static hall _ _ _
         · have hm : old ∈ E.leads n.ty t.path t.ver := by simpa [hall] using hled
           exact (B.leads_sound hty hw0 hall old hm).2 o ho
-      refine changed_leaf B.laws B.labels hne' hp hch ?_
+      refine changed_leaf (el := el) B.laws B.labels hne' hp hch ?_
       rw [← hl, lead_append, lead_append, hsame]
       cases leadPath σ (E.subs v) (some w0) n.ty t.path with
       | none => rfl
@@ -2285,7 +2286,7 @@ theorem Base.along_mem (B : Base E v entry now hist) {d : Cond} (hd : E.caseHold
         exact List.all_eq_true.1 hd t (by simpa using List.all_eq_true.1 hyes t ht)
       split
       · refine (congrFun (B.taken_mem hmem) q).trans ?_
-        rw [if_pos (by simp [ht, choiceHolds])]
+        rw [ite_eq_left (by simp [ht, choiceHolds])]
       · have h1 := B.cond_mem hmem hok.2 q
         rw [ht] at h1
         exact h1.symm
@@ -2385,7 +2386,8 @@ theorem Base.taken_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
     ((v.holds c && choiceHolds (evalAll σ v E.st) choice) = true → ∀ q, J.mem self q = J.mem new q) ∧
       Der.VerDef.holds J new js (.write o p .own) := by
   refine ⟨fun hb q => ?_, write_holds (fun q h1 h2 => ?_) (fun ver path rest he => by cases he) fun a he => by cases he⟩
-  · rw [ver_mem hJ hself, ver_mem hJ hnew, B.taken_mem hn, if_pos hb]
+  · rw [ver_mem hJ hself, ver_mem hJ hnew, B.taken_mem hn, ite_eq_left hb]
+    rfl
   · rw [ver_mem hJ hnew, ver_mem hJ ho, B.taken_mem hn]
     cases hb : v.holds c && choiceHolds (evalAll σ v E.st) choice with
     | false => rfl
@@ -2399,17 +2401,17 @@ theorem Base.taken_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       refine Eq.trans h3 ?_
       show E.mem v (evalAll σ v E.st) chosen q = _
       unfold Env.chosenPath at hplace
-      obtain ⟨m, hm, hplace⟩ := Option.bind_eq_some_iff.1 hplace
-      obtain ⟨hm, rfl⟩ := node?_mem hm
-      split at hplace
-      · cases hplace
-      · obtain ⟨e, he, hplace⟩ := Option.bind_eq_some_iff.1 hplace
-        split at hplace
-        · next h3 =>
-          cases hplace
-          rw [← beq_iff_eq.1 h3]
-          exact B.kept_mem hm (Bool.and_eq_true_iff.1 hb).1 he (B.pathTr_val hJ hp) q h1 h2
-        · cases hplace
+      obtain ⟨m, hm, hchosen⟩ := Option.bind_eq_some_iff.1 hplace
+      obtain ⟨hmem, rfl⟩ := node?_mem hm
+      split at hchosen
+      · cases hchosen
+      · obtain ⟨e, he, hfrom⟩ := Option.bind_eq_some_iff.1 hchosen
+        split at hfrom
+        · next hold =>
+          cases hfrom
+          rw [← beq_iff_eq.1 hold]
+          exact B.kept_mem hmem (Bool.and_eq_true_iff.1 hb).1 he (B.pathTr_val hJ hp) q h1 h2
+        · cases hfrom
 
 theorem selectCases_names {name chosen other : String} {c : Cond} {choice : Option TargetChoice} {ty : σ.Ty}
     (hn : E.st.node? name = some ⟨name, .ver (.cond c choice chosen other), ty⟩)
