@@ -488,9 +488,13 @@ def State.holdersOf {σ : StateSetting} (st : State σ) (ref : String) : List (S
      | some ⟨_, .ver (.value y), _⟩ | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => x == y
      | _ => false)
 
-/-- The reference value an act binds, or takes a part or a run of. -/
-def Act.usesReference? {σ : StateSetting} : Act σ → Option String
+/-- The value an act puts in a binding or another place, which may be a reference. -/
+def Act.binds? {σ : StateSetting} : Act σ → Option String
   | .declare _ _ x _ | .write _ _ (.value x) _ | .through _ _ (.value x) _ => some x
+  | _ => none
+
+/-- The reference value an act takes a part or a run of. -/
+def Act.divides? {σ : StateSetting} : Act σ → Option String
   | .refPart _ ref .. | .slice _ _ ref .. => some ref
   | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
   | _ => none
@@ -513,18 +517,23 @@ def State.bindsWhole {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .through _ _ (.value x) _ => ((st.tyOf (st.canon x)).bind σ.referent).isNone
   | _ => true
 
-/-- Whether each reference value the acts bind, or take a part or a run of, is held by a
-binding of the state or is one of `made`: those the acts before gave a name, with no
-act since that can end one. `referenceValid` says nothing of a reference no binding
-holds, so a use of one that ended would pass for a live one's. The write through
-one has a condition of its own (`TemporaryResolves`), since an exchange writes one
-place before it writes through the reference to the other [OP-11]. -/
+/-- Whether each reference value the acts bind is one of `made`: those the acts before
+made or read under a name, with no act since that can end one. A binding that already
+holds the value does not do, for it may have ended, and nothing asks its validity of
+an act that binds. What the acts take a part or a run of is one of `made` or held by a
+binding of the state, whose validity `ActTaken` asks (`referenceValid`, `rangeAt`,
+`sliceAt`). Of a reference no binding holds that says nothing, so a use of one that
+ended would pass for a live one's. The write through one has a condition of its own
+(`TemporaryResolves`), since an exchange writes one place before it writes through the
+reference to the other [OP-11]. -/
 def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List String) : List (Act σ) → Bool
   | [] => true
   | act :: acts =>
     let next := st.perform act
-    act.usesReference?.all (fun x => ((st.tyOf (st.canon x)).bind σ.referent).isNone ||
-      !(st.holdersOf x).isEmpty || made.contains (st.canon x)) && st.bindsWhole act &&
+    let refers := fun (x : String) => ((st.tyOf (st.canon x)).bind σ.referent).isSome
+    act.binds?.all (fun x => !refers x || made.contains (st.canon x)) &&
+      act.divides?.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
+      st.bindsWhole act &&
       next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
 
 /-- A named reference uses the history and content of its binding.

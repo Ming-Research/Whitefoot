@@ -82,6 +82,10 @@ def whole : Act σ := .form "a" "x^" [] arrTy none
 def run : Act σ := .formRange "run" "size" "x^" [] arrTy (.interval .contiguous "i" "j" none) (lit 1)
 
 def bound : Act σ := .declare "q" "q" "b" "q1"
+/-- A second binding `q` of the reference that `r` holds, by the name it was made under or
+read out of `r` again. -/
+def kept : Act σ := .declare "r" "r" "b" "r1"
+def copied : List (Act σ) := [.read "c" "r" [], .declare "q" "q" "c" "q1"]
 def part : Act σ := .refPart "p" "a" [.index "i"] (T.ref u64)
 def ofRun : Act σ := .slice "s" "count" "run" .contiguous "i" "j" arrTy (lit 1)
 def nested : Act σ :=
@@ -96,6 +100,11 @@ def judged (acts : List (Act σ)) : Bool × Bool :=
 #guard judged [whole, replaced, part] == (true, false)
 #guard judged [run, replaced, ofRun] == (true, false)
 #guard judged [run, replaced, nested] == (true, false)
+-- So is a second binding of one that another binding holds: `r` has ended with it.
+#guard judged [element, kept, replaced, bound] == (true, false)
+#guard judged [element, kept, bound] == (true, true)
+-- Reading it out of `r` again is left to `ActTaken`, which asks that `r` is valid (`holderValid`).
+#guard judged ([element, kept, replaced] ++ copied) == (true, true)
 -- Without it, and with it after the use, each is accepted.
 #guard judged [element, bound] == (true, true) && judged [element, bound, replaced] == (true, true)
 #guard judged [whole, part] == (true, true) && judged [whole, part, replaced] == (true, true)

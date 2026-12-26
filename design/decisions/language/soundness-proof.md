@@ -924,7 +924,7 @@ In the Lean model a symbolic step that reads a reference out of a variable asks 
 - rejected: an agent proposed leaving the step as it was and taking the validity from the checker's conclusions in the proof of `ReferencesSelect`; the architect rejected it for the owner, because steps through references would differ and each proof would show it again.
 
 ### decision lean-unheld-references-are-checked-where-bound-or-divided
-The Lean model's acceptance refuses to bind or divide a reference no variable holds after an act that may end it; that a write through one still has its target is a condition of the step taken.
+The Lean model's acceptance refuses to bind a reference, or divide one no variable holds, after an act that may end it; that a write through one still has its target is a condition of the step taken.
 - rejected: an agent proposed conditions of the steps for every such use; the architect rejected it for the owner, because the two proofs that steps are taken would each have one more fact to show.
 - rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
 

@@ -19,15 +19,16 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
    formed. `DescribeProof/Formed.lean` proves it.
-2. `RowTakesActs`, `WaysKept` (#2136), `ReferencesSelect`, `ClauseReadsAvailable` and
-   `AcceptedOperationsDefined`: a row executed is a symbolic run over the acts
-   of its edge, a stop for a reason of an operation's is a run up to a site
+2. `RowTakesActs`, `WaysKept` (#2136), `ReferencesSelect`, `ReferentsTyped`,
+   `ClauseReadsAvailable` and `AcceptedOperationsDefined`: a row executed is a
+   symbolic run over the acts of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, an activation's beginning and
    its calls keep the ways to what its references select, each live reference has
-   one selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#2161, #2010, #2025, #2026 and #2033),
-   `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
-   #2002, proved in `DescribeProof/Operations.lean`.
+   one selected target and refers to values of its type, and what the clauses read is
+   there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
+   #2025, #2026 and #2033),
+   `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
+   `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
    into four parts (#1992 to #1995), three of which take that a call's writes
