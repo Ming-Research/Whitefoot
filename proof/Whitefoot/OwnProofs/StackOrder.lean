@@ -2103,7 +2103,7 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
     refine inv_set (Strands.setStrand_strands _ _)
       (by simp only [Strands.setCounts_strands, Machine.emit_strands, hM1s]) ?_ old
       ⟨⟨rfl, fun d hd' => (hpush.2 d hd').below ho.symm top, ?_, ho, hd, below, rest⟩, ?_,
-          sx'.result, fun a _ _ mem _ => (idle a mem).elim⟩ (owed rfl)
+          sx'.result, fun a _ _ mem _ => (idle a mem).elim, ?_⟩ (owed rfl)
     · simp only [setStrand_store, setCounts_store, Machine.emit_store]
       exact refs.bind _ args fun z hz _ ht =>
         Targets.passed (support := z.2.support) ((selected_iff (a := f.act) ht).mp (hpush.1 z hz).1)
@@ -2190,11 +2190,11 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
     rcases Strands.ret_strands hc with h2 | ⟨_, res, hres, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest', hcn, h2⟩
     · exact ⟨by rw [h2, hM1s]; exact after, by rw [h2, hM1s]; exact old⟩
     · refine inv_set h2 hM1s after old ⟨trivial, fun _ h => by simp at h, fun v hv => ?_,
-        fun _ _ _ _ eq => by cases eq, fun _ h => by simp at h⟩ fun _ _ _ _ eq => by cases eq
+        fun _ _ _ _ eq => (by cases eq), fun _ h => by simp at h⟩ fun _ _ _ _ eq => by cases eq
       obtain ⟨w, rfl, _⟩ := hres v hv
       rfl
     · exact inv_set h2 hM1s after old ⟨trivial, fun _ h => by simp at h, sx'.result,
-        fun _ _ _ _ eq => by cases eq, fun _ h => by simp at h⟩ fun _ _ _ _ eq => by cases eq
+        fun _ _ _ _ eq => (by cases eq), fun _ h => by simp at h⟩ fun _ _ _ _ eq => by cases eq
     · subst hcn
       refine inv_set h2 hM1s after old ⟨rest, fun k hk => ?_, sx'.result,
         fun a _ _ mem _ => (idle a mem).elim,

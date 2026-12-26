@@ -65,9 +65,10 @@ theorem nestedScopes_walk :
   decide +kernel
 
 theorem nestedScopes_realizes (env : Env) :
-    RealizesProgram nestedScopes env cells nestedScopes.pr nestedScopes.prog (fun p => some p)
+    RealizesProgram nestedScopes env cells nestedScopes.pr nestedScopes.prog { node := fun p => some p }
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType nestedScopes rfl) cells_lawful
+  refine realizes_of_walk (by decide +kernel) rfl (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
+    (lowering_creationsWalkTheirType nestedScopes rfl) cells_lawful
     (by decide +kernel) (insOf_eq nestedScopes nestedScopes_agree) nestedScopes_walk
     (realizedTest_parts nestedScopes) ?_ env
   -- The program asks for no separation, so no answer needs a ground.
@@ -133,7 +134,7 @@ def refusedBy (L : Lowered) (pt : Pt) : Option (List String) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   let before := stepStoreBefore L m
-  let roots := stackRootTy L.prog some st.frames
+  let roots := stackRootTy L.prog { node := some } st.frames
   let sites := nodeAccesses (keyWidths Sym.own) c a node.evs
   let releases :=
     match ctl with
@@ -142,7 +143,7 @@ def refusedBy (L : Lowered) (pt : Pt) : Option (List String) := do
   let clauses := [
     ("accessesHeld", accessesHeld c Sym.own m.store before roots f.act es sites),
     ("accessesMatch", accessesMatch cells Sym.own m.store before f.act ctl.pendingDest (RowEvent.accesses es) sites),
-    ("controlMatches", controlMatches c pt.1 L.prog some Sym.own a node.evs store f.act ctl),
+    ("controlMatches", controlMatches c pt.1 L.prog { node := some } Sym.own a node.evs store f.act ctl),
     ("releasesMatch", releases),
     ("callArgsMatch", callArgsMatch c L.prog Sym.own store f.act a node.evs es ctl),
     ("stepLeaves", stepLeaves c L.prog Sym.own m.store f.act before a node store es ctl),

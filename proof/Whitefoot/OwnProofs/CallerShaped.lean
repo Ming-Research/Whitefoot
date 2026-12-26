@@ -76,6 +76,12 @@ theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers 
     have pos := first f.origin
     rw [← S.hM1c] at pos
     exact Nat.ne_of_gt pos number
+  | tail entry args rel =>
+    refine ControlSame.tail_same hss fun y eq => ?_
+    have number := congrArg Prod.snd ((Root.binding.inj eq).1.symm.trans outer.1)
+    have pos := first f.origin
+    rw [← S.hM1c] at pos
+    exact Nat.ne_of_gt pos number
   | start entry args dest n walk =>
     refine start_same hss fun y eq => ?_
     have id := congrArg Prod.fst ((Root.binding.inj eq).1.symm.trans outer.1)
@@ -441,6 +447,13 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
         exact last
     · exact fit_same (kept (fun _ h => nomatch h) x t typed)
         (by simpa only [Control.pendingDest, List.flatMap_cons, List.nil_append] using filled top x t typed)
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    exact set_kept_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others
+      (callerKept_head (f := f)
+        (f' := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin })
+        rfl (stays (fun _ h => nomatch h) rfl))
   | ret r =>
     cases callers with
     | nil =>
