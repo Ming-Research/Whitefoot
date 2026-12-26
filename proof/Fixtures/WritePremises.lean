@@ -19,6 +19,12 @@ namespace WritePremises
 open Kernel Probe.Calls RelProbe StateProbe OwnWrites
 open RegionReads
 
+/-- Equality decided at a type that a setting's names unfold to. -/
+theorem same_of {α : Type} [DecidableEq α] {a b : α} (h : decide (a = b) = true) : a = b := of_decide_eq_true h
+
+/-- Whether two types of the setting are one. -/
+def sameTy (a b : Option T) : Bool := decide (a = b)
+
 /-! ## The regions of a parameter, and chapter 9's paths
 
 `f(b: &Pair)` has the row `writes(b.hi)`. -/
@@ -46,12 +52,12 @@ theorem known {r ver : String} {d : FormalReads} {ty : fields.Ty} (root : (r, ve
   have all : (entered.roots.all fun x => (entered.formal? x.1).all fun d =>
       decide (d.parameter = "b") && (d.mode.isNone && (decide (d.reads = []) && (decide (d.writes = [hi]) &&
         (d.requirements.isEmpty && (d.postconditions.isEmpty &&
-          decide (@Eq (Option T) (entered.tyOf x.2) (some T.pair)))))))) = true := by decide +kernel
+          sameTy (entered.tyOf x.2) (some T.pair))))))) = true := by decide +kernel
   have at_ := List.all_eq_true.mp all _ root
-  simp only [formal, type, Option.all_some, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff,
+  simp only [formal, Option.all_some, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at at_
   obtain ⟨name, mode, reads, writes, requirements, postconditions, same⟩ := at_
-  exact ⟨name, mode, reads, writes, requirements, postconditions, (Option.some.inj same).symm⟩
+  exact ⟨name, mode, reads, writes, requirements, postconditions, (Option.some.inj (type.symm.trans (same_of same))).symm⟩
 
 /-- Chapter 7's type of `b` has two fields, and chapter 9's answers find a field by its place. -/
 def cells : TypeCells FTy :=
@@ -92,15 +98,14 @@ theorem resolved_hi : answers.resolve (path "hi") = some (.path ⟨.refParam "b"
 theorem resolved_lo : answers.resolve (path "lo") = some (.path ⟨.refParam "b", [.field 0]⟩) := by
   simp [answers, path, placeOf]
 
-theorem field_hi : fields.field T.pair "hi" = some (1, u64) := by
-  show @Eq (Option (Nat × T)) _ _
-  decide +kernel
+theorem field_hi : fields.field T.pair "hi" = some (1, u64) :=
+  same_of (α := Option (Nat × T)) (by decide +kernel)
 
 theorem goes {d : FormalReads} (mode : d.mode = none) (idx : String → Option Int) (val : Valuation) :
     Goes fields cells d idx val T.pair .record [.field "hi"] [.field 1] := by
   unfold RegionReads.Goes
   rw [mode]
-  exact And.intro (.field field_hi (.cut _ _)) (.field rfl rfl rfl rfl (.nil .u64))
+  exact And.intro (.field field_hi (.cut _ _)) (.field rfl rfl rfl rfl (.nil FTy.u64))
 
 /-- The region `b.hi` is the path `b.hi`, and the path that region. -/
 theorem listed : Listed "hi" := by
@@ -142,15 +147,21 @@ theorem listed : Listed "hi" := by
     obtain rfl : row = hi := by simpa [FormalReads.rows, reads, writes] using mem
     exact RowRegion.selects_plain rfl rfl rfl _
 
+theorem seen_field {σ : StateSetting} {Ty : Type} {tc : TypeCells Ty} {Fit : Ty → Owned → Prop}
+    {idx : String → Option Int} {val : Valuation} {t : σ.Ty} {f : String} {i : Nat} {o : ObservationPath}
+    {ts : List (StepR Ty)} (h : Seen σ tc Fit idx val t (.field f :: o) (.field i :: ts)) :
+    ∃ u, σ.field t f = some (i, u) := by
+  cases h with
+  | field at_ _ => exact ⟨_, at_⟩
+
 /-- With `writes(b.lo)` in chapter 9's row the region the state counts as written is
 the way of no written path. -/
 theorem refused : ¬ Listed "lo" := by
   intro h
   obtain ⟨d, formal⟩ : ∃ d, entered.formal? "b^" = some d := Option.isSome_iff_exists.mp (by decide +kernel)
   have root : ("b^", entryVerName "b^") ∈ entered.roots := by decide +kernel
-  have type : entered.tyOf (entryVerName "b^") = some T.pair := by
-    show @Eq (Option T) _ _
-    decide +kernel
+  have type : entered.tyOf (entryVerName "b^") = some T.pair :=
+    same_of (α := Option T) (by decide +kernel)
   obtain ⟨_, mode, reads, writes, _, _, _⟩ := known root formal type
   obtain ⟨_, _, listed⟩ := h (SPt.of point) entered [] [] (List.mem_singleton_self _) point rfl 0 0 rfl owned
     (grow "lo") (oneNode []) 0 answers rfl (viewed "lo") "b^" (entryVerName "b^") d T.pair root formal type
@@ -176,10 +187,9 @@ theorem refused : ¬ Listed "lo" := by
   rw [mode] at goes
   have seen : Seen fields cells (Shaped cells) (fun _ => none) (fun _ => 0) T.pair [.field "hi"] [.field 0] :=
     goes.1
-  cases seen with
-  | field at_ _ =>
-    rw [field_hi] at at_
-    cases at_
+  obtain ⟨u, at_⟩ := seen_field seen
+  have index := congrArg (Option.map Prod.fst) (at_.symm.trans field_hi)
+  simp at index
 
 /-! ### An entry that goes on after a selection of many elements -/
 
@@ -268,9 +278,8 @@ def gives (w : Owned) : SValuation :=
 theorem value_typed : ValueTyped st (gives (u 9)) "x" := by
   intro h t content type
   have holds : contentIn (evalAll onRing (gives (u 9)) st) (st.canon "x") = some (.owned (u 9)) := by decide +kernel
-  have typed : st.tyOf (st.canon "x") = some u64 := by
-    show @Eq (Option T) _ _
-    decide +kernel
+  have typed : st.tyOf (st.canon "x") = some u64 :=
+    same_of (α := Option T) (by decide +kernel)
   rw [holds] at content
   rw [typed] at type
   cases content
@@ -282,9 +291,8 @@ def other : State onRing := ({} : State onRing).addValue "x" .own T.pair
 
 theorem value_refused : ¬ ValueTyped other (gives (u 9)) "x" := by
   intro h
-  have type : other.tyOf (other.canon "x") = some T.pair := by
-    show @Eq (Option T) _ _
-    decide +kernel
+  have type : other.tyOf (other.canon "x") = some T.pair :=
+    same_of (α := Option T) (by decide +kernel)
   exact absurd (h (.owned (u 9)) T.pair (by decide +kernel) type) (by decide +kernel)
 
 variable (a : ArrivalAt onRing)
@@ -431,9 +439,8 @@ theorem typed : SlotsTyped checked := by
 /-- `layout` asks of a window its tag alone. -/
 theorem refused : ¬ SlotsTyped layout := by
   intro h
-  have element : layout.element (T.arr u64) = some u64 := by
-    show @Eq (Option T) _ _
-    decide +kernel
+  have element : layout.element (T.arr u64) = some u64 :=
+    same_of (α := Option T) (by decide +kernel)
   have typed := h (T.arr u64) u64 (.agg false 0 (Parts.ofList [some (Owned.bool true)])) (Owned.bool true) 0
     (by decide +kernel) element (by decide +kernel)
   exact absurd typed (by decide +kernel)
