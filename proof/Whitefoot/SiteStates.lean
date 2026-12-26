@@ -162,7 +162,8 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
     .occurrence (Inventory.of []) [] (withIntervals st args occ)
 
 /-- What the symbolic code reads of a source's types and declarations. It is
-given no invariant. -/
+given no invariant, and no loop's certificate, whose steps are judged at two
+iterations (`CertifiedAt.judge`). -/
 def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) where
   entry f := ((secondCaseStateParams src).entry f).map fun e =>
     { fn := e.fn, params := e.params, contract := e.contract, ctx := {}, ranges := e.ranges }
@@ -175,6 +176,7 @@ def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) wh
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading := siteRowReading src
 
 /-- The symbolic code of one function of a source: the part `srcCode` gives

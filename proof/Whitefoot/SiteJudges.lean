@@ -164,15 +164,15 @@ variable (l : CertifiedAt)
 /-- The clause the loop's header writes. -/
 def clause : Option Tree := (stmtAt l.f.body l.loop).bind fun s => s.stmt.kids.find? (·.prod == "apart_clause")
 
-/-- The two names the certificate gives the lower and the higher iteration. -/
-def names : Option (String × String) :=
-  match (l.clause.map Tree.kids).getD [] with
-  | _ :: _ :: .leaf a :: _ :: .leaf b :: _ => some (a.text, b.text)
-  | _ => none
+/-- The certificate it writes, or none where it does not read. -/
+def certificate : Option SeparationCertificate :=
+  (stmtAt l.f.body l.loop).bind fun s => RelRead.separation s.stmt
 
-/-- The proof steps the certificate writes, or none where one does not read. -/
-def steps : Option (List ProofUse) :=
-  l.clause.bind fun c => (c.kids.filter (·.prod == "proof_use")).mapM RelRead.proofUse
+/-- The two names the certificate gives the lower and the higher iteration. -/
+def names : Option (String × String) := l.certificate.map fun c => (c.lower, c.higher)
+
+/-- The proof steps the certificate writes. -/
+def steps : Option (List ProofUse) := l.certificate.map (·.steps)
 
 /-- Where the certificate stands, a text of its own for each. -/
 def location : String := s!"{l.f.name} {l.loop}{if l.outer.isEmpty then "" else s!" in {reprStr l.outer}"}"
@@ -489,7 +489,7 @@ def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
     statedShapedB g &&
     match g.checkedValues σ m [] with
-    | some g' => (problemOf t (mappedTyped st t m us) [] false g').any fun p =>
+    | some g' => (problemOf t (mappedTyped st t m us) [] false g' (made := mappedMade m us)).any fun p =>
         decide p.WellFormed && Der.basis Der.TheoryChoice.first p
     | none => false
 
@@ -566,6 +566,29 @@ def certifiedOf (src : Source) : List CertifiedAt :=
   src.fns.flatMap fun f => (fnPositions f).filterMap fun p =>
     let l : CertifiedAt := { f, loop := p }
     if l.clause.isSome then some l else none
+
+/-- Each certified loop of a source is the one at its place: its steps are those
+of the certificate the statement there writes [PAR-3]. -/
+theorem certifiedOf_written {prm : RowParams} {src : Source} {l : CertifiedAt} (h : l ∈ certifiedOf src)
+    {v : CertifiedLoop SitePlace} (view : l.view prm src = some v) :
+    l.f ∈ src.fns ∧ v.location = l.location ∧ ∃ s0, (l.loop, s0) ∈ statementsOf l.f ∧
+      ∃ c, RelRead.separation s0.stmt = some c ∧ v.steps = c.steps := by
+  obtain ⟨⟨m, _⟩, _, view⟩ := Option.bind_eq_some_iff.mp view
+  obtain ⟨steps, read, view⟩ := Option.bind_eq_some_iff.mp view
+  have view : some ({ iteration := m, steps, location := l.location } : CertifiedLoop SitePlace) = some v := view
+  cases view
+  obtain ⟨c, written, same⟩ := Option.map_eq_some_iff.mp read
+  obtain ⟨s0, stands, reads⟩ := Option.bind_eq_some_iff.mp written
+  unfold certifiedOf at h
+  obtain ⟨f, mem, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨p, here, h⟩ := List.mem_filterMap.mp h
+  dsimp only at h
+  split at h
+  · cases h
+    refine ⟨mem, rfl, s0, ?_, c, reads, same.symm⟩
+    unfold statementsOf
+    exact List.mem_filterMap.2 ⟨p, here, by rw [stands]; rfl⟩
+  · cases h
 
 /-! ## The judges -/
 
