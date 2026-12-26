@@ -208,7 +208,7 @@ theorem storage_good {b : Body Ty} {parts : List (Leaf Ty)} {os : List Owned} {h
               rw [← size]
               exact StateProof.get?_lt xs j _ there
             have field : partTy tc U (.agg sh st xs) j = some S := by
-              simp [partTy, vu, fu, List.getElem?_replicate, less]
+              simp [partTy, vu, fu, less]
             exact good.part (by simp [pu, hu']) eu field part x u
               (show (x, u) ∈ typedHandles tc S y from mem_typed.mpr ⟨r, f, last, ty, handle, state⟩)
     · cases typed

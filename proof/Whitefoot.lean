@@ -680,6 +680,8 @@ import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.OwnProofs.CreationTrail
 import Whitefoot.OwnProofs.TypedRoots
 import Whitefoot.OwnProofs.RowFound
+import Whitefoot.OwnProofs.EventHandles
+import Whitefoot.OwnProofs.TransferHandles
 import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks

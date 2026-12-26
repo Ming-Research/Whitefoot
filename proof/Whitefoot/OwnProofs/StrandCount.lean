@@ -474,7 +474,7 @@ structure Whole (R : Realized C P Ty) (s : StrandId) (m m₂ : Machine P) (hist 
   names : StatementBindings.Back R m m₂
   early : Edged R m₂ → Edged R m
   stays : ∀ y ∈ m.strands, y.id ≠ s → y.pending ≠ [] → ∀ a ∈ m.store.acts, a.1 = y.id → a ∈ m₂.store.acts
-  typed : ∀ H, hist = some H → Passed R H m m₂
+  typed : ∀ H, hist = some H → HandleTypes.Passed R H m m₂
 
 theorem Whole.before {s : StrandId} (whole : Whole R s m m₂ hist) : (says R hist m₂.strands).holds m.store :=
   fun H eq => (whole.typed H eq).roots
