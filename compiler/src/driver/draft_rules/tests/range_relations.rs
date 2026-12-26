@@ -167,13 +167,16 @@ fn a_domain_query_is_derived_from_the_elements_bounds() {
 }
 
 /// [OP-17, REL-2] A domain atom over literals' values is its predicate's
-/// value, in a fact, in a guard and in a goal, whichever sign it has.
+/// value, in a fact, in a guard and in a goal, whichever sign it has; a goal's
+/// is that too where the facts at the point fix its operands.
 #[test]
 fn a_domain_atom_of_literals_is_its_value() {
     let (holds, fails) = ("250_u8 +defined 5_u8", "250_u8 +defined 6_u8");
     let guarded = |guard: &str| requires(&format!("{EACH} when {guard}: v^[k] <= 4_u64"));
     let low = each("v^[k] <= 4_u64");
     let head = "v: &[u64]";
+    let two = "v: &[u64], b: u64, c: u64";
+    let fixed = |divisor: u64| format!("{}{}", requires("b == 5_u64"), requires(&format!("c == {divisor}_u64")));
     let either = |atom: &str| each(&format!("bor({atom}, v^[k] <= 4_u64)"));
     assert_judged(&[
         ("a goal that holds", called(head, "", &each(holds)), None),
@@ -184,6 +187,10 @@ fn a_domain_atom_of_literals_is_its_value() {
         ("a guard that fails", called(head, &guarded(fails), &low), REFUSED),
         ("a member of a fact that fails", called(head, &either(fails), &low), None),
         ("a member of a fact that holds", called(head, &either(holds), &low), REFUSED),
+        ("a goal the facts fix", called(two, &fixed(2), &each("b %defined c")), None),
+        ("a goal the facts fix to fail", called(two, &fixed(0), &each("b %defined c")), REFUSED),
+        ("a negated goal the facts fix", called(two, &fixed(0), &each("bnot(b %defined c)")), None),
+        ("a negated goal the facts fix to fail", called(two, &fixed(2), &each("bnot(b %defined c)")), REFUSED),
         ("a conversion that holds", called(head, "", &each("cvt.defined::<f64, u8>(4.0_f64)")), None),
         ("a conversion that fails", called(head, "", &each("cvt.defined::<f64, u8>(4.5_f64)")), REFUSED),
     ]);
