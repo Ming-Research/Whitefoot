@@ -172,11 +172,11 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
     exact ⟨u, a0, v0, admits, after, carried',
       fromFirst_untouched laws wf wfT keeps parts F covers after entry place un⟩
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- What `runs_from_first` gives of an accepted program's run. -/
 theorem run_from_first (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env) {q e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
+    (h : DescribePremises w permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
     {est : State (R.setting src)} {nexts : List (State (R.setting src))}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (wf : (est.applyAll eacts).WellFormed = true) (formed : i.formedIn (est.applyAll eacts) nexts = true)

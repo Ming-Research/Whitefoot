@@ -549,12 +549,12 @@ of the target's path, which saves the reference, gives it them too. -/
 theorem sourceAt_saved (hl : StateLaws σ) (hpar : ParentAt proj p parent) (hin : parentIn memo proj p = some parent)
     (hin' : parentIn memo' proj p = some parent) (path : t.path = P1 ++ P2)
     (same : SamePath (contentIndex memo') (contentIndex memo) t'.path P1)
-    (saves : t'.capture = .saved t.capture.mode?) (root : t'.root = t.root)
+    {l : HeaderLoc} (saves : t'.capture = .saved l) (mode : l.mode = t.capture.mode?) (root : t'.root = t.root)
     (h : SourceAt memo tyOf S proj p baseTy ty t g) : SourceAt memo' tyOf' S proj p baseTy ty t' g := by
   have parents : ∀ {x}, parentIn memo proj p = some x → x = parent := fun h1 => Option.some.inj (h1.symm.trans hin)
   have run : t'.capture.isRun = t.capture.isRun := by
     rw [saves]
-    rfl
+    exact congrArg Option.isSome mode
   cases g with
   | owned _ => exact h.elim
   | ref q ks =>

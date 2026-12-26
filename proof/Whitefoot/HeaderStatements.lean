@@ -4,10 +4,12 @@ import Whitefoot.DescribeStatements
 # The parts of `JoinsAndHeaders` (part L8)
 
 What the joins and the loops' headers on a way take (`JoinsTake`) has two parts,
-and the first takes a third statement.
+and the first takes two statements more.
 
 - `HeadersLedAlike` (#2191): a path a header saves below a parameter's referent
   leads to one place in the header's version and in the store.
+- `SavedPlacesNamed`: each place a header's reference holds, where the
+  header knows it by the reference alone, is one its location names.
 - `JoinsAndEntries` (#2020): what the machine's record keeps of the joins, what
   holds on entering a loop, and that the header's summaries describe what each
   rebound reference holds, on entering the loop and in a further iteration.
@@ -33,19 +35,38 @@ def HeaderLed (σ : StateSetting) (entering input : State σ) (h : HeaderInfo) (
     (h.target (headerBases entering h) r l).selected w (evalAll σ w (headerSummaries entering h)) = true →
     leadsAlike σ (headerSummaries entering h) w a l.root (h.target (headerBases entering h) r l).path = true
 
-/-- At each arrival at a loop's header, on entering it and for a further
-iteration. The state's agreement with the store does not say it: it is of what
-the contract names of a referent (`formalAgreement`), and a contract that bounds
-a subscript only by a requirement can leave the length out. -/
-structure HeadersLed (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+/-- Each place of the reference a header's holder has at an arrival, where the
+location chosen keeps no more than the reference (`Capture.saved`), is one the
+location names in the header's version of its root (`RefTarget.placed`). The
+target the reference has in the incoming state does not say it: where the
+reference was taken of a run, or of what another reference names, that target's
+path ends there, and the steps below it are those of the references on the way. -/
+def HeaderPlaced (σ : StateSetting) (entering input : State σ) (h : HeaderInfo) (v : SValuation)
+    (a : ArrivalAt σ) : Prop :=
+  let w := h.atArrival entering input a v (h.indexValues input v)
+  let S := headerSummaries entering h
+  let memo := evalAll σ w S
+  ∀ r ls, (r, ls) ∈ h.summaries → ∀ l ∈ ls, l.plain = false →
+    let t := h.target (headerBases entering h) r l
+    t.selected w memo = true → ∀ g, (a.place r).bind a.store.get? = some g → ∀ q ∈ heldPlaces g,
+      t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver) (contentValue memo t.ver)
+        (match g with
+          | .range .. => ((t.choice.bind S.tyOf).bind σ.referent).bind σ.element
+          | _ => (t.choice.bind S.tyOf).bind σ.referent) q = true
+
+/-- `P` at each arrival at a loop's header, on entering it and for a further
+iteration: of the state on entering the loop and the one the arrival comes
+from. -/
+structure AtHeaders (R : Reader) (src : SourceProgram)
+    (P : State (R.setting src) → State (R.setting src) → HeaderInfo → SValuation → ArrivalAt (R.setting src) → Prop)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p acts h st (a a' : ArrivalAt (R.setting src)) inputs out,
     SymCode.into (R.symbolic src) q = .header p acts h → R.stateAt src p = some st →
     ActsTaken (R.setting src) st acts a a' inputs out →
     R.OnTheWay src m prior s f p a inputs q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out) →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
-      HeaderLed (R.setting src) (st.applyAll acts) (st.applyAll acts) h v a'
+      P (st.applyAll acts) (st.applyAll acts) h v a'
   goesOn : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p e acts eacts h st est (a a' : ArrivalAt (R.setting src)) inputs out,
     SymCode.into (R.symbolic src) q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q →
@@ -53,13 +74,25 @@ structure HeadersLed (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ActsTaken (R.setting src) st acts a a' inputs out →
     R.OnTheWay src m prior s f p a inputs q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
-      HeaderLed (R.setting src) (est.applyAll eacts) (st.applyAll acts) h v a'
+      P (est.applyAll eacts) (st.applyAll acts) h v a'
 
 /-- #2191. A header makes the versions itself, so what is led alike in the state
-an edge leads from does not give it. -/
+an edge leads from does not give it. The state's agreement with the store does
+not either: it is of what the contract names of a referent (`formalAgreement`),
+and a contract that bounds a subscript only by a requirement can leave the length
+out. -/
 def HeadersLedAlike : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed fun R src _ m prior => HeadersLed R src m prior
+    EveryDescribed fun R src _ _ m prior => AtHeaders R src (HeaderLed (R.setting src)) m prior
+
+/-- A header's formation asks that its locations take in those of each incoming
+reference (`HeaderInfo.describesInput`), which follow what it was taken of
+(`State.locations`). It is to be proved along the references each was taken of,
+that each place it holds is one those locations name in the store, whose steps
+the header's version has too (`HeadersLedAlike` below a parameter). -/
+def SavedPlacesNamed : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    EveryDescribed fun R src _ _ m prior => AtHeaders R src (HeaderPlaced (R.setting src)) m prior
 
 /-- What the joins and the entered headers on a way take. `took`, `enters` and
 `apart` are the fields of `JoinsTake`; `describes` is what its `goesOn` says of
@@ -107,8 +140,8 @@ the reference holds is `ReferencesSelect`'s, which takes `KeepsWays` of the
 runs (#2136). -/
 def JoinsAndEntries : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
-    EveryDescribed KeepsWays → ReferencesSelect → HeadersLedAlike →
-      EveryDescribed fun R src _ m prior => JoinsEnter R src m prior
+    EveryDescribed KeepsWays → ReferencesSelect → HeadersLedAlike → SavedPlacesNamed →
+      EveryDescribed fun R src _ _ m prior => JoinsEnter R src m prior
 
 /-- What a loop's further iteration keeps of an arrival at its header before
 it: every part the loop does not change (`UnwrittenKept`), the counted binder's
@@ -137,6 +170,6 @@ does not list stays. `HeaderPartsFollow` gives this of a referent the loop
 writes in part. -/
 def LoopsGoOn : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
-    EveryDescribed fun R src _ m prior => IterationKeeps R src m prior
+    EveryDescribed fun R src _ _ m prior => IterationKeeps R src m prior
 
 end Kernel

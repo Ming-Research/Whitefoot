@@ -385,6 +385,12 @@ def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
     if l.plain then t.capture == .plain && t.path.shape == l.path.shape
     else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape
 
+/-- Whether a header's location takes in another one: the same places, or, below
+its known prefix, that one's among others. -/
+def HeaderLoc.takesIn (l d : HeaderLoc) : Bool :=
+  l.root == d.root && l.mode == d.mode &&
+    if l.cover then l.steps.isPrefixOf d.steps else !d.cover && l.steps == d.steps
+
 def RefTarget.operands (t : RefTarget) : List String :=
   t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
 

@@ -5,17 +5,19 @@ import Whitefoot.HeaderStatements
 
 `JoinsAndHeaders` from `JoinsAndEntries` and `LoopsGoOn`
 (`HeaderStatements.lean`). Of what they take it leaves open `WaysKept`,
-`ReferencesSelect`, `HeadersLedAlike` and `HeaderPartsFollow`.
+`ReferencesSelect`, `HeadersLedAlike`, `SavedPlacesNamed` and
+`HeaderPartsFollow`.
 -/
 
 namespace Kernel
 
 theorem joinsAndHeaders_of_parts (ways : WaysKept) (references : ReferencesSelect) (led : HeadersLedAlike)
-    (parts : HeaderPartsFollow) (joins : JoinsAndEntries) (loops : LoopsGoOn) : JoinsAndHeaders := by
-  intro covered formed typed others rows R w permits src env h free m prior so
-  have entry := joins covered formed typed others rows (ways covered formed typed) references led R w permits src
-    env h free m prior so
-  have further := loops covered formed typed others rows parts R w permits src env h free m prior so
+    (named : SavedPlacesNamed) (parts : HeaderPartsFollow) (joins : JoinsAndEntries) (loops : LoopsGoOn) :
+    JoinsAndHeaders := by
+  intro covered formed typed others rows R w permits src env start received h free m prior so
+  have entry := joins covered formed typed others rows (ways covered formed typed) references led named R w permits
+    src env start received h free m prior so
+  have further := loops covered formed typed others rows parts R w permits src env start received h free m prior so
   refine ⟨entry.took, entry.enters, ?_, entry.apart⟩
   intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
   obtain ⟨previous, earlier, run, unwritten, binder, counts, took, keeps⟩ :=

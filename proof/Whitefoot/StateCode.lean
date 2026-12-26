@@ -2190,16 +2190,54 @@ def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : Sta
     (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
       (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
 
+/-- The locations of a reference value of the state, over every path to the
+point, with those of each value read on the way: a run several paths slice is
+read once. A target a header saved has the location that header gives it, and a
+part of a run, or a place below one of its elements or below a saved reference,
+is below the locations of what it is taken of. The nesting of those, each older
+than its part, is at most the number given. -/
+def State.locationsIn {σ : StateSetting} (st : State σ) :
+    Nat → String → List (String × List HeaderLoc) → List HeaderLoc × List (String × List HeaderLoc)
+  | 0, _, seen => ([], seen)
+  | n + 1, x, seen =>
+    match seen.lookup x with
+    | some ls => (ls, seen)
+    | none =>
+      let (ls, seen) := (st.targetsOf st.nodes.length x).foldl (fun (ls, seen) t =>
+        let below := fun (l : HeaderLoc) =>
+          if l.cover then { l with mode := t.capture.mode? }
+          else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
+        match t.capture, t.capture.parent? with
+        | .saved l, _ => (ls ++ [l], seen)
+        | .element parent path, _ =>
+          let (ps, seen) := st.locationsIn n parent seen
+          (ls ++ (ps.filter (·.root == t.root)).map fun l =>
+            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none }
+            else { l with steps := l.steps ++ path.shape, mode := none }, seen)
+        | _, some parent =>
+          let (ps, seen) := st.locationsIn n parent seen
+          (ls ++ (ps.filter (·.root == t.root)).map below, seen)
+        | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)) ([], seen)
+      let ls := ls.eraseDups
+      (ls, (x, ls) :: seen)
+
+/-- The locations of a reference value of the state. -/
+def State.locations {σ : StateSetting} (st : State σ) (x : String) : List HeaderLoc :=
+  (st.locationsIn (st.nodes.length + 1) x []).1
+
 /-- Whether a header's summaries describe what an input brings [REF-1]: each
 summarized root has a version there whose places are known and read through
-the targets, and a location of the header describes each of those targets.
-The summaries are settled over the states of an earlier pass, under a
-derivation that derives nothing, so this asks it of the states the header is
+the targets, a location of the header describes each of those targets, and one
+takes in each location the reference has there (`HeaderLoc.takesIn`). A target
+has only the path to what it was taken of, so the first does not give the
+second. The summaries are settled over the states of an earlier pass, under a
+derivation that derives nothing, so this asks both of the states the header is
 formed from. -/
 def HeaderInfo.describesInput {σ : StateSetting} (h : HeaderInfo) (input : State σ) : Bool :=
   h.summaries.all fun (r, ls) => (input.rootVer r).any fun ver =>
     input.placesKnown ver && input.readsTarget ver &&
-      (input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)
+      ((input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)) &&
+      (input.locations ver).all fun d => ls.any (·.takesIn d)
 
 /-- Whether the counted binder's root is its own: no name the invariants read
 but the binder's names it in the state on entering the loop. The binder is a
