@@ -97,7 +97,7 @@ theorem released_takes {s0 : Tree}
     exact ⟨_, List.mem_singleton.2 rfl, rfl, hidden⟩
   refine does_finish ⟨e, ?_, rfl, rfl, within_nil.opens acts, [], [hiddenName "result" pos], [], [], [], a, held, {
     acts
-    last := fun _ is => by cases is
+    early := fun _ mem => by cases mem
     bound := fun _ h => by simp at h
     leads := .inr ⟨_, rfl⟩
     hidden := fun x mem => .inl fun y there => by
