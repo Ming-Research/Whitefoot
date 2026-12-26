@@ -1,0 +1,462 @@
+//! Clauses whose form only the draft's formation forms: an element of a named
+//! constant, an element of a reference, an operation applied to a read, and
+//! range clauses in the contracts of members and function formals. The active
+//! formation refuses each, and the new checker alone judges it.
+
+use super::expansion::Modules;
+use super::{MAIN, assert_accepted, judge, rejected};
+use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::take_reads_met;
+use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet};
+
+const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
+
+/// A body whose equality has more parts than the new checker lists [OP-16],
+/// which leaves its function to the active verdict.
+const KEEPS_ACTIVE: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+";
+
+/// A function that returns `unit`.
+fn unit_fn(name: &str, parameters: &str, clauses: &str, body: &str) -> String {
+    let contract = if clauses.is_empty() { String::new() } else { format!(" contract {{\n{clauses}}}") };
+    format!("fn {name}({parameters}) -> r: unit pure{contract} {{\n{body}  return unit;\n}}\n\n")
+}
+
+fn program(items: &str) -> String {
+    format!("{}\n{MAIN}", items.trim_end())
+}
+
+/// Holds each `(name, items, expected)` to the verdict the draft's rules
+/// give: accepted, or rejected at a rule and at the bytes it cites.
+#[track_caller]
+fn hold(cases: &[(&str, String, Option<(&str, &str)>)]) {
+    let mut wrong = Vec::new();
+    for (name, items, expected) in cases {
+        let source = program(items);
+        let verdict = judge(&source, RuleSet::Draft);
+        let right = match (&verdict, expected) {
+            (Ok(()), None) => true,
+            (Err(failure), Some((rule, at))) => failure.rule_id() == Some(*rule) && &source[super::span(failure)] == *at,
+            _ => false,
+        };
+        if !right {
+            wrong.push(format!("== {name}: expected {expected:?}, got {:?}", verdict.map_err(|failure| failure.to_string())));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The draft's rules stop at `items` as unsupported, at a clause or a binding
+/// the compiler does not judge yet: neither accepted nor the active rejection.
+#[track_caller]
+fn stops(name: &str, items: &str) {
+    let source = program(items);
+    let failure = judge(&source, RuleSet::Draft).expect_err(name);
+    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
+    assert_eq!(failure.kind_name(), Some("UnjudgedClause"), "{name}: {failure}");
+}
+
+/// [REL-2, REL-3, CONST-2] an element of a named constant is a value of a
+/// relation in every place a relation stands, and is the value the constant's
+/// declaration gives.
+#[test]
+fn an_element_of_a_named_constant_is_read_in_every_place() {
+    let of = |items: String| format!("{TABLE}{items}");
+    let need = |clauses: &str| unit_fn("need", "n: u64", clauses, "");
+    let calls = |n: u8| unit_fn("probe", "", "", &format!("  need(n: {n}_u64);\n"));
+    let returns = |n: u8| format!("fn probe() -> r: u64 pure contract {{\n  ensures r <= table[0_u64];\n}} {{\n  return {n}_u64;\n}}\n");
+    let local = |n: u8| unit_fn("probe", "", "", &format!("  let x = {n}_u64;\n  invariant low: x <= table[1_u64];\n"));
+    let header = |n: u8| {
+        unit_fn(
+            "probe",
+            "",
+            "",
+            &format!("  let x = 5_u64;\n  for (\n    i in 0_u64..3_u64,\n    invariant low: x <= table[1_u64]\n  ) {{\n    set x = {n}_u64;\n  }}\n"),
+        )
+    };
+    let low = |n: u8| {
+        format!("struct Low {{\n  value: u64;\n  invariant low(v): v.value <= table[1_u64];\n}}\n\nfn probe() -> r: Low pure {{\n  return Low(value: {n}_u64);\n}}\n")
+    };
+    let filled = |last: u8| {
+        format!("fn probe(rows: &Array<u64, 4>) -> r: unit writes(rows) contract {{\n  ensures forall low(j in 0_u64..4_u64): rows^[j] <= table[j];\n}} {{\n  set rows^[0_u64] = 9_u64;\n  set rows^[1_u64] = 5_u64;\n  set rows^[2_u64] = 2_u64;\n  set rows^[3_u64] = {last}_u64;\n  return unit;\n}}\n")
+    };
+    let ended = |end: u8| {
+        unit_fn(
+            "probe",
+            "rows: &Array<u64, 4>",
+            "  requires forall low(j in 0_u64..table[2_u64]): rows^[j] <= 3_u64;\n",
+            &format!("  invariant held: rows^[{end}_u64] <= 3_u64;\n"),
+        )
+    };
+    let bounded = "  requires n <= table[1_u64];\n";
+    let defined = "  define top = table[1_u64];\n  requires n <= top;\n";
+    hold(&[
+        ("requirement", of(need(bounded) + &calls(5)), None),
+        ("requirement fails", of(need(bounded) + &calls(6)), Some(("REL-6", "need(n: 6_u64)"))),
+        ("define", of(need(defined) + &calls(5)), None),
+        ("define fails", of(need(defined) + &calls(6)), Some(("REL-6", "need(n: 6_u64)"))),
+        ("postcondition", of(returns(9)), None),
+        ("postcondition fails", of(returns(10)), Some(("REL-6", "return 10_u64;"))),
+        ("local invariant", of(local(5)), None),
+        ("local invariant fails", of(local(6)), Some(("REL-6", "invariant low: x <= table[1_u64];"))),
+        ("header invariant", of(header(4)), None),
+        ("header invariant fails", of(header(6)), Some(("REL-6", "invariant low: x <= table[1_u64]"))),
+        ("type invariant", of(low(5)), None),
+        ("type invariant fails", of(low(6)), Some(("REL-6", "Low(value: 6_u64)"))),
+        ("range conclusion", of(filled(7)), None),
+        ("range conclusion fails", of(filled(8)), Some(("REL-6", "return unit;"))),
+        ("range end", of(ended(1)), None),
+        ("range end fails", of(ended(2)), Some(("REL-6", "invariant held: rows^[2_u64] <= 3_u64;"))),
+        (
+            "subscript past the constant's end",
+            of(need("  requires n <= table[4_u64];\n")),
+            Some(("REL-6", "[4_u64]")),
+        ),
+    ]);
+}
+
+/// [REL-2, REL-3, MSR-3] an element of a reference and an operation applied to
+/// a read, in a requirement, a postcondition and a definition.
+#[test]
+fn a_read_below_a_reference_and_an_operation_on_a_read_are_values() {
+    let source = "source: &Array<u64, 4>, i: u64";
+    let need = |bound: &str| unit_fn("need", source, &format!("{bound}  requires source^[i] == 1_u64;\n"), "");
+    let odd = |value: &str| {
+        format!("fn probe(a: &[Slots<u64, 8>], i: u64) -> r: u64 pure contract {{\n  requires i < a^.len;\n  ensures r <= iand(a^[i].len, 1_u64);\n}} {{\n  return {value};\n}}\n")
+    };
+    let masked = |given: &str| {
+        format!(
+            "{TABLE}{}{}",
+            unit_fn("need", "i: u64", "  define low = iand(i, table[0_u64]);\n  requires low <= 1_u64;\n", ""),
+            unit_fn("probe", "i: u64", &format!("  requires iand(i, table[0_u64]) <= {given}_u64;\n"), "  need(i: i);\n")
+        )
+    };
+    hold(&[
+        ("element bounded", need("  requires i < 4_u64;\n"), None),
+        ("element without a bound", need(""), Some(("REL-6", "[i]"))),
+        ("operation on a read", odd("0_u64"), None),
+        ("operation on a read fails", odd("1_u64"), Some(("REL-6", "return 1_u64;"))),
+        ("operation in a definition", masked("1"), None),
+        ("operation in a definition fails", masked("2"), Some(("REL-6", "need(i: i)"))),
+    ]);
+}
+
+/// [REL-3, REL-4, CALL-6] the contract of an interface member and of a
+/// function formal is judged at its declaration: its requirements' reads in
+/// written order, and whether it can hold at all.
+#[test]
+fn a_member_s_contract_is_judged_at_its_declaration() {
+    let member = |clauses: &str| {
+        format!("{TABLE}interface Scan<T: copy> {{\n  fn run(a: &Array<u64, 10>, i: u64, seed: T) -> r: u64 pure contract {{\n{clauses}  }};\n}}\n")
+    };
+    let formal = |clauses: &str| {
+        format!("{TABLE}fn drive<fn build(n: u64) -> r: u64 pure contract {{\n{clauses}}}>(n: u64) -> r: u64 pure {{\n  return n;\n}}\n")
+    };
+    let contradictory = "    requires i <= table[2_u64];\n    ensures table[1_u64] <= i;\n";
+    hold(&[
+        (
+            "range clause, constant and operation",
+            member("    requires forall small(j in 0_u64..10_u64): a^[j] <= 9_u64;\n    requires i <= table[1_u64];\n    ensures r <= iand(i, 1_u64);\n"),
+            None,
+        ),
+        ("subscript without a bound", member("    requires table[i] <= 3_u64;\n"), Some(("REL-6", "[i]"))),
+        (
+            "subscript an earlier new form bounds",
+            member("    requires i <= table[0_u64];\n    requires a^[i] <= 3_u64;\n"),
+            None,
+        ),
+        (
+            "subscript a later new form bounds",
+            member("    requires a^[i] <= 3_u64;\n    requires i <= table[0_u64];\n"),
+            Some(("REL-6", "[i]")),
+        ),
+        (
+            "contradictory",
+            member(contradictory),
+            Some(("CALL-6", "fn run(a: &Array<u64, 10>, i: u64, seed: T) -> r: u64 pure contract {\n    requires i <= table[2_u64];\n    ensures table[1_u64] <= i;\n  }")),
+        ),
+        ("function formal", formal("  requires n <= table[1_u64];\n"), None),
+        ("function formal without a bound", formal("  requires table[n] <= 3_u64;\n"), Some(("REL-6", "[n]"))),
+    ]);
+}
+
+/// [CALL-6] an ordinary function whose contract contradicts itself only in
+/// the new forms.
+#[test]
+fn a_contradictory_contract_of_the_new_forms_is_rejected() {
+    let of = |low: u8| {
+        format!("{TABLE}fn probe(i: u64) -> r: u64 pure contract {{\n  requires i <= table[2_u64];\n  ensures table[{low}_u64] <= i;\n}} {{\n  return i;\n}}\n")
+    };
+    let source = program(&of(1));
+    let (failure, _) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("CALL-6"), "{failure}");
+    // `i` may be 2 exactly, so this one is unproved and not contradictory.
+    let source = program(&of(2));
+    let (failure, at) = rejected(&source, RuleSet::Draft);
+    assert_eq!((failure.rule_id(), at), (Some("REL-6"), "return i;"), "{failure}");
+}
+
+/// [OWN-17, REF-2] a clause only the new formation forms may read only what
+/// its place lets it read: a moved binding and an ended reference are
+/// rejected, alone and after a constant's element, in a local invariant and in
+/// a certificate's step.
+#[test]
+fn a_moved_clause_reads_only_live_values_and_valid_references() {
+    let moved = |statement: &str| {
+        unit_fn("probe", "b: Box<u64>, n: u64", "", &format!("  let c = move b;\n{statement}"))
+    };
+    let ended = |statement: &str| {
+        format!("{}{}", TABLE, unit_fn("probe", "n: u64", "", &format!("  let rows = slots_new::<u64, 4>();\n  place_back(window: &rows, value: 1_u64);\n  let at = &rows[0_u64];\n  clear(window: &rows);\n{statement}")))
+    };
+    let step = |read: &str| format!("  invariant low: n <= n {{\n    use ({read});\n  }}\n");
+    let mut wrong = Vec::new();
+    for (rule, read, items) in [
+        ("OWN-1", "b.inner", &moved as &dyn Fn(&str) -> String),
+        ("REF-2", "at^", &ended),
+    ] {
+        for clause in [
+            format!("{read} <= n"),
+            format!("{read} <= table[1_u64]"),
+            format!("table[1_u64] <= {read}"),
+        ] {
+            for statement in [format!("  invariant low: {clause};\n"), step(&clause)] {
+                let items = items(&statement);
+                let items = if items.starts_with(TABLE) { items } else { format!("{TABLE}{items}") };
+                let source = program(&items);
+                let verdict = judge(&source, RuleSet::Draft);
+                let cited = verdict.as_ref().err().and_then(CompilationFailure::rule_id);
+                if cited != Some(rule) {
+                    wrong.push(format!("== {statement}{:?}", verdict.map_err(|failure| failure.to_string())));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [MOD-5] a clause only the new formation forms reads no private field of
+/// another module's struct, alone and after a constant's element, wherever a
+/// clause stands.
+#[test]
+fn a_moved_clause_reads_no_private_field() {
+    let interface = "public struct Pair {\n  public left: u64;\n  right: u64;\n}\n";
+    let judged = |items: &str| {
+        let main = format!("alias Pair = pkg::data::Pair;\n\n{}", program(&format!("{TABLE}{items}")));
+        Modules::new(
+            "pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry main = pkg::main;\n",
+            &[("data/module.wfm", interface), ("main.wf", &main)],
+        )
+        .with(|graph, inputs| crate::check_module_program_under(graph, inputs, CompilerLimits::default(), RuleSet::Draft))
+    };
+    let sites = |clause: &str| {
+        [
+            ("requirement", unit_fn("probe", "p: Pair", &format!("  requires {clause};\n"), "")),
+            (
+                "define",
+                unit_fn("probe", "p: Pair", &format!("  define low = iand({}, table[1_u64]);\n  requires low <= 1_u64;\n", if clause.contains("right") { "p.right" } else { "p.left" }), ""),
+            ),
+            ("local invariant", unit_fn("probe", "p: Pair", &format!("  requires p.left <= 1_u64;\n  requires {};\n", "p.left <= table[1_u64]"), &format!("  invariant low: {clause};\n"))),
+            (
+                "range clause",
+                unit_fn("probe", "p: Pair, rows: &Array<u64, 4>", &format!("  requires forall low(j in 0_u64..4_u64) when rows^[j] == 1_u64: {clause};\n"), ""),
+            ),
+            (
+                "member",
+                format!("interface Scan<T: copy> {{\n  fn run(p: Pair, seed: T) -> r: u64 pure contract {{\n    requires {clause};\n  }};\n}}\n"),
+            ),
+        ]
+    };
+    let mut wrong = Vec::new();
+    for clause in ["p.right <= table[1_u64]", "table[1_u64] <= p.right"] {
+        for (site, items) in sites(clause) {
+            let verdict = judged(&items);
+            let kind = verdict.as_ref().err().map(|failure| (failure.rule_id(), failure.kind_name()));
+            if kind != Some((Some("MOD-5"), Some("InaccessibleField"))) {
+                wrong.push(format!("== {site}: {clause}: {:?}", verdict.map_err(|failure| failure.to_string())));
+            }
+        }
+    }
+    // The published field is read in each of the same places.
+    for (site, items) in sites("p.left <= table[1_u64]") {
+        if let Err(failure) = judged(&items) {
+            wrong.push(format!("== {site}: published: {failure}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A form the draft admits and the compiler does not judge stops as
+/// unsupported, never accepted and never the active rejection: a moved clause
+/// in a function the new checker does not decide or in its callee, and a
+/// product with a const generic, whose factor no affine sum holds.
+#[test]
+fn a_clause_the_compiler_does_not_judge_stops_as_unsupported() {
+    let bounded = "  requires n <= table[1_u64];\n";
+    stops("own clause", &format!("{TABLE}{}", unit_fn("probe", "n: u64", bounded, KEEPS_ACTIVE)));
+    stops(
+        "callee's clause",
+        &format!(
+            "{TABLE}{}{}",
+            unit_fn("need", "n: u64", bounded, ""),
+            unit_fn("probe", "", "", &format!("{KEEPS_ACTIVE}  need(n: 5_u64);\n"))
+        ),
+    );
+    let use_it = unit_fn("use_it", "", "", "  probe::<2>(x: 1_u64);\n");
+    let generic = |clauses: &str, body: &str| format!("{TABLE}{}{use_it}", unit_fn("probe<const n: u64>", "x: u64", clauses, body));
+    stops("product in a local invariant", &generic("", "  invariant low: n * x <= n * x;\n"));
+    let product = "  define p = n * table[0_u64];\n";
+    stops("product a requirement reads", &generic(&format!("{product}  requires x <= p;\n"), ""));
+    stops("product no clause reads", &generic(&format!("{product}  requires x <= 9_u64;\n"), ""));
+}
+
+/// [FN-4] a binding whose formal or actual states a form only the new
+/// formation forms, or whose formal states a range clause, stops as
+/// unsupported: the implication between the two contracts is not judged yet.
+#[test]
+fn a_binding_of_a_new_form_stops_as_unsupported() {
+    let bind = |formal: &str, actual: &str| {
+        let actual = if actual.is_empty() { String::new() } else { format!(" contract {{\n{actual}}}") };
+        format!("{TABLE}fn drive<fn build(a: &Array<u64, 4>, n: u64) -> r: u64 pure contract {{\n{formal}}}>(n: u64) -> r: u64 pure {{\n  return n;\n}}\n\nfn twice(a: &Array<u64, 4>, n: u64) -> r: u64 pure{actual} {{\n  return n;\n}}\n\nfn probe() -> r: u64 pure {{\n  let got = drive::<fn twice>(n: 3_u64);\n  return got;\n}}\n")
+    };
+    let constant = "  requires n <= table[1_u64];\n";
+    let range = "  requires forall low(j in 0_u64..4_u64): a^[j] <= 9_u64;\n";
+    let plain = "  requires n <= 5_u64;\n";
+    assert_accepted(&program(&bind(plain, plain)), RuleSet::Draft);
+    stops("formal's range clause", &bind(range, ""));
+    stops("formal's constant", &bind(constant, ""));
+    stops("actual's constant", &bind(plain, constant));
+}
+
+/// [REF-4, REL-5] a range step over a base with no range kind is REF-4's
+/// rejection at the step, with the base's type; an array has one, and a
+/// relation reads no run of it. Each repair is carried out as written.
+#[test]
+fn a_range_step_in_a_relation_is_judged_by_its_base() {
+    let row = "struct Row {\n  small: u64;\n}\n\n";
+    let of = |parameter: &str, clauses: &str| format!("{row}{}", unit_fn("probe", parameter, clauses, ""));
+    let step = "[0_u64..1_u64]";
+    for (parameter, base) in [("a: u64", "u64"), ("a: Row", "Row"), ("a: Ring<u64, 4>", "Ring<u64, 4>")] {
+        for clauses in [
+            format!("  requires a{step}.len == 1_u64;\n"),
+            format!("  define width = a{step}.len;\n  requires width == 1_u64;\n"),
+        ] {
+            let source = program(&of(parameter, &clauses));
+            let (failure, at) = rejected(&source, RuleSet::Draft);
+            assert_eq!((failure.rule_id(), at), (Some("REF-4"), step), "{clauses}{failure}");
+            assert_eq!(failure.kind_name(), Some("RangeStepOverNoRun"), "{failure}");
+            let said = failure.to_string();
+            assert!(said.contains(&format!("base: {base}")), "{said}");
+            assert!(
+                said.contains("delete the range step: a relation reads the value itself, or a field, an element or a measure its type has"),
+                "{said}"
+            );
+        }
+    }
+    let array = program(&of("a: Array<u64, 4>", &format!("  requires a{step}.len == 1_u64;\n")));
+    let (failure, at) = rejected(&array, RuleSet::Draft);
+    assert_eq!((failure.rule_id(), at), (Some("REL-5"), step), "{failure}");
+    for (parameter, clause) in [
+        ("a: u64", "a == 1_u64"),
+        ("a: Row", "a.small == 1_u64"),
+        ("a: Array<u64, 4>", "a[0_u64] == 1_u64"),
+        ("a: Array<u64, 4>", "a.len == 4_u64"),
+    ] {
+        assert_accepted(&program(&of(parameter, &format!("  requires {clause};\n"))), RuleSet::Draft);
+    }
+}
+
+/// [PRF-1, REL-4] a certificate step's subscript that nothing bounds rejects
+/// the certificate at the step, and one the function bounds does not. The
+/// multiplied step keeps the certificate from being redundant.
+#[test]
+fn an_unproved_subscript_of_a_step_is_the_certificate_s_rejection() {
+    let of = |clause: &str| {
+        format!(
+            "fn probe(a: &[Slots<u8, 8>], i: u64, p: u64, k: u64, j: u64, n: u64, most: u64) -> r: u64 pure contract {{\n{clause}  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n}} {{\n  let span = n * k;\n  let base = n * p;\n  invariant fits: base + j < span {{\n    use n times (p < k);\n    use (j < n);\n    use (a^[i].len <= 8_u64);\n  }}\n  return 0_u64;\n}}\n"
+        )
+    };
+    let without = |clause: &str| of(clause).replace("    use (a^[i].len <= 8_u64);\n", "");
+    let step = "use (a^[i].len <= 8_u64);";
+    let source = program(&of(""));
+    let (failure, at) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    assert!(step.contains(at) && failure.to_string().contains("[i]"), "{at}: {failure}");
+    assert_accepted(&program(&without("")), RuleSet::Draft);
+}
+
+/// [REL-3] a clause a generic declaration writes is judged at the
+/// declaration: a malformed one is reported there and once, whatever its
+/// instances, and one an instance's type does not admit states nothing there.
+#[test]
+fn a_generic_declaration_s_malformed_clause_is_reported_once() {
+    let bound = |invariant: &str| {
+        format!("struct Bound<T: copy> {{\n  low: T;\n  high: T;\n  size: u64;\n  invariant {invariant};\n}}\n\nfn probe(a: Bound<Bool>) -> r: unit pure {{\n  return unit;\n}}\n\nfn other(a: Bound<u8>) -> r: unit pure {{\n  return unit;\n}}\n")
+    };
+    let source = program(&bound("sized(v): v.size[0_u64] <= 1_u64"));
+    let failure = judge(&source, RuleSet::Draft).expect_err("the invariant is malformed");
+    let said = failure.to_string();
+    assert_eq!(said.matches("error[").count(), 1, "{said}");
+    assert!(source[super::span(&failure)].contains("[0_u64]"), "{said}");
+    let most = |clause: &str| {
+        format!("fn many<T: copy>(a: T, b: T) -> r: unit pure contract {{\n  requires {clause};\n}} {{\n  return unit;\n}}\n\nfn probe(yes: Bool, no: Bool) -> r: unit pure {{\n  many::<Bool>(a: yes, b: no);\n  return unit;\n}}\n")
+    };
+    hold(&[
+        ("ordering of a type parameter's values", bound("ordered(v): v.low <= v.high"), None),
+        ("ordering at Bool", most("a <= b"), None),
+        ("ordering at Bool in a range clause", most("forall low(j in 0_u64..1_u64): a <= b"), None),
+    ]);
+}
+
+/// [REL-3, REL-4] the subscripts a requirement reads are judged at the
+/// function that declares it, whether or not anything calls it.
+#[test]
+fn a_requirement_s_unproved_read_is_rejected_at_its_declaration() {
+    let need = unit_fn("need", "rows: &Array<u64, 4>, i: u64", "  requires rows^[i] <= 3_u64;\n", "");
+    let called = format!("{need}{}", unit_fn("probe", "rows: &Array<u64, 4>", "  requires rows^[1_u64] <= 3_u64;\n", "  need(rows: rows, i: 1_u64);\n"));
+    hold(&[
+        ("uncalled", need, Some(("REL-6", "[i]"))),
+        ("called", called, Some(("REL-6", "[i]"))),
+    ]);
+}
+
+/// [PRF-1] the step over a box's content, which the active formation refuses,
+/// forms in the new one, and the certificate is rejected as redundant by the
+/// new checker rather than for its form.
+#[test]
+fn a_certificate_over_a_box_s_content_is_the_new_checker_s_rejection() {
+    let source = include_str!("../../../../../tests/conformance/cases/prf1-neg-box-content-field-factor.wf");
+    let (active, _) = rejected(source, RuleSet::Active);
+    assert_eq!(active.kind_name(), Some("InvalidSourceProof"), "{active}");
+    let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
+    let failure = verdict.expect_err("the certificate is redundant");
+    assert_eq!((failure.rule_id(), failure.kind_name()), (Some("PRF-1"), Some("RejectedCertificate")), "{failure}");
+    assert!(failure.to_string().contains("Redundant"), "{failure}");
+    assert!(
+        made.iter().any(|(_, decision)| *decision == Decision::Decided { accepted: false }),
+        "{made:?}"
+    );
+}
+
+/// Each definition of a chain over a constant's element adds the same work to
+/// each formation that reads it, so a chain of twice the length takes about
+/// four times the work in all, and not twice as much again for each level.
+#[test]
+fn a_longer_chain_of_definitions_does_not_multiply_the_work_per_level() {
+    let work = |form: &str, length: usize| {
+        let chain = (1..=length)
+            .map(|level| format!("  define d{level} = {};\n", form.replace("D", &format!("d{}", level - 1))))
+            .collect::<String>();
+        let clauses = format!("  define d0 = table[0_u64];\n{chain}  requires n <= d{length};\n");
+        let source = program(&format!("{TABLE}{}", unit_fn("probe", "n: u64", &clauses, "")));
+        take_reads_met();
+        assert_accepted(&source, RuleSet::Draft);
+        take_reads_met()
+    };
+    for form in ["D + table[1_u64]", "iand(D, table[1_u64])"] {
+        let counts = [4, 8, 16].map(|length| work(form, length));
+        assert!(counts[0] > 0, "{form}: {counts:?}");
+        assert!(counts[1] <= 5 * counts[0] && counts[2] <= 5 * counts[1], "{form}: {counts:?}");
+    }
+}

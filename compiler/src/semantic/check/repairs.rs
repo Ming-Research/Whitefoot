@@ -108,6 +108,9 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
     })
 }
 
+/// [REF-4] a relation's range step over a base that is no run of elements.
+pub(super) const RANGE_STEP_OVER_NO_RUN: &str = "delete the range step: a relation reads the value itself, or a field, an element or a measure its type has";
+
 pub(super) mod writer_operations;
 pub(super) mod writer_ownership;
 pub(super) mod writer_references;

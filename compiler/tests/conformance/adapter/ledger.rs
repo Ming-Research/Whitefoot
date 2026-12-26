@@ -571,6 +571,16 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
     for id in &reached {
         said.push_str(&format!("  {id}\n"));
     }
+    // TEMP1946: what each line not reached reaches.
+    said.push_str("waiting ready lines:\n");
+    for entry in &ready {
+        if !reached.contains(&entry.id) {
+            let report = judge(&[*entry], &map, reach_under_draft);
+            for line in report.failures.iter().chain(&report.unsupported).chain(&report.mapped_only) {
+                said.push_str(&format!("  {}\n", line.replace('\n', " ")));
+            }
+        }
+    }
     said.push_str(&format!(
         "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's rules, \
          {} met only through the rule map; {} of {} ready lines reached\n",

@@ -240,6 +240,18 @@ impl TypeContext<'_> {
         .const_item(ty)
     }
 
+    /// Whether a range step forms a reference over a place of type `ty`
+    /// [REF-4], as the draft's table gives it; `None` for a type the table
+    /// cannot read, a type parameter among them.
+    pub(super) fn draft_range_kind(&self, ty: CheckedType) -> Option<bool> {
+        let view = PropertyView(self);
+        Resolver {
+            table: &super::super::kernel::property::TABLE,
+            types: &view,
+        }
+        .has_range_kind(ty)
+    }
+
     /// Whether a shared object's state of type `ty` changes at most once
     /// [SHARE-2], as the draft's table gives it. A type the table cannot read,
     /// a type parameter among them, may change more often.

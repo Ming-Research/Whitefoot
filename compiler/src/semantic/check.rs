@@ -63,6 +63,8 @@ pub(crate) use contradictory_contracts::questions as contract_questions;
 #[cfg(test)]
 pub(crate) use generics::take_expansion_work;
 #[cfg(test)]
+pub(crate) use relation_shadow::take_reads_met;
+#[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
 pub(super) use nominal_instances::judged as object_judgments;

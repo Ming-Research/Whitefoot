@@ -750,7 +750,7 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
 /// rejected at REL-6 at the construction, nested ones first.
 #[test]
 fn a_constant_owes_the_invariants_its_values_type_declares() {
-    let declared = "const table: Array<u64, 3> = [4_u64, 8_u64, 15_u64];
+    let declared = "const table: Array<u64, 3> =[4_u64, 8_u64, 15_u64];
 
 struct Pair {
   low: u64;
@@ -799,20 +799,20 @@ struct Two {
         ),
         (
             "Filled",
-            "Filled(cells: [1_u64, 5_u64, 3_u64], most: 5_u64)",
-            "Filled(cells: [1_u64, 5_u64, 3_u64], most: 4_u64)",
+            "Filled(cells:[1_u64, 5_u64, 3_u64], most: 5_u64)",
+            "Filled(cells:[1_u64, 5_u64, 3_u64], most: 4_u64)",
             "<= 4_u64",
         ),
         ("Fits", "Fits(size: 8_u64)", "Fits(size: 9_u64)", "9_u64 <= table[1_u64]"),
         (
             "Two",
-            "Two(first: Pair(low: 1_u64, high: 1_u64), second: [Pair(low: 0_u64, high: 1_u64), Pair(low: 6_u64, high: 7_u64)])",
-            "Two(first: Pair(low: 1_u64, high: 1_u64), second: [Pair(low: 0_u64, high: 1_u64), Pair(low: 8_u64, high: 7_u64)])",
+            "Two(first: Pair(low: 1_u64, high: 1_u64), second:[Pair(low: 0_u64, high: 1_u64), Pair(low: 6_u64, high: 7_u64)])",
+            "Two(first: Pair(low: 1_u64, high: 1_u64), second:[Pair(low: 0_u64, high: 1_u64), Pair(low: 8_u64, high: 7_u64)])",
             "8_u64 <= 7_u64",
         ),
     ];
     for (ty, holds, fails, instance) in cases {
-        let of = |value: &str| format!("{declared}const it: {ty} = {value};\n\n{MAIN}");
+        let of = |value: &str| format!("{declared}const it: {ty} = {value};\n{MAIN}");
         assert_accepted(&of(holds), RuleSet::Draft);
         let source = of(fails);
         let (failure, at) = rejected(&source, RuleSet::Draft);
@@ -820,6 +820,14 @@ struct Two {
         assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{ty}: {failure}");
         assert!(fails.contains(at), "{ty}: {at}: {failure}");
         assert!(failure.to_string().contains(instance), "{ty}: {failure}");
+        // Each change the repair names, carried out: `holds` above writes
+        // values that satisfy the invariant, and here no struct states it.
+        assert!(
+            failure.to_string().contains("write values that satisfy it, or declare the constant with a struct that states no such invariant"),
+            "{ty}: {failure}"
+        );
+        let plain = declared.lines().filter(|line| !line.starts_with("  invariant")).collect::<Vec<_>>().join("\n");
+        assert_accepted(&format!("{plain}\n\nconst it: {ty} = {fails};\n{MAIN}"), RuleSet::Draft);
     }
 }
 

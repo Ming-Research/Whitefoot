@@ -46,7 +46,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, contract_questions, draft_decisions, take_expansion_work};
+pub(crate) use check::{DraftKept, contract_questions, draft_decisions, take_expansion_work, take_reads_met};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -1185,6 +1185,14 @@ pub enum SemanticIssueKind {
     /// [REF-4] a range reference was formed over the keyed entries an entry
     /// binding names, which are entries of a table and no run of storage.
     RangeOverEntries {
+        /// Exact restructuring required by REF-4.
+        mechanical_fix: &'static str,
+    },
+    /// [REF-4] a relation writes a range step over a base whose type gives no
+    /// range kind.
+    RangeStepOverNoRun {
+        /// The base's type.
+        base: String,
         /// Exact restructuring required by REF-4.
         mechanical_fix: &'static str,
     },

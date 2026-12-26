@@ -1378,6 +1378,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     EscapingReference { mechanical_fix };
     RangeOverRing { mechanical_fix };
     RangeOverEntries { mechanical_fix };
+    RangeStepOverNoRun { base, mechanical_fix };
     MoveOutOfSlot { mechanical_fix };
     MissingDereference { mechanical_fix };
     RangeReferentUse { mechanical_fix };

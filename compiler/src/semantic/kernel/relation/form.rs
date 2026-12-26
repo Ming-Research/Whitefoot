@@ -104,6 +104,9 @@ pub(crate) enum Unanswered {
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7].
     Untyped(Untyped),
+    /// A range step over a base of this type, which gives no range kind
+    /// [REF-4].
+    Rangeless(CheckedType),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -345,6 +348,7 @@ enum FailureKind {
     Refused(Refusal),
     Preceded(&'static str),
     Untyped(Option<(CheckedType, CheckedType)>),
+    Rangeless(CheckedType),
     Unsupported(Limit),
     Malformed,
 }
@@ -385,6 +389,7 @@ impl Failure {
                     FailureKind::Untyped(Some((expected, found)))
                 }
                 Unanswered::Untyped(Untyped::Row | Untyped::Extra(_)) => FailureKind::Untyped(None),
+                Unanswered::Rangeless(base) => FailureKind::Rangeless(base),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
@@ -412,6 +417,7 @@ impl Failure {
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
             FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
+            FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
@@ -1286,6 +1292,11 @@ impl Former<'_> {
             .env
             .infix(operator, &types)
             .map_err(|answer| Failure::unselected(node, written, answer))?;
+        // The grammar of a relation writes no infix operator but the exact
+        // arithmetic, the comparisons and the domain queries [REL-1].
+        if matches!(form, CallForm::Apply { .. }) {
+            return Err(Failure::refused(node, Refusal::NotAValue));
+        }
         let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
     }
@@ -1681,15 +1692,11 @@ impl Former<'_> {
             let next = suffixes.get(position + 1).copied();
             let nodes = self.nodes;
             let offset = match self.tree().place_suffix(suffix)? {
-                // A read selects one value, and a range step selects many.
-                PlaceSuffix::Range { .. } => {
-                    return Err(Failure::refused(suffix, Refusal::NoSuchStep));
-                }
                 PlaceSuffix::Index { offset } => {
                     let sum = self.integer_atom(offset)?;
                     Some(sum.linear())
                 }
-                PlaceSuffix::Dereference | PlaceSuffix::Member(_) => None,
+                PlaceSuffix::Dereference | PlaceSuffix::Member(_) | PlaceSuffix::Range { .. } => None,
             };
             let step = self
                 .env

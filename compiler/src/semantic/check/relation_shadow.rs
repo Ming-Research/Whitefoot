@@ -470,10 +470,21 @@ impl Checker<'_, '_> {
             Some(list) => form_atoms(&tree.children_with(list, Production::Atom)?, &environment).map(|_| ()),
             None => form_with_text(premise, &environment, &mut WrittenText::default()).map(|_| ()),
         };
+        // The certificate rejects a step that does not form [PRF-1], and
+        // REF-4 is defined before it.
+        let draft = match &formed {
+            Err(FormationFailure::Rangeless { node, base }) => Some(DraftStop {
+                stop: self.rangeless(node, *base),
+                node: node.clone(),
+                earlier: &[],
+                typing: false,
+            }),
+            _ => None,
+        };
         Ok(Some(Shadow {
             formed: formed.is_ok(),
             record: None,
-            draft: None,
+            draft,
             inactive: false,
             unformed: false,
             limit: match formed {
@@ -580,7 +591,11 @@ impl Checker<'_, '_> {
             .find(|(failure, _)| failure.is_none())
             .or_else(|| formations.iter().find(|(failure, _)| limited(failure)))
         else {
-            return Ok(None);
+            let rangeless = formations.iter().find_map(|(failure, _)| match failure {
+                Some(FormationFailure::Rangeless { node, base }) => Some(self.rangeless(node, *base)),
+                _ => None,
+            });
+            return rangeless.map_or(Ok(None), Err);
         };
         self.judge_reads(
             Judged {
@@ -812,6 +827,14 @@ impl Checker<'_, '_> {
                     typing: true,
                 });
             }
+            Err(FormationFailure::Rangeless { node, base }) => {
+                return Some(DraftStop {
+                    stop: self.rangeless(node, *base),
+                    node: node.clone(),
+                    earlier: &[],
+                    typing: false,
+                });
+            }
             Err(FormationFailure::Refused { node, reason }) => (node, *reason, None),
             Err(FormationFailure::Pending(read)) => {
                 let SemanticLocation::SourceNode(node, _) = &read.read;
@@ -855,6 +878,25 @@ impl Checker<'_, '_> {
             earlier: reason.earlier_rules(),
             typing: false,
         })
+    }
+
+    /// The rejection of the range step at `node` over a base of type `base`,
+    /// which gives no range kind [REF-4].
+    fn rangeless(&self, node: &crate::NodePath, base: CheckedType) -> CheckStop {
+        let Some(at) = self.types.declarations.tree.node_with_path(node) else {
+            return SemanticCompilerFailure::InvalidCanonicalTree.into();
+        };
+        match self.types.checked_type_name(base) {
+            Ok(base) => self.types.declarations.issue_value(
+                SemanticRule::Ref4,
+                at,
+                SemanticIssueKind::RangeStepOverNoRun {
+                    base,
+                    mechanical_fix: super::repairs::RANGE_STEP_OVER_NO_RUN,
+                },
+            ),
+            Err(stop) => stop,
+        }
     }
 
     /// The rejection of the operation or the operand at `node`, whose type
@@ -1047,9 +1089,23 @@ const VALUE_ROLES: [LexicalUseRole; 3] = [
     LexicalUseRole::ProofValue,
 ];
 
+#[cfg(test)]
+thread_local! {
+    static READS_MET: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The roots and selections this thread's formations have recorded since the
+/// last call, for a test that bounds the work a chain of definitions takes.
+#[cfg(test)]
+pub(crate) fn take_reads_met() -> usize {
+    READS_MET.take()
+}
+
 impl Environment<'_, '_> {
     fn meet(&self, met: Met) {
         if let Some(all) = self.met {
+            #[cfg(test)]
+            READS_MET.set(READS_MET.get() + 1);
             all.borrow_mut().push(met);
         }
     }
@@ -1725,7 +1781,12 @@ impl Env for Environment<'_, '_> {
                 Selected::Value(ty) => Ok(StepForm::Element(self.element(ty)?)),
                 Selected::Holder { .. } => Err(unselected),
             },
-            PlaceSuffix::Range { .. } => Err(no_step),
+            // A relation reads one value, so no range step is a read of one;
+            // [REF-4] judges first whether the base has a run to select.
+            PlaceSuffix::Range { .. } => match selected {
+                Selected::Value(ty) if self.types.draft_range_kind(ty) == Some(false) => Err(Unanswered::Rangeless(ty)),
+                _ => Err(no_step),
+            },
             PlaceSuffix::Member(member) => {
                 let name = self
                     .member_name(member.field)

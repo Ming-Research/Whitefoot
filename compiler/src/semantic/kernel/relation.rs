@@ -684,6 +684,9 @@ pub(crate) enum FormationFailure {
         node: NodePath,
         operand: Option<(CheckedType, CheckedType)>,
     },
+    /// A range step over a base whose type gives no range kind, which REF-4
+    /// rejects at the step and the draft defines before [REL-5].
+    Rangeless { node: NodePath, base: CheckedType },
     /// A compiler limit, never a source verdict.
     Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler
