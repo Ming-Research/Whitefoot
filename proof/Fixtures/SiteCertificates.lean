@@ -82,7 +82,7 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("one constant written to one element, which may accumulate (#2115)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("none", false)]),
   ("a sum of a binding declared outside, which may accumulate (#2115)",
-    fill [] ["set sum = sum +% i;"] (first := ["  let sum = 0_u64;"]), [("none", false)]),
+    fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("none", false)]),
   ("an offset that is the binder's by the cases of a branch (#2138)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = i;", "} else {", "  let m = i + 0_u64;",
       "  set k = m;", "}", "if k < 64_u64 {", "  set a^[k] = i;", "}"], [("none", false)]),
@@ -97,7 +97,7 @@ def rowCode : SiteCode :=
 
 /-- What the judges separate at the certified loop's launch is apart, given that
 the derivation's answers are true (#2088, at the states #1881 describes), that
-what the row keeps apart is apart (#1992, #1967) and that the references are
+what the row keeps apart is apart (#1967) and that the references are
 well formed (#814). -/
 theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
     (parameters : SiteParametersApart rowCode env) (references : SiteReferencesHold rowCode env) :
