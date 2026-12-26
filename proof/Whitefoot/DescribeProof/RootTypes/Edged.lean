@@ -426,11 +426,15 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       obtain ⟨plain, all⟩ := binds_wanted (C := Clean prm sp src f)
         (((atomicTargets s).map (·.2)).zip (atomicBindings s pt.pos)).zipIdx made
       refine hEdge _ _ _ _ (good_mid (reads_rootless _ read) plain ?_ fun _ hc => all (fun y hy => ?_) _ hc)
-      · split at guard_
-        · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
+      · cases read : atomicGuard? s with
+        | some _ =>
+          simp +zetaDelta only [read] at guard_
+          obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
           cases e
           exact rootless_append (expr_rootless made) (rootless_one rfl)
-        · cases guard_
+        | none =>
+          simp +zetaDelta only [read] at guard_
+          cases guard_
           exact rootless_nil
       · obtain ⟨member, at_⟩ := bound_target (mem_index (x := y.1) (k := y.2) hy)
         obtain ⟨hty, sty, rty, e1, e2, e3, b, e4⟩ := X.types.atomic is _ _ member

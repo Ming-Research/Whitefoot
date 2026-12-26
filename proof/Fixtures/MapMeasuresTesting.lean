@@ -77,7 +77,7 @@ def misjudged (ps : List (String × Lowered × List String)) : List (String × L
 
 /-! ## Functions -/
 
-def retN : Node T := nd [.ret (some (.leaf (bare (B "n")))) none] []
+def retN : Node T := nd [.ret [.leaf (bare (B "n"))] none] []
 
 /-- `fn(es) writes(es) { es^[0] = Some(7); }` -/
 def fill : Body T :=
@@ -91,28 +91,28 @@ def clear : Body T :=
 
 /-- `fn(p: &u64) reads(p) { return p^; }` -/
 def fetch : Body T :=
-  { params := [("p", "u64", .ref)], row := [rowReads "p"], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (bare (via "p")))) none] []] }
+  { params := [("p", "u64", .ref)], row := [rowReads "p"], results := ["u64"],
+    nodes := [nd [.ret [.leaf (bare (via "p"))] none] []] }
 
 /-- `fn(q: &u64) reads(q) { let n = fetch(q); return n; }`, `fetch` being
 function 2. -/
 def relay : Body T :=
-  { params := [("q", "u64", .ref)], row := [rowReads "q"], locals := [("n", "u64", .own)], result := some "u64",
-    nodes := [nd [.call 2 [.ref (via "q")] [] (some "n") false] [1], retN] }
+  { params := [("q", "u64", .ref)], row := [rowReads "q"], locals := [("n", "u64", .own)], results := ["u64"],
+    nodes := [nd [.call 2 [.ref (via "q")] [] ["n"] false] [1], retN] }
 
 /-- `fn(p: &u64, y) reads(p), writes(y) { let n = p^; y^ = value; return n; }` -/
 def beside (t : T) (target : List (StepR T)) (value : Src T) : Body T :=
   { params := [("p", "u64", .ref), ("y", t, .ref)], row := [rowReads "p", rowWrites "y"],
-    locals := [("n", "u64", .own)], result := some "u64",
+    locals := [("n", "u64", .own)], results := ["u64"],
     nodes := [nd [store (via "p")] [1], nd [.assign (via "y" target) value, .scopeExit []] [2], retN] }
 
 /-- `fn(es, e) reads(es.len), writes(e) { let n = es^.len; e^ = Some(7); return n; }` -/
 def lengthBesideEntry : Body T :=
   { params := [("es", entriesTy, .ref), ("e", "Option<u8>", .ref)],
-    row := [rowReads "es" [.measure Layout.len], rowWrites "e"], locals := [("n", "u64", .own)], result := some "u64",
+    row := [rowReads "es" [.measure Layout.len], rowWrites "e"], locals := [("n", "u64", .own)], results := ["u64"],
     nodes := [nd [store (lenOf "es")] [1], nd [.assign (via "e") some7, .scopeExit []] [2], retN] }
 
-def ask (args : List (Arg T)) (writes : List (RPlace T) := []) : Ev T := .call 1 args writes (some "n") false
+def ask (args : List (Arg T)) (writes : List (RPlace T) := []) : Ev T := .call 1 args writes ["n"] false
 
 /-! ## What ends the reference [REF-2] -/
 
@@ -121,7 +121,7 @@ def across (e : List (Ev T)) (others : List (Body T) := []) (scope : List String
   line [[pick], [borrow (lenOf "picked")], e, [store (via "r")]] others [] scope
 
 /-- `fill(picked)`, whose row writes `es`. -/
-def fillPicked : List (Ev T) := [.call 1 [.ref (via "picked")] [via "picked"] none false]
+def fillPicked : List (Ev T) := [.call 1 [.ref (via "picked")] [via "picked"] [] false]
 
 -- The substituted write is of `table[keys]`, a proper prefix of the path
 -- `table[keys].len` of `r`, which it ends [REF-2, EFF-5 clause 3]. The
@@ -134,7 +134,7 @@ def fillParam : Lowered :=
   { prog := [
       { params := [("es", entriesTy, .ref)], row := [rowWrites "es"],
         locals := [("r", "u64", .ref), ("n", "u64", .own)],
-        nodes := [nd [borrow (lenOf "es")] [1], nd [.call 1 [.ref (via "es")] [via "es"] none false] [2],
+        nodes := [nd [borrow (lenOf "es")] [1], nd [.call 1 [.ref (via "es")] [via "es"] [] false] [2],
           nd [store (via "r")] [3], nd [.scopeExit [["r"], ["n"]]] [4], nd [retUnit] []] },
       fill] }
 
@@ -154,7 +154,7 @@ def fillCovered : Lowered :=
         nd [.formEntries "es" (at_ "pair" [.field 1]) (B "keys") 8] [4],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
         nd [borrow (lenOf "es")] [6],
-        nd [.call 1 [.ref (via "es")] [via "es"] none false] [7],
+        nd [.call 1 [.ref (via "es")] [via "es"] [] false] [7],
         nd [store (via "r")] [8],
         nd [.scopeExit [["pair", "keys", "es", "more", "r", "n"]]] [9],
         nd [retStatus 0] []] }, fill] }
@@ -166,7 +166,7 @@ def fillCovered : Lowered :=
 #eval expectEq "events that end a length"
   (misjudged [("fill(es) of a parameter", fillParam, ["REF-2 at node 2"]),
     ("fill(es) under a cover", fillCovered, ["REF-2 at node 7"]),
-    ("clear(&table)", across [.call 1 [.ref (B "table")] [B "table"] none false] [clear], ["REF-2 at node 4"]),
+    ("clear(&table)", across [.call 1 [.ref (B "table")] [B "table"] [] false] [clear], ["REF-2 at node 4"]),
     ("move keys", across [.init "taken" (.leaf (mv (B "keys")))], ["REF-2 at node 4"]),
     ("keys leave scope", across [.scopeExit [["keys"]]] [] ((names.map (·.1)).filter (· != "keys")),
       ["REF-2 at node 4"])]) []
@@ -186,28 +186,28 @@ walk(m, &fresh^.len, false); } return length^; }`, the self call of
 `share2-pos-entries-length-over-a-local-set-through-self-call-one-object`. -/
 def walk : Body T :=
   { params := [("m", "Map<u8>", .ref), ("length", "u64", .ref), ("more", "bool", .own)],
-    row := [rowReads "m", rowReads "length"], syms := [(9, "keys")], result := some "u64",
+    row := [rowReads "m", rowReads "length"], syms := [(9, "keys")], results := ["u64"],
     locals := [("keys", "KeySet", .own), ("fresh", entriesTy, .ref), ("n", "u64", .own)],
     nodes := [
       nd [.branch (B "more")] [1, 6],
       nd [.init "keys" (.leaf (lit twoKeys.owned))] [2],
       nd [.formEntries "fresh" (via "m") (B "keys") 9] [3],
-      nd [.call 1 [.ref (via "m"), .ref (lenOf "fresh"), .own (lit (bool false))] [] (some "n") false] [4],
+      nd [.call 1 [.ref (via "m"), .ref (lenOf "fresh"), .own (lit (bool false))] [] ["n"] false] [4],
       nd [.scopeExit [["keys", "fresh"]]] [5],
       retN,
-      nd [.ret (some (.leaf (bare (via "length")))) none] []] }
+      nd [.ret [.leaf (bare (via "length"))] none] []] }
 
 /-- `fn(es, length, more) { if more { musttail self(es, &es^.len, false); }
 return length^; }` -/
 def tail : Body T :=
   { params := [("es", entriesTy, .ref), ("length", "u64", .ref), ("more", "bool", .own)],
-    row := [rowReads "es", rowReads "length"], result := some "u64",
+    row := [rowReads "es", rowReads "length"], results := ["u64"],
     nodes := [
       nd [.branch (B "more")] [1, 3],
-      nd [.call 1 [.ref (via "es"), .ref (lenOf "es"), .own (lit (bool false))] [] none true,
+      nd [.call 1 [.ref (via "es"), .ref (lenOf "es"), .own (lit (bool false))] [] [] true,
         .scopeExit [["es", "length", "more"]]] [2],
       nd [.transfer 1 3] [],
-      nd [.ret (some (.leaf (bare (via "length")))) none] []] }
+      nd [.ret [.leaf (bare (via "length"))] none] []] }
 
 /-- `share2-pos-entries-length-reference-across-loop-rounds-one-object`,
 which returns the length bound in the last round: `second`'s. -/
@@ -216,7 +216,7 @@ def rounds : Body T :=
     row := [rowReads "m", rowReads "first", rowReads "second"], syms := [(8, "first"), (9, "chosen")],
     locals := [("chosen", "KeySet", .ref), ("before", entriesTy, .ref), ("fresh", entriesTy, .ref),
       ("length", "u64", .ref), ("seen", "u64", .own), ("more", "bool", .own), ("again", "bool", .own)],
-    result := some "u64",
+    results := ["u64"],
     nodes := [
       nd [.formRef "chosen" (via "first")] [1],
       nd [.formEntries "before" (via "m") (via "first") 8] [2],
@@ -229,7 +229,7 @@ def rounds : Body T :=
       nd [.formRef "length" (lenOf "fresh"), .formRef "chosen" (via "second")] [8],
       nd [.assign (B "more") (.leaf (bare (B "again"))), .assign (B "again") (.leaf (lit (bool false))),
         .scopeExit [["fresh"]]] [] (some 4),
-      nd [.ret (some (.leaf (bare (via "length")))) none] []] }
+      nd [.ret [.leaf (bare (via "length"))] none] []] }
 
 #eval expectEq "a length passed on, over calls and rounds"
   (uncovered [
@@ -247,9 +247,9 @@ def rounds : Body T :=
   (uncovered [
     ("by value beside the written key set",
       line [[pick], [ask [.own (bare (lenOf "picked")), .ref (B "keys")] [B "keys"]]]
-        [{ params := [("count", "u64", .own), ("ks", "KeySet", .ref)], row := [rowWrites "ks"], result := some "u64",
+        [{ params := [("count", "u64", .own), ("ks", "KeySet", .ref)], row := [rowWrites "ks"], results := ["u64"],
            nodes := [nd [.assign (via "ks") (.leaf (lit oneKey.owned)), .scopeExit []] [1],
-             nd [.ret (some (.leaf (bare (B "count")))) none] []] }], 3, 2),
+             nd [.ret [.leaf (bare (B "count"))] none] []] }], 3, 2),
     ("&picked^.len beside &picked^[0]",
       line [[pick], [ask [.ref (lenOf "picked"), .ref (entryOf "picked")] [entryOf "picked"]]]
         [beside "Option<u8>" [] some7], 3, 2),
@@ -269,7 +269,7 @@ def callMisses (e : Ev T) (f : Body T) : List String := premisesMissed (line [[p
       (beside "KeySet" [] (.leaf (lit oneKey.owned))),
     callMisses (ask [.ref (lenOf "picked"), .own (mv (B "keys"))])
       { params := [("p", "u64", .ref), ("ks", "KeySet", .own)], row := [rowReads "p"], locals := [("n", "u64", .own)],
-        result := some "u64", nodes := [nd [store (via "p")] [1], nd [.scopeExit [["ks"]]] [2], retN] }]
+        results := ["u64"], nodes := [nd [store (via "p")] [1], nd [.scopeExit [["ks"]]] [2], retN] }]
   (List.replicate 3 ["refArgsApart"])
 
 /-! ## Effect rows [EFF-2] -/
@@ -278,7 +278,7 @@ def callMisses (e : Ev T) (f : Body T) : List String := premisesMissed (line [[p
 of `es^.len`, with the effect row `row`. -/
 def readsThrough (x : String) (t : T) (row : List RowEntry) : Lowered :=
   line [[pick], [ask [.ref (if x == "ks" then B "keys" else via "picked")]]]
-    [{ params := [(x, t, .ref)], row, locals := [("n", "u64", .own), ("r", "u64", .ref)], result := some "u64",
+    [{ params := [(x, t, .ref)], row, locals := [("n", "u64", .own), ("r", "u64", .ref)], results := ["u64"],
        nodes := [nd [borrow (lenOf x)] [1], nd [store (via "r")] [2], nd [.scopeExit [["r"]]] [3], retN] }]
 
 #eval expectEq "a length read through a reference in the row"
@@ -337,7 +337,7 @@ def look : List (Ev T) := [.read (via "r")]
 /-- The writes through `r`: an exchange, an update and a call of a writer. -/
 def writers : List (Ev T × List (Body T)) :=
   [(.swap (B "x") (via "r"), []), (.update (via "r") 1 [] [], [same]),
-   (.call 1 [.ref (via "r")] [via "r"] none false, [writesParam])]
+   (.call 1 [.ref (via "r")] [via "r"] [] false, [writesParam])]
 
 #eval expectEq "writes of a length by an exchange, an update and a call, and with no reference"
   (([word 0, word 1, lenOf "picked"].flatMap fun p =>
@@ -426,7 +426,7 @@ def runWritten (t : T) (v : Owned) (runTy heldTy : T) (formed : List (Ev T)) (fa
       nodes := [
         nd [.init "w" (.leaf (lit v))] [1],
         nd formed [2],
-        nd [.call 1 [.ref (via "run")] [via "run"] none false] [3],
+        nd [.call 1 [.ref (via "run")] [via "run"] [] false] [3],
         nd [.read (via "held")] [4],
         nd [.scopeExit [["w", "whole", "run", "held"]]] [5],
         nd [retStatus 0] []] }, writesRun runTy],
@@ -505,7 +505,7 @@ def partFacts : List (Query T) := [.le 0 1, .leLen 1 (at_ "w" (seg 0)), .leLen 1
   [["REF-2 at node 3"], [], ["REF-2 at node 3"], [], []]
 
 /-- `fill(es)` in a program whose function 1 is `fill`. -/
-def fillOf (x : String) : List (Ev T) := [.call 1 [.ref (via x)] [via x] none false]
+def fillOf (x : String) : List (Ev T) := [.call 1 [.ref (via x)] [via x] [] false]
 
 /-- `picked = &table[keys]`, `also = &table[other]`, `held = p`, then a call
 that writes `also`, then a read of `held`. -/

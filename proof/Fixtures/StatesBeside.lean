@@ -1,6 +1,7 @@
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ViewsAgree
+import Whitefoot.Attempts
 
 /-!
 # Statements that open states beside their target (#2125)
@@ -41,7 +42,7 @@ open Kernel OwnFixture OwnCounter
 
 /-- A guard that reads one `Bool`. -/
 def isSet : List Held → Bool
-  | [h] => (ownedOf h).isTrue
+  | [h] => (OwnFixture.ownedOf h).isTrue
   | _ => false
 
 /-- `main` shares a `u64` as `h` and `true` as `k`, begins the statement of
@@ -163,7 +164,7 @@ def writesHere : Lowered :=
 
 /-- The block passes `&c^` to a function that writes its parameter. -/
 def writesBelow : Lowered :=
-  let L := guarded (stating head [writeTarget, [.call 1 [.ref (via "c")] [via "c"] none false]])
+  let L := guarded (stating head [writeTarget, [.call 1 [.ref (via "c")] [via "c"] [] false]])
   { L with prog := L.prog ++ [
       { params := [("p", "bool", .ref)], row := [rowWrites "p"]
         nodes := [nd [.assign (via "p") (.leaf (lit (bool false))), .scopeExit []] [1], nd [retUnit] []] }] }
@@ -316,7 +317,7 @@ open Probe.Calls (ent)
 whose handle is a `handle` and whose type is `ty`. -/
 def callsInside (handle ty : T) (value : Owned) : Both where
   low := { prog := [
-      let b := stating { beside := [("c", B "k")] } [[.call 1 [.ref (via "v"), .ref (via "c")] [via "v"] none false]]
+      let b := stating { beside := [("c", B "k")] } [[.call 1 [.ref (via "v"), .ref (via "c")] [via "v"] [] false]]
         (ty := ty)
       { b with
         locals := b.locals.map fun (x, t, m) => (x, if x == "k" then handle else t, m)
@@ -358,7 +359,7 @@ def handleThrough (seen : List PathAccess) : Both where
         nodes := [
           nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
           nd [.share "k" (.leaf (lit (bool true))) "bool"] [2],
-          nd [.call 1 [.own (mv (B "h")), .ref (B "k")] [] none false] [3],
+          nd [.call 1 [.own (mv (B "h")), .ref (B "k")] [] [] false] [3],
           nd [.scopeExit [["h", "k"]]] [4],
           nd [retStatus 0] []] },
       { params := [("cell", "Shared", .own), ("by", "Shared<bool>", .ref)]

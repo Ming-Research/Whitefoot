@@ -85,7 +85,7 @@ structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e
   made : EntryCallMade c prog r e
   passed : ArgumentsStillSelectAt c env prog r e ms p
 
-omit [TypeSys T] [Code C P] in
+omit [Code C P] in
 /-- The paths a function's covers resolve to at two of its nodes. -/
 theorem covers_alike (paths : PathsResolveByStep prog r) {fn : String} {f : Fn T K} {b : BodyView T} {i j : Nat}
     {w : Bool} {cv : CodePath} {x : String} {ts : List (StepR T)} (hf : prog.fn? fn = some f) (hb : f.body = some b)
@@ -96,7 +96,7 @@ theorem covers_alike (paths : PathsResolveByStep prog r) {fn : String} {f : Fn T
   cases eq
   exact all j hj
 
-omit [DecidableEq T] [TypeSys T] [Code C P] in
+omit [DecidableEq T] [Code C P] in
 /-- Referents that are the same select the same in the two stores that recall
 them. -/
 theorem same_referents {self : Boundary T K} {now later before : Store} {act first : ActId}

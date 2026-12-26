@@ -69,11 +69,11 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
     exact h.agrees (sub g hg) agree
   · intro g hg above ha
     exact waitsHeldAt_local (R := R) h.same h.distinct h.distinct' (h.own g (sub g hg)) (h.own above ha)
-  · rintro g hg above ha rest hs more ⟨⟨fn, j, b, a, hn, hb, hst, free⟩, ready⟩
-    refine ⟨⟨fn, j, b, a, hn, hb, hst, fun z hz valid v hv => free z hz valid v ?_⟩, fun p hp => ?_⟩
+  · rintro g hg above ha rest hs more ⟨⟨fn, j, b, a, hn, hb, hst, free⟩, ready, distinct⟩
+    refine ⟨⟨fn, j, b, a, hn, hb, hst, fun z hz valid v hv => free z hz valid v ?_⟩, fun i p hp => ?_, distinct⟩
     · rw [← h.same.root _ (h.own g (sub g hg) z.name)]
       exact hv
-    · obtain ⟨fa, ja, b', t, h1, h2, h3, position⟩ := ready p hp
+    · obtain ⟨fa, ja, b', t, h1, h2, h3, position⟩ := ready i p hp
       refine ⟨fa, ja, b', t, h1, h2, h3, ?_⟩
       have mine : ∀ w ∈ g :: rest, w ∈ frames := by
         intro w hw
@@ -84,7 +84,7 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
       have types : R.rootTy (g :: rest) y.store = R.rootTy (g :: rest) x.store :=
         stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h.same (g :: rest)
           (fun w hw => .of_all (h.own w (mine w hw)))
-      rw [types, ExitOthers.pendingPosition_same h.same (dests above ha p hp)]
+      rw [types, ExitOthers.pendingPosition_same h.same (dests above ha p (List.mem_of_getElem? hp))]
       exact position
 
 end Reads

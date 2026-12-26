@@ -50,6 +50,7 @@ abbrev leftFrames (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (
   a := o
   v := valued R m g v
   objects := objects
+  types := R.StateNamed m
 
 /-- State `o` of body `b` is what the events of frame `f`'s node leave. -/
 structure Leaves (R : Realized C P Ty) (f : Frame P) (b : Body Ty) (o : AState Ty) : Prop where

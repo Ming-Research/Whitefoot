@@ -516,6 +516,7 @@ whose target is `o`. -/
 abbrev Above (R : Realized C P Ty) (t : History) (rest : List (Frame P)) (o : ObjId) : Prop :=
   ∃ x ∈ rest, WritableAt R t x o
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Above.keep {R : Realized C P Ty} {t t' : History} {rest : List (Frame P)}
     (q : ∀ x ∈ rest, Quiet x.act t t') (o : ObjId) : Above R t rest o → Above R t' rest o
   | ⟨x, hx, open_⟩ => ⟨x, hx, open_.keep (q x hx)⟩

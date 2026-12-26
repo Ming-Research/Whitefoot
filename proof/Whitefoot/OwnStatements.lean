@@ -516,9 +516,9 @@ def handlesBegun (tc : TypeCells Ty) (b : Body Ty) (h : RPlace Ty) (g : AtomicHe
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
 update and a start, a self-tail call's as its last accesses leave them in their
-temporaries; those of a returned value; the object of a further handle, at the
-state type of the handle it is written to read; and the objects of a begun
-statement (`handlesBegun`). -/
+temporaries; those of each returned value, at the type of its result; the object
+of a further handle, at the state type of the handle it is written to read; and
+the objects of a begun statement (`handlesBegun`). -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
     List (ObjId × Ty) :=
@@ -533,7 +533,7 @@ def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram
       match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
       | some t, some h => h.typedHandles c.tc t
       | _, _ => []
-  | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
+  | .ret _ _, .ret vs => (c.body.results.zip vs).flatMap fun (t, v) => typedHandles c.tc t v
   | .handle _ h, .share o _ _ => (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
   | .atomicBegin _ h g, .atomicBegin o hd _ => handlesBegun c.tc c.body h g o hd
   | _, _ => []

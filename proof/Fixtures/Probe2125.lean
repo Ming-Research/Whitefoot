@@ -18,8 +18,18 @@ def rootT : Root → String
   | .state o => s!"state{o.2}"
   | _ => "other"
 def plT (p : Place) : String := rootT p.root ++ (if p.path.isEmpty then "" else s!"{p.path}")
+partial def ownedT : Owned → String
+  | .int b s v => s!"(int {b} {s} {v})"
+  | .unit => "unit"
+  | .handle o => s!"(handle {o.2})"
+  | .agg h t ps => s!"(agg {h} {t} {partsT ps})"
+  | _ => "other"
+where partsT : Parts → String
+  | .nil => ""
+  | .full v ps => ownedT v ++ "," ++ partsT ps
+  | .vacant ps => "_," ++ partsT ps
 def heldT : Held → String
-  | .owned v => ((reprStr v).replace "Kernel." "").replace "\n" ""
+  | .owned v => ownedT v
   | .ref q _ => "&" ++ plT q
   | _ => "range"
 def ctlT : Control (CallPoint SourcePt) → String
