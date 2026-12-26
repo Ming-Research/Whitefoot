@@ -130,7 +130,8 @@ open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedRef
 /-- The path of the target a reference variable selects at a point of a run. -/
 structure HeldPath where
   subscripts : Nat
-  saved : Bool
+  /-- Whether a loop's header gave the reference the target. -/
+  ofHeader : Bool
   /-- Whether it goes through what a reference parameter refers to. -/
   ofParameter : Bool
   /-- Whether it is of an element of a run. -/
@@ -158,7 +159,7 @@ def heldPaths {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriv
           | some (.owned (.int b s z)) =>
             (bits != 64 || (b == 64 && !s)) && typedHeld σ (.owned (.int bits false z)) (σ.int 64 false)
           | _ => false
-        { subscripts := t.path.subscripts.length, saved := t.capture.isSaved
+        { subscripts := t.path.subscripts.length, ofHeader := t.choice.isSome
           ofParameter := (st.formal? t.root).isSome
           ofRun := match t.capture with
             | .element .. => true
@@ -174,7 +175,7 @@ def pathsAlong (text : String) : Except String (List HeldPath) := do
     return heldPaths st (r.read k f) (r.value k f)
   return found.flatten
 
-/-- A literal, a loop's binder, and what a header saved of either. -/
+/-- A literal, a loop's binder, and the subscript a header gives for either. -/
 def written := program "" (lines ([four, "let r = &v[1_u64];"] ++ twice "i" ["set r^ = 9_u64;", "set r = &v[i];"] ++
   ["set r^ = 8_u64;"] ++ reads))
 
@@ -193,9 +194,9 @@ def expectCounted (what text : String) (seen : List (HeldPath → Bool)) : IO Un
     seen.all fun f => ps.any f) (pathsAlong text)
 
 #eval expectCounted "written" written
-  [fun p => p.subscripts == 1 && !p.saved, fun p => p.subscripts == 1 && p.saved]
+  [fun p => p.subscripts == 1 && !p.ofHeader, fun p => p.subscripts == 1 && p.ofHeader]
 #eval expectCounted "ofParameter" ofParameter
-  [fun p => p.ofParameter && p.subscripts == 1 && !p.saved, fun p => p.ofParameter && p.subscripts == 1 && p.saved]
+  [fun p => p.ofParameter && p.subscripts == 1 && !p.ofHeader, fun p => p.ofParameter && p.subscripts == 1 && p.ofHeader]
 #eval expectCounted "belowRun" belowRun [fun p => p.ofRun && p.subscripts == 1, fun p => !p.ofRun && p.subscripts == 1]
 
 /-- The entry of a map under a key is no element: a type with keys has none, so

@@ -204,7 +204,7 @@ theorem described_path {l : HeaderLoc} {t : RefTarget} (h : l.describes t = true
     rw [ite_eq_left hp, Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at h
     have hpre : l.path.shape <+: t.path.shape := ⟨[], by rw [List.append_nil, h.2]⟩
     obtain ⟨p1, p2, h1, h2⟩ := named_same l.path t.path k hpre hv
-    refine ⟨p1, p2, h1, h2, fun _ => ⟨h.1, ?_⟩, fun hn => nomatch hn⟩
+    refine ⟨p1, p2, h1, h2, fun _ => ⟨h.1, ?_⟩, fun hn => absurd hn (by simp)⟩
     have h3 := congrArg List.length h.2
     unfold SPath.shape at h3
     rw [List.length_map, List.length_map, h1, List.length_append, ← same_length h2, named_length] at h3
@@ -213,7 +213,7 @@ theorem described_path {l : HeaderLoc} {t : RefTarget} (h : l.describes t = true
     have hn : ¬ l.plain = true := by rw [hp]; exact Bool.false_ne_true
     rw [ite_eq_right hn, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨p1, p2, h1, h2⟩ := named_same l.path t.path k (List.isPrefixOf_iff_prefix.1 h.2) hv
-    exact ⟨p1, p2, h1, h2, fun hn => nomatch hn, fun _ => h.1⟩
+    exact ⟨p1, p2, h1, h2, fun hn => absurd hn (by simp), fun _ => h.1⟩
 
 /-! ## The value each name has at an arrival -/
 
@@ -251,26 +251,26 @@ theorem zip_unique {α β : Type} {x : α} {y y' : β} : ∀ {l : List α} {m : 
   | a :: l, b :: m, hd, h, h' => by
     rw [List.zip_cons_cons] at h h'
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
-    rcases List.mem_cons.1 h with h | h <;> rcases List.mem_cons.1 h' with h' | h'
-    · cases h
-      cases h'
+    rcases List.mem_cons.1 h with h1 | h1 <;> rcases List.mem_cons.1 h' with h2 | h2
+    · cases h1
+      cases h2
       rfl
-    · cases h
-      exact absurd (List.of_mem_zip h').1 hn
-    · cases h'
-      exact absurd (List.of_mem_zip h).1 hn
-    · exact zip_unique hd h h'
+    · cases h1
+      exact absurd (List.of_mem_zip h2).1 hn
+    · cases h2
+      exact absurd (List.of_mem_zip h1).1 hn
+    · exact zip_unique hd h1 h2
 
 theorem map_inj_mem {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup →
     ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
   | [], _, _, h, _, _, _ => absurd h List.not_mem_nil
   | c :: l, hd, a, ha, b, hb, he => by
     rw [List.map_cons, List.nodup_cons] at hd
-    rcases List.mem_cons.1 ha with rfl | ha <;> rcases List.mem_cons.1 hb with rfl | hb
-    · rfl
-    · exact absurd (List.mem_map.2 ⟨b, hb, he.symm⟩) hd.1
-    · exact absurd (List.mem_map.2 ⟨a, ha, he⟩) hd.1
-    · exact map_inj_mem hd.2 a ha b hb he
+    rcases List.mem_cons.1 ha with ha1 | ha1 <;> rcases List.mem_cons.1 hb with hb1 | hb1
+    · rw [ha1, hb1]
+    · exact absurd (List.mem_map.2 ⟨b, hb1, by rw [← he, ha1]⟩) hd.1
+    · exact absurd (List.mem_map.2 ⟨a, ha1, by rw [he, hb1]⟩) hd.1
+    · exact map_inj_mem hd.2 a ha1 b hb1 he
 
 theorem flatMap_nodup {α β : Type} {f : α → List β} : ∀ {l : List α}, (l.flatMap f).Nodup →
     ∀ a ∈ l, (f a).Nodup
@@ -278,15 +278,16 @@ theorem flatMap_nodup {α β : Type} {f : α → List β} : ∀ {l : List α}, (
   | c :: l, hd, a, ha => by
     rw [List.flatMap_cons] at hd
     obtain ⟨h1, h2, _⟩ := List.nodup_append.1 hd
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact h1
-    · exact flatMap_nodup h2 a ha
+    rcases List.mem_cons.1 ha with ha1 | ha1
+    · rw [ha1]
+      exact h1
+    · exact flatMap_nodup h2 a ha1
 
 /-- A holder has one location for a root. -/
 theorem one_location {h : HeaderInfo} {st : State σ} {nexts : List (State σ)} (ok : HeaderFormed h st nexts)
     {r : String} {ls : List HeaderLoc} (hr : (r, ls) ∈ h.summaries) {l l' : HeaderLoc} (hl : l ∈ ls)
     (hl' : l' ∈ ls) (he : l.root = l'.root) : l = l' := by
-  have h1 : (captureNames h).Nodup := (List.nodup_append.1 (List.nodup_append.1 ok.nodup).1).2.1
+  have h1 : (Extend.captureNames h).Nodup := (List.nodup_append.1 (List.nodup_append.1 ok.nodup).1).2.1
   have h2 : (h.choiceNames r ls).Nodup := flatMap_nodup h1 (r, ls) hr
   exact map_inj_mem h2 l hl l' hl' (by rw [he])
 

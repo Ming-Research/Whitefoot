@@ -313,7 +313,7 @@ theorem below_prefix (hl : StateLaws σ) {S : Store} {idx : String → Option In
       StartsInSlot σ t r := by
   have he : (p ++ s :: q).isEmpty = false := by cases p <;> rfl
   unfold placeBelow at h
-  rw [he, if_neg Bool.false_ne_true] at h
+  rw [he, ite_eq_right Bool.false_ne_true] at h
   obtain ⟨w, hw, h1⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨u, t⟩, h2, h3⟩ := Option.map_eq_some_iff.1 h1
   obtain ⟨r1, r2, t1, h4, h5, h6⟩ := walk_prefix hl p w ty u t h2
@@ -333,7 +333,7 @@ theorem below_prefix (hl : StateLaws σ) {S : Store} {idx : String → Option In
     refine ⟨⟨a.root, a.path ++ r1⟩, r2, t1, ?_, (congrArg (Place.mk a.root) (List.append_assoc _ _ _)).symm,
       h7, h6⟩
     unfold placeBelow
-    rw [if_neg hne, hw, Option.bind_some, h4]
+    rw [ite_eq_right hne, hw, Option.bind_some, h4]
     rfl
 
 /-- What a path selects lies in the part a prefix of it selects, where the
