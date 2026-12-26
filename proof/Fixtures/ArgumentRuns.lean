@@ -466,10 +466,12 @@ def Case.controlRealized (x : Case) (t : Taken) : Bool :=
     match x.nodeAt fr.point with
     | none => true
     | some (fn, i, f, b) =>
-      let dests := match ctl with
-        | .call _ _ dests _ => dests
-        | .start _ _ dest _ _ => dest.toList
-        | _ => []
+      let resultsGo := fun (dests : List Place) =>
+        resultsTo (x.real.placesAt t.before fr fn i) fr.act (b.contributes i) dests
+      let returned := match ctl with
+        | .call _ _ dests _ => resultsGo dests
+        | .start _ _ dest _ _ => resultsGo dest.toList
+        | _ => true
       let passed : Option (List (String × Held)) :=
         match ctl with
         | .call _ args _ _ => some args
@@ -490,8 +492,7 @@ def Case.controlRealized (x : Case) (t : Taken) : Bool :=
               | _, _, _ => false
         | none, none => true
         | _, _ => false
-      x.kindRealized f (b.node i) ctl && resultsTo (x.real.placesAt t.before fr fn i) fr.act (b.contributes i) dests &&
-        named
+      x.kindRealized f (b.node i) ctl && returned && named
   | _, _ => true
 
 /-- `ControlCellsStructural` of the entries: the code starts at a function with
@@ -1013,7 +1014,7 @@ realizes no such call, whose result would go to a binding of the caller
 
 /-- Cases that break a premise no case above does: a callee that goes on where
 its body does not, a member that starts at no member point, supplied code that
-returns nothing, a cover that resolves nowhere, a row that names an unknown
+goes on in its caller, a cover that resolves nowhere, a row that names an unknown
 descendant, one that names a position, and a callee that opens again the state
 it was passed. -/
 def broken : List (String × Case) :=
@@ -1021,7 +1022,7 @@ def broken : List (String × Case) :=
       { pairFn 1 "Slots<u64>" appendRow with
         body := bodyOf [node [2] (rd (par "x") :: appends (par "w")), finished, finished] } (appending 1)),
     ("MembersRealized", { memberAppends with inRun := [(1, 1), (1, 2)] }),
-    ("SuppliedCodeConfined", viaSupplied slots4 [leave]),
+    ("SuppliedCodeConfined", viaSupplied slots4 [fun _ => goTo (1, 1)]),
     ("PathsResolveByStep", { appendOnce with roots := appendOnce.roots.take 1 }),
     ("NamesNoSummary", pairOn slots4 (ent .writes "w" [.below 0 "r"] :: appendRow) (appending 1)),
     ("CoverPositionsKeptAt", pairOn slots4 (ent .reads "w" [.index "i"] :: appendRow) (appending 1)),
