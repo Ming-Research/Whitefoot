@@ -10,12 +10,14 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole_place};
-use crate::lowering::builder::{accumulator_decline_detail, payload_family_decline_detail};
+use crate::lowering::builder::{
+    accumulator_decline_detail, payload_family_decline_detail, undescribed_split_decline_detail,
+};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedFunction, CheckedPlaceListing, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace,
     CheckedResolvedStep, CheckedStatement, CheckedType,
-    FunctionPermissions, IndexedReduction, LoopActualization, LoopPermission,
+    FunctionOverlap, IndexedReduction, LoopActualization, LoopOverlap, Split,
 };
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrNewContent, IrOrigin,
@@ -85,8 +87,9 @@ pub(crate) struct FamilyOwner {
 #[derive(Clone, Copy)]
 pub(super) struct Candidate<'p> {
     pub(super) region: IrRegionId,
-    permission: &'p LoopPermission,
+    permission: &'p LoopOverlap,
     actualization: LoopActualization,
+    indexed: &'p [IndexedReduction],
     enclosing: Option<usize>,
 }
 
@@ -299,7 +302,7 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
 pub(super) fn candidates<'p>(
     function: &IrFunction,
     overlap: OverlapLowering,
-    permissions: Option<&'p FunctionPermissions>,
+    permissions: Option<&'p FunctionOverlap>,
     slots: &HashSet<BindingId>,
 ) -> Result<(Vec<Candidate<'p>>, Vec<Decline>), RewriteFailure> {
     let mut candidates = Vec::new();
@@ -323,18 +326,25 @@ pub(super) fn candidates<'p>(
         let Some(permission) = permissions
             .loops
             .iter()
-            .find(|judged: &&LoopPermission| judged.statement == *path)
+            .find(|judged: &&LoopOverlap| judged.statement == *path)
         else {
             continue;
         };
-        let Some(actualization) = permission.actualization else {
-            continue;
+        let (actualization, indexed) = match &permission.split {
+            Split::Nothing => continue,
+            Split::Undescribed => {
+                declined.push((path.clone(), undescribed_split_decline_detail()));
+                continue;
+            }
+            Split::Described {
+                actualization,
+                indexed,
+            } => (*actualization, indexed.as_slice()),
         };
         // A loop whose indexed family's root path steps below an enum
         // payload, and a reduction whose accumulator is kept in a slot, are
         // declined a split and lowered in place.
-        if permission
-            .indexed
+        if indexed
             .iter()
             .any(|family| family.root.path.iter().any(|step| matches!(step, CheckedPlaceStep::Payload { .. })))
         {
@@ -351,6 +361,7 @@ pub(super) fn candidates<'p>(
             region: IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
             permission,
             actualization,
+            indexed,
             enclosing: None,
         });
     }
@@ -421,7 +432,7 @@ fn outline_tree(
     let candidate = outlining.candidates[index];
     // Each indexed family's run, by a place the function and the chunk
     // share.
-    let indexed = outline_families(function, outlining.checked, candidate.permission, inherited)?;
+    let indexed = outline_families(function, outlining.checked, candidate.indexed, inherited)?;
     let mut nested = Vec::new();
     for inner in (0..outlining.candidates.len()).filter(|inner| outlining.candidates[*inner].enclosing == Some(index)) {
         let number = u32::try_from(nested.len()).map_err(|_| RewriteFailure::malformed())?;
@@ -462,15 +473,15 @@ struct Listed {
 fn outline_families(
     function: &mut IrFunction,
     checked: &CheckedFunction,
-    permission: &LoopPermission,
+    indexed: &[IndexedReduction],
     inherited: &[OutlinedFamily],
 ) -> Result<Vec<OutlinedFamily>, RewriteFailure> {
-    if permission.indexed.is_empty() && inherited.is_empty() {
+    if indexed.is_empty() && inherited.is_empty() {
         return Ok(Vec::new());
     }
     let places = CheckedPlaceMap::for_function(checked);
-    let mut listed = Vec::with_capacity(permission.indexed.len() + inherited.len());
-    for family in &permission.indexed {
+    let mut listed = Vec::with_capacity(indexed.len() + inherited.len());
+    for family in indexed {
         listed.push(Listed {
             family: family.clone(),
             resolved: resolved_place(family.root.root, &family.root.path, &places)?,
@@ -588,7 +599,7 @@ fn outline_families(
 /// [PAR-2] a chunk writes through a borrow of a place in scope at its loop,
 /// `scope`, only where the loop `permission` splits writes it; the chunks of
 /// the loops in it included, which lie inside the chunk.
-fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], permission: &LoopPermission) {
+fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], permission: &LoopOverlap) {
     let in_scope = |root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding));
     for instruction in outlined.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
