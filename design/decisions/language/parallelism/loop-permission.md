@@ -17,6 +17,10 @@ A counted loop in the affine-element or proved-range family may read the measure
 A counted loop may carry an `apart(i, j) { use ...; }` certificate, which the range judgment checks; a holding one admits the loop's placed writes as one more family.
 - rejected: an agent proposed making the certificate a checked assertion that the loop is permitted; the owner rejected it, because a holding certificate grants nothing beyond its family, and a permission refused for another reason is reported in the ledger, as for every loop.
 
+### decision apart-names-are-ordered
+Under the draft's rules the first name of `apart(a, b)` is the lower iteration, and a multiplied step may use a product of the body whose domain is proved where each iteration begins.
+- replaced: two names that only differ, and products formed before the loop alone, was on main; the owner changed it, because loops that fill rows of a width known only at run time would lose the parallel permission they have today, with no other form to prove it.
+
 ### decision a-failing-certificate-rejects
 A certificate that does not hold rejects the program.
 - rejected: an agent proposed falling back to sequential execution when a certificate fails; the owner rejected it, because the writer wrote the certificate to have its proof checked, and a fallback would leave a wrong proof unreported.

@@ -55,7 +55,7 @@ theorem Executing.take
   let parent := suspended st ids cells pt
   have roots := (r.quiet.store r.turn.state.roots).1
   obtain ⟨alloc, listed, extra, strands, fresh, all⟩ :=
-    startBatch (m := siteStep u f.origin) roots r.inputs batch
+    startBatch (N := Any) (m := siteStep u f.origin) roots r.inputs (fun _ _ => trivial) batch
   have a := r.allocate alloc (.noteLaunch v _ _ _) eq
   rw [r.base] at listed fresh all
   have upd : Update m n parent extra := by

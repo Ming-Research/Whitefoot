@@ -14,6 +14,10 @@ Reference validity, call interference and parallel permission share one conserva
 - replaced: Index separation only among the targets of one multi-place commit was on main; the owner changed it, because the same proof must serve reference validity, calls and statement overlap.
 - rejected: an agent proposed treating every access to one allocation as a conflict with the whole allocation; the owner rejected it, because uneven recursive partitions and rows of runtime width need independent access to disjoint parts of one block.
 
+### decision a-variant-write-keeps-other-variants-values
+Under the draft's rules, a write through one variant's payload leaves what is read through another variant unchanged, while the two places still overlap for validity and permission.
+- rejected: an agent proposed separating the payloads of two variants in the overlap relation itself; the owner rejected it, because reference validity and parallel permission would change with it and need a new proof that they are safe.
+
 ### decision different-roots-do-not-overlap
 In the draft `spec/next/`, places of different roots do not overlap, and each reference parameter's referent and each state an atomic statement opens is a root of its own.
 - rejected: an agent proposed a sentence for the opened state alone, leaving two reference parameters, and a parameter beside a constant, unstated; the owner rejected it, because it mends one place of the gap and the rule would have to change again.
