@@ -279,7 +279,7 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremis
       obtain ⟨nexts, _, _, formedIn, _⟩ := header_formed h into state
       have listed : (e, some st, eacts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
         have listed := listed_transfer (R.symbolic src) (R.derives src) (p := e) (acts := eacts)
-          (.inl ⟨_, into_listed h.reads into fun eq => by cases eq, List.mem_singleton.2 rfl⟩)
+          (.inl ⟨_, into_listed h.reads into (fun eq => by cases eq), List.mem_singleton.2 rfl⟩)
         rw [show (statesOf (R.symbolic src) (R.derives src)).lookup e = some st from state] at listed
         rw [List.append_nil]
         exact listed

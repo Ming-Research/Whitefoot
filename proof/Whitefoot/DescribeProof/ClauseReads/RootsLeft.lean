@@ -1,4 +1,5 @@
 import Whitefoot.CallReadStatements
+import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.DescribeProof.Since
 import Whitefoot.OwnProofs.LeftNode
 
@@ -93,6 +94,7 @@ theorem Retired.apart (reach : Reaches R.code R.env (Machine.start R.code) m) (h
     cases frames
   · exact gone (frameActivationsExist C P R.code R.env m s st reach found g (by rw [frames]; exact List.mem_cons_self))
 
+omit [DecidableEq Ty] in
 /-- What the counts have numbered they still have after a step. -/
 theorem allocated_step (reach : Reaches R.code R.env (Machine.start R.code) m) {from_ : StepSource}
     (step : stepAt R.code R.env m from_ = some m') (h : Allocated m act) : Allocated m' act := by
