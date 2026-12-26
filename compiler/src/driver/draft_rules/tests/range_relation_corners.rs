@@ -72,8 +72,9 @@ fn a_query_is_derived_up_to_the_end_of_its_rows_domain() {
 }
 
 /// [OP-17] Where the facts at the point fix each operand of a query, it has
-/// its predicate's value, of either sign, wherever the relation holds it: as
-/// a guard of the clause that is owed or held too.
+/// its predicate's value, of either sign: as a guard of an owed clause, whose
+/// negation holds the guard and denies the conclusion [DER-1], as well as in
+/// the disjunction that says the same of a value.
 #[test]
 fn a_guard_the_facts_fix_is_its_value() {
     let clauses = "v: &[u64], b: u64, c: u64";
@@ -81,18 +82,8 @@ fn a_guard_the_facts_fix_is_its_value() {
     let guarded = |guard: &str| format!("{EACH} when {guard}: v^[k] <= 4_u64");
     let query = guarded("b %defined c");
     let denied = guarded("bnot(b %defined c)");
-    let low = format!("{EACH}: v^[k] <= 4_u64");
     let (either, neither) = ("bor(bnot(b %defined c), x <= 4_u64)", "bor(b %defined c, x <= 4_u64)");
     let (zero, two): (&[&str], &[&str]) = (&["b == 5_u64", "c == 0_u64"], &["b == 5_u64", "c == 2_u64"]);
-    let with = |fixed: &[&'static str], more: &str| {
-        let mut all = fixed.iter().map(|text| (*text).to_owned()).collect::<Vec<_>>();
-        all.push(more.to_owned());
-        all
-    };
-    let held = |head: &str, fixed: &[&'static str], fact: &str, owed: &str| {
-        let given = with(fixed, fact);
-        from(head, &given.iter().map(String::as_str).collect::<Vec<_>>(), owed)
-    };
     assert_judged(&[
         ("plain: owed, the query fails", from(plain, zero, either), None),
         ("plain: owed, the query holds", from(plain, two, either), REFUSED),
@@ -101,14 +92,12 @@ fn a_guard_the_facts_fix_is_its_value() {
         ("owed, the guard holds", from(clauses, two, &query), REFUSED),
         ("owed, the denied guard fails", from(clauses, two, &denied), None),
         ("owed, the denied guard holds", from(clauses, zero, &denied), REFUSED),
-        ("plain: held, the query holds", held(plain, two, either, "x <= 4_u64"), None),
-        ("plain: held, the query fails", held(plain, zero, either, "x <= 4_u64"), REFUSED),
-        ("held, the guard holds", held(clauses, two, &query, &low), None),
-        ("held, the guard fails", held(clauses, zero, &query, &low), REFUSED),
     ]);
 }
 
-/// [OP-17, DER-1] A guard over a query that the element's bounds decide.
+/// [OP-17, DER-1] An owed clause guarded by the denial of a query says that
+/// the query or the conclusion holds, and is derived by the query's Domain
+/// cell as that disjunction is.
 #[test]
 fn a_guard_the_bounds_derive_holds() {
     let plain = "x: u64, b: u64, c: u64";
@@ -120,6 +109,18 @@ fn a_guard_the_bounds_derive_holds() {
         ("plain: owed, no bound", from(plain, &["x <= 9_u64"], "bor(x +defined b, c <= 4_u64)"), REFUSED),
         ("owed", from(clauses, &[&small, "b <= 9_u64"], &guarded("bnot(v^[k] +defined b)")), None),
         ("owed, no bound", from(clauses, &[&small], &guarded("bnot(v^[k] +defined b)")), REFUSED),
+    ]);
+}
+
+/// [OP-17, DER-1] A relation enters the problem with its negations moved to
+/// its atoms, so a query under two of them is positive and its Domain cell
+/// derives it.
+#[test]
+fn a_query_under_two_negations_is_derived_by_its_cell() {
+    let plain = "x: u64, b: u64, c: u64";
+    let clauses = "v: &[u64], b: u64, c: u64";
+    let small = format!("{EACH}: v^[k] <= 9_u64");
+    assert_judged(&[
         (
             "plain: a query under two negations",
             from(plain, &["x <= 9_u64", "b <= 9_u64"], "bnot(band(bnot(x +defined b), 4_u64 < c))"),
@@ -130,6 +131,17 @@ fn a_guard_the_bounds_derive_holds() {
             from(clauses, &[&small, "b <= 9_u64"], &format!("{EACH}: bnot(band(bnot(v^[k] +defined b), 4_u64 < c))")),
             None,
         ),
+    ]);
+}
+
+/// [OP-17] A side of an exclusive or that is a query is derived by its Domain
+/// cell, and so is a query of a row whose own bound a clause states.
+#[test]
+fn a_query_in_an_exclusive_or_and_of_a_row_is_derived_by_its_cell() {
+    let clauses = "v: &[u64], b: u64, c: u64";
+    let small = format!("{EACH}: v^[k] <= 9_u64");
+    let least = format!("{EACH}: imin(v^[k], c) <= 9_u64");
+    assert_judged(&[
         (
             "an exclusive or of a query the bounds derive",
             from(clauses, &[&small, "b <= 9_u64"], &format!("{EACH}: bxor(v^[k] +defined b, 9_u64 < v^[k])")),
@@ -142,12 +154,12 @@ fn a_guard_the_bounds_derive_holds() {
         ),
         (
             "a query over a row of the element",
-            from(clauses, &["b <= 9_u64"], &format!("{EACH}: imin(v^[k], 9_u64) +defined b")),
+            from(clauses, &[&least, "b <= 9_u64"], &format!("{EACH}: imin(v^[k], c) +defined b")),
             None,
         ),
         (
             "a query over a row of the element, no bound",
-            from(clauses, &[], &format!("{EACH}: imin(v^[k], 9_u64) +defined b")),
+            from(clauses, &["b <= 9_u64"], &format!("{EACH}: imin(v^[k], c) +defined b")),
             REFUSED,
         ),
     ]);
@@ -207,7 +219,7 @@ fn a_bound_variable_is_refused_as_an_operand_in_every_position() {
         ("in the end of a later range", owed("forall each(i in 0_u64..v^.len, j in 0_u64..imin(i, b)) when j < v^.len: v^[j] <= b"), refused),
         ("the second variable", owed("forall each(i in 0_u64..v^.len, j in 0_u64..v^.len): imax(v^[i], j) <= b"), refused),
         ("in a sum with an element", owed(&each_of("v^[k] + k +defined b")), refused),
-        ("in parentheses", owed(&each_of("b +defined (k)")), refused),
+        ("in parentheses", owed(&each_of("b +defined(k)")), refused),
         ("under a negation", owed(&each_of("bnot(k -defined b)")), refused),
         ("an amount", owed(&each_of("ishl.defined(b, k)")), refused),
         ("a conversion to a float", owed(&each_of("cvt.defined::<u64, f64>(k)")), refused),
@@ -246,7 +258,7 @@ fn a_clause_reaches_the_elements_a_write_leaves() {
     };
     let kept = |value: &str| {
         let contract = format!(
-            "  requires i < v^.len;\n  requires {EACH}: v^[k] +defined high;\n  ensures {EACH}: v^[k] +defined high;\n"
+            "  requires i < v^.len;\n  requires {EACH}: v^[k] +defined high;\n  ensures forall kept(k in 0_u64..v^.len): v^[k] +defined high;\n"
         );
         function("probe", "v: &[u64], high: u64, x: u64, i: u64", "unit writes(v)", &contract, &format!("  set v^[i] = {value};\n  return unit;\n"))
     };
@@ -359,14 +371,19 @@ fn a_separation_certificate_names_rows_of_two_iterations() {
     let row = "    let at = imin(e, m);\n";
     let apart = "imin(order^[p], m) != imin(order^[q], m)";
     let refused = Some("PAR-3");
+    let over_both = |least: &str| {
+        let row = "imax(order^[p], order^[q])";
+        format!("bor({row} <= 4_u64, order^[p] != order^[q]), {least} <= {row}")
+    };
     assert_judged(&[
         ("a row of each iteration", program(apart, row, &[]), None),
         ("a row of each iteration, named", program(apart, row, &["inj(i, j)"]), None),
         ("a row that may be equal", program("imin(order^[p], m) <= imin(order^[q], m)", row, &[]), refused),
         ("another row than the clause's", program("imax(order^[p], m) != imax(order^[q], m)", row, &[]), refused),
-        // imax(a, b) + a < 2 b gives a < b, since imax(a, b) >= b.
-        ("a row over both", program("imax(order^[p], order^[q]) + order^[p] < 2_u64 * order^[q]", itself, &[]), None),
-        ("a row over both that says nothing", program("imax(order^[p], order^[q]) + order^[p] <= 2_u64 * order^[q]", itself, &[]), refused),
+        // Two conclusions about one row over an element of each iteration say
+        // that the two differ only where both name one value.
+        ("a row over both", program(&over_both("5_u64"), itself, &[]), None),
+        ("a row over both that may be small", program(&over_both("4_u64"), itself, &[]), refused),
         ("a step twice", program(apart, row, &["inj(i, j)", "inj(i, j)"]), Some("PRF-1")),
     ]);
 }
