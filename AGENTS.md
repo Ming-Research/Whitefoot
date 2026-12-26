@@ -251,7 +251,8 @@ program execution.
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
   archives, the draft specification's form, its rule map and its verdict
-  ledger, the README and its translation changed together, prose
+  ledger, the table of the cases that show which events end a reference against
+  the draft and those cases, the README and its translation changed together, prose
   integrity, guidance references, the manual's size limits (an example of 20
   lines, a file of 16 KiB, the whole of 160 KiB; the owner raises them), Rust
   sources under `compiler/src/` over
@@ -367,7 +368,9 @@ program execution.
   from builds `proof.yml` kept.
   A formal Lean check whose build is estimated at 300 s or more on one machine
   builds on eight; one last job puts their products together, runs the whole
-  build and every other stage, and is the check's verdict. A waiting work's
+  build and every other stage, and is the check's verdict. In a run the engine
+  asked for, Lean's rejection of the code in one of the eight ends the check
+  without that job. A waiting work's
   check before its turn builds on one machine, to leave runners to the lots.
   A fast one estimated at 600 s or more builds on six while machines are free
   and few others are divided, and its job `proof` joins the products and judges

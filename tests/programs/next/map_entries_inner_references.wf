@@ -3,6 +3,11 @@ alias exit_status = std::process::exit_status;
 
 const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
 
+fn stored(value: u64) -> result: u64 pure {
+  doc "Returns its argument, which its signature does not say, so a test of an entry written with the result is not decided where it stands.";
+  return value;
+}
+
 fn through(entries: &Entries<ConcurrentHashMap<u64>>) -> code: u8 writes(entries) {
   doc "Holds a reference to an absent entry of the map in the first entry while two other entries of that map are made, then writes through it.";
   let a = &names[0_u64..1_u64];
@@ -21,7 +26,8 @@ fn through(entries: &Entries<ConcurrentHashMap<u64>>) -> code: u8 writes(entries
           None() => {
           }
         }
-        set first^ = Some<u64>(value: 5_u64);
+        let kept = stored(value: 5_u64);
+        set first^ = Some<u64>(value: kept);
         let read = inner^[a];
         match read {
           Some(value: seen) => {
