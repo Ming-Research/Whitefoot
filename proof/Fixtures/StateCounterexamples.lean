@@ -4969,8 +4969,8 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 def logical : RangeSource := ⟨"p^", "s", some "p"⟩
 def parentHeld : Option Held := some (.range (pl "xs").run [slot 0, slot 1])
 def childHeld : Option Held := some (.range (pl "xs").run [slot 1])
-#guard logical.relative none parentHeld (slot 1) == some [1]
-#guard (logical.relative none childHeld (slot 0)).isNone
+#guard logical.versionPath none parentHeld (slot 1) == some [1]
+#guard (logical.versionPath none childHeld (slot 0)).isNone
 #guard (logical.contents none parentHeld childHeld (some projected)).any (·.same (projV [7]))
 -- A call that writes the whole subrange takes only its slot of the
 -- returned capture, whatever the entries before it left there.
@@ -5737,7 +5737,7 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
       (entryOf "result" u64 (o 0)) := by
-  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
+  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
   · cases r <;> rfl
   · intro p hp
     apply StateProof.get?_put_apart (put_second r)
@@ -5757,6 +5757,7 @@ example (r : Bool) :
     · intro q hq
       obtain rfl := List.mem_singleton.mp hq
       cases r <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  · cases r <;> rfl
   · cases r <;> rfl
   · intro s tag h
     exact False.elim (List.not_mem_nil h)
@@ -6124,7 +6125,7 @@ def frame : RelFrame cx.toRelSetting := returnFrame cx [] (entryOf "out" u64 (o 
 theorem not_returned :
     ¬ CallReturned cx ({} : Cx) info (val a []) a a [] (entryOf "out" u64 (o 0)) := by
   intro h
-  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.1
+  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.2.1
   have hn := hk "N" _ _ rfl
   have hn' : (none : Option Held) = some (.owned (u 8)) := hn
   cases hn'
@@ -8758,7 +8759,7 @@ def env : StateSetting :=
   { cx with
     rowSlots := slotsOf
     layoutSupport := fun _ _ q => match q with
-      | .rowSlots _ => [[Layout.cap], [Layout.head]]
+      | .rowSlots _ | .segment _ => [[Layout.cap], [Layout.head]]
       | _ => [] }
 /-- One filled slot of two. -/
 def window : Owned := .agg false 0 (Parts.ofList
@@ -10164,7 +10165,7 @@ namespace Layouts
 
 def has (w : Owned) (ty : T) (s : ObservationStep) : Bool := (s.part cx w ty).isSome
 def apart (w : Owned) (ty : T) (s t : ObservationStep) : Bool :=
-  [LayoutQuery.slot 0, .slot 1, .slot 9, .measure "len", .rowSlots .all, .rowSlots .whole].all fun q =>
+  [LayoutQuery.slot 0, .slot 1, .slot 9, .segment 0, .measure "len", .rowSlots .all, .rowSlots .whole].all fun q =>
     layoutApart cx w ty s t q && layoutApart cx w ty t s q && layoutApart cx w ty s s q
 
 #guard [T.arr u64, T.wordStorage].all fun ty =>
@@ -10258,7 +10259,7 @@ def slotsGood (next : Nat) : Bool :=
 -- With `next` the slot past the last element, the setting has the law and the
 -- declared write gives the write of the length no authority.
 #guard slotsGood 2 && !Length.taken 2 (.window "next") 9 true
-#guard [LayoutQuery.slot 0, .measure "len", .rowSlots .all].all fun q =>
+#guard [LayoutQuery.slot 0, .segment 1, .measure "len", .rowSlots .all].all fun q =>
   [(RowStorage.window, SRowSelection.window "next"), (RowStorage.ring, .window "next"), (RowStorage.segments, .all)].all
     fun (w, sel) => slotsApart RowStorage.env w T.wordStorage sel (fun _ => none) q
 
@@ -10402,8 +10403,8 @@ def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : A
     (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with
   | [t] => (rowPlaces σ st v a.store w.1 t w.2).any fun qs => qs.all fun q =>
-      attributedWrite st a t.root q && placeApart st a t.root q && (!later || placeApart st a' t.root q) &&
-        ancestorsKept a.store a'.store q
+      attributedWrite st a t.root q && placeApart st a t.root q (atCall := true) &&
+        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept a.store a'.store q
   | _ => false
 
 /-- The premises of `CallReturned` for a call with no clauses, but for the
@@ -10415,8 +10416,8 @@ def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
     (later : Bool := true) : Bool :=
   info.formedIn st && st.WellFormed && WriteGaps.coveredBy st a v &&
     (callWrites σ info st.canon).all (entryReturned st v a a' later) &&
-    shownAlike σ st v a a' (callPlaces σ st info v a.store) && info.returnClauses.isEmpty &&
-    storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
+    shownAlike σ st v a a' (callPlaces σ st info v a.store) && lookupsKept st a a' (callPlaces σ st info v a.store) &&
+    info.returnClauses.isEmpty && storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
 
 /-- The places of a call's row, in its order. -/
 def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a : ArrivalAt σ) :

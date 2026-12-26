@@ -144,7 +144,7 @@ theorem put_none {s : Store} {q : Place} (h : s.holds q = true) : ∃ t, s.put q
 /-! ## The first access of a node -/
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
 
 /-- What the first access of a node is, in the state `a` it is judged at. -/
 inductive First (c : Ctx Ty) (a : AState Ty) : SAccess Ty → Prop
@@ -331,6 +331,16 @@ theorem place_first (fit : Fit c a p) (owner : ∀ x, ownRoot c p = some x → x
   · obtain rfl := Option.some.inj h
     exact .at_ nw (through_none none_) fit.parts (fun _ => owner) root
 
+/-- The same of a place read by value. -/
+theorem read_first (fit : Fit c a p) (owner : ∀ x, ownRoot c p = some x → x ∈ a.live)
+    (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x ∧ AccessKind.read = .read)
+    (h : (resolveAccesses kw c a p ++ valueRead kw c a p).head? = some sa) : First c a sa := by
+  rcases valueRead_cases kw c a p with none_ | one
+  · rw [none_, List.append_nil] at h
+    exact resolve_first fit h
+  · rw [one] at h
+    exact place_first fit owner (by simp) root h
+
 /-! ### The operands of an event -/
 
 /-- What an operand judged in the state `a` gives. -/
@@ -417,6 +427,7 @@ structure Named (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop where
   direct : DirectSlots c p
   root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x
   syms : ∀ s ∈ p.steps, ∀ i ∈ s.syms, ∀ x, c.body.syms.find? (·.1 == i) = some x → a.readable x.2 = true
+  keyed : ∀ i, .key i ∈ p.steps → ∀ x, c.body.keyVar? i = some x → KeyTyped c x
 
 theorem Named.fit (n : Named c a p) (ready : placeReady c a p) (parts : namesPart p = false) : Fit c a p :=
   ⟨ready, parts, n.direct, n.root, n.syms⟩
@@ -430,7 +441,7 @@ theorem leaf_first {l : Leaf Ty} (used : Used c a l) (named : ∀ p sp, l = .use
     have n := named p sp rfl
     have fit := n.fit ready.place parts
     cases sp with
-    | bare => exact place_first fit ready.2 (by simp) (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) h
+    | bare => exact read_first fit ready.2 (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) h
     | move =>
       refine place_first fit ready.2 (by simp) (.inl ?_) h
       rcases n.root with root | ⟨x, hx⟩
@@ -448,7 +459,10 @@ omit [DecidableEq Ty] in
 theorem leaf_quiet {l : Leaf Ty} (h : leafAccesses kw c a l = []) : ∃ v, l = .lit v := by
   cases l with
   | lit v => exact ⟨v, rfl⟩
-  | use p sp => cases sp <;> simp [leafAccesses] at h
+  | use p sp =>
+    have pos := leaf_pos kw c a p sp
+    rw [h] at pos
+    cases pos
 
 /-- Operands that make no access are literals, whose use changes nothing. -/
 theorem leaves_quiet : ∀ {ls : List (Leaf Ty)} (z : FirstEvent.Acc Ty), ls.flatMap (leafAccesses kw c a) = [] →
@@ -567,7 +581,12 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
       obtain rfl := Option.some.inj h
       exact .at_ (by simp) (through_none quiet) (no_part okp) (fun _ => rp.2)
         (np.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
-  | read p | test p _ | branch p | handle _ p =>
+  | read p =>
+    have ready := FirstEvent.access (by simpa [evStep] using clean)
+    have n := named p (by simp [Ev.places])
+    exact read_first (n.fit ready.place (no_part (by simpa [evStep] using clean))) ready.2
+      (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) h
+  | test p _ | branch p | handle _ p =>
     exact access (by simp [Ev.places]) (by simpa [evStep] using clean) h
   | atomicBegin x p g =>
     simp only [evStep, List.append_eq_nil_iff] at clean
@@ -735,7 +754,8 @@ theorem quiet_step {k : Nat} {e : Ev Ty} (h : evAccesses kw c a k e = []) (goes 
     rfl
   | storeRef => rfl
   | call f args ws d again => cases again <;> simp [Ev.endsStep, Ev.isTailCall] at goes tail
-  | init | assign | swap | read | formRef | formEntries | pop => simp [evAccesses] at h
+  | read => rfl
+  | init | assign | swap | formRef | formEntries | pop => simp [evAccesses] at h
   | _ => simp [Ev.endsStep] at goes
 
 omit [DecidableEq Ty] in
@@ -976,7 +996,7 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
     rw [hx] at this
     simp only [Option.all_some] at this
     exact this
-  refine ⟨fun p hp => ⟨no_deref (c := d.context) (typed.2.1 p hp), ?_, ?_⟩, held⟩
+  refine ⟨fun p hp => ⟨no_deref (c := d.context) (typed.2.1 p hp), ?_, ?_, ?_⟩, held⟩
   · have := roots p (List.mem_append_left _ hp)
     split at this
     · rename_i x hx
@@ -987,6 +1007,16 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
   · intro q hq i hi
     exact held i (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
+  · intro i hi x var
+    have keys := keysTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem (List.mem_append_left _ hp)
+    unfold keysTyped at keys
+    have key := List.all_eq_true.mp keys _ hi
+    have var : d.b.keyVar? i = some x := var
+    simp only [var, Option.bind_some] at key
+    split at key
+    · rename_i t decl
+      exact ⟨t, decl, key⟩
+    · cases key
 
 /-- Where the row has made the accesses of the events `pre`, and the store
 readies the next event, that event's first access is defined. -/

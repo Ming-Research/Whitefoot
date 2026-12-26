@@ -17,7 +17,7 @@ awaiting a self transfer.
 
 namespace Kernel.ReleaseOwners
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 variable {Ty : Type}
 
@@ -508,8 +508,8 @@ private theorem return_last {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : P → 
     exact ⟨pre, _, _, he⟩
 
 private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hr : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
     {h : List Owned} (hres : R.result m st f = .ok store evs (.ret h))
@@ -532,7 +532,11 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
       have ht := check_at (R := R) _ hg' hb hj ha (pre := pre) (e := .ret src ref) (post := []) he
       simp only [afterEvents, he, List.foldl_append, List.foldl_cons, List.foldl_nil] at hl
       have hp := List.all_eq_true.mp ht x hl
-      simp only [hd] at hp
+      simp only [hd, Bool.or_eq_true] at hp
+      rcases hp with hp | copy
+      case inr =>
+        have quiet := copies _ _ _ _ _ _ _ _ _ _ run hn hb hres x t v hd hv
+        simp [copyOwnsNothing, copy, hw] at quiet
       have law : LawfulCells R.tc := by
         obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
         exact hlaw
@@ -686,12 +690,14 @@ private theorem place_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat ×
 the row reaches. -/
 private theorem under_reached {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {write : Bool}
     (hu : underRow tc pr b.row write l = true) (x : String) (h : l.root = .refParam x) : b.inRow x = true := by
-  unfold underRow at hu
-  have hr := (Bool.and_eq_true_iff.mp hu).2
-  rw [h] at hr
-  obtain ⟨e, he, hw⟩ := List.any_eq_true.mp hr
-  exact List.any_eq_true.mpr ⟨e, he,
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1⟩
+  have param : ∀ {w : Bool} {p : RPlace Ty} {e : RowEntry}, entryCovers tc pr x w p e = true →
+      (e.path.param == x) = true := by
+    intro w p e hw
+    unfold entryCovers at hw
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1
+  rcases underRow_param hu h with ⟨e, he, hw⟩ | ⟨_, _, _, e, he, hw⟩
+  · exact List.any_eq_true.mpr ⟨e, he, param hw⟩
+  · exact List.any_eq_true.mpr ⟨e, he, param hw⟩
 
 private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
@@ -878,7 +884,7 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   simp only [argLocHolds, Bool.and_eq_true, Bool.not_eq_true'] at holds
   obtain ⟨⟨⟨nd, _⟩, plain⟩, _⟩ := holds
   rw [through, Bool.false_or] at plain
-  rcases place_root names entries ht nd (fun z hz => under_reached one z (root.trans hz))
+  rcases place_root names entries ht nd (fun z hz => under_reached (underRow_of_entry one) z (root.trans hz))
       (List.all_eq_true.mp plain x mem) (fun _ _ => rfl) with ok | ⟨z, hz, eq⟩
   · exact ok
   · intro act y hy
@@ -974,7 +980,11 @@ private theorem targets_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] targets_resolve
+omit [DecidableEq Ty] in
+private theorem targets_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Targets ok (valueRead kw c a p) :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
+
+attribute [local simp] targets_resolve targets_valueRead
 
 omit [DecidableEq Ty] in
 private theorem targets_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
@@ -1311,7 +1321,12 @@ private theorem consumes_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) .consume :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] consumes_resolve
+omit [DecidableEq Ty] in
+private theorem consumes_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    Targets ok (valueRead kw c a p) .consume :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
+
+attribute [local simp] consumes_resolve consumes_valueRead
 
 omit [DecidableEq Ty] in
 private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Leaf Ty)
@@ -3288,7 +3303,8 @@ including at an entry return or when the input order does not let the control
 commit. -/
 theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (graph : programReleasesOwners R.tc R.pr R.prog = true) {m : Machine P} (hr : R.Reached m)
+    (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    {m : Machine P} (hr : R.Reached m)
     {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (result : R.result m st f = .ok store evs ctl) :
@@ -3309,7 +3325,7 @@ theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
   · intro h he
     subst ctl
     have ht : ¬HasTail node := facts.route
-    refine return_quiet row frames graph hr run hn facts.body facts.atNode facts.state facts.formed
+    refine return_quiet row frames graph copies hr run hn facts.body facts.atNode facts.state facts.formed
       result facts.control ?_
     intro i _
     exact Classical.byContradiction fun hi => ht (facts.bindings.arg i hi).2
@@ -3317,7 +3333,7 @@ theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
 /-- The scope and return part of release exactly once. -/
 theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.ScopeAndReturn :=
-  fun _ row _ frames _ _ graph _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>
-    rowReleases row frames graph (Realized.reached_of_premises premises) run hn result
+  fun _ row _ frames _ _ graph copies _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>
+    rowReleases row frames graph copies (Realized.reached_of_premises premises) run hn result
 
 end Kernel

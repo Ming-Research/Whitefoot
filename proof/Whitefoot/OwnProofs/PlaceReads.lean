@@ -13,8 +13,10 @@ each of them is at a place that exists and holds a value (`resolved_there`,
 `place_itself`). Nothing is asked of other bindings and references, so the
 lemmas serve an operand, the target of a write and a place an atomic
 statement's guard reads alike, and an operand read after an earlier access
-of its event emptied another place (`gone`), as `LaterAccesses.lean` needs. That a key's byte is there is asked of the read
-itself (`key_there`). An access is admitted by the root of its place, and
+of its event emptied another place (`gone`), as `LaterAccesses.lean` needs. The
+read of a key's byte is at a place the key's reference selects (`key_there`),
+and that such a place is there is asked of the caller, who knows the reference
+valid (`keys_valid`). An access is admitted by the root of its place, and
 `Origin` says which roots there are.
 
 `place_there` is the step they share: a place resolved from a selection whose
@@ -723,10 +725,59 @@ def heldSel (s : Store) (act : ActId) (refs : List (String × Option Sel)) (x : 
 def KeyRef {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   ∃ i, .key i ∈ (writtenSteps c p).2 ∧ c.body.keyVar? i = some x ∧ holderOf c (keyPlace x) = some x
 
+theorem KeyRef.holder {Ty : Type} {c : Ctx Ty} {p : RPlace Ty} {x : String} (h : KeyRef c p x) :
+    holderOf c (keyPlace x) = some x := by
+  obtain ⟨_, _, _, through⟩ := h
+  exact through
+
+/-- The reference variable `x` names a range of primitive elements, as the
+subscript of a map does [OP-4]. -/
+def KeyTyped {Ty : Type} (c : Ctx Ty) (x : String) : Prop :=
+  ∃ t, c.body.decl? x = some (t, .ref) ∧ (c.tc.rangeElem? t).any c.tc.primitive = true
+
 /-- `x` is a reference variable the reads of `p` go through: the one `p` goes
 through itself, or one a map's key in it is read through. -/
 def Through {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   holderOf c p = some x ∨ KeyRef c p x
+
+section Keys
+variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty}
+
+/-- The judgment of the keys a place reads leaves each reference they are read
+through valid. -/
+theorem keys_valid (ok : keyRejection c a p = none) : ∀ x, KeyRef c p x → FirstEvent.Valid a.holders x := by
+  rintro x ⟨i, step, var, through⟩
+  have key : (c.body.keyVar? i).bind (fun k => placeRejection c a (keyPlace k)) = none :=
+    List.findSome?_eq_none_iff.mp ok (.key i) step
+  rw [var] at key
+  have none_ : keyRejection c a (keyPlace x) = none := by
+    unfold keyRejection
+    rw [key_below through]
+    rfl
+  exact (FirstEvent.access (Option.or_eq_none_iff.mpr ⟨key, none_⟩)).1 x through
+
+theorem access_keys (ok : accessRejection c a p = none) : ∀ x, KeyRef c p x → FirstEvent.Valid a.holders x :=
+  keys_valid (Option.or_eq_none_iff.mp ok).2
+
+theorem formation_keys (ok : formationRejection c a p = none) : ∀ x, KeyRef c p x → FirstEvent.Valid a.holders x := by
+  unfold formationRejection at ok
+  split at ok
+  · contradiction
+  split at ok
+  · contradiction
+  · exact access_keys (by assumption)
+
+/-- The place of a key's bytes is ready where the reference they are read
+through is valid. -/
+theorem key_ready {x : String} (through : holderOf c (keyPlace x) = some x) (valid : FirstEvent.Valid a.holders x) :
+    FirstEvent.Ready c a (keyPlace x) := by
+  refine ⟨fun y hy => ?_, fun y hy => ?_⟩
+  · obtain rfl := Option.some.inj (through.symm.trans hy)
+    exact valid
+  · rw [FirstEvent.no_owner (c := c) (p := keyPlace x) (by rw [through]; simp)] at hy
+    cases hy
+
+end Keys
 
 /-- What the store `s` holds of what the reads of the place `p` use, and of
 nothing else. The own-mode binding or the constant `p` is rooted at is sound,
@@ -735,7 +786,7 @@ reference variable `p` goes through holds a value, and each place it selects
 above the place `W` accessed is on the way there, unless `W` is the length of
 selected entries, which holds its number whatever is above it. Each binding a subscript of
 `p` is captured from holds a value.
-Nothing is said of the bytes a map's key selects (`key_there`). -/
+Nothing is said of the bytes a map's key selects (`resolved_there`). -/
 structure Ground {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (refs : List (String × Option Sel)) (gone : List Place) (W : Place) (p : RPlace Ty) : Prop where
   own : ∀ x t, p.root = .binding x → rt (.binding act x) = some t → c.body.isOwn x = true
@@ -819,15 +870,15 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt 
       exact .inl (ground.constant x hx)
 
 /-- The read of a byte of a map's key is at a place the key's reference
-selects, and finds the byte there. That the byte is there is part of what
-`keyHeld` asks of the read, so for this read a premise on attempted accesses
-gives what the other reads derive from the store. -/
+selects. -/
 theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List RowEvent}
-    (roots : RootsExist s) {i : Sym} {k : String} {n : Nat}
+    {i : Sym} {k : String} {n : Nat}
     (step : .key i ∈ (writtenSteps c p).2) (var : c.body.keyVar? i = some k)
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
     (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some ⟨k, i, some n⟩⟩ = true) :
-    There c s act (boundSoFar act prior) p acc.place := by
+    ∃ b es, KeyRef c p k ∧
+      RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace k) = some (.elems b es) ∧
+      heldSel s act (boundSoFar act prior) k = some (.elems b es) ∧ acc.place ∈ es := by
   simp only [accessHeld, Option.all_some] at held
   unfold keyHeld at held
   dsimp only at held
@@ -838,46 +889,35 @@ theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List
     | one q => simp [fresh] at held
     | elems b es =>
       simp only [fresh] at held
-      cases get : s.get? acc.place with
-      | none => simp [get] at held
-      | some h =>
-        cases h with
-        | owned v =>
-          cases byte : (Sparse.bytes (val i))[n]? with
-          | none => simp [get, byte] at held
-          | some w =>
-            simp only [get, byte, Bool.and_eq_true, beq_iff_eq] at held
-            have mem : acc.place ∈ es := List.mem_of_getElem? held.1
-            have plain := RowTail.fresh_noDeref fresh
-            have through : holderOf c (keyPlace k) = some k := by
-              cases h : holderOf c (keyPlace k) with
-              | none =>
-                rw [written_none h] at plain
-                exact absurd (List.mem_singleton_self _) plain
-              | some r =>
-                have root : SRoot.binding k = SRoot.binding r := (RowTail.holder_some h).2.1
-                cases root
-                rfl
-            unfold RowEdit.fresh at fresh
-            rw [RowTail.resolve_split, key_below through, List.foldl_nil] at fresh
-            simp only [RowTail.startSel, through] at fresh
-            have chosen : heldSel s act (boundSoFar act prior) k = some (.elems b es) := fresh
-            have rooted : ∀ r, (s.root? r).isSome = true → s.rootExists r = true := by
-              intro r h
-              obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
-              exact roots r v (ov_root?_mem hv)
-            exact ⟨.inr (.inr ⟨k, _, .inr ⟨i, step, var, through⟩, chosen, _, Sel.places_reach mem, rfl⟩),
-              rel_placeExists_of_get rooted get⟩
-        | ref => simp [get] at held
-        | range => simp [get] at held
+      obtain ⟨w, _, held⟩ := any_witness held
+      have mem : acc.place ∈ es := List.mem_of_getElem? (beq_iff_eq.mp (Bool.and_eq_true_iff.mp held).1)
+      have plain := RowTail.fresh_noDeref fresh
+      have through : holderOf c (keyPlace k) = some k := by
+        cases h : holderOf c (keyPlace k) with
+        | none =>
+          rw [written_none h] at plain
+          exact absurd (List.mem_singleton_self _) plain
+        | some r =>
+          have root : SRoot.binding k = SRoot.binding r := (RowTail.holder_some h).2.1
+          cases root
+          rfl
+      have chosen := fresh
+      unfold RowEdit.fresh at chosen
+      rw [RowTail.resolve_split, key_below through, List.foldl_nil] at chosen
+      simp only [RowTail.startSel, through] at chosen
+      exact ⟨b, es, ⟨i, step, var, through⟩, rfl, chosen, mem⟩
 
 /-- Each read of a place's resolution is at a place that exists and holds a
-value, where no descriptor word it reads is at or under a place of `gone`. The
-read of a key's byte needs nothing of the store (`key_there`). -/
-theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuation} {entry : Store}
+value, where no descriptor word it reads is at or under a place of `gone`, and
+where the place of a key's byte is there (`bytes`). -/
+theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuation} {entry : Store}
     {dests : List Place} {acc : Access} {prior : List RowEvent}
-    (ground : ¬ KeyByte sa → Ground c s rt act (boundSoFar act prior) gone acc.place p) (roots : RootsExist s)
-    (parts : namesPart p = false) (direct : DirectSlots c p)
+    (ground : ¬ KeyByte sa → Ground c s rt act (boundSoFar act prior) gone acc.place p)
+    (bytes : ∀ k b es, KeyRef c p k →
+      RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace k) = some (.elems b es) →
+      heldSel s act (boundSoFar act prior) k = some (.elems b es) → acc.place ∈ es →
+      sa.locs = resolve a (keyPlace k) → s.placeExists acc.place = true ∧ s.holds acc.place = true)
+    (roots : RootsExist s) (parts : namesPart p = false) (direct : DirectSlots c p)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (beside : ∀ ls m w, sa = wordRead ls (p.take m) w → (∃ e, p.steps[m]? = some e ∧ e.isSlot = true) →
       ∀ g ∈ gone, g.covers acc.place = false)
@@ -986,9 +1026,12 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
               cases eq
             exact bound (congrArg SAccess.locs h) ((ground plain).syms _ ms i (by simp [StepR.syms]) y found)
           · obtain ⟨_, _, eq⟩ := List.mem_map.mp h
+            have locs := congrArg SAccess.locs eq.symm
             rw [← eq] at held
-            exact key_there roots (by rw [written]; exact List.mem_of_getElem? hs)
+            obtain ⟨b, es, ref, fresh, sel, within⟩ := key_there (p := p) (by rw [written]; exact List.mem_of_getElem? hs)
               (by simp [Body.keyVar?, found]) held
+            exact ⟨.inr (.inr ⟨_, .elems b es, .inr ref, sel, _, Sel.places_reach within, rfl⟩),
+              bytes _ b es ref fresh sel within locs⟩
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
         rcases inside with h | h | h <;> exact word rfl _ _ h

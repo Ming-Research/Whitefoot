@@ -16,6 +16,7 @@ pub(crate) mod kernel;
 mod loop_permission;
 pub(crate) mod model;
 mod obligations;
+pub(crate) mod overlap;
 pub(crate) mod permission;
 mod permission_ledger;
 mod place_graph;
@@ -46,7 +47,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, draft_decisions, take_expansion_work};
+pub(crate) use check::{DraftKept, contract_questions, draft_decisions, take_expansion_work, take_reads_met};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -62,15 +63,10 @@ pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definit
 #[cfg(test)]
 pub(crate) use analysis_form::AnalysisInputs;
 
-/// The permission table the overlap lowering reads. It is the same table the
-/// ledger renders; nothing derives a second judgment from it.
-pub(crate) use permission::FunctionPermissions;
-
-/// One counted loop's [PAR-2] verdict and, where the loop is permitted and
-/// eligible, the two identities actualizing it needs. Lowering reads these; it
-/// never derives a verdict of its own from them.
-pub(crate) use loop_permission::{
-    IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
+/// The table the overlap lowering reads, whichever checker permits.
+pub(crate) use overlap::{
+    ConditionalCall, FunctionOverlap, IndexedCall, IndexedFamilyKind, IndexedReduction,
+    LoopActualization, LoopCombine, LoopOverlap, ProgramOverlap, Site, Split, conditional_call,
 };
 
 pub(crate) use model::{
@@ -1188,6 +1184,14 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by REF-4.
         mechanical_fix: &'static str,
     },
+    /// [REF-4] a relation writes a range step over a base whose type gives no
+    /// range kind.
+    RangeStepOverNoRun {
+        /// The base's type.
+        base: String,
+        /// Exact restructuring required by REF-4.
+        mechanical_fix: &'static str,
+    },
     /// [WIN-3] a move out of a window slot or an array element.
     MoveOutOfSlot {
         /// Exact restructuring required by WIN-3.
@@ -1724,9 +1728,11 @@ pub enum SemanticIssueKind {
     /// their establishment point, so every goal a caller submits would
     /// discharge from that contradiction alone.
     ContradictoryPublishedRelations {
-        /// The two clause relations whose conjunction is unsatisfiable, as
-        /// rendered from the declared templates.
+        /// The clauses whose conjunction is unsatisfiable, as written.
         relations: Vec<String>,
+        /// The result's variant the clauses are contradictory in, where the
+        /// new checker judged the contract and a clause is routed.
+        route: Option<String>,
         /// The restructuring this contract needs.
         mechanical_fix: &'static str,
     },
@@ -1978,6 +1984,9 @@ pub enum UnsupportedSemanticFeature {
     RecursiveNominalLayout,
     /// An ownership-state join not yet covered by the selected finite rule.
     OwnershipJoin,
+    /// A relation or a route of the draft's rules that the active formation
+    /// has no form of.
+    RelationForm,
     /// An OP-1 family outside the implemented scalar and nominal-tag families.
     OperationFamily,
     /// A range derivation whose exact arithmetic [RANGE-3] leaves the
@@ -2004,6 +2013,10 @@ pub enum UnsupportedSemanticFeature {
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,
+    /// Whether the requirements of a contract are contradictory without its
+    /// postconditions [CALL-6]: the clauses the checker reads are contradictory
+    /// together, and there is a requirement it does not read.
+    ContractConsistency,
     /// A place a call or a reference's preservation compares that the new
     /// checker's state cannot name [EFF-5, OP-11, REF-2]. The rules give every
     /// such place, so reaching here is a checker gap.
@@ -2012,10 +2025,10 @@ pub enum UnsupportedSemanticFeature {
     /// that neither checker judges: the new checker leaves the function to the
     /// active one, which has no record of it.
     UnjudgedTypeInvariant,
-    /// Under the draft's rules, a constant whose type declares an invariant the
-    /// active checker has no form of: one of a generic struct, or of a relation
-    /// wider than TYPE-11's comparison. The new checker judges no constant.
-    UnjudgedConstantInvariant,
+    /// Under the draft's rules, a contract clause, a definition or an
+    /// invariant that only the new checker judges, where that checker has no
+    /// form of it yet or does not decide the function that rests on it.
+    UnjudgedClause,
     /// Under the draft's rules, a loop's separation certificate [PAR-3] that
     /// the new checker neither holds nor rejects: a fact or a form of it is one
     /// the checker cannot judge yet.

@@ -627,8 +627,9 @@ impl<'unit> Checker<'_, 'unit> {
         // about the callee's row reaching the updated place, and the target
         // argument's own by-value contribution is exactly the overlap
         // [EFF-5] would otherwise report against that row.
-        let atomic_target =
-            self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
+        if let Some(first) = argument_atoms.first() {
+            self.check_atomic_update_row(node, *first, &substituted, bindings)?;
+        }
         let after_take = self.judge_update_reference_uses(&call, bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
@@ -839,10 +840,13 @@ impl<'unit> Checker<'_, 'unit> {
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
             self.record_held_write(node, &entry.place);
         }
+        let taken_from = self
+            .body
+            .taken_update_base(self.types.declarations.tree.path(node)?);
         self.types.invalidate_call_references(
             node,
             &substituted,
-            atomic_target.as_ref(),
+            taken_from,
             bindings,
         )?;
         self.types
@@ -1020,37 +1024,23 @@ impl<'unit> Checker<'_, 'unit> {
     /// admitted [EFF-5]; a row that does is a hard error citing OP-12 at the
     /// complete `call`, carrying that substituted path."
     ///
-    /// The update is recognized from the two halves the two rules hold: the
-    /// enclosing `set` knows its target place and has already checked the
-    /// callee's result condition [`atomic_update_target`], and this call
-    /// knows whether its first argument is that very place. The row's reach
+    /// The enclosing `set` knows its target place, has already checked the
+    /// callee's result condition and knows whether the first argument is that
+    /// very place [`atomic_update_target`]. The row's reach
     /// is the substituted row itself, so no formal path is read twice and
     /// nothing here inspects the callee's body.
     fn check_atomic_update_row(
         &self,
         node: NodeId,
-        actual_paths: &[Places],
+        first: NodeId,
         entries: &[SubstitutedEntry],
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Option<ResolvedPlace>, CheckStop> {
-        let Some(target) = self
-            .body
-            .atomic_update_target(self.types.declarations.tree.path(node)?)
-        else {
-            return Ok(None);
+    ) -> Result<(), CheckStop> {
+        let call = self.types.declarations.tree.path(node)?;
+        let Some(target) = self.body.atomic_update_target(call, first) else {
+            return Ok(());
         };
-        // "where the first argument of the call is the target place itself":
-        // the target enters `f` by value, so its actual names exactly one
-        // place and that place is the target.
-        let Some(first) = actual_paths.first().and_then(Places::single) else {
-            return Ok(None);
-        };
-        // Both are resolved before any effect of the call, so equal offset
-        // terms denote one value.
-        if first.term_identity() != target.clone().term_identity() {
-            return Ok(None);
-        }
-        let updated = self.types.places.one(&target);
+        let updated = &target.members;
         let reaches = |meeting: Meeting| meeting.may_be_prefix(true);
         for entry in entries {
             // The target argument's own by-value contribution is the update's
@@ -1061,27 +1051,27 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             let reached = entry.place.pairs(
-                &updated,
+                updated,
                 &Comparison::prefix(Known::OneState),
                 Side::Left,
                 reaches,
                 true,
                 Listing::Rejection,
             );
-            let Some((reached, _)) = reached.first() else {
+            let Some((reached, target)) = reached.first() else {
                 continue;
             };
             return self.types.declarations.issue_node(
                 SemanticRule::Op12,
                 node,
                 SemanticIssueKind::AtomicUpdateReachesTargetPrefix {
-                    target: self.types.render_resolved_place(&target, bindings)?,
+                    target: self.types.render_resolved_place(&target.path.place, bindings)?,
                     effect: self.types.render_resolved_place(&reached.path.place, bindings)?,
                     mechanical_fix: "declare a row that reaches no prefix of the updated place: reading anything and writing storage disjoint from it is admitted, and an update whose callee must reach the place is written as ordinary statements instead",
                 },
             );
         }
-        Ok(Some(target))
+        Ok(())
     }
 
     /// [EFF-5] clause 1: two compared effects on overlapping paths where at
@@ -1661,10 +1651,11 @@ impl<'unit> TypeContext<'unit> {
         &self,
         node: NodeId,
         entries: &[SubstitutedEntry],
-        atomic_target: Option<&ResolvedPlace>,
+        taken_from: Option<DeclarationId>,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         for entry in entries.iter().filter(|entry| entry.access.writes()) {
+            let updated = taken_from.filter(|_| entry.takes_the_target());
             let event = if matches!(entry.access, EntryAccess::Consume) {
                 // [OP-12] the recognized first argument is not an ordinary
                 // move out of `p`: its old value enters the call and its
@@ -1673,9 +1664,7 @@ impl<'unit> TypeContext<'unit> {
                 // while references below `p` still die under [REF-2]'s
                 // proper-prefix write rule. Every other consuming argument
                 // retains the ordinary move invalidation, including equality.
-                if entry.argument == 0 && atomic_target
-                        .is_some_and(|target| entry.place.single().as_ref() == Some(target))
-                {
+                if updated.is_some() {
                     InvalidationEvent::CallWrite
                 } else {
                     InvalidationEvent::PrefixMoved
@@ -1683,6 +1672,16 @@ impl<'unit> TypeContext<'unit> {
             } else {
                 InvalidationEvent::CallWrite
             };
+            // [OP-12] the target is located once, at the first argument, and
+            // the update writes at or below the path of the reference it is
+            // written from. So that write does not end the reference before
+            // the commit, also where it may name a place and one inside it;
+            // the commit then writes each place it may name [REF-1].
+            let kept = updated.and_then(|declaration| {
+                let reference = bindings.get(&declaration)?.reference.as_ref()?;
+                let state = (reference.validity.clone(), reference.preservations.clone());
+                Some((declaration, state))
+            });
             self.invalidate_references_with_separation(
                 bindings,
                 &entry.place,
@@ -1692,6 +1691,13 @@ impl<'unit> TypeContext<'unit> {
                     event: CheckedReferenceEvent::Call(entry.stated.clone()),
                 }),
             )?;
+            if let Some((declaration, (validity, preservations))) = kept
+                && let Some(local) = bindings.get_mut(&declaration)
+                && let Some(reference) = &mut local.reference
+            {
+                reference.validity = validity;
+                reference.preservations = preservations;
+            }
         }
         Ok(())
     }
@@ -1963,7 +1969,7 @@ impl<'unit> TypeContext<'unit> {
                         GoalProjection::Subscript(index.captured.goal_identity())
                     }
                     CheckedSegmentSelect::Page(index) => GoalProjection::Page(index.captured),
-                    CheckedSegmentSelect::All(range) => GoalProjection::Range(*range),
+                    CheckedSegmentSelect::All(range) => GoalProjection::Range(range.goal_identity()),
                 });
                 admission
             }

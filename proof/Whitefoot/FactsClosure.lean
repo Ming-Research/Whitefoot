@@ -113,7 +113,7 @@ theorem stepArrivals_congr {a a' b b' : Machine P} (ha : a.strands = a'.strands)
   rw [ha, hb, he]
 
 /-- The records after arrivals read the machine's store only. -/
-theorem arrivalsInto_store [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+theorem arrivalsInto_store [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
     {w : ArrivalState P} {as : List (StepArrival P)} {m m' : Machine P} (h : m.store = m'.store) :
     arrivalsInto joinOf preds opens w as m = arrivalsInto joinOf preds opens w as m' := by
   unfold arrivalsInto arrivalStep

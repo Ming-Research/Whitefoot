@@ -196,9 +196,12 @@ chapters names `ordered` or `noMember`, but what gives a field may.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
   from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
   gives from `holds`.
+- `ContextPremises.facts` (`LaunchFactsHold`) says that the state's answers
+  are true at each launching machine, which takes that no machine before it
+  has a race, and `racesExcluded` proves that from `facts`.
 
-Each says of a whole execution what the other needs only of the machines
-before it. So both have to be given together, machine by machine, by one
+Each says of a whole execution what another needs only of the machines
+before it. So they have to be given together, machine by machine, by one
 induction on the execution, and `ProvesHolds` needs a form that speaks of the
 machines up to one. The composition is proved as it is stated; what is missing
 is a way to give these premises for a program, which #1967 owes. Until then a
@@ -241,7 +244,7 @@ Three boundaries go with these statements.
 
 | Premise | What gives it | Owner |
 | --- | --- | --- |
-| `separation` | `SeparationSound`: L9 for the derivation, L10 for a certificate's steps | #508 |
+| `separation` | `launchesSeparate`, from the conditions of [2067.md](S5-PREMISES/2067.md#new-rows) | proved; the conditions, as there |
 | `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
 | `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
 | `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
@@ -277,7 +280,7 @@ execution gives the in-order result take them (`HandlesFaithful`,
 | --- | --- | --- |
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
-| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848 or #762; #1872 for a function's call in an atomic statement's guard, which stops with a reason listed under #1848 and is not part of that item |
+| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1872 or #762 |
 | `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So

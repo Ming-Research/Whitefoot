@@ -1,0 +1,22 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: One arm gives the owner away.";
+  let w = move start;
+  let r = &w.n;
+  let v = if fresh.n == 0_u64 {
+    release::<Cell>(value: move fresh);
+    give move w;
+  } else {
+    release::<Cell>(value: move w);
+    give move fresh;
+  }
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.CallFill
+import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.RowEditAccess
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.RowEstablished
@@ -37,8 +38,8 @@ the row's last boundary). `rowEventsAgreeShared_of_open` passes it to
 A restoration never meets a hole at a storage's slots component, where a
 value's fit (`fitsF`) and a place's (`exemptUnder`) exempt different slots:
 the storage's fit requires its slots component to hold an aggregate, and a
-pending destination is a binding, holds nothing or holds a primitive's value
-(`RowOwners.dest_holds`).
+pending destination is a binding, holds nothing or is a copied update target
+(`RowOwners.dest_holds`), which is at no slots component (`copied_slots`).
 -/
 
 namespace Kernel
@@ -205,29 +206,6 @@ theorem child_hole2 {L : List Place} {c : Place} {i j : Nat} (h : c.below [i, j]
   rw [List.drop_left]
 
 /-! ## Values in the store -/
-
-theorem holds_of_below {s : Store} {x : Place} {r : Path} (h : s.holds (x.below r) = true) :
-    s.holds x = true := by
-  cases r with
-  | nil => simpa [below_nil] using h
-  | cons i rest =>
-    obtain ⟨xr, xp⟩ := x
-    unfold Store.holds at h ⊢
-    cases hr : s.root? xr with
-    | none => cases xp <;> simp [Place.below, Store.get?, hr] at h
-    | some hd =>
-      cases hd with
-      | ref _ => cases xp <;> simp [Place.below, Store.get?, hr] at h
-      | range _ _ => cases xp <;> simp [Place.below, Store.get?, hr] at h
-      | owned v0 =>
-        cases xp with
-        | nil => simp [Store.get?, hr]
-        | cons y ys =>
-          simp only [Place.below, List.cons_append, Store.get?, hr] at h ⊢
-          rw [← List.cons_append, ov_at?_append] at h
-          cases hv : v0.at? (y :: ys) with
-          | none => simp [hv] at h
-          | some _ => simp
 
 /-- Whether a value is one a storage's slots component holds: a window's
 aggregate of slots or a map's sparse entries. -/
@@ -1344,11 +1322,10 @@ theorem word_head_same (law : LawfulCells tc) {s : Store} {q : Place} {K : List 
   | agg | keyed => simp [prim] at fits
   | _ => exact ⟨_, value, fun b h => by cases h; rfl⟩
 
-/-- A value of the word's type fits it whatever the holes are. -/
-theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Place} (L : List Place)
-    (fit : holdsFitExcept tc s tc.word q K = true) (no : (exemptUnder q K).contains [] = false) :
-    holdsFitExcept tc s tc.word q L = true := by
-  have prim : tc.primitive tc.word = true := law.word_primitive
+/-- A value of a primitive type fits it whatever the holes are. -/
+theorem primitive_fit_any (law : LawfulCells tc) {s : Store} {t : Ty} {q : Place} {K : List Place} (L : List Place)
+    (prim : tc.primitive t = true) (fit : holdsFitExcept tc s t q K = true)
+    (no : (exemptUnder q K).contains [] = false) : holdsFitExcept tc s t q L = true := by
   obtain ⟨v, value, fits⟩ := holdsFit_get fit no
   refine holdsFit_mk (k := v.size + 1) value ?_
   simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at fits
@@ -1356,6 +1333,12 @@ theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Pl
   | agg | keyed => simp [prim] at fits
   | handle => simp [law.primitive_not_handle _ prim] at fits
   | _ => simp [fitsF, prim]
+
+/-- `primitive_fit_any` of the word's type. -/
+theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Place} (L : List Place)
+    (fit : holdsFitExcept tc s tc.word q K = true) (no : (exemptUnder q K).contains [] = false) :
+    holdsFitExcept tc s tc.word q L = true :=
+  primitive_fit_any law L law.word_primitive fit no
 
 /-- A place of a valid reference's selection that lies in its activation is
 under a location rooted at the binding it lies in: a reference parameter's
@@ -1686,6 +1669,18 @@ theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
         rw [hT]
       | ref => simp [hdx] at hT
 
+/-- A copied update target is no storage's slots component: such a component
+has no address, and what the target holds is at one or fits a primitive type
+(`RowOwners.Copied.placed`). -/
+theorem copied_slots {d : RowDone C P Ty} {q c : Place} {p : RPlace Ty} {t u e : Ty}
+    (copied : RowOwners.Copied d q p t) (eq : q = c.below [Layout.slots])
+    (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) c = some u)
+    (el : d.R.tc.elem u = some e) {w : Owned} (value : d.store.get? q = some (.owned w)) : slotsPart w = false := by
+  rcases copied.placed with primitive | typed
+  · exact slotsPart_of_primitive primitive (copied.value w value).1
+  · rw [eq, slots_untyped address el] at typed
+    cases typed
+
 /-- One place a valid reference selects at a row's end fits the type its
 typed address gives, but at the holes of the row's end. -/
 theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
@@ -1889,17 +1884,17 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
             rw [hxo] at hxc
             have := congrArg (fun z : Place => z.path.length) hxc
             simp [Place.below] at this
-      · -- a hole is a binding, holds nothing, or holds a primitive's value
-        -- (`RowOwners.dest_holds`), never a slots component's value
-        intro z hz c _ _ qc hzc _ _ w hget
+      · -- a hole is a binding, holds nothing, or is a copied target
+        -- (`RowOwners.dest_holds`), which holds no slots component's value
+        intro z hz c _ _ qc hzc address el w hget
         rcases end_hole d.toRowContext h.name hz with hD | ⟨o, ho⟩
-        · rcases RowOwners.dest_holds d hD with ⟨y, hy⟩ | hnone | ⟨t, hpr, hfv⟩
+        · rcases RowOwners.dest_holds d hD with ⟨y, hy⟩ | hnone | ⟨_, _, copied⟩
           · rw [hy] at hzc
             have := congrArg (fun z : Place => z.path.length) hzc
             simp [Place.binding, Place.below] at this
           · rw [hnone] at hget
             cases hget
-          · exact slotsPart_of_primitive hpr (hfv _ hget)
+          · exact copied_slots copied hzc address el hget
         · rw [ho] at hzc
           have := congrArg (fun z : Place => z.path.length) hzc
           simp [Place.below] at this

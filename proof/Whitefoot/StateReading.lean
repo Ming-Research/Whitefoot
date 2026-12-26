@@ -44,9 +44,44 @@ def bindingRoots (f : SourceFn) : List String :=
         (if s.stmt.prod == "for_stmt" then countedCaptures pos else [])
     | none => []
 
+/-- The type of a name a clause reads: one of `names`, or a named constant or
+const generic [REL-5]. -/
+def namesTy (σ : RelSetting) (names : List (String × σ.Ty)) (x : String) : Option σ.Ty :=
+  match names.lookup x with
+  | some ty => some ty
+  | none => (σ.constant x).map (·.1)
+
+/-- The names a postcondition's route binds, each with the type of the payload
+field it stands for, `result` being the result's type [REL-3]. -/
+def Route.names (σ : RelSetting) (result : Option σ.Ty) (rt : Route) : List (String × σ.Ty) :=
+  rt.binds.filterMap fun b =>
+    (result.bind fun ty => σ.payloadField ty rt.variant b.field).map fun p => (b.bound, p.2)
+
+/-- A contract with each last step of a read that names a measure read as one
+(`Stated.measures`). The names of its clauses have the types of the
+function's signature: its parameters `params`, its result, in the
+postconditions alone, and what a route binds. -/
+def Contract.measures (σ : RelSetting) (params : List (String × σ.Ty)) (result : Option σ.Ty) (c : Contract) :
+    Contract :=
+  { c with
+    requires := c.requires.map (Stated.measures σ (namesTy σ params))
+    ensures := c.ensures.map fun e =>
+      let routed := match e.route with
+        | some rt => rt.names σ result
+        | none => []
+      let names := routed ++ params ++ (result.map fun ty => (c.result, ty)).toList
+      { e with body := e.body.measures σ (namesTy σ names) } }
+
 section Types
 
 variable {σ : StateSetting}
+
+/-- The contract a function's declaration writes, its measures read by the
+types with which the function is entered and declared. -/
+def readContract (sp : SourceStateParams σ) (decl : Tree) : Option Contract :=
+  (writtenContract decl).bind fun c => (sp.entry (readFn decl)).map fun sig =>
+    c.measures σ.toRelSetting (sig.params.map fun (x, ty, _) => (x, ty))
+      ((sp.declared (readFn decl).name).map (·.resultTy))
 
 /-- A header invariant with each last step that names a measure read as one
 (`Rel.measures`). -/
@@ -64,6 +99,59 @@ def ProofUse.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Proof
 def LocalInvariant.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (i : LocalInvariant) : LocalInvariant :=
   { i with rel := i.rel.measures σ tyOf, certificate := i.certificate.map (·.map (ProofUse.measures σ tyOf)) }
 
+/-! ## The invariants of a body [REL-1, STATE-5] -/
+
+/-- Each binding of a function by its key, with the type the source fixes: a
+parameter's its entry's, any other's its form's (`introduced`). These are the
+types `TypesRead.expressions` gives the bindings. -/
+def bindingTypes (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn) :
+    List (String × Option σ.Ty) :=
+  (((sp.entry f).map (·.params)).getD []).map (fun (x, ty, _) => (x, some ty)) ++
+    (statementsOf f).flatMap fun (pos, s) => introduced prm sp src f pos s
+
+/-- The type of a name a relation in a function's body reads, `scope` being the
+bindings in scope there by source name: its binding's, or a named constant's
+or const generic's where no binding has the name [REL-5]. -/
+def scopeNameTy (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn)
+    (scope : List (String × String)) (x : String) : Option σ.Ty :=
+  match scope.lookup x with
+  | some key => ((bindingTypes src prm sp f).lookup key).join
+  | none => (σ.constant x).map (·.1)
+
+/-- The bindings in scope at the header of the loop `s0` at `pos`: a counted
+loop's binder, then those in scope at the loop [GRAM-13, STATE-5]. -/
+def headerScope (f : SourceFn) (pos : SPos) (s0 : Tree) : List (String × String) :=
+  boundIn s0 0 (pos ++ [0]) ++ scopeAt f pos
+
+/-- Each loop's header has the invariants it writes, their measures read by the
+types of the names in scope there. -/
+def HeadersRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∃ hs : List HeaderInvariant,
+    (x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant = some hs ∧
+      sp.headerInvariants f x.1 =
+        hs.map (HeaderInvariant.measures σ.toRelSetting (scopeNameTy src prm sp f (headerScope f x.1 x.2)))
+
+/-- A statement is a local invariant exactly where it is written as one, its
+measures read by the types of the names in scope there. -/
+def LocalsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
+    if x.2.stmt.prod = "invariant_stmt" then
+      ∃ i : LocalInvariant, RelRead.localInvariant x.2.stmt = some i ∧
+        sp.localInvariant f x.1 = some (i.measures σ.toRelSetting (scopeNameTy src prm sp f (scopeAt f x.1)))
+    else sp.localInvariant f x.1 = none
+
+/-! ## The operation table's queries -/
+
+/-- A setting's domain queries are the operation table's [REL-1, OP-17], where
+`ownTy` gives the operation table's type of a type of the setting: its integer
+types and the types it names are the table's, and a query's value at types and
+values is the table's row's at the same. -/
+structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop where
+  ints : ∀ (bits : Nat) (signed : Bool), ownTy (σ.int bits signed) = some (.int bits signed)
+  named : ∀ {n : String} {T : σ.Ty} {t : Ty}, σ.named n = some T → ownTy T = some t → numTyNamed? n = some t
+  value : ∀ {q : String} {ts tys : List σ.Ty} {vs : List Val} {v : Val}, σ.rowValue q ts tys vs = some v →
+    ∃ ts' tys', ts.mapM ownTy = some ts' ∧ tys.mapM ownTy = some tys' ∧ opRowValue q ts' tys' vs = some v
+
 /-! ## The condition -/
 
 /-- The parameters and the setting of a symbolic code are read from the
@@ -79,14 +167,20 @@ named constants hold at the start of an execution.
   resolves to an operation [CALL-6, OP-7].
 - `occurrence`, `always`: what `rowReading` says of an act is the table's
   occurrence at the operands' types, or a row that has a result at every value
-  of the operands' types.
+  of the operands' types; and a domain atom over the same operands is the
+  table's query of them (`QueriesRead`).
+- `lengths`: a count up to a value a `u64` has is a value of `u64`, so that a
+  run's length is one wherever an offset or an endpoint is past it [REF-4].
 - `derived`, `functions`, `keys`, `functionKeys`: each declaration is an item
   of a tree its record derives [GRAM-2], each function is a declaration's
   reading, and no two functions and no two bindings of one function have one
   key.
 - `entry`, `contract`, `declared`: each function is entered with its declared
-  parameters, by value or by reference, and its written contract, and a call
-  of it reads the same [FN-1, REL-3, CALL-6].
+  parameters, by value or by reference, and its written contract, each measure
+  the contract names read as one by the types of the signature and the named
+  constants (`readContract`) [TYPE-12]; a function of one result is declared,
+  which gives the result's type; and a call of it reads the same [FN-1, REL-3,
+  CALL-6].
 - `literals`: a literal is a value of the type it is given.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes
@@ -101,10 +195,14 @@ named constants hold at the start of an execution.
 - `carried`: the types carry an invariant only where a struct declares one,
   and each struct's invariants read [INV-2].
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
-  statement is a local invariant exactly where it is written as one
-  [REL-1, GRAM-13].
-- `constants`: a constant folded to an integer is bound to it at the start
-  [CONST-2]. -/
+  statement is a local invariant exactly where it is written as one, each
+  measure they name read as one by the types the program gives the names in
+  scope there (`HeadersRead`, `LocalsRead`) [REL-1, GRAM-13].
+- `constants`: a named constant is bound at the start to a value of its type,
+  the integer it is folded to where it is folded to one, and its type is no
+  reference's [CONST-2].
+- `counts`: each value of `u64` is a value of the type a length is read at
+  [MSR-1]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -117,12 +215,15 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   occurrence : ∃ ownTy : σ.Ty → Option Ty,
     (∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
       σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
+    QueriesRead σ.toRelSetting ownTy ∧
     ∀ (st : State σ) (r : String) (args : List String) (inv : Inventory) (bounds : List Bound) (occ : Occurrence),
       sp.rowReading st r args = some (.occurrence inv bounds occ) → readOccurrence ownTy st r args = some occ
   always : ∀ (st : State σ) (r : String) (args : List String), sp.rowReading st r args = some .always →
     ∀ ws : List Owned, ws.length = args.length →
       (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
       (σ.apply r ws).isSome = true
+  lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
+    typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true
   derived : ∀ d ∈ src.decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
     judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids
   functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f
@@ -131,7 +232,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   entry : ∀ f ∈ src.fns, ∃ sig, sp.entry f = some sig ∧ sig.fn = f.name ∧
     sig.params.map (·.1) = f.params ∧ ∀ p ∈ sig.params, p.2.2 = f.refParams.contains p.1
   contract : ∀ d ∈ src.decls, d.prod = "fn_decl" → (readFn d).results.length = 1 →
-    (sp.entry (readFn d)).map (·.contract) = writtenContract d ∧ (writtenContract d).isSome = true
+    (sp.entry (readFn d)).map (·.contract) = readContract sp d ∧ (writtenContract d).isSome = true ∧
+      (sp.declared (readFn d).name).isSome = true
   declared : ∀ f ∈ src.fns, ∀ d, sp.declared f.name = some d → ∃ sig, sp.entry f = some sig ∧
     d.params = f.params ∧ d.contract = sig.contract ∧
     d.ctx.params = sig.params.map (fun (x, ty, _) => (x, ty)) ∧ d.ctx.results.map (·.2) = [d.resultTy]
@@ -144,16 +246,12 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
-  headers : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∃ (hs : List HeaderInvariant) (tyOf : String → Option σ.Ty),
-    (x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant = some hs ∧
-      sp.headerInvariants f x.1 = hs.map (HeaderInvariant.measures σ.toRelSetting tyOf)
-  locals : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
-    if x.2.stmt.prod = "invariant_stmt" then
-      ∃ (i : LocalInvariant) (tyOf : String → Option σ.Ty), RelRead.localInvariant x.2.stmt = some i ∧
-        sp.localInvariant f x.1 = some (i.measures σ.toRelSetting tyOf)
-    else sp.localInvariant f x.1 = none
-  constants : ∀ (x : String) (ty : σ.Ty) (z : Int), σ.constant x = some (ty, some z) →
-    ∃ bits signed, (x, Owned.int bits signed z) ∈ bound ∧ σ.typed (.int bits signed z) ty = true
+  headers : HeadersRead src prm sp
+  locals : LocalsRead src prm sp
+  constants : ∀ (x : String) (ty : σ.Ty) (k : Option Int), σ.constant x = some (ty, k) →
+    σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
+      ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
+  counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
 
 end Types
 

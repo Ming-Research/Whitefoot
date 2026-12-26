@@ -1079,9 +1079,10 @@ proof already read:
 * A call's, creation's, share's or join's destination is a whole binding
   (`pending_shape`).
 * A consuming update's target is vacant (`update_vacant`, `vacant_run`).
-* A copying update's target has a primitive type (`land_update`, from
-  `resultsLandDead`), and what it holds fits that type (`fit_update`, from
-  `pendingFit`).
+* A copying update's target has a type with copy (`targetConsumed`), and what
+  it holds fits that type and owns nothing (`fit_update`, from `pendingFit`).
+  Until #1918 `resultsLandDead` asked for a primitive type, which [OP-12]
+  does not.
 
 `fitsF` keeps its definition; its docstring now states the convention.
 
@@ -1756,10 +1757,13 @@ frame agreement as input.
   pass the strengthened exit check. Neither instance takes a new
   hypothesis or uses the theorem about recorded walks below.
 
-Items #1952 (`beginType`) and #1953 (`guardFit`, `openFit`) owe the general
-derivation, and #1225 what it needs of the translation table's rows
-([what the two derivations prove](LEAN-L4/1943.md#what-1952-and-1953-prove)). Together they must connect creation to the handle read by the
-statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2],
+The general derivation of `beginType` connects creation to the handle read by
+the statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2].
+It is proved ([#1952](LEAN-L4/1952.md)) from two premises: that the translation
+table's rows keep the types of the handles they hand on, in arguments and
+returned values as in operation results (#1225), and that no literal holds a
+handle (#762). Item #1953 (`guardFit`, `openFit`) owes the rest
+([its plan](LEAN-L4/1943.md#what-1952-and-1953-prove)): it must
 establish restoration from the operations [SET-1, OP-10 through OP-12],
 and obtain guard fit from initialization or the last handback and
 exclusive access [SHARE-2, SHARE-3].
@@ -2043,14 +2047,16 @@ meet (`scopesClosed` in `programFormed`): `joinLive` and `loopAgreement`
 scope in every predecessor of a join and in the scope that enters a loop, and
 a self transfer rejects nothing, so a binding in scope on one path only, a
 body's binding live on a backedge, or a local live at a transfer would hold an
-owner the state holds dead. Its second clause rests on the three parts of
-`resultsLandDead` in `programFormed` together with ownership during the row
-and the check of what the step leaves. A `.share` binder or a non-tail
-call's destination is dead before the event or has primitive type. An
-update takes its target as the first argument or copies a primitive.
-The take leaves the target vacant. Where the graph relies on primitive
-type, `pendingFit` checks the shape of any value remaining there. The
-entry fit alone cannot justify an earlier write in the same row.
+owner the state holds dead. Its second clause rests, for every result
+but an update's, on `resultsLandDead` in `programFormed`: a `.share` binder or
+a non-tail call's destination is dead before the event or has primitive type.
+For an update it rests on `targetConsumed` and `pendingFit`: the update takes
+its target as the first argument, which leaves the target vacant, or copies it
+(`targetConsumed`). Both rest on ownership during the row and the check of what
+the step leaves. Where a value may remain at the
+destination, `pendingFit` checks its shape, and that a copied target's
+owns nothing (`copyOwnsNothing`). The entry fit alone cannot justify an
+earlier write in the same row.
 A callee writes no hole of its caller
 (block F's `WritesUnderRow`, `CallAliasing` and `waitsHeld`, as for the fit
 conjunct). Both clauses are the owner's answer to item 821's question
@@ -2515,9 +2521,10 @@ gives and the analysis does not judge:
   on entry; and after a self transfer's events only primitive own-mode
   bindings are live.
 - `resultsLandDead`: a `.share` event's binder and a non-tail call's
-  destination are not live before the event, or are of a primitive type; and
-  an update's target is consumed by its first argument (`targetConsumed`), or
-  is of a primitive type.
+  destination are not live before the event, or are of a primitive type. An
+  update's target asks nothing here: its first argument consumes it unless its
+  type has copy (`targetConsumed`) [OP-12], and `pendingFit` checks, where the
+  control leaves, that a copied target's value owns nothing.
 
 Since item 920 it also holds a fact of the rows: every entry of a function's
 effect row names one of its reference parameters (`rowsOnRefParams`) [EFF-1],
@@ -2525,14 +2532,15 @@ which the rows' check, part L6's, gives. An entry is read below the target
 its parameter was passed (`entryName`), and a parameter of another mode has
 none, so a transfer's entry agrees on every row entry only with it.
 
-The construct table owes `ReleasedExactlyOnce` four premises outside
+The construct table owes `ReleasedExactlyOnce` five premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
-both option 1, and `StartsWalkTheirType` since item 1798). A fifth,
+both option 1, `StartsWalkTheirType` since item 1798, and
+`ReturnedCopiesOwnNothing` since item 1918). A sixth,
 `HostValuesHoldNoHandle`, says that no value passed to or from the host holds a
 handle ([#1876](LEAN-L4/1876.md)); the declarations of the host functions a
-program calls owe it. The independent count `Realized.CountHandles` takes all
-but `programReleasesOwners`, and what it takes must be supplied before race
-freedom is available.
+program calls owe it. The independent count `Realized.CountHandles` also takes
+the first three and this one, which must be supplied before race freedom is
+available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -2557,11 +2565,21 @@ row and in an exit walk respectively.
   (`StartWalkAgrees`) [WAIT-3]. `controlMatches` checks only that the walk is
   there. With the walk that names no handle, the started strand ends without
   ending its result's handle (`Fixtures/SpawnResultRelease.lean`).
-- `programReleasesOwners`: after a return's events no own-mode binding of a
-  type that is not primitive is live; after a self-tail call only scope exits
+- `programReleasesOwners`: after a return's events every own-mode binding that
+  is live is of a primitive type or of a type with copy; after a self-tail
+  call only scope exits
   follow in its node, which goes on only to transfers
   (`tailCallsTransfer`); and a scope exit lists only declared bindings
   (`scopesNameDeclared`).
+- `ReturnedCopiesOwnNothing` (#1918): a binding of a type with copy that a
+  return leaves live holds a value that owns nothing. `return old;` reads a
+  struct that has copy and moves nothing [OWN-16], so its binding stays live,
+  and the type cells are given, so the value alone does not say that it owns
+  nothing. `TypeProof/CopiedValues.lean` proves it of the draft's cells
+  (`copiedValuesOwnNothing`). It is a premise of the release statements and
+  not of `RealizesProgram`, since only they use it. Tightening `fitsTy`, so
+  that the fact follows from a law on the type cells, would need no premise;
+  it was not tried, because about 25 proof files read `fitsTy`.
 
 `RunPremises` also takes that the store holds each named constant a body
 declares, with a value of its declared type's shape (`constantsHeld`): a path
@@ -5275,8 +5293,9 @@ excludes the displacement through undeclared `z` at (1, 1) in
 On `96d5d0258` (`proof` run 48996841692) checking the pending value
 even for a nonprimitive declaration also excluded the two handle
 overwrite examples at execution. Their graph already fails
-`resultsLandDead`. The step's check now covers just the primitive case,
-preserving the independent evidence for the graph requirement.
+`resultsLandDead`. The step's check was then limited to the primitive case,
+preserving the independent evidence for the graph requirement; since #1918 it
+also covers a copied update target, which the graph admits.
 
 Can an indirect write reach the storage of a reference binding itself
 [REF-1, OWN-17]? In `swapThroughCover`, the two backedges project
@@ -5407,7 +5426,7 @@ sharing's binding that is dead before the last event holds nothing by
 the same walk (`dead_quiet`). A live one has a primitive type
 (`resultsLandDead`), and its value fits that type (`pendingFit`). An
 update's consumed target is vacant (`vacant_run`); otherwise its type
-is primitive.
+has copy and its value fits that type and owns nothing (`pendingFit`).
 
 Premises merged later refuse three of the witnesses above earlier than
 node formation or ownership. `callsTyped` checks each step against its
@@ -10630,16 +10649,16 @@ reached entry target
 `copyNested`, `f(&r, &r.s, &r.s.n)` makes `set y^ = h(y^, &p^)`, passing a
 place around the destination. The plan's `copyInside` was
 `set y^ = h(y^, &y^.a)` with `y: &Pair`, passing a field inside the
-destination, which `h` reads. The model's program form refuses it: a copy
-update's destination must be primitive (`resultsLandDead`, decision
-l4-program-form-closes-scopes-and-lands-results-on-empty-places), so no place
-strictly inside a copied destination can be passed. On 33b97e9f1
+destination, which `h` reads. On 33b97e9f1
 ([run 50831184337](https://github.com/Ming-Research/Whitefoot/actions/runs/50831184337))
-it was accepted and every node formed, but `programFormed` was false. It is
-kept as `copyInsidePair`, expecting exactly `resultsLandDead` to fail.
-`copyInside` is rebuilt within that rule: `set y^ = h(y^, &y^)` on a `u64`
-passes the destination itself, the one case left. Both instances expect
-`h`'s entry to agree and the run to exit 0.
+it was accepted and every node formed, but `programFormed` was false:
+`resultsLandDead` then asked for a primitive destination. `copyInside` was
+rebuilt as `set y^ = h(y^, &y^)` on a `u64`, which passes the destination
+itself. [OP-12] asks only that a target its first argument reads have copy, so
+#1918 dropped that condition, and the program first planned is lawful as
+`copyInsidePair`. All three instances expect `h`'s entry to agree and the run
+to exit 0. The entry proof now covers a place strictly inside a copied
+destination, whose value the callee does not change.
 
 The changed fixtures' green values above come from e183b42b2
 ([run 50821218445](https://github.com/Ming-Research/Whitefoot/actions/runs/50821218445)),
@@ -10778,7 +10797,8 @@ the release list and `releasesMatch` therefore gives membership of the whole
 binding in the machine's release list.
 
 For C5 a live own-mode binding fits a primitive type at return by
-`programReleasesOwners` and row agreement. Such a value has no release
+`programReleasesOwners` and row agreement, or is of a type with copy, where
+`ReturnedCopiesOwnNothing` applies. Such a value has no release
 work. To exclude the argument temporaries that `ownersLive` also allows,
 an induction over execution prefixes keeps each occupied argument slot in
 the top frame of its strand at a transfer-only node, even during pending
@@ -10870,7 +10890,10 @@ whole run before the other.
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
-  functions wait and the fit of the states' contents. `statementObjectsLive_of_realizes`
+  functions wait and the fit of the states' contents. Since #1952 it also takes that the rows
+  keep the types of the handles they hand on (`RowsKeepHandleTypes`) and that no
+  literal holds a handle (`literalsWithoutHandles`), which the count alone does
+  not ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11593,9 +11616,12 @@ the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles, `HostValuesHoldNoHandle` and, since #1943, which
-functions wait (`WaitsFormed`) and the fit of the states' contents
-(`StateContentsFit`). It only protects the objects of unfinished statements.
-The release and counting statements still need their own
+functions wait
+(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`).
+Since #1952 ([its record](LEAN-L4/1952.md)) the provider also owes that its
+rows keep the types of the handles they hand on (`RowsKeepHandleTypes`), and the
+program that no literal holds a handle (`literalsWithoutHandles`). It
+only protects the objects of unfinished statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements
@@ -12001,7 +12027,10 @@ claim that a source passes the complete draft checks.
   to a proper prefix [REF-2], so the trace invalidates it. The child
   agrees. Writing just field 0 leaves the same value and both frames
   agree. In both examples the exit list is empty. No pending release
-  has to execute to expose the failure.
+  has to execute to expose the failure. Since #2009 `refValid` ends the
+  parent's reference at the completion itself [SHARE-2], so its frame
+  disagrees from that step on, whichever write follows, here and in
+  `outsideBlock` below.
 
 **Additional executable controls** in the same successful check move
 the start before the parent's statement and the join after it
@@ -12405,8 +12434,9 @@ stands under `d` stays under it (`selStep_sink`), so a walk that ends outside
 free where the value owns allocations, and one handle end for each handle it
 ends; an end of life appends its own event and changes no store (with no
 receiver). The reference check (`refValid`) reads the whole trace, and only
-write, consume and scope-end events end a reference (`invEvOf` with
-`fun _ => none`), so the lemma is about the events together
+write, consume and scope-end events (`invEvOf` with `fun _ => none`) and the
+completion of an atomic statement (`completesState`, #2009) end a reference, so
+the lemma is about the events together
 (`refValid_extend`): free, handle end and end of life leave every reference
 valid, and a consumption leaves valid every reference that selects nothing
 under its root. An end of life with a receiver also writes the receiver and
@@ -15514,7 +15544,8 @@ invalidation: the statement's access ends there, and the object's life may end
 with it where the statement held its last handle [SHARE-3, EXEC-2].
 `TypeCells.state` gives a handle type's state type; `evTyped` asks a
 creation's value to be of it, a further handle's binding to be of the shared
-handle's type and the statement's binding to be declared with the state type,
+handle's type, or of the read-only handle type of the same state where the
+shared handle is writable (`shared_read`, `readOnlyHandleOf`) [SHARE-1], and the statement's binding to be declared with the state type,
 `LawfulCells` unchanged. `Body.atomicsFormed` asks no written place to be
 rooted at a state, no event but the begin to bind a statement's binding, and
 the construct table's order: the end alone in its node, each successor the one
@@ -16366,9 +16397,9 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   (`rowStopsExcluded_of`, `RowStops.lean`), with no other hypothesis. So it is
   proved (`rowStopsExcluded`).
 
-None of the statements assumes that the row completed. For the bytes of a map's
-key they rest on `RowsAttemptTheirNode`, which asks each such read to find its
-byte ([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
+None of the statements assumes that the row completed, and none takes from a
+premise that an access is defined, a read of a byte of a map's key included
+([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
 
 ## What the rows ask of part L4 for a measure (#1843)
 
@@ -16399,12 +16430,13 @@ selection was already listed, by `evAccesses`.
 **Two lists from one function.** The number of a key's bytes is known only
 when the program runs, while an effect row is judged from the source. The
 functions that list accesses therefore take the number of reads of each key
-(`KeyWidths`).
+(`ReadWidths`). The same setting says whether the read of a range reference's
+length is listed ([LEAN-L4/1990.md](LEAN-L4/1990.md)).
 
-| Number of reads | Where | What it is for |
+| Setting | Where | What it is for |
 | --- | --- | --- |
-| `oneRead`: one, also for a key that turns out empty | `rowsCover`, `structuralWritesCovered` | judging a row, which must declare the read of `k` |
-| `keyWidths val`: the bytes of the key whose code the valuation gives the symbol | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
+| `oneRead`: one read of a key, also of one that turns out empty; a range reference's length is listed | `rowsCover`, `structuralWritesCovered` | judging a row, which must declare the read of `k` |
+| `keyWidths val`: as many reads as the key whose code the valuation gives the symbol has bytes; a range reference's length is not listed | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
 
 `nodeAccesses_listed` (`StaticAccesses.lean`) carries a judgment of kinds,
 locations and written places from the first list to the second.
@@ -16414,8 +16446,9 @@ code of the entry selected, and nothing else ties it to the bytes read.
 `keyHeld` does. At the read of `k`, the range `k` names has as many places as
 that key has bytes. This read is made for an empty key too, so a step that
 reads no byte of a key that has some, and selects the empty key's entry, is
-refused. The read of byte `n` is at place `n` of the range and finds byte `n`
-of the key.
+refused. The read of byte `n` is at place `n` of the range, and a value found
+there is byte `n` of the key. That the place holds a value follows from the
+analysis ([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
 
 **Two further conditions.** `keysTyped`, in the premise `callsTyped`, asks
 that a key step's symbol comes from a declared reference to a range of

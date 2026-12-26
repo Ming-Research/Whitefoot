@@ -334,10 +334,11 @@ def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) 
 /-- A definition the build supplies does what its declaration says, as a body
 of the language would [SCOPE-3]: in an activation entered with the
 declaration's conditions met (`EntryMeets`), each step is defined, each
-access outside the activation lies at a place its row names, a write at a
-place its row writes, and the value it returns meets the declaration
+access at a place the activation was passed (`PassedIn`; it opens no state of
+an object itself) lies at a place its row names, a write at a place its row
+writes, and the value it returns meets the declaration
 (`ResultMeets`). -/
-def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
+def SuppliedMeets [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
     (start : Machine P) : Prop :=
   ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)
@@ -350,7 +351,7 @@ def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
     (∀ why, stepStrand c env m s ≠ .stop (.stuck why)) ∧
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P),
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-      (∀ a ∈ RowEvent.accesses evs, OutsideActivation f.act a.place →
+      (∀ a ∈ RowEvent.accesses evs, PassedIn [] m.store f.act a.place →
         ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
           ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
       ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
@@ -428,12 +429,12 @@ one.
   call [PROG-3].
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
-  make no host call, receive no host input and end no execution yet, so it
-  constrains no step of `Reader.code` beyond the history.
+  call the host where the reader names a host function's instance
+  (`RowParams.target`).
 - `supplied` and `definitions`: each definition the build supplies implements
   its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
-  of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
-  `StopOwner.unmodeled`.
+  of `Prelude/Supplied.lean` yet: a call of one stops at the definition's
+  entry (`whyUnlinked`), a reason of `StopOwner.unmodeled`.
 - `choice`: at each launch an execution reaches, the compiler overlaps only
   what the judgment permits of the place it is made from [PAR-1].
 

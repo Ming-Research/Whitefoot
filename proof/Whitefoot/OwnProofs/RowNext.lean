@@ -32,7 +32,7 @@ that the target exists.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 section
 variable {P : Type}
@@ -1593,7 +1593,7 @@ theorem fresh (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
       have w := d.avoids hm outside base (ev := .write u.place) (.inl rfl)
       have c := d.avoids hm outside base (ev := .consume u.place) (.inr rfl)
       cases kind : u.kind <;> cases mark : u.updateTarget <;>
-        simp [event, RowEvent.toEvKind, invEvOf, kind, mark, w.1, w.2, c.1, c.2]
+        simp [event, RowEvent.toEvKind, completesState, invEvOf, kind, mark, w.1, w.2, c.1, c.2]
 
 end TransferRow
 

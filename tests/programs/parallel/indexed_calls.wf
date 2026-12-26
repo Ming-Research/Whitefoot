@@ -438,7 +438,8 @@ fn nested_alias_blocks() -> result: Bool pure {
   if owner.cells[0_u64].sum != 273_u64 {
     return False();
   }
-  if owner.cells[0_u64].product != 1_u64 {
+  let product_probe = opaque_u64(value: owner.cells[0_u64].product);
+  if product_probe != 1_u64 {
     return False();
   }
   return True();
@@ -460,7 +461,8 @@ fn nested_alias_dense() -> result: Bool pure {
   if owner.cells[0_u64].sum != 273_u64 {
     return False();
   }
-  if owner.cells[0_u64].product != 1_u64 {
+  let product_probe2 = opaque_u64(value: owner.cells[0_u64].product);
+  if product_probe2 != 1_u64 {
     return False();
   }
   return True();
@@ -514,4 +516,8 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 9_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }

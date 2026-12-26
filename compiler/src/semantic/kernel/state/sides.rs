@@ -276,6 +276,23 @@ impl State<'_> {
         }))
     }
 
+    /// The places the first `keep` steps of `place` name at `at`; `None` where
+    /// one is not known.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the overlap permissions ask for it, which the compiler's tests judge"))]
+    pub(crate) fn above_side(&mut self, place: IrPlaceId, at: Point, keep: usize) -> Result<Option<Side>, StateFailure> {
+        let Some(naming) = self.place_naming(place, at, keep)? else {
+            return Ok(None);
+        };
+        let Some((node, _)) = whole(self.named_node(&naming, Subscripts::Classes)?) else {
+            return Ok(None);
+        };
+        Ok(Some(Side {
+            node,
+            pages: self.pages(Through::Place(place, at))?,
+            leaf: false,
+        }))
+    }
+
     /// The places the reference variable `holder` names at `at`; `None` where
     /// one is not known.
     pub(crate) fn holder_side(&mut self, holder: BindingId, at: Point) -> Result<Option<Side>, StateFailure> {

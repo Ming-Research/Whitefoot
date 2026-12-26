@@ -130,7 +130,7 @@ suffixes, whole raw streams. -/
 theorem raw_late {x : Point × TyW × Site}
     (h : x ∈ ((d.header.generics.filter (·.kind == "const")).map fun g => ((none : Point), g.ty, d.site)) ++
       (Modules.indexed d.stmts).flatMap fun (i, s) =>
-        (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+        s.literalAtoms.filterMap fun
           | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
           | _ => none) :
     RawW d x.2.1 := by

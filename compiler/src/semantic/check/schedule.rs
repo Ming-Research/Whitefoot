@@ -83,12 +83,7 @@ impl Checker<'_, '_> {
                 .collect::<Vec<_>>(),
         };
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
-        let const_generics = ConstGenericNames::new(
-            const_parameter_types
-                .keys()
-                .filter_map(|id| Some((*id, self.types.declarations.declaration_spelling(*id).ok()?)))
-                .collect(),
-        );
+        let const_generics = self.types.const_generic_names();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
@@ -595,6 +590,10 @@ impl Checker<'_, '_> {
                 }
             }
         }
+        let reused = &self.analysis;
+        self.types.judge_contracts(functions, callees, &contracts, &supplied_definitions, |index| {
+            selected(index) && judged.is_none_or(|judged| judged[index]) && !reused.analysis_reused(index)
+        })?;
         Ok(schedule)
     }
 
@@ -701,10 +700,21 @@ const fn records_states() -> bool {
     false
 }
 
+impl super::TypeContext<'_> {
+    /// The name each const generic of the unit is declared with.
+    pub(super) fn const_generic_names(&self) -> ConstGenericNames {
+        ConstGenericNames::new(
+            self.const_generic_types()
+                .filter_map(|(id, _)| Some((id, self.declarations.declaration_spelling(id).ok()?)))
+                .collect(),
+        )
+    }
+}
+
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
-struct CheckerNames<'t> {
-    tree: &'t TreeView<'t>,
+pub(super) struct CheckerNames<'t> {
+    pub(super) tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
     /// Whether the build supplies each function instance's definition, by
@@ -720,7 +730,7 @@ struct CheckerNames<'t> {
 }
 
 impl<'t> CheckerNames<'t> {
-    fn new(
+    pub(super) fn new(
         types: &'t super::TypeContext<'_>,
         functions: &'t [CheckedFunctionInventory],
         supplied: &'t [bool],
@@ -740,17 +750,20 @@ impl<'t> CheckerNames<'t> {
         }
     }
 
-    fn node(&self, path: &crate::NodePath) -> Option<String> {
+    pub(super) fn node(&self, path: &crate::NodePath) -> Option<String> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
     }
 
     fn taken(&self, function: crate::semantic::model::FunctionId) -> Taken {
-        let Some(checked) = self.functions.get(function.0 as usize) else {
-            return Taken::default();
-        };
+        self.functions
+            .get(function.0 as usize)
+            .map_or_else(Taken::default, |checked| self.taken_by(&checked.function))
+    }
+
+    pub(super) fn taken_by(&self, function: &crate::semantic::model::CheckedFunction) -> Taken {
         self.taken
             .get_or_init(|| TakenNames::collect(self.resolved, self.tree))
-            .of(self.resolved, self.tree, &checked.function)
+            .of(self.resolved, self.tree, function)
     }
 
     fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
@@ -759,7 +772,7 @@ impl<'t> CheckerNames<'t> {
             .map(|checked| checked.function.name.clone())
     }
 
-    fn module(&self, module: crate::ModuleId) -> Option<String> {
+    pub(super) fn module(&self, module: crate::ModuleId) -> Option<String> {
         let record = self.bundle.module(module)?;
         Some(format!("{}{}", record.record_prefix(), record.path().join("/")))
     }
