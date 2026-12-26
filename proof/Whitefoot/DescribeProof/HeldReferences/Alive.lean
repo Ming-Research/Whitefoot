@@ -1,5 +1,8 @@
 import Whitefoot.DescribeProof.HeldReferences.Targets
+import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.ClauseReads.Selected
+import Whitefoot.StateProof.Values
+import Whitefoot.StateProof.Writes
 
 /-!
 # What a run keeps of the references an activation holds
@@ -20,7 +23,7 @@ namespace Kernel
 namespace DescribeProof
 namespace HeldReferences
 
-open StateProof ReferencesSelect ClauseReads
+open StateProof StateProof.Growing ReferencesSelect ClauseReads
 
 variable {σ : StateSetting}
 
@@ -237,6 +240,211 @@ theorem settled_move {A B : State σ} {u w : SValuation} {s : Store} {S : Place 
     rw [one.2] at hrt
     rw [one.1] at hg
     exact was.source par way sourceTy g hc hrt hg
+
+/-- The reference the name `x` has as its content selects one target, where each path gives
+it a known place, and is settled. -/
+def Tracked (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (x : String) :
+    Prop :=
+  ∀ h t ty, contentIn (evalAll σ v st) x = some h → st.tyOf x = some t → σ.referent t = some ty →
+    st.placesKnown x = true → ∃ tg,
+      (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] ∧ Settled σ st v s A tg h ty
+
+/-- A name tracked in a state is so in one that grew from it, under a valuation that keeps
+what the state held, where the target's root has a version of one type in both. -/
+theorem tracked_move {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (formals : ∀ r, T.formal? r = S.formal? r) {u w : SValuation}
+    (keeps : KeepsInputs S u w) (took : w.took = u.took)
+    (place : ∀ r, (S.rootVer r).isSome = true → w.place r = u.place r) {x : String} (has : S.has x = true) {s : Store}
+    {A : Place → σ.Ty → Prop}
+    (roots : ∀ tg h ty, contentIn (evalAll σ u S) x = some h → targetAt σ S u s tg h ty = true → ∀ k b,
+      S.rootVer tg.root = some k → S.tyOf k = some b → ∃ k', T.rootVer tg.root = some k' ∧ T.tyOf k' = some b)
+    (was : Tracked σ S u s A x) : Tracked σ T w s A x := by
+  intro h t ty content typed ref known
+  obtain ⟨n, hn, rfl⟩ := node_of_has has
+  rw [content_sub w wS wT sub n hn, ← keeps n hn] at content
+  rw [tyOf_cases wS wT sub (.inl has)] at typed
+  rw [known_in wS wT sub has] at known
+  obtain ⟨tg, one, settled⟩ := was h t ty content typed ref known
+  obtain ⟨one', alike⟩ := target_move wS wS wT (fun _ h => h) sub (fun _ => rfl) formals keeps took (place tg.root) has
+    (roots tg h ty content settled.at_) one settled.at_
+  exact ⟨tg, one', settled_move alike settled⟩
+
+/-- The places of a set that steps lead to from another, with that one: what is settled
+among the one is so among both. -/
+theorem settled_more {st : State σ} {v : SValuation} {s : Store} {A B : Place → σ.Ty → Prop}
+    (sub : ∀ x tx, A x tx → B x tx) (reach : ∀ x tx, B x tx → Reached σ s A x tx) {tg : RefTarget} {h : Held}
+    {ty : σ.Ty} (was : Settled σ st v s A tg h ty) : Settled σ st v s B tg h ty := by
+  have up : ∀ x tx, Reached σ s B x tx → Reached σ s A x tx := by
+    rintro x tx ⟨y, ty, one, way⟩
+    obtain ⟨z, tz, two, way'⟩ := reach y ty one
+    exact ⟨z, tz, two, ledFrom_trans way' way⟩
+  have down : ∀ x tx, Reached σ s A x tx → Reached σ s B x tx := by
+    rintro x tx ⟨y, ty, one, way⟩
+    exact ⟨y, ty, sub y ty one, way⟩
+  have placed : ∀ x, Placed σ s A x → Placed σ s B x := by
+    rintro x (one | word)
+    · exact .inl (sub _ _ one)
+    · exact .inr fun y ty at_ => word y ty (up y ty at_)
+  exact ⟨was.at_, fun x mem => placed x (was.places x mem),
+    fun x mem word => was.word x mem fun y ty at_ => word y ty (down y ty at_),
+    fun ne p ver baseTy parent hp hr hty hb y hy over => placed y (was.base ne p ver baseTy parent hp hr hty hb y hy over),
+    fun par way sourceTy g hc hrt hg y hy over => placed y (was.source par way sourceTy g hc hrt hg y hy over)⟩
+
+/-! ## An arrival -/
+
+/-- The places `A`, each with its type, are ones the activation reads the arrival's store
+through, and each valid reference it holds is settled among them.
+
+- `inside`: the state covers them (`coverPlaces`), so no other activation changes what
+  lies at one while this one stands at a point.
+- `root`: the place of each ordinary root is one.
+- `passed`: what a parameter was passed is among them while its binding is valid and holds
+  that still. It may be a word where the row writes nothing through it.
+- `held`: the reference a valid binding holds, where each path gives it a known place.
+- `clean`: no referent root's version is itself such a reference [REF-1]. -/
+structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :
+    Prop where
+  aligned : Aligned σ a.store A
+  inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true
+  root : ∀ r ver p ty, (r, ver) ∈ st.roots → st.formal? r = none → a.place r = some p → st.tyOf ver = some ty →
+    p.path = [] ∧ A p ty
+  passed : ∀ r ver d p h ty, (r, ver) ∈ st.roots → st.formal? r = some d →
+    st.rootVer d.parameter = some (entryVerName d.parameter) → a.place d.parameter = some p →
+    σ.refValid a.history p.root = true → a.capture d = some h → st.tyOf ver = some ty →
+    ∀ x ∈ h.typedPlaces ty, Placed σ a.store A x ∧ (Wordlike σ a.store A x.1 → d.writes = [])
+  held : ∀ r ver p, (r, ver) ∈ st.roots → a.place r = some p → σ.refValid a.history p.root = true →
+    Tracked σ st v a.store A ver
+  clean : ∀ r ver, (r, ver) ∈ st.roots → (st.formal? r).isSome = true → st.placesKnown ver = false
+
+/-- What a path selects from what a reference holds is a place steps lead to from one it
+selects. -/
+theorem source_led {s : Store} {idx : String → Option Int} {g : Held} {ty : σ.Ty} {path : SPath} {q : Place}
+    (sel : selectedPlace σ s idx ty g path = some q) : ∃ y ∈ g.typedPlaces ty, ∃ el, LedFrom σ s y.1 y.2 q el := by
+  have one : ∀ (y : Place) (ks : List Place) (ty : σ.Ty) (path : SPath),
+      selectedPlace σ s idx ty (.ref y ks) path = some q → ∃ el, LedFrom σ s y ty q el := by
+    intro y ks ty path sel
+    unfold selectedPlace at sel
+    dsimp only at sel
+    cases path with
+    | nil =>
+      simp only [List.isEmpty_nil, ↓reduceIte, Option.some.injEq] at sel
+      subst sel
+      exact ⟨ty, ledFrom_self s _ _⟩
+    | cons step rest =>
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at sel
+      obtain ⟨w, held, sel⟩ := Option.bind_eq_some_iff.1 sel
+      obtain ⟨⟨r, t⟩, walk, eq⟩ := Option.bind_eq_some_iff.1 sel
+      have eq : (⟨y.root, y.path ++ r⟩ : Place) = q := Option.some.inj eq
+      subst eq
+      refine ⟨t, r, rfl, ?_⟩
+      rw [tagsAt_owned held]
+      exact leads_of_walk (step :: rest) w ty _ r walk
+  cases g with
+  | owned w => simp [selectedPlace] at sel
+  | ref y ks => exact ⟨(y, ty), List.mem_cons_self, one y ks ty path sel⟩
+  | range b es ks =>
+    obtain ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, sel⟩ := selected_run.1 sel
+    exact ⟨(e, el), List.mem_flatMap.2 ⟨el, by rw [hel]; exact List.mem_singleton.2 rfl,
+      List.mem_map.2 ⟨e, List.mem_of_getElem? hq, rfl⟩⟩, one e [] el rest sel⟩
+
+theorem ownedAt_some {s : Store} {p : Place} {w : Owned} (h : s.get? p = some (.owned w)) : ownedAt s p = some w := by
+  unfold ownedAt
+  rw [h]
+
+/-- The place a write names is one steps of types lead to. -/
+theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation}
+    {A : Place → σ.Ty → Prop} (alive : Alive σ st v a A) (covers : CoversUnder σ st a v) {root ver : String}
+    {place : SPath} {w : WriteKind} (formed : (Act.write root place w ver).formedIn st = true)
+    (valid : formalValid st a root = true) {p : Place} (under : placeUnder σ st v root place = some p)
+    (attributed : attributedWrite st a root p true = true) (alike : leadsAlike σ st v a root place = true) :
+    ∃ tp, Reached σ a.store A p tp := by
+  cases formal : st.formal? root with
+  | none =>
+    have proj : st.projectionOf root = none := by
+      unfold State.projectionOf
+      rw [formal]
+      rfl
+    rw [ValueActs.placeUnder_eq, covers.2.1] at under
+    cases hp : a.place root with
+    | none => simp [hp] at under
+    | some p0 =>
+    cases hv : st.rootVer root with
+    | none => simp [hp, hv] at under
+    | some old =>
+    rw [hp, hv] at under
+    dsimp only at under
+    rw [proj] at under
+    dsimp only at under
+    obtain ⟨ty, typed⟩ := Writes.version_typed (Extend.wellFormed_iff.1 wf) hv
+    have mem := mem_of_lookup _ hv
+    have spot := (alive.root root old p0 ty mem formal hp typed).2
+    by_cases empty : (place.canonical st.canon).isEmpty = true
+    · rw [ite_eq_left empty] at under
+      obtain rfl := Option.some.inj under
+      exact ⟨ty, _, ty, spot, ledFrom_self _ _ _⟩
+    · rw [ite_eq_right empty, typed] at under
+      obtain ⟨p1, at_, agrees⟩ := covers.2.2.2.1 (root, old) mem
+      rw [show a.place root = some p1 from at_] at hp
+      obtain rfl := Option.some.inj hp
+      dsimp only at agrees
+      unfold RootAgreement at agrees
+      simp only [formal] at agrees
+      cases content : contentIn (evalAll σ v st) old with
+      | none => simp [content] at under
+      | some h =>
+      cases h with
+      | ref _ _ => simp [content] at under
+      | range _ _ _ => simp [content] at under
+      | owned u =>
+        rw [content] at under
+        dsimp only at under
+        obtain ⟨⟨q, t⟩, walk, eq⟩ := Option.bind_eq_some_iff.1 under
+        dsimp only at eq
+        split at eq
+        case isFalse => cases eq
+        case isTrue =>
+          obtain rfl := Option.some.inj eq
+          refine ⟨t, _, ty, spot, q, rfl, ?_⟩
+          rw [tagsAt_owned (ownedAt_some (agrees.1.trans content))]
+          exact leads_of_walk _ u ty t q walk
+  | some d =>
+    have same : placeUnder σ st v root place = formalPlace σ st v a root place := by
+      unfold leadsAlike at alike
+      rw [formal] at alike
+      simpa using alike
+    rw [same] at under
+    unfold formalPlace at under
+    dsimp only at under
+    rw [formal] at under
+    obtain ⟨_, eq, under⟩ := Option.bind_eq_some_iff.1 under
+    obtain rfl := Option.some.inj eq
+    obtain ⟨ty, typed, under⟩ := Option.bind_eq_some_iff.1 under
+    obtain ⟨old, hv, typed⟩ := Option.bind_eq_some_iff.1 typed
+    obtain ⟨h, captured, sel⟩ := Option.bind_eq_some_iff.1 under
+    obtain ⟨y, mem, el, led⟩ := source_led sel
+    have kept : st.passedKept root = true := by
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      exact formed.1.2.2
+    have entered : st.rootVer d.parameter = some (entryVerName d.parameter) := by
+      unfold State.passedKept at kept
+      rw [formal] at kept
+      exact beq_iff_eq.1 kept
+    obtain ⟨p0, at_, refValid⟩ : ∃ p0, a.place d.parameter = some p0 ∧ σ.refValid a.history p0.root = true := by
+      unfold formalValid at valid
+      rw [formal] at valid
+      exact (Option.any_eq_true _ _).1 valid
+    have writes : d.writes ≠ [] := by
+      intro none_
+      unfold attributedWrite at attributed
+      rw [formal] at attributed
+      dsimp only at attributed
+      rw [captured, hv] at attributed
+      simp [typed, none_] at attributed
+    obtain ⟨spot, word⟩ := alive.passed root old d p0 h ty (mem_of_lookup _ hv) formal entered at_ refValid captured typed
+      y mem
+    rcases spot with one | one
+    · exact ⟨el, y.1, y.2, one, led⟩
+    · exact absurd (word one) writes
 
 end HeldReferences
 end DescribeProof

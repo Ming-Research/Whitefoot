@@ -127,8 +127,8 @@ has a version of one type in both, and the valuations hold the third's values al
 theorem target_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.WellFormed = true)
     (wB : B.WellFormed = true) (sA : ∀ n ∈ S.nodes, n ∈ A.nodes) (sB : ∀ n ∈ S.nodes, n ∈ B.nodes)
     (kA : ∀ r, A.formal? r = S.formal? r) (kB : ∀ r, B.formal? r = S.formal? r) {u w : SValuation}
-    (keeps : KeepsInputs S u w) (took : w.took = u.took) {t : RefTarget} (place : w.place t.root = u.place t.root)
-    {ver : String} (hv : S.has ver = true)
+    (keeps : KeepsInputs S u w) (took : w.took = u.took) {t : RefTarget}
+    (place : (A.rootVer t.root).isSome = true → w.place t.root = u.place t.root) {ver : String} (hv : S.has ver = true)
     (roots : ∀ k ty, A.rootVer t.root = some k → A.tyOf k = some ty →
       ∃ k', B.rootVer t.root = some k' ∧ B.tyOf k' = some ty) {s : Store} {h : Held} {ty : σ.Ty}
     (hf : (A.targetsOf A.nodes.length ver).filter (RefTarget.selected u (evalAll σ u A)) = [t])
@@ -167,7 +167,7 @@ theorem target_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.WellFo
   · obtain ⟨p, k, b, _, hk, vk, tk, _⟩ := sourceAt_of_targetAt (v' := u) (memo := evalAll σ u A) (tyOf := A.tyOf)
       hat (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
     obtain ⟨k', hk', tk'⟩ := roots k b hk tk
-    refine ⟨place, ⟨k, k', b, hk, hk', vk, wf_rootVer wB _ (mem_of_lookup _ hk'), tk, tk'⟩, (kB _).trans (kA _).symm,
+    refine ⟨place (by rw [hk]; rfl), ⟨k, k', b, hk, hk', vk, wf_rootVer wB _ (mem_of_lookup _ hk'), tk, tk'⟩, (kB _).trans (kA _).symm,
       fun c hc => cont c ?_, fun y hy => cont y (okt.path y hy), fun y hy => ?_⟩
     · unfold State.projectionOf at hc
       rw [kA] at hc
@@ -206,7 +206,7 @@ theorem selected_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.Well
   have formals : ∀ {C : State σ}, C.WellFormed = true → C.known = S.known → ∀ r, C.formal? r = S.formal? r := by
     intro C wC kC r
     rw [Iterations.formal?_known wC, Iterations.formal?_known wS, kC]
-  obtain ⟨one, alike⟩ := target_move wS wA wB sA sB (formals wA kA) (formals wB kB) keeps took (by rw [place]) hv
+  obtain ⟨one, alike⟩ := target_move wS wA wB sA sB (formals wA kA) (formals wB kB) keeps took (fun _ => by rw [place]) hv
     (roots t among) hf hat
   exact ⟨t, one, (alike.at_ s h ty).trans hat⟩
 
