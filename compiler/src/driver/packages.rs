@@ -439,8 +439,8 @@ fn graph_compiler_failure(failure: crate::GraphCompilerFailure) -> CompilationFa
 mod formatting_tests {
     use super::{
         CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar,
-        ModuleProgramFailure, SourceInput, canonical_format, form_module_program_graph,
-        format_module_program,
+        ModuleProgramFailure, RuleSet, SourceInput, canonical_format, form_module_program_graph,
+        form_module_program_graph_under, format_module_program,
     };
     use std::path::PathBuf;
 
@@ -520,6 +520,40 @@ mod formatting_tests {
         assert_eq!(formatted.stage(), resource.stage());
         assert_eq!(formatted.kind(), resource.kind());
         assert_eq!(formatted.rule_id(), None);
+    }
+
+    /// [MOD-9, FORM-8] a rejected graph record cites the rule set's own rule
+    /// at the site that rule names, in the program's graph and in a bound
+    /// package's alike.
+    #[test]
+    fn a_rejected_graph_record_cites_the_rule_set_it_is_formed_under() {
+        let directory = Directory::new("graph-citations");
+        let graph_path = directory.0.join("modules.wfg");
+        let bound: &[u8] = b"package lib = \"bound\";\n\npkg: [];\n";
+        let twice: &[u8] = b"pkg: [];\n\nentry main = pkg::main;\nentry main = pkg::main;\n";
+        let unregistered: &[u8] = b"pkg: [];\n\nentry main = pkg::a::main;\n";
+        let control: &[u8] = b"pkg: [];\x01\n";
+        for (program, package, active, draft) in [
+            (twice, None, "4:1: error[MOD-1]", "4:1: error[MOD-9]"),
+            (unregistered, None, "3:14: error[MOD-1]", "3:1: error[MOD-9]"),
+            (control, None, "1:9: error[FORM-2]", "1:9: error[FORM-8]"),
+            (bound, Some(twice), "4:1: error[MOD-1]", "4:1: error[MOD-9]"),
+            (bound, Some(control), "1:9: error[FORM-2]", "1:9: error[FORM-8]"),
+        ] {
+            directory.write("modules.wfg", program);
+            if let Some(package) = package {
+                directory.write("bound/modules.wfg", package);
+            }
+            for (rules, expected) in [(RuleSet::Active, active), (RuleSet::Draft, draft)] {
+                let formed =
+                    form_module_program_graph_under(&graph_path, CompilerLimits::default(), rules);
+                let Err(ModuleProgramFailure::Compilation(failure)) = formed else {
+                    panic!("the graph record is rejected: {formed:?}");
+                };
+                let text = failure.to_string();
+                assert!(text.contains(&format!("modules.wfg:{expected}")), "{expected}: {text}");
+            }
+        }
     }
 
     #[test]
