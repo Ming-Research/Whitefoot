@@ -614,7 +614,7 @@ theorem points_plain {w : Witness R} {permits : HostPermits} (h : DescribePremis
     show (R.code src).base.source.entryPt.caller = none
     unfold Source.entryPt
     split
-    · exact entryWith_caller _
+    · exact RowReasons.entryWith_caller _
     · rfl
   · intro m n from_ before kept step
     exact SourceStops.settled_step (fun _ act plain => SiteCode.rowAt_noCaller h.contexts.sites h.rows.texts plain act)

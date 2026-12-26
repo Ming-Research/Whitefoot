@@ -295,6 +295,10 @@ def t := binderName "t" [6, 0, 0]
 def s := binderName "s" [6, 0, 1]
 def z := binderName "z" [7]
 
+/-- The loop's own endpoints. -/
+def lower := hiddenName "lower" [6]
+def upper := hiddenName "upper" [6]
+
 def ps : List (SPos × Nat) :=
   [([0], 0), ([1], 0), ([2], 0), ([3], 0), ([4], 0), ([5], 0), ([6], 0), ([6], 2), ([6, 0, 0], 0), ([6, 0, 1], 0),
     ([6], 3), ([6], leavePhase 1), ([7], 0), ([8], 0)]
@@ -305,7 +309,7 @@ def body (last : List (Ev T)) : Lowered := {
   prog := [{
     locals := [(a, "u64", .own), (b, "u64", .own), (c, "u64", .own), (hi, "u64", .ref), (g, "u64", .ref),
       (v, "u64", .ref), (i, "u64", .own), (t, "u64", .own), (s, "u64", .own), (z, "u64", .own),
-      ("more", "bool", .own)],
+      ("more", "bool", .own), (lower, "u64", .own), (upper, "u64", .own)],
     nodes := [
       nd [.init a (.leaf (lit (u 1)))] [1],
       nd [.init b (.leaf (lit (u 2)))] [2],
@@ -313,12 +317,12 @@ def body (last : List (Ev T)) : Lowered := {
       nd [.formRef hi (B a)] [4],
       nd [.formRef g (B b)] [5],
       nd [.formRef v (B c)] [6],
-      nd [.init i (.leaf (lit (u 0)))] [7],
+      nd [.init lower (.leaf (lit (u 0))), .init upper (.leaf (lit (u 2))), .init i (.leaf (lit (u 0)))] [7],
       nd [.branch (B "more")] [8, 11] none (some i),
       nd [.init t (.leaf (bare (B i)))] [9],
       nd ([.init s (.leaf (bare (B t)))] ++ last ++ [.scopeExit [[t, s]]]) [10],
       nd [] [] (some 7),
-      nd [.scopeExit [[i]]] [12],
+      nd [.scopeExit [[i, upper, lower]]] [12],
       nd [.init z (.leaf (bare (B a)))] [13],
       nd [.scopeExit [[a, b, c, hi, g, v, z, "more"]]] [14],
       nd [retStatus 0] []] }] }
@@ -328,11 +332,14 @@ conclusions' `v^` and `b`, but neither bound variable, not even `k` where it is
 an endpoint of `m`. -/
 def names : List (String × Bool) := [(hi, true), (a, false), (g, true), (v, true), (b, false)]
 
+/-- What the loop counts by, read at its header beside what `kept` reads. -/
+def counts : List (String × Bool) := [(lower, false), (upper, false), (i, false)]
+
 def reads : List (Nat × ClauseRead T) :=
-  names.map fun (x, through) => (7, { place := if through then via x else B x })
+  (names ++ counts).map fun (x, through) => (7, { place := if through then via x else B x })
 
 def asked : List Asked :=
-  ["[6].0>[6].2", "[6].3>[6].2"].flatMap fun edge => names.map fun (x, through) => (edge, 0, x, through)
+  ["[6].0>[6].2", "[6].3>[6].2"].flatMap fun edge => (names ++ counts).map fun (x, through) => (edge, 0, x, through)
 
 #eval report "a range invariant" (differencesOf text "main" ps (body []) reads asked)
 #eval report "a range invariant, accepted" ((rules (withReads (body []) reads)).map toString)
@@ -424,12 +431,14 @@ def asked : List Asked :=
     mid s!"[2, 0, 1].{leavePhase 1}>[4].0" 0 ++ [(s!"[2, 0, 1].{leavePhase 1}>[4].0", 1, c, false)] ++
     [(s!"[2].{leavePhase 1}>[4].0", 0, "p", true), (s!"[2].{leavePhase 1}>[4].0", 1, c, false)]
 
-/-- What is wrong, but that the reads of `c` listed for `mid` can be left out:
-the one listed for `joined` stands later on the same edges, before the
-statement they reach, and a binding live there was live before. -/
+/-- What is wrong, but for three reads that can be left out, since the body
+lists each of them again later on the same edges and a binding live there was
+live before: the read of `s` for `both`, listed again for `mid` after `t` leaves
+scope, and the two of `c` for `mid`, listed again for `joined` before the
+statement the edges reach. -/
 def needed (target : String) : List String :=
   (differencesOf (text target) "look" ps (body (if target == "t" then t else c)) reads asked).filter fun d =>
-    !["the read 6 can be left out", "the read 10 can be left out"].contains d
+    !["the read 2 can be left out", "the read 6 can be left out", "the read 10 can be left out"].contains d
 
 #eval report "blocks, the reference set to c" (needed "c")
 #eval report "blocks, the reference set to t" (needed "t")

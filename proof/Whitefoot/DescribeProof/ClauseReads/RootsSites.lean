@@ -208,7 +208,7 @@ theorem headerPart_point {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
       rw [show i = _ from is] at same
       cases same
   · cases List.mem_singleton.1 mem
-    exact .inr ⟨rfl, _, _, rfl⟩
+    exact .inr ⟨congrArg SPt.tag (SPt.of_plain (live_arrives _ _ _ f e0 he0).2.2.1), _, _, rfl⟩
 
 /-! ## What an arrival reads -/
 
