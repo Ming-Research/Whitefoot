@@ -24,7 +24,7 @@ namespace Kernel
 namespace StateProof
 namespace MidRow
 
-open Writes PlacesAgree PlacesSeen
+open Writes PlacesAgree RegionReads PlacesSeen
 
 variable {T : Type}
 
@@ -51,11 +51,6 @@ theorem SameHead.length {tc : TypeCells T} {s s' : Store} {q : Place} (h : SameH
 theorem SameHead.trans {tc : TypeCells T} {s s' s'' : Store} {q : Place} (h : SameHead tc s s' q)
     (h' : SameHead tc s' s'' q) : SameHead tc s s'' q :=
   ⟨fun k hk => (h.words k hk).trans (h'.words k hk), fun t ht i => (h.extents t ht i).trans (h'.extents t ht i)⟩
-
-/-- A step that goes through no reference and looks no key up. -/
-def plainStep : StepR T → Bool
-  | .deref | .key _ | .keys _ => false
-  | _ => true
 
 theorem segment_step (tc : TypeCells T) (val : Valuation) (st : Store) (q : Place) (t : T) (i : Sym) :
     selStep tc val st (.one q) (.segment t i) = (descriptor st q).bind fun (_, h, c) =>

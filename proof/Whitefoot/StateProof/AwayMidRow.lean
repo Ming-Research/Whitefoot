@@ -19,7 +19,7 @@ namespace Kernel
 namespace StateProof
 namespace UnderRow
 
-open Writes PlacesAgree PlacesSeen MidRow TypedPath
+open Writes PlacesAgree RegionReads PlacesSeen MidRow TypedPath
 
 variable {σ : StateSetting} {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation}
   {idx : String → Option Int}

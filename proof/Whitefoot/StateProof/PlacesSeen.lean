@@ -1,5 +1,6 @@
 import Whitefoot.ArgumentPaths
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.RegionReads
 import Whitefoot.StateProof.PlacesAgree
 
 /-!
@@ -25,81 +26,9 @@ namespace Kernel
 namespace StateProof
 namespace PlacesSeen
 
-open Writes PlacesAgree
+open Writes PlacesAgree RegionReads
 
 variable {σ : StateSetting} {T : Type}
-
-/-! ## What has to agree -/
-
-/-- The state's type `t`, with the elements `u`, and chapter 9's type `b` have
-the same slots in each value that fits `b`: a slot the state finds for an
-offset or for a row's selector is the one `b`'s cells give. -/
-structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (b : T) (t u : σ.Ty) : Prop where
-  element : σ.element t = some u
-  sequence : σ.slotsPath t = [Layout.slots]
-  words : ∀ a, Fit b a → ∃ n h c, wordIn a Layout.len = some n ∧ wordIn a Layout.head = some h ∧
-    wordIn a Layout.cap = some c ∧ (tc.segmented b = false → n ≤ c)
-  slot : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
-    wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
-    ∀ (z : Int) (k : Nat), σ.slot t a z = some k → ∃ j : Nat, z = (j : Int) ∧ j < n ∧ k = (tc.subscript b).slot h c j
-  page : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
-    wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
-    ∀ (x : String) (idx : String → Option Int) (z : Nat) (ks : List Nat), idx x = some (z : Int) →
-      σ.rowSlots t a (.page x) idx = some ks → 0 < tc.pageSize b ∧
-        ks = (offsets (z * tc.pageSize b) (min ((z + 1) * tc.pageSize b) n)).map ((tc.subscript b).slot h c)
-  window : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
-    wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
-    ∀ (w : WinPart) (idx : String → Option Int) (ks : List Nat), σ.rowSlots t a (.window (partWord w)) idx = some ks →
-      ks = (partOffsets w n c).map ((tc.subscript b).slot h c)
-  segment : tc.segmented b = true → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
-    wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
-    ∀ (x : String) (idx : String → Option Int) (z : Nat) (ks : List Nat), idx x = some (z : Int) →
-      σ.rowSlots t a (.segment x) idx = some ks → ks = [] ∨ z < n ∧ ∃ lo hi, tc.segmentExtent b a z = some (lo, hi) ∧
-        lo ≤ hi ∧ hi ≤ c ∧ ks = (offsets lo hi).map ((tc.subscript b).slot h c)
-
-/-- An observation of a value of the state's type and a path of chapter 9's
-from the same value go the same way: step by step, to where chapter 9's path
-ends. Where it ends in the elements of a group, each is observed whole or in
-part. The positions have the values both read. -/
-inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (idx : String → Option Int)
-    (val : Valuation) : σ.Ty → ObservationPath → List (StepR T) → Prop
-  | cut (t : σ.Ty) (o : ObservationPath) : Seen σ tc Fit idx val t o []
-  | field {t u : σ.Ty} {f : String} {i : Nat} {o : ObservationPath} {ts : List (StepR T)} :
-      σ.field t f = some (i, u) → Seen σ tc Fit idx val u o ts →
-      Seen σ tc Fit idx val t (.field f :: o) (.field i :: ts)
-  | payload {t u : σ.Ty} {vn f : String} {vs : List String} {v i : Nat} {o : ObservationPath} {ts : List (StepR T)} :
-      σ.variants t = some vs → indexIn vn vs = some v → σ.payloadField t vn f = some (i, u) →
-      Seen σ tc Fit idx val u o ts →
-      Seen σ tc Fit idx val t (.payload vn f :: o) (.payload v i :: ts)
-  | index {t u : σ.Ty} {b : T} {s : Sym} {o : ObservationPath} {ts : List (StepR T)} : tc.segmented b = false →
-      SlotsAlike σ tc Fit b t u → Seen σ tc Fit idx val u o ts →
-      Seen σ tc Fit idx val t (.index (val s : Nat) :: o) (.index b s :: ts)
-  | measure {t : σ.Ty} {m : String} {k : Nat} {o : ObservationPath} :
-      (∀ a p, σ.measurePath t a m = some p → p = [k]) → Seen σ tc Fit idx val t (.measure m :: o) [.measure k]
-  | interval {t u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {o : ObservationPath} : tc.segmented b = false →
-      idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.interval lo hi) :: o) [.range b l h]
-  | page {t u : σ.Ty} {x : String} {b : T} {s : Sym} {o : ObservationPath} : tc.segmented b = false →
-      idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.page x) :: o) [.page b s]
-  | segment {t u : σ.Ty} {x : String} {b : T} {s : Sym} {o : ObservationPath} : tc.segmented b = true →
-      idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.segment x) :: o) [.segment b s]
-  | window {t u : σ.Ty} {b : T} {w : WinPart} {o : ObservationPath} : tc.segmented b = false →
-      SlotsAlike σ tc Fit b t u → Seen σ tc Fit idx val t (.group (.window (partWord w)) :: o) [.part b w]
-
-/-- The same through a reference to a range of values of the type `t`: a
-subscript and a part by its ends count the range's own elements. The length of
-the range lies in no place. -/
-inductive RunSeen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (idx : String → Option Int)
-    (val : Valuation) (t : σ.Ty) : ObservationPath → List (StepR T) → Prop
-  | cut (o : ObservationPath) : RunSeen σ tc Fit idx val t o []
-  | measure (m : String) (o : ObservationPath) (ts : List (StepR T)) : RunSeen σ tc Fit idx val t (.measure m :: o) ts
-  | index {u : σ.Ty} {b : T} {s : Sym} {o : ObservationPath} {ts : List (StepR T)} : σ.element t = some u →
-      Seen σ tc Fit idx val u o ts → RunSeen σ tc Fit idx val t (.index (val s : Nat) :: o) (.index b s :: ts)
-  | interval {u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {o : ObservationPath} : σ.element t = some u →
-      idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) →
-      RunSeen σ tc Fit idx val t (.group (.interval lo hi) :: o) [.range b l h]
 
 section Lies
 
@@ -329,7 +258,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
         rw [below_twice] at held
         exact ⟨[i] ++ r, by rw [hr, List.append_assoc], held.cons rfl rfl variant rfl⟩
       · cases hx
-  | @index t u b s o ts plain he _ ih =>
+  | @index t u b s z o ts plain named he _ ih =>
     intro p base fits x hx hd ht
     cases ha : ownedAt st p with
     | none =>
@@ -343,7 +272,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
       rcases List.mem_append.1 hx with hx | hx
       · obtain ⟨q, _, rfl⟩ := List.mem_map.1 hx
         cases hd
-      · cases hk : σ.slot t a ((val s : Nat) : Int) with
+      · cases hk : σ.slot t a z with
         | none =>
           rw [hk, List.mem_singleton] at hx
           exact mark _ hx rfl rfl
@@ -352,7 +281,7 @@ theorem seen_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
           rcases List.mem_cons.1 hx with hx | hx
           · exact mark _ hx rfl rfl
           · obtain ⟨j, hj, below, rfl⟩ := he.slot plain a n h c fit wn wh wc _ _ hk
-            have e : val s = j := by omega
+            have e : val s = j := named j hj
             subst e
             have bound : (Sel.one p).stepBound tc val st (.index b s) = true := by
               show ((Sel.one p).len? st).any (fun n => decide (val s < n)) = true
@@ -591,10 +520,10 @@ theorem run_held {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike 
     rw [step_length, List.mem_singleton] at hx
     rw [hx] at hz
     exact absurd hz (at_none rfl)
-  | @index u c s o ts he rest =>
+  | @index u c s z' o ts he named rest =>
     rcases run_index he hx with hp | ⟨j, e, hj, hej, hx⟩
     · exact absurd hz (at_none hp)
-    · have e : val s = j := by omega
+    · have e : val s = j := named j hj
       subst e
       have sel : selStep tc val st (.elems b es) (.index c s) = some (.one e) := by
         show es[val s]?.map Sel.one = _

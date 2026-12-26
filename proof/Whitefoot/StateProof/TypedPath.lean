@@ -19,14 +19,11 @@ namespace Kernel
 namespace StateProof
 namespace TypedPath
 
-open Writes PlacesAgree PlacesSeen MidRow
+open Writes PlacesAgree RegionReads PlacesSeen MidRow
 
 variable {T : Type} {tc : TypeCells T} {rt : Root → Option T} {s : Store}
 
 /-! ## The shape of a window, whatever its slots hold -/
-
-/-- A value has the shape of a window of type `b`, but at its slots. -/
-def Shaped (tc : TypeCells T) (b : T) (a : Owned) : Prop := windowShapedExcept tc b a (fun _ => true) = true
 
 theorem shaped_of_fit {m : Nat} {b e : T} {w : Owned} (elem : tc.elem b = some e)
     (plain : (tc.primitive b || tc.handle b) = false) (keyed : tc.keyed b = false)
@@ -194,40 +191,6 @@ theorem window_wrote (lawful : LawfulCells tc) {D : List Place} {t : Store} (w :
       exact shaped_edit (shape first v here) edit
 
 /-! ## Along a typed path -/
-
-/-- The steps are of the types they are taken from: a field of a struct, a
-payload field of an enum's variant, and a subscript, a range, a page, a segment
-or a part of a window of the step's own type. Those that select many elements,
-and a measure, end the path. -/
-inductive PathTyped (tc : TypeCells T) : T → List (StepR T) → Prop
-  | nil (b : T) : PathTyped tc b []
-  | field {b u : T} {i : Nat} {ts : List (StepR T)} : (tc.primitive b || tc.handle b) = false → tc.elem b = none →
-      tc.variants b = [] → (tc.fields b)[i]? = some u → PathTyped tc u ts → PathTyped tc b (.field i :: ts)
-  | payload {b u : T} {v i : Nat} {fs : List T} {ts : List (StepR T)} : (tc.primitive b || tc.handle b) = false →
-      tc.elem b = none → (tc.variants b)[v]? = some fs → fs[i]? = some u → PathTyped tc u ts →
-      PathTyped tc b (.payload v i :: ts)
-  | index {b u : T} {k : Sym} {ts : List (StepR T)} : (tc.primitive b || tc.handle b) = false →
-      tc.elem b = some u → tc.keyed b = false → PathTyped tc u ts → PathTyped tc b (.index b k :: ts)
-  | many {b u : T} {r : StepR T} : (tc.primitive b || tc.handle b) = false → tc.elem b = some u →
-      tc.keyed b = false → r.baseTy? = some b → PathTyped tc b [r]
-  | measure (b : T) (m : Nat) : PathTyped tc b [.measure m]
-
-theorem PathTyped.plain {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) : ∀ r ∈ ts, plainStep r = true := by
-  induction h with
-  | nil => intro r hr; cases hr
-  | field _ _ _ _ _ ih | payload _ _ _ _ _ ih | index _ _ _ _ ih =>
-    intro r hr
-    rcases List.mem_cons.1 hr with rfl | hr
-    · rfl
-    · exact ih r hr
-  | @many b u r' _ _ _ hb =>
-    intro r hr
-    rw [List.mem_singleton.1 hr]
-    cases r' <;> first | rfl | cases hb
-  | measure =>
-    intro r hr
-    rw [List.mem_singleton.1 hr]
-    rfl
 
 /-- The path has come to a place of its type, or to one with no value in either
 store. -/
@@ -445,9 +408,9 @@ theorem seen_take {ty : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (h : 
   | payload hv hi hf _ ih => intro k; cases k with
     | zero => exact .cut _ _
     | succ k => exact .payload hv hi hf (ih k)
-  | index plain alike _ ih => intro k; cases k with
+  | index plain named alike _ ih => intro k; cases k with
     | zero => exact .cut _ _
-    | succ k => exact .index plain alike (ih k)
+    | succ k => exact .index plain named alike (ih k)
   | measure hm => intro k; cases k with
     | zero => exact .cut _ _
     | succ k => rw [List.take_succ_cons, List.take_nil]; exact .measure hm
@@ -529,39 +492,6 @@ theorem cut_before {x : Sel} {ts : List (StepR T)} (plain : ∀ r ∈ ts, plainS
 
 /-! ## From what a reference holds -/
 
-/-- The steps from a range of values of type `u`: a subscript or a part by its
-ends counts the range's own elements. -/
-inductive RunTyped (tc : TypeCells T) (u : T) : List (StepR T) → Prop
-  | nil : RunTyped tc u []
-  | index {b : T} {k : Sym} {ts : List (StepR T)} : PathTyped tc u ts → RunTyped tc u (.index b k :: ts)
-  | range (b : T) (lo hi : Sym) : RunTyped tc u [.range b lo hi]
-  | measure (m : Nat) : RunTyped tc u [.measure m]
-
-/-- The steps are typed from what a reference holds, whose places have the type
-`u`. -/
-def FromTyped (tc : TypeCells T) (u : T) : Sel → List (StepR T) → Prop
-  | .one _, ts => PathTyped tc u ts
-  | .elems _ _, ts => RunTyped tc u ts
-
-omit [DecidableEq T] in
-theorem FromTyped.plain {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped tc u x ts) :
-    ∀ r ∈ ts, plainStep r = true := by
-  cases x with
-  | one c => exact PathTyped.plain h
-  | elems b es =>
-    have run : RunTyped tc u ts := h
-    clear h
-    intro r hr
-    cases run with
-    | nil => cases hr
-    | index rest =>
-      rcases List.mem_cons.1 hr with rfl | hr
-      · rfl
-      · exact PathTyped.plain rest r hr
-    | range | measure =>
-      rw [List.mem_singleton.1 hr]
-      rfl
-
 omit [DecidableEq T] in
 /-- `cut_along` from what a reference holds. -/
 theorem cut_from (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {x : Sel}
@@ -593,10 +523,10 @@ theorem run_take {ty : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (h : R
     rw [List.take_nil]
     exact .cut _
   | measure m o => exact .measure m o _
-  | index he h =>
+  | index he named h =>
     cases k with
     | zero => exact .cut _
-    | succ k => exact .index he (seen_take h k)
+    | succ k => exact .index he named (seen_take h k)
   | interval he hl hh =>
     cases k with
     | zero => exact .cut _

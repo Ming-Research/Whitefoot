@@ -21,7 +21,7 @@ namespace Kernel
 namespace StateProof
 namespace UnderRow
 
-open Writes PlacesAgree PlacesSeen OwnWrite
+open Writes PlacesAgree RegionReads PlacesSeen OwnWrite
 
 variable {σ : StateSetting} {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation}
   {Fit : T → Owned → Prop} {idx : String → Option Int}
