@@ -52,6 +52,7 @@ theorem input_lawful : input.Lawful := by
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
   refine ⟨⟨own.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
     fun id d h => (found id d h).2, fun x h => ?_,
+    fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h),
     fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)⟩
   by_cases name : x = "limit"
   · subst name

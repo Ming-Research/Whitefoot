@@ -9,7 +9,7 @@ import Fixtures.SourcedReads
 have an element in one slot (`slots_aligned`, `support_beside_len`), that the
 length only bounds the offsets (`slot_within_both`), what the named parts of a window hold
 (`window_parts`) and what an operation table row leaves as it was
-(`row_keeps`). Each is evaluated here on windows of each kind and refuses a
+(`row_keeps`, `row_changes`). Each is evaluated here on windows of each kind and refuses a
 setting that breaks it. The last part is the condition that a range's elements
 hold values (`ElementsHeld`).
 -/

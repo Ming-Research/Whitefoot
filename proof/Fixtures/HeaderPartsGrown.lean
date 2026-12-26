@@ -6,14 +6,13 @@ import Whitefoot.DescribeStatements
 # A loop that grows a parameter's window, where the row gives nothing
 
 A loop grows the window of the cell `w` refers to, so its header lists the
-capacity alone. The call's version holds what the row gives at the version
-before the call, and a value of its own where the row gives nothing there
-(`evalNode`). `HeaderPartsFollow` takes any valuation that covers the arrival
-over the back edge, and what a valuation gives the header's own version of the
-iteration before is no part of that. Where it gives a cell the row does not
-grow, the version after the call is any value at all, the listed place or not:
-the next header's version keeps the entering elements and the store holds
-others.
+capacity alone. `HeaderPartsFollow` takes any valuation that covers the arrival over the
+back edge, and what a valuation gives the header's own version of the iteration
+before is no part of that. Where it gives a cell the row does not grow, the
+call's version has no content (`TableCall.lacks`), so the valuation covers no
+arrival. A value of its own there would be any value at all, the listed place
+or not: the next header's version keeps the entering elements and the store
+would hold others.
 -/
 
 namespace StateCounter
@@ -74,8 +73,9 @@ def follows (now head written : Owned) : Bool × Bool :=
 -- A cell the row grows: the header's version follows the store.
 #guard follows (cell [7, 8] 5) before (cell [7, 8] 5) == (true, true)
 -- A cell with more slots than the call asks for, which the row does not grow:
--- all that is asked holds, and the header's version does not follow the store.
-#guard follows (cell [1, 2] 5) (cell [] 9) (cell [1, 2] 5) == (true, false)
+-- the version after the call has no content, so the valuation covers no
+-- arrival.
+#guard follows (cell [1, 2] 5) (cell [] 9) (cell [1, 2] 5) == (false, false)
 
 /-- What the iteration's versions of the cell write that `listed` does not
 take in. The reference refers to the whole of the cell. -/

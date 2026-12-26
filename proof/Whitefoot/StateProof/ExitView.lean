@@ -189,7 +189,11 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
         (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
         (fun t ht => hP t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
         (fun _ _ => rfl) rfl (hP t.src.root List.mem_cons_self)
-      simp only [nodeContent, h]
+      have hl := tableLacks_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hP t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
+        (fun _ _ => rfl) rfl (hP t.src.root List.mem_cons_self)
+      simp only [nodeContent, h, hl]
     | _ => rfl
 
 theorem evalNode_view (st T : State σ) (v : SValuation) (memo : List (String × Option Held))

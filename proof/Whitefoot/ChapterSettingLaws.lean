@@ -193,6 +193,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slot_within_both := ChapterInput.slot_within_both
   window_parts := ChapterInput.window_parts
   row_keeps := L.rowKeeps
+  row_changes := L.rowChanges
   measure_present := measurePresent I L
   equal_values := equalValues I L
   same_ty := ChapterInput.same_ty

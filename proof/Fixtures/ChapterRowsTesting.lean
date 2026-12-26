@@ -2,14 +2,15 @@ import Fixtures.ChapterSetting
 import Fixtures.WindowLaws
 
 /-!
-# The row law at the types a program has (OP-17, PRE-1, #2074)
+# The row laws at the types a program has (OP-17, PRE-1, #2074, #2128)
 
-`ChapterInput.Lawful.rowKeeps` is a premise of the chapters' setting, which the
-parts that fill the operation table's rows owe. `WindowLaws.lean` evaluates the
-law on a fixture's windows. Here it is evaluated on `chapterSetting`, whose slots
+`ChapterInput.Lawful.rowKeeps` and `rowChanges` are premises of the chapters'
+setting, which the parts that fill the operation table's rows owe.
+`WindowLaws.lean` evaluates the laws on a fixture's windows. Here they are
+evaluated on `chapterSetting`, whose slots
 and words come from TYPE-12's table, filled with the table's own rows and the
 effect rows PRE-1 declares, at a value of each window type a record admits.
-A setting in which the law failed would leave the theorems nothing to say of a
+A setting in which a law failed would leave the theorems nothing to say of a
 program.
 -/
 

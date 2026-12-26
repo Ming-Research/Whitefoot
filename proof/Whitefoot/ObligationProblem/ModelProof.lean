@@ -1644,7 +1644,7 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
     cases he
     have h3 : (match (contentValue (evalAll σ v E.st) old).bind (call.puts σ v (evalAll σ v E.st) E.st.tyOf i t1) with
         | some w => some (Held.owned w)
-        | none => contentIn (evalAll σ v E.st) old) = some (.owned w) := B.ver_content hn hw
+        | none => contentIn (evalAll σ v E.st) old) = some (.owned w) := stored_taken (B.ver_content hn hw)
     split at h3
     · next w1 hput =>
       cases h3
@@ -1807,7 +1807,7 @@ theorem Base.stored_old (B : Base E v entry now hist) {name old : String} {call 
     (hw : contentValue (evalAll σ v E.st) name = some w) : ∃ o, contentValue (evalAll σ v E.st) old = some o := by
   have h3 : (match (contentValue (evalAll σ v E.st) old).bind (call.puts σ v (evalAll σ v E.st) E.st.tyOf k t) with
       | some w => some (Held.owned w)
-      | none => contentIn (evalAll σ v E.st) old) = some (.owned w) := B.ver_content hn hw
+      | none => contentIn (evalAll σ v E.st) old) = some (.owned w) := stored_taken (B.ver_content hn hw)
   split at h3
   · next w1 hput =>
     obtain ⟨o, ho, _⟩ := rel_bind_some hput
@@ -1826,7 +1826,7 @@ theorem Base.stored_put (B : Base E v entry now hist) {name old : String} {call 
       RowKept σ rows cty a b ∧ b.putPart p o = some w := by
   have h3 : (match (contentValue (evalAll σ v E.st) old).bind (call.puts σ v (evalAll σ v E.st) E.st.tyOf k t) with
       | some w => some (Held.owned w)
-      | none => contentIn (evalAll σ v E.st) old) = some (.owned w) := B.ver_content hn hw
+      | none => contentIn (evalAll σ v E.st) old) = some (.owned w) := stored_taken (B.ver_content hn hw)
   split at h3
   · next w1 hput =>
     cases h3

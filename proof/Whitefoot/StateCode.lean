@@ -1396,9 +1396,10 @@ def windowAlike (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (writt
 versions what it gives at the store's. A version agrees with the store only
 where the state observes the root, so a row, which carries elements from one
 place to another and to its result, could bring into view a part on which the
-two differ. It is asked only where the row gives a value at the version's
-operands: elsewhere the version keeps the value of its own, which is the
-store's (`CallInputs`). The result is compared whole, since the continuation
+two differ. A row that changes less than its record writes gives each window at
+the version's operands (`TableCall.lacks`). Another row is compared only where
+it gives a value there: elsewhere the version keeps the value of its own, which
+is the store's (`CallInputs`). The result is compared whole, since the continuation
 gives its whole content, and a window where it is observed after the call
 (`windowAlike`). The comparison is of the row's operands and what it gives,
 and never of a root after the call. -/
@@ -1407,7 +1408,7 @@ def rowAgrees (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SVal
   (σ.rowOp info.callee).all fun op =>
     let call := tableCall st info op
     let memo := evalAll σ v st
-    (call.gives σ v memo st.tyOf).all fun (ws', r') =>
+    (call.windows.all fun (k, t) => !call.lacks σ v memo st.tyOf k t) && (call.gives σ v memo st.tyOf).all fun (ws', r') =>
       (storeGives σ op a.store params).any fun (ws, r) =>
         decide (r' = r) && call.windows.all fun (k, t) => (t.place v memo).all fun (p, _) => (ws'[k]?).all fun w' =>
           decide ((windowPlaces params)[k]? = some p) &&
@@ -1872,6 +1873,16 @@ def RowKeeps (σ : StateSetting) : Prop :=
   ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
     0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true
 
+/-- An operation table row changes, of each window it is passed, the places its
+record lists as changed (`rowChanges`) and nothing else [STATE-3, OP-17]: the
+window after the row is the one before with those places taken from it. The row
+reads the words of a window as numbers and stores them in their own type, so a
+row that answers where a word is no value of its type changes more. -/
+def RowChanges (σ : StateSetting) : Prop :=
+  ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat) (ty : σ.Ty),
+  σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
+  os[i]? = some (ty, a) → ws[k]? = some b → headerOverlay σ false a b ty (σ.changesOf fn x) = b
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
 recorded supremum holds where the relations it was computed from hold, each
@@ -2112,6 +2123,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
   row_keeps : RowKeeps σ
+  row_changes : RowChanges σ
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →

@@ -789,8 +789,9 @@ A row not listed changes what it writes. `insert_at`, `remove_at` and
 below the index as before. A header's subscripts stand for any offset
 [STATE-5], so the elements below the index are among the places a header
 takes as changed either way, and a larger list only leaves more to a value of
-its own. Only a header reads this list: the state after one call takes what
-the row gives each place from `rowStored`. -/
+its own. A header reads this list. The state after one call takes what the row
+gives each window from `rowStored`, and the row changes nothing else of the
+window (`RowChanges`). -/
 def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (String × RowRegion) :=
   match op with
   | "grow" | "grow_paged" =>
@@ -808,6 +809,12 @@ def StateSetting.rowChanges (σ : StateSetting) (fn : String) : List (String × 
   match σ.rowOp fn with
   | some op => changedPlaces op (σ.rowWrites fn)
   | none => σ.rowWrites fn
+
+/-- Whether a call of a function changes less than its effect row writes, as
+growth and a ring's front rows do. What the row gives is then all that says
+which parts the call left as they were. -/
+def StateSetting.changesLess (σ : StateSetting) (fn : String) : Bool :=
+  σ.rowChanges fn != σ.rowWrites fn
 
 /-- The places a call of a function changes of what its parameter `x` refers
 to, each from there. -/

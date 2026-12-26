@@ -1133,6 +1133,15 @@ def TableCall.puts (σ : StateSetting) (v : SValuation) (memo : List (String × 
   | some (ws, _), some (_, q) => (ws[k]?).bind fun w => w.putPart q old
   | _, _ => none
 
+/-- Whether the call has no window to give the path `t` of its `k`-th reference
+operand, where the path is the one taken and the row changes less than its
+record's effect row writes. The effect row's own value stands for the whole of
+what it writes, so it does not say what such a call left as it was. -/
+def TableCall.lacks (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (c : TableCall) (k : Nat) (t : TableTarget) : Bool :=
+  σ.changesLess c.callee && t.target.selected v memo &&
+    !((t.place v memo).isSome && (c.gives σ v memo tyOf).any fun g => (g.1[k]?).isSome)
+
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 903a84450cbeb198
 -- spec STATE-3 079f469e2396537b
@@ -1230,7 +1239,8 @@ written value, a value of its own for an effect write, or no value for a
 consumption, no content where the written value has none, and no value where
 a range's element is written a content that is no owned value, as
 `projectSlots` holds none for it; a table row's version the old one with a
-window holding what the row gives there; a conditional version the new or the
+window holding what the row gives there, and none where the row changes less
+than its record writes and gives nothing (`TableCall.lacks`); a conditional version the new or the
 old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may change holding the header's
@@ -1324,7 +1334,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .ver (.stored old call k t) =>
     match (contentValue memo old).bind (call.puts σ v memo tyOf k t) with
     | some w => some (.owned w)
-    | none => contentIn memo old
+    | none => if call.lacks σ v memo tyOf k t then none else contentIn memo old
   | .ver (.cond c choice chosen other) =>
     if v.holds c && choiceHolds memo choice then contentIn memo chosen else contentIn memo other
   | .ver (.joined j ins) =>
