@@ -637,13 +637,12 @@ theorem keepsNames_joinBase (laws : StateLaws σ) {j : String} {fork : State σ}
     rw [same, node] at off
     cases off
 
-/-- A name an input of a join reads stands for the same value after the join,
-where the basis does not leave the input out. -/
-theorem keepsNames_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+/-- A name an input that a join is made from reads stands for the same value
+after the join. -/
+theorem keepsNames_live (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (wf : ∀ s ∈ inputs, s.WellFormed = true) {i : Nat} {s : State σ}
-    (input : inputs[i]? = some s) (possible : basisContradictory σ s = false) :
-    KeepsNames s (join σ j fork inputs) := by
-  have live : (i, s) ∈ liveInputs σ inputs := Extend.mem_live input (.inl possible)
+    (live : (i, s) ∈ liveInputs σ inputs) : KeepsNames s (join σ j fork inputs) := by
+  have input := JoinStages.mem_liveInputs live
   obtain ⟨k, first, from_, stages⟩ := JoinStages.join_stages (j := j) (fork := fork) (inputs := inputs)
     fun none_ => by rw [none_] at input; cases input
   have placed : KeepsNames s (JoinStages.placesOf j fork inputs first).1 :=
@@ -656,6 +655,13 @@ theorem keepsNames_join (laws : StateLaws σ) {j : String} {fork : State σ} {in
     · exact placed.trans (keepsNames_same (fun n mem => by rw [JoinStages.joinBounds_nodes]; exact mem)
         (StateProof.Bounds.joinBounds_aliases _ _ _ _ _ _))
   exact whole.trans (keepsNames_foldl (keepsNames_verParts fork (joinRemaining σ inputs)) _ _)
+
+/-- So does one an input reads that the basis does not leave out. -/
+theorem keepsNames_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (wf : ∀ s ∈ inputs, s.WellFormed = true) {i : Nat} {s : State σ}
+    (input : inputs[i]? = some s) (possible : basisContradictory σ s = false) :
+    KeepsNames s (join σ j fork inputs) :=
+  keepsNames_live laws formed wf (Extend.mem_live input (.inl possible))
 
 end FormsProof
 
