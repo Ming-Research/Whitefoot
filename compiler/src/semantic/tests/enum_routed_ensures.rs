@@ -194,7 +194,7 @@ fn read(value: u64, unknown: Outcome) -> result: u8 pure {
         else {
             panic!("expected the narrowing obligation, got {:?}", issue.kind());
         };
-        assert_eq!(*disposition, crate::StaticObligationDisposition::Unproved);
+        assert_eq!(*disposition, crate::semantic::DerivedDisposition::Unproved);
         assert_eq!(residual, "cvt.defined::<u64, u8>(value)");
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");

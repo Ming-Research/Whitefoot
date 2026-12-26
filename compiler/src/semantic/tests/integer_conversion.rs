@@ -1,7 +1,8 @@
 use std::fmt::Write;
 
 use crate::lowering::{OverlapLowering, lower_checked};
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule, StaticObligationDisposition};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::semantic::DerivedDisposition;
 
 use super::super::entailment::ObligationFamily;
 use super::super::model::{
@@ -366,15 +367,15 @@ fn conversion_diagnostics_distinguish_refutation_from_missing_or_stale_evidence(
     for (body, disposition) in [
         (
             "return cvt::<u32, u8>(256_u32);",
-            StaticObligationDisposition::Refuted,
+            DerivedDisposition::Refuted,
         ),
         (
             "return cvt::<u32, u8>(value);",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
         ),
         (
             "let allowed = cvt.defined::<u32, u8>(value);\n  set value = 300_u32;\n  if allowed {\n    return cvt::<u32, u8>(value);\n  } else {\n    return 0_u8;\n  }",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
         ),
     ] {
         let source = format!(

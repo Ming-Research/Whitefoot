@@ -5,8 +5,9 @@
 //! obligation rejects under OP-2.
 
 use crate::{
-    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule, StaticObligationDisposition,
+    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
 };
+use crate::semantic::DerivedDisposition;
 
 use super::super::entailment::{
     DerivationNode, FunctionEntailment, ObligationFamily, Relation, TermKind,
@@ -23,7 +24,7 @@ use super::with_semantics;
 fn assert_integer_domain(
     kind: &SemanticIssueKind,
     expected_residual: &str,
-    expected_disposition: StaticObligationDisposition,
+    expected_disposition: DerivedDisposition,
     route: &str,
 ) {
     let SemanticIssueKind::UnprovedObligation {
@@ -159,7 +160,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "n /defined d",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             "add `requires n /defined d;` to the `contract` of `ratio`",
         );
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
@@ -195,7 +196,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "n %defined d",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             "add `requires n %defined d;` to the `contract` of `residue`",
         );
     });
@@ -246,7 +247,7 @@ fn a_constant_zero_divisor_is_rejected_everywhere() {
         assert_integer_domain(
             issue.kind(),
             "x /defined 0_i32",
-            StaticObligationDisposition::Refuted,
+            DerivedDisposition::Refuted,
             "make `x /defined 0_i32` false",
         );
     });
@@ -275,7 +276,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "n /defined -1_i32",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             "add `requires n /defined -1_i32;` to the `contract` of `negate`",
         );
     });
@@ -381,7 +382,7 @@ fn the_default_checker_rejects_a_constant_zero_divisor() {
         assert_integer_domain(
             issue.kind(),
             "x /defined 0_i32",
-            StaticObligationDisposition::Refuted,
+            DerivedDisposition::Refuted,
             "make `x /defined 0_i32` false",
         );
     });
@@ -691,7 +692,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "100_i32 /defined d",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             "add `requires 100_i32 /defined d;` to the `contract` of `ratio`",
         );
     });

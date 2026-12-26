@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule, StaticObligationDisposition};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::semantic::DerivedDisposition;
 
 use super::super::model::{
     CheckedConversionMode, CheckedExpression, CheckedNumericType, CheckedStatement, CheckedType,
@@ -203,11 +204,11 @@ fn main() -> status: std::process::ExitStatus pure {
         super::entailment::validate_derivations(&endpoints.entailment);
     });
     for (header, value, disposition) in [
-        ("", "16777217_u32", StaticObligationDisposition::Refuted),
+        ("", "16777217_u32", DerivedDisposition::Refuted),
         (
             "contract {\n  requires value == 16777218_u32;\n}",
             "value",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
         ),
     ] {
         let header = if header.is_empty() {

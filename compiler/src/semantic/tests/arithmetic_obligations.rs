@@ -5,8 +5,9 @@
 //! not carry this obligation.
 
 use crate::{
-    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule, StaticObligationDisposition,
+    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
 };
+use crate::semantic::DerivedDisposition;
 
 use super::super::entailment::{
     DerivationNode, ObligationFamily, OverflowConjuncts, overflow_conjuncts_for_values,
@@ -22,7 +23,7 @@ use super::with_semantics;
 fn assert_integer_domain(
     kind: &SemanticIssueKind,
     expected_residual: &str,
-    expected_disposition: StaticObligationDisposition,
+    expected_disposition: DerivedDisposition,
     route: &str,
 ) {
     let SemanticIssueKind::UnprovedObligation {
@@ -222,7 +223,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "x +defined 1_u64",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             "add `requires x +defined 1_u64;` to the `contract` of `bump`",
         );
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
@@ -373,7 +374,7 @@ fn a_ground_obligation_discharges_in_range_and_rejects_on_inevitable_overflow() 
         assert_integer_domain(
             issue.kind(),
             "255_u8 +defined 1_u8",
-            StaticObligationDisposition::Refuted,
+            DerivedDisposition::Refuted,
             "make `255_u8 +defined 1_u8` false",
         );
     });
@@ -437,7 +438,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "values^[0_u64] +defined 1_u8",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             ELEMENT_ROUTES,
         );
     });
@@ -490,7 +491,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "x +defined 1_u64",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             "add `requires x +defined 1_u64;` to the `contract` of `bump`",
         );
     });
@@ -719,7 +720,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_integer_domain(
             issue.kind(),
             "step +defined step",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
             "add `requires step +defined step;` to the `contract` of `accumulate`",
         );
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
