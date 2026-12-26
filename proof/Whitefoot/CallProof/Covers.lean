@@ -89,7 +89,7 @@ theorem index_name {x y : String} {i : Nat} (hx : callee.params.findIdx? (·.nam
   obtain ⟨_, ny, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hy
   exact (eq_of_beq nx).symm.trans (eq_of_beq ny)
 
-variable [ContractReads K]
+variable [TypeSys T] [ContractReads K]
 
 theorem row_cover {e : Entry} (he : e ∈ callee.row) :
     (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : CodePath)) ∈ comparedCovers callee :=
@@ -107,7 +107,6 @@ theorem cover_compared {w : Bool} {c : CodePath} (h : (w, c) ∈ comparedCovers 
     exact ⟨⟨e.root, rfl⟩, fun _ _ => ⟨_, .row e he⟩⟩
   · obtain ⟨f, hf, eq⟩ := List.mem_map.mp h
     unfold selfFootprint footprintAt at hf
-    obtain ⟨k, hk, hf⟩ := List.mem_flatMap.mp hf
     obtain ⟨rd, hr, hf⟩ := List.mem_flatMap.mp hf
     obtain ⟨reads, captured⟩ := List.mem_filter.mp hr
     split at hf
@@ -118,9 +117,9 @@ theorem cover_compared {w : Bool} {c : CodePath} (h : (w, c) ∈ comparedCovers 
         obtain ⟨p, hp, hf⟩ := List.mem_flatMap.mp hf
         obtain ⟨own, hown, rfl⟩ := List.mem_map.mp hf
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-        have root : p = ⟨.refParam rd.param, []⟩ := self_path found arg hp
+        have root : p = ⟨.refParam rd.read.param, []⟩ := self_path found arg hp
         subst root
-        exact ⟨⟨rd.param, rfl⟩, fun _ _ => ⟨_, .read k rd own hk reads (by simpa using captured) hown⟩⟩
+        exact ⟨⟨rd.read.param, rfl⟩, fun _ _ => ⟨_, .read rd own reads (by simpa using captured) hown⟩⟩
       · cases hf
 
 /-- Only an entry of the row is a write a caller compares. -/
@@ -160,17 +159,17 @@ theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List C
     refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
     simp only [found, supplied]
     exact List.mem_map.mpr ⟨ch e.root, here, rfl⟩
-  | read k rd own hk hr hc _ =>
-    have name : rd.param = x := SRoot.refParam.inj root
+  | read rd own hr hc _ =>
+    have name : rd.read.param = x := SRoot.refParam.inj root
     subst name
     refine ⟨{ arg := i, declared := none, access := { write := false, path := _ } }, rfl, rfl, found,
       .inr ⟨rfl, ?_⟩⟩
     unfold footprint footprintAt
-    refine List.mem_flatMap.mpr ⟨k, hk, List.mem_flatMap.mpr ⟨rd, List.mem_filter.mpr ⟨hr, by simp [hc]⟩, ?_⟩⟩
+    refine List.mem_flatMap.mpr ⟨rd, List.mem_filter.mpr ⟨hr, by simp [hc]⟩, ?_⟩
     simp only [found, supplied]
-    exact List.mem_flatMap.mpr ⟨ch rd.param, here, List.mem_map.mpr ⟨_, chosen_choice mem rd.others, rfl⟩⟩
+    exact List.mem_flatMap.mpr ⟨ch rd.read.param, here, List.mem_map.mpr ⟨_, chosen_choice mem rd.others, rfl⟩⟩
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- What a call shows for an entry of the callee's row, at a path the call
 passes for the entry's parameter. -/
 theorem row_access {e : Entry} {paths : List CodePath} {a : CodePath} (he : e ∈ callee.row)
@@ -205,14 +204,16 @@ theorem compared_disjoint [DecidableEq T] {st : OverlapAt T} {site : CallSite} {
     · exact .inl (feet_compared ha hb ne.symm)
     · rw [wa, wb] at write
       cases write
+  have clear : (eff5Check st callee site).isNone = true := by rw [ok]; rfl
   rcases pair with h | h
-  · exact .inl ⟨h, ViewsProof.compared_apart (by rw [ok]; rfl) h write⟩
-  · exact .inr ⟨h, ViewsProof.compared_apart (by rw [ok]; rfl) h (by rw [Bool.or_comm]; exact write)⟩
+  · exact .inl ⟨h, ViewsProof.compared_apart clear h write⟩
+  · exact .inr ⟨h, ViewsProof.compared_apart clear h (by rw [Bool.or_comm]; exact write)⟩
 
 end
 
-variable [DecidableEq T] [ContractReads K]
+variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
+omit [TypeSys T] in
 theorem disjoint_locations {st : OverlapAt T} {p q : CodePath} (h : st.disjoint p q = true) :
     ∃ l r, st.resolve p = some l ∧ st.resolve q = some r ∧ judgeLoc st.tc st.pr l r = .disjoint := by
   unfold OverlapAt.disjoint at h
@@ -303,6 +304,7 @@ theorem separate_covers (H : CoversApart ok self o val now act) {v w : Bool} {x 
   · refine clears_of_apart (apart (ps.take k) Z ?_ hZ).swap
     rw [List.take_take, Nat.min_eq_left ge]
 
+omit [TypeSys T] in
 theorem separate_roots {tc : TypeCells T} {A B : Root → Prop} {p q : RPlace T}
     (ra : ∀ u, rootSel now act p.root = some u → u.RootsIn A) (rb : ∀ u, rootSel now act q.root = some u → u.RootsIn B)
     (no : ∀ R, A R → ¬ B R) : Separate tc val now act p q := by
@@ -388,7 +390,7 @@ theorem rowApart_grounds (H : CoversApart ok self o val now act)
     exact ⟨separate_roots ra rb fun R a ⟨s, hs, e⟩ => a s hs e, separate_roots rb ra fun R ⟨s, hs, e⟩ a => a s hs e⟩
   obtain ⟨rp, ps⟩ := p
   obtain ⟨rq, qs⟩ := q
-  unfold rowApart at h
+  unfold rowApart coversApart at h
   dsimp only at h
   obtain ⟨_, h⟩ := Bool.and_eq_true_iff.mp h
   cases rp with
@@ -563,6 +565,7 @@ def Grounded (o : OverlapAt T) (val : Valuation) (entry now : Store) (act : ActI
     RowsRemoved o.tc ans val now act ∧
       (judgeLoc o.tc ans l l' = .disjoint ∨ judgeLoc o.tc ans l' l = .disjoint)
 
+omit [TypeSys T] in
 theorem Grounded.swap {l l' : Loc T} (h : Grounded o val entry now act l l') : Grounded o val entry now act l' l :=
   let ⟨ans, facts, rows, gone, judged⟩ := h
   ⟨ans, facts, rows, gone, judged.symm⟩
@@ -597,6 +600,7 @@ end
 
 /-! ## From one node of a function to another -/
 
+omit [TypeSys T] in
 theorem stands_alike {tc : TypeCells T} {v w : Valuation} {s u : Store} {a b : ActId} {r r' : SRoot}
     {ts us : List (StepR T)} {x : Sel} (h : (⟨r, ts⟩ : RPlace T).Stands tc v s a x) (shapes : SameShapes ts us)
     (vals : SamePositions v w ts us)
@@ -607,7 +611,7 @@ theorem stands_alike {tc : TypeCells T} {v w : Valuation} {s u : Store} {a b : A
   have alike := from_shapes shapes false
   exact stands_of_steps (from_deref alike nd) hz' (steps_alike alike vals (fun no => by cases no) nd ok st)
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem plain_shapes {ts us : List (StepR T)} (h : SameShapes ts us) (plain : PlainSteps ts) : PlainSteps us := by
   have kind : ∀ b : StepR T, b.shape.isNamed = b.isNamed := fun b => by cases b <;> rfl
   intro b hb
@@ -618,7 +622,7 @@ theorem plain_shapes {ts us : List (StepR T)} (h : SameShapes ts us) (plain : Pl
   rw [← kind b, ← e, kind a]
   exact plain a ha
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 /-- Steps of the shapes of a path to a window's part end in that part. -/
 theorem shapes_part {ys us : List (StepR T)} {t : T} {p : WinPart} (h : SameShapes (ys ++ [.part t p]) us) :
     ∃ us', us = us' ++ [.part t p] ∧ SameShapes ys us' := by
@@ -681,12 +685,13 @@ theorem covers_transfer {ok : String → Prop} {self : Boundary T K} {o o₀ : O
 
 /-! ## From a caller to its callee -/
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem cut_extend (l : Loc T) (us : List (StepR T)) (n : Nat) : (l.extend (us.take n)).CutOf (l.extend us) := by
   cases l with
   | path p => exact ⟨rfl, (List.prefix_append_right_inj _).mpr (List.take_prefix n us)⟩
   | cover a t s measured => exact ⟨rfl, rfl, (List.prefix_append_right_inj _).mpr (List.take_prefix n us)⟩
 
+omit [TypeSys T] in
 theorem extend_known {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId}
     {targets : Nat × String → Option Sel} {l : Loc T} {us : List (StepR T)}
     (held : l.heldAt tc val st act targets = true) (nd : .deref ∉ us) : (l.extend us).known.hasDeref = false := by
@@ -798,7 +803,7 @@ theorem Linked.lands {args : List CallArg} (L : Linked ok og vg S ga tg callee a
   have start : q.root = (ch x).root := by
     cases as_ with
     | row e _ => exact congrArg (fun y => (ch y).root) (SRoot.refParam.inj root)
-    | read k rd own _ _ _ _ => exact congrArg (fun y => (ch y).root) (SRoot.refParam.inj root)
+    | read rd own _ _ _ => exact congrArg (fun y => (ch y).root) (SRoot.refParam.inj root)
   have entry : w = true → ∃ en ∈ callee.row, en.root = x ∧
       o.resolve ⟨.refParam en.root, en.steps⟩ = some (.path ⟨.refParam x, ts⟩) ∧
       q = { ch en.root with steps := (ch en.root).steps ++ en.steps.map (substStep callee args) } := by
@@ -829,15 +834,15 @@ theorem Linked.effect {args : List CallArg} (L : Linked ok og vg S ga tg callee 
   have len : ts.length = us.length := from_length shapes
   rw [List.take_of_length_le (by rw [← len]; exact le)]
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem extend_append (l : Loc T) (as bs : List (StepR T)) : (l.extend as).extend bs = l.extend (as ++ bs) := by
   cases l <;> simp [Loc.extend, RPlace.extend]
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem extend_steps (l : Loc T) (as : List (StepR T)) : (l.extend as).allSteps = l.allSteps ++ as := by
   cases l <;> simp [Loc.extend, RPlace.extend, Loc.allSteps]
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem from_plain {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts us) (plain : PlainSteps ts) :
     PlainSteps us := by
   have kind : ∀ b : StepR T, b.shape.isNamed = b.isNamed := fun b => by cases b <;> rfl
@@ -862,7 +867,7 @@ theorem from_plain {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts 
             | cases both
       · exact ih after (plain_tail plain) d hd
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 /-- Steps read alike as those of a path to a window's part end in that part. -/
 theorem from_part {many : Bool} {ys us : List (StepR T)} {t : T} {p : WinPart}
     (h : SameFrom many (ys ++ [.part t p]) us) : ∃ us', us = us' ++ [.part t p] ∧ ys.length = us'.length := by
@@ -1086,14 +1091,14 @@ end
 section
 variable {prog : Prog T K}
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem boundary_of {callee : String} {f : Fn T K} (h : prog.fn? callee = some f) :
     boundaryOf prog callee = some f.boundary := by
   unfold boundaryOf
   rw [h]
   rfl
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- The accesses a call shows are among those its node contributes. -/
 theorem call_contributes {gb : BodyView T} {k : Nat} {site : CallSite} {callee : Boundary T K} {e : CallEffect}
     (node : (gb.node k).callSite? = some site) (found : boundaryOf prog site.callee = some callee)
@@ -1115,7 +1120,7 @@ theorem call_contributes {gb : BodyView T} {k : Nat} {site : CallSite} {callee :
     rw [e'] at node
     cases node
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem call_bound {gb : BodyView T} {k : Nat} {site : CallSite} (node : (gb.node k).callSite? = some site) :
     k < gb.nodes.length := by
   refine Nat.lt_of_not_le fun over => ?_
@@ -1123,7 +1128,7 @@ theorem call_bound {gb : BodyView T} {k : Nat} {site : CallSite} (node : (gb.nod
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none over] at node
   cases node
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An access of a node under a reference parameter lies under an entry of the
 function's row at that parameter, a write under a write entry: the row states
 what the body exhibits, up to where its path is static [EFF-2]. -/
@@ -1161,7 +1166,7 @@ theorem stated_by_row {self : Boundary T K} {b : BodyView T} {i : Nat} {x : Path
   refine ⟨e, he, (SRoot.refParam.inj (eq_of_beq name)).symm, List.isPrefixOf_iff_prefix.mp steps, fun write => ?_⟩
   simpa [write] using kind
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- What a caller's row names, from what its callee's does: where the callee's
 row names parameter `x` and the call passes for it a path from the caller's
 own parameter `y`, the caller's row names `y`. The call shows an access there,
@@ -1237,7 +1242,7 @@ theorem passed_roots {self callee : Boundary T K} {b : BodyView T} {k : Nat} {si
     subst name
     exact constant e' he' (wrote wr) z hz
 
-variable [TypeSys T] {states : String → Nat → OverlapAt T}
+variable {states : String → Nat → OverlapAt T}
 
 /-- The row of an accepted function states what its body exhibits. -/
 theorem accepted_row (h : Accepted prog states) {fn : String} {f : Fn T K} {b : BodyView T}

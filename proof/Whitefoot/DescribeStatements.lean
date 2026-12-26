@@ -1072,7 +1072,7 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Ma
     boundaryOf (R.functions src) site.callee = some callee →
     execRow st.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store evs ctl →
     ctl.passed = some args →
-    ArgumentsApart (w.realization src) m fr fn i site callee args
+    letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
 
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
@@ -1106,7 +1106,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   calls : CallPremises w src env
   contexts : ContextPremises w src env
   rows : RowPremises w src env
-  callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
+  callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
   apart : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →

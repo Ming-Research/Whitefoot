@@ -20,13 +20,13 @@ variable {R : Reader}
 theorem comparedCallsApart {w : Witness R} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
     (accepted : letI := R.bodyTypes src; Accepted (R.functions src) (w.realization src).states)
     (realized : RealizesCalls (R.code src) env (R.functions src) (w.realization src))
-    (paths : PathsResolveByStep (R.functions src) (w.realization src))
+    (paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src))
     (cells : ∀ fn i, LawfulCells ((w.realization src).states fn i).tc)
-    (written : ∀ f ∈ R.functions src, f.boundary.NamesNoSummary)
+    (written : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary)
     (answers : AnswersHoldAt (R.code src) env (w.realization src) m) (held : ReferencesHeldAt (R.code src) env m)
     (targets : CoverTargetsHeldAt (R.code src) env (R.functions src) (w.realization src) m)
-    (rows : RowApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m)
-    (ranges : RowRangesApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m) :
+    (rows : letI := R.bodyTypes src; RowApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m)
+    (ranges : letI := R.bodyTypes src; RowRangesApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m) :
     ComparedCallsApart w src env m := by
   intro s st fr fn i site callee store evs ctl args run at_ node resolved ran passed
   obtain ⟨f, b, hf, hb, call⟩ := node

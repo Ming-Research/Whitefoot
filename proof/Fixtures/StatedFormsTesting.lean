@@ -21,7 +21,7 @@ def judged (L : Lowered) : Option String × List String :=
 type `source`, names, bound to `r` of type `taken`. -/
 def takesHandle (source taken state : T) (first : Owned) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("h", source, .own), ("r", taken, .own)],
         nodes := [
           nd [.share "h" (.leaf (lit first)) state] [1],
@@ -40,15 +40,15 @@ def takesHandle (source taken state : T) (first : Owned) : Lowered :=
 /-- `set x = same(x);`, the target of type `t` holding `v`. -/
 def updatesWhole (t : T) (v : Owned) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("x", t, .own)],
         nodes := [
           nd [.init "x" (.leaf (lit v))] [1],
           nd [.update (B "x") 1 [] []] [2],
           nd [.scopeExit [["x"]]] [3],
           nd [retStatus 0] []] },
-      { params := [("old", t, .own)], result := some t,
-        nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+      { params := [("old", t, .own)], results := [t],
+        nodes := [nd [.ret [.leaf (bare (B "old"))] none] []] }] }
 
 def someByte : Owned := .agg false 1 (.full (.int 8 false 5) .nil)
 
@@ -62,9 +62,9 @@ def someByte : Owned := .agg false 1 (.full (.int 8 false 5) .nil)
 `make` returns another. -/
 def replacesPair (v : Owned) : Lowered :=
   { prog := (updatesWhole "Pair" v).prog.take 1 ++ [
-      { params := [("old", "Pair", .own)], result := some "Pair",
+      { params := [("old", "Pair", .own)], results := ["Pair"],
         nodes := [nd [.scopeExit [["old"]]] [1],
-          nd [.ret (some (.leaf (lit (strct [u 3, u 4])))) none] []] }] }
+          nd [.ret [.leaf (lit (strct [u 3, u 4]))] none] []] }] }
 
 /-- A `Pair` that owns a heap object, which no value of a type with copy
 does. Its shape is the type's. -/
@@ -76,15 +76,15 @@ def heapPair : Owned := .agg true 0 (.full (u 1) (.full (u 2) .nil))
 /-- A function that returns a copy of its binding `out`, which holds `v`. -/
 def returnsCopy (v : Owned) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("x", "Pair", .own)],
         nodes := [
-          nd [.call 1 [] [] (some "x") false] [1],
+          nd [.call 1 [] [] ["x"] false] [1],
           nd [.scopeExit [["x"]]] [2],
           nd [retStatus 0] []] },
-      { locals := [("out", "Pair", .own)], result := some "Pair",
+      { locals := [("out", "Pair", .own)], results := ["Pair"],
         nodes := [nd [.init "out" (.leaf (lit v))] [1],
-          nd [.ret (some (.leaf (bare (B "out")))) none] []] }] }
+          nd [.ret [.leaf (bare (B "out"))] none] []] }] }
 
 #eval expectEq "a returned copy" (judged (returnsCopy (strct [u 1, u 2]))) (none, [])
 #eval expectEq "refused: a returned copy of a value that owns an object" (missed (returnsCopy heapPair))
@@ -93,14 +93,14 @@ def returnsCopy (v : Owned) : Lowered :=
 /-- A call that binds its result again to a live binding of type `t`. -/
 def callsOver (t : T) (v : Owned) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("x", t, .own)],
         nodes := [
           nd [.init "x" (.leaf (lit v))] [1],
-          nd [.call 1 [] [] (some "x") false] [2],
+          nd [.call 1 [] [] ["x"] false] [2],
           nd [.scopeExit [["x"]]] [3],
           nd [retStatus 0] []] },
-      { result := some t, nodes := [nd [.ret (some (.leaf (lit v))) none] []] }] }
+      { results := [t], nodes := [nd [.ret [.leaf (lit v)] none] []] }] }
 
 #eval expectEq "a call's result over a live u64" (judged (callsOver "u64" (u 1))) (none, [])
 #eval expectEq "refused: a call's result over a live box" ((missed (callsOver "Box<u64>" (boxed (u 1)))).contains "programFormed") true
@@ -110,9 +110,9 @@ a return holds its value while the parameters' scope ends. The type has copy,
 so the value is read back out and `out` is live at the return [OWN-16]. -/
 def returnsHeld (t : T) (v : Owned) : Lowered :=
   { prog := (updatesWhole t v).prog.take 1 ++ [
-      { params := [("old", t, .own)], locals := [("out", t, .own)], result := some t,
+      { params := [("old", t, .own)], locals := [("out", t, .own)], results := [t],
         nodes := [nd [.init "out" (.leaf (bare (B "old"))), .scopeExit [["old"]]] [1],
-          nd [.ret (some (.leaf (bare (B "out")))) none] []] }] }
+          nd [.ret [.leaf (bare (B "out"))] none] []] }] }
 
 #eval expectEq "a returned u64 held while its scope ends" (judged (returnsHeld "u64" (u 1))) (none, [])
 #eval expectEq "a returned struct with copy held while its scope ends" (judged (returnsHeld "Pair" (strct [u 1, u 2]))) (none, [])
@@ -122,24 +122,24 @@ reference on to `k`, which reads it; `main` waits with a reference into the
 pair formed before the call. -/
 def deepInside (pass : Bool) : Lowered :=
   { prog := [{
-      locals := [("w", "Pair", .own), ("r", "u64", .ref)], result := some "Status",
+      locals := [("w", "Pair", .own), ("r", "u64", .ref)], results := ["Status"],
       nodes := [
         nd [.init "w" (.leaf (lit (strct [u 1, u 2])))] [1],
         nd [.formRef "r" (at_ "w" [.field 1])] [2],
-        nd [.call 1 [.ref (B "w")] [B "w"] none false] [3],
+        nd [.call 1 [.ref (B "w")] [B "w"] [] false] [3],
         nd [.scopeExit [["w", "r"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("y", "Pair", .ref)], row := [rowWrites "y"], result := some "unit",
+    { params := [("y", "Pair", .ref)], row := [rowWrites "y"], results := ["unit"],
       nodes := [
         nd [.update (via "y") 2 [.ref (via "y" [.field 0])] []] [1],
         nd [.read (via "y" [.field 0])] [2],
         nd [retUnit] []] },
-    { params := [("old", "Pair", .own), ("q", "u64", .ref)], result := some "Pair", row := [rowReads "q"],
+    { params := [("old", "Pair", .own), ("q", "u64", .ref)], results := ["Pair"], row := [rowReads "q"],
       nodes := [
-        nd (if pass then [.call 3 [.ref (via "q")] [] none false] else [.read (via "q")]) [1],
+        nd (if pass then [.call 3 [.ref (via "q")] [] [] false] else [.read (via "q")]) [1],
         nd [.scopeExit [["old", "q"]]] [2],
-        nd [.ret (some (.leaf (lit (strct [u 3, u 4])))) none] []] },
-    { params := [("z", "u64", .ref)], row := [rowReads "z"], result := some "unit",
+        nd [.ret [.leaf (lit (strct [u 3, u 4]))] none] []] },
+    { params := [("z", "u64", .ref)], row := [rowReads "z"], results := ["unit"],
       nodes := [nd [.read (via "z")] [1], nd [retUnit] []] }] }
 
 #eval expectEq "a reference into the updated struct, read by the callee and passed on"
@@ -151,7 +151,7 @@ def deepInside (pass : Bool) : Lowered :=
 `v` of a type `t` with copy; `make` returns `now`. -/
 def updatesPart (t part : T) (v : Owned) (steps : List (StepR T)) (now : Owned) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("x", t, .own)],
         nodes := [
           nd [.init "x" (.leaf (lit v))] [1],
@@ -159,8 +159,8 @@ def updatesPart (t part : T) (v : Owned) (steps : List (StepR T)) (now : Owned) 
           nd [.read (at_ "x" steps)] [3],
           nd [.scopeExit [["x"]]] [4],
           nd [retStatus 0] []] },
-      { params := [("old", part, .own)], result := some part,
-        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret (some (.leaf (lit now))) none] []] }] }
+      { params := [("old", part, .own)], results := [part],
+        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret [.leaf (lit now)] none] []] }] }
 
 /-- What the binding `x` of the first activation holds at some machine of the run. -/
 def everHolds (L : Lowered) (x : String) (v : Owned) : Bool :=
@@ -179,19 +179,19 @@ second parameter. The first argument reads `y^`, which the write overlaps, so
 the call is refused [EFF-5 clause 2]. -/
 def writesInside : Lowered :=
   { prog := [{
-      locals := [("w", "Pair", .own)], result := some "Status",
+      locals := [("w", "Pair", .own)], results := ["Status"],
       nodes := [
         nd [.init "w" (.leaf (lit (strct [u 1, u 2])))] [1],
-        nd [.call 1 [.ref (B "w")] [B "w"] none false] [2],
+        nd [.call 1 [.ref (B "w")] [B "w"] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("y", "Pair", .ref)], row := [rowWrites "y"], result := some "unit",
+    { params := [("y", "Pair", .ref)], row := [rowWrites "y"], results := ["unit"],
       nodes := [nd [.update (via "y") 2 [.ref (via "y" [.field 0])] []] [1], nd [retUnit] []] },
-    { params := [("old", "Pair", .own), ("q", "u64", .ref)], result := some "Pair", row := [rowWrites "q"],
+    { params := [("old", "Pair", .own), ("q", "u64", .ref)], results := ["Pair"], row := [rowWrites "q"],
       nodes := [
         nd [.assign (via "q") (.leaf (lit (u 9)))] [1],
         nd [.scopeExit [["old", "q"]]] [2],
-        nd [.ret (some (.leaf (lit (strct [u 3, u 4])))) none] []] }] }
+        nd [.ret [.leaf (lit (strct [u 3, u 4]))] none] []] }] }
 
 #eval expectEq "refused: a callee that writes inside the copied target" (missed writesInside).isEmpty false
 
@@ -200,7 +200,7 @@ updates it by `g` and returns it: a copied value is live at the return while
 the caller waits with a copied target. -/
 def updatesInUpdate : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("x", "Pair", .own)],
         nodes := [
           nd [.init "x" (.leaf (lit (strct [u 1, u 2])))] [1],
@@ -208,14 +208,14 @@ def updatesInUpdate : Lowered :=
           nd [.update (B "x") 1 [] []] [3],
           nd [.scopeExit [["x"]]] [4],
           nd [retStatus 0] []] },
-      { params := [("old", "Pair", .own)], locals := [("kept", "Pair", .own)], result := some "Pair",
+      { params := [("old", "Pair", .own)], locals := [("kept", "Pair", .own)], results := ["Pair"],
         nodes := [
           nd [.init "kept" (.leaf (bare (B "old")))] [1],
           nd [.update (B "kept") 2 [] []] [2],
           nd [.scopeExit [["old"]]] [3],
-          nd [.ret (some (.leaf (bare (B "kept")))) none] []] },
-      { params := [("old", "Pair", .own)], result := some "Pair",
-        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret (some (.leaf (lit (strct [u 3, u 4])))) none] []] }] }
+          nd [.ret [.leaf (bare (B "kept"))] none] []] },
+      { params := [("old", "Pair", .own)], results := ["Pair"],
+        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret [.leaf (lit (strct [u 3, u 4]))] none] []] }] }
 
 #eval expectEq "an update by a function that updates its own copy" (judged updatesInUpdate) (none, [])
 
@@ -223,7 +223,7 @@ def updatesInUpdate : Lowered :=
 object has three handles of two types, each released. -/
 def sharesRead (third : T) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("h", "Shared", .own), ("r", "SharedRead", .own), ("q", third, .own)],
         nodes := [
           nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],

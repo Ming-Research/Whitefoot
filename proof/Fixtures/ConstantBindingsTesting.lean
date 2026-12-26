@@ -104,7 +104,7 @@ def cases : List Case := [
 
 A const generic is live in its own function alone, so another function's
 binding may have its spelling [TYPE-6: declarations of unrelated owners never
-compete]. `ChapterInputs.consts` gives the const generics by name beside the
+compete]. `ChapterInput.consts` gives the const generics by name beside the
 named constants, and `unformedCalls` compares names alone. A reader that gives
 one under its bare spelling would refuse this program's calls. -/
 
