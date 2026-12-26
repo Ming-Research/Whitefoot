@@ -26,5 +26,5 @@ jobs:
         env:
           WHITEFOOT_CHECK_TIMEOUT: 2700
         run: |
-          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test conformance adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --nocapture > "$RUNNER_TEMP/walk.txt" 2>&1 || tail -40 "$RUNNER_TEMP/walk.txt"
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --nocapture > "$RUNNER_TEMP/walk.txt" 2>&1 || tail -40 "$RUNNER_TEMP/walk.txt"
           grep -n -A200 'ready lines whose target' "$RUNNER_TEMP/walk.txt" | cut -c1-200 || true
