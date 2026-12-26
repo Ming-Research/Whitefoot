@@ -290,26 +290,19 @@ fn confirm(middle: u64, low: u64) -> result: u64 pure contract {{
     assert_eq!(found, expected);
 }
 
-/// Loops of which one iteration alone, the last, touches storage from before
-/// the loop: each function's certificate holds as no two iterations have
+/// A loop of which one iteration alone, the last, touches storage from before
+/// the loop: the certificate holds as no two iterations have
 /// `rest == 1`. By name, its row, what it does there, what it returns, and what
 /// that is in order.
-const LAST_ALONE: [(&str, &str, &str, &str, u64); 4] = [
-    ("counted", "reads(out.len)", "set total = total +wrap 1_u64;", "total", 6),
-    ("filled", "writes(out)", "set out^[k] = 8_u64;", "out^[last]", 8),
-    // The value the update gives is stored too.
-    ("read_back", "writes(out)", "set total = total +wrap 1_u64;\n      set out^[k] = total;", "out^[last]", 6),
-    // No update at all, of a field of a binding.
-    ("field", "reads(out.len)", "set one.x = 7_u64;", "one.x", 7),
-];
+type LastAlone = (&'static str, &'static str, &'static str, &'static str, u64);
 
-/// The program of `LAST_ALONE`, whose `main` exits with the sum of one power
+/// The program of `cases`, whose `main` exits with the sum of one power
 /// of two for each function that does not return what it does in order, by its
 /// place there.
-fn last_alone() -> String {
+fn last_alone(cases: &[LastAlone]) -> String {
     let mut source = "struct Cell {\n  x: u64;\n  y: u64;\n}\n\n".to_owned();
     let mut calls = String::new();
-    for (place, (name, row, update, result, expected)) in LAST_ALONE.into_iter().enumerate() {
+    for (place, (name, row, update, result, expected)) in cases.iter().enumerate() {
         source.push_str(&format!(
             "fn {name}(out: &[u64]) -> result: u64 {row} contract {{\n  requires 0_u64 < out^.len;\n}} {{\n  let total = 5_u64;\n  let one = Cell(x: 0_u64, y: 0_u64);\n  let count = out^.len;\n  let last = count - 1_u64;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let rest = count - k;\n    if rest == 1_u64 {{\n      {update}\n    }}\n  }}\n  return {result};\n}}\n\n"
         ));
@@ -323,16 +316,11 @@ fn last_alone() -> String {
     )
 }
 
-/// [PAR-1] "under a permission every place holds, at the end of the overlapped
-/// members, the value it holds when they execute in order". A certificate may
-/// separate two iterations by their branches alone, so one iteration may use
-/// storage from before the loop in any form, with no write shared. Lowered by
-/// the table the new checker's permission gives, each loop still gives its
-/// value in order: a scalar whose updated value the iteration also stores is
-/// no reduction, and a field it writes is not lost with a leaf's copy.
-#[test]
-fn a_certified_loop_keeps_in_order_what_one_iteration_alone_uses() {
-    let source = last_alone();
+/// The exit status of the program of `cases` lowered by the table the new
+/// checker's permission of its loops gives, or why it does not lower, with how
+/// each loop splits.
+fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<Split>) {
+    let source = last_alone(cases);
     let functions = judged(&source).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     // The active certificate has no place for a write of a field, so the
     // program is lowered without the certificates, which are erased.
@@ -340,7 +328,7 @@ fn a_certified_loop_keeps_in_order_what_one_iteration_alone_uses() {
     assert_ne!(plain, source);
     with_checked(plain.as_bytes(), |mut checked| {
         let mut each = vec![Permitted::default(); checked.data.functions.len()];
-        for (name, ..) in LAST_ALONE {
+        for &(name, ..) in cases {
             let shown = report(&functions, name);
             let counted = only_loop(&functions, name);
             assert_eq!(counted.apart, Some(Apart::Holds), "{name}: {shown}");
@@ -350,17 +338,45 @@ fn a_certified_loop_keeps_in_order_what_one_iteration_alone_uses() {
             each[id.0 as usize].loops = function(&functions, name).1.permitted().loops;
         }
         let table = ProgramOverlap::of(&checked.data.functions, &checked.data.boundaries, each);
-        let splits = LAST_ALONE.map(|(name, ..)| {
-            let id = checked.data.functions.iter().find(|function| function.name == name).expect("the function is checked").id;
-            let [counted] = table.function(id).expect("the table has the function").loops.as_slice() else {
-                panic!("{name} has one permitted loop");
-            };
-            (name, counted.split.clone())
-        });
+        let splits = cases
+            .iter()
+            .map(|(name, ..)| {
+                let id = checked.data.functions.iter().find(|function| function.name == *name).expect("the function is checked").id;
+                let [counted] = table.function(id).expect("the table has the function").loops.as_slice() else {
+                    panic!("{name} has one permitted loop");
+                };
+                counted.split.clone()
+            })
+            .collect();
         checked.data.overlap = table;
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("the loops lower");
-        let module = crate::emit_llvm(&program).expect("the loops emit").into_string();
-        let output = crate::backend::tests::compile_and_run_with(&module, &[]);
-        assert_eq!(output.status.code(), Some(0), "one bit for each wrong value: {splits:#?}");
-    });
+        let status = crate::lowering::lower_checked(checked, OverlapLowering::On).map_err(|failure| format!("{failure:?}")).map(|program| {
+            let module = crate::emit_llvm(&program).expect("the loops emit").into_string();
+            crate::backend::tests::compile_and_run_with(&module, &[]).status.code()
+        });
+        (status, splits)
+    })
+}
+
+/// [PAR-1] "under a permission every place holds, at the end of the overlapped
+/// members, the value it holds when they execute in order". A certificate may
+/// separate two iterations by their branches alone, so one iteration may use a
+/// scalar from before the loop in any form, with no write shared: one whose
+/// updated value the iteration also stores is no reduction, as a leaf's value
+/// of it begins at the identity.
+#[test]
+fn a_certified_loop_keeps_the_value_one_iteration_alone_stores() {
+    let (status, splits) = last_alone_status(&[
+        ("counted", "reads(out.len)", "set total = total +wrap 1_u64;", "total", 6),
+        ("filled", "writes(out)", "set out^[k] = 8_u64;", "out^[last]", 8),
+        ("read_back", "writes(out)", "set total = total +wrap 1_u64;\n      set out^[k] = total;", "out^[last]", 6),
+    ]);
+    assert_eq!(status, Ok(Some(0)), "one bit for each wrong value: {splits:#?}");
+}
+
+/// [PAR-1] the same of a field of a binding from before the loop, which one
+/// iteration alone writes: the program lowers, and the field keeps the write.
+#[test]
+fn a_certified_loop_keeps_a_field_one_iteration_alone_writes() {
+    let (status, splits) = last_alone_status(&[("field", "reads(out.len)", "set one.x = 7_u64;", "one.x", 7)]);
+    assert_eq!(status, Ok(Some(0)), "{splits:#?}");
 }
