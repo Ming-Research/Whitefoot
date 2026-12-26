@@ -97,7 +97,7 @@ fn a_product_by_a_constant_length_is_the_product_a_contract_names() {
     assert_programs(vec![
         ("a product", by_length("n * m", product, ""), Accepted),
         ("a product, no bound", by_length("n * m", "", ""), Rejected("OP-17", "a.len * x")),
-        ("a product, the result", by_length("n * m", product, "  ensures r == n * m * x;\n"), Accepted),
+        ("a product, the result", by_length("n * m", product, "  ensures r == (n * m) * x;\n"), Accepted),
         ("a product, another result", by_length("n * m", product, "  ensures r == n * x;\n"), Rejected("REL-6", "")),
         ("a sum", by_length("n + 1", sum, ""), Accepted),
         ("a sum, no bound", by_length("n + 1", "", ""), Rejected("OP-17", "a.len * x")),
