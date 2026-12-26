@@ -3,7 +3,7 @@ struct Progress {
   notice: Option<u64>;
 }
 
-fn ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written), reads(progress.notice) {
+fn ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.notice), reads(progress.written) {
   let reached = progress^.written >= sequence;
   if reached {
     return True();
