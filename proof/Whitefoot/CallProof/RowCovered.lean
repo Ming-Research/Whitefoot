@@ -77,7 +77,7 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
   obtain ⟨y', look', act⟩ := F.made.actor
   obtain rfl : y = y' := Option.some.inj (look.symm.trans look')
   have hy : y ∈ (ms t).strands := List.mem_of_find?_eq_some look
-  have K := kept R.run t le y hy
+  have held := kept R.run t le y hy
   have after : j < t := begun_later R.run begins lt .self le (actor_allocated reach hy act)
   have wait := HostWaits.waits_reaches reach y hy
   have headed : ∀ {f : Frame P} {rest : List (Frame P)}, y.pending = [] → y.frames = f :: rest → f.act = x :=
@@ -115,14 +115,14 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
     | closed q mem adm => cases mem
     | returned q mem vs ret adm =>
       have res : InResult (ms (j + 1)) f.act (y.reached q) :=
-        ⟨_, K.dests f (by rw [ran.frames]; exact List.mem_cons_self) q mem j s₀ st₀ g after begins, ov_covers_refl _⟩
+        ⟨_, held.dests f (by rw [ran.frames]; exact List.mem_cons_self) q mem j s₀ st₀ g after begins, ov_covers_refl _⟩
       exact ⟨.inl res, .inl res⟩
     | discarded vs ret => exact (passed.not_own rfl .self).elim
     | created kind walk v dest next is => cases is
   | late made =>
     cases made with
     | release owes =>
-      rcases K.owed _ (by rw [owes]; exact List.mem_cons_self) with whole | ⟨b, act', named | rfl⟩
+      rcases held.owed _ (by rw [owes]; exact List.mem_cons_self) with whole | ⟨b, act', named | rfl⟩
       · exact (F.named (.inr ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)).elim
       · obtain rfl : x = b := Option.some.inj (act.symm.trans act')
         exact (R.own_earlier tp no named passed).elim
@@ -131,13 +131,13 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
     | emptied owes found =>
       exact (F.named (.inr ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)).elim
     | given owes =>
-      obtain ⟨b, act', named⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
+      obtain ⟨b, act', named⟩ := held.owed _ (by rw [owes]; exact List.mem_cons_self)
       obtain rfl : x = b := Option.some.inj (act.symm.trans act')
       exact (R.own_earlier tp no named passed).elim
     | copied b i owes mode => exact (passed.1 ⟨b, i, rfl⟩).elim
     | reduced owes mode mem here _ => exact (F.named (.inl ⟨y, _, _, _, look, owes, mode, _, mem, here⟩)).elim
     | joined owes mode mem there to _ =>
-      obtain ⟨f, rest, frames, each⟩ := K.joins _ _ _ mode
+      obtain ⟨f, rest, frames, each⟩ := held.joins _ _ _ mode
       have named := each _ mem _ (List.mem_of_find?_eq_some there) (StepCongr.found_id there) _ to
       rw [headed owes frames] at named
       exact F.named_node begins lt no passed (idle (by rw [mode]; exact fun h => nomatch h)) named rfl
@@ -166,13 +166,13 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
         unfold Precedes at pre
         omega
     | resumed owes mode _ =>
-      obtain ⟨f, rest, frames, each⟩ := K.hosts _ _ _ _ _ mode
+      obtain ⟨f, rest, frames, each⟩ := held.hosts _ _ _ _ _ mode
       have named := each _ List.mem_cons_self
       rw [headed owes frames] at named
       exact F.named_node begins lt no passed (idle (by rw [mode]; exact fun h => nomatch h)) named rfl
     | produced mode mem _ =>
       have owes := wait (by rw [mode]; trivial)
-      obtain ⟨f, rest, frames, each⟩ := K.hosts _ _ _ _ _ mode
+      obtain ⟨f, rest, frames, each⟩ := held.hosts _ _ _ _ _ mode
       have named := each _ (List.mem_cons_of_mem _ mem)
       rw [headed owes frames] at named
       exact F.named_node begins lt no passed (idle (by rw [mode]; exact fun h => nomatch h)) named rfl
