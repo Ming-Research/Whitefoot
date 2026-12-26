@@ -136,6 +136,7 @@ theorem movesWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 theorem movesHost (s : StrandId) : HostWalk s (Moves (P := P) s) where
   mark := fun h => h.same rfl

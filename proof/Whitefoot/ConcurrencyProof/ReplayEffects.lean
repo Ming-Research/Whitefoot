@@ -390,17 +390,18 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
         (m1.setCounts f.origin { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) 0
       rw [StepWalk.counts_setCounts] at frames
       refine ⟨?_, ?_, ?_, fun no => absurd rfl no, ?_⟩
-      · rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.inOrderMembers_strands, frames]
+      · rw [Strands.setStrand_strands, Machine.noteLaunch_strands, Machine.emit_strands,
+          OwnStep.inOrderMembers_strands, frames]
         (simp only [Strands.setCounts_strands, List.map_nil, List.append_nil, List.append_assoc,
           List.singleton_append]) <;> rfl
       · intro o
-        rw [setStrand_counts, StepWalk.counts_emit]
+        rw [setStrand_counts, Machine.noteLaunch_counts, StepWalk.counts_emit]
         by_cases ho : o = f.origin
         · subst ho
           (rw [ite_eq_left rfl, inOrder_counts_self, StepWalk.counts_setCounts]) <;> rfl
         · (rw [ite_eq_right ho, inOrder_counts_other _ _ ho, StepWalk.counts_setCounts_other _ _ ho]) <;> rfl
       · intro a
-        (rw [setStrand_store, Machine.emit_store, inOrder_acts, frames]) <;> rfl
+        (rw [setStrand_store, Machine.noteLaunch_store, Machine.emit_store, inOrder_acts, frames]) <;> rfl
       · intro x hx
         exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), hx⟩
   case create kind walk value dest next =>

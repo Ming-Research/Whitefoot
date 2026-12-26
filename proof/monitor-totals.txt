@@ -2,13 +2,13 @@ accept-sysentry-command-no-inputs: arrivals 1
 
 accept-sysname-near-lookalike: arrivals 5; contents by entry 2; contents by binding 2; contents by call 3; facts from a value's type 29; facts from a branch's condition 1
 
-eff2-pos-discharged-division-site-pure-row: arrivals 6; contents by entry 6; contents by binding 1; contents by call 2; facts from a value's type 33; facts from a branch's condition 3
+eff2-pos-discharged-division-site-pure-row: arrivals 7; contents by entry 6; contents by binding 1; contents by call 3; facts from a value's type 44; facts from a branch's condition 4
 
-eff3-pos-pure-fn: arrivals 5; contents by entry 2; contents by binding 1; contents by call 2; facts from a value's type 19; facts from a branch's condition 1
+eff3-pos-pure-fn: arrivals 6; contents by entry 2; contents by binding 1; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
-ent3-pos-s12-a-published-relation-reaches-a-let-binder: arrivals 7; contents by entry 2; contents by binding 4; contents by call 5; facts from a value's type 35; facts from a branch's condition 1; facts from a function's entry 1; facts from a call 3
+ent3-pos-s12-a-published-relation-reaches-a-let-binder: arrivals 8; contents by entry 2; contents by binding 5; contents by call 7; facts from a value's type 50; facts from a branch's condition 2; facts from a function's entry 1; facts from a call 4
 
-ent3-pos-s12-a-published-relation-reaches-a-set-target: arrivals 9; contents by entry 2; contents by binding 8; contents by call 5; facts from a value's type 53; facts from a branch's condition 1; facts from a function's entry 1; facts from a call 4
+ent3-pos-s12-a-published-relation-reaches-a-set-target: arrivals 10; contents by entry 2; contents by binding 9; contents by call 7; facts from a value's type 70; facts from a branch's condition 2; facts from a function's entry 1; facts from a call 5
 
 ent3-pos-s4-both-sided-displaced-requirement: arrivals 1
 
@@ -30,11 +30,11 @@ ent4-pos-offset-loop: arrivals 1
 
 ent5-pos-break-free-inner-return-kill: arrivals 6; contents by binding 7; contents by write 1; facts from a value's type 30; facts from an application of an operation table row 3
 
-ent5-pos-close-before-set-strengthening: arrivals 6; contents by entry 7; contents by binding 1; contents by write 2; contents by call 2; facts from a value's type 43; facts from an application of an operation table row 1; facts from a branch's condition 1; facts from a function's entry 6
+ent5-pos-close-before-set-strengthening: arrivals 7; contents by entry 7; contents by binding 1; contents by write 2; contents by call 3; facts from a value's type 56; facts from an application of an operation table row 1; facts from a branch's condition 2; facts from a function's entry 6
 
 ent5-pos-header-temporarily-false: arrivals 1
 
-ent5-pos-project-middle-before-set: arrivals 6; contents by entry 7; contents by binding 1; contents by write 2; contents by call 2; facts from a value's type 43; facts from an application of an operation table row 1; facts from a branch's condition 1; facts from a function's entry 6
+ent5-pos-project-middle-before-set: arrivals 7; contents by entry 7; contents by binding 1; contents by write 2; contents by call 3; facts from a value's type 56; facts from an application of an operation table row 1; facts from a branch's condition 2; facts from a function's entry 6
 
 ent5-pos-quotient-alias-after-set: arrivals 1
 
@@ -44,7 +44,7 @@ fn1-pos-enclosing-break-return: arrivals 4
 
 fn1-pos-inner-break-only: arrivals 4
 
-fn1-pos-signature-driven-call: arrivals 4; contents by entry 2; contents by call 2; facts from a value's type 17; facts from a branch's condition 1
+fn1-pos-signature-driven-call: arrivals 5; contents by entry 2; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
 fn7-neg-missing-command-marker: arrivals 1
 
@@ -52,7 +52,7 @@ fn7-pos-single-main: arrivals 1
 
 fn8-pos-affine-requirement-images: arrivals 6; contents by entry 9; contents by binding 3; contents by call 2; facts from a value's type 57; facts from an application of an operation table row 3; facts from a branch's condition 1; facts from a function's entry 9
 
-fn8-pos-bounded-sum-result: arrivals 6; contents by entry 18; contents by binding 3; contents by call 2; facts from a value's type 87; facts from an application of an operation table row 3; facts from a branch's condition 1; facts from a function's entry 18; facts from a call 2
+fn8-pos-bounded-sum-result: arrivals 7; contents by entry 18; contents by binding 3; contents by call 3; facts from a value's type 106; facts from an application of an operation table row 3; facts from a branch's condition 2; facts from a function's entry 18; facts from a call 3
 
 fn9-pos-affine-parameter-bound: arrivals 9; contents by entry 11; contents by binding 3; contents by write 1; contents by call 5; facts from a value's type 83; facts from an application of an operation table row 4; facts from a branch's condition 1; facts from a function's entry 12; facts from a call 6
 
@@ -66,7 +66,7 @@ fn9-pos-result-beside-function: arrivals 6; contents by entry 2; contents by cal
 
 fn9-pos-return-computed-value: arrivals 12; contents by entry 6; contents by binding 12; contents by call 15; facts from a value's type 115; facts from an application of an operation table row 5; facts from a branch's condition 2; facts from a function's entry 3; facts from a call 15
 
-fn9-pos-two-signed-result-bounds: arrivals 4; contents by entry 3; contents by call 2; facts from a value's type 27; facts from a branch's condition 1; facts from a function's entry 4; facts from a call 4
+fn9-pos-two-signed-result-bounds: arrivals 5; contents by entry 3; contents by call 3; facts from a value's type 40; facts from a branch's condition 2; facts from a function's entry 4; facts from a call 6
 
 form1-pos-canonical: arrivals 1
 
@@ -86,17 +86,17 @@ form7-pos-in-range: arrivals 2; contents by binding 1; facts from a value's type
 
 form7-pos-integer-type-bounds: arrivals 1
 
-gram11-pos-named-args: arrivals 4; contents by entry 2; contents by call 2; facts from a value's type 17; facts from a branch's condition 1
+gram11-pos-named-args: arrivals 5; contents by entry 2; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
-gram4-pos-nested-ordinary-label-break: arrivals 25; contents by binding 69; contents by write 1; contents by join 3; contents by header 48; facts from a value's type 657; facts from a branch's condition 55; facts from a loop header 54
+gram4-pos-nested-ordinary-label-break: arrivals 31; contents by binding 82; contents by write 1; contents by join 5; contents by header 59; facts from a value's type 862; facts from a branch's condition 75; facts from a loop header 69
 
-gram6-pos-no-operators: arrivals 19; contents by binding 3; contents by write 4; contents by header 28; facts from a value's type 154; facts from a branch's condition 12
+gram6-pos-no-operators: arrivals 20; contents by binding 3; contents by write 4; contents by header 30; facts from a value's type 168; facts from a branch's condition 14
 
 inv1-pos-break-free-inner-continue-outer: arrivals 10000001; repeated 9999993; contents by binding 1; contents by write 2; contents by header 4; facts from a value's type 30; facts from a loop header 6
 
 inv1-pos-grouping-node-count: arrivals 1
 
-inv1-pos-guarded-variable-step: arrivals 48; contents by entry 46; contents by binding 88; contents by header 44; contents by call 1; facts from a value's type 782; facts from an application of an operation table row 15; facts from a branch's condition 57; facts from a join 1; facts from a loop header 44
+inv1-pos-guarded-variable-step: arrivals 53; contents by entry 51; contents by binding 98; contents by header 49; contents by call 1; facts from a value's type 872; facts from an application of an operation table row 15; facts from a branch's condition 67; facts from a join 1; facts from a loop header 49
 
 inv1-pos-l0-equality: arrivals 1
 
@@ -106,21 +106,21 @@ inv1-pos-l0-local: arrivals 1
 
 inv1-pos-l0-two-term: arrivals 1
 
-inv1-pos-labeled-loop-simultaneous-headers: arrivals 25; contents by binding 19; contents by write 4; contents by header 40; facts from a value's type 314; facts from an application of an operation table row 4; facts from a branch's condition 13; facts from a loop header 44
+inv1-pos-labeled-loop-simultaneous-headers: arrivals 26; contents by binding 20; contents by write 4; contents by header 42; facts from a value's type 334; facts from an application of an operation table row 4; facts from a branch's condition 15; facts from a loop header 46
 
 inv1-pos-ordinary-break-free-inner-return: arrivals 4; contents by binding 3; facts from a value's type 10; facts from a loop header 2
 
 inv1-pos-sequential-guarded-steps: arrivals 1
 
-msr4-pos-quotient-bound-from-dividend-below-multiple: arrivals 21; contents by entry 20; contents by binding 5; contents by call 30; facts from a value's type 375; facts from a branch's condition 25; facts from a function's entry 30; facts from a call 30
+msr4-pos-quotient-bound-from-dividend-below-multiple: arrivals 26; contents by entry 20; contents by binding 5; contents by call 45; facts from a value's type 540; facts from a branch's condition 40; facts from a function's entry 30; facts from a call 45
 
-op1-pos-bool-enum-equality: arrivals 23; contents by binding 179; facts from a value's type 485; facts from a branch's condition 74
+op1-pos-bool-enum-equality: arrivals 31; contents by binding 253; facts from a value's type 693; facts from a branch's condition 110
 
 op16-pos-equality-bool-parameters: arrivals 1
 
 op16-pos-inequality-bool-parameters: arrivals 1
 
-op2-pos-division-constant-divisor-total: arrivals 5; contents by entry 2; contents by binding 1; contents by call 2; facts from a value's type 19; facts from a branch's condition 1
+op2-pos-division-constant-divisor-total: arrivals 6; contents by entry 2; contents by binding 1; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
 op2-pos-division-minus-one-divisor-bounded: arrivals 1
 
@@ -128,11 +128,11 @@ op2-pos-division-obligation-discharged: arrivals 1
 
 op2-pos-division-remainder-same-obligation: arrivals 1
 
-op2-pos-division-requires-nonzero: arrivals 5; contents by entry 4; contents by binding 1; contents by call 2; facts from a value's type 27; facts from a branch's condition 1; facts from a function's entry 2
+op2-pos-division-requires-nonzero: arrivals 6; contents by entry 4; contents by binding 1; contents by call 3; facts from a value's type 38; facts from a branch's condition 2; facts from a function's entry 2
 
 op2-pos-early-return-divisor-guard: arrivals 1
 
-op2-pos-guarded-subtraction-l0-bridge: arrivals 7; contents by entry 8; contents by binding 4; contents by call 2; facts from a value's type 40; facts from an application of an operation table row 1; facts from a branch's condition 3
+op2-pos-guarded-subtraction-l0-bridge: arrivals 8; contents by entry 8; contents by binding 4; contents by call 3; facts from a value's type 51; facts from an application of an operation table row 1; facts from a branch's condition 4
 
 op2-pos-overflow-obligation-discharged: arrivals 6; contents by entry 4; contents by binding 4; contents by call 1; facts from a value's type 27; facts from an application of an operation table row 1; facts from a branch's condition 2
 
@@ -140,9 +140,9 @@ op2-pos-runtime-division-aliases: arrivals 12; contents by entry 11; contents by
 
 op2-pos-runtime-division-images: arrivals 17; contents by entry 20; contents by binding 6; contents by write 4; contents by call 15; facts from a value's type 216; facts from a branch's condition 6; facts from a function's entry 26; facts from a call 15
 
-op2-pos-unsigned-literal-division-images: arrivals 8; contents by entry 7; contents by binding 5; contents by call 3; facts from a value's type 55; facts from a branch's condition 1; facts from a function's entry 2; facts from a call 2
+op2-pos-unsigned-literal-division-images: arrivals 9; contents by entry 7; contents by binding 5; contents by call 4; facts from a value's type 64; facts from a branch's condition 2; facts from a function's entry 2; facts from a call 3
 
-op2-pos-wrap-untouched-by-dissolution: arrivals 5; contents by entry 2; contents by binding 1; contents by call 2; facts from a value's type 19; facts from a branch's condition 1
+op2-pos-wrap-untouched-by-dissolution: arrivals 6; contents by entry 2; contents by binding 1; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
 op5-pos-redundant-call-unknown: arrivals 1
 
@@ -152,7 +152,7 @@ op5-pos-redundant-no-origin: arrivals 1
 
 op5-pos-redundant-uninhabited: arrivals 1
 
-prog1-pos-closed-unit: arrivals 5; contents by entry 1; contents by binding 3; contents by call 2; facts from a value's type 19; facts from a branch's condition 1
+prog1-pos-closed-unit: arrivals 6; contents by entry 1; contents by binding 4; contents by call 3; facts from a value's type 30; facts from a branch's condition 2
 
 run-sysexit-code-0: arrivals 1
 
@@ -168,7 +168,7 @@ type5-pos-index-element-type-derived: arrivals 1
 
 type5-pos-unit-call-run: arrivals 3; contents by entry 1; contents by call 1
 
-type6-pos-distinct-names: arrivals 16; contents by binding 3; contents by write 3; contents by header 23; facts from a value's type 126; facts from a branch's condition 10
+type6-pos-distinct-names: arrivals 17; contents by binding 3; contents by write 3; contents by header 25; facts from a value's type 140; facts from a branch's condition 12
 
 type6-pos-nested-break-run: arrivals 33; contents by binding 4; contents by write 28; contents by header 23; facts from a value's type 392; facts from a branch's condition 22
 
@@ -178,6 +178,6 @@ type6-pos-value-beside-function: arrivals 4; contents by entry 1; contents by ca
 
 v033-pos-uninhabited-contract: arrivals 1
 
-x-fn-cross-fn-call-chain: arrivals 8; contents by entry 5; contents by call 4; facts from a value's type 25; facts from a branch's condition 1
+x-fn-cross-fn-call-chain: arrivals 9; contents by entry 5; contents by call 5; facts from a value's type 34; facts from a branch's condition 2
 
-x-nominal-bool-ops-run: arrivals 15; contents by entry 22; contents by binding 41; contents by call 1; facts from a value's type 125; facts from a branch's condition 19
+x-nominal-bool-ops-run: arrivals 19; contents by entry 30; contents by binding 56; contents by call 1; facts from a value's type 175; facts from a branch's condition 29
