@@ -2237,7 +2237,8 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | some walks =>
         let names := (List.range g.results.length).map fun i => hiddenName s!"result{i}" pt.pos
         if walks.length != names.length then .outside "a call statement's releases of another number of results"
-        else edge mk prm info f act pt.pos pt.phase [] next ((names.map (Place.binding act)).zip walks) names
+        else edge mk prm info f act pt.pos pt.phase [] (next.map (stmtContinuation info f pt.pos))
+          ((names.map (Place.binding act)).zip walks) names
       | none => .outside "a call statement's results with no release"
     | none => .outside "the results of no call"
   | "expr_stmt", 15 =>
