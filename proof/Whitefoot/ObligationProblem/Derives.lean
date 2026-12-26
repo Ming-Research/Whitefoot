@@ -173,7 +173,7 @@ def heldType (st : State σ) (us : List ReadUse) (ask : List Stated → Stated �
   | .field t f => (heldType st us ask bs gs t).bind fun ty => (σ.field ty f).map (·.2)
   | .payload t vn f =>
     (heldType st us ask bs gs t).bind fun ty =>
-      if ask [] (inScope bs gs (.isV t false vn)) then (σ.payloadField ty vn f).map (·.2) else none
+      if ask (knownAt bs gs (heldRels σ ty t)) (inScope bs gs (.isV t false vn)) then (σ.payloadField ty vn f).map (·.2) else none
   | .index t i =>
     (heldType st us ask bs gs t).bind fun ty => (σ.element ty).bind fun el =>
       let ks := ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD []

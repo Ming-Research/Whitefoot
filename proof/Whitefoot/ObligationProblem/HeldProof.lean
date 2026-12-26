@@ -549,8 +549,9 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
       subst hel'
       have hrow : t.isRow = false := by
         cases t <;> first | rfl | (unfold heldType at h0; cases h0)
-      refine ((heldType_held laws hm hsrc hask hbs t ty0 h0).and
-        (inScope_true (hask _ _ (fun _ hx => by cases hx) hc))).mono fun g hg => ?_
+      have H := heldType_held laws hm hsrc hask hbs t ty0 h0
+      refine (H.and (inScope_true (hask _ _ (knownAt_owed (H.mono fun g hg => heldRels_true laws hg)) hc))).mono
+        fun g hg => ?_
       obtain ⟨⟨_, s, q, e, w, hr, ho, ht⟩, hv⟩ := hg
       have hval : (Cursor.place s q).value? = some w := (Frozen.place_value s q).trans ho
       have hop : variantOperand σ.toRelSetting g t = some (ty0, w) := by
