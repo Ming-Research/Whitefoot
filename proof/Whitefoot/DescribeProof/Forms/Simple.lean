@@ -185,26 +185,6 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
 
 /-! ## A binding of an expression's value -/
 
-theorem position_closed (pos : SPos) : ∃ u : List Char, (toString pos).toList = u ++ [']'] := by
-  show ∃ u : List Char, (List.toString pos).toList = u ++ [']']
-  match pos with
-  | [] => exact ⟨['['], by simp [List.toString]⟩
-  | [x] => exact ⟨("[" ++ toString x).toList, by simp [List.toString, String.toList_append]⟩
-  | x :: y :: rest =>
-    refine ⟨(List.foldl (fun l r => l ++ ", " ++ toString r) ("[" ++ toString x) (y :: rest)).toList, ?_⟩
-    simp only [List.toString, String.toList_push]
-
-/-- A binding's root ends with its position, so it is no referent's. -/
-theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos) = none := by
-  obtain ⟨u, eq⟩ := position_closed pos
-  have shape : (binderName x pos).toList.reverse = ']' :: ((x ++ "@").toList ++ u).reverse := by
-    unfold binderName
-    rw [String.toList_append, eq, ← List.append_assoc, List.reverse_append]
-    rfl
-  unfold referentBinding
-  rw [shape]
-  simp
-
 /-- A root that stands for no referent is the activation's binding of its
 name. -/
 theorem reading_place {root : String} (own : referentBinding root = none) :

@@ -284,7 +284,7 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
                 exact (Store.root?_setRoot_other _ _ ne).trans (beside.root r ne)
               apart := fun x mem => .inr (by
                 rw [List.mem_singleton.1 mem]
-                exact unnamed') }
+                exact ⟨displaced_reserved, unnamed'⟩) }
             refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
               simp only [execRow, same, hd, hg, hd1, hp1, hd2, hp2] at eq
             · exact rest.1 t' events c eq

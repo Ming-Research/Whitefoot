@@ -60,8 +60,9 @@ theorem binder_plain {x : String} (h : PlainName x) (pos : SPos) : PlainName (bi
 
 /-- How the names start in which the construct table keeps a value of its own
 that no reference is formed of: the value an assignment displaces, the results
-of a call, the values a return gives, and the slots of a result list. -/
-def temporaryStarts : List String := ["$old", "#result", "#ret", "#list"]
+of a call, the values a return gives, and the slots of a result list. With them
+go the roots an edge's acts keep such a value in, which no row has. -/
+def temporaryStarts : List String := ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results"]
 
 /-- A name that starts neither as the machine's copies do nor as a temporary
 that no reference is formed of. It is a structure, so that comparing two such
@@ -277,6 +278,10 @@ where its name starts as a temporary's does. -/
 theorem hidden_reserved {w x : String} (mem : w ∈ temporaryStarts) (start : w.toList <+: ("#" ++ x).toList)
     (pos : SPos) : ¬ OpenName (hiddenName x pos) := by
   exact fun h => h.apart w (List.mem_cons_of_mem _ mem) (start.trans (binder_starts _ pos))
+
+/-- Neither has a root only an edge's acts have. -/
+theorem acting_reserved {w : String} (mem : w ∈ temporaryStarts) (pos : SPos) : ¬ OpenName (binderName w pos) :=
+  fun h => h.apart w (List.mem_cons_of_mem _ mem) (binder_starts _ pos)
 
 variable {P : Type}
 
