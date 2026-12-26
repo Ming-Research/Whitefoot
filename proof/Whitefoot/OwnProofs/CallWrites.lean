@@ -409,8 +409,15 @@ inductive Move (R : Realized C P Ty) (m : Machine P) (st X : Strand P) : Prop
       (was : st.frames = f :: cs) (now : X.frames = cs)
       (holding : X.holding = st.holding)
 
-/-- A step of a strand moves its stack so (`Move`). -/
-theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ Move R m st X := by
+/-- The strand runs a row that starts another. -/
+def Starts (R : Realized C P Ty) (m : Machine P) (st : Strand P) : Prop :=
+  st.pending = [] ∧ st.mode = .run ∧ ∃ f cs store evs entry args dest next walk, st.frames = f :: cs ∧
+    R.result m st f = .ok store evs (.start entry args dest next walk)
+
+/-- A step of a strand moves its stack so (`Move`), and gives a strand that was
+not there only by a row that starts one. -/
+theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
+    ∀ t x, m.strand? t = none → m'.strand? t = some x → Starts R m st := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
@@ -418,11 +425,20 @@ theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ M
   have acts : st ∈ m.strands := List.mem_of_find?_eq_some found
   have mine : st.id = s := ExitOthers.strand_id found
   have put : ∀ {X : Strand P}, n.strands = setL m.strands X → X.id = s → Move R m st X →
-      ∃ X, m'.strand? s = some X ∧ Move R m st X := by
+      (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
+        ∀ t x, m.strand? t = none → m'.strand? t = some x → Starts R m st := by
     intro X strands id move
-    exact ⟨X, SharesKept.own_strand h (by rw [eq]; exact strands) id, move⟩
+    have strands : m'.strands = setL m.strands X := by rw [eq]; exact strands
+    refine ⟨⟨X, SharesKept.own_strand h strands id, move⟩, fun t x old new => ?_⟩
+    rcases SharesKept.strand_after strands id new with ⟨same, _⟩ | ⟨_, before⟩
+    · rw [same, found] at old
+      cases old
+    · rw [before] at old
+      cases old
   have stayed : ∀ {m₃ : Machine P} {X : Strand P}, n = m₃.setStrand X → m₃.strands = m.strands → X.id = st.id →
-      X.frames = st.frames → X.holding = st.holding → ∃ X, m'.strand? s = some X ∧ Move R m st X := by
+      X.frames = st.frames → X.holding = st.holding →
+      (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
+        ∀ t x, m.strand? t = none → m'.strand? t = some x → Starts R m st := by
     intro m₃ X moved kept id frames holding
     refine put (X := X) ?_ (id.trans mine) (.same frames holding)
     rw [moved, setStrand_strands, kept]
@@ -482,11 +498,10 @@ theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ M
         rcases ret_strands control with strands | ⟨empty, _, _, strands⟩ | ⟨empty, _, _, strands⟩ |
           ⟨_, _, waiting, strands⟩
         · rw [rows, same] at strands
-          refine ⟨st, ?_, .same rfl rfl⟩
-          rw [eq]
-          show strandAt n.strands s = some st
-          rw [strands]
-          exact found
+          have whole : m'.strands = m.strands := by rw [eq]; exact strands
+          refine ⟨⟨st, (congrArg (strandAt · s) whole).trans found, .same rfl rfl⟩, fun t x old new => ?_⟩
+          rw [show m'.strand? t = none from (congrArg (strandAt · t) whole).trans old] at new
+          cases new
         · rw [rows, same] at strands
           exact put strands mine (.pop pending mode res (stack.trans (by rw [empty])) rfl rfl)
         · rw [rows, same] at strands
@@ -501,9 +516,10 @@ theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ M
         obtain ⟨S, strands, _⟩ := start_strands control
         rw [rows, same] at strands
         have born : ∀ {X : Strand P}, n.strands = setL (m.strands ++ [S]) X → X.id = s → Move R m st X →
-            ∃ X, m'.strand? s = some X ∧ Move R m st X := by
+            (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
+              ∀ t x, m.strand? t = none → m'.strand? t = some x → Starts R m st := by
           intro X strands id move
-          refine ⟨X, ?_, move⟩
+          refine ⟨⟨X, ?_, move⟩, fun _ _ _ _ => ⟨pending, mode, _, _, _, _, _, _, _, _, _, stack, res⟩⟩
           rw [eq]
           show strandAt n.strands s = some X
           rw [strands]
@@ -545,6 +561,10 @@ theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ M
         rw [empty] at holds
         exact (closed_opened (StateRuns.closed_stack st.frames holds x
           (by rw [stack]; exact List.mem_cons_of_mem _ hx)) opened).elim
+
+/-- A step of a strand moves its stack so (`Move`). -/
+theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ Move R m st X :=
+  (step_strands h).1
 
 /-- A step of a strand leaves the record of every other strand there. -/
 theorem other_record (h : R.StepFrom m s st m') {t : StrandId} {y : Strand P} (ne : t ≠ s)

@@ -948,6 +948,19 @@ def PassedProper (w : Witness R) (src : SourceProgram) (prior : List (Machine So
         ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd →
           refValid atEnd.trace (.binding h.act (entryName x)) = true → ReferentProper w src atEnd.store rty v
 
+/-- What the implementation passes the entry function keeps the entry's contract
+reads apart from its writes, as EFF-5 has it of every other call: no place the
+entry's row writes lies strictly above what a passed reference its contract
+reads through selects, or at or above its range's base or a key set it depends
+on. The row is chapter 7's, each path cut before its first position or window
+part, as the calls' are (`cutCallOk`). -/
+def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
+  ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
+    ∀ k ∈ callee.requires ++ callee.ensures, ∀ rd ∈ ContractReads.reads k, ∀ v ts,
+      (entryName rd.param, v) ∈ start.args → v.targets = some ts →
+      ∀ c ∈ writeEntryPlaces (Machine.start (R.started src start received)).store b start.act,
+        (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -975,7 +988,9 @@ what the callee's clauses read is what EFF-5 compared; the reading of a program
 gives it (#2081). `typed` is the definition of the setting's judgment of a
 value: chapter 7's shape and `Witness.proper` (#2087). `proper` takes the second
 only of what a call's references name, at the call and at the callee's end
-(#2130).
+(#2130). `entryReads` is EFF-5's comparison of the entry's own arguments
+(`EntryReadsApart`), which no call in the program makes; it has the limit the
+calls have (#2018).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -1010,6 +1025,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     ∀ u, (R.setting src).typed u t = (fitsTy (R.cells src) s u && w.proper src t u)
   proper : RaceFreeRuns (R.started src start received) env → ∀ m prior,
     Execution (R.started src start received) env (m :: prior) → PassedProper w src prior
+  entryReads : EntryReadsApart w src start received
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

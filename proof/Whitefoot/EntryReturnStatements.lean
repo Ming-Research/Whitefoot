@@ -257,11 +257,13 @@ def ReturnsKeepStore : Prop := OfCalls ReturnKeepsStore
 /-! ## The references a function's postconditions read (#2030) -/
 
 /-- An obligation an exit of the function with the entry signature `sig` owes:
-a written postcondition's, or a type invariant's at a call of the function. -/
+a written postcondition's, or a type invariant's at a call of the function. A
+contract holds the names and clauses of a function and not its types, so the
+call is told by its callee too. -/
 def Reader.OwedAtEnd (R : Reader) (src : SourceProgram) (sig : EntrySig (R.setting src)) (o : Obligation) : Prop :=
   (∃ ex variantOf, o ∈ owedAtExit sig.contract ex false variantOf) ∨
     ∃ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after ∧
-      info.contract = sig.contract ∧ o ∈ invariantsOwedAtExit info
+      info.callee = sig.fn ∧ info.contract = sig.contract ∧ o ∈ invariantsOwedAtExit info
 
 /-- The reference parameter whose referent a read of a root selects, and
 whether it selects it at the function's entry. -/
