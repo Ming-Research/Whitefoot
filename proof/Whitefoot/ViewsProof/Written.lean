@@ -251,7 +251,7 @@ theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {
     {y : PathAccess} (hy : y ∈ nodeContributes prog v n) {x : String} (root : y.path.root = .refParam x) :
     ∃ e ∈ exhibited prog self v, e.write = y.write ∧ ∀ n ≤ e.path.steps.length,
       n ≤ (anchorSteps y.path.steps).length ∧
-        ({ e.path with steps := e.path.steps.take n } : CodePath) = { y.path with steps := y.path.steps.take n } := by
+        (⟨e.path.root, e.path.steps.take n⟩ : CodePath) = ⟨y.path.root, y.path.steps.take n⟩ := by
   have cut := List.prefix_iff_eq_take.mp (staticPrefix_prefix self.valueParams y.path.steps)
   have known := static_known self.valueParams y.path.steps
   refine ⟨{ y with path := { root := .refParam x, steps := staticPrefix self.valueParams y.path.steps } },
@@ -283,7 +283,7 @@ write under a `writes` entry, whose path is a cut of the access's. -/
 theorem entry_states {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (eff2 : eff2Check prog self v = none)
     {e : PathAccess} (member : e ∈ exhibited prog self v) :
     ∃ w ∈ self.row, (e.write = true → w.cat = .writes) ∧ w.steps.length ≤ e.path.steps.length ∧
-      ({ e.path with steps := e.path.steps.take w.steps.length } : CodePath) = ⟨.refParam w.root, w.steps⟩ := by
+      (⟨e.path.root, e.path.steps.take w.steps.length⟩ : CodePath) = ⟨.refParam w.root, w.steps⟩ := by
   have stated : self.row.any (·.states e) = true := by
     unfold eff2Check at eff2
     dsimp only at eff2
