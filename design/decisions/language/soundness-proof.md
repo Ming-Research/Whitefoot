@@ -839,6 +839,10 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 - rejected: an agent proposed the place in the program as the key throughout chapter 12; the architect rejected it for the owner, because nearly every merged statement and proof of the chapter would change, and other concurrency proofs would have to stop and wait.
 - rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
 
+### decision a-views-places-are-read-in-the-launchs-store
+In the Lean model a view's place stands for what it selects in the store of its site's launch, with a last `next` read as `free` and a last `last` as `filled`.
+- rejected: an agent proposed reading each place in the store before the access it covers, under a premise that the site is permitted; the architect rejected it for the owner, because the statement would change, and members' places from two stores need an induction over both members' steps.
+
 ### decision derivation-soundness-takes-where-references-point
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
