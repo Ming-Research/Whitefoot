@@ -107,12 +107,12 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
       witnessValuation src (read k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
     let ended := (ks.getLast?.bind (·.prev.ended)).bind statusOf
     if ended != some 0 then .error s!"the run ends with {ended}" else
-    (ks.zipIdx.mapM fun (k, i) => do
+    (ks.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
       let some f := atPoint k.prev | return []
       let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
       let some st := stateAt sym derives (SPt.of f.point) | .error s!"no state at {at_}"
       let some fn := src.fn? f.point.fn | .error s!"no function at {at_}"
-      let some (k', g) := (ks.drop (i + 1)).findSome? (fun k' =>
+      let some (k', g) := (ks.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
         (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return []
       let edges := (symEdgesOf prm (tracedParams tree) src fn f.point).filter fun (e : SymEdge σ) => e.dst == g.point
       let found ← edges.mapM fun (e : SymEdge σ) => do
@@ -121,7 +121,7 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
           match takeActsWith followed (value k' g) st (e.acts.take n) (read k f) (value k f) with
           | none => Except.error s!"{edge}: act {n} of {e.acts.length} is not taken"
           | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
-        return passed.flatMap fun (n, now, b, w) => (unselected st now b w).map fun (ref, h, valid) =>
+        return passed.flatMap fun (n, now, b, w) => (unselected st now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
           let ended := ((passed.take n).zip e.acts).any fun ((_, before, c, u), act) =>
             before.has ref && (endOf before c u act).any h.endedBy
           ({ edge, taken := n, ref, valid, ended } : Failure)
