@@ -50,14 +50,11 @@ def Fit : Tree → Prop
 /-! ## Words -/
 
 theorem no_form (pos : Nat) (bs : Bytes) : ∃ r s e w, formAt pos (35 :: bs) = .defect r s e w := by
-  have two : compoundPunct.contains (asciiText ((35 :: bs).take 2)) = false := by
+  have two : asciiText (35 :: bs.take 1) ∉ compoundPunct := fun mem => by
     have heads : ∀ s ∈ compoundPunct, s.toList.head? ≠ some '#' := by decide +kernel
-    have head : (asciiText ((35 :: bs).take 2)).toList.head? = some '#' := by
-      cases bs <;> simp [asciiText]
-    cases h : compoundPunct.contains (asciiText ((35 :: bs).take 2)) with
-    | false => rfl
-    | true => exact absurd head (heads _ (List.contains_iff_mem.1 h))
-  have one : singlePunct.contains (asciiText [35]) = false := by decide +kernel
+    refine heads _ mem ?_
+    cases bs <;> simp [asciiText]
+  have one : asciiText [35] ∉ singlePunct := by decide +kernel
   unfold formAt
   simp [utf8Length, isControl, isLowerByte, isUpperByte, isDigitByte, two, one]
 
@@ -74,7 +71,7 @@ theorem shaped_head {t : Tok} (h : t.shaped = true) : t.text.toList.head? ≠ so
     obtain ⟨r, s, e, w, no⟩ := no_form 0 (cs.map Char.toNat)
     unfold Tok.shaped formSegment at h
     rw [bytes] at h
-    simp only [List.length_cons, formTokens, no] at h
+    simp only [formTokens, no] at h
     cases h
 
 /-! ## Derivations -/
@@ -101,21 +98,21 @@ theorem suffix_shape {p : Production} (h : production? "psuffix" = some p) {ks :
   | alt mem shape =>
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl | rfl
-    · obtain ⟨_, _, rfl, h1, h⟩ := cons shape
-      obtain ⟨_, _, rfl, h2, h⟩ := cons h
+    · obtain ⟨_, _, rfl, h1, t1⟩ := cons shape
+      obtain ⟨_, _, rfl, h2, t2⟩ := cons t1
+      cases nil t2
       obtain ⟨_, rfl, _⟩ := leaf h1
       obtain ⟨_, rfl, _⟩ := leaf h2
-      rw [nil h] at range
       simp [hasNode, Tree.prod] at range
-    · obtain ⟨_, _, rfl, h1, h⟩ := cons shape
-      obtain ⟨_, _, rfl, h2, h⟩ := cons h
-      obtain ⟨_, _, rfl, h3, h⟩ := cons h
-      obtain ⟨_, _, rfl, h4, h⟩ := cons h
+    · obtain ⟨_, _, rfl, h1, t1⟩ := cons shape
+      obtain ⟨_, _, rfl, h2, t2⟩ := cons t1
+      obtain ⟨_, _, rfl, h3, t3⟩ := cons t2
+      obtain ⟨_, _, rfl, h4, t4⟩ := cons t3
+      cases nil t4
       obtain ⟨_, rfl, _⟩ := leaf h1
       obtain ⟨_, rfl, _⟩ := leaf h2
       obtain ⟨_, rfl, _⟩ := leaf h3
       obtain ⟨_, rfl, _⟩ := leaf h4
-      rw [nil h] at range
       simp [hasNode, Tree.prod] at range
     · obtain ⟨_, _, rfl, h1, h⟩ := cons shape
       obtain ⟨_, _, rfl, h2, h⟩ := cons h
@@ -403,10 +400,9 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
       have range : p.prod ≠ "range_tail" := fun is => by
         obtain ⟨o, b, more, e, _⟩ := fb.self.1 (by simp [hasNode, is])
         cases e
-        cases is
+        exact absurd is (by simp [Tree.prod])
       have base : p.prod ≠ "pbase" := fun is => by
-        have e := fb.self.2 (by simp [hasNode, is])
-        cases e
+        exact absurd (fb.self.2 (by simp [hasNode, is])) (by decide)
       rw [run_base hr, List.dropLast_eq_take]
       refine fit_single (fit_single (fit_take _ fp) range base) ?_ ?_
       all_goals simp [Tree.prod]
@@ -428,10 +424,10 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
     all_goals simp [Tree.prod]
   · exact formed e he
   · obtain ⟨a, ha, hr⟩ := List.mem_filterMap.1 he
-    obtain ⟨run, hr, rfl⟩ := Option.map_eq_some_iff.1 hr
+    obtain ⟨run, hrun, rfl⟩ := Option.map_eq_some_iff.1 hr
     rcases List.mem_append.1 ha with ha | ha
-    · exact base (atoms a ha) hr
-    · exact base (formed a ha) hr
+    · exact base (atoms a ha) hrun
+    · exact base (formed a ha) hrun
 
 /-! ## The run a place forms -/
 
@@ -467,6 +463,16 @@ theorem own_child : ∀ {n : Nat} {s x y : Tree}, DeliveryProof.size s ≤ n →
 theorem has_kid {ks : List Tree} {k : Tree} {q : String} (hk : k ∈ ks) (is : k.prod = q) : hasNode ks q = true :=
   List.any_eq_true.2 ⟨k, hk, by simp [is]⟩
 
+/-- Such a node is read as part of its statement. -/
+theorem live_of {y : Tree} (is : y.prod = "place" ∨ y.prod = "atom" ∨ y.prod = "borrow_expr") :
+    Listed.erased true y.prod = false := by
+  rcases is with is | is | is <;> (rw [is]; decide)
+
+theorem apart_of {p : String} {y : Tree} (is : y.prod = "place" ∨ y.prod = "atom" ∨ y.prod = "borrow_expr") :
+    Listed.nestedIn p y = false := by
+  unfold Listed.nestedIn
+  rcases is with is | is | is <;> simp [is]
+
 /-- The place an own atom reads is an own place. -/
 theorem atom_place {s p : Tree} {x : Tok} {steps ks : List Tree} (fit : Each Fit s)
     (le : DeliveryProof.size s ≤ (s.tokens.length + 1) * 128)
@@ -480,7 +486,7 @@ theorem atom_place {s p : Tree} {x : Tok} {steps ks : List Tree} (fit : Each Fit
     | node q l =>
       cases hk
       exact fp.self.2 (has_kid List.mem_cons_self rfl)
-  exact List.mem_filter.2 ⟨own_child le own hp (by rw [is]; decide) (by unfold Listed.nestedIn; rw [is]; decide), by simp [is]⟩
+  exact List.mem_filter.2 ⟨own_child le own hp (live_of (.inl is)) (apart_of (.inl is)), by simp [is]⟩
 
 theorem first_index {P : Nat → Bool} {n k : Nat} (h : (List.range n).find? P = some k) :
     k < n ∧ P k = true ∧ ∀ j < k, P j = false := by
@@ -538,7 +544,7 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
   simp only [List.mem_append] at typed
   rcases typed with (((he | he) | he) | he) | he
   · refine of_own (atom_place fit le (own_child le (List.mem_filter.1 he).1 (y := .node "atom" [p]) List.mem_cons_self
-      (by decide) (by decide +revert)) List.mem_cons_self hk) within
+      (live_of (.inr (.inl rfl))) (apart_of (.inr (.inl rfl)))) List.mem_cons_self hk) within
   · obtain ⟨n, hn, e⟩ := List.mem_map.1 he
     unfold atomExpr placeExpr at e
     injection e with _ e
@@ -587,15 +593,15 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
       have hka : [n] = [.node "atom" [.node "borrow_expr" [b, q]]] := hka
       cases hka
       have own := (List.mem_filter.1 hn).1
-      have own := own_child le own (y := .node "borrow_expr" [b, q]) List.mem_cons_self (by decide) (by decide +revert)
+      have own := own_child le own (y := .node "borrow_expr" [b, q]) List.mem_cons_self
+        (live_of (.inr (.inr rfl))) (apart_of (.inr (.inr rfl)))
       have fq : Each Fit q := (fit.below (own_desc own)).kid (List.mem_cons_of_mem _ List.mem_cons_self)
       have mem : Tree.node "pbase" [.leaf x] ∈ q.kids := (List.dropLast_sublist _).subset (by rw [hk]; exact List.mem_cons_self)
       have is : q.prod = "place" := by
         cases q with
         | leaf _ => cases mem
         | node _ l => exact fq.self.2 (has_kid mem rfl)
-      exact of_own (List.mem_filter.2 ⟨own_child le own (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [is]; decide)
-        (by unfold Listed.nestedIn; rw [is]; decide), by simp [is]⟩) same
+      exact of_own (List.mem_filter.2 ⟨own_child le own (List.mem_cons_of_mem _ List.mem_cons_self) (live_of (.inl is)) (apart_of (.inl is)), by simp [is]⟩) same
     · obtain ⟨w', hw', rfl⟩ := List.mem_map.1 ha
       cases hka
       obtain ⟨p', _, hw'⟩ := List.mem_filterMap.1 hw'
@@ -711,7 +717,7 @@ theorem typed_root (reads : StateReading src prm sp bound) {f : SourceFn} (hf : 
 theorem typed_fit (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     ∀ x ∈ typedExprs f, Each Fit x.2 := by
   intro x hx
-  obtain ⟨s, root, _, he⟩ := typed_root reads hf x hx
+  obtain ⟨s, root, _, he, _⟩ := typed_root reads hf x hx
   exact trees_fit root x.2 he
 
 end Reading
