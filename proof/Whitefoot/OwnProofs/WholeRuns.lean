@@ -83,11 +83,13 @@ theorem run_realizes : R.run.realizes ↔ RealizesProgram R.code R.env R.tc R.pr
   rw [running_eq, at_eq]
   exact Iff.rfl
 
+omit [DecidableEq Ty] in
 theorem run_provesHolds : R.run.provesHolds ↔ ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val := by
   unfold SeqRun.provesHolds
   rw [running_eq]
   exact Iff.rfl
 
+omit [DecidableEq Ty] in
 theorem run_createdAs {o : ObjId} {t : Ty} :
     R.run.CreatedAs m o t ↔ Kernel.CreatedAs R.code R.env R.prog R.nodeOf m o t := by
   unfold SeqRun.CreatedAs
@@ -139,6 +141,7 @@ theorem run_rowsKeepHandles : R.run.RowsKeepHandles ↔ Kernel.RowsKeepHandles R
   rw [running_eq]
   exact Iff.rfl
 
+omit [DecidableEq Ty] in
 theorem run_hostValues : R.run.HostValuesHoldNoHandle ↔ Kernel.HostValuesHoldNoHandle R := by
   unfold SeqRun.HostValuesHoldNoHandle
   rw [running_eq]
@@ -149,11 +152,13 @@ theorem run_exits : R.run.ExitsWalkTheirType ↔ Kernel.ExitsWalkTheirType R := 
   rw [running_eq]
   exact Iff.rfl
 
+omit [DecidableEq Ty] in
 theorem run_starts : R.run.StartsWalkTheirType ↔ Kernel.StartsWalkTheirType R := by
   unfold SeqRun.StartsWalkTheirType
   rw [running_eq]
   exact Iff.rfl
 
+omit [DecidableEq Ty] in
 theorem run_copies : R.run.ReturnedCopiesOwnNothing ↔ Kernel.ReturnedCopiesOwnNothing R := by
   unfold SeqRun.ReturnedCopiesOwnNothing
   rw [running_eq]
@@ -181,6 +186,38 @@ end
 end Realized
 
 open Realized
+
+/-! ## The statements of chapter 7 over a run
+
+Each follows from the agreement of the frames, which `returnAgrees` closes. -/
+
+namespace SeqRun
+
+private theorem framesAgree : FramesAgree := framesAgree_of_agreeing returnAgrees
+
+theorem consumedNotReused : ConsumedNotReused := consumedNotReused_of_framesAgree framesAgree
+
+theorem headerSummaryCovers : HeaderSummaryCovers := headerSummaryCovers_of_framesAgree framesAgree
+
+theorem noHoleObserved : NoHoleObserved := noHoleObserved_of_framesAgree framesAgree firstEventReady
+
+theorem releaseFixedPerEdge : ReleaseFixedPerEdge :=
+  releaseFixedPerEdge_of_parts distinctReleases (occupiedReleases_of_framesAgree framesAgree)
+
+theorem releasedExactlyOnce : ReleasedExactlyOnce := fun _ _ _ _ _ R m =>
+  releasedExactlyOnce_of_obligations reachableWellFormed
+    (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
+    edgeKeepsAgreement R (allAgree_of_agreeing returnAgrees R) m
+
+theorem resolveAgreesWithConcretize : ResolveAgreesWithConcretize :=
+  resolveAgreesWithConcretize_of_framesAgree framesAgree
+
+theorem staticValidityIsRefValid : StaticValidityIsRefValid :=
+  staticValidityIsRefValid_of_framesAgree framesAgree
+
+theorem validReferenceExists : ValidReferenceExists := validReferenceExists_of_framesAgree framesAgree
+
+end SeqRun
 
 /-! ## The statements of chapter 7 -/
 
@@ -212,8 +249,7 @@ theorem callAliasing : CallAliasing :=
 
 theorem staticValidityIsRefValid : StaticValidityIsRefValid :=
   fun C P Ty _ _ R m st f fn j runs =>
-    staticValidityIsRefValid_of_framesAgree (framesAgree_of_agreeing returnAgrees) C P Ty R.run m st f fn j
-      (run_runs.mpr runs)
+    SeqRun.staticValidityIsRefValid C P Ty R.run m st f fn j (run_runs.mpr runs)
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
@@ -260,6 +296,30 @@ theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pr
 end
 
 /-! ## The stops of chapter 7 -/
+
+theorem rowStopsExcluded : RowStopsExcluded :=
+  fun C P Ty _ _ R m s why premises attempt headers transfers named states =>
+    SeqRun.rowStopsExcluded C P Ty R.run m s why (run_premises.mpr premises) (run_attempts.mpr attempt)
+      (run_headers.mpr headers) transfers named states
+
+theorem handleStopsExcluded : HandleStopsExcluded :=
+  fun C P Ty _ _ R m s why premises keep quiet walks starts =>
+    SeqRun.handleStopsExcluded C P Ty R.run m s why (run_premises.mpr premises) (run_rowsKeepHandles.mpr keep)
+      (run_hostValues.mpr quiet) (run_exits.mpr walks) (run_starts.mpr starts)
+
+theorem releaseStopsExcluded : ReleaseStopsExcluded :=
+  fun C P Ty _ _ R m s why premises attempt headers states results keep quiet walks starts edges owners copies =>
+    SeqRun.releaseStopsExcluded C P Ty R.run m s why (run_premises.mpr premises) (run_attempts.mpr attempt)
+      (run_headers.mpr headers) states results (run_rowsKeepHandles.mpr keep) (run_hostValues.mpr quiet)
+      (run_exits.mpr walks) (run_starts.mpr starts) (run_edgeInputs.mpr edges) owners (run_copies.mpr copies)
+
+theorem hostStopsExcluded : HostStopsExcluded :=
+  fun C P Ty _ _ R m s premises headers states =>
+    SeqRun.hostStopsExcluded C P Ty R.run m s (run_premises.mpr premises) (run_headers.mpr headers) states
+
+theorem unadmittedStopsExcluded : UnadmittedStopsExcluded :=
+  fun C P Ty _ _ R m s why premises =>
+    SeqRun.unadmittedStopsExcluded C P Ty R.run m s why (run_premises.mpr premises)
 
 /-- No strand of a realized run is stuck for a reason of chapter 7's. -/
 theorem ownershipStepsProgress : OwnershipStepsProgress :=
