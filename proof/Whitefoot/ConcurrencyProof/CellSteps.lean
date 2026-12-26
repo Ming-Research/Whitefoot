@@ -47,6 +47,19 @@ theorem rowStep_ok [Code C P] {c : C} {env : Env} {m : Machine P} {st : Strand P
     cases some_.symm.trans frames
     rw [row]
 
+/-- A step at a row that is stuck is stuck for the row's reason. -/
+theorem rowStep_stuck [Code C P] {c : C} {env : Env} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fs : List (Frame P)} {why : String} (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) :
+    rowStep c env m st = .stop (.stuck why) := by
+  unfold rowStep
+  split
+  · rename_i none_
+    cases none_.symm.trans frames
+  · rename_i g gs some_
+    cases some_.symm.trans frames
+    rw [row]
+
 /-- A row that ends in a transfer, run alike from two stores, makes one step
 from both machines, whose stores then differ where the row's do. -/
 theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W : Root → Bool}
