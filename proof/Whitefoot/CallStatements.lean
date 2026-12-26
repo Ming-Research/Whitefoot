@@ -119,6 +119,14 @@ theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [Contrac
     RowApartHoldsAt c env prog r m :=
   fun s st fr fn i f run site hf p q y _ => h s st fr fn i f run site hf p q y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
 
+/-- The same of a range whose upper end the length of its window may have
+passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
+def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) are apart at any running
 frame of it, in an execution of code that realizes an accepted program
