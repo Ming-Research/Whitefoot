@@ -603,7 +603,8 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  exact plainPoints h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
+  exact plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites h.contexts.follow h.rows.texts
+    (codeRealizes h.accepts h.ownership free) reach st
     (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
 
 /-- Two machines of an execution hold the same at every named constant. -/

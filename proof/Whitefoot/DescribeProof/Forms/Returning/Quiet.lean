@@ -35,7 +35,7 @@ theorem leaving_same {p q : Nat} (stands : stmtAt fn.body pos = some s0) (kind :
     (early : ¬leavePhase 0 ≤ p) (later : (q == 0) = false)
     (same : pointScopeBy posInfo fn pos p = pointScopeBy posInfo fn pos q) :
     leavingRootsBy posInfo fn pos p pos q [] = [] := by
-  obtain ⟨i, info, stmt, _⟩ := info_of_stands (pt := { fn := fn.name, pos, phase := p }) stands
+  obtain ⟨i, info, stmt, _⟩ := position_info (pt := { fn := fn.name, pos, phase := p }) stands
   have info : posInfo fn pos = some i := info
   have other : (i.stmt.prod == "give_stmt") = false := by
     rw [stmt]

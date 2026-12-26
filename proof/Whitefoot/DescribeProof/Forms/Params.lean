@@ -66,10 +66,78 @@ theorem span_take (p : Nat → Bool) : ∀ bs : Bytes, ∀ b ∈ bs.take (spanWh
 theorem form_lower {pos b n : Nat} {rest : Bytes} (h : formAt pos (b :: rest) = .token .lower n) :
     isLowerByte b = true ∧ n = spanWhile isLowerCont rest + 1 := by
   simp only [formAt] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; exact ⟨by assumption, rfl⟩)
+  cases len : utf8Length (b :: rest) with
+  | none => rw [len] at h; cases h
+  | some k =>
+    rw [len] at h
+    dsimp only at h
+    by_cases c1 : k > 1
+    · rw [ite_eq_left c1] at h; cases h
+    rw [ite_eq_right c1] at h
+    by_cases c2 : isControl b = true
+    · rw [ite_eq_left c2] at h; cases h
+    rw [ite_eq_right c2] at h
+    by_cases c3 : (b == 0x2F && (rest.head? == some 0x2F || rest.head? == some 0x2A)) = true
+    · rw [ite_eq_left c3] at h; cases h
+    rw [ite_eq_right c3] at h
+    by_cases c4 : (b == 0x20) = true
+    · rw [ite_eq_left c4] at h; cases h
+    rw [ite_eq_right c4] at h
+    by_cases c5 : (b == 0x0A) = true
+    · rw [ite_eq_left c5] at h; cases h
+    rw [ite_eq_right c5] at h
+    by_cases c6 : isLowerByte b = true
+    · rw [ite_eq_left c6] at h
+      cases mode : modeSuffix ((b :: rest).drop (spanWhile isLowerCont rest + 1)) with
+      | some j => rw [mode] at h; cases h
+      | none => rw [mode] at h; cases h; exact ⟨c6, rfl⟩
+    rw [ite_eq_right c6] at h
+    by_cases c7 : isUpperByte b = true
+    · rw [ite_eq_left c7] at h
+      cases h
+    rw [ite_eq_right c7] at h
+    by_cases c8 : (b == 0x40) = true
+    · rw [ite_eq_left c8] at h
+      cases rest with
+      | nil => cases h
+      | cons x xs =>
+        dsimp only at h
+        by_cases y : isLowerByte x = true
+        · rw [ite_eq_left y] at h; cases h
+        · rw [ite_eq_right y] at h; cases h
+    rw [ite_eq_right c8] at h
+    by_cases c9 : isDigitByte b = true
+    · rw [ite_eq_left c9] at h; cases h
+    rw [ite_eq_right c9] at h
+    by_cases c10 : (b == 0x2D && (rest.head?.map isDigitByte |>.getD false)) = true
+    · rw [ite_eq_left c10] at h
+      cases rest <;> cases h
+    rw [ite_eq_right c10] at h
+    by_cases c11 : (b == 0x2B || b == 0x2A || b == 0x2F || b == 0x25 ||
+        (b == 0x2D && rest.head? != some 0x3E)) = true
+    · rw [ite_eq_left c11] at h; cases h
+    rw [ite_eq_right c11] at h
+    by_cases c12 : (b == 0x27 || b == 0x22) = true
+    · rw [ite_eq_left c12] at h
+      cases quoted : scanQuoted b pos (rest.length + 1) (pos + 1) rest with
+      | defect => rw [quoted] at h; cases h
+      | closed j =>
+        rw [quoted] at h
+        dsimp only at h
+        by_cases y : (b == 0x27) = true
+        · rw [ite_eq_left y] at h; cases h
+        · rw [ite_eq_right y] at h; cases h
+    rw [ite_eq_right c12] at h
+    by_cases c13 : compoundPunct.contains (asciiText ((b :: rest).take 2)) = true
+    · rw [ite_eq_left c13] at h; cases h
+    rw [ite_eq_right c13] at h
+    by_cases c14 : (b == 0x21) = true
+    · rw [ite_eq_left c14] at h; cases h
+    rw [ite_eq_right c14] at h
+    by_cases c15 : singlePunct.contains (asciiText [b]) = true
+    · rw [ite_eq_left c15] at h; cases h
+    rw [ite_eq_right c15] at h
+    cases h
 
 /-- A lowercase word the lexer forms has only the characters of one. -/
 theorem lower_text : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), formTokens fuel pos bs = .ok ts →
@@ -203,11 +271,12 @@ theorem node_of_prod {n : Tree} {p : String} (named : p ≠ "") (h : n.prod = p)
   | leaf t => exact absurd h.symm named
   | node q ks => exact ⟨ks, by rw [show q = p from h]⟩
 
-/-- No parameter of a function of a source read truly has a name the machine
-or the states keep for something else. -/
-theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+/-- A function of a source read truly is read from a declaration the grammar
+derives, whose tokens the lexer formed. -/
+theorem fn_derived {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
-    ∀ p ∈ f.params, OwnName p := by
+    ∃ dks, readFn (.node "fn_decl" dks) = f ∧ Shapes (.ref "fn_decl") [.node "fn_decl" dks] ∧
+      ∀ t ∈ (Tree.node "fn_decl" dks).tokens, t.shaped = true := by
   obtain ⟨d, hd, prod, rfl⟩ := reads.functions f hf
   obtain ⟨kind, bs, tree, toks, derived, item, hi, hk⟩ := reads.derived d hd
   obtain ⟨hall, hflat, hder⟩ := RenderInv.judgeRecord_derived derived
@@ -219,27 +288,39 @@ theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
   obtain ⟨ip, iks, rfl, hk⟩ := kid_of_kids hk
   obtain ⟨dks, rfl⟩ := node_of_prod (by decide) prod
   have itemShapes := shapes_node shapes start items (List.mem_singleton.2 rfl)
-  have declShapes := shapes_kid (shapes_kid itemShapes hi) hk
+  exact ⟨dks, rfl, shapes_kid (shapes_kid itemShapes hi) hk,
+    fun t mem => shaped t (tokens_kid hi (tokens_kid hk mem))⟩
+
+/-- No parameter of a function of a source read truly has a name the machine
+or the states keep for something else. -/
+theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
+    ∀ p ∈ f.params, OwnName p := by
+  obtain ⟨dks, rfl, declShapes, shaped⟩ := fn_derived reads hf
   intro p hp
-  have hp : p ∈ (match dks.find? (·.prod == "param_list") with
-      | some pl => pl.kids.filter (·.prod == "param")
-      | none => []).filterMap fun p => (firstLeaf? p.kids).map (·.text) := hp
+  have hp : p ∈ List.filterMap (fun p : Tree => (firstLeaf? p.kids).map Tok.text)
+      (match dks.find? (fun k : Tree => k.prod == "param_list") with
+        | some pl => pl.kids.filter (fun k : Tree => k.prod == "param")
+        | none => []) := hp
   obtain ⟨node, mem, eq⟩ := List.mem_filterMap.1 hp
-  cases found : dks.find? (·.prod == "param_list") with
+  cases found : dks.find? (fun k : Tree => k.prod == "param_list") with
   | none =>
     rw [found] at mem
     exact absurd mem List.not_mem_nil
   | some pl =>
     rw [found] at mem
     obtain ⟨mem, named⟩ := List.mem_filter.1 mem
-    obtain ⟨pks, rfl⟩ := node_of_prod (by decide) (eq_of_beq (List.find?_some found))
-    obtain ⟨ks, rfl⟩ := node_of_prod (by decide) (eq_of_beq named)
+    have list : (pl.prod == "param_list") = true := List.find?_some (p := fun k : Tree => k.prod == "param_list") found
+    have list : pl.prod = "param_list" := eq_of_beq list
+    have named : node.prod = "param" := eq_of_beq named
+    obtain ⟨pks, rfl⟩ := node_of_prod (by decide) list
+    obtain ⟨ks, rfl⟩ := node_of_prod (by decide) named
     have inside := List.mem_of_find?_eq_some found
     obtain ⟨t, rest, rfl, ident⟩ := param_ident (shapes_kid (shapes_kid declShapes inside) mem)
     have eq : t.text = p := Option.some.inj eq
     rw [← eq]
-    exact ident_own (shaped t (tokens_kid hi (tokens_kid hk (tokens_kid inside (tokens_kid mem
-      (tokens_kid List.mem_cons_self (List.mem_singleton.2 rfl))))))) ident
+    exact ident_own (shaped t (tokens_kid inside (tokens_kid mem
+      (tokens_kid List.mem_cons_self (List.mem_singleton.2 rfl))))) ident
 
 end FormsProof
 

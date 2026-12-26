@@ -19,13 +19,12 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 
 theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (group : pointGroup prm sp src pt = .returning) :
-    (∃ pi rd fuel written, ReadAt prm sp src fn pt s0 .returning pi rd fuel written) ∨
+    (∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written) ∨
       (∃ x, listStage? prm src pt.fn s0.stmt pt.phase = some x ∧ pt.phase = 0 ∧ ∀ e, x.1.head? = some e →
         partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none ∧ objectOf prm src e = none) ∨
       ∃ m, listStage? prm src pt.fn s0.stmt pt.phase = none ∧ partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧
         pt.phase = afterPartMove ∧ openingGroup prm sp src m.stmt = .returning := by
-  obtain ⟨pi, info, stmt, scope, _⟩ := info_of_stands stands
-  have given := group
+  obtain ⟨pi, info, stmt, scope, _⟩ := position_info stands
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
   cases listed : listStage? prm src pt.fn s0.stmt pt.phase with
@@ -58,11 +57,15 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
       rw [ite_eq_right first, ite_eq_left second] at group
       cases opening : openingGroup prm sp src m.stmt <;> simp [opening] at group ⊢
     · left
-      rw [← given]
-      refine statement_row caller fn_ stands listed fun m moved => ⟨fun first => ?_, fun at_ => second ⟨m, moved, at_⟩⟩
-      simp only [moved] at group
-      rw [ite_eq_left first] at group
-      cases group
+      cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
+      | none =>
+        obtain ⟨pi, read⟩ := statement_row (sp := sp) caller fn_ stands listed moved
+        exact ⟨pi, _, _, _, read⟩
+      | some pm =>
+        refine moved_row caller fn_ stands listed moved (fun first => ?_) fun at_ => second ⟨pm, moved, at_⟩
+        simp only [moved] at group
+        rw [ite_eq_left first] at group
+        cases group
 
 /-- The phases of the returning group. -/
 theorem returning_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .returning) :
