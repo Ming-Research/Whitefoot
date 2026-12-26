@@ -157,6 +157,8 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     (single : (src.fns.all fun f => decide (f.results.length = 1)) = true)
     (releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
       (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act))
+    (leaving : ∀ (pt : SourcePt) (act : ActId) (gone : List String), ∀ e ∈ prm.release pt act gone,
+      ∃ r ∈ gone, e.1 = Place.binding act r)
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp where
   places f hf := ⟨rootTy f, pageTy, pages, types f hf, places f hf⟩
@@ -192,6 +194,7 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     rw [he] at none_
     exact absurd none_ (by simp)
   releases := releases
+  leaving := leaving
   remains := by
     intro pt act ended left h
     rw [remains] at h
@@ -206,10 +209,12 @@ theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePa
     (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub)
     (releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
       (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act))
+    (leaving : ∀ (pt : SourcePt) (act : ActId) (gone : List String), ∀ e ∈ prm.release pt act gone,
+      ∃ r ∈ gone, e.1 = Place.binding act r)
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp := by
   refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_) facts.noConstruction facts.noParts
-    facts.single releases remains
+    facts.single releases leaving remains
   have h := List.all_eq_true.mp (List.all_eq_true.mp facts.places f hf) x hx
   unfold exprPlaceRead at h
   rw [hp] at h
@@ -232,7 +237,8 @@ theorem firstCasePlaces_read :
     PlacesRead firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) := by
   refine PlacesRead.of_facts firstCasePlaceFacts
     (fun f hf => gives_of_givesB (List.all_eq_true.mp firstCaseTypingFacts.expressions f hf))
-    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt act gone => ?_) (fun _ _ _ => rfl)
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt act gone => ?_)
+    (fun pt act gone e mem => ?_) (fun _ _ _ => rfl)
   · have h' : (none : Option Subscript) = some _ := h
     exact absurd h' (by simp)
   · refine releases_whole (l := gone.filterMap fun b => (firstCaseLive.find? (·.1 == (pt.fn, b))).map fun e =>
@@ -244,6 +250,9 @@ theorem firstCasePlaces_read :
     funext b
     rw [Option.map_map]
     rfl
+  · obtain ⟨b, inside, eq⟩ := List.mem_filterMap.mp (show e ∈ releasesOf firstCaseLive pt act gone from mem)
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
+    exact ⟨b, inside, rfl⟩
 
 /-! ## The second case -/
 
@@ -280,7 +289,8 @@ theorem secondCasePlaces_read :
     PlacesRead secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) := by
   refine PlacesRead.of_facts secondCasePlaceFacts
     (fun f hf => gives_of_givesB (List.all_eq_true.mp secondCaseTypingFacts.expressions f hf))
-    (fun _ => rfl) (fun _ => rfl) (fun t _ sub array h => ?_) (fun pt act gone => ?_) (fun _ _ _ => rfl)
+    (fun _ => rfl) (fun _ => rfl) (fun t _ sub array h => ?_) (fun pt act gone => ?_)
+    (fun pt act gone e mem => ?_) (fun _ _ _ => rfl)
   · have h' : some directSubscript = some sub := h
     cases h'
     exact secondCase_slots array
@@ -288,5 +298,8 @@ theorem secondCasePlaces_read :
       (b, secondCaseWalk)) (fun act => ?_) act
     rw [List.map_map]
     rfl
+  · obtain ⟨b, inside, rfl⟩ := List.mem_map.mp
+      (show e ∈ (gone.filter fun b => secondCaseLive.contains (pt.fn, b)).map _ from mem)
+    exact ⟨b, (List.mem_filter.mp inside).1, rfl⟩
 
 end Kernel
