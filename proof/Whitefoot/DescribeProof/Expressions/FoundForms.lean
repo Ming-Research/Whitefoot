@@ -95,7 +95,7 @@ theorem plain_given {st : State σ} (well : st.WellFormed = true) {v : SValuatio
     ∃ ks, t.given σ v (evalAll σ v st) st.tyOf name = some (.ref p ks) := by
   have index : intIn (evalAll σ v st) = contentIndex (evalAll σ v st) := funext (intIn_index _)
   unfold RefTarget.given
-  simp only [plain, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, if_false,
+  simp only [plain, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, ite_false,
     bne_self_eq_false]
   unfold placeAtPath at place
   cases here : v.place t.root with
@@ -128,7 +128,7 @@ theorem plain_given {st : State σ} (well : st.WellFormed = true) {v : SValuatio
         obtain ⟨V, ty, value, typed⟩ := whole empty projection
         cases Option.some.inj place
         rw [value, typed, empty]
-        refine ⟨_, ?_⟩
+        refine ⟨((v.own name).map Held.selectors).getD [], ?_⟩
         dsimp only
         rw [walkPath, Option.map_some, List.append_nil]
       · cases content : contentIn (evalAll σ v st) t.ver with
@@ -171,8 +171,8 @@ theorem element_given {st : State σ} (well : st.WellFormed = true) {v : SValuat
   · cases kept
     unfold RefTarget.given
     have other : (Capture.element parent below != .plain) = true := by simp
-    simp only [element, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, if_false,
-      other, if_true, Capture.source, Capture.below, recorded]
+    simp only [element, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, ite_false,
+      other, ite_true, Capture.source, Capture.below, recorded]
     rw [address]
     exact ⟨_, by rw [Option.map_some, same]⟩
   · cases kept
@@ -197,7 +197,7 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
   unfold State.referencePath at leads
   rw [Bool.and_eq_true, Option.any_eq_true] at leads
   obtain ⟨_, selected, type, same⟩ := leads
-  obtain ⟨rty, refers, _⟩ := Option.any_eq_true.1 same
+  obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
   unfold State.versionType at type
   cases at_ : st.rootVer root with
   | none => rw [at_] at type; cases type
@@ -246,6 +246,10 @@ theorem found_part {f : RefTarget → Option RefTarget} {chosen : RefTarget → 
         rw [List.filterMap_cons_some made, List.find?_cons_of_neg (by simp [keeps _ _ made, here])]
         exact found_part keeps part ts one
 
+/-- The target below the element at `path` of the run `ref`, one of whose targets `t` is. -/
+def elementPart (st : State σ) (ref : String) (path : SPath) (ver : String) (t : RefTarget) : RefTarget :=
+  { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
+
 /-- A reference formed below what another refers to is taken where the one target the
 other has leads to a place, and its name then stands for a reference to the place. -/
 theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
@@ -265,7 +269,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed'
   obtain ⟨⟨⟨⟨⟨fresh, reads⟩, _⟩, _⟩, _⟩, parts⟩ := formed'
-  obtain ⟨part, made, fits⟩ := Option.any_eq_true.1 (parts t mem).2
+  obtain ⟨part, made, fits⟩ := (Option.any_eq_true _ _).1 (parts t mem).2
   unfold State.partTarget at made
   obtain ⟨ver, at_, _⟩ := Option.map_eq_some_iff.1 made
   have hasRef : st.has (st.canon ref) = true := StateProof.has_of_isVal reads
@@ -275,11 +279,11 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     · unfold State.referencePath at fits
       rw [Bool.and_eq_true, Option.any_eq_true] at fits
       obtain ⟨_, _, _, same⟩ := fits
-      obtain ⟨rty, refers, _⟩ := Option.any_eq_true.1 same
+      obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
       exact ⟨rty, refers⟩
     · rw [Bool.and_eq_true, Option.any_eq_true] at fits
       obtain ⟨_, _, _, same⟩ := fits
-      obtain ⟨rty, refers, _⟩ := Option.any_eq_true.1 same
+      obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
       exact ⟨rty, refers⟩
     · cases fits
   -- The part's own place is what the target's path and the reference's lead to.
@@ -297,19 +301,16 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     rw [← same, same'] at leads
     dsimp only at leads
     have fallback : ∀ path', (t.capture == .plain) = false → t.capture.source (st.canon ref) = st.canon ref →
-        t.capture.below ++ path.canonical st.canon = path' → ∃ ks, ({ t with ver, capture := .element (st.canon ref) path',
-          projection := st.projectionOf t.root } : RefTarget).given σ v (evalAll σ v st) st.tyOf name =
-            some (.ref p ks) := by
+        t.capture.below ++ path.canonical st.canon = path' → ∃ ks,
+          (elementPart st (st.canon ref) path' ver t).given σ v (evalAll σ v st) st.tyOf name = some (.ref p ks) := by
       intro path' other source below
       rw [other] at leads
-      simp only [Bool.false_eq_true, if_false, source, below] at leads
-      exact element_given (t := { t with ver, capture := .element (st.canon ref) path',
-                                         projection := st.projectionOf t.root }) well rfl hasRef at_ rfl leads name
+      simp only [Bool.false_eq_true, ite_false, source, below] at leads
+      exact element_given (t := elementPart st (st.canon ref) path' ver t) well rfl hasRef at_ rfl leads name
     have made_ : ∀ w, (match t.capture with
         | .plain => { t with ver, path := t.path ++ path.canonical st.canon }
         | .element parent below => { t with ver, capture := .element parent (below ++ path.canonical st.canon) }
-        | _ => { t with ver, capture := .element (st.canon ref) (path.canonical st.canon),
-                        projection := st.projectionOf t.root } : RefTarget) = w →
+        | _ => elementPart st (st.canon ref) (path.canonical st.canon) ver t : RefTarget) = w →
         st.partTarget (st.canon ref) (path.canonical st.canon) t = some w := by
       intro w shape
       unfold State.partTarget
@@ -320,7 +321,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       refine ⟨{ t with ver, path := t.path ++ path.canonical st.canon }, made_ _ (by rw [capture]), ?_⟩
       have own : (t.capture == .plain) = true := by rw [capture]; simp
       rw [own] at leads
-      simp only [if_true] at leads
+      simp only [ite_true] at leads
       refine plain_given (t := { t with ver, path := t.path ++ path.canonical st.canon }) well capture at_
         (recorded (by rw [capture]; rfl) (by rw [capture]; rfl)) (fun empty none_ => ?_) leads name
       obtain ⟨V, value⟩ := whole (by
@@ -334,7 +335,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       refine ⟨{ t with ver, capture := .element parent (below ++ path.canonical st.canon) }, made_ _ (by rw [capture]), ?_⟩
       have other : (t.capture == .plain) = false := by rw [capture]; simp
       rw [other, capture] at leads
-      simp only [Bool.false_eq_true, if_false, Capture.source, Capture.below] at leads
+      simp only [Bool.false_eq_true, ite_false, Capture.source, Capture.below] at leads
       exact element_given (t := { t with ver, capture := .element parent (below ++ path.canonical st.canon) }) well rfl
         (operands parent (by
           unfold RefTarget.operands
