@@ -1547,7 +1547,7 @@ def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRe
     if targetConsumed c p then
       let taken := (resolve st p).foldl (fun s l =>
         s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
-      (callStep c taken args [] none).2
+      (callStep c taken args [] []).2
     else []
   | _ => []
 
