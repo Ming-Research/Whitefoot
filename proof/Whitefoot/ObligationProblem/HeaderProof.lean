@@ -159,48 +159,78 @@ theorem Beside.below {o z o' z' : Owned} {P R : Path → Prop} {t : Path} (H : B
 
 /-! ## The parts a place leads to -/
 
+/-- A step of a changed place: a field, a payload field, or the elements at the
+offsets `I` holds of. -/
+inductive ZStep where
+  | field (f : String)
+  | payload (v f : String)
+  | elems (I : Int → Prop)
+
+/-- The step of a place whose subscripts stand for any offset [STATE-5]. -/
+def _root_.Kernel.SStep.wide : SStep → ZStep
+  | .field f => .field f
+  | .payload v f => .payload v f
+  | .index _ => .elems fun _ => True
+
+/-- The word of a measure, with the offsets whose element a change of the word
+may put in another slot. -/
+abbrev ZWord := String × (Int → Prop)
+
+/-- A measure's word whose change may move every element. -/
+def wideWord (m : String) : ZWord := (m, fun _ => True)
+
 /-- The part a step of a place leads to in a value: a field's, a payload
-field's where the value holds its variant, and a subscript's in some slot. -/
-def StepPart (σ : StateSetting) (o : Owned) (ty : σ.Ty) : SStep → Path → σ.Ty → Prop
+field's where the value holds its variant, and a subscript's in some slot,
+which no other offset selects. -/
+def StepPart (σ : StateSetting) (o : Owned) (ty : σ.Ty) : ZStep → Path → σ.Ty → Prop
   | .field f, t, el => (ObservationStep.field f).part σ o ty = some (t, el)
   | .payload v f, t, el => (ObservationStep.payload v f).part σ o ty = some (t, el)
-  | .index _, t, el => σ.element ty = some el ∧ ∃ k, t = σ.slotsPath ty ++ [k]
+  | .elems I, t, el => σ.element ty = some el ∧ ∃ k, t = σ.slotsPath ty ++ [k] ∧ ∀ x, σ.slot ty o x = some k → I x
 
-/-- The parts of a value a place leads to: the value, a measure's word (or,
-for `true`, the slot sequence beside it), and the whole slot sequence for a
-last subscript. -/
-inductive Hit (σ : StateSetting) : Owned → σ.Ty → SPath → Option String → Bool → Path → Prop where
-  | here (o : Owned) (ty : σ.Ty) : Hit σ o ty [] none false []
-  | word {o : Owned} {ty : σ.Ty} {m : String} {p : Path} : σ.measurePath ty o m = some p →
-      Hit σ o ty [] (some m) false p
-  | room {o : Owned} {ty el : σ.Ty} {m : String} : σ.element ty = some el →
-      Hit σ o ty [] (some m) true (σ.slotsPath ty)
-  | slots {o : Owned} {ty el : σ.Ty} {x : String} : σ.element ty = some el →
-      Hit σ o ty [.index x] none false (σ.slotsPath ty)
-  | step {o : Owned} {ty el : σ.Ty} {st : SStep} {S : SPath} {w : Option String} {r : Bool} {t p : Path} :
-      StepPart σ o ty st t el → (∀ o', o.at? t = some o' → Hit σ o' el S w r p) →
-      (p = [] → S = [] ∧ w = none ∧ r = false) → Hit σ o ty (st :: S) w r (t ++ p)
+/-- The parts of a value `o` a place leads to, `z` being the value after the
+change: each at or below the value, a measure's word (or, for `true`, the slot
+sequence beside it), and the whole slot sequence for a last subscript. The
+word of the length bears on the lookup of an offset only by whether it admits
+the offset, so a change of it is one of the offsets that `o` and `z` admit
+unlike. -/
+inductive Hit (σ : StateSetting) : Owned → Owned → σ.Ty → List ZStep → Option ZWord → Bool → Path → Prop where
+  | here (o z : Owned) (ty : σ.Ty) (p : Path) : Hit σ o z ty [] none false p
+  | word {o z : Owned} {ty : σ.Ty} {m : String} {I : Int → Prop} {p : Path} : σ.measurePath ty o m = some p →
+      (∀ x, I x) → Hit σ o z ty [] (some (m, I)) false p
+  | len {o z : Owned} {ty : σ.Ty} {I : Int → Prop} {p : Path} : σ.measurePath ty o "len" = some p →
+      (∀ x, ¬ I x → lengthAdmits (o.at? p) x = lengthAdmits (z.at? p) x) → Hit σ o z ty [] (some ("len", I)) false p
+  | room {o z : Owned} {ty el : σ.Ty} {m : String} {I : Int → Prop} : σ.element ty = some el → (∀ x, I x) →
+      Hit σ o z ty [] (some (m, I)) true (σ.slotsPath ty)
+  | slots {o z : Owned} {ty el : σ.Ty} {I : Int → Prop} : σ.element ty = some el → (∀ x, I x) →
+      Hit σ o z ty [.elems I] none false (σ.slotsPath ty)
+  | step {o z : Owned} {ty el : σ.Ty} {st : ZStep} {S : List ZStep} {w : Option ZWord} {r : Bool} {t p : Path} :
+      StepPart σ o ty st t el →
+      (∀ o' z', o.at? t = some o' → z.at? t = some z' → Hit σ o' z' el S w r p) →
+      (p = [] → S = [] ∧ w = none ∧ r = false) → Hit σ o z ty (st :: S) w r (t ++ p)
 
 /-- A type whose values hold their slots beside a descriptor. -/
 def SlotsBeside (σ : StateSetting) (ty : σ.Ty) : Prop := (σ.element ty).isSome = true → σ.slotsPath ty ≠ []
 
-theorem stepPart_ne {o : Owned} {ty el : σ.Ty} {st : SStep} {t : Path} (h : StepPart σ o ty st t el) : t ≠ [] := by
+theorem stepPart_ne {o : Owned} {ty el : σ.Ty} {st : ZStep} {t : Path} (h : StepPart σ o ty st t el) : t ≠ [] := by
   cases st with
   | field f => exact Writes.part_ne_nil h
   | payload v f => exact Writes.part_ne_nil h
-  | index x =>
-    obtain ⟨_, k, rfl⟩ := h
+  | elems I =>
+    obtain ⟨_, k, rfl, _⟩ := h
     simp
 
-theorem hit_nil (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {S : SPath} {w : Option String} {r : Bool} {p : Path}
-    (h : Hit σ o ty S w r p) (hs : SlotsBeside σ ty) (hp : p = []) : S = [] ∧ w = none ∧ r = false := by
+theorem hit_nil (laws : StateLaws σ) {o z : Owned} {ty : σ.Ty} {S : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
+    (h : Hit σ o z ty S w r p) (hs : SlotsBeside σ ty) (hp : p = []) : S = [] ∧ w = none ∧ r = false := by
   cases h with
   | here => exact ⟨rfl, rfl, rfl⟩
-  | word hm =>
+  | word hm _ =>
     rw [hp] at hm
     exact absurd hm (laws.measure_inside _ _ _)
-  | room he => exact absurd hp (hs (by rw [he]; rfl))
-  | slots he => exact absurd hp (hs (by rw [he]; rfl))
+  | len hm _ =>
+    rw [hp] at hm
+    exact absurd hm (laws.measure_inside _ _ _)
+  | room he _ => exact absurd hp (hs (by rw [he]; rfl))
+  | slots he _ => exact absurd hp (hs (by rw [he]; rfl))
   | step h1 _ _ => exact absurd (List.append_eq_nil_iff.1 hp).1 (stepPart_ne h1)
 
 theorem apart_extend {p d : Path} (r : Path) (h : pathsApart p d = true) : pathsApart (p ++ r) d = true := by
@@ -212,36 +242,37 @@ theorem apart_extend {p d : Path} (r : Path) (h : pathsApart p d = true) : paths
 
 /-- A changed part lies apart from the words that find a slot or a measure,
 unless it is the whole value or a word the lookup may read. -/
-theorem hit_apart (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {S : SPath} {w : Option String} {r : Bool}
-    {p d : Path} {k : Option String} {z : Int} (h : Hit σ o ty S w r p) (hn : ¬ (S = [] ∧ w = none))
-    (hr : ∀ m, S = [] → w = some m → σ.lookupReads ty k m = false) (hd : d ∈ layoutPaths σ ty o (.lookup z k)) :
+theorem hit_apart (laws : StateLaws σ) {o z : Owned} {ty : σ.Ty} {S : List ZStep} {w : Option ZWord} {r : Bool}
+    {p d : Path} {k : Option String} {x : Int} (h : Hit σ o z ty S w r p) (hn : ¬ (S = [] ∧ w = none))
+    (hr : ∀ m, S = [] → w = some m → σ.lookupReads ty k m.1 = false) (hd : d ∈ layoutPaths σ ty o (.lookup x k)) :
     pathsApart p d = true := by
   cases h with
   | here => exact absurd ⟨rfl, rfl⟩ hn
-  | word hm => exact laws.lookup_reads _ _ _ _ _ _ (hr _ rfl rfl) hm d hd
-  | room he => exact laws.slots_beside _ _ _ _ _ he d hd
-  | slots he => exact laws.slots_beside _ _ _ _ _ he d hd
-  | @step _ _ el st _ _ _ t p h1 _ _ =>
+  | word hm _ => exact laws.lookup_reads _ _ _ _ _ _ (hr _ rfl rfl) hm d hd
+  | len hm _ => exact laws.lookup_reads _ _ _ _ _ _ (hr _ rfl rfl) hm d hd
+  | room he _ => exact laws.slots_beside _ _ _ _ _ he d hd
+  | slots he _ => exact laws.slots_beside _ _ _ _ _ he d hd
+  | @step _ _ _ el st _ _ _ t p h1 _ _ =>
     cases st with
     | field f => exact apart_extend p ((Writes.step_apart laws h1).2.1 _ d hd)
     | payload v f => exact apart_extend p ((Writes.step_apart laws h1).2.1 _ d hd)
-    | index x =>
-      obtain ⟨he, k', rfl⟩ := h1
+    | elems I =>
+      obtain ⟨he, k', rfl, _⟩ := h1
       exact apart_extend p (apart_extend [k'] (laws.slots_beside _ _ _ _ _ he d hd))
 
 /-! ## The paths a place touches -/
 
 /-- The type a step of a place leads to. -/
-def stepTy (σ : StateSetting) (ty : σ.Ty) : SStep → Option σ.Ty
+def stepTy (σ : StateSetting) (ty : σ.Ty) : ZStep → Option σ.Ty
   | .field f => (σ.field ty f).map (·.2)
   | .payload v f => (σ.payloadField ty v f).map (·.2)
-  | .index _ => σ.element ty
+  | .elems _ => σ.element ty
 
 /-- Whether a step of a path may select what a step of a place does. -/
-def StepMatches (L : Labels) : SStep → PathVal → Prop
+def StepMatches (L : Labels) : ZStep → PathVal → Prop
   | .field f, s => partStep L s = some (.field f)
   | .payload v f, s => partStep L s = some (.payload v f)
-  | .index _, s => ∃ z, s = .sub z
+  | .elems I, s => ∃ x, s = .sub x ∧ I x
 
 /-- Whether what a step of a path finds may read the word of the measure `m`. -/
 def readsWord (σ : StateSetting) (L : Labels) (ty : σ.Ty) (m : String) : PathVal → Bool
@@ -253,10 +284,10 @@ def readsWord (σ : StateSetting) (L : Labels) (ty : σ.Ty) (m : String) : PathV
     | _ => false
 
 /-- Whether a path leads to or below a place, or reads the word a place is. -/
-def Touches (σ : StateSetting) (L : Labels) : σ.Ty → SPath → Option String → List PathVal → Prop
+def Touches (σ : StateSetting) (L : Labels) : σ.Ty → List ZStep → Option ZWord → List PathVal → Prop
   | _, [], none, _ => True
   | _, [], some _, [] => False
-  | ty, [], some m, s :: _ => readsWord σ L ty m s = true
+  | ty, [], some m, s :: _ => readsWord σ L ty m.1 s = true ∧ ∀ x, s = .sub x → m.2 x
   | _, _ :: _, _, [] => False
   | ty, st :: S, w, s :: q => StepMatches L st s ∧ ∃ el, stepTy σ ty st = some el ∧ Touches σ L el S w q
 
@@ -272,7 +303,7 @@ theorem partStep_index {s : PathVal} {x : Int} (h : partStep L s = some (.index 
     simp only [partStep] at h
     split at h <;> simp at h
 
-theorem stepTy_part {o : Owned} {ty el : σ.Ty} {st : SStep} {t : Path} (h : StepPart σ o ty st t el) :
+theorem stepTy_part {o : Owned} {ty el : σ.Ty} {st : ZStep} {t : Path} (h : StepPart σ o ty st t el) :
     stepTy σ ty st = some el := by
   cases st with
   | field f =>
@@ -288,54 +319,81 @@ theorem stepTy_part {o : Owned} {ty el : σ.Ty} {st : SStep} {t : Path} (h : Ste
         simp only [stepTy, h2, Option.map_some]
       · cases h
     · cases h
-  | index x => exact h.1
+  | elems I => exact h.1
+
+/-- Where a subscript touches no place, a changed part lies apart from the words
+its slot is found by, or is the length, which admits the offset as before. -/
+theorem hit_sub (laws : StateLaws σ) {o z : Owned} {ty : σ.Ty} {S : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
+    {x : Int} {q : List PathVal} (h : Hit σ o z ty S w r p) (hn : ¬ Touches σ L ty S w (.sub x :: q)) :
+    (∀ d ∈ layoutPaths σ ty o (.lookup x none), pathsApart p d = true) ∨
+      (σ.measurePath ty o "len" = some p ∧ lengthAdmits (o.at? p) x = lengthAdmits (z.at? p) x) := by
+  have reads : ∀ {m : String} {I : Int → Prop}, ¬ Touches σ L ty [] (some (m, I)) (.sub x :: q) → I x →
+      σ.lookupReads ty none m = false := by
+    intro m I h1 h2
+    refine Bool.eq_false_iff.2 fun h3 => h1 ⟨h3, fun y hy => ?_⟩
+    cases hy
+    exact h2
+  cases h with
+  | here => exact absurd (touches_here ty _) hn
+  | word hm hI => exact Or.inl (laws.lookup_reads _ _ _ _ _ _ (reads hn (hI x)) hm)
+  | @len _ _ _ I _ hm hI =>
+    by_cases hx : I x
+    · exact Or.inl (laws.lookup_reads _ _ _ _ _ _ (reads hn hx) hm)
+    · exact Or.inr ⟨hm, hI x hx⟩
+  | room he _ => exact Or.inl (laws.slots_beside _ _ _ _ _ he)
+  | slots he _ => exact Or.inl (laws.slots_beside _ _ _ _ _ he)
+  | step h1 h2 h3 =>
+    exact Or.inl fun d hd => hit_apart laws (.step h1 h2 h3) (fun h => by cases h.1) (fun _ h => by cases h) hd
 
 /-- A part a read takes a step into is not at or below a changed part of a
 place the read does not touch, and the changed parts below it are those the
 rest of such a place leads to in it. -/
-theorem hit_step (laws : StateLaws σ) {o : Owned} {ty el : σ.Ty} {S : SPath} {w : Option String} {r : Bool}
-    {p t : Path} {s : PathVal} {q : List PathVal} {os : ObservationStep} (h : Hit σ o ty S w r p)
+theorem hit_step (laws : StateLaws σ) {o z : Owned} {ty el : σ.Ty} {S : List ZStep} {w : Option ZWord} {r : Bool}
+    {p t : Path} {s : PathVal} {q : List PathVal} {os : ObservationStep} (h : Hit σ o z ty S w r p)
     (hs : partStep L s = some os) (ht : os.part σ o ty = some (t, el)) (hn : ¬ Touches σ L ty S w (s :: q)) :
-    (r = false → ¬ p <+: t) ∧ ∀ o' p', o.at? t = some o' → p = t ++ p' →
-      ∃ S' w', Hit σ o' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
-  have apart : ∀ {p : Path}, pathsApart t p = true → (r = false → ¬ p <+: t) ∧ ∀ o' p', o.at? t = some o' →
-      p = t ++ p' → ∃ S' w', Hit σ o' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
+    (r = false → ¬ p <+: t) ∧ ∀ o' z' p', o.at? t = some o' → z.at? t = some z' → p = t ++ p' →
+      ∃ S' w', Hit σ o' z' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
+  have apart : ∀ {p : Path}, pathsApart t p = true → (r = false → ¬ p <+: t) ∧ ∀ o' z' p', o.at? t = some o' →
+      z.at? t = some z' → p = t ++ p' → ∃ S' w', Hit σ o' z' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
     intro p ha
     obtain ⟨h1, h2⟩ := Writes.pathsApart_iff.1 ha
-    exact ⟨fun _ => h2, fun o' p' _ he => absurd (he ▸ List.prefix_append t p') h1⟩
-  have slot : ∀ x, os = .index x → ∃ k, t = σ.slotsPath ty ++ [k] ∧ σ.element ty = some el := by
+    exact ⟨fun _ => h2, fun o' z' p' _ _ he => absurd (he ▸ List.prefix_append t p') h1⟩
+  have slot : ∀ x, os = .index x → ∃ k, t = σ.slotsPath ty ++ [k] ∧ σ.element ty = some el ∧ σ.slot ty o x = some k := by
     rintro x rfl
     simp only [ObservationStep.part] at ht
     split at ht
-    · next el' k h1 _ =>
+    · next el' k h1 h2 =>
       cases ht
-      exact ⟨k, rfl, h1⟩
+      exact ⟨k, rfl, h1, h2⟩
     · cases ht
-  cases h with
-  | here => exact absurd (touches_here ty _) hn
-  | @word _ _ m _ hm =>
-    refine apart ((Writes.step_apart laws ht).2.1 (.measure m) p ?_)
+  have word : ∀ {m : String} {p : Path}, σ.measurePath ty o m = some p → pathsApart t p = true := by
+    intro m p hm
+    refine (Writes.step_apart laws ht).2.1 (.measure m) p ?_
     unfold layoutPaths
     exact List.mem_append_left _ (by simp only [hm, Option.toList_some, List.mem_singleton])
-  | room he =>
+  cases h with
+  | here => exact absurd (touches_here ty _) hn
+  | word hm _ => exact apart (word hm)
+  | len hm _ => exact apart (word hm)
+  | room he _ =>
     obtain ⟨x, hx⟩ := (Writes.step_apart laws ht).2.2 (by rw [he]; rfl)
     obtain ⟨k, rfl, _⟩ := slot x hx
-    refine ⟨fun h => (by cases h), fun o' p' _ he => ?_⟩
+    refine ⟨fun h => (by cases h), fun o' z' p' _ _ he => ?_⟩
     have hl := congrArg List.length he
     simp only [List.length_append, List.length_cons, List.length_nil] at hl
     omega
-  | slots he =>
+  | @slots _ _ _ _ I he hI =>
     obtain ⟨x, hx⟩ := (Writes.step_apart laws ht).2.2 (by rw [he]; rfl)
     rw [hx] at hs
-    exact absurd (show StepMatches L (.index _) s ∧ _ from ⟨⟨x, partStep_index hs⟩, _, he, touches_here _ _⟩) hn
-  | @step _ _ el1 st S _ _ t1 p h1 h2 h3 =>
+    exact absurd (show StepMatches L (.elems I) s ∧ _ from ⟨⟨x, partStep_index hs, hI x⟩, _, he, touches_here _ _⟩) hn
+  | @step _ _ _ el1 st S _ _ t1 p h1 h2 h3 =>
     have hty := stepTy_part h1
     -- the step of the place is the read's
-    have same : StepMatches L st s → t1 = t → el1 = el → (r = false → ¬ t1 ++ p <+: t) ∧ ∀ o' p', o.at? t = some o' →
-        t1 ++ p = t ++ p' → ∃ S' w', Hit σ o' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
+    have same : StepMatches L st s → t1 = t → el1 = el → (r = false → ¬ t1 ++ p <+: t) ∧ ∀ o' z' p', o.at? t = some o' →
+        z.at? t = some z' → t1 ++ p = t ++ p' → ∃ S' w', Hit σ o' z' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
       rintro hm rfl rfl
       have hnt : ¬ Touches σ L el1 S w q := fun h => hn ⟨hm, el1, hty, h⟩
-      refine ⟨fun _ hpre => ?_, fun o' p' ho he => ?_⟩
+      refine ⟨fun _ hpre => ?_, fun o' z' p' ho hz he => ?_⟩
       · obtain ⟨u, hu⟩ := hpre
         have hl := congrArg List.length hu
         simp only [List.length_append] at hl
@@ -343,10 +401,10 @@ theorem hit_step (laws : StateLaws σ) {o : Owned} {ty el : σ.Ty} {S : SPath} {
         exact hnt (touches_here _ _)
       · have hp : p = p' := List.append_cancel_left he
         rw [← hp]
-        exact ⟨S, w, h2 o' ho, hnt⟩
+        exact ⟨S, w, h2 o' z' ho hz, hnt⟩
     have fixed : ∀ os', os'.part σ o ty = some (t1, el1) → (os = os' → StepMatches L st s) →
-        (r = false → ¬ t1 ++ p <+: t) ∧ ∀ o' p', o.at? t = some o' →
-          t1 ++ p = t ++ p' → ∃ S' w', Hit σ o' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
+        (r = false → ¬ t1 ++ p <+: t) ∧ ∀ o' z' p', o.at? t = some o' → z.at? t = some z' →
+          t1 ++ p = t ++ p' → ∃ S' w', Hit σ o' z' el S' w' r p' ∧ ¬ Touches σ L el S' w' q := by
       intro os' h4 h5
       rcases (Writes.step_apart laws ht).1 os' t1 el1 h4 with ⟨rfl, rfl⟩ | hap
       · exact same (h5 (laws.parts_distinct ty o _ _ _ _ _ ht h4)) rfl rfl
@@ -357,16 +415,16 @@ theorem hit_step (laws : StateLaws σ) {o : Owned} {ty el : σ.Ty} {S : SPath} {
     cases st with
     | field f => exact fixed (.field f) h1 fun he => by rw [he] at hs; exact hs
     | payload v f => exact fixed (.payload v f) h1 fun he => by rw [he] at hs; exact hs
-    | index x =>
-      obtain ⟨he, k1, rfl⟩ := h1
-      obtain ⟨z, hz⟩ := (Writes.step_apart laws ht).2.2 (by rw [he]; rfl)
-      obtain ⟨k, rfl, he'⟩ := slot z hz
+    | elems I =>
+      obtain ⟨he, k1, rfl, hI⟩ := h1
+      obtain ⟨x, hz⟩ := (Writes.step_apart laws ht).2.2 (by rw [he]; rfl)
+      obtain ⟨k, rfl, he', hx⟩ := slot x hz
       rw [hz] at hs
       have hel : el1 = el := by
         rw [he] at he'
         exact Option.some.inj he'
       by_cases hk : k1 = k
-      · exact same ⟨z, partStep_index hs⟩ (by rw [hk]) hel
+      · exact same ⟨x, partStep_index hs, hI x (by rw [hk]; exact hx)⟩ (by rw [hk]) hel
       · have h6 := apart_extend p (Writes.slotPath_apart ty hk)
         obtain ⟨h7, h8⟩ := Writes.pathsApart_iff.1 h6
         exact apart (Writes.pathsApart_iff.2 ⟨h8, h7⟩)
@@ -375,8 +433,8 @@ theorem hit_step (laws : StateLaws σ) {o : Owned} {ty el : σ.Ty} {S : SPath} {
 integer along a path that touches none of the places. -/
 theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned) (ty : σ.Ty) (P R : Path → Prop),
     Beside o z P R → SlotsBeside σ ty →
-    (∀ p, P p → ∃ S w, Hit σ o ty S w false p ∧ ¬ Touches σ L ty S w q) →
-    (∀ r, R r → ∃ S w, Hit σ o ty S w true r ∧ ¬ Touches σ L ty S w q) →
+    (∀ p, P p → ∃ S w, Hit σ o z ty S w false p ∧ ¬ Touches σ L ty S w q) →
+    (∀ r, R r → ∃ S w, Hit σ o z ty S w true r ∧ ¬ Touches σ L ty S w q) →
     leaf σ L q z ty = leaf σ L q o ty
   | q, o, z, ty, P, R, H, hs, hP, hR => by
     have hroot : ∀ p, P p → ¬ p <+: [] := by
@@ -394,31 +452,60 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
       show intLeaf z = intLeaf o
       rw [← topOf_int z, ← topOf_int o, htop]
     | cons s q =>
-      -- a lookup that reads no changed word finds what it did
-      have hlay : ∀ (k : Option String) (x : Int), (∀ m, readsWord σ L ty m s = σ.lookupReads ty k m) →
-          SameLayout σ ty o z (.lookup x k) := by
-        intro k x hk
-        have key : ∀ {S : SPath} {w : Option String} {r : Bool} {p d : Path}, Hit σ o ty S w r p →
-            ¬ Touches σ L ty S w (s :: q) → d ∈ layoutPaths σ ty o (.lookup x k) → pathsApart p d = true := by
-          intro S w r p d h1 h2 hd
-          refine hit_apart laws h1 ?_ ?_ hd
-          · rintro ⟨rfl, rfl⟩
-            exact h2 (touches_here _ _)
-          · rintro m rfl rfl
-            rw [← hk m]
-            exact Bool.eq_false_iff.2 h2
-        refine laws.layout_stable ty o z _ htag.symm ?_ fun d hd => (H.beside d ?_ ?_).symm
-        · have h := H.shape [] hroot fun hr => by
-            obtain ⟨S, w, h1, _⟩ := hR [] hr
-            cases (hit_nil laws h1 hs rfl).2.2
-          rw [CallWrites.shapeAt_nil, CallWrites.shapeAt_nil] at h
-          exact (CallWrites.shape_parts (Option.some.inj h)).2.symm
+      have hcount : o.partCount = z.partCount := by
+        have h := H.shape [] hroot fun hr => by
+          obtain ⟨S, w, h1, _⟩ := hR [] hr
+          cases (hit_nil laws h1 hs rfl).2.2
+        rw [CallWrites.shapeAt_nil, CallWrites.shapeAt_nil] at h
+        exact (CallWrites.shape_parts (Option.some.inj h)).2.symm
+      -- a word apart from each changed part holds what it did
+      have hword : ∀ d, (∀ {S : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}, Hit σ o z ty S w r p →
+          ¬ Touches σ L ty S w (s :: q) → pathsApart p d = true) → o.at? d = z.at? d := by
+        intro d key
+        refine (H.beside d ?_ ?_).symm
         · intro p hp
           obtain ⟨S, w, h1, h2⟩ := hP p hp
-          exact Writes.pathsApart_iff.1 (key h1 h2 hd)
+          exact Writes.pathsApart_iff.1 (key h1 h2)
         · intro r hr
           obtain ⟨S, w, h1, h2⟩ := hR r hr
-          exact (Writes.pathsApart_iff.1 (key h1 h2 hd)).2
+          exact (Writes.pathsApart_iff.1 (key h1 h2)).2
+      -- a measure that reads no changed word is what it was
+      have hlay : ∀ (k : Option String) (n : Nat), s = .sel n →
+          (∀ m, readsWord σ L ty m s = σ.lookupReads ty k m) → SameLayout σ ty o z (.lookup 0 k) := by
+        intro k n hsel hk
+        refine laws.layout_stable ty o z _ htag.symm hcount fun d hd => hword d fun h1 h2 => ?_
+        refine hit_apart laws h1 ?_ ?_ hd
+        · rintro ⟨rfl, rfl⟩
+          exact h2 (touches_here _ _)
+        · rintro m rfl rfl
+          rw [← hk m.1]
+          refine Bool.eq_false_iff.2 fun h3 => h2 ⟨h3, fun x hx => ?_⟩
+          rw [hsel] at hx
+          cases hx
+      -- an offset that no change touches selects the slot it did
+      have hslot : ∀ x, s = .sub x → σ.slot ty z x = σ.slot ty o x := by
+        rintro x rfl
+        have h1 : SameLayout σ ty o z (.slot x) := by
+          refine laws.slot_admitted ty o z x htag.symm hcount (fun p hp => ?_) fun d hd hne => hword d fun h1 h2 => ?_
+          · by_cases hex : lengthAdmits (o.at? p) x = lengthAdmits (z.at? p) x
+            · exact hex
+            · have hd : p ∈ layoutPaths σ ty o (.slot x) := by
+                show p ∈ (σ.measurePath ty o "len").toList ++ _
+                exact List.mem_append_left _ (by rw [hp]; exact List.mem_singleton.2 rfl)
+              refine congrArg (lengthAdmits · x) (hword p fun h1 h2 => ?_)
+              rcases hit_sub laws h1 h2 with h3 | ⟨h3, h4⟩
+              · exact h3 p hd
+              · rw [hp] at h3
+                cases h3
+                exact absurd h4 hex
+          · rcases hit_sub laws h1 h2 with h3 | ⟨h3, _⟩
+            · exact h3 d hd
+            · refine laws.support_beside_len ty o x _ h3 d ?_
+              have hd' : d ∈ (σ.measurePath ty o "len").toList ++ σ.layoutSupport ty o (.slot x) := hd
+              rcases List.mem_append.1 hd' with h4 | h4
+              · exact absurd (Option.mem_toList.1 h4) hne
+              · exact h4
+        exact h1.2.symm
       cases hst : partStep L s with
       | none =>
         have hend : endLeaf σ L z ty s = endLeaf σ L o ty s := by
@@ -427,7 +514,7 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
           | sel n =>
             have hm : ∀ m, (∀ m', readsWord σ L ty m' (.sel n) = σ.lookupReads ty (some m) m') →
                 σ.measure ty m z = σ.measure ty m o := fun m h => by
-              have h1 : SameLayout σ ty o z (.measure m) := hlay (some m) 0 h
+              have h1 : SameLayout σ ty o z (.measure m) := hlay (some m) n rfl h
               exact h1.2.2.symm
             simp only [endLeaf]
             split
@@ -443,10 +530,7 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
           | field f => rfl
           | payload v f => simp only [ObservationStep.part, htag]
           | index x =>
-            have h1 : SameLayout σ ty o z (.slot x) := hlay none x fun m => by
-              rw [partStep_index hst]
-              rfl
-            simp only [ObservationStep.part, h1.2]
+            simp only [ObservationStep.part, hslot x (partStep_index hst)]
           | _ => rfl
         simp only [leaf, hst, hpart]
         cases ht : os.part σ o ty with
@@ -498,10 +582,10 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
                 | _ => cases ht
               · intro p hp
                 obtain ⟨S, w, h1, h2⟩ := hP _ hp
-                exact (hit_step laws h1 hst ht h2).2 o' p ho rfl
+                exact (hit_step laws h1 hst ht h2).2 o' z' p ho hz rfl
               · intro r hr
                 obtain ⟨S, w, h1, h2⟩ := hR _ hr
-                exact (hit_step laws h1 hst ht h2).2 o' r ho rfl
+                exact (hit_step laws h1 hst ht h2).2 o' z' r ho hz rfl
   termination_by q => q.length
 
 /-! ## The parts a loop header's version takes -/
@@ -522,31 +606,34 @@ theorem steps_nil {pj : Bool} {ty t : σ.Ty} {S : SPath} {q : Path} (h : StepsTo
 
 /-- A place whose path starts with one that leads to a part leads to what the
 rest does from the part. -/
-theorem wild_hit {S2 : SPath} {w : Option String} {r : Bool} {p : Path}
-    (hf : p = [] → S2 = [] ∧ w = none ∧ r = false) : ∀ (S : SPath) (o : Owned) (ty : σ.Ty) (x : Path × σ.Ty),
-    x ∈ wildParts σ false (some o) ty S → (∀ o', o.at? x.1 = some o' → Hit σ o' x.2 S2 w r p) →
-    Hit σ o ty (S ++ S2) w r (x.1 ++ p)
-  | [], o, ty, x, hx, h => by
+theorem wild_hit {S2 : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
+    (hf : p = [] → S2 = [] ∧ w = none ∧ r = false) : ∀ (S : SPath) (o z : Owned) (ty : σ.Ty) (x : Path × σ.Ty),
+    x ∈ wildParts σ false (some o) ty S →
+    (∀ o' z', o.at? x.1 = some o' → z.at? x.1 = some z' → Hit σ o' z' x.2 S2 w r p) →
+    Hit σ o z ty (S.map SStep.wide ++ S2) w r (x.1 ++ p)
+  | [], o, z, ty, x, hx, h => by
     rw [wildParts, List.mem_singleton] at hx
     subst hx
-    exact h o (Writes.at_nil o)
-  | s :: rest, o, ty, x, hx, h => by
+    exact h o z (Writes.at_nil o) (Writes.at_nil z)
+  | s :: rest, o, z, ty, x, hx, h => by
     -- one step into the part `t`, and `y` from there
-    have go : ∀ (t : Path) (el : σ.Ty) (y : Path × σ.Ty), StepPart σ o ty s t el →
+    have go : ∀ (t : Path) (el : σ.Ty) (y : Path × σ.Ty), StepPart σ o ty s.wide t el →
         y ∈ wildParts σ false (o.at? t) el rest → x = (t ++ y.1, y.2) →
-        Hit σ o ty ((s :: rest) ++ S2) w r (x.1 ++ p) := by
+        Hit σ o z ty ((s :: rest).map SStep.wide ++ S2) w r (x.1 ++ p) := by
       rintro t el y h1 hy rfl
-      show Hit σ o ty (s :: (rest ++ S2)) w r (t ++ y.1 ++ p)
+      show Hit σ o z ty (s.wide :: (rest.map SStep.wide ++ S2)) w r (t ++ y.1 ++ p)
       rw [List.append_assoc]
-      refine .step h1 (fun o' ho => ?_) fun he => ?_
+      refine .step h1 (fun o' z' ho hz => ?_) fun he => ?_
       · rw [ho] at hy
-        refine wild_hit hf rest o' el y hy fun o'' ho' => h o'' ?_
-        rw [rel_at?_append, ho]
-        exact ho'
+        refine wild_hit hf rest o' z' el y hy fun o'' z'' ho' hz' => h o'' z'' ?_ ?_
+        · rw [rel_at?_append, ho]
+          exact ho'
+        · rw [rel_at?_append, hz]
+          exact hz'
       · obtain ⟨h2, h3⟩ := List.append_eq_nil_iff.1 he
         obtain ⟨h4, h5⟩ := hf h3
-        rw [steps_nil (HeaderPlaces.wildParts_steps rest false _ el y hy) h2, h4]
-        exact ⟨rfl, h5⟩
+        have h6 := steps_nil (HeaderPlaces.wildParts_steps rest false _ el y hy) h2
+        exact ⟨by rw [h6, h4]; rfl, h5⟩
     cases s with
     | field f =>
       rw [wildParts] at hx
@@ -558,13 +645,13 @@ theorem wild_hit {S2 : SPath} {w : Option String} {r : Bool} {p : Path}
         obtain ⟨i, el⟩ := e
         rw [hf'] at hx
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
-        exact go [i] el y (by simp only [StepPart, ObservationStep.part, hf', Option.map_some]) hy rfl
+        exact go [i] el y (by simp only [SStep.wide, StepPart, ObservationStep.part, hf', Option.map_some]) hy rfl
     | payload vn f =>
       obtain ⟨vs, i, el, hv, hf', hc, y, hy, rfl⟩ := HeaderPlaces.payload_mem hx
       refine go [i] el y ?_ hy rfl
       have hc' : (o.tag?.isSome && indexIn vn vs == o.tag?) = true := hc
-      simp only [StepPart, ObservationStep.part, hv, hf', hc', ↓reduceIte]
-    | index z =>
+      simp only [SStep.wide, StepPart, ObservationStep.part, hv, hf', hc', ↓reduceIte]
+    | index i =>
       rw [wildParts] at hx
       cases he : σ.element ty with
       | none =>
@@ -581,26 +668,27 @@ theorem wild_hit {S2 : SPath} {w : Option String} {r : Bool} {p : Path}
           obtain ⟨k, _, hk⟩ := List.mem_flatMap.1 hx
           obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hk
           have hs' : o.at? (σ.slotsPath ty) = some slots := hs
-          refine go (σ.slotsPath ty ++ [k]) el y ⟨he, k, rfl⟩ ?_ ?_
+          refine go (σ.slotsPath ty ++ [k]) el y ⟨he, k, rfl, fun _ _ => trivial⟩ ?_ ?_
           · rw [rel_at?_append, hs']
             exact hy
           · show (σ.slotsPath ty ++ k :: y.1, y.2) = _
             rw [List.append_assoc]
             rfl
 
-theorem parts_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty) : Hit σ o ty c.path c.word false p := by
+theorem parts_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty) :
+    Hit σ o z ty (c.path.map SStep.wide) (c.word.map wideWord) false p := by
   cases hw : c.word with
   | some m =>
     rw [HeaderPlaces.partsFrom_word hw] at h
     obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 h
     obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
     obtain ⟨u, hu, hm⟩ := Option.bind_eq_some_iff.1 hq
-    have h1 := wild_hit (S2 := []) (w := some m) (r := false) (p := q)
-      (fun e => by rw [e] at hm; exact absurd hm (laws.measure_inside _ _ _)) c.path o ty x hx fun o' ho => by
+    have h1 := wild_hit (S2 := []) (w := some (wideWord m)) (r := false) (p := q)
+      (fun e => by rw [e] at hm; exact absurd hm (laws.measure_inside _ _ _)) c.path o z ty x hx fun o' _ ho _ => by
         rw [hu] at ho
         cases ho
-        exact .word hm
+        exact .word hm fun _ => trivial
     rwa [List.append_nil] at h1
   | none =>
     by_cases hl : ∃ x, c.path.getLast? = some (.index x)
@@ -610,20 +698,22 @@ theorem parts_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPla
       obtain ⟨el, he, hp⟩ := Option.map_eq_some_iff.1 hp
       have hp' : y.1 ++ σ.slotsPath y.2 = p := hp
       have hne := steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ y hy) hs (by rw [he]; rfl)
-      have h1 := wild_hit (S2 := [.index x]) (w := none) (r := false) (p := σ.slotsPath y.2)
-        (fun e => absurd e hne) c.path.dropLast o ty y hy fun _ _ => .slots he
+      have h1 := wild_hit (S2 := [(SStep.index x).wide]) (w := none) (r := false) (p := σ.slotsPath y.2)
+        (fun e => absurd e hne) c.path.dropLast o z ty y hy fun _ _ _ _ => .slots he fun _ => trivial
       obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.1 hl
-      rw [hp', hys, List.dropLast_concat, ← hys] at h1
+      rw [hp', hys, List.dropLast_concat] at h1
+      rw [hys, List.map_append]
       exact h1
     · have hl : ∀ x, c.path.getLast? ≠ some (.index x) := fun x hx => hl ⟨x, hx⟩
       rw [HeaderPlaces.partsFrom_path hw hl] at h
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
-      have h1 := wild_hit (S2 := []) (w := none) (r := false) (p := []) (fun _ => ⟨rfl, rfl, rfl⟩) c.path o ty y hy
-        fun _ _ => .here _ _
+      have h1 := wild_hit (S2 := []) (w := none) (r := false) (p := []) (fun _ => ⟨rfl, rfl, rfl⟩) c.path o z ty y hy
+        fun _ _ _ _ => .here _ _ _ _
       rwa [List.append_nil, List.append_nil] at h1
 
-theorem rooms_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (hs : SlotsBeside σ ty) (h : p ∈ c.roomsFrom σ false o ty) : Hit σ o ty c.path c.word true p := by
+theorem rooms_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (hs : SlotsBeside σ ty) (h : p ∈ c.roomsFrom σ false o ty) :
+    Hit σ o z ty (c.path.map SStep.wide) (c.word.map wideWord) true p := by
   unfold ChangedPlace.roomsFrom at h
   cases hw : c.word with
   | none =>
@@ -637,8 +727,8 @@ theorem rooms_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPla
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hp
       obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 hel
       have hne := steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ x hx) hs hel
-      have h1 := wild_hit (S2 := []) (w := some m) (r := true) (p := σ.slotsPath x.2) (fun e => absurd e hne)
-        c.path o ty x hx fun _ _ => .room he
+      have h1 := wild_hit (S2 := []) (w := some (wideWord m)) (r := true) (p := σ.slotsPath x.2)
+        (fun e => absurd e hne) c.path o z ty x hx fun _ _ _ _ => .room he fun _ => trivial
       rwa [List.append_nil] at h1
     · rw [ite_eq_right hel] at hp
       cases hp
@@ -646,8 +736,9 @@ theorem rooms_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPla
 /-- Each value at or below another is one some path leads to. -/
 theorem tail_hit (laws : StateLaws σ) : ∀ (n : Nat) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),
     y ∈ tailValues σ n false o ty → SlotsBeside σ ty →
-    ∃ T, (y.1 = [] → T = []) ∧ SlotsBeside σ y.2.2 ∧ ∀ (S : SPath) (w : Option String) (r : Bool) (p : Path),
-      Hit σ y.2.1 y.2.2 S w r p → Hit σ o ty (T ++ S) w r (y.1 ++ p)
+    ∃ T : SPath, (y.1 = [] → T = []) ∧ SlotsBeside σ y.2.2 ∧
+      ∀ (S : List ZStep) (w : Option ZWord) (r : Bool) (p : Path), (∀ z', Hit σ y.2.1 z' y.2.2 S w r p) →
+        ∀ z, Hit σ o z ty (T.map SStep.wide ++ S) w r (y.1 ++ p)
   | 0, o, ty, y, h, hs => by
     rw [tailValues, List.mem_singleton] at h
     subst h
@@ -658,21 +749,21 @@ theorem tail_hit (laws : StateLaws σ) : ∀ (n : Nat) (o : Owned) (ty : σ.Ty) 
     · subst h
       exact ⟨[], fun _ => rfl, hs, fun _ _ _ _ h => h⟩
     · obtain ⟨s, _, h⟩ := List.mem_flatMap.1 h
-      obtain ⟨x, hx, u, hu, z, hz, rfl⟩ := HeaderPlaces.mem_underParts.1 h
+      obtain ⟨x, hx, u, hu, y', hy', rfl⟩ := HeaderPlaces.mem_underParts.1 h
       have hst := HeaderPlaces.wildParts_steps _ _ _ _ x hx
-      obtain ⟨T, h1, h2, h3⟩ := tail_hit laws n u x.2 z hz (steps_slots laws hst hs)
-      refine ⟨[s] ++ T, fun he => ?_, h2, fun S w r p hh => ?_⟩
+      obtain ⟨T, h1, h2, h3⟩ := tail_hit laws n u x.2 y' hy' (steps_slots laws hst hs)
+      refine ⟨[s] ++ T, fun he => ?_, h2, fun S w r p hh z => ?_⟩
       · cases steps_nil hst (List.append_eq_nil_iff.1 he).1
-      · show Hit σ o ty ([s] ++ T ++ S) w r (x.1 ++ z.1 ++ p)
-        rw [List.append_assoc, List.append_assoc]
-        refine wild_hit (fun he => ?_) [s] o ty x hx fun o' ho => ?_
+      · show Hit σ o z ty (([s] ++ T).map SStep.wide ++ S) w r (x.1 ++ y'.1 ++ p)
+        rw [List.map_append, List.append_assoc, List.append_assoc]
+        refine wild_hit (fun he => ?_) [s] o z ty x hx fun o' z' ho _ => ?_
         · obtain ⟨h4, h5⟩ := List.append_eq_nil_iff.1 he
-          obtain ⟨h6, h7⟩ := hit_nil laws hh h2 h5
+          obtain ⟨h6, h7⟩ := hit_nil laws (hh y'.2.1) h2 h5
           rw [h1 h4, h6]
           exact ⟨rfl, h7⟩
         · rw [hu] at ho
           cases ho
-          exact h3 S w r p hh
+          exact h3 S w r p hh z'
 
 /-- The path of a place from the root, `T` the unknown tail's. -/
 def placePath (c : ChangedPlace) (T : SPath) : SPath :=
@@ -682,34 +773,36 @@ def placePath (c : ChangedPlace) (T : SPath) : SPath :=
 
 theorem each_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {r : Bool} {p : Path}
     {f : Bool → Owned → σ.Ty → List Path}
-    (hf : ∀ o ty p, SlotsBeside σ ty → p ∈ f false o ty → Hit σ o ty c.path c.word r p)
-    (hs : SlotsBeside σ ty) (h : p ∈ c.fromEach σ f false o ty) : ∃ T, Hit σ o ty (placePath c T) c.word r p := by
+    (hf : ∀ o z ty p, SlotsBeside σ ty → p ∈ f false o ty →
+      Hit σ o z ty (c.path.map SStep.wide) (c.word.map wideWord) r p)
+    (hs : SlotsBeside σ ty) (h : p ∈ c.fromEach σ f false o ty) (z : Owned) :
+    ∃ T, Hit σ o z ty ((placePath c T).map SStep.wide) (c.word.map wideWord) r p := by
   unfold ChangedPlace.fromEach at h
   unfold placePath
   cases ha : c.above with
   | none =>
     rw [ha] at h
-    exact ⟨[], hf o ty p hs h⟩
+    exact ⟨[], hf o z ty p hs h⟩
   | some R =>
     rw [ha] at h
     obtain ⟨y, hy, h⟩ := List.mem_flatMap.1 h
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 h
     unfold valuesBelow at hy
-    obtain ⟨x, hx, u, hu, z, hz, rfl⟩ := HeaderPlaces.mem_underParts.1 hy
+    obtain ⟨x, hx, u, hu, y', hy', rfl⟩ := HeaderPlaces.mem_underParts.1 hy
     have hst := HeaderPlaces.wildParts_steps _ _ _ _ x hx
-    obtain ⟨T, h1, h2, h3⟩ := tail_hit laws _ u x.2 z hz (steps_slots laws hst hs)
-    have hh := hf z.2.1 z.2.2 q h2 hq
+    obtain ⟨T, h1, h2, h3⟩ := tail_hit laws _ u x.2 y' hy' (steps_slots laws hst hs)
+    have hh := fun z' => hf y'.2.1 z' y'.2.2 q h2 hq
     refine ⟨T, ?_⟩
-    show Hit σ o ty (R ++ (T ++ c.path)) c.word r (x.1 ++ z.1 ++ q)
-    rw [List.append_assoc]
-    refine wild_hit (fun he => ?_) R o ty x hx fun o' ho => ?_
+    show Hit σ o z ty ((R ++ (T ++ c.path)).map SStep.wide) (c.word.map wideWord) r (x.1 ++ y'.1 ++ q)
+    rw [List.append_assoc, List.map_append, List.map_append]
+    refine wild_hit (fun he => ?_) R o z ty x hx fun o' z' ho _ => ?_
     · obtain ⟨h4, h5⟩ := List.append_eq_nil_iff.1 he
-      obtain ⟨h6, h7⟩ := hit_nil laws hh h2 h5
+      obtain ⟨h6, h7⟩ := hit_nil laws (hh o) h2 h5
       rw [h1 h4, h6]
       exact ⟨rfl, h7⟩
     · rw [hu] at ho
       cases ho
-      exact h3 _ _ _ _ hh
+      exact h3 _ _ _ _ hh z'
 
 /-! ## The places a problem lists -/
 
@@ -724,21 +817,21 @@ theorem labelAt_at : ∀ {L : Labels} {n : Nat} {l : Label}, L.Nodup → L[n]? =
     have hne : x ≠ l := fun e => h1 (e ▸ List.mem_of_getElem? h)
     simp only [labelAt, hne, ↓reduceIte, labelAt_at h2 h, Option.map_some]
 
-theorem matches_shape (hL : L.Nodup) {st : SStep} {s : PathVal} (h : StepMatches L st s) :
+theorem matches_shape (hL : L.Nodup) {st : SStep} {s : PathVal} (h : StepMatches L st.wide s) :
     shapeOf L [st] = [s.shape] := by
   have lab : ∀ (l : Label) (n : Nat), L[n]? = some l → (labelAt L l).getD L.length = n := fun l n hl => by
     rw [labelAt_at hL hl]
     rfl
   cases st with
   | index x =>
-    obtain ⟨z, rfl⟩ := h
+    obtain ⟨z, rfl, _⟩ := h
     rfl
   | field f =>
     cases s with
     | sub z =>
-      simp only [StepMatches, partStep, Option.some.injEq, reduceCtorEq] at h
+      simp only [SStep.wide, StepMatches, partStep, Option.some.injEq, reduceCtorEq] at h
     | sel n =>
-      simp only [StepMatches, partStep] at h
+      simp only [SStep.wide, StepMatches, partStep] at h
       split at h
       · next g hg =>
         cases h
@@ -748,9 +841,9 @@ theorem matches_shape (hL : L.Nodup) {st : SStep} {s : PathVal} (h : StepMatches
   | payload v f =>
     cases s with
     | sub z =>
-      simp only [StepMatches, partStep, Option.some.injEq, reduceCtorEq] at h
+      simp only [SStep.wide, StepMatches, partStep, Option.some.injEq, reduceCtorEq] at h
     | sel n =>
-      simp only [StepMatches, partStep] at h
+      simp only [SStep.wide, StepMatches, partStep] at h
       split at h
       · cases h
       · next u g hg =>
@@ -784,18 +877,18 @@ theorem readsWord_reader {ty : σ.Ty} {T : Option σ.Ty} {m : String} {s : PathV
 /-- A path that touches a place has the place's shape at its start, and behind
 it one of the word's readers for a word. -/
 theorem touches_shape (hL : L.Nodup) : ∀ (S : SPath) (ty : σ.Ty) (w : Option String) (q : List PathVal),
-    Touches σ L ty S w q → ∀ T, (T = none ∨ T = pathTy σ ty S) →
+    Touches σ L ty (S.map SStep.wide) (w.map wideWord) q → ∀ T, (T = none ∨ T = pathTy σ ty S) →
     ∃ e, (match w with
         | none => e = []
         | some m => ∃ s ∈ wordReaders σ L T m, e = [s]) ∧ shapeOf L S ++ e <+: q.map PathVal.shape
   | [], ty, none, q, _, _, _ => ⟨[], rfl, List.nil_prefix⟩
   | [], ty, some m, [], h, _, _ => by simp [Touches] at h
   | [], ty, some m, s :: q, h, T, hT => by
-    refine ⟨[s.shape], ⟨_, readsWord_reader hT (by simpa [Touches] using h), rfl⟩, ?_⟩
+    refine ⟨[s.shape], ⟨_, readsWord_reader hT h.1, rfl⟩, ?_⟩
     exact ⟨q.map PathVal.shape, rfl⟩
   | st :: S, ty, w, [], h, _, _ => by simp [Touches] at h
   | st :: S, ty, w, s :: q, h, T, hT => by
-    simp only [Touches] at h
+    simp only [List.map_cons, Touches] at h
     obtain ⟨hm, el, hel, h⟩ := h
     have hp : pathTy σ ty (st :: S) = pathTy σ el S := by
       cases st with
@@ -832,7 +925,7 @@ theorem startsWithin_at (p b : Der.Shape) : ∀ a : Der.Shape, startsWithin p (a
 
 /-- A path that touches a place is one the problem lists as changed. -/
 theorem place_covered (hL : L.Nodup) {ty : σ.Ty} {c : ChangedPlace} {T : SPath} {q : List PathVal}
-    (h : Touches σ L ty (placePath c T) c.word q) :
+    (h : Touches σ L ty ((placePath c T).map SStep.wide) (c.word.map wideWord) q) :
     (changedShapes σ L ty c).any (·.covers (q.map PathVal.shape)) = true := by
   obtain ⟨e, h1, h2⟩ := touches_shape hL _ ty c.word q h
     (if c.above.isNone then pathTy σ ty c.path else none) (by
@@ -901,15 +994,15 @@ theorem overlay_leaf (laws : StateLaws σ) (hL : L.Nodup) {ty : σ.Ty} (hs : Slo
   | [], _, _ => rfl
   | c :: pats, o, hq => by
     rw [List.flatMap_cons, List.any_append, Bool.or_eq_false_iff] at hq
-    have hn : ∀ T, ¬ Touches σ L ty (placePath c T) c.word q := fun T ht => by
+    have hn : ∀ T, ¬ Touches σ L ty ((placePath c T).map SStep.wide) (c.word.map wideWord) q := fun T ht => by
       rw [place_covered hL ht] at hq
       cases hq.1
     show leaf σ L q (headerOverlay σ false (overlayPlace σ false o h ty c) h ty pats) ty = _
     rw [overlay_leaf laws hL hs pats _ hq.2]
     refine leaf_beside laws q o _ ty _ _ (beside_overlay h o ty c) hs (fun p hp => ?_) fun r hr => ?_
-    · obtain ⟨T, hT⟩ := each_hit laws (fun _ _ _ h1 h2 => parts_hit laws h1 h2) hs hp
+    · obtain ⟨T, hT⟩ := each_hit laws (fun _ z _ _ h1 h2 => parts_hit laws z h1 h2) hs hp _
       exact ⟨_, _, hT, hn T⟩
-    · obtain ⟨T, hT⟩ := each_hit laws (fun _ _ _ h1 h2 => rooms_hit laws h1 h2) hs hr
+    · obtain ⟨T, hT⟩ := each_hit laws (fun _ z _ _ h1 h2 => rooms_hit laws z h1 h2) hs hr _
       exact ⟨_, _, hT, hn T⟩
 
 end Kernel.ObligationProblem

@@ -1913,9 +1913,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- The words an offset's slot is found from do not include the length, whose
   word only bounds the offsets, so a write of the length moves no element
   [WIN-1] (L3). -/
-  support_beside_len : ∀ (ty : σ.Ty) (a : Owned) (z : Int) (i : Nat) (p : Path),
-    σ.slot ty a z = some i → σ.measurePath ty a "len" = some p →
+  support_beside_len : ∀ (ty : σ.Ty) (a : Owned) (z : Int) (p : Path), σ.measurePath ty a "len" = some p →
     ∀ d ∈ σ.layoutSupport ty a (.slot z), pathsApart p d = true
+  /-- The word of the length is the length the measure reads, so it admits the
+  offsets below that [MSR-1] (L3). -/
+  len_word : ∀ (ty : σ.Ty) (a : Owned) (p : Path) (n z : Int), σ.measurePath ty a "len" = some p →
+    σ.measure ty "len" a = some n → lengthAdmits (a.at? p) z = decide (0 ≤ z ∧ z < n)
   /-- The parts of a window a row names hold no element but their own: `next`
   and `free` lie past the length, and `last` is the slot of the greatest offset
   [WIN-2] (L3, L6). -/
@@ -1925,20 +1928,23 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
   /-- An operation table row leaves each window it is passed as it was, but at
-  the places its record's effect row writes there [OP-17, EFF-1]: each part a
-  step reaches in the window before and after holds what it held, and each
-  measure keeps its value where the row writes none of the words it is read
-  from. It speaks of what a step reaches, for the slots no offset selects are
-  no fact of a state (L5, L6). -/
+  the places its record's effect row writes there [OP-17, EFF-1]. Where the row
+  does not write the window whole, the window stays an aggregate of its variant
+  and number of parts; each word a lookup reads that the row does not write
+  holds what it held, and so does each part a step reaches before and after;
+  and an offset below both lengths reaches a part in both. It speaks of what a
+  step reaches, for the slots no offset selects are no fact of a state (L5,
+  L6). -/
   row_keeps : ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat)
       (ty : σ.Ty),
     σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
-    os[i]? = some (ty, a) → ws[k]? = some b →
+    os[i]? = some (ty, a) → ws[k]? = some b → (∃ d, rowsSpare σ (σ.writesOf fn x) ty a d = true) →
+    (a.tag?.isSome = true ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount) ∧
+    (∀ (q : LayoutQuery), ∀ d ∈ layoutPaths σ ty a q, rowsSpare σ (σ.writesOf fn x) ty a d = true → a.at? d = b.at? d) ∧
     (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
       s.part σ b ty = some (q, el') → rowsSpare σ (σ.writesOf fn x) ty a p = true → a.at? p = b.at? q) ∧
-    ∀ m, layoutPaths σ ty a (.measure m) ≠ [] →
-      (∀ d ∈ layoutPaths σ ty a (.measure m), rowsSpare σ (σ.writesOf fn x) ty a d = true) →
-      σ.measure ty m a = σ.measure ty m b
+    ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
+      0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
