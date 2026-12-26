@@ -167,7 +167,7 @@ structure Member (Q : Type) where
   calls : List BNode := []
   leaves : Bool := false
 
--- spec PAR-3 6ffb4e78cbb1dabc
+-- spec PAR-3 c400351215b9967f
 /-- A counted loop that carries a separation certificate: its iteration, the
 certificate's written proof steps, empty for a certificate without steps, and
 the certificate's location. -/
@@ -206,9 +206,11 @@ built yet.
   so no header invariant of the loop derives one [PAR-2] (part L9). A local
   invariant is erased before lowering and is none of them [PAR-1]. `proved`
   when each is proved.
-* `separateWith rels p q`: the same obligation, its problem holding the
-  same facts and the relations of a certificate's steps besides [PRF-1]
-  (part L9).
+* `separateWith rels p q`: the obligation of a separation certificate for
+  the place `p` of the lower of the two iterations and the place `q` of the
+  higher, which its first and second name stand for [PAR-3]: its problem
+  holds the same facts, that order and the relations of the certificate's
+  steps besides [PRF-1] (part L9).
 * `steps l`: the judgment of the steps of loop `l`'s separation
   certificate, at the names live at that loop and in its state after its
   endpoints are evaluated [PAR-2], as every certificate's steps are judged
@@ -442,16 +444,17 @@ def dispositionOf (sep : Q → Q → Derived) (it : Member Q) (i j : Nat) : Deri
   | some p, some q => sep p q
   | _, _ => .unproved
 
--- spec PAR-3 6ffb4e78cbb1dabc
+-- spec PAR-3 c400351215b9967f
 -- spec PAR-3 973a480866aaba2c
 -- spec PAR-3 9df25e941281aaa8
 -- spec PAR-3 107e5aab0aa788ee
 -- spec PAR-3 29b1c753c13a94f8
 -- spec PAR-3 9e8c8d381c78351b
 /-- The judgment of a separation certificate: the obligation that, for any
-two distinct values of the binder, each pair of accesses of the two
-iterations of which one writes is disjoint or a pair of accumulating accesses
-of one cell, every call's access being its declared effect row and an
+two values of the binder, a lower and a higher, each pair of accesses, one of
+each iteration, of which one writes is disjoint or a pair of accumulating
+accesses of one cell, every ordered pair of the iteration's accesses being
+judged, every call's access being its declared effect row and an
 accumulation counting only when it lies in the loop body. Its steps are
 judged as every certificate's are, at the loop's own step judgment, by part
 L10's `rejectCertificate`

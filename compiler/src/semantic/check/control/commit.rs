@@ -18,16 +18,25 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::{BodyChecker, DeclarationInventory};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
-use super::super::super::model::{CheckedMode, CheckedReferenceEvent, CheckedSetTarget, CheckedStatement};
+use super::super::super::model::{
+    CheckedCallAccess, CheckedMode, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedSetTarget, CheckedStatement, EventNames,
+};
+use super::super::super::places::compare::{Comparison, Known};
 use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
-use super::super::references::{InvalidationEvent, RequiredReferent};
-use super::super::separations::EventSite;
-use super::super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding};
+use super::super::references::{InvalidationEvent, ReferenceValidity, RequiredReferent};
+use super::super::repairs::REBIND_BEFORE_REUSE;
+use super::super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
+use super::super::{
+    AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PlaceAccess,
+    TypedExpression,
+};
 use super::{ControlScope, StatementResult};
 
 /// [OP-12] the target of a commit whose direct-call right-hand side may read
@@ -51,6 +60,38 @@ pub(in crate::semantic::check) struct CommitReadOut {
     read_out_allowed: bool,
     failed_atomic_read_out: bool,
     read_out: bool,
+    /// What the read-out means for the call's later arguments; set once it
+    /// has happened.
+    taken: Option<TakenTarget>,
+}
+
+/// [OP-12, REF-2] the references as the arguments after an update's first
+/// find them. The target is taken when they are evaluated, so a reference to
+/// it or into it is not valid there. The commit then fills the target again,
+/// so the references themselves keep the state the whole update leaves them,
+/// and this record ends with the call.
+struct TakenTarget {
+    /// The place the first argument took.
+    place: Places,
+    /// The references the take reaches: the event that ends one, or none
+    /// where only a proof can tell, with the questions it left.
+    reached: HashMap<DeclarationId, (Option<InvalidationEvent>, Vec<Rc<Preservation>>)>,
+    /// The uses the later arguments made of them, in order.
+    uses: Vec<(DeclarationId, NodeId)>,
+    /// The values read since the last argument, each at its place.
+    reads: Vec<(NodeId, Places)>,
+    /// The places the later arguments named, in order.
+    named: Vec<NamedPlaces>,
+}
+
+/// The places of a reference a later argument of an update names without a
+/// variable, or of a value the offsets of a reference argument read.
+struct NamedPlaces {
+    holder: CheckedReferenceHolder,
+    /// The argument, or where the value is read.
+    node: NodeId,
+    paths: Places,
+    anchors: Places,
 }
 
 impl<'unit> Checker<'_, 'unit> {
@@ -77,14 +118,37 @@ impl<'unit> Checker<'_, 'unit> {
         let spent = targets
             .iter()
             .any(|target| target.read_out && target.place.members.contains(places));
-        if spent {
+        // [REF-2] an argument that reaches the target through a reference the
+        // take ended is refused by that reference's use.
+        if spent && !self.body.used_a_reference_the_take_ended() {
             return self.types.declarations.issue_node(
                 SemanticRule::Own1,
                 node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: super::super::repairs::REBIND_BEFORE_REUSE,
+                    mechanical_fix: REBIND_BEFORE_REUSE,
                 },
             );
+        }
+        Ok(())
+    }
+
+    /// [`Self::check_commit_places_live`] of a value read at `node`, which is
+    /// kept while an update's target is taken: whether the value lies in the
+    /// target may be a proof's question [OWN-7].
+    pub(in crate::semantic::check) fn check_commit_read(
+        &mut self,
+        places: &Places,
+        node: NodeId,
+    ) -> Result<(), CheckStop> {
+        self.check_commit_places_live(places, node)?;
+        if let [
+            CommitReadOut {
+                taken: Some(taken), ..
+            },
+        ] = &mut self.body.commit_read_outs[..]
+            && !taken.reads.iter().any(|(read, _)| *read == node)
+        {
+            taken.reads.push((node, places.clone()));
         }
         Ok(())
     }
@@ -125,6 +189,300 @@ impl<'unit> Checker<'_, 'unit> {
                 .iter()
                 .all(|result| result.mode == CheckedMode::Own && result.ty == target_ty)
             && !routed;
+        Ok(())
+    }
+
+    /// Records, once the first argument of an update has taken the target,
+    /// what that does to every reference while the later arguments are
+    /// evaluated [OP-12, REF-2]. `accesses` are that argument's; the place it
+    /// selects is the one moved out of.
+    pub(in crate::semantic::check) fn note_update_take(
+        &mut self,
+        call: &crate::NodePath,
+        accesses: &[PlaceAccess],
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let [target] = &self.body.commit_read_outs[..] else {
+            return Ok(());
+        };
+        if !target.read_out || target.taken.is_some() || target.call.as_ref() != Some(call) {
+            return Ok(());
+        }
+        let taken = Places::join(
+            accesses
+                .iter()
+                .filter(|access| access.role == AccessRole::Selected)
+                .map(|access| access.place.clone()),
+        );
+        let mut after = bindings.clone();
+        self.types.invalidate_references_with_separation(
+            &mut after,
+            &taken,
+            &InvalidationEvent::TargetTaken,
+            Some(EventSite {
+                path: call,
+                event: CheckedReferenceEvent::Call(CheckedCallAccess::Value { argument: 0 }),
+            }),
+        )?;
+        let mut reached = HashMap::new();
+        for (declaration, local) in bindings {
+            let (Some(before), Some(after)) = (
+                &local.reference,
+                after
+                    .get(declaration)
+                    .and_then(|local| local.reference.as_ref()),
+            ) else {
+                continue;
+            };
+            let ended = match (&before.validity, &after.validity) {
+                (ReferenceValidity::Valid, ReferenceValidity::Invalid(event)) => {
+                    Some(event.clone())
+                }
+                _ => None,
+            };
+            let asked = after
+                .preservations
+                .iter()
+                .filter(|asked| !before.preservations.contains(asked))
+                .cloned()
+                .collect::<Vec<_>>();
+            if ended.is_some() || !asked.is_empty() {
+                reached.insert(*declaration, (ended, asked));
+            }
+        }
+        if let [target] = &mut self.body.commit_read_outs[..] {
+            target.taken = Some(TakenTarget {
+                place: taken,
+                reached,
+                uses: Vec::new(),
+                reads: Vec::new(),
+                named: Vec::new(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Records what the later argument at `position` of an update names
+    /// without a reference variable: the reference it forms itself, and, where
+    /// it is a reference, the keys of its map subscripts and the values its
+    /// offsets read. [EFF-5] compares what a by-value argument reads.
+    pub(in crate::semantic::check) fn note_update_formed_references(
+        &mut self,
+        position: u32,
+        argument: NodeId,
+        checked: &TypedExpression,
+    ) -> Result<(), CheckStop> {
+        let [
+            CommitReadOut {
+                taken: Some(taken), ..
+            },
+        ] = &mut self.body.commit_read_outs[..]
+        else {
+            return Ok(());
+        };
+        let reads = std::mem::take(&mut taken.reads);
+        let Some(reference) = &checked.reference else {
+            return Ok(());
+        };
+        let tree = &self.types.declarations.tree;
+        if tree
+            .first_child_with(argument, Production::BorrowExpr)?
+            .is_some()
+        {
+            taken.named.push(NamedPlaces {
+                holder: CheckedReferenceHolder::Argument(position),
+                node: argument,
+                paths: reference.paths.clone(),
+                anchors: reference.anchors.clone(),
+            });
+        }
+        let keys = Places::join(
+            checked
+                .accesses
+                .iter()
+                .filter(|access| access.role == AccessRole::KeyBytes)
+                .map(|access| access.place.clone()),
+        );
+        if !keys.is_empty() {
+            taken.named.push(NamedPlaces {
+                holder: CheckedReferenceHolder::Key(position),
+                node: argument,
+                paths: keys,
+                anchors: Places::default(),
+            });
+        }
+        taken
+            .named
+            .extend(reads.into_iter().map(|(node, paths)| NamedPlaces {
+                holder: CheckedReferenceHolder::Offsets(position),
+                node,
+                paths,
+                anchors: Places::default(),
+            }));
+        Ok(())
+    }
+
+    /// [REF-2] judges the uses the later arguments of an update made of
+    /// references its take reached, and the references they formed and the
+    /// values their offsets read [OWN-1] where only a proof can tell the
+    /// places from the target; a place known to lie in the target is refused
+    /// where it is formed or read. The call asks this after its row
+    /// is judged against the target [OP-12] and before its accesses are
+    /// compared [EFF-5]. Gives the places of the references held by variables
+    /// it asked a proof about: that question is the one [EFF-5] would ask of
+    /// the take and the bytes a key among them names.
+    pub(in crate::semantic::check) fn judge_update_reference_uses(
+        &mut self,
+        call: &crate::NodePath,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<Vec<Places>, CheckStop> {
+        let taken = match &mut self.body.commit_read_outs[..] {
+            [target] => target.taken.take(),
+            _ => None,
+        };
+        let Some(TakenTarget {
+            place,
+            reached,
+            uses,
+            reads: _,
+            named,
+        }) = taken
+        else {
+            return Ok(Vec::new());
+        };
+        let tree = &self.types.declarations.tree;
+        // A value read through a reference the take reached is judged by that
+        // reference's use, which begins where the read does. A reference that
+        // may also name a place above the target stays valid there, and the
+        // read below it may still reach the target.
+        let comparison = Comparison::prefix(Known::OneState);
+        let mut read_through = Vec::new();
+        for (declaration, node) in &uses {
+            let above = bindings
+                .get(declaration)
+                .and_then(|local| local.reference.as_ref())
+                .is_some_and(|reference| {
+                    reference
+                        .paths
+                        .any(&place, &comparison, |meeting| meeting.may_be_prefix(false))
+                });
+            if !above {
+                read_through.push(tree.coordinate(*node)?.start());
+            }
+        }
+        let mut questioned = Vec::new();
+        for (declaration, node) in uses {
+            let Some((ended, asked)) = reached.get(&declaration) else {
+                continue;
+            };
+            if let Some(event) = ended {
+                return self.types.declarations.issue_node(
+                    SemanticRule::Ref2,
+                    node,
+                    SemanticIssueKind::InvalidReferenceUse {
+                        binder: self.types.declarations.declaration_spelling(declaration)?,
+                        event: event.phrase(),
+                        mechanical_fix: InvalidationEvent::TargetTaken.repair().to_owned(),
+                    },
+                );
+            }
+            self.demand_reference_preservations(node, declaration, asked)?;
+            questioned.extend(
+                bindings
+                    .get(&declaration)
+                    .and_then(|local| local.reference.as_ref())
+                    .map(|reference| reference.paths.clone()),
+            );
+        }
+        for named in named {
+            let judged = if matches!(named.holder, CheckedReferenceHolder::Offsets(_)) {
+                let start = self.types.declarations.tree.coordinate(named.node)?.start();
+                read_through.contains(&start)
+            } else {
+                questioned.contains(&named.paths)
+            };
+            if !judged {
+                self.judge_update_named_places(call, &place, named, bindings)?;
+            }
+        }
+        Ok(questioned)
+    }
+
+    /// [REF-2] a reference formed after the take of `taken` names a place that
+    /// exists only where it is told from `taken` [OWN-7], and so for a value
+    /// read then [OWN-1].
+    fn judge_update_named_places(
+        &mut self,
+        call: &crate::NodePath,
+        taken: &Places,
+        named: NamedPlaces,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let comparison = Comparison::prefix(Known::OneState);
+        let met = [&named.anchors, &named.paths]
+            .into_iter()
+            .flat_map(|places| taken.ends(places, &comparison))
+            .filter(|meeting| meeting.may_be_prefix(true))
+            .collect::<Vec<_>>();
+        if met.is_empty() {
+            return Ok(());
+        }
+        let value = matches!(named.holder, CheckedReferenceHolder::Offsets(_));
+        let event = InvalidationEvent::TargetTaken;
+        let repair = if value { REBIND_BEFORE_REUSE } else { event.repair() };
+        let binder = self
+            .types
+            .declarations
+            .tree
+            .source_spelling(named.node)?;
+        if met.iter().any(|meeting| !meeting.admitted()) {
+            let (rule, kind) = if value {
+                (
+                    SemanticRule::Own1,
+                    SemanticIssueKind::UseAfterMove {
+                        mechanical_fix: repair,
+                    },
+                )
+            } else {
+                (
+                    SemanticRule::Ref2,
+                    SemanticIssueKind::InvalidReferenceUse {
+                        binder,
+                        event: event.phrase(),
+                        mechanical_fix: repair.to_owned(),
+                    },
+                )
+            };
+            return self.types.declarations.issue_node(rule, named.node, kind);
+        }
+        let names = self
+            .types
+            .event_names([taken, &named.paths, &named.anchors], bindings);
+        let used = self.types.declarations.tree.path(named.node)?.clone();
+        self.body.open_pairs.push(OpenPairs {
+            site: call.clone(),
+            rule: OpenRule::Preserved {
+                preservation: Rc::new(Preservation {
+                    site: call.clone(),
+                    happened: CheckedReferenceEvent::Call(CheckedCallAccess::Value { argument: 0 }),
+                    holder: named.holder,
+                    event: event.phrase(),
+                    repair,
+                    rule: PreservationRule::Prefix {
+                        include_equal: true,
+                        superseded: Vec::new(),
+                        event: taken.clone(),
+                    },
+                    written: taken.clone(),
+                    reference: named.paths,
+                    anchors: named.anchors,
+                    names,
+                }),
+                used,
+                binder,
+            },
+            names: EventNames::default(),
+        });
         Ok(())
     }
 
@@ -371,6 +729,7 @@ impl<'unit> Checker<'_, 'unit> {
             read_out_allowed: false,
             failed_atomic_read_out: false,
             read_out: false,
+            taken: None,
         }];
         let outcome = self.check_expression(context, value_node, bindings, loop_depth);
         let read_out = std::mem::take(&mut self.body.commit_read_outs)
@@ -405,7 +764,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 target_node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: super::super::repairs::REBIND_BEFORE_REUSE,
+                    mechanical_fix: REBIND_BEFORE_REUSE,
                 },
             );
         }
@@ -595,6 +954,41 @@ impl<'unit> Checker<'_, 'unit> {
 }
 
 impl BodyChecker {
+    /// Records a use of a reference by a later argument of an update whose
+    /// target is taken [OP-12]; every other use is judged by the reference's
+    /// own state alone.
+    pub(in crate::semantic::check) fn note_update_reference_use(
+        &mut self,
+        declaration: DeclarationId,
+        node: NodeId,
+    ) {
+        for taken in self
+            .commit_read_outs
+            .iter_mut()
+            .filter_map(|target| target.taken.as_mut())
+        {
+            if taken.reached.contains_key(&declaration)
+                && !taken.uses.contains(&(declaration, node))
+            {
+                taken.uses.push((declaration, node));
+            }
+        }
+    }
+    /// Whether a use recorded so far is of a reference the take ended, which
+    /// [`Checker::judge_update_reference_uses`] refuses.
+    fn used_a_reference_the_take_ended(&self) -> bool {
+        self.commit_read_outs
+            .iter()
+            .filter_map(|target| target.taken.as_ref())
+            .any(|taken| {
+                taken.uses.iter().any(|(declaration, _)| {
+                    taken
+                        .reached
+                        .get(declaration)
+                        .is_some_and(|(ended, _)| ended.is_some())
+                })
+            })
+    }
     /// Whether `place` is the [OP-12] read-out of the target of the commit now
     /// being checked, recording that read-out when it is.
     ///

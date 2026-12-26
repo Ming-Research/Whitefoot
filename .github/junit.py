@@ -1187,10 +1187,12 @@ class Tests(unittest.TestCase):
                                       cwd=checkout,
                                       env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
-                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
+                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record,
+                                           "CHOSEN": "skipped", "JOIN": "skipped", "PARTS": "skipped", "SAID": "",
+                                           **env})
 
-            def report(stage, timing, budget, scratch=directory):
-                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget, RUNNER_TEMP=scratch)
+            def report(stage, timing, budget, scratch=directory, **env):
+                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget, RUNNER_TEMP=scratch, **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return ET.parse(os.path.join(scratch, "junit", "proof.xml")).find("testsuite/error")
 
@@ -1222,6 +1224,38 @@ class Tests(unittest.TestCase):
             self.assertEqual(overrun.returncode, 0, overrun.stderr)
             self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
             self.assertIsNone(report("success", "success", "success"))
+            self.assertIsNone(report("success", "success", "success", JOIN="success", PARTS="success"))
+            self.assertIn("the step Require the choice of the kept build failed",
+                          report("skipped", "skipped", "skipped", CHOSEN="failure").get("message"))
+
+            # A divided check whose stages all pass fails for a part that did not
+            # pass or whose products are not there, and says which.
+            [require] = [step for step in proof if step[0].strip() == "- name: Require every part"]
+            self.assertLess(proof.index(require), proof.index(report_step))
+            self.assertIn("          RESULT: ${{ needs.proof-part.result }}", require)
+            for result, listed, missing, said in (
+                    ("success", "0 success 70\n1 success 71\n", "", None),
+                    ("cancelled", "0 success 70\n1 cancelled -\n2 failure 72\n", "",
+                     "not every Lean part passed: 1 ended in cancelled, 2 ended in failure"),
+                    ("failure", "", "0\n1\n", "not every Lean part passed: the parts together ended in failure; "
+                                              "the products of these Lean parts were not found: 0 1"),
+                    ("success", "0 success 70\n1 success -\n", "1\n",
+                     "the products of these Lean parts were not found: 1")):
+                with self.subTest(result=result, listed=listed), tempfile.TemporaryDirectory() as scratch:
+                    for name, text in (("parts.txt", listed), ("parts-missing", missing)):
+                        with open(os.path.join(scratch, name), "w", encoding="utf-8") as handle:
+                            handle.write(text)
+                    outputs = os.path.join(scratch, "outputs")
+                    done = run(require, RUNNER_TEMP=scratch, GITHUB_OUTPUT=outputs, RESULT=result)
+                    self.assertEqual(done.returncode, 0 if said is None else 1, done.stdout + done.stderr)
+                    if said is None:
+                        self.assertFalse(os.path.exists(outputs))
+                        continue
+                    self.assertIn("::error::" + said, done.stdout)
+                    with open(outputs, encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), f"said={said}\n")
+                    self.assertEqual(report("success", "success", "success", JOIN="success", PARTS="failure",
+                                            SAID=said).get("message"), f"the step Require every part ({said}) failed")
 
             failed = os.path.join(directory, "failed-proof")
             check_published("failure", failed)
@@ -2680,13 +2714,19 @@ class Tests(unittest.TestCase):
         self.assertIn("        continue-on-error: true", upload)
         self.assertNotIn("continue-on-error", "\n".join(failing))
         self.assertIn("    permissions:\n      actions: read\n", workflow[workflow.index("  results:\n"):])
-        jobs = ["tests", "static", "runtime", "proof"]
+        # `proof` answers for the two jobs before it, which keep no results.
+        jobs = ["tests", "static", "runtime", "proof", "proof-start", "proof-part"]
+        self.assertIn("    needs: [tests, static, runtime, proof-start, proof-part, proof]\n",
+                      workflow[workflow.index("  results:\n"):])
         cases = (
-            ("everything", ["success"] * 4, jobs),
-            ("a skipped job", ["success", "success", "skipped", "success"], ["tests", "static", "proof"]),
-            ("a failed job", ["success", "success", "success", "failure"], jobs[:3]),
-            ("a cancelled job", ["cancelled", "success", "success", "success"], jobs[1:]),
-            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped"], []),
+            ("everything", ["success"] * 6, jobs[:4]),
+            ("a Lean check of one machine", ["success"] * 5 + ["skipped"], jobs[:4]),
+            ("a Lean part that failed", ["success"] * 3 + ["failure", "success", "failure"], jobs[:3]),
+            ("a skipped job", ["success", "success", "skipped", "success", "success", "skipped"],
+             ["tests", "static", "proof"]),
+            ("a failed job", ["success", "success", "success", "failure", "success", "skipped"], jobs[:3]),
+            ("a cancelled job", ["cancelled", "success", "success", "success", "success", "skipped"], jobs[1:4]),
+            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped", "skipped", "skipped"], []),
         )
         for name, results, required in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
