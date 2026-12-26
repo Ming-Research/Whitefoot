@@ -6361,9 +6361,11 @@ def mapped (k : Nat) : Option Int :=
 #guard before.WellFormed && info.formedIn before && [0, 1].all fun k => covers before a (v k)
 #guard (before.singleTarget "r").any fun t =>
   targetAt cx before (v 0) a.store t (range 0) (T.arr u64) && !targetAt cx before (v 1) a.store t (range 1) (T.arr u64)
--- Why the elements must be the path's: the other row is read at entry.
+-- Why the elements must be the path's: the other row changed since the entry.
+-- The state gives the range none of its content.
 #guard evalInt cx.toRelSetting (frame 0) element == some 3 && mapped 0 == some 3
-#guard evalInt cx.toRelSetting (frame 1) element == some 6 && mapped 1 == some 5
+#guard evalInt cx.toRelSetting (frame 1) element == some 6 &&
+  (contentIn (evalAll cx (v 1) before) "r").isNone && mapped 1 != some 5
 
 end RangeElsewhere
 

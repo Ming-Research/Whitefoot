@@ -310,8 +310,9 @@ structure RefTarget where
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a reference to one place below a projected formal, the capture
-  mapping the formal's logical slots to physical places. -/
+  /-- For a path below a projected formal, the capture mapping the formal's
+  logical slots to physical places. A run taken of another reference lies in
+  that one and has none. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
@@ -596,6 +597,11 @@ structure StateSetting extends RelSetting where
   [OP-17] (L5). A construction gives no window, and its result as
   `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
+  /-- The reference parameters of a function that is the record of an operation
+  table row, in the order of the windows `rowStored` gives, each with the place
+  of its operand among the row's [OP-17] (L5, L6). A setting that says nothing
+  has no fact of what a row keeps (`StateLaws.row_keeps`). -/
+  rowRefs : String → List (String × Nat) := fun _ => []
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String

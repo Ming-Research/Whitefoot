@@ -65,6 +65,7 @@ import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
 import Fixtures.HeaderFactsTesting
+import Fixtures.WindowLaws
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -220,6 +221,7 @@ import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases

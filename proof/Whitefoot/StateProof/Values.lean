@@ -1,6 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.Fits
 
 /-!
 # Piece 1 of part L8's proofs: the acts that make values (#894)
@@ -1706,11 +1707,14 @@ theorem ranged_content {T : State σ} (hw : T.WellFormed = true) {v : SValuation
   dsimp only at h1
   split at h1
   · next u hu =>
+    unfold RefTarget.given at h1
     rw [ite_eq_left (hb u (List.mem_of_find?_eq_some hu))] at h1
     split at h1
     · next b es ks ho =>
-      rw [ho]
-      exact h1
+      split at h1
+      · rw [ho]
+        exact h1
+      · cases h1
     · cases h1
   · cases h1
 
@@ -1817,7 +1821,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     exact hc
   | some ver =>
     refine formRun_covered
-      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, none, none⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
+      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, st.projectionOf root, none⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
       (bne_iff_ne.1 hf'.1.1.1.1.2) hf'.1.2 (fun t ht => ?_) ?_ (fun n hm h => (hn n hm h).1) (rangeAt_spec hrange) hc
     · rw [List.mem_singleton.1 ht]
       exact hrun

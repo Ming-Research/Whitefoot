@@ -1,0 +1,95 @@
+import Fixtures.StateCounterexamples
+
+/-!
+# A reference has content only where it lies where its target says
+
+The content a state gives a reference value to a run, or one a loop's header
+saved, is the value's own. `RefTarget.fits` asks that it lies where the state
+records it [REF-4], and `nodeContent` gives the reference no content where it
+lies elsewhere. Each guard for a reference that lies elsewhere stands beside
+the one for the reference its formation gives.
+-/
+
+namespace StateCounter.ReferenceContent
+
+open Kernel RelProbe StateProbe
+
+def slot (root : String) (i : Nat) : Place := (pl root).below [Layout.slots, i]
+def run (root : String) (is : List Nat) : Held := .range (pl root) (is.map (slot root))
+def runTy : T := T.ref (T.arr u64)
+def words : Owned := arrV [10, 11, 12, 13, 14, 15]
+def base : Cx := ({} : Cx).applyAll
+  [.lit "X" words (T.arr u64), .declare "xs" "xs" "X" "xs0", .lit "Y" words (T.arr u64), .declare "ys" "ys" "Y" "ys0",
+   .lit "one" (u 1) u64, .lit "two" (u 2) u64, .lit "three" (u 3) u64, .lit "five" (u 5) u64]
+def a : ArrivalAt cx := arriveCx [("xs", .owned words), ("ys", .owned words)]
+/-- The content a state gives `x` where the values own what `own` lists. -/
+def content (st : Cx) (own : List (String × Held)) (x : String) : Option Held :=
+  contentIn (evalAll cx (val a [] own) st) x
+/-- Whether `x` has the content `h` when that is its own value. -/
+def holds (st : Cx) (x : String) (h : Held) (others : List (String × Held) := []) : Bool :=
+  sameHeld (content st ((x, h) :: others) x) (some h)
+/-- Whether `x` has no content when `h` is its own value. -/
+def refused (st : Cx) (x : String) (h : Held) (others : List (String × Held) := []) : Bool :=
+  (content st ((x, h) :: others) x).isNone
+
+/-! ### An interval: `&xs[2..5]` -/
+
+def formed : Cx := base.perform
+  (.formRange "r" "size" "xs" [] runTy (.interval .contiguous "two" "five" none) (lit 3))
+
+#guard holds formed "r" (run "xs" [2, 3, 4])
+-- Elements 0 to 2, the right ones in another order, too few of them, too
+-- many, and those of another array.
+#guard refused formed "r" (run "xs" [0, 1, 2])
+#guard refused formed "r" (run "xs" [3, 2, 4])
+#guard refused formed "r" (run "xs" [2, 3])
+#guard refused formed "r" (run "xs" [2, 3, 4, 5])
+#guard refused formed "r" (run "ys" [2, 3, 4])
+
+/-! ### A slice: `&r[1..3]`, elements 3 and 4 of `xs` -/
+
+def sliced : Cx := formed.perform (.slice "s" "s size" "r" .contiguous "one" "three" runTy (lit 2))
+def parent : List (String × Held) := [("r", run "xs" [2, 3, 4])]
+
+#guard holds sliced "s" (run "xs" [3, 4]) parent
+-- The first elements of the parent, elements outside it, and a part of a
+-- parent that has no content itself.
+#guard refused sliced "s" (run "xs" [2, 3]) parent
+#guard refused sliced "s" (run "xs" [4, 5]) parent
+#guard refused sliced "s" (run "xs" [3, 4]) [("r", run "xs" [0, 1, 2])]
+
+/-! ### What a loop's header holds for a reference the loop rebinds -/
+
+def target (path : SPath) (capture : Capture) (choice : Option String := none) : RefTarget :=
+  { cond := [], root := "xs", ver := "xs0", path, capture, choice }
+def summarized (t : RefTarget) (ty : T) : Cx := base.addNode "h" (.val (.summary [t])) ty
+
+-- A saved reference to one place, at the path or below it.
+def saved : Cx := summarized (target [.index "two"] (.saved none)) (T.ref u64)
+#guard holds saved "h" (.ref (slot "xs" 2))
+#guard refused saved "h" (.ref (slot "xs" 3))
+#guard refused saved "h" (.ref (slot "ys" 2))
+#guard refused saved "h" (.ref (pl "xs"))
+
+-- A saved run: each element lies in the array of the path, at any offsets.
+def savedRun : Cx := summarized (target [] (.saved (some .contiguous))) runTy
+#guard holds savedRun "h" (run "xs" [0, 1]) && holds savedRun "h" (run "xs" [3, 4])
+#guard refused savedRun "h" (.range (pl "xs") [slot "xs" 0, slot "ys" 1])
+
+-- A plain target names the place itself.
+def plain : Cx := summarized (target [.index "two"] .plain) (T.ref u64)
+#guard holds plain "h" (.ref (slot "xs" 2))
+#guard refused plain "h" (.ref (slot "xs" 3))
+
+-- A holder whose use has ended selects no target, and keeps its value.
+def ended : Cx := (base.addNode "c" (.val .own) (T.ref u64)).addNode "h"
+  (.val (.summary [target [.index "two"] .plain (some "c")])) (T.ref u64)
+#guard holds ended "h" (.ref (slot "xs" 3))
+#guard refused ended "h" (.ref (slot "xs" 3)) [("c", .ref (slot "xs" 3))]
+
+/-! ### A range parameter's own reference is the one the entry gives -/
+
+def entered : Cx := entryRoots cx { sigOf [("p", runTy, true)] with ranges := [("p", .contiguous)] }
+#guard holds entered "&p" (run "xs" [1, 2]) && holds entered "&p" (run "xs" [4])
+
+end StateCounter.ReferenceContent
