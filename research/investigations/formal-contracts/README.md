@@ -111,6 +111,29 @@ names. Read against main at 93a8c69c5, not run:
   that reads `v[i]` and writes `v[j]` needs the two apart at each call, which
   the call through the formal asks with the formal's wider row.
 
+## Where the reads of a parameter's own contract are judged
+
+Read against `spec/next/` and ef6e99985, not run. A requirement's reads are
+proved in the entry state after the earlier requirements [REL-3], which a
+parameter's signature has, so they are judged where it is declared. A
+postcondition's are proved in the selected exit's state, which a signature
+does not have. The exit that owes them is that of the body that judges a
+binding: REL-6 owes the definedness of a relation's reads wherever it owes the
+relation. So `ensures r <= source^[i]` with nothing that bounds `i` is
+rejected at each binding and is nowhere judged before one.
+
+The body that calls the parameter takes the postcondition as a fact before any
+binding is judged. FN-5 allows that: a template may assume the contract. It is
+no gap, because no instance runs without a binding, each binding owes the
+postcondition with its reads, and one parameter supplied for another is a
+binding as well. The fact does not bound `i`, so a subscript the body itself
+writes still owes its bound.
+
+In the compiler an exit already judges the reads before the relation
+(`sources.rs::exit`, `contracts.rs::unrecorded_exits`), but a read with no
+record beside a relation with one is filed as `DraftKind::PostconditionReads`,
+which decides no verdict (`draft_acceptance.rs::clause_kind`).
+
 ## A contract read inside a subscript, passed on
 
 `requires a^[rows^[i].len].len <= 3_u64` stops as `CompositeValues` where the
