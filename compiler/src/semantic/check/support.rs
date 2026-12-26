@@ -16,18 +16,6 @@ impl<'unit> DeclarationInventory<'unit> {
         Ok(self.tree.path(node)?.components().starts_with(self.tree.path(top)?.components()))
     }
 
-    /// Whether `node` is written in a guard or a conclusion of a range clause.
-    pub(super) fn in_range_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
-        let mut at = node;
-        while let Some(parent) = self.tree.parent(at)? {
-            if self.tree.production(parent)? == crate::Production::RangeClause {
-                return Ok(self.tree.range_relations(parent)?.contains(&at));
-            }
-            at = parent;
-        }
-        Ok(false)
-    }
-
     pub(super) fn identifier(&self, node: NodeId) -> Result<String, CheckStop> {
         let terminal = self
             .tree
@@ -237,6 +225,64 @@ impl<'unit> DeclarationInventory<'unit> {
             .deferred_uses_at(node)
             .find(|usage| usage.role() == role)
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
+    }
+    /// The rule a rejection cites: `active` under the active specification,
+    /// `draft` where the draft states the failed condition in another rule.
+    pub(super) fn cited(&self, active: SemanticRule, draft: SemanticRule) -> SemanticRule {
+        self.rule_set().select(active, draft)
+    }
+    /// Whether the reference `value` holds is no implicit read [TYPE-7] where a
+    /// value is required: it names a run, or it is formed there by `&`, and
+    /// condition 1 judges a reference binding alone.
+    pub(super) fn is_no_implicit_read(&self, value: &super::TypedExpression) -> bool {
+        self.names_run(value.mode)
+            || self.rule_set() == crate::RuleSet::Draft
+                && value.reference_value
+                && !matches!(value.expression, crate::semantic::model::CheckedExpression::Binding { .. })
+    }
+    /// Whether a reference of `mode` is judged as naming a run and no one
+    /// value: a position that requires a value of its element type is then no
+    /// implicit read [TYPE-7], and `^` gives no such value. The active rules'
+    /// judgments do not tell the two apart outside a call's arguments.
+    pub(super) fn names_run(&self, mode: crate::semantic::model::CheckedMode) -> bool {
+        self.rule_set() == crate::RuleSet::Draft && mode.is_range()
+    }
+    /// The draft's [TYPE-7] condition 1 at a position that takes an owned
+    /// value of type `required`: a reference variable that names one is an
+    /// implicit read, not a value of another type. The active specification refuses each as every other
+    /// wrong operand there.
+    pub(super) fn reject_reference_operand(
+        &self,
+        node: NodeId,
+        value: &super::TypedExpression,
+        required: crate::semantic::model::CheckedType,
+    ) -> Result<(), CheckStop> {
+        if self.rule_set() != crate::RuleSet::Draft
+            || !value.reference_value
+            || self.is_no_implicit_read(value)
+            || value.expression.ty() != required
+        {
+            return Ok(());
+        }
+        self.issue_node(
+            SemanticRule::Type7,
+            node,
+            SemanticIssueKind::MissingDereference {
+                mechanical_fix: super::repairs::writer_references::dereference(
+                    &self.tree.source_spelling(node)?,
+                ),
+            },
+        )
+    }
+    /// The rule that judges the argument list written at `node` for a
+    /// nominal's parameters: [TYPE-5], and under the draft [FN-2] where a
+    /// type writes the list and not a construction.
+    pub(super) fn nominal_argument_rule(&self, node: NodeId) -> Result<SemanticRule, CheckStop> {
+        Ok(if self.tree.production(node)? == crate::Production::Type {
+            self.cited(SemanticRule::Type5, SemanticRule::Fn2)
+        } else {
+            SemanticRule::Type5
+        })
     }
     pub(super) fn issue_value(
         &self,

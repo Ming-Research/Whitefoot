@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ReturnStep
@@ -77,6 +78,21 @@ theorem share_names {o : ObjId} {dest : Place} {n : P} {a : AState Ty}
     · cases names
   · cases hk
 
+/-- An object of which the store holds a handle after a row exists and has a
+handle that has not ended, where the row's control carries none. -/
+theorem named_object (T : CountControls.Taken R m st f callers store evs ctl M1 fn j b node none none m) {o : ObjId}
+    (none_ : ctl.carriedHandles.count o = 0) {q : Place} (get : store.get? q = some (.owned (.handle o))) :
+    ∃ ob, M1.obj? o = some ob ∧ ob.handles ≠ 0 := by
+  obtain ⟨w, stored, has⟩ := Store.handleAtRoot get
+    (show o ∈ Held.handleList (.owned (.handle o)) from List.mem_singleton.mpr rfl)
+  have held : 0 < (storeHandles store).count o :=
+    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, stored, has⟩)
+  have moved : M1.outstanding o + (storeHandles m.store).count o + 0 =
+      m.outstanding o + (storeHandles M1.store).count o + ctl.carriedHandles.count o := T.moves.balance o
+  rw [T.row.hM1, none_] at moved
+  have before := T.count.balance o
+  exact counted_object (m := M1) (o := o) (by omega)
+
 /-- The control of a completed row is not stuck for a reason of the group of
 handles. -/
 theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
@@ -91,15 +107,7 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
     cases hsite
     obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
     obtain ⟨q, get⟩ := share_names J
-    obtain ⟨w, stored, has⟩ := Store.handleAtRoot get
-      (show o ∈ Held.handleList (.owned (.handle o)) from List.mem_singleton.mpr rfl)
-    have held : 0 < (storeHandles store).count o :=
-      List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, stored, has⟩)
-    have moved : M1.outstanding o + (storeHandles m.store).count o + 0 =
-        m.outstanding o + (storeHandles M1.store).count o + 0 := T.moves.balance o
-    rw [T.row.hM1] at moved
-    have before := T.count.balance o
-    obtain ⟨ob, found, pos⟩ := counted_object (m := M1) (o := o) (by omega)
+    obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
     have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
     simp only [applyControl, share, found, more, ↓reduceIte] at step
     split at step
@@ -125,14 +133,14 @@ end HandleStops
 open HandleStops
 
 theorem handleStopsExcluded : HandleStopsExcluded := by
-  intro C P Ty _ _ R m s why premises keeps exits starts ⟨step, _, site, hsite, group⟩
+  intro C P Ty _ _ R m s why premises keeps quiet exits starts ⟨step, _, site, hsite, group⟩
   have reach := Realized.reached_of_premises premises
   have run : R.AgreedRun m := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨live, st, found, open_, more⟩ := Stops.stuck_at step
   obtain rfl : st.id = s := ExitOthers.strand_id found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have count : StrandCount.Count R (fun _ => 0) m := by
-    rcases CountSteps.counted keeps exits starts reach run with count | ⟨ended, _⟩
+    rcases CountSteps.counted keeps quiet exits starts reach run with count | ⟨ended, _⟩
     · exact count
     · rw [live] at ended
       cases ended
@@ -170,7 +178,8 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
       split at hsite <;> cases hsite <;> cases group
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
-    rcases shape.mode with mode | ⟨g, _, ids, next, _, mode, _⟩ | ⟨g, _, o, h, seen, next, _, mode, _⟩
+    rcases shape.mode with mode | ⟨g, _, ids, next, _, mode, _⟩ | ⟨g, _, o, h, seen, next, _, mode, _⟩ |
+      ⟨_, _, _, _, _, _, _, mode⟩
     · rw [stepStrand_row live found open_ more due mode] at step
       simp only [due, mode] at hsite
       cases frames : st.frames with
@@ -198,6 +207,9 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
           simp only [frames, ran] at step
           exact control_excluded T step hsite group
     · simp only [due, mode, List.isEmpty_nil, ↓reduceIte] at hsite
+      cases hsite
+      cases group
+    · simp only [due, mode] at hsite
       cases hsite
       cases group
     · simp only [due, mode] at hsite

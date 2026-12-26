@@ -3409,6 +3409,9 @@ pub(crate) struct CheckedFunction {
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
     pub(crate) reference_origins: Vec<super::places::Places>,
+    /// The graph the sets of places of this function lie in, for a reader that
+    /// forms another set beside them.
+    pub(crate) place_sets: std::sync::Arc<super::places::PlaceSets>,
     /// Under the draft's rules, the statements that may begin while an
     /// earlier named reference to an entry of a map, or below one, is still
     /// valid [REF-2]: an entry a statement on this list left `None` is kept,
@@ -3484,6 +3487,7 @@ impl CheckedFunction {
             range_facts: super::range_facts::CheckedRangeFacts::default(),
             body: None,
             reference_origins: Vec::new(),
+            place_sets: std::sync::Arc::default(),
             entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: CheckedBodyDisposition::default(),
@@ -3742,8 +3746,14 @@ pub(crate) struct CheckedProgramData {
     /// Read-only [PAR-1 candidate] permission table: which sibling call pairs
     /// may be overlapped, and which of those are actualizable. Acceptance
     /// never reads it, and it is identical facts-on and facts-off. The
-    /// permission ledger and the overlap lowering are its consumers.
+    /// permission ledger below is rendered from it.
+    #[cfg(test)]
     pub(crate) permission: super::permission::PermissionMetadata,
+    /// Each function's callable boundary, which `overlap` was formed with.
+    #[cfg(test)]
+    pub(crate) boundaries: Vec<super::overlap::storage::CalleeBoundary>,
+    /// What the overlap lowering reads [PAR-1, PAR-2].
+    pub(crate) overlap: super::overlap::ProgramOverlap,
     /// The rendered non-normative permission ledger, one line per analyzed
     /// source site in source order, each marked with whether an ordinary
     /// compile reports it. This is developer output only: the driver hands the

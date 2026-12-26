@@ -325,6 +325,18 @@ theorem holds (r : Row N env m u st f fs ctl) {md : Mode P} (eq : n = commit (v.
     rw [r.frames]
     exact hi
 
+/-- A step after which the strand waits with its frame at the point it resumes at. -/
+theorem parks (r : Row N env m u st f fs ctl) {md : Mode P} {pt : P}
+    (eq : n = commit (v.setStrand { st with frames := { f with point := pt } :: fs, mode := md }) eff)
+    (soft : Soft N f.origin [] u v) (fits : Fits f.origin ({ f with point := pt } :: fs) md) :
+    Left N f.origin m n st := by
+  refine r.leave eq soft rfl ⟨r.ok.result, r.ok.redirects, r.moved pt, ?_, fits⟩ (fun i hi => ?_)
+    (fun h => r.open_ h)
+  · show Queue f.origin [] st.pending
+    rw [r.pending]
+    exact none_owed
+  · exact List.mem_append_left _ hi
+
 theorem noPending (r : Row N env m u st f fs ctl) : Queue f.origin [] st.pending := by
   rw [r.pending]
   exact none_owed
@@ -684,8 +696,8 @@ theorem host {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {wr
     simp only [applyControl, ↓reduceIte] at run
     split at run
     · cases run
-    · exact r.holds run (counted.trans (.quiet (.emit _ st.id [.hostCall fn args k] (by simp [Kind]))))
-        ⟨by simp [r.frames], r.ops.places _ List.mem_cons_self,
+    · exact r.parks run (counted.trans (.quiet (.emit _ st.id [.hostCall fn args k] (by simp [Kind]))))
+        ⟨by simp, r.ops.places _ List.mem_cons_self,
           fun p hp => r.ops.places _ (List.mem_cons_of_mem _ hp), fun _ h => (by cases h)⟩
   | false =>
     simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at run
@@ -793,7 +805,7 @@ theorem control (r : Row N env m u st f fs ctl) (run : Yields n (applyControl en
       exact r.next run ((Soft.quiet (.write (.inl (r.target dest List.mem_cons_self)) value write)).trans
         (.counts _ _ _)) r.noPending
     · cases run
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at run
     split at run
     · cases run

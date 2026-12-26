@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.ExitLanding
 import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.RowBinding
+import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # Part L4, block E: one row keeps where a frame's state selections come from
@@ -305,7 +306,7 @@ theorem closed_of_formed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
     b.atomicsClosed = true := by
   simp only [programFormed, Bool.and_eq_true] at hf
-  have shape := List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
+  have shape := List.all_eq_true.mp hf.2.2.1 b (List.mem_of_getElem? hb)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   exact shape.1.2
 
@@ -320,7 +321,7 @@ theorem binder_not_param {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
     {x : String} (hx : x ∈ b.atomicBinders) {t : Ty} {m : BindMode} (hp : (x, t, m) ∈ b.params) : False := by
   simp only [programFormed, Bool.and_eq_true] at hf
-  have shape := List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
+  have shape := List.all_eq_true.mp hf.2.2.1 b (List.mem_of_getElem? hb)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have one := List.all_eq_true.mp shape.1.1.1.2 x hx
   have param : b.params.any (·.1 == x) = true := List.any_eq_true.mpr ⟨_, hp, by simp⟩
@@ -423,7 +424,7 @@ theorem binder_unbound (d : RowWhole C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
     (hx : x ∈ d.b.atomicBinders) (hb : x ∈ e.boundRefs) : False := by
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2 d.b (List.mem_of_getElem? d.body)
+  have shape := List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have node := List.all_eq_true.mp shape.1.1.2 d.node (List.mem_of_getElem? d.atNode)
   have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e he)).2
@@ -1879,8 +1880,8 @@ as one it binds to a parameter. -/
 theorem entry_copies {cb : Body Ty} {args : List (String × Held)} (h : entryArgsMatch cb args = true)
     {v : Held} (hv : v ∈ (args.drop cb.params.length).map (·.2)) :
     ∃ w ∈ (args.take cb.params.length).map (·.2), w.targets = v.targets ∧ w.support = v.support := by
-  simp only [entryArgsMatch, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨len, all⟩ := h
+  simp only [entryArgsMatch, entriesPaired, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨_, len, all⟩ := h
   obtain ⟨w, hw, pair⟩ := zip_partner _ _ len hv
   have same := List.all_eq_true.mp all _ pair
   simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at same
@@ -2376,6 +2377,44 @@ theorem call_args_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {ent
           | range _ _ => simp at cmu
     all_goals simp [callArgsMatch, hl] at cm
 
+/-- The places a call to the host lets the host write are in states with
+origins: each is one a reference the call passes selects. -/
+theorem host_writes_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {name : String} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {n : P} (ctl : d.ctl = .host name args waits dest writes n) :
+    ∀ q ∈ writes, ∀ o, q.root = .state o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
+  intro q hq o root
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have control := acts.2
+  have cm := (stepLeaves_parts d.stepChecks.2).callArgsMatch
+  rw [ctl] at control cm
+  obtain ⟨e, _, cb, hs, hl, _, _, _, _, places, _, passed⟩ := HostCalls.host_event control cm
+  rw [places] at hq
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨v, hv, _, _, sel⟩ := StackOrder.host_write_target hy
+  obtain ⟨x, hx, eq⟩ := heldRowPlaces_target sel
+  have here : x.root = .state o := by
+    rw [eq] at root
+    exact root
+  rcases passed v hv with ⟨w, rfl⟩ | ⟨tys, eargs, vs, mem, am, last⟩
+  · simp [Held.targets] at hx
+  · cases ht : v.targets with
+    | none => simp [ht] at hx
+    | some ts =>
+      rw [ht] at hx
+      have uses : UsesState ts v.support o := .inl (.inl ⟨x, hx, here⟩)
+      obtain ⟨pre, split⟩ := last_split hl
+      have split' : d.node.evs = pre ++ e :: [] := split
+      rcases last with ⟨f, ws, dd, rfl⟩ | ⟨p, f, ws, rfl⟩
+      · have refs := last_refs d tin split rfl (call_clean d split')
+          (fun p mem => d.refArg_noDeref split' (.inl ⟨f, eargs, ws, dd, false, rfl, mem⟩))
+          (fun p mem => RowTail.ref_place mem)
+        exact taken_origin d refs.1 refs.2 am v mem ts o ht uses
+      · have refs := last_refs d tin split rfl (update_clean d split')
+          (fun p mem => d.refArg_noDeref split' (.inr ⟨_, f, eargs, ws, rfl, mem⟩))
+          (fun p mem => List.mem_cons_of_mem _ (List.mem_append_right ws (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)))
+        exact taken_origin d refs.1 refs.2 am v mem ts o ht uses
+
 /-- A start passes only owned values. -/
 theorem start_args_origin (d : RowWhole C P Ty) {entry : P} {args : List (String × Held)}
     {dest walk} {n : P} (ctl : d.ctl = .start entry args dest n walk) {f : Nat} {eargs : List (Leaf Ty)}
@@ -2565,6 +2604,14 @@ theorem plain_landing (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
     · rename_i heq
       exact absurd (Ev.mem_of_getLast? heq) (ne _)
     · contradiction
+  case endExecution => trivial
+  case host name args waits dest writes n =>
+    have last := (Bool.and_eq_true_iff.mp control).2
+    split at last
+    · exact follow n (Bool.and_eq_true_iff.mp last).2
+    · simp only [Bool.and_eq_true] at last
+      exact follow n last.1.2
+    · contradiction
   all_goals
     first
     | contradiction
@@ -2679,12 +2726,11 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
 
-/-- A statement's end: every holder reached through its binding becomes
-invalid, so what stays valid has an entry target's origin. -/
-theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
+/-- What a statement's end leaves: every holder reached through its binding
+becomes invalid, so what stays valid has an entry target's origin. -/
+theorem end_kept (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
     (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String}
-    (mem : Ev.atomicEnd x ∈ d.node.evs) :
-    originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
+    (mem : Ev.atomicEnd x ∈ d.node.evs) : OutKept d (after d) [] (fun _ => False) := by
   have only := alone d mem rfl
   have atomic : d.b.hasAtomic = true := by
     unfold Body.hasAtomic
@@ -2694,7 +2740,6 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
     exact ⟨_, mem, rfl⟩
   obtain ⟨lj, out, hl, ho, _⟩ := alone_labels d hasl frames only atomic
   obtain ⟨rfl, rfl⟩ := end_open ho
-  have hlast : d.node.evs.getLast? = some (Ev.atomicEnd x) := by rw [only]; rfl
   have np : d.node.evs.any Ev.isTailCall = false := by rw [only]; rfl
   have writes : d.node.evs.flatMap refWrites = [] := by rw [only]; rfl
   have outEq : d.output = (evStep d.context d.input (.atomicEnd x)).1 := by
@@ -2714,6 +2759,39 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
     · rintro ⟨dd, hd, root⟩
       have hit := nod dd hd
       simp [invalidates, root] at hit
+  have origin : ∀ g ∈ d.output.holders, g.invalid = none → ∀ o, selectsState d.store d.f.act g.name o →
+      entryRecords (after d) d.f.act d.b o := by
+    intro g hm valid o sel
+    obtain ⟨hin, miss⟩ := missed g hm valid
+    have free : g.name ∉ d.node.evs.flatMap refWrites := by rw [writes]; simp
+    have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
+      (fun _ => ⟨free, input_user d hin⟩) (.state o) sel
+    rcases tin.1 g hin valid o points with en | ⟨y, hy, _, has⟩
+    · exact entry_kept d en
+    · rw [hl] at hy
+      cases hy
+      rcases has with has | has
+      · exact absurd has miss.1
+      · exact absurd has miss.2
+  refine ⟨fun g hm valid o sel => Or.inl (origin g hm valid o sel), ?_, ?_,
+    fun g hm valid o sel => Or.inl (origin g hm valid o sel.1)⟩
+  · intro i _ _ _ o sel
+    exact absurd sel (temp_empty (no_prepared d np) i o)
+  · intro y hy g hm name valid
+    obtain ⟨hin, miss⟩ := missed g hm valid
+    obtain ⟨lab, has⟩ := tin.2.2.1 y hy g hin name valid
+    rw [hl] at lab
+    cases lab
+    exact absurd has miss.1
+
+/-- A statement's end keeps the origins at the next point of its control. -/
+theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
+    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String}
+    (mem : Ev.atomicEnd x ∈ d.node.evs) :
+    originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
+  have only := alone d mem rfl
+  have hlast : d.node.evs.getLast? = some (Ev.atomicEnd x) := by rw [only]; rfl
+  have kept := end_kept d hasl frames tin mem
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
@@ -2725,31 +2803,6 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
   cases ctl : d.ctl <;> rw [ctl] at control
   case atomicEnd n =>
     simp only [hlast, Bool.and_eq_true] at control
-    have kept : OutKept d (after d) [] (fun _ => False) := by
-      have origin : ∀ g ∈ d.output.holders, g.invalid = none → ∀ o, selectsState d.store d.f.act g.name o →
-          entryRecords (after d) d.f.act d.b o := by
-        intro g hm valid o sel
-        obtain ⟨hin, miss⟩ := missed g hm valid
-        have free : g.name ∉ d.node.evs.flatMap refWrites := by rw [writes]; simp
-        have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
-          (fun _ => ⟨free, input_user d hin⟩) (.state o) sel
-        rcases tin.1 g hin valid o points with en | ⟨y, hy, _, has⟩
-        · exact entry_kept d en
-        · rw [hl] at hy
-          cases hy
-          rcases has with has | has
-          · exact absurd has miss.1
-          · exact absurd has miss.2
-      refine ⟨fun g hm valid o sel => Or.inl (origin g hm valid o sel), ?_, ?_,
-        fun g hm valid o sel => Or.inl (origin g hm valid o sel.1)⟩
-      · intro i _ _ _ o sel
-        exact absurd sel (temp_empty (no_prepared d np) i o)
-      · intro y hy g hm name valid
-        obtain ⟨hin, miss⟩ := missed g hm valid
-        obtain ⟨lab, has⟩ := tin.2.2.1 y hy g hin name valid
-        rw [hl] at lab
-        cases lab
-        exact absurd has miss.1
     exact OutKept.frame d kept (fun _ _ _ h => h.elim) n control.2
   case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control

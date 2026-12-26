@@ -65,9 +65,6 @@ struct RangeNames {
     binders: HashMap<DeclarationId, u32>,
     /// A certificate's two iterations.
     iterations: HashMap<DeclarationId, u32>,
-    /// Whether the term is formed in a clause's guard or conclusion, and not
-    /// in its ranges or as an argument of a `use` step.
-    in_relation: bool,
     generic: RangeGeneric,
     /// Set when a term's type leaves the clause stating nothing at this
     /// concrete instance.
@@ -162,7 +159,6 @@ impl Checker<'_, '_> {
         }
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
-        names.in_relation = true;
         for (relation, is_guard) in relations {
             if is_guard
                 && self
@@ -370,14 +366,6 @@ impl Checker<'_, '_> {
         }))
     }
 
-    /// [REF-2] whether a range term may read only through a valid reference.
-    /// The draft's [REL-4] says that a guard's or a conclusion's read owes
-    /// nothing, and its [REF-2] refuses every use of an invalid reference;
-    /// until #2036 settles which holds there, the draft's rules let it pass.
-    pub(super) fn range_read_needs_valid_reference(&self, in_relation: bool) -> bool {
-        !in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
-    }
-
     /// How the function's type parameters stand in its range clauses.
     fn range_generic(&self, context: FunctionContext<'_, '_>) -> RangeGeneric {
         let substitution = &context.function.substitution;
@@ -425,7 +413,7 @@ impl Checker<'_, '_> {
         };
         if first.spelling() == second.spelling() {
             return self.invalid_range(
-                SemanticRule::Range5,
+                self.types.declarations.cited(SemanticRule::Range5, SemanticRule::Par3),
                 node,
                 "a certificate names its two iterations alike",
                 "give the two iterations of `apart` distinct names",
@@ -478,7 +466,7 @@ impl Checker<'_, '_> {
                 .has_fixed(step, FixedTerminal::Times)?
             {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     step,
                     "a certificate step repeats a premise",
                     "write each instance as its own `use NAME(arguments);` step",
@@ -492,7 +480,7 @@ impl Checker<'_, '_> {
                 .first_child_with(premise, Production::AtomList)?
             else {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     step,
                     "a certificate step does not instantiate a range fact",
                     "write `use NAME(arguments);` naming a range fact and one term per bound variable",
@@ -516,7 +504,7 @@ impl Checker<'_, '_> {
             }
             let Some(arity) = facts.get(&declaration).copied() else {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     premise,
                     "the named fact is not a range fact this loop may use",
                     "name a range `requires` of this function or a range invariant of an enclosing counted loop",
@@ -529,7 +517,7 @@ impl Checker<'_, '_> {
                 .children_with(list, Production::Atom)?;
             if atoms.len() != arity {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     premise,
                     "the step gives a different number of terms than the fact has bound variables",
                     "give one term for each bound variable of the fact, in order",
@@ -570,7 +558,7 @@ impl Checker<'_, '_> {
             .has_fixed(step, FixedTerminal::Times)?
         {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 step,
                 "a certificate step repeats a premise",
                 "write each instance as its own `use NAME(arguments);` step",
@@ -583,7 +571,7 @@ impl Checker<'_, '_> {
             .first_child_with(premise, Production::AtomList)?
         else {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "a range fact needs an instance",
                 "write `use NAME(arguments);` with one term per bound variable",
@@ -610,7 +598,7 @@ impl Checker<'_, '_> {
             .map(|clause| clause.binders.len());
         let Some(arity) = arity else {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "the named fact is not a range fact this proof may use",
                 "name a range requirement or a range invariant of an enclosing loop",
@@ -623,7 +611,7 @@ impl Checker<'_, '_> {
             .children_with(list, Production::Atom)?;
         if atoms.len() != arity {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "the step gives a different number of terms than the fact has bound variables",
                 "give one term for each bound variable of the fact, in order",
@@ -783,7 +771,7 @@ impl Checker<'_, '_> {
                 };
                 (
                     node,
-                    SemanticRule::Range5,
+                    self.types.declarations.cited(SemanticRule::Range5, SemanticRule::Par3),
                     SemanticIssueKind::UndischargedApart {
                         pair,
                         disposition: None,
@@ -1306,7 +1294,6 @@ impl Checker<'_, '_> {
                 self.types.declarations.tree.place_suffix(*first)?,
                 PlaceSuffix::Dereference
             )
-            && self.range_read_needs_valid_reference(names.in_relation)
         {
             self.check_reference_valid(local, place)?;
         }

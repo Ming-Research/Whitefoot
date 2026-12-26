@@ -17,7 +17,7 @@ what it selects, for `EffectCover`.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 section
 variable {Ty : Type} [DecidableEq Ty]

@@ -50,25 +50,32 @@ def insert (x : LastBinding) : ValidityDigest → ValidityDigest
   | [] => [x]
   | y :: d => if numbersBefore x.root.numbers y.root.numbers then x :: y :: d else y :: insert x d
 
-/-- What an event that ends references leaves of an entry: nothing of a plain
-reference it ends, and a range's capture. -/
-def after (ev : InvEv Place Root) (x : LastBinding) : Option LastBinding :=
-  if x.targets.any (invalidates machineRel ev) || x.support.endedBy ev ||
-      (match ev with
-       | .scopeEnd rs => rs.contains x.root
-       | _ => false) then
+/-- Whether an event ends the reference of an entry [REF-2]. -/
+def ends (ev : InvEv Place Root) (x : LastBinding) : Bool :=
+  x.targets.any (invalidates machineRel ev) || x.support.endedBy ev ||
+    (match ev with
+     | .scopeEnd rs => rs.contains x.root
+     | _ => false)
+
+/-- What an event leaves of an entry, `gone` saying which references it ends:
+nothing of a plain reference it ends, and a range's capture. -/
+def leave (gone : LastBinding → Bool) (x : LastBinding) : Option LastBinding :=
+  if gone x then
     if x.support.base.isSome then some { x with valid := false } else none
   else some x
 
-/-- The digest after an event: a binding replaces its root's entry, and any
-other event ends the references REF-2 says it does. -/
+/-- The digest after an event: a binding replaces its root's entry, the
+completion of an atomic statement ends its strand's references into the state
+(`completesState`), and any other event ends the references REF-2 says it
+does. -/
 def step (d : ValidityDigest) (e : Event) : ValidityDigest :=
   match e.kind with
   | .refBind r ts b => insert ⟨r, ts, b, true⟩ (d.filter (·.root != r))
+  | .atomicEnd _ => d.filterMap (leave fun x => completesState x.root x.targets x.support e)
   | _ =>
     match invEvOf (fun _ => none) e with
     | none => d
-    | some ev => d.filterMap (after ev)
+    | some ev => d.filterMap (leave (ends ev))
 
 /-- Whether the reference a root holds is valid. -/
 def valid (d : ValidityDigest) (r : Root) : Bool := d.any fun x => x.root == r && x.valid

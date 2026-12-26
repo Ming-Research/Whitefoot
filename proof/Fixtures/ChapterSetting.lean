@@ -160,6 +160,10 @@ def words (ns : List Int) : List (Option Owned) := ns.map fun n => some (.int 64
 
 #guard run 3 3 0 (full [7, 7, 7]) (words [0, 2, 2, 3]) == segments
 #guard typed segmentsT (run 3 3 0 (full [5, 6, 7]) (words [0, 2, 2, 3]))
+-- The count tells of a segment only whether there is one at the position, and
+-- the boundaries where it lies (`segment_admitted`).
+#guard [2, 3, 4].map (fun n => rows segmentsT (run n 3 0 (full [5, 6, 7]) (words [0, 2, 2, 3])) (.segment "i") (at_ 2)) ==
+  [some [], some [2], some [2]]
 -- Boundaries that do not add up to the elements.
 #guard rows segmentsT (run 1 1 0 (full [7]) (words [0, 2])) (.segment "i") (at_ 0) == some []
 #guard !typed segmentsT (run 1 1 0 (full [7]) (words [0, 2]))
@@ -257,6 +261,12 @@ def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [
 
 #guard typed keySetTy keys && measures keySetTy keys == [some 2, none, none, none, some 64]
 #guard ["len", "bytes"].all fun m => σ.measure (.owned keySetTy) m keys == Prelude.KeySet.measure keys m
+
+/-! ## The cells over modes judge a scalar as the type's cells do -/
+
+#guard fitsTy input.cells.overModes (.owned Ty.u8) (byte 5) && !fitsTy input.cells.overModes (.owned Ty.u8) (byte 256)
+#guard !fitsTy input.cells.overModes (.owned Ty.u8) (.int 16 false 5)
+#guard !fitsTy input.cells.overModes (.ref (.one Ty.u8)) (byte 5)
 
 /-! ## Two values that hold the same variants and integers (`equal_values`) -/
 

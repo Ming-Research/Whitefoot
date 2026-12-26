@@ -151,7 +151,15 @@ theorem metadata_at (h : Bool) (t : Nat) (ps : Parts) :
     show (Owned.agg h t qs).at? [Layout.bounds] = _
     simp only [Owned.at?, get]
 
-theorem segmentExtent_eq {a b : Owned} (tag : a.tag? = b.tag?) (len : a.at? [Layout.len] = b.at? [Layout.len])
+private theorem bind_present {α β : Type} {x y : Option α} {r : Option β} (h : x.isSome = y.isSome) :
+    (x.bind fun _ => r) = y.bind fun _ => r := by
+  cases x <;> cases y <;> first
+    | rfl
+    | simp at h
+
+/-- The extent of a segment reads of the length only that there is a word. -/
+theorem segmentExtent_eq {a b : Owned} (tag : a.tag? = b.tag?)
+    (len : (a.at? [Layout.len]).isSome = (b.at? [Layout.len]).isSome)
     (cap : a.at? [Layout.cap] = b.at? [Layout.cap]) (bounds : a.at? [Layout.bounds] = b.at? [Layout.bounds]) (k : Nat) :
     L3.checkedExtent L3.segmentOps.lengths a k = L3.checkedExtent L3.segmentOps.lengths b k := by
   have none_ {v : Owned} (h : storedTotal v = none) : L3.checkedExtent L3.segmentOps.lengths v k = none := by
@@ -163,7 +171,8 @@ theorem segmentExtent_eq {a b : Owned} (tag : a.tag? = b.tag?) (len : a.at? [Lay
     cases b with
     | agg h' t' ps' =>
       have total : storedTotal (.agg h t ps) = storedTotal (.agg h' t' ps') := by
-        rw [storedTotal_at, storedTotal_at, len, cap]
+        rw [storedTotal_at, storedTotal_at, cap]
+        exact bind_present len
       have lengths : L3.segmentOps.lengths (L3.segmentMetadata (.agg h t ps)) =
           L3.segmentOps.lengths (L3.segmentMetadata (.agg h' t' ps')) := by
         show L3.segmentsLengths _ = L3.segmentsLengths _
@@ -250,6 +259,14 @@ theorem lookupPaths_words {ty : MT} {q : LayoutQuery} {d : Path} (h : d ∈ I.lo
         split at h
         · exact around h
         · cases h
+      | segment z =>
+        rcases List.mem_cons.1 h with rfl | h
+        · exact ⟨_, rfl, by decide⟩
+        rcases List.mem_cons.1 h with rfl | h
+        · exact ⟨_, rfl, by decide⟩
+        rcases List.mem_cons.1 h with rfl | h
+        · exact ⟨_, rfl, by decide⟩
+        · cases h
       | rowSlots sel =>
         rcases List.mem_cons.1 h with rfl | h
         · exact ⟨_, rfl, by decide⟩
@@ -318,6 +335,68 @@ theorem slot_eq {ty : MT} {a b : Owned} {z : Int} (words : ∀ p ∈ I.lookupPat
         simp only [slot, hr, len, cap, head]
   | _ => rfl
 
+theorem admits_present {w : Option Owned} {z : Int} (h : lengthAdmits w z = true) : w.isSome = true := by
+  cases w with
+  | none => simp [lengthAdmits] at h
+  | some _ => rfl
+
+theorem offsetAt_some {idx : String → Option Int} {x : String} {k : Nat} (h : offsetAt idx x = some k) :
+    idx x = some (k : Int) := by
+  obtain ⟨z, hz, h⟩ := Option.bind_eq_some_iff.1 h
+  have h : (if 0 ≤ z then some z.toNat else none) = some k := h
+  split at h
+  · cases h
+    exact hz.trans (congrArg some (by omega))
+  · cases h
+
+/-- A segment's offsets depend on the count of segments only by whether it
+admits the position. -/
+theorem segment_offsets {t : Ty} {a b : Owned} {c : Nat} {idx : String → Option Int} {x : String}
+    (tag : a.tag? = b.tag?) (cap : a.at? [Layout.cap] = b.at? [Layout.cap])
+    (bounds : a.at? [Layout.bounds] = b.at? [Layout.bounds])
+    (admit : I.cells.segmented t = true → ∀ k : Nat, idx x = some (k : Int) →
+      lengthAdmits (a.at? [Layout.len]) k = lengthAdmits (b.at? [Layout.len]) k) :
+    I.rowOffsets t a c idx (.segment x) = I.rowOffsets t b c idx (.segment x) := by
+  show (if I.cells.segmented t = true then _ else none) = (if I.cells.segmented t = true then _ else none)
+  by_cases seg : I.cells.segmented t = true
+  · rw [ite_eq_left seg, ite_eq_left seg]
+    cases hk : offsetAt idx x with
+    | none => rfl
+    | some k =>
+      have same := admit seg k (offsetAt_some hk)
+      show some (if lengthAdmits (a.at? [Layout.len]) k = true then _ else []) =
+        some (if lengthAdmits (b.at? [Layout.len]) k = true then _ else [])
+      by_cases there : lengthAdmits (b.at? [Layout.len]) k = true
+      · have here := same.trans there
+        have extent : I.cells.segmentExtent t a k = I.cells.segmentExtent t b k :=
+          segmentExtent_eq tag ((admits_present here).trans (admits_present there).symm) cap bounds k
+        rw [ite_eq_left here, ite_eq_left there, extent]
+      · rw [ite_eq_right fun here => there (same.symm.trans here), ite_eq_right there]
+  · rw [ite_eq_right seg, ite_eq_right seg]
+
+/-- A type whose subscript selects a segment keeps its count in the word of the
+length. -/
+theorem segmented_len {t : Ty} (h : I.cells.segmented t = true) :
+    I.measurePath (.owned t) "len" = some [Layout.len] := by
+  have all := rowOf_all (P := fun r => !r.subscript.contains .segmentOffset ||
+      ((r.measures.filter (· != .noMeasure)).find? (·.name == "len")).any (·.part == some Layout.len))
+    (by decide +kernel) I.inv t
+  have seg : (rowOf I.inv t).subscript.contains .segmentOffset = true := h
+  simp only [seg, Bool.not_true, Bool.false_or] at all
+  change ((measuresOf I.inv t).find? (fun c => c.name == "len")).any _ = true at all
+  show ((measuresOf I.inv t).find? (fun c => c.name == "len")).bind _ = _
+  cases hc : (measuresOf I.inv t).find? (fun c => c.name == "len") with
+  | none =>
+    rw [hc] at all
+    simp at all
+  | some c =>
+    rw [hc] at all
+    have same : (c.part == some Layout.len) = true := all
+    have part : c.part = some Layout.len := eq_of_beq same
+    show c.part.map _ = _
+    rw [part]
+    rfl
+
 theorem rowSlots_eq {ty : MT} {a b : Owned} {sel : SRowSelection}
     (words : ∀ p ∈ I.lookupPaths ty (.rowSlots sel), a.at? p = b.at? p) (tag : a.tag? = b.tag?)
     (count : a.partCount = b.partCount) (idx : String → Option Int) : I.rowSlots ty a sel idx = I.rowSlots ty b sel idx := by
@@ -338,34 +417,13 @@ theorem rowSlots_eq {ty : MT} {a b : Owned} {sel : SRowSelection}
         have cap := at_ [Layout.cap] (by simp)
         have head := at_ [Layout.head] (by simp)
         have bounds := at_ [Layout.bounds] (by simp)
-        have extents (k : Nat) : I.cells.segmentExtent t a k = I.cells.segmentExtent t b k :=
-          segmentExtent_eq tag len cap bounds k
-        have offsets (n c : Nat) : I.rowOffsets t a n c idx sel = I.rowOffsets t b n c idx sel := by
-          cases sel <;> first
-            | rfl
-            | simp only [rowOffsets, extents]
-        simp only [rowSlots, run, Bool.false_eq_true, ↓reduceIte, Owned.wordAt_eq len, Owned.wordAt_eq cap, Owned.wordAt_eq head, offsets]
+        have offsets (c : Nat) : I.rowOffsets t a c idx sel = I.rowOffsets t b c idx sel := by
+          cases sel with
+          | segment x => exact segment_offsets tag cap bounds fun _ k _ => by rw [len]
+          | page | window | all => simp only [rowOffsets, Owned.wordAt_eq len]
+          | _ => rfl
+        simp only [rowSlots, run, Bool.false_eq_true, ↓reduceIte, Owned.wordAt_eq cap, Owned.wordAt_eq head, offsets]
   | _ => rfl
-
-/-- Every word a lookup reads is listed: two values alike there and in their
-number of parts have one layout, whether they are of the type or not. -/
-theorem layout_stable (ty : MT) (a b : Owned) (q : LayoutQuery) (tag : a.tag? = b.tag?)
-    (count : a.partCount = b.partCount)
-    (words : ∀ p ∈ layoutPaths I.chapterSetting ty a q, a.at? p = b.at? p) :
-    SameLayout I.chapterSetting ty a b q := by
-  have words' : ∀ p ∈ I.lookupPaths ty q, a.at? p = b.at? p := words
-  refine ⟨rfl, ?_⟩
-  cases q with
-  | slot z => exact slot_eq words' count
-  | rowSlots sel => exact rowSlots_eq words' tag count
-  | measure m =>
-    refine ⟨rfl, ?_⟩
-    show (I.measureNat ty m a).map Int.ofNat = (I.measureNat ty m b).map Int.ofNat
-    rw [measureNat_eq (fun p hp => words' p (List.mem_append_left _ (Option.mem_toList.2 hp))) count]
-
-/-- The type says where the length lies. -/
-theorem len_path (ty : MT) (a b : Owned) :
-    I.chapterSetting.measurePath ty a "len" = I.chapterSetting.measurePath ty b "len" := rfl
 
 theorem len_word {ty : MT} {p : Path} (h : I.measurePath ty "len" = some p) : p = [Layout.len] := by
   cases ty with
@@ -380,6 +438,61 @@ theorem len_word {ty : MT} {p : Path} (h : I.measurePath ty "len" = some p) : p 
       | (cases hi; rfl)
       | cases hi
   | _ => cases h
+
+/-- Two values whose counts of segments both admit a position or both do not,
+and whose other words are alike, have the segment there in the same slots
+[OP-13]. -/
+theorem segmentSlots_eq {ty : MT} {a b : Owned} {z : Int} (tag : a.tag? = b.tag?)
+    (admit : ∀ p, I.measurePath ty "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z)
+    (words : ∀ p ∈ I.lookupPaths ty (.segment z), I.measurePath ty "len" ≠ some p → a.at? p = b.at? p)
+    {x : String} {idx : String → Option Int} (hx : idx x = some z) :
+    I.rowSlots ty a (.segment x) idx = I.rowSlots ty b (.segment x) idx := by
+  cases ty with
+  | owned t =>
+    cases he : I.element (.owned t) with
+    | none => simp [rowSlots, he]
+    | some el =>
+      cases run : (MT.owned t).isRun with
+      | true => simp only [rowSlots, run, ↓reduceIte]
+      | false =>
+        have listed : I.layoutWords (.owned t) (.segment z) = [[Layout.cap], [Layout.head], [Layout.bounds]] := by
+          simp [layoutWords, run, he]
+        have at_ : ∀ p ∈ [[Layout.cap], [Layout.head], [Layout.bounds]], a.at? p = b.at? p := fun p hp =>
+          words p (List.mem_append_right _ (by rw [listed]; exact hp)) fun e => by
+            rw [len_word e] at hp
+            exact absurd hp (by decide)
+        have cap := at_ [Layout.cap] (by simp)
+        have head := at_ [Layout.head] (by simp)
+        have offsets (c : Nat) : I.rowOffsets t a c idx (.segment x) = I.rowOffsets t b c idx (.segment x) :=
+          segment_offsets tag cap (at_ [Layout.bounds] (by simp)) fun seg k hk => by
+            have at_z : (k : Int) = z := Option.some.inj (hk.symm.trans hx)
+            rw [at_z]
+            exact admit _ (segmented_len seg)
+        simp only [rowSlots, run, Bool.false_eq_true, ↓reduceIte, Owned.wordAt_eq cap, Owned.wordAt_eq head, offsets]
+  | _ => rfl
+
+/-- Every word a lookup reads is listed: two values alike there and in their
+number of parts have one layout, whether they are of the type or not. -/
+theorem layout_stable (ty : MT) (a b : Owned) (q : LayoutQuery) (tag : a.tag? = b.tag?)
+    (count : a.partCount = b.partCount)
+    (words : ∀ p ∈ layoutPaths I.chapterSetting ty a q, a.at? p = b.at? p) :
+    SameLayout I.chapterSetting ty a b q := by
+  have words' : ∀ p ∈ I.lookupPaths ty q, a.at? p = b.at? p := words
+  refine ⟨rfl, ?_⟩
+  cases q with
+  | slot z => exact slot_eq words' count
+  | segment z =>
+    exact fun x idx hx => segmentSlots_eq tag
+      (fun p hp => by rw [words' p (List.mem_append_left _ (Option.mem_toList.2 hp))]) (fun p hp _ => words' p hp) hx
+  | rowSlots sel => exact rowSlots_eq words' tag count
+  | measure m =>
+    refine ⟨rfl, ?_⟩
+    show (I.measureNat ty m a).map Int.ofNat = (I.measureNat ty m b).map Int.ofNat
+    rw [measureNat_eq (fun p hp => words' p (List.mem_append_left _ (Option.mem_toList.2 hp))) count]
+
+/-- The type says where the length lies. -/
+theorem len_path (ty : MT) (a b : Owned) :
+    I.chapterSetting.measurePath ty a "len" = I.chapterSetting.measurePath ty b "len" := rfl
 
 /-- The length bears on a slot only by the offsets it admits. -/
 theorem slot_below (t : Ty) (w : Owned) (z : Int) : I.slot (.owned t) w z =
@@ -443,6 +556,17 @@ theorem slot_admitted (ty : MT) (a b : Owned) (z : Int) (_ : a.tag? = b.tag?) (c
             exact absurd hp (by decide)
         rw [Owned.wordAt_eq (at_ [Layout.cap] (by simp)), Owned.wordAt_eq (at_ [Layout.head] (by simp))]
   | _ => rfl
+
+/-- Two values whose counts of segments admit the same positions, and whose
+other words are alike, have one layout of a segment [OP-13]. -/
+theorem segment_admitted (ty : MT) (a b : Owned) (z : Int) (tag : a.tag? = b.tag?) (_ : a.partCount = b.partCount)
+    (admit : ∀ p, I.chapterSetting.measurePath ty a "len" = some p →
+      lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z)
+    (words : ∀ p ∈ layoutPaths I.chapterSetting ty a (.segment z),
+      I.chapterSetting.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) :
+    SameLayout I.chapterSetting ty a b (.segment z) := by
+  refine ⟨rfl, ?_⟩
+  exact fun _ _ hx => segmentSlots_eq tag admit words hx
 
 /-! ## Slots -/
 

@@ -48,7 +48,7 @@ and states the rest in `Interfaces.lean`:
 | Interface | Owning part | What it is |
 | --- | --- | --- |
 | `BodyView`, `NodeView` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells; chapter 9's view of a resolved body, beside chapter 7's (L4's `Body`, `Node`), both of which #762 reads from one program through part L13's record view |
-| `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types, and the type a step selects from a place of a type (`step`), which `l3Step` gives over L3's types from their cells and #762's instance over a program's own declarations |
+| `TypeSys` | L3 | an integer type's range, an enum's variants, the success-or-failure enum's two types, and the type a step selects from a place of a type (`step`), which `l3Step` gives over L3's types from their cells and #762's instance over a program's own declarations |
 | `OverlapAt` | L4 (OWN-7), L3, L8, L9 | what OWN-7's one judgment, L4's `judge`, reads at a point: the type cells (L3's `TypeCells`), the state's answers there, the resolved place (L4's `RPlace`) each compared path names, and the bindings of the function's atomic statements, which #762's reading gives (L4's `Body.atomicBinders`) |
 | `RStep`, `CodePath`, `CallArg` | L3, L4 (REF-1) | a place as the written path reads it, with L4's roots (`SRoot`) and window parts (`WinPart`), and a resolved call argument |
 | `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position; part L7's clauses are its instance `RelClause` |
@@ -70,7 +70,7 @@ the one the trusted base owes among the trusted base's conditions.
 | `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, or where a member of the function ends (`Realization.memberEnd`), each overlapped run's member entry is at a node of the same function or at such an end [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachableVertices`) closes within `vertices` rounds |
 | `MembersRealized` | L2, WAIT-2, GRAM-13 | an overlapped run's members stay at their run's points and end where the layout says. A member's end is at no node and its row returns nothing; a point members execute at is a node's, its rows go on only at such points or at a member's end, and none leaves the activation; a run's members start at one of the two; and no activation of a function starts at either or reaches either from its other points, so none returns there without its results |
 | `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
-| `ValuesWellTyped` | L3, TYPE rules | the value a match's or a forwarding's evaluation hands its dispatch is a value of its operand's type |
+| `ValuesWellTyped` | L3, TYPE rules | the value the realization's evaluation at a match or a forwarding (`Realization.operand`) hands its dispatch is of its operand's type, as chapter 7's cells judge it (`fitsTy`), or the evaluation stops before for a reason chapter 9 does not exclude. The earlier form spoke of every reading of the row as an evaluation and a dispatch, and was false wherever a run reaches such a node (`Fixtures/DispatchValues.lean`) |
 | `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
 | `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
@@ -236,8 +236,8 @@ start and makes no shared access gives no step taken there one.
     [PAR-1, PAR-2], so it is not among the reasons `CallStepsProgress`
     excludes (`l6Reasons`), and that statement takes no premise for it. L12's
     `MembersNeverWait` proves that no member of a permitted execution comes to
-    such a control. L14 is to compose it beside `CallStepsProgress` once a row
-    makes such a control (#1848); until then the rows alone exclude the reason.
+    such a control, and L14 composes it beside `CallStepsProgress`
+    (`noMemberWaits`).
   - `Control.start` keeps L12's binding destination; the last return of a
     context a binding statement started hands its results to that binding
     under FN-1's count (`whyResults`), and a self-tail transfer's releases
@@ -316,19 +316,20 @@ start and makes no shared access gives no step taken there one.
   typing [TYPE-5, TYPE-8], an update's target from that typing
   with OP-12 (part L5's `judgeOp12`), and a return's value and a self
   transfer from FN-1 and FN-10 (`returnCheck`, `fn10Check`). L4's files said
-  part L6 discharges them; `LEAN-L4.md`, `OwnProofs/Calls.lean` and the doc
-  comments in `Realizes.lean` and `OwnStatements.lean` now say this. With
+  part L6 discharges them; `LEAN-L4.md` and the doc comments in
+  `Realizes.lean` and `OwnStatements.lean` now say this. With
   the host's steps in `Reaches`, L4's `reaches_invariant` takes a step of
   any source, and `framesAgree_of_obligations` gives the host's steps to
   an obligation of block F, `HostStepsAgree`, and those of the second
   invariant L4 merged later to `HostStepsShare`, which this work proves
-  (`hostStepsAgree`, `hostStepsShare`, `OwnProofs/Calls.lean`) from the shape of
-  the strands of every
+  (`hostStepsAgree`, `hostStepsShare`, both now in
+  `OwnProofs/HostSteps.lean`) from the shape of the strands of every
   machine a realized run reaches (`reached_strands`,
   `OwnProofs/Strands.lean`), extended to the host's steps: every strand
-  runs rows or waits at a join, so the host produces nothing
-  (`StrandsShape.no_production`), and its termination keeps the strands
-  and the trace's recording. L4's #1221 merged that shape after this work
+  ran rows or waited at a join, so the host produced nothing, and its
+  termination keeps the strands and the trace's recording. Since #1876 a
+  realized run does call the host, and the two are proved with the host
+  producing an outcome. L4's #1221 merged that shape after this work
   had the host's steps; the merge carried it over them, and over the
   machine's result lists: a return's strand lemma (`ret_strands`) gives a
   finished strand the first value returned, and `controlMatches` admits a

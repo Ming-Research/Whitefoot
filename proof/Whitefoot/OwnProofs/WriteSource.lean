@@ -33,7 +33,7 @@ so (`RowEdit.editTyped`).
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace WriteSource
 
 open WholeNames
@@ -369,6 +369,11 @@ private theorem taken_resolve (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty))
   .reads (fun _ h => taken_other (by rw [h]; decide)) (RowEditEvents.allRead_resolveAccesses c st p)
 
 omit [DecidableEq Ty] in
+private theorem taken_valueRead (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
+    RowShares.AllOf (Taken a ls) (valueRead kw c st p) :=
+  fun _ h => taken_other (by rw [valueRead_read h]; decide)
+
+omit [DecidableEq Ty] in
 private theorem taken_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf Ty} (mem : l ∈ ls) :
     RowShares.AllOf (Taken a ls) (leafAccesses kw c a l) := by
   cases l with
@@ -377,7 +382,7 @@ private theorem taken_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l
     cases mode with
     | bare =>
       simp only [leafAccesses]
-      exact .append (taken_resolve c a ls a p) (.cons (taken_other (by simp)) .nil)
+      exact .append (taken_resolve c a ls a p) (taken_valueRead c a ls a p)
     | move =>
       simp only [leafAccesses]
       exact .append (taken_resolve c a ls a p) (.cons (fun _ _ => .inl ⟨p, mem, rfl⟩) .nil)
@@ -479,10 +484,13 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
   | atomicBegin x p guard =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil))
-  | read p | test p v | branch p | handle x p | formRef r p =>
+  | read p =>
+    simp only [evAccesses]
+    exact .append (taken_resolve c a _ a p) (taken_valueRead c a _ a p)
+  | test p v | branch p | handle x p | formRef r p =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) .nil)
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 omit [DecidableEq Ty] in
 /-- A place an operand of an event names is a place of the event. -/

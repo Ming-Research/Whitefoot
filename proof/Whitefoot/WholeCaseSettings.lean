@@ -56,6 +56,7 @@ theorem secondCase_layout_stable (ty : secondCaseStateSetting.Ty) (a b : Owned) 
   | slot z =>
     exact congrArg (fun l : Option Nat => l.bind fun n => if 0 ≤ z ∧ z.toNat < n then some z.toNat else none)
       (lengthOf?_eq (t := ty) count)
+  | segment z => exact fun _ _ _ => rfl
   | rowSlots sel => exact fun _ => rfl
   | measure m =>
     exact ⟨rfl, congrArg (fun l : Option Nat => if m == "len" then l.map Int.ofNat else none)

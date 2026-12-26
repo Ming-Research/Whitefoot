@@ -269,7 +269,7 @@ def ofCmp : Cmp → Affine → Affine → Lit
   | .eq, a, b => .eq (a - b)
   | .ne, a, b => .ne (a - b)
 
--- spec DER-1 5e8acc99c4cddf36
+-- spec DER-1 083c747820effb84
 /-- A variant atom: the tag of a value, an integer read whose range is a type
 fact [STATE-2], compared with the variant's number `k`; `e is not V` where
 `pos` is false. -/
