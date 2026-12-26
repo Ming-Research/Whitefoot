@@ -1,0 +1,225 @@
+import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.EntrySteps
+import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.Transfers
+
+/-!
+# The row that starts an activation, and what its edge gives (part L8, #1992)
+
+An activation that arrives for the first time after the program's start was
+started by the row its caller ran in the machine before (`first_began`). The
+row is the source's (`source_begins`), it enters a function of the source, and
+the symbolic code gives what the function is given at the row's point
+(`EntryCalls.row_begins`). `Passed` says all of this of the caller's row:
+the state there covers the arrival its arguments are evaluated at, and the
+call's requirements are derived in it. `entered` gives it of a first arrival,
+whose store is the row's with the arguments bound.
+-/
+
+namespace Kernel.DescribeProof.EntryRows
+
+open _root_.Kernel.DescribeProof.Formed
+
+/-! ## The row is the source's -/
+
+theorem site_begins {prm : RowParams} {src : Source} {z : SourceSite} {act : ActId} {r : StrandReach}
+    {s store : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow r (siteRow prm src z act) s acc = .ok store events ctl) : BeginsNone ctl := by
+  unfold siteRow at ran
+  repeat' split at ran
+  all_goals
+    simp only [execRow] at ran
+    cases ran
+  exact True.intro
+
+/-- A row that begins an activation is that of the source's statement: a site's
+row begins the site. -/
+theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller : p.caller = none) {act : ActId}
+    {r : StrandReach} {s store : Store} {events : List RowEvent} {ctl : Control SourcePt} (begins : ¬ BeginsNone ctl)
+    (ran : execRow r (Code.rowAt (R.code src) p act) s [] = .ok store events ctl) :
+    execRow r (sourceRowOf (R.params src) (R.source src) posInfo p act) s [] = .ok store events ctl := by
+  change execRow r ((R.code src).rowAt p act) s [] = _ at ran
+  cases site : (R.code src).siteAt p with
+  | none =>
+    rw [SiteCode.rowAt_base site act] at ran
+    exact ran
+  | some z =>
+    have row : (R.code src).rowAt p act = siteRow (R.params src) (R.source src) z act := by
+      simp only [SiteCode.rowAt, site, caller]
+      rfl
+    rw [row] at ran
+    exact absurd (site_begins ran) begins
+
+/-! ## A call that owes its callee's requirements -/
+
+section Owed
+
+variable {R : Reader} {src : SourceProgram}
+
+theorem owed_listed {c : SrcCode (R.setting src)} {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ c.owedCalls) :
+    (p, before, info) ∈ c.continuations ++ c.starts := by
+  unfold SrcCode.owedCalls at h
+  rcases List.mem_append.1 h with h | h
+  · exact List.mem_append_left _ (List.mem_filter.1 h).1
+  · exact List.mem_append_right _ h
+
+/-- The arguments of an accepted call are formed in the state at it. -/
+theorem owed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st) :
+    info.argumentsFormed (st.applyAll before) = true := by
+  have state : (statesOf (R.symbolic src) (R.derives src)).lookup p = some st := state
+  have none' := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 _ (owed_listed h)
+  simp only [state, Option.any_some] at none'
+  split at none'
+  · rename_i formed
+    simp only [Bool.and_eq_true] at formed
+    exact formed.1.2
+  · cases none'
+
+/-- The acts that evaluate a call's arguments are a transfer the judgments
+walk over. -/
+theorem owed_transfer (reads : R.Reads src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st) :
+    (p, some st, before) ∈ (R.symbolic src).transfers (R.derives src) := by
+  have state : (statesOf (R.symbolic src) (R.derives src)).lookup p = some st := state
+  rw [← state]
+  unfold SrcCode.transfers
+  dsimp only
+  rcases List.mem_append.1 (owed_listed h) with h | h
+  · unfold SrcCode.continuations at h
+    obtain ⟨q, hq, made⟩ := List.mem_filterMap.1 h
+    split at made
+    · rename_i p' before' info' after into
+      cases made
+      have hq : q ∈ topo (R.symbolic src).table := hq
+      obtain ⟨⟨_, i⟩, hx, rfl⟩ := List.mem_map.1 ((topo_spec _ (table_nodup R src reads)).2.1 q hq)
+      have same := into_entry (table_nodup R src reads) hx
+      have is : i = _ := same.symm.trans into
+      subst is
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, hx, List.mem_cons_self⟩))
+    · cases made
+  · exact List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)
+
+/-- An accepted call's requirements are derived in the state at it. -/
+theorem owed_derived (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st) :
+    rejectAt (stateDerivation (R.setting src) (R.derives src)) (callArgView (st.applyAll before) info).1 info.site
+      (info.owed (callArgView (st.applyAll before) info).2) = none := by
+  have state : stateAt (R.symbolic src) (R.derives src) p = some st := state
+  have none' := List.filterMap_eq_nil_iff.1 accepts.requirements _ h
+  simp only [state, callRejection] at none'
+  exact none'
+
+end Owed
+
+/-! ## The caller's row -/
+
+/-- The control `c` enters the function at `entry` with the arguments `args`:
+a call's, or a start's. -/
+def Entering (c : Control SourcePt) (entry : SourcePt) (args : List (String × Held)) : Prop :=
+  (∃ dests resume, c = .call entry args dests resume) ∨ ∃ dest next walk, c = .start entry args dest next walk
+
+/-- What the row of the frame `h`, which the strand `caller` ran in the machine
+`made`, passes the function `g` it enters with the arguments `args`. The call
+of the symbolic code at the row's point is of `g`, given `info` by the acts
+`before`, which are taken from the caller's arrival in the state `st` to `a1`.
+The state after them covers that arrival, and the callee's requirements are
+derived in it. -/
+structure Passed (R : Reader) (src : SourceProgram) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
+    (caller : StrandId) (h : Frame SourcePt) (strand : Strand SourcePt) (store : Store) (events : List RowEvent)
+    (c : Control SourcePt) (g : SourceFn) (args : List (String × Held)) (st : State (R.setting src))
+    (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (inputs : SValuation → Prop)
+    (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop where
+  ready : Ready made caller h
+  found : made.strand? caller = some strand
+  ran : execRow strand.reach (Code.rowAt (R.code src) h.point h.act) made.store [] = .ok store events c
+  mem : g ∈ (R.source src).fns
+  enters : Entering c (entryOf g) args
+  state : R.stateAt src (SPt.of h.point) = some st
+  traced : R.Traced src caller h.readAct (made :: earlier) (SPt.of h.point) (R.reading src made earlier caller h) inputs
+  owed : (SPt.of h.point, before, info) ∈ (R.symbolic src).owedCalls
+  given : CallEdges.Given (R.stateParams src) before info
+  callee : info.callee = g.name
+  taken : ArgumentsGiven R src st before info (R.reading src made earlier caller h) inputs store events c a1 values
+  wellFormed : (st.applyAll before).WellFormed = true
+  folds : StoresFold a1
+  covers : ∃ v, values v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v
+
+section Source
+
+variable {R : Reader} {src : SourceProgram} {env : Env}
+
+theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} (ex : Execution (R.code src) env (made :: earlier))
+    (described : R.Described src env (made :: earlier)) (calls : CallsTake R src env made earlier) {s : StrandId}
+    {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
+    {events : List RowEvent} {c : Control SourcePt} (row : RanRow (R.code src) made s st0 f callers store events c)
+    {entry : SourcePt} {args : List (String × Held)} (enters : Entering c entry args) :
+    ∃ g st before info inputs a1 values, entry = entryOf g ∧
+      Passed R src made earlier s f st0 store events c g args st before info inputs a1 values := by
+  have caller := Others.ready_plain h free (newest_reached ex) row.ready
+  obtain ⟨inputs, traced, _⟩ := described.1 s f row.ready
+  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
+    inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
+  have state : R.stateAt src (SPt.of f.point) = some st := state
+  suffices given : ∃ marked, EntryCalls.Gives R src f.point marked entry ∧
+      ∀ before info,
+        ((marked = false ∧ ∃ q after,
+            SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after) ∨
+          marked = true ∧ (SPt.of f.point, before, info) ∈ (R.symbolic src).starts) →
+        ArgumentsTaken R src st before info (R.reading src made earlier s f) inputs store events c by
+    obtain ⟨marked, ⟨g, hg, at_, before, info, given, callee, owed, side⟩, takes⟩ := given
+    obtain ⟨a1, values, taken⟩ := takes before info side
+    have transfer := owed_transfer h.reads owed state
+    rw [← List.append_nil before] at transfer
+    obtain ⟨wellFormed, folds, covers⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound transfer state
+      (traced_run traced) taken.1
+    subst at_
+    exact ⟨g, st, before, info, inputs, a1, values, rfl, row.ready, row.found, row.ran, hg, enters, state, traced, owed,
+      given, callee, taken, wellFormed, folds, covers⟩
+  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+  · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
+      (source_begins caller (fun no => no) row.ran), ?_⟩
+    rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
+    · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state traced store
+        events _ row.ran rfl).2
+    · cases no
+  · refine ⟨true, EntryCalls.row_begins h.accepts h.reads caller state
+      (source_begins caller (fun no => no) row.ran), ?_⟩
+    rintro before info (⟨no, _⟩ | ⟨_, starts⟩)
+    · cases no
+    · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state traced store events
+        entry args dest next walk row.ran).2
+
+/-- What an activation that arrives for the first time after the program's
+start was started with: its caller's row passes it its function, and its store
+is the row's with the arguments bound. -/
+theorem entered {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m (made :: earlier))
+    (calls : CallsTake R src env made earlier) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (first : R.lastPoint src (made :: earlier) s f = none) :
+    ∃ caller g st0 store events c fn args st before info inputs a1 values,
+      f.point = entryOf fn ∧ m.store = bindArgs store f.act args ∧
+        Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
+  have ex := (execution_tail so.execution).2
+  have described : R.Described src env (made :: earlier) := so.before _ (List.suffix_refl _)
+  have began := first_began h free so.execution ready first
+  cases began with
+  | call row stored =>
+    obtain ⟨fn, st, before, info, inputs, a1, values, at_, passed⟩ :=
+      row_passed h covered free ex described calls row (.inl ⟨_, _, rfl⟩)
+    exact ⟨_, _, _, _, _, _, fn, _, st, before, info, inputs, a1, values, at_, stored, passed⟩
+  | start row stored =>
+    obtain ⟨fn, st, before, info, inputs, a1, values, at_, passed⟩ :=
+      row_passed h covered free ex described calls row (.inr ⟨_, _, _, rfl⟩)
+    exact ⟨_, _, _, _, _, _, fn, _, st, before, info, inputs, a1, values, at_, stored, passed⟩
+
+end Source
+
+end Kernel.DescribeProof.EntryRows

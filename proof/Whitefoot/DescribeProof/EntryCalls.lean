@@ -92,8 +92,8 @@ theorem rowCall_same {s x y : Tree} (one : s.prod = "let_stmt" → sideCount s.k
 
 /-- The call a row's expression is, is one the row's statement holds of its
 own. -/
-theorem rowCall_own {scope : List (String × String)} {s0 s e : Tree} {ck : List Tree} (carries : Carries scope s0 s)
-    (at_ : RowCall s e) (kids : e.kids = [.node "call" ck]) :
+theorem rowCall_own {scope : List (String × String)} {s0 s e : Tree} {ck : List Tree}
+    (carries : SourceStarts.Carries scope s0 s) (at_ : RowCall s e) (kids : e.kids = [.node "call" ck]) :
     ∃ ck0, Tree.node "call" ck0 ∈ s0.own ∧ SameCall ck ck0 := by
   have same := carries.prod.symm
   cases at_ with
@@ -160,12 +160,16 @@ theorem listed_own {scope : List (String × String)} {s e : Tree} {i : Nat} {sec
     exact ⟨ck, expr_own mem kind kids, rfl, rfl⟩
   · rename_i m moved
     split at h
-    · have rows : rowExprs (.node "return_stmt" [e0]) = [e0] := by simp [rowExprs, Tree.prod, Tree.kids, kind]
+    · have rows : rowExprs (.node "return_stmt" [e0]) = [e0] := by
+        rw [return_rows rfl]
+        show [e0].filter (·.prod == "expr") = [e0]
+        simp [kind]
       obtain ⟨ops, stmt, from'⟩ := moved_shape moved rows
       have whole : (withOperands e0 ops).prod = "expr" := kind
       have again : rowExprs m.stmt = [withOperands e0 ops] := by
-        rw [stmt]
-        simp [rowExprs, withRowExprs, refill, Tree.prod, Tree.kids, kind, whole]
+        rw [stmt, return_rows rfl, return_refill rfl]
+        show (refill (·.prod == "expr") [e0] [withOperands e0 ops]).filter (·.prod == "expr") = [withOperands e0 ops]
+        simp [refill, kind, whole]
       rw [again] at h
       have is : withOperands e0 ops = e := Option.some.inj h
       rw [← is] at kids
@@ -280,7 +284,7 @@ theorem Placed.own {e : Tree} {ck : List Tree} (h : Placed prm src f p s0 e) (ki
 /-- The row of a statement the grammar derives has at most one right side. -/
 theorem rowed_side {s : Tree} (grown : Grown s0.stmt) (rowed : Rowed f p s0 s) (kind : s.prod = "let_stmt") :
     sideCount s.kids ≤ 1 := by
-  have carries : Carries (scopeAt f p.pos) s0.stmt s := by
+  have carries : SourceStarts.Carries (scopeAt f p.pos) s0.stmt s := by
     rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩
     · exact .inl rfl
     · exact .inr ⟨m, moved, rfl⟩
@@ -354,33 +358,35 @@ theorem enters_declared (enters : Enters prm src marked e entry) {dc : DeclaredC
   · rename_i g as call
     obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.1 h
     unfold callOf at call
-    rw [kids] at call
-    dsimp only at call
     split at call
+    · rename_i ck' kids'
+      obtain rfl : ck = ck' := by
+        rw [kids] at kids'
+        simpa using kids'
+      split at call
+      · cases call
+      · rename_i marks
+        obtain ⟨_, plain⟩ : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false := by simpa using marks
+        rcases resolved with ⟨callee, g', found, at_⟩ | callee
+        · simp only [callee, found, Option.map_some, Option.some.injEq, Prod.mk.injEq] at call
+          obtain rfl := call.1
+          exact ⟨mark.symm.trans plain, g', List.mem_of_find?_eq_some found, at_, rfl⟩
+        · simp [callee] at call
     · cases call
-    · rename_i marks
-      rcases resolved with ⟨callee, g', found, at_⟩ | callee
-      · simp only [callee, found, Option.map_some, Option.some.injEq, Prod.mk.injEq] at call
-        obtain rfl := call.1
-        refine ⟨?_, g', List.mem_of_find?_eq_some found, at_, rfl⟩
-        rw [← mark]
-        cases m : hasLeaf ck "spawn" with
-        | false => rfl
-        | true => exact absurd (by simp [m]) marks
-      · simp [callee] at call
   · rename_i none_
-    rw [kids] at h
-    dsimp only at h
     split at h
+    · rename_i ck' kids'
+      obtain rfl : ck = ck' := by
+        rw [kids] at kids'
+        simpa using kids'
+      split at h
+      · cases h
+      · rename_i marks
+        obtain ⟨tail, plain⟩ : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false := by simpa using marks
+        rcases resolved with ⟨callee, g', found, _⟩ | callee
+        · simp [callOf, kids, tail, plain, callee, found] at none_
+        · simp [callee] at h
     · cases h
-    · rename_i marks
-      rcases resolved with ⟨callee, g', found, _⟩ | callee
-      · unfold callOf at none_
-        rw [kids] at none_
-        dsimp only at none_
-        rw [ite_eq_right marks] at none_
-        simp [callee, found] at none_
-      · simp [callee] at h
 
 /-- An expression that starts a function of the source enters that function. -/
 theorem enters_spawned (enters : Enters prm src marked e entry) {g : SourceFn} {as : List (String × Tree)}
@@ -427,8 +433,8 @@ variable {R : Reader} {src : SourceProgram}
 activation, a started one where `marked`, at `entry`: the callee is a function
 of the source and is given `info`, by the acts `before`. -/
 def Gives (R : Reader) (src : SourceProgram) (p : SourcePt) (marked : Bool) (entry : SourcePt) : Prop :=
-  ∃ g ∈ (R.source src).fns, entry = entryOf g ∧ ∃ before info, Given (R.stateParams src) before info ∧
-    info.callee = g.name ∧
+  ∃ g ∈ (R.source src).fns, entry = entryOf g ∧ ∃ before info, CallEdges.Given (R.stateParams src) before info ∧
+    info.callee = g.name ∧ (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls ∧
     (marked = false ∧ (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∨
       marked = true ∧ (SPt.of p, before, info) ∈ (R.symbolic src).starts)
 
@@ -444,12 +450,12 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     simp only [resolveCall, Tree.kids, same.2]
   obtain ⟨p', before, info, listed, fn', pos', phase'⟩ := owed_of_written (n := n) accepts.complete.2.1 hf stands own
     (by rw [alike]; exact resolved.imp (·.1) id)
-  obtain ⟨f', hf', e', he', at_, kind⟩ := owed_edge reads listed
+  obtain ⟨f', hf', e', he', lies, kind⟩ := owed_edge reads listed
   obtain ⟨here, edgeFn, edgeCaller⟩ := edge_from he'
-  rw [SPt.of_plain edgeCaller] at at_
-  have fnEq : e'.src.fn = p.fn := by rw [named, ← fn', at_]
-  have posEq : e'.src.pos = p.pos := by rw [← pos', at_]
-  have phaseEq : e'.src.phase = 0 ∨ e'.src.phase = afterPartMove := by rwa [at_] at phase'
+  rw [SPt.of_plain edgeCaller] at lies
+  have fnEq : e'.src.fn = p.fn := by rw [named, ← fn', lies]
+  have posEq : e'.src.pos = p.pos := by rw [← pos', lies]
+  have phaseEq : e'.src.phase = 0 ∨ e'.src.phase = afterPartMove := by rwa [lies] at phase'
   obtain rfl : f' = f := Formed.same_of_nodup_map reads.functionKeys f' hf' f hf
     (edgeFn.symm.trans (fnEq.trans named))
   have has : e'.call ≠ none ∨ e'.start ≠ none := by
@@ -474,18 +480,19 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
   · obtain ⟨rfl, phaseSame⟩ := rowed_same posEq rowed rowed'
     have point : e'.src = p := point_ext fnEq posEq phaseSame (edgeCaller.trans caller.symm)
     have one := rowed_side (statement_grown reads hf stands) rowed
-    have whole : p' = SPt.of p := by rw [← point, SPt.of_plain edgeCaller]; exact at_
+    have whole : p' = SPt.of p := by rw [← point, SPt.of_plain edgeCaller]; exact lies
     rw [whole] at listed kind
     rcases kind with ⟨into, _, acts, c, called, given⟩ | ⟨starts, started⟩
     · obtain ⟨dc, ⟨y, aty, made⟩, givenBy⟩ := edgeCall c called
       obtain rfl := rowCall_same one aty at_
       obtain ⟨unmarked, g, hg, entered, callee⟩ := enters_declared enters made
       rw [← acts, ← given] at givenBy
-      exact ⟨g, hg, entered, before, info, ⟨dc, givenBy⟩, givenBy.callee.trans callee, .inl ⟨unmarked, into⟩⟩
+      exact ⟨g, hg, entered, before, info, ⟨dc, givenBy⟩, givenBy.callee.trans callee, listed,
+        .inl ⟨unmarked, into⟩⟩
     · obtain ⟨_, given, _, y, g, as, aty, spawned, callee⟩ := sited.2 before info (startEq.trans started)
       obtain rfl := rowCall_same one aty.call at_
       obtain ⟨marked_, hg, entered⟩ := enters_spawned enters spawned
-      exact ⟨g, hg, entered, before, info, given, callee, .inr ⟨marked_, starts⟩⟩
+      exact ⟨g, hg, entered, before, info, given, callee, listed, .inr ⟨marked_, starts⟩⟩
   · obtain ⟨returns, rfl, many, zero⟩ := stage_facts stageP
     exfalso
     rcases rowed' with ⟨ph, _, _⟩ | ⟨_, m, moved, rfl⟩

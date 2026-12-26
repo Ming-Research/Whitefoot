@@ -892,11 +892,12 @@ private theorem fold_exprs {H : Type} (F : List Tree × H → Tree → List Tree
     · obtain rfl := List.mem_singleton.1 hx
       exact same.trans (all a List.mem_cons_self)
 
-private theorem return_rows {s : Tree} (prod : s.prod = "return_stmt") :
+/-- A return's row evaluates its result expressions. -/
+theorem return_rows {s : Tree} (prod : s.prod = "return_stmt") :
     rowExprs s = s.kids.filter (·.prod == "expr") := by
   simp [rowExprs, prod]
 
-private theorem return_refill {s : Tree} (prod : s.prod = "return_stmt") (l : List Tree) :
+theorem return_refill {s : Tree} (prod : s.prod = "return_stmt") (l : List Tree) :
     (withRowExprs s l).kids = refill (·.prod == "expr") s.kids l := by
   simp [withRowExprs, prod, Tree.kids]
 

@@ -1380,6 +1380,7 @@ import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.SourceForms
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
