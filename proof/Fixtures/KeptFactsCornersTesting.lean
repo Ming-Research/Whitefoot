@@ -406,15 +406,15 @@ def follows (viaRef : Bool) : List (List Stated × Stated) :=
 #guard (follows true)[4]?.any fun x => derived (array true x.1) x.2
 #guard (follows true)[5]?.any fun x => derived (array true x.1) x.2
 #guard [false, true].all fun r => !derived (array r [clause r 9]) (clause r 8) && !derived (array r [clause r 9]) (clause r 9 []) &&
-  !derived (array r [under r, branch (el r "i"), clause r 9]) (.rel (le (bc (el r "i")) (lit 8)))
+  !derived (array r [under r, branch (el r "i"), clause r 9]) (.rel (le (bc (el r "i")) (lit 8))) && !derived (array r [under r, branches r]) (.rel (ge (bc (el r "i")) (lit 1)))
 
 /-- `match v^ { .. }`, whose arm says which variant `v^` holds. -/
 def matched (reqs : List Stated) (arm : Nat) : St := (ops reqs).applyAll
   [.read "rv" "v" [], .readThrough "vv" "rv" [], .arm "vv" [.variant "Jump", .variant "Branch", .variant "Halt"] arm "arm"]
 def notHalt : Stated := .rel (.isV (deref "v") true "Halt")
 #guard derived (matched [notHalt] 1) (branch (deref "v"))
-#guard defined (matched [notHalt] 1) (bc (deref "v"))
-#guard !defined (matched [notHalt] 0) (bc (deref "v"))
+#guard defined (matched [notHalt] 1) (bc (deref "v")) && derived (matched [notHalt] 1) (.rel (ge (bc (deref "v")) (lit 0)))
+#guard !defined (matched [notHalt] 0) (bc (deref "v")) && !derived (matched [notHalt] 0) (.rel (ge (bc (deref "v")) (lit 0)))
 /-- The same where only the function's effect row, `reads(v)`, names `v^` [STATE-6]. -/
 def reading : StateSetting := { stSetting with rowPaths := fun _ x => if x == "v" then [{ path := [] }] else [] }
 def armOf (arm : Nat) : State reading := (stateAtEntry reading

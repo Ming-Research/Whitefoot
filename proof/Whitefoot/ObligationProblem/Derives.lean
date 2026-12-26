@@ -206,17 +206,27 @@ def derivesFrom (st : State σ) (us : List ReadUse) (ps hs : List Stated) (g : S
 def asks (st : State σ) (us : List ReadUse) (ps hs : List Stated) (s : Stated) : Bool :=
   s.readUses.all (sourced st us) && derivesFrom st us ps hs s
 
-/-- The terms some reads are of, each once. -/
-def distinctTerms (us : List ReadUse) : List Term :=
-  us.foldl (fun ts u => if ts.any (·.beq u.term) then ts else ts ++ [u.term]) []
+/-- Each of some terms once. -/
+def distinctTerms (ts : List Term) : List Term :=
+  ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) []
+
+/-- The values a term reads a variant's field of. -/
+def variantValues : Term → List Term
+  | .payload t _ _ => variantValues t ++ [t]
+  | .field t _ | .index t _ | .measure t _ => variantValues t
+  | _ => []
 
 /-- What is known of the terms of some reads at the tuples of some binders at
 which guards hold, in one clause: an instance takes a value for each binder from
 the clause's own reads, so a clause for each term would have none for a binder
-that another term selects [DER-1]. -/
+that another term selects [DER-1]. A read of a variant's field needs that the
+value holding it is present, which the bounds of that value's tag say
+(`partMade`), so what is known of that value is stated with it. -/
 def heldOf (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (bs : List Binder)
     (gs : List Rel) (reads : List ReadUse) : List Stated :=
-  knownAt bs gs ((distinctTerms reads).flatMap (heldFacts st us ask bs gs))
+  let ts := distinctTerms (reads.map (·.term))
+  let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
+  knownAt bs gs ((distinctTerms (ts ++ vs)).flatMap (heldFacts st us ask bs gs))
 
 /-- That a binder's range has integers for its ends wherever the variables
 before it lie in theirs: each end compared with itself. -/

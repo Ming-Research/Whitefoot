@@ -692,7 +692,7 @@ theorem heldOf_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : F
       refine ((heldFacts_true laws hm hsrc hask hbs t).and ih).mono fun g hg r hr => ?_
       rw [List.flatMap_cons] at hr
       exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
-  exact knownAt_owed (each (distinctTerms reads))
+  exact knownAt_owed (each _)
 
 /-- Clauses that hold with their reads defined. -/
 def AllOwed (f : RelFrame σ.toRelSetting) (hs : List Stated) : Prop := ∀ s ∈ hs, StatedOwed σ.toRelSetting f s
