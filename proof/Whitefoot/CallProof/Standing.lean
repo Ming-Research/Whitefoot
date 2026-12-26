@@ -712,30 +712,38 @@ theorem head_begun (alone : ∀ g, ¬ Twin c env ms p g act) {t : Strand P} (ht 
       · exact absurd twin (alone g)
       · exact before.trans up
 
-/-- Where an unfinished strand is under a member, each of its frames was begun
-from the member's first activation. -/
-theorem under_begun {w t : StrandId} (h : Under (ms p) w t) : ∀ r, (ms p).strand? t = some r →
-    r.completed = false → ∀ a ∈ framed r, BegunFrom c env ms p (firstAct (P := P) c w) a := by
+/-- Where an unfinished strand is under a member, its first activation was
+begun from the member's. -/
+theorem under_first {w t : StrandId} (h : Under (ms p) w t) : ∀ r, (ms p).strand? t = some r →
+    r.completed = false → BegunFrom c env ms p (firstAct (P := P) c w) (firstAct (P := P) c t) := by
   have reach := run.started (Nat.le_refl p)
   induction h with
-  | self =>
-    intro r look _ a ha
-    have ran := (placed run p (Nat.le_refl _) r (List.mem_of_find?_eq_some look)).ran a ha
-    rw [foundId look] at ran
-    exact ran.begun
+  | self => exact fun _ _ _ => .self
   | @member t st look is _ ih =>
-    intro r look' live a ha
+    intro r look' live
     obtain rfl := Option.some.inj (look.symm.trans look')
     have mem := List.mem_of_find?_eq_some look
-    have at_ := placed run p (Nat.le_refl _) st mem
-    obtain ⟨q, f, rest, j, s, x, g, found, frames, lt, begins, same⟩ := at_.member is live
+    obtain ⟨q, f, rest, j, s, x, g, found, frames, lt, begins, same⟩ :=
+      (placed run p (Nat.le_refl _) st mem).member is live
     obtain ⟨q', link⟩ := (Invariants.Tree.reached reach st mem).2 is live
     obtain rfl := Option.some.inj (found.symm.trans link.look)
-    have top := ih q found link.active f.act (mem_framed.mpr ⟨f, by rw [frames]; exact List.mem_cons_self, rfl⟩)
+    have ran := (placed run p (Nat.le_refl _) q (List.mem_of_find?_eq_some found)).ran f.act
+      (mem_framed.mpr ⟨f, by rw [frames]; exact List.mem_cons_self, rfl⟩)
+    rw [foundId found] at ran
+    have top := (ih q found link.active).trans ran.begun
     rw [← same] at top
-    have on := (at_.ran a ha).begun
-    rw [firstAct_of_ne (started_ne_root begins)] at on
-    exact (BegunFrom.step top begins lt).trans on
+    have first := BegunFrom.step top begins lt
+    have ne := started_ne_root begins
+    rw [foundId look] at first ne
+    rwa [firstAct_of_ne ne]
+
+/-- So was each of its frames. -/
+theorem under_begun {w t : StrandId} (h : Under (ms p) w t) (r : Strand P) (look : (ms p).strand? t = some r)
+    (live : r.completed = false) (a : ActId) (ha : a ∈ framed r) :
+    BegunFrom c env ms p (firstAct (P := P) c w) a := by
+  have ran := (placed run p (Nat.le_refl _) r (List.mem_of_find?_eq_some look)).ran a ha
+  rw [foundId look] at ran
+  exact (under_first run h r look live).trans ran.begun
 
 omit [Code C P] run in
 theorem under_active {m : Machine P} (tree : Invariants.Tree m) {w t : StrandId} (h : Under m w t) :
@@ -750,15 +758,18 @@ theorem under_active {m : Machine P} (tree : Invariants.Tree m) {w t : StrandId}
 
 /-- Where a step finds an activation in use, begun alone on its strand `t`: the
 running frame of the strand that steps was begun from it, or the two strands
-are under two members of one taken run, or a started context contains one of
-them and not the other. -/
+are under two members of one taken run, one of which began each frame of the
+strand and the other the activation, or a started context contains one of them
+and not the other. -/
 theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms p g act) {src : StepSource}
     (live : src ≠ .terminate) (step : stepAt c env (ms p) src = some n) {st : Strand P} {fr : Frame P}
     {rest : List (Frame P)} (look : (ms p).strand? src.concerns = some st) (frames : st.frames = fr :: rest) :
     BegunFrom c env ms p act fr.act ∨
       ∃ t y h, (ms p).strand? t = some y ∧ y.completed = false ∧ h ∈ y.frames ∧ BegunFrom c env ms p act h.act ∧
         Ran c env ms p t act ∧
-        ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧ v <+: src.concerns ∧ v' <+: t) ∨
+        ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧
+          (∀ a ∈ framed st, BegunFrom c env ms p (firstAct (P := P) c v) a) ∧
+          BegunFrom c env ms p (firstAct (P := P) c v') act) ∨
           ∃ x, x ≠ [] ∧ IsContext (ms p) x ∧ ¬ (x <+: src.concerns ↔ x <+: t)) := by
   have reach := run.started (Nat.le_refl p)
   have w := FrameReach.struct_reaches reach
@@ -844,7 +855,8 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
       · rcases after is₁ b₁ less b₂.here ((b₂.starter is₂).trans starter.symm) with beside | ⟨done, _⟩
         · rcases beside.2 v' b₂.kind with eq | siblings
           · exact absurd eq.symm ne
-          · exact ⟨v, v', ne, siblings_symm siblings, under.pre log, under'.pre log⟩
+          · exact ⟨v, v', ne, siblings_symm siblings, under_begun run under st look active,
+              (under_first run under' t found active').trans ran.begun⟩
         · exact absurd done (unfinished under look active look₁)
       · subst eq
         obtain rfl := Option.some.inj (b₁.here.symm.trans b₂.here)
@@ -854,7 +866,8 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
       · rcases after is₂ b₂ more b₁.here ((b₁.starter is₁).trans starter) with beside | ⟨done, _⟩
         · rcases beside.2 v b₁.kind with eq | siblings
           · exact absurd eq ne
-          · exact ⟨v, v', ne, siblings, under.pre log, under'.pre log⟩
+          · exact ⟨v, v', ne, siblings, under_begun run under st look active,
+              (under_first run under' t found active').trans ran.begun⟩
         · exact absurd done (unfinished under' found active' look₂)
   · refine .inr ⟨t.id, t, f₀, found, active', by rw [top]; exact List.mem_cons_self, head, ran, .inr ?_⟩
     by_cases pre : d <+: t.id

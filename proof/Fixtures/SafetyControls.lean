@@ -51,7 +51,6 @@ open ReadyArrivalsProof
 
 /-- Chapter 9 reads no type here, since no function is given to it. -/
 local instance : TypeSys String where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none
@@ -136,7 +135,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
   bodies _ := []
   ownType _ _ := none
   answers _ _ _ _ := false
-  bodyTypes := inferInstance
+  bodyTypes _ := inferInstance
   Clause := Unit
   clauseReads := inferInstance
   functions _ := []

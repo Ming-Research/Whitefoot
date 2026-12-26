@@ -230,7 +230,8 @@ theorem firstFramesMakeNoTail {Q : Type} (c : Started SiteCode) (env : Env) (vie
   have stays := own_execRow_finishes st.reach (rows.stays f.point f.act own) row
   cases ctl <;> first | exact (stays : False).elim | (cases tail; done)
 
-private theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
+/-- An evaluation of a list's entries that ends gives one value for each. -/
+theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ys.length = l.length
   | [], ys, h => by
     simp only [List.mapM_nil] at h
