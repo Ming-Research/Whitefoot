@@ -1455,6 +1455,8 @@ import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
+import Whitefoot.ReadRecords.Program
+import Whitefoot.ReadRecords.InstanceNames
 
 /-!
 The model of the redesigned specification in `spec/next/`

@@ -269,8 +269,10 @@ structure FnSigW where
 (`kind` empty) with its bound as written, a TYPEID or a capability bound; a
 const parameter (`"const"`) with its written integer type; a function
 parameter (`"fn"`) with its signature, when the view holds it; or a group
-introduction (`"interface"`) with the interface's path and the binders it
-writes for the interface's header parameters, in order. -/
+introduction (`"interface"`) with the interface's path and the arguments it
+writes for the interface's header parameters: in `binders` those that are one
+name, one literal or one primitive type's keyword, in order, and in `others`
+every other argument at its position, which is no fresh binder [FN-3]. -/
 structure Generic where
   name : String
   kind : String := ""
@@ -282,6 +284,7 @@ structure Generic where
   declaration's and the record has no separate use for it. -/
   groupSite : Option Site := none
   binders : List String := []
+  others : List (Nat × TyW) := []
   /-- The complete written parameter, including its signature or group arguments. -/
   site : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
