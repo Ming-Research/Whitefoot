@@ -34,12 +34,12 @@ use crate::semantic::kernel::state::facts::{
 };
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{
-    Below, Evaluated, Point, ReadBase, State, StateFailure, Types,
+    Below, Evaluated, Point, ReadBase, State, StateFailure, SumOf, Types,
 };
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell, NominalId,
+    BindingId, CheckedFunction, CheckedMeasure, FunctionId, MeasureCell, NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
@@ -143,6 +143,38 @@ impl ContractTable {
             ClauseKind::LocalInvariant => self.locals.entry(function).or_default(),
         };
         keep(contracts, contract);
+    }
+
+    /// The contract of the declaration `from`, taken out of the table into
+    /// one of its own as `to`'s, for a declaration whose id is no function's
+    /// of the unit. `None` where it has no postcondition.
+    pub(crate) fn take_declaration(&mut self, from: FunctionId, to: FunctionId) -> Option<Self> {
+        let requires = self.requires.remove(&from).unwrap_or_default();
+        let ensures = self.ensures.remove(&from)?;
+        Some(Self {
+            requires: HashMap::from([(to, requires)]),
+            ensures: HashMap::from([(to, ensures)]),
+            ..Self::default()
+        })
+    }
+
+    /// The clauses of this table beside the invariants the types of `unit`
+    /// declare.
+    pub(crate) fn beside_invariants_of(self, unit: &Self) -> Self {
+        Self {
+            invariants: unit.invariants.clone(),
+            declaring: unit.declaring.clone(),
+            invariant_names: unit.invariant_names.clone(),
+            ..self
+        }
+    }
+
+    /// The name and the declaring struct of the type invariant whose relation
+    /// is formed at `node`.
+    pub(crate) fn declared_name(&self, node: &NodePath) -> Option<&TypeInvariantName> {
+        self.invariant_names
+            .iter()
+            .find(|named| node.components().starts_with(named.node.components()))
     }
 
     /// Notes that the active formation stops at the requirement or
@@ -536,7 +568,7 @@ impl Binder<'_> {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = super::operations::operand_type(&application.row, position);
-                            let Some(value) = self.linear(state, operand, ty, evaluated)? else {
+                            let Some(value) = self.linear(state, operand, SumOf::Operand(ty), evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);
@@ -611,7 +643,7 @@ impl Binder<'_> {
                     Some(value) => *value,
                     None => {
                         let value =
-                            self.linear(state, offset, Some(IntegerType::U64), evaluated)?;
+                            self.linear(state, offset, SumOf::Subscript, evaluated)?;
                         evaluated.insert(key, value);
                         value
                     }
@@ -625,12 +657,13 @@ impl Binder<'_> {
         Ok(Some(subscripts))
     }
 
-    /// The value of an affine sum of reads, where the sum is of type `ty`.
-    pub(super) fn linear(
+    /// What an affine sum of reads is under the binder, as
+    /// [`State::sum_of`] gives one.
+    fn linear(
         &self,
         state: &mut State<'_>,
         linear: &Linear<Read>,
-        ty: Option<IntegerType>,
+        of: SumOf,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
@@ -642,7 +675,7 @@ impl Binder<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        state.typed_sum(&terms, &linear.constant, ty)
+        state.sum_of(&terms, &linear.constant, of)
     }
 
     /// The relation over the values its reads name under the binder.

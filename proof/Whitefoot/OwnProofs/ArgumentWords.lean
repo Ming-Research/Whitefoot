@@ -143,7 +143,8 @@ theorem RowContext.argument_plain (d : RowContext C P Ty) {pre post : List (Ev T
       obtain ⟨ws, row⟩ := passes.calledRow
       rw [row] at called
       rw [input]
-      exact List.all_eq_true.mp called _ sub
+      have entries := List.all_eq_true.mp called _ sub
+      exact List.all_eq_true.mpr fun u hu => underRow_of_entry (List.all_eq_true.mp entries u hu)
     rw [RowComparison.resolve_row_subst] at cover
     have under := List.all_eq_true.mp cover _ (List.mem_map_of_mem hl)
     rw [writesParam_of_under under

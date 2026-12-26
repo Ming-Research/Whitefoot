@@ -446,7 +446,8 @@ theorem Realized.ReachedWith.attributedWrites {K : Machine P → Prop} (h : R.Re
     refine List.contains_iff_mem.mp (hm p ?_)
     exact List.mem_filterMap.mpr ⟨(i, .writes, p), hp, by simp⟩
   · have hu := List.all_eq_true.mp cover (i, .writes, p) hp
-    exact List.all_eq_true.mp hu l hl
+    have entry := List.all_eq_true.mp hu l hl
+    exact underRow_of_entry entry
 
 /-- The caller's structural entries cover each structural substituted write
 (`structuralWritesCovered`). -/

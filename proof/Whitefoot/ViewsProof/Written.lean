@@ -49,8 +49,8 @@ place the activation was passed, some contributed path has the place under one t
 each cut of the path reaches in the same store. -/
 theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
     {prog : Prog T K} {r : Realization T P} {vm : ViewMap} (va : ViewsAgree tc pr bodies prog r.states vm) {k j : Nat}
-    {contributed : List PathAccess} {write : Bool} {l : Loc T}
-    (same : (r.states (vm.name k) (vm.node k j)).sameAccess contributed write l = true)
+    {contributed : List PathAccess} {write total : Bool} {l : Loc T}
+    (same : (r.states (vm.name k) (vm.node k j)).sameAccess contributed write total l = true)
     (steps : ∀ y ∈ contributed, ∀ x, y.path.root = .refParam x →
       (r.states (vm.name k) (vm.node k j)).stepwise y.path = true)
     {m : Machine P} {now : Store} {fr : Frame P} {q : Place}
@@ -69,6 +69,7 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
   have root : l.root = .refParam x := known.trans root
   rw [root] at same
   obtain ⟨y, hy, says⟩ := List.any_eq_true.mp same
+  obtain ⟨says, _⟩ := Bool.and_eq_true_iff.mp says
   obtain ⟨says, member⟩ := Bool.and_eq_true_iff.mp says
   obtain ⟨written, yroot⟩ := Bool.and_eq_true_iff.mp says
   have yroot : y.path.root = .refParam x := beq_iff_eq.mp yroot
@@ -124,6 +125,25 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
 
 variable {C P : Type} [Code C P]
 
+/-- An access that is one a node contributes is one also where a storage's `len`
+reaches its `cap` whatever the storage. -/
+theorem sameAccess_total {o : OverlapAt T} {contributed : List PathAccess} {write total : Bool} {l : Loc T}
+    (h : o.sameAccess contributed write total l = true) : o.sameAccess contributed write true l = true := by
+  unfold OverlapAt.sameAccess at h ⊢
+  obtain ⟨resolved, h⟩ := Bool.and_eq_true_iff.mp h
+  refine Bool.and_eq_true_iff.mpr ⟨resolved, ?_⟩
+  cases root : l.root with
+  | refParam x =>
+    rw [root] at h
+    dsimp only at h
+    obtain ⟨a, ha, says⟩ := List.any_eq_true.mp h
+    exact List.any_eq_true.mpr ⟨a, ha, Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp says).1, rfl⟩⟩
+  | state x =>
+    rw [root] at h
+    exact h
+  | constant c => rfl
+  | binding x => rfl
+
 omit [ContractReads K] in
 /-- What chapter 9's view gives of an event of a node: each location it is
 judged at is contributed, and each contributed path of a reference parameter
@@ -134,7 +154,7 @@ theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → B
     (h : accessesAt prog states vm k (ctxAt tc (pr k) b j) st e = true) :
     (∀ a ∈ evAccesses oneRead (ctxAt tc (pr k) b j) st 0 e ++ e.guardAccesses oneRead (ctxAt tc (pr k) b j) st,
       ∀ l ∈ a.locs, (states (vm.name k) (vm.node k j)).sameAccess (nodeContributes prog v (vm.node k j))
-        (a.kind != .read) l = true) ∧
+        (a.kind != .read) true l = true) ∧
       ∀ y ∈ nodeContributes prog v (vm.node k j), ∀ x, y.path.root = .refParam x →
         (states (vm.name k) (vm.node k j)).stepwise y.path = true := by
   have view : viewAt prog states vm k (ctxAt tc (pr k) b j).node =
@@ -146,7 +166,7 @@ theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → B
   rw [view] at h
   obtain ⟨both, _⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨all, steps⟩ := Bool.and_eq_true_iff.mp both
-  refine ⟨fun a ha l hl => List.all_eq_true.mp (List.all_eq_true.mp all a ha) l hl, fun y hy x root => ?_⟩
+  refine ⟨fun a ha l hl => sameAccess_total (List.all_eq_true.mp (List.all_eq_true.mp all a ha) l hl), fun y hy x root => ?_⟩
   have each := List.all_eq_true.mp steps y hy
   rw [root] at each
   exact each
@@ -195,7 +215,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
   -- The access is one the node contributes: one of the list the source gives,
   -- which holds one read of each key's bytes.
   have matched := nodeAccesses_all (kw := oneRead) (q := fun a => a.locs.all
-      ((r.states (vm.name k) (vm.node k j)).sameAccess (nodeContributes prog v (vm.node k j)) (a.kind != .read)))
+      ((r.states (vm.name k) (vm.node k j)).sameAccess (nodeContributes prog v (vm.node k j)) (a.kind != .read) true))
     (fun _ => rfl) at' cl.accesses (by
       intro s e h
       rw [same] at h ⊢

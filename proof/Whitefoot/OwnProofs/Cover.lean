@@ -99,7 +99,9 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
   unfold rowsCover at hr
   have static := nodeAccesses_all (kw := oneRead) (q := rowAllows c) (fun _ => rfl) hn (Bool.and_eq_true_iff.mp hr).2 (by
     intro s e h
-    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
+    have covered := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+    exact List.all_eq_true.mpr fun a ha => List.all_eq_true.mpr fun l hl =>
+      accessUnderRow_loc (List.all_eq_true.mp covered a ha) hl)
   refine List.all_eq_true.mpr fun a ha => ?_
   obtain ⟨b, hb, kind, locs, _⟩ := nodeAccesses_listed c st node.evs a ha
   have allowed := List.all_eq_true.mp static b hb

@@ -361,13 +361,17 @@ def nodesAgree : Bool :=
 contributes, a write a written one. A location under a reference parameter is
 one a contributed path of its root reaches (`OverlapAt.reached`): what the path
 resolves to, or, for a read, a descriptor word that says which place a position
-of it selects [OP-4]. A location in the state of an object is at the binding of
+of it selects [OP-4]. A path that names a storage's `len` reaches its word
+`cap` (`StepR.positionWords`), which counts only where `total`: where the word
+is a run's element total (`SAccess.ofTotal`). A location in the state of an object is at the binding of
 an atomic statement chapter 9 has the body open (`OverlapAt.opened`). -/
-def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (write : Bool) (l : Loc T) : Bool :=
+def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (write total : Bool) (l : Loc T) :
+    Bool :=
   !l.known.hasDeref &&
     match l.root with
     | .refParam _ => contributed.any fun a => (!write || a.write) && a.path.root == l.root &&
-        (o.reached write a.path).contains l
+        (o.reached write a.path).contains l &&
+          (total || (o.resolve a.path).all fun w => l.known.lengthBeside != some w.known)
     | .state x => o.opened.contains x
     | _ => true
 
@@ -380,7 +384,7 @@ def accessesAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
   | none => false
   | some (_, v, n, o) =>
     (evAccesses oneRead c st 0 e ++ e.guardAccesses oneRead c st).all (fun a =>
-        a.locs.all (o.sameAccess (nodeContributes prog v n) (a.kind != .read))) &&
+        a.locs.all (o.sameAccess (nodeContributes prog v n) (a.kind != .read) (a.ofTotal c))) &&
       (nodeContributes prog v n).all (fun a =>
         match a.path.root with
         | .refParam _ => o.stepwise a.path
@@ -404,7 +408,7 @@ chapter 9 count it [REF-1, EFF-2]. -/
 def formationsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
   match viewAt prog states vm fn c.node with
   | none => false
-  | some (_, v, n, o) => (e.formationReads c st).all (o.sameAccess (nodeContributes prog v n) false)
+  | some (_, v, n, o) => (e.formationReads c st).all (o.sameAccess (nodeContributes prog v n) false false)
 
 /-- Every formation's read is contributed (`formationsAt`). -/
 def formationsAgree : Bool :=
