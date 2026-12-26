@@ -1425,8 +1425,8 @@ def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
 references select, since the machine did it in another activation.
 
 - `enters`: the references an activation begins with (`ArgumentsLed`).
-- `returns`: a call leaves each reference that was valid before it and is valid
-  after it its way: a target that resolved to the place it holds does so still
+- `returns`: a call leaves each reference that a binding of the activation holds,
+  and that was valid before it and is valid after it, its way: a target that resolved to the place it holds does so still
   (`targetAt`), and where it referred to values of its type it does so still
   (`ReferentThere`). An event that changes a word above such a place ends the
   reference: the rows that move a window's start or remove an element write
@@ -1453,8 +1453,9 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine So
     ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    ∀ root ver at_ h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some at_ →
-      (R.setting src).refValid a1.history at_.root = true → (R.setting src).refValid a2.history at_.root = true →
+    ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
+      a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
+      (R.setting src).refValid a2.history (.binding act root) = true →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
       (∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
         t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
