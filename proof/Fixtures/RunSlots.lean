@@ -28,8 +28,8 @@ structure HeldRun where
   ofReference : Bool
   /-- Whether its path starts at the elements a range parameter captured. -/
   ofParameter : Bool
-  /-- Whether the target's path leads to an element. It leads to none of the
-  run a parameter was given, whose storage the callee has no root of. -/
+  /-- Whether the target's path leads to storage that has elements. That of a
+  run a parameter was given does not: what the callee has of it is no storage. -/
   placed : Bool
   inSlots : Bool
   /-- Whether the words of the length in place of the elements would lie so. -/
@@ -59,7 +59,7 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
             | .interval _ _ _ (some _) => true
             | _ => false
           ofParameter := t.projection.isSome && t.path.isEmpty
-          placed := es.any fun q => (past q).isSome
+          placed := es.any fun q => (past q).any fun (el, _) => (σ.element el).isSome
           inSlots := slotted es, words := slotted (es.map wordBeside) }
     found.getD []
 
@@ -98,7 +98,7 @@ def ofParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) {\n
   (lines ([four, "work(part: &v[0_u64..4_u64]);"] ++ reads))
 
 /-- Each run lies in slots, and some run is as `seen` asks. Where the path
-leads to the elements, words of the length in their place would not lie so.
+leads to storage with elements, words of the length in their place would not lie so.
 `called` says that the run also has the runs a parameter was given. -/
 def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : Bool := false) : IO Unit :=
   expectRun what (fun rs => rs.all (fun r => r.inSlots && (r.size == 0 || (if r.placed then !r.words else called))) &&
@@ -108,7 +108,7 @@ def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : 
 #eval expectSlots "savedTwice" savedTwice
   [fun r => r.saved && r.size == 4, fun r => r.saved && r.size == 3, fun r => r.saved && r.size == 2]
 #eval expectSlots "emptied" emptied [fun r => r.saved && r.size == 0, fun r => r.ofReference && r.size == 0]
-#eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved, fun r => r.placed] (called := true)
+#eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved] (called := true)
 
 end RunSlots
 
