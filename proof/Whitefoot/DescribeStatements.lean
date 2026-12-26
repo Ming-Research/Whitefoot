@@ -31,8 +31,8 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
-   into four parts (#1992, #2179, #2180 and #1995), three of which take that a
-   call's writes are apart from what other roots read (#2178), and
+   into four parts (#1992, #2179, #2189 with #2187, and #1995), three of which
+   take that a call's writes are apart from what other roots read (#2178), and
    `DescribeProof/Entries.lean` proves it from them.
 4. `JoinsAndHeaders` (#2020): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
@@ -1311,21 +1311,24 @@ place, and they pass no join, so the arrival keeps what the joins took.
 
 `store`, `events` and `c` are what the row ended with. The store after the
 acts, `a1`'s, is that one but where the row wrote a result after them, which
-only a call made in place does, and at the call's destinations: an in-place
-update takes its target's value, which the acts read, and leaves it to the
-return to put one there [OP-12]. Where the row enters a body, its activation's
-arguments are the values; where it carries the call out in place, the
-operation it ran had them as operands. It is said of no row that evaluates none
-(`Control.evaluatesArguments`). -/
+only a call made in place does. A row that enters a body writes nothing, and
+the two differ only at a destination it left empty: an in-place update takes
+its target's value, which the acts read, and leaves it to the return to put one
+there [OP-12]. So they agree at the target of `x = f(&x)`. Where the row enters
+a body, its activation's arguments are the values; where it carries the call out
+in place, the operation it ran had them as operands. It is said of no row that
+evaluates none (`Control.evaluatesArguments`). -/
 def ArgumentsGiven (R : Reader) (src : SourceProgram) (st : State (R.setting src))
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt)
     (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop :=
-  let dests := match c with | .call _ _ ds _ => ds | _ => []
   ActsTaken (R.setting src) st before a a1 inputs values ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
     a1.took = a.took ∧
-    (∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
-      (∀ d ∈ dests, d.overlaps q = false) → a1.store.get? q = store.get? q) ∧
+    (∀ q : Place,
+      (match c with
+        | .call _ _ dests _ => ∀ d ∈ dests, store.get? d = none → d.overlaps q = false
+        | _ => ∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
+      a1.store.get? q = store.get? q) ∧
     ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
         match c with
@@ -1637,11 +1640,20 @@ structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ConstantsInStore (R.setting src).toRelSetting (entryFrame (R.setting src) sig a) →
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
 
+/-- A clause that a call's continuation adds reads through the reference the
+parameter named `x` holds, at the return or as it was at the call. -/
+def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
+  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
+
 /-- At a call's return what the clauses its continuation adds read is
 available, in the store of the machine in which the call ended (`CallEnds`) and
 the history of the one it goes on from (`Control.goesOnFrom`): the same but at
 a join, where no clause reads through a reference. At another machine the
-reference a clause reads through may be no longer valid, or not yet made. -/
+reference a clause reads through may be no longer valid, or not yet made. The
+two stores are compared only where a clause reads through a parameter's
+reference (`CallInfo.readsThrough`): another reference can lead to the target
+of an in-place update, which is empty until the return writes the result there
+[OP-12]. -/
 structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   returns : ∀ s act made earlier g strand store events c,
@@ -1657,7 +1669,7 @@ structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →
     (∃ atEnd, CallEnds R src prior s made earlier g store events params atEnd c ∧
       a2.history = R.history src (c.goesOnFrom made atEnd).trace ∧
-      ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
+      ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     PostconditionsAtReturn (R.setting src) info
       (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
@@ -1753,16 +1765,6 @@ structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (start
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
 
-/-- Entries and returns, where a callee's row reaches its ends as `RowTakesActs`
-says, other sources keep what a state reads, and the clauses' reads are
-available. The requirements hold at an entry because the caller's state, which
-derives them, covers the call, and the postconditions at a return because the
-callee's covers its end: so a run is covered (`StepStaysCovered`) by code that
-is formed (`AcceptedCodeFormed`). -/
-def EntriesAndReturns : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable →
-    EveryDescribed EntersAndReturns
-
 /-! ## Piece 4: joins and headers (#2020) -/
 
 /-- What the joins and the loops' headers on a way take.
@@ -1848,6 +1850,20 @@ def HeaderPartsFollow : Prop :=
       CoversUnder (R.setting src) T a w →
       let memo := evalAll (R.setting src) w T
       rootFollows (R.setting src) T a memo (capturesOf T memo) r ver = true
+
+/-! ## What piece 3 gives -/
+
+/-- Entries and returns, where a callee's row reaches its ends as `RowTakesActs`
+says, other sources keep what a state reads, and the clauses' reads are
+available. The requirements hold at an entry because the caller's state, which
+derives them, covers the call, and the postconditions at a return because the
+callee's covers its end: so a run is covered (`StepStaysCovered`) by code that
+is formed (`AcceptedCodeFormed`). A call can be the last act of a loop's body:
+the versions over the back edge that leaves its return take
+`HeaderPartsFollow`, as after an overlap site (`SiteStepsTaken`). -/
+def EntriesAndReturns : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable →
+    HeaderPartsFollow → EveryDescribed EntersAndReturns
 
 /-! ## Piece 6: the steps of an overlap site (#2024) -/
 

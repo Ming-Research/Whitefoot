@@ -108,7 +108,7 @@ mod written_subscripts;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome,
+    ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome,
     FinalizeLimits, FinalizeOutcome, ParseLimits, ParseOutcome, ResolutionOutcome,
     SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule, SourceBundle, SourceInput,
     SourceLimits, TerminalLimits, TerminalOutcome, UnsupportedSemanticFeature, audit_canonical,
@@ -196,7 +196,7 @@ fn with_resolution<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -232,7 +232,7 @@ fn assert_parse_rule(source: &[u8], rule: crate::SyntaxRule) {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -335,7 +335,7 @@ fn run_resolved_semantics(
         panic!("semantic test source must resolve: {outcome:?}");
     };
     let checked = crate::native_test_support::timed("semantic-check", || {
-        check_semantics(&resolved, crate::VerdictScope::BUNDLE)
+        check_semantics(&resolved, crate::VerdictScope::Bundle)
     });
     crate::native_test_support::timed("semantic-test-assertions", || run(&resolved, checked))
 }
@@ -356,7 +356,7 @@ fn with_semantics_dark<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

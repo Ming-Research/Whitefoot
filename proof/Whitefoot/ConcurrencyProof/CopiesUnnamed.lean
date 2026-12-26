@@ -120,18 +120,12 @@ private theorem goto {st : Strand P} {next : P} (h : st.Plain) : (Strand.goto st
 
 private theorem initial_plain {cells : List Cell} :
     ∀ a ∈ ((List.range cells.length).zip cells).filterMap
-        (fun (i, cl) => cl.family.initialCopy.map fun h => (copyName i, h)), a.2.Plain := by
+        (fun (i, cl) => cl.initialCopy.map fun h => (copyName i, h)), a.2.Plain := by
   intro a ha
   obtain ⟨⟨i, cl⟩, _, e⟩ := List.mem_filterMap.mp ha
   obtain ⟨h, first, rfl⟩ := Option.map_eq_some_iff.mp e
-  cases family : cl.family with
-  | op identity combine =>
-    rw [family] at first
-    cases first
-    exact owned_plain _
-  | mark constant =>
-    rw [family] at first
-    cases first
+  obtain ⟨v, rfl⟩ := Cell.initial_owned first
+  exact owned_plain _
 
 private theorem launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.Plain →
@@ -519,14 +513,17 @@ theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.sta
     exact caller.admits admits
   · obtain rfl := List.mem_singleton.mp hst
     exact new rfl rfl
-  · obtain ⟨_, _, _, ⟨_, _, _, kind | kind⟩ | ⟨x, v, ts, arg, targets, kind⟩⟩ := Machine.start_event he
-    · rw [kind]
+  · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨x, v, ts, arg, targets, k⟩⟩ := Machine.start_event he
+    · rw [k]
       exact True.intro
-    · rw [kind]
+    · rw [k]
       exact True.intro
-    · rw [kind]
+    · rw [k]
       intro p mem
-      exact caller.admits ((Code.entryStart_formed (P := P) c).refs _ arg p (by rw [targets]; exact mem))
+      refine caller.admits ((Code.entryStart_formed c).refs _ arg p ?_)
+      rcases mem with mem | mem
+      · exact .inl (by show p ∈ v.targets.getD []; rw [targets]; exact mem)
+      · exact .inr mem
 
 /-- Every machine an execution whose steps stay local passes through is
 plain. -/
