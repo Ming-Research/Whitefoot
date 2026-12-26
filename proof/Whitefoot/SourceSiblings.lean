@@ -25,7 +25,7 @@ theorem runsViewedAt [DecidableEq T] [ContractReads K] {c : SiteCode} {env : Env
     RunsViewedAt c env prog r J R m := by
   intro _ st g members cells next fn i f b _ site _ node
   obtain ⟨_, _, _, _, _, _, row⟩ := site
-  obtain ⟨s, _, here, caller, _, entries, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, here, caller, _, _, entries, _⟩ := SiteCode.launch_row row
   obtain ⟨⟨xs, view, length⟩, plain⟩ := read g.point s here caller
   refine ⟨⟨xs, view, ?_, fun cell => ?_⟩, states g.point s fn i f b here node⟩
   · rw [length, mapM_ok_length entries]
