@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+import Whitefoot.DescribeProof.RootTypes.Writes
 import Whitefoot.OwnProofs.Overlap
 
 /-!
