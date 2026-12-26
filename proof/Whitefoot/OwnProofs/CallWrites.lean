@@ -1078,9 +1078,10 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
       · cases waits with
         | false =>
           refine .inr (.inl ?_)
+          have holds : n'.store.holds x.place = true := HostPlaces.call_holds
+            (st := { st with steps := st.steps + 1, frames := f :: callers }) control shape.redirect
           rw [eq']
-          show n'.store.holds x.place = true
-          exact HostPlaces.call_holds control shape.redirect
+          exact holds
         | true =>
           obtain ⟨_, strands, ⟨no, _⟩ | ⟨_, rfl⟩⟩ := ctlHost_strands control
           · cases no

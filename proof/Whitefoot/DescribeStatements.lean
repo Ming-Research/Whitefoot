@@ -1112,9 +1112,10 @@ symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
 permission.
 
-`appends` and `summaries` say of chapter 9's view what the reading of a program
-gives (#2081): place resolution takes a path step by step, and no path of a row
-or a contract names an unknown descendant. With them EFF-5's judgment of a
+`paths` and `summaries` say of chapter 9's view what the reading of a program
+gives (#2081): place resolution takes a path step by step
+(`PathsResolveByStep`), and no path of a row or a contract names an unknown
+descendant. With them EFF-5's judgment of a
 contract's read says what no write of the call lies above (`ReturnsReadThere`).
 `tails` is a limit, as `RowPremises.modeled` is: the construct table has no row
 for `return musttail f(..)`, so the bodies hand over to no activation in place.
@@ -1155,7 +1156,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
-  appends : ∀ fn i, (R.nodeStates src fn i).Appends
+  paths : PathsResolveByStep (R.functions src) (w.realization src)
   summaries : ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   tails : ∀ b ∈ R.bodies src, ∀ node ∈ b.nodes, node.transfers = false
   callees : CalleesNamed w src
@@ -1475,9 +1476,7 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
   ∃ w, captureContents s h = some w ∧
     match h with
     | .ref _ _ => typedHeld σ (.owned w) ty = true
-    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ∃ el, σ.element ty = some el ∧
-        ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome ∧
-          ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
+    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
 /-- Along a run of an activation, each live reference whose target the state

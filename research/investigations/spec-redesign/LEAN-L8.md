@@ -535,7 +535,7 @@ Three assumptions that these statements share are stronger since #1205:
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
   `invariantRootsLive` (#2028) gives it of what the invariants read, and
-  `returnsReadThere` of a return's clauses.
+  `returnsReadThere` (#2030) of a return's clauses.
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
