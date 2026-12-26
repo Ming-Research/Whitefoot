@@ -106,7 +106,8 @@ theorem slots_second (leaves : leavingSlots prm src f pos phase = true) :
   unfold hasSlots
   rw [leaves, Bool.or_true, Bool.true_or]
 
-theorem unstaged_second (hs : stmtAt f.body pos = some s0) (stage : listStage? prm src f.name s0.stmt phase = none) :
+/-- No stage of a result list has a part move's second phase. -/
+theorem second_unstaged (prm : RowParams) (src : Source) (f : SourceFn) (s0 : Tree) :
     listStage? prm src f.name s0.stmt afterPartMove = none := by
   cases h : listStage? prm src f.name s0.stmt afterPartMove with
   | none => rfl
@@ -153,7 +154,8 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
         rw [none_] at held
         rw [gone_nil (.inl held)]
         have base : RowReads prm sp src f pt.pos noMove True (scopeReads prm sp src f pt.pos) :=
-          ⟨scope_walks.exprs, scope_walks.atoms, fun _ => scope_walks⟩
+          have walks : WalkReads prm sp src f pt.pos noMove (scopeReads prm sp src f pt.pos) := scope_walks
+          ⟨walks.exprs, walks.atoms, fun _ => walks⟩
         intro e he
         refine (stmtEdges_good reads laws hf _ (P := True) (B := nameTy sp f pt.pos noMove rootTy)
           { types := types_plain reads laws hf map here hs base rfl
@@ -345,7 +347,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
         rw [elem] at some_
         exact absurd rfl some_
       | some e1 =>
-        rw [elem] at he some_ ⊢
+        rw [elem] at he some_
         rw [Option.bind_some] at some_ ⊢
         dsimp only at he
         cases moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e1]) with
@@ -387,7 +389,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
         rw [ite_eq_left (by rw [zero]; rfl)] at he
         split at he
         · cases List.mem_singleton.1 he
-          have second := unstaged_second hs stage
+          have second := second_unstaged prm src f s0
           refine ⟨rfl, rfl, ?_⟩
           show slotsAt prm src f pt.pos afterPartMove = _
           rw [slots_second ((unstaged_leaving hs second).trans rfl), unstaged_held hs second, moves]
