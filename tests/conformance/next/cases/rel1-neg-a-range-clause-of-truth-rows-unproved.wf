@@ -1,5 +1,5 @@
 fn needs(row: &[u64], low: u64, high: u64) -> result: unit pure contract {
-  requires forall inside(k in 0_u64..row^.len) when band(low <= k, k < high): bor(row^[k] == 0_u64, row^[k] == 1_u64), row^[k] +defined high;
+  requires forall inside(k in 0_u64..row^.len) when band(low <= k, k < high): band(0_u64 <= row^[k], row^[k] <= 1_u64);
 } {
   return unit;
 }
