@@ -214,7 +214,7 @@ pub(crate) struct State<'f> {
     added: Vec<Vec<(usize, Arc<Fact>)>>,
     /// The measures relations read, each with the point and the measure that
     /// bounds it there [`State::first_bounded`].
-    bounded: HashSet<(Point, ValueId, ValueId)>,
+    bounded: HashSet<(Point, ValueId, ValueId, Option<super::relation::Relation<ValueId>>)>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
