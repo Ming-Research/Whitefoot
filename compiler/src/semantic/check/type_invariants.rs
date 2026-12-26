@@ -132,7 +132,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let mut names = Vec::with_capacity(invariants.len());
             let mut formed = Vec::with_capacity(invariants.len());
-            for invariant in invariants {
+            for &invariant in &invariants {
                 let range = self
                     .types
                     .declarations
@@ -170,18 +170,13 @@ impl<'unit> Checker<'_, 'unit> {
                         range,
                         nominal,
                     );
-                    let clause = match self.invariant_outcome(template.declaration, judged, shadow, formed)? {
-                        Some(clause) => clause,
-                        None => {
-                            self.leave_range_fact(range)?;
-                            continue;
-                        }
-                    };
-                    self.types
-                        .range_type_invariants
-                        .entry(nominal)
-                        .or_default()
-                        .push(clause);
+                    if let Some(clause) = self.invariant_outcome(template.declaration, judged, shadow, formed)? {
+                        self.types
+                            .range_type_invariants
+                            .entry(nominal)
+                            .or_default()
+                            .push(clause);
+                    }
                     continue;
                 }
                 let template_invariant = self.form_type_invariant(
@@ -199,6 +194,7 @@ impl<'unit> Checker<'_, 'unit> {
                 record.type_invariant = true;
             }
             self.types.type_invariants.insert(nominal, formed);
+            self.types.judge_invariant_reads(template.node, &invariants, nominal)?;
         }
         Ok(())
     }
@@ -308,7 +304,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// the unit's contract table, which is filled before any function's
     /// sources are formed. The struct's own symbolic instance is among them,
     /// so a form refused there is rejected whatever instances the unit has; one
-    /// refused at a concrete instance is inactive there [REL-3].
+    /// refused at a concrete instance is inactive there [REL-3]. What the
+    /// active ones read is judged at each instance.
     pub(super) fn form_generic_invariants(&self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
         if self.types.declarations.rule_set() != crate::RuleSet::Draft {
             return Ok(());
@@ -337,6 +334,7 @@ impl<'unit> Checker<'_, 'unit> {
                     self.judge_invariant_access(check_context, template.declaration, invariant, shadow.as_ref())?;
                     recorded(shadow, Ok(()))?;
                 }
+                self.types.judge_invariant_reads(template.node, &invariants, nominal)?;
             }
         }
         Ok(())

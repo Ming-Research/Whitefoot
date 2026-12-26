@@ -154,7 +154,7 @@ pub(crate) enum DraftKind {
     /// has a form of ([`crate::semantic::model::MovedClause`]), or a callee's,
     /// which nothing of the active checker judges: the bounds of each
     /// subscript the requirement reads, at the entry after the earlier
-    /// requirements [REL-3, REL-4],
+    /// requirements [REL-3, REL-4], or a type invariant's at its declaration,
     MovedRequirementReads,
     /// a callee's requirement, owed at the call [REL-3],
     MovedRequirement,

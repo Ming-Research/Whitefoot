@@ -1,9 +1,10 @@
 //! The rejections of a value whose type's invariant is not proved where the
 //! value is owed whole [REL-3, REL-6], under the draft's rules: at a call, a
 //! formation, a constant's included, an exit of the function and an edge that
-//! leaves an atomic block. Each states the invariant over the name the value
-//! has at the site, or over a constant's own values, and its repair is pinned
-//! with the programs it produces.
+//! leaves an atomic block; and of a read of the invariant itself that is not
+//! proved at the type's declaration. One owed at a site states the invariant
+//! over the name the value has there, or over a constant's own values. Each
+//! repair is pinned with the programs it produces.
 
 use super::RepairPair;
 
@@ -380,6 +381,120 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 const it: Filled = Filled(cells:[1_u64, 5_u64, 3_u64], most: 4_u64);
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // A type invariant owes what it reads at the type's declaration [REL-4].
+    RepairPair {
+        name: "draft-type-invariant-subscript-unbounded.wf",
+        rejected: br#"const table: Array<u64, 4> =[2_u64, 5_u64, 7_u64, 9_u64];
+
+struct Low {
+  value: u64;
+  at: u64;
+  invariant low(v): v.value <= table[v.at];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  instance: v.at < table.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add an invariant that states `v.at < table.len` to the type ahead of the invariant that contains `table[v.at]`, so that every value of the type satisfies it\n",
+        ],
+        repaired: &[
+            br#"const table: Array<u64, 4> =[2_u64, 5_u64, 7_u64, 9_u64];
+
+struct Low {
+  value: u64;
+  at: u64;
+  invariant inside(v): v.at < table.len;
+  invariant low(v): v.value <= table[v.at];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // The same, where a later invariant gives the bound.
+    RepairPair {
+        name: "draft-type-invariant-subscript-bounded-later.wf",
+        rejected: br#"const table: Array<u64, 4> =[2_u64, 5_u64, 7_u64, 9_u64];
+
+struct Low {
+  value: u64;
+  at: u64;
+  invariant low(v): v.value <= table[v.at];
+  invariant inside(v): v.at < table.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  mechanical_fix: move the invariant that states `v.at < table.len` ahead of the invariant that contains `table[v.at]`: it already gives `v.at < table.len`\n",
+        ],
+        repaired: &[
+            br#"const table: Array<u64, 4> =[2_u64, 5_u64, 7_u64, 9_u64];
+
+struct Low {
+  value: u64;
+  at: u64;
+  invariant inside(v): v.at < table.len;
+  invariant low(v): v.value <= table[v.at];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // The same of a read in a range invariant's own range.
+    RepairPair {
+        name: "draft-type-invariant-range-end-unbounded.wf",
+        rejected: br#"struct Rows {
+  rows: Slots<Slots<u8, 8>, 4>;
+  cells: Array<u8, 8>;
+  at: u64;
+  invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  atom: f^.at < f^.rows.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add an invariant that states `f.at < f.rows.len` to the type ahead of the invariant that contains `invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;`, so that every value of the type satisfies it\n",
+        ],
+        repaired: &[
+            br#"struct Rows {
+  rows: Slots<Slots<u8, 8>, 4>;
+  cells: Array<u8, 8>;
+  at: u64;
+  invariant inside(f): f.at < f.rows.len;
+  invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;
+}
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
