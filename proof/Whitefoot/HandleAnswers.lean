@@ -92,14 +92,18 @@ theorem partTy_mem {t u : Ty} {v : Owned} {i : Nat} (h : partTy tc t v i = some 
     u ∈ tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList := by
   cases v with
   | agg heap tag parts =>
-    simp only [partTy] at h
-    split at h
-    · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_of_getElem? h))
-    · next vs _ =>
-      cases at_ : vs[tag]? with
-      | none => simp [at_] at h
+    cases hv : tc.variants t with
+    | nil =>
+      simp only [partTy, hv] at h
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_of_getElem? h))
+    | cons a l =>
+      simp only [partTy, hv] at h
+      cases at_ : (a :: l)[tag]? with
+      | none =>
+        rw [at_] at h
+        simp at h
       | some fs =>
-        simp only [at_, Option.getD_some] at h
+        rw [at_] at h
         exact List.mem_append_left _ (List.mem_append_right _
           (List.mem_flatten.mpr ⟨fs, List.mem_of_getElem? at_, List.mem_of_getElem? h⟩))
   | _ => simp [partTy] at h
