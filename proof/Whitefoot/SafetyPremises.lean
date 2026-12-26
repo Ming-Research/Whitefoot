@@ -172,7 +172,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   L9). For an execution that takes no parallel group's permission,
   `ProvesHoldsOfCover` gives it where the answers are the states', which #762
   reads; #2088 owes its premises, and one of them, `RunningCovered`, asks that
-  the states cover every running frame. The states need not cover a member of an
+  the states cover every running frame at a node. The states need not cover a member of an
   overlapped execution, so there `holds` needs another ground, which #2118
   owes.
 - `counted`: each range a machine holds has a count that is a `u64`, whether

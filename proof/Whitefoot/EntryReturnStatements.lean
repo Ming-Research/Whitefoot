@@ -26,7 +26,7 @@ proved.
   a library or host function read is there (`SuppliedReturnsReadThere`, #2176),
   and that the state a close hands back satisfies its type's invariants
   (`ClosedStatesHold`, #2176).
-- `InPlaceCallsDescribed` (#1995): all of it for a call that a row makes in
+- `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
   place, which enters no body, and for a call of the host (`HostCallDescribed`).
 
 The last three owe that a call's writes are apart from what every other root
@@ -494,7 +494,7 @@ structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ 
 def ReturnsGiveGuarantees : Prop :=
   ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold → OfCalls ReturnGivesGuarantees
 
-/-! ## Calls made in place, and calls of the host (#1995) -/
+/-! ## Calls made in place, and calls of the host (#2192) -/
 
 /-- What a call of the host is. The activation goes on from one of the call's
 continuations, by an arrival after the call that is `StoreKept`: what the host

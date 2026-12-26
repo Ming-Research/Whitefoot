@@ -647,8 +647,8 @@ private def noStates : SourceTyping :=
 #guard rules (textOf (mainOf ["  let f = frozen_new::<u8>(value: 1_u8);", "  let g = frozen_share::<u8>(frozen: &f);",
   exits "0_u8"])) [("frozen_new", [u8], []), ("frozen_share", [u8], [])] noStates == some ["SHARE-1", "SHARE-1"]
 
--- A returned call of a supplied function with a requirement has no edge that
--- would derive it, so the acceptance reports the call.
+-- A code that has no edge for a returned call of a supplied function derives
+-- none of what it requires, so the acceptance reports the call.
 #guard
   let text := textOf ["fn whole(w: Slots<u8, 1>) -> a: Array<u8, 1> pure {",
     "  return slots_into_array::<u8, 1>(values: move w);", "}"]

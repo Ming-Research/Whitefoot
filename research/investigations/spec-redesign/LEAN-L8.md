@@ -4353,9 +4353,15 @@ its own unless an operation table row gives it. The exchange,
 each with the other's value [OP-11]. A loop's header lists both, and a third
 place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
-function has no edge, though the rows carry it out. Nor has a call in a result
-list, or a call of a supplied or host function that the rows make through its
-instance (`RowParams.target`), though the rows carry these out too.
+function has no edge, though the rows carry it out (#1872).
+
+A call of a library function or of a host function is a call too. The rows
+choose its instance (`RowParams.target`), and the state reads the declaration
+under that instance's name (`CallTarget.name`), so two instances of one
+function have two declarations. Such a call has an edge in every statement form
+the rows have, and so has each call in a result list, of whichever callee.
+`missingCalls` names the instance of a call without one. What binds the
+callee's parameters and where the call ends is in [2023.md](LEAN-L8/2023.md).
 
 A return, and a propagation's failure, that ends its activation at once has
 an edge of its own to an end of the symbolic code (`ExitPoint`,
