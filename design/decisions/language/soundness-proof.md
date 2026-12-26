@@ -926,7 +926,7 @@ In the Lean model a symbolic step that reads a reference out of a variable asks 
 ### decision lean-unheld-references-are-checked-where-bound-or-divided
 The Lean model's acceptance refuses to bind or divide a reference no variable holds after an act that may end it; that a write through one still has its target is a condition of the step taken.
 - rejected: an agent proposed conditions of the steps for every such use; the architect rejected it for the owner, because the two proofs that steps are taken would each have one more fact to show.
-- rejected: the architect proposed judging the write by acceptance too, by the state's own judgment of apart places; the architect rejected it for the owner, because the state has none for computed offsets, and exchanges the language accepts would get no verdict.
+- rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
 
 ### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
 The Lean proof that a live reference selects one target takes as a premise that an activation's entry and its calls keep the ways to such targets, which chapter 7's typing of the store is to give.
