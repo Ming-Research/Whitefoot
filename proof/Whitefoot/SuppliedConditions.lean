@@ -34,6 +34,10 @@ handle and hands back the object's state (`CallTarget.closes`). -/
 def Reader.Closes (fn : String) : Prop :=
   ∃ caller offset t, (R.params src).target caller offset = some t ∧ t.name = fn ∧ t.closes = true
 
+/-- The contract `c` with more postconditions after its own. -/
+def Contract.promising (c : Contract) (more : List Ensures) : Contract :=
+  { c with ensures := c.ensures ++ more }
+
 /-- What a caller's state reads of the instance `t` is what the trusted base
 speaks of: one function of the reader's program with no source body, whose
 declarations have the same parameters, modes, ranges, types, context and written
@@ -59,8 +63,8 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   types : d.ctx.params = sig.params.map fun (x, ty, _) => (x, ty)
   context : ∀ x, x ∈ invariantPositions (R.setting src).toRelSetting sig.ctx ↔
     x ∈ invariantPositions (R.setting src).toRelSetting d.ctx
-  contract : d.contract = { sig.contract with ensures := sig.contract.ensures ++
-    (if t.closes then Prelude.closedInvariants (R.setting src) ty else []) }
+  contract : d.contract =
+    sig.contract.promising (if t.closes then Prelude.closedInvariants (R.setting src) ty else [])
   entered : ∀ e, t.kind = .supplied e →
     (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name
   rows : ∀ w ∈ (R.setting src).rowWrites t.name, w.1 ∈ t.referenceParams
