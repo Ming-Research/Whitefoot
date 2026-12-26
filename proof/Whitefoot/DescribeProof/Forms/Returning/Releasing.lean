@@ -450,7 +450,7 @@ releases `rs`.
 
 - `beside`: the row may have filled bindings `aside` that no act names.
 - `owned`: what the row releases holds no reference.
-- `reserved`, `rooted`: `aside` and `slots` have names no reference is formed of,
+- `reserved`, `present`: `aside` and `slots` have names no reference is formed of,
   and each binding of the scope is a root of the state.
 - `stays`: the state at the point where the row goes on has the bindings of
   the scope that the state here has. -/
@@ -472,7 +472,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) (beside : Beside f.readAct aside a.store t)
     (off : ∀ x ∈ aside, ¬ HasRoot (st0.applyAll done) x) (gone : ∀ x ∈ slots, ¬ HasRoot (st0.applyAll done) x)
-    (reserved : ∀ x ∈ aside ++ slots, ¬ OpenName x) (rooted : ∀ x ∈ scope, HasRoot (st0.applyAll done) x)
+    (reserved : ∀ x ∈ aside ++ slots, ¬ OpenName x) (present : ∀ x ∈ scope, HasRoot (st0.applyAll done) x)
     (apart : ∀ x ∈ slots, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding f.readAct x))
     (names : ∀ x ∈ scope, referentBinding x = none)
     (stays : ∀ x ∈ scope, HasRoot (st0.applyAll done) x → ∀ st1,
@@ -562,7 +562,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     · rcases List.mem_append.1 mem with mem | mem
       · exact .inl ⟨reserved x (List.mem_append_right _ mem), fun y hy is =>
           there ((consumes_roots ver x rs (st0.applyAll done)).1 ⟨y, hy, is⟩)⟩
-      · exact absurd (rooted x mem) there
+      · exact absurd (present x mem) there
   · rw [owed]
     refine ⟨fun r mem => ?_, ?_, fun x mem => .inr ⟨reserved x (List.mem_append_left _ mem), fun y hy is => ?_⟩⟩
     · have whole := valid' r mem

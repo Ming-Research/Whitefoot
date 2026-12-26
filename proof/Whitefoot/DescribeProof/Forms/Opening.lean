@@ -85,7 +85,7 @@ theorem call_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm
   refine gives_map (Q := fun ys => ∀ y ∈ ys, Rootless y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
     rootless_flat fun y hy => hys y hy
   refine gives_bind (gives_any _) fun ty _ => ?_
-  refine gives_bind ((walks_rootless rd fuel).atom _ _) fun ⟨_, _⟩ ha => ?_
+  refine gives_bind ((walks_eat rd fuel).rootless.1 _ _) fun ⟨_, _⟩ ha => ?_
   exact gives_some ha
 
 theorem start_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
@@ -160,9 +160,9 @@ theorem update_closed {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u 
     refine gives_bind (Q := fun x => Rootless x.1) ?_ fun ⟨_, _⟩ ha => gives_some ha
     split
     · exact gives_some (rootless_append has (rootless_one ht))
-    · exact (walks_rootless rd fuel).atom _ _
+    · exact (walks_eat rd fuel).rootless.1 _ _
   unfold updateActs
-  refine gives_bind ((walks_rootless rd fuel).place _ _) fun ⟨as, q⟩ has => ?_
+  refine gives_bind ((walks_eat rd fuel).rootless.2 _ _) fun ⟨as, q⟩ has => ?_
   dsimp only
   split <;> first
     | exact gives_none
@@ -178,7 +178,7 @@ theorem partMove_closed {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMo
     gives_some (closed_append (closed_flatten each) (closed_map fun _ => rfl))
   dsimp only
   refine gives_bind (gives_any _) fun _ _ => ?_
-  exact gives_bind ((walks_rootless rd fuel).atom _ _) fun ⟨_, _⟩ ha =>
+  exact gives_bind ((walks_eat rd fuel).rootless.1 _ _) fun ⟨_, _⟩ ha =>
     gives_some (closed_append (closed_rootless ha) (closed_cons (opening_binder _ _ _ _ _) closed_nil))
 
 /-- What an arm binds its payloads from holds and drops with acts that open no

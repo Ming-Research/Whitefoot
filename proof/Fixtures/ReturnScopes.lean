@@ -77,7 +77,8 @@ def b (x : String) (pos : SPos) : String := binderName x pos
     (([1, 1, 1], 0), [b "d" [1, 1, 0], b "b" [1, 1], b "a" [1, 1], b "c" [0], "n"])]
 #eval expect "a return out of an atomic statement" leaving
   [(([1, 0, 1], 0), [b "b" [1, 0, 0], b "value" [1, 0], b "a" [0], "n", "cell"]),
-    (([1, 0, 1], 9), [b "a" [0], "n", "cell"]), (([2], 0), [b "a" [0], "n", "cell"])]
+    (([1, 0, 1], 9), [b "a" [0], "n", "cell"]), (([1, 0, 1], 12), [b "value" [1, 0], b "a" [0], "n", "cell"]),
+    (([1, 0, 1], 13), [b "value" [1, 0], b "a" [0], "n", "cell"])]
 #eval expect "a propagation in a loop" propagated
   (([0, 1].map fun phase => (([1, 0, 1], phase), [b "b" [1, 0, 0], b "i" [1, 0], hiddenName "upper" [1],
       hiddenName "lower" [1], b "a" [0], "n"])) ++ [(([2], 0), [b "a" [0], "n"])])
