@@ -477,6 +477,20 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
 
+/-- What a binding still holds when its activation returns owns nothing where
+its type is copied, which part L2's construct table owes: a returned value of
+such a type is read, not moved, so its binding is live at the return
+(`programReleasesOwners`). The type cells are given (`TypeCells`), and
+realization judges a returned value by the shape of its type alone, which says
+nothing of what the value owns [OWN-1, OWN-16]. -/
+def ReturnedCopiesOwnNothing (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (store : Store)
+    (evs : List RowEvent) (h : List Owned),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    R.result m st f = .ok store evs (.ret h) →
+    ∀ (x : String) (t : Ty) (v : Owned), b.decl? x = some (t, .own) →
+      store.root? (.binding f.act x) = some (.owned v) → copyOwnsNothing R.tc t v = true
+
 /-- Every start a step of a running frame ends with carries the walk
 `startResultWalk` gives, compared as a function (`StartWalkAgrees`): the
 started context releases a result no binding receives by its derived walk
@@ -525,12 +539,14 @@ def scopesNameDeclared {Ty : Type} (prog : OwnProgram Ty) : Bool :=
 exit's end, which part L2's construct table owes, putting the scope exits
 before the return: after a return's events every own-mode binding the
 judgment holds live is of a primitive type, whose values own no allocation
-and no handle; every self-tail call is followed by its transfer
+and no handle, or of a type that is copied, whose value is
+`ReturnedCopiesOwnNothing`'s; every self-tail call is followed by its transfer
 (`tailCallsTransfer`), so that no argument temporary holds a value at a
 return; and a scope exit lists only declared bindings
-(`scopesNameDeclared`). That a control's result lands on a place that owns
-nothing is the program's form (`resultsLandDead`), which the frame invariant
-reads too. -/
+(`scopesNameDeclared`). That a control's result, other than an update's, lands
+on a place that owns nothing is the program's form (`resultsLandDead`), and
+that a copied update target owns nothing is realization's (`pendingFit`); the
+frame invariant reads both. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     (prog : OwnProgram Ty) : Bool :=
   (programEvsAll tc pr prog fun _ b c st e =>
@@ -538,7 +554,7 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
     | .ret .. =>
       (evStep c st e).1.live.all fun x =>
         match b.decl? x with
-        | some (t, .own) => tc.primitive t
+        | some (t, .own) => tc.primitive t || tc.copy t
         | _ => true
     | _ => true) &&
   tailCallsTransfer prog && scopesNameDeclared prog
@@ -592,19 +608,22 @@ allocation an owned value holds is ended or freed once.
 Allocations have no identity in the machine, so that an allocation is freed
 once is read from the values that own it. Realization does not say which
 values a step writes, where a walk is applied after the row, or that a return
-leaves no owner behind, so the statement takes four premises part L2's
+leaves no owner behind, so the statement takes five premises part L2's
 construct table owes: its rows keep the handles the store holds
 (`RowsKeepHandles`), its scope exits and its starts carry their types' walks,
 the first of which end exactly the handles of the values they meet
-(`ExitsWalkTheirType`, `StartsWalkTheirType`), and its
+(`ExitsWalkTheirType`, `StartsWalkTheirType`), its
 graphs leave no owner to a return or a scope exit's end
-(`programReleasesOwners`). That no edge drops an owner and no control's write
-overwrites one is the program's form (`scopesClosed`, `resultsLandDead`), which
-`R.premises` carries. -/
+(`programReleasesOwners`), and a value of a copied type that a return leaves
+in a binding owns nothing (`ReturnedCopiesOwnNothing`). That no edge drops an
+owner and no control's write overwrites one is the program's form
+(`scopesClosed`, `resultsLandDead`) and, for an update, that its target is
+consumed (`targetConsumed`) or holds a copy that owns nothing (`pendingFit`).
+`R.premises` and realization carry these. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
-    programReleasesOwners R.tc R.pr R.prog = true →
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →

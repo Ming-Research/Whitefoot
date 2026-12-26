@@ -829,23 +829,6 @@ private theorem CheckedCall.updateRoot {p : RPlace Ty} {actuals : List (Arg Ty)}
     _ List.mem_cons_self l member
   exact wholeOverlaps (c := d.context) root disjoint
 
-/-- A begin is its node's only event, so a node that ends in a call or an
-update begins no atomic statement. -/
-private theorem callBeginsNothing (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) :
-    d.node.beginsAtomic = false := by
-  cases begins : d.node.beginsAtomic with
-  | false => rfl
-  | true =>
-    unfold Node.beginsAtomic at begins
-    obtain ⟨ev, mem, is⟩ := List.any_eq_true.mp begins
-    cases ev with
-    | atomicBegin x p g =>
-      rw [d.toRowRun.atomic_only mem] at last
-      have eq : Ev.atomicBegin x p g = e := Option.some.inj last
-      rw [← eq] at callee
-      cases callee
-    | _ => cases is
-
 /-- No event of such a node is a begin. -/
 private theorem RowDone.callNoBegin (last : d.node.evs.getLast? = some e)
     (callee : e.callee = some (fa, ws)) : ∀ e' ∈ d.node.evs, ∀ n p guard, e' ≠ .atomicBegin n p guard := by
@@ -868,16 +851,6 @@ private theorem spanTypes {i j : Nat} {s u : Store} (noBegin : d.node.beginsAtom
     d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames s :=
   span.forward (fun t => d.R.rootTy d.st.frames t = d.R.rootTy d.st.frames s) rfl
     fun x _ _ before => (RowShares.access_types d.toRowContext noBegin x).trans before
-
-/-- The accesses of the call's event, from the boundary before it. -/
-private theorem RowDone.callSpan (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
-    (cut : d.boundary d.node.evs.dropLast before prior) :
-    CallReplay.Interval d (d.captures d.node.evs.dropLast).accesses
-      (RowEvent.accesses d.events).length before d.store := by
-  obtain ⟨start, stop⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee 0
-  obtain ⟨_, _, _, path, _⟩ := d.finalBoundary
-  exact ⟨(d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1, path.storeBefore,
-    Nat.le_trans start (Nat.le_trans (Nat.le_add_right _ _) stop), Nat.le_refl _⟩
 
 /-- A reference still held at the call was held before the call's event, with
 the same key sets. -/

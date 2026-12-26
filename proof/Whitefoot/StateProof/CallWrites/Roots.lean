@@ -33,11 +33,7 @@ structure Captured (st : State σ) (u : SValuation) (a a' : ArrivalAt σ) (r : S
 
 theorem path_plain {src : RangeSource} {b z : Place} {ks : List Place} {parent : Option Held} {q : Path} (hs : src.projection = none)
     (h : src.versionPath (some b) parent z = some q) : placeOf (.ref b ks) q = some z := by
-  have h' : src.relative (some b) parent z = some q := by
-    unfold RangeSource.versionPath at h
-    rw [hs] at h
-    exact h
-  have h1 := relative_spec h'
+  have h1 := versionPath_lands h
   rw [hs] at h1
   obtain ⟨b', hb, hz⟩ := h1
   cases hb
