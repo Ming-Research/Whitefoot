@@ -187,7 +187,7 @@ theorem storage_good {b : Body Ty} {parts : List (Leaf Ty)} {os : List Owned} {h
         | some U =>
           simp only [hu, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Option.isNone_iff_eq_none,
             Bool.not_eq_true'] at slotsTyped
-          obtain ⟨⟨⟨⟨⟨⟨vu, eu⟩, pu⟩, hu'⟩, su⟩, fu⟩, _⟩ := slotsTyped
+          obtain ⟨⟨⟨⟨⟨⟨vu, eu⟩, pu⟩, hu', _⟩, su⟩, fu⟩, _⟩ := slotsTyped
           obtain ⟨⟨k, fit⟩, good⟩ := uses 3 (.use p m) o4 U rfl fourth (by simp [leafTyped, hu])
           obtain ⟨sh, st, xs, rfl⟩ := agg_of_fit pu hu' fit
           have eu' := no_view fit
@@ -196,7 +196,8 @@ theorem storage_good {b : Body Ty} {parts : List (Leaf Ty)} {os : List Owned} {h
           | succ k =>
             simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
               pu, hu', eu', eu, vu, su, fu, Bool.not_false, Bool.true_and, Bool.false_and] at fit
-            obtain ⟨size, _, _⟩ := parts_to_slots _ _ _ fit
+            obtain ⟨-, made⟩ := Bool.and_eq_true_iff.mp fit
+            obtain ⟨size, _, _⟩ := parts_to_slots _ _ _ made
             have there : xs.get? j = some (some y) := by
               rw [Owned.at?] at part
               split at part
