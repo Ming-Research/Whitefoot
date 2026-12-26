@@ -2433,10 +2433,18 @@ impl<'unit> DeclarationInventory<'unit> {
         caret: NodeId,
     ) -> Result<(), CheckStop> {
         use crate::syntax::views::PlaceSuffix;
-        let place = self
+        // The steps inside an entry former apply before those after it
+        // [MSR-3].
+        let mut place = self
             .tree
             .parent(caret)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        if self.tree.production(place)? == Production::Pbase {
+            place = self
+                .tree
+                .parent(place)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        }
         let suffixes = self.tree.children_with(place, Production::Psuffix)?;
         let position = suffixes
             .iter()
@@ -2457,13 +2465,43 @@ impl<'unit> DeclarationInventory<'unit> {
                 _ => {}
             }
         }
+        // A relation can write neither the alias nor a borrow, which the
+        // active rule names wherever the run is used.
+        let mechanical_fix = if self.rule_set() == crate::RuleSet::Draft && self.in_a_relation(place)? {
+            let pbase = self
+                .tree
+                .first_child_with(place, Production::Pbase)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            super::super::repairs::writer_references::run_in_relation(
+                &super::super::repairs::writer_references::referent(&self.tree.source_spelling(pbase)?),
+            )
+        } else {
+            super::super::repairs::RUN_READ_WHOLE.to_owned()
+        };
         self.issue_node(
             SemanticRule::Type7,
             place,
-            SemanticIssueKind::RangeReferentUse {
-                mechanical_fix: "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange",
-            },
+            SemanticIssueKind::RangeReferentUse { mechanical_fix },
         )
+    }
+
+    /// Whether `node` is written in a contract, an invariant or a
+    /// certificate, whose expressions are a relation's [REL-1].
+    fn in_a_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
+        let mut at = self.tree.parent(node)?;
+        while let Some(above) = at {
+            if matches!(
+                self.tree.production(above)?,
+                Production::ContractBlock
+                    | Production::HeaderInvariant
+                    | Production::InvariantStmt
+                    | Production::ApartClause
+            ) {
+                return Ok(true);
+            }
+            at = self.tree.parent(above)?;
+        }
+        Ok(false)
     }
 
     /// The measure a written `psuffix` run ends with [OP-15, MSR-1], if any.
