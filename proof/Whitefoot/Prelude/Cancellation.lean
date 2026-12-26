@@ -140,35 +140,35 @@ private def mapLeavesList (f : Tok → Tok) : List Tree → List Tree
   | k :: ks => mapLeaves f k :: mapLeavesList f ks
 end
 
-/-- The one token that stands for a written path `std::time::x` of a
-cancellation declaration `x`. -/
-private def cancellationToken (names : List String) (path : List Tok) : Option Tok :=
-  match path with
-  | [root, _, inner, _, x] =>
-    if root.text == "std" && inner.text == "time" && names.contains x.text then
-      some { x with text := cancellationPath x.text, start := root.start }
-    else none
-  | _ => none
+/-- The one token that stands for a written path of a cancellation declaration
+`x`: `std::time::x`, or `x` below a module alias of the program [MOD-4, MOD-5].
+A lone name is no such path; where it is an alias of a function or a type, the
+alias's own target is replaced. -/
+private def cancellationToken (program : Source) (names : List String) (path : List Tok) : Option Tok :=
+  match path, path.getLast?, program.expand ((path.map (·.text)).filter (· != "::")) with
+  | root :: _ :: _, some x, ["std", "time", name] =>
+    if names.contains name then some { x with text := cancellationPath name, start := root.start } else none
+  | _, _, _ => none
 
 mutual
 /-- A program's tree with every path to a cancellation declaration as one
 name: a callee's, a type's and an alias's target. -/
-private def namePaths (names : List String) : Tree → Tree
+private def namePaths (program : Source) (names : List String) : Tree → Tree
   | .leaf t => .leaf t
   | .node p ks =>
     let written := match p with
-      | "callee" | "type_path" => cancellationToken names (Tree.tokensList ks)
-      | "alias_decl" => cancellationToken names ((Tree.tokensList (ks.drop 3)).dropLast)
+      | "callee" | "type_path" => cancellationToken program names (Tree.tokensList ks)
+      | "alias_decl" => cancellationToken program names ((Tree.tokensList (ks.drop 3)).dropLast)
       | _ => none
     match p, written with
     | "type_path", some t => .leaf t
     | "alias_decl", some t => .node p (ks.take 3 ++ .leaf t :: ks.drop (ks.length - 1))
     | _, some t => .node p [.leaf t]
-    | _, none => .node p (namePathsList names ks)
+    | _, none => .node p (namePathsList program names ks)
 
-private def namePathsList (names : List String) : List Tree → List Tree
+private def namePathsList (program : Source) (names : List String) : List Tree → List Tree
   | [] => []
-  | k :: ks => namePaths names k :: namePathsList names ks
+  | k :: ks => namePaths program names k :: namePathsList program names ks
 end
 
 -- spec PRE-2 0e4c285804271309
@@ -179,7 +179,7 @@ def withCancellation (program : Tree) : Option Tree := do
   let library ← parseFence (cancellationTypeLines ++ "" :: cancellationLines)
   let read := readSource library
   let names := read.structs.map (·.1) ++ read.fns.map (·.name)
-  let named := namePaths names program
+  let named := namePaths (readSource program) names program
   if named.tokens.all fun t => !(names.map cancellationPath).contains t.text then return program
   let past := program.tokens.foldl (fun n t => max n t.stop) 0 + 1
   return .node program.prod (named.kids ++ library.kids.map (mapLeaves fun t =>
