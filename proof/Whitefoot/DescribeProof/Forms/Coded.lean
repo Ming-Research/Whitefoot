@@ -61,18 +61,37 @@ theorem Within.leaves {acts : List (Act σ)} (h : Within acts) {root : String} (
   have := h _ mem
   cases this
 
+/-- Whether an act places a root at an object's state [SHARE-2]. -/
+def opening : Act σ → Bool
+  | .atomic .. => true
+  | _ => false
+
+theorem Within.unopened {acts : List (Act σ)} (h : Within acts) : ∀ a ∈ acts, opening a = false := fun a mem => by
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [crosses])
+
+/-- An edge none of whose acts opens a state opens none. -/
+theorem opens_none {e : SymEdge σ} (h : ∀ a ∈ e.acts, opening a = false) : e.opens = [] := by
+  unfold SymEdge.opens
+  rw [List.filterMap_eq_nil_iff]
+  intro a mem
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [opening])
+
 /-- An edge whose acts open no state but for the roots that leave opens
 none. -/
+theorem opens_leaves {e : SymEdge σ} {made : List (Act σ)} {roots : List String} (h : ∀ a ∈ made, opening a = false)
+    (acts : e.acts = made ++ roots.map Act.leave) : e.opens = [] :=
+  opens_none fun a mem => by
+    rw [acts] at mem
+    rcases List.mem_append.1 mem with mem | mem
+    · exact h a mem
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+      rfl
+
 theorem Within.opens {e : SymEdge σ} {made : List (Act σ)} {roots : List String} (h : Within made)
-    (acts : e.acts = made ++ roots.map Act.leave) : e.opens = [] := by
-  unfold SymEdge.opens
-  rw [acts, List.filterMap_eq_nil_iff]
-  intro a mem
-  rcases List.mem_append.1 mem with mem | mem
-  · have := h a mem
-    cases a <;> first | rfl | exact absurd this (by simp [crosses])
-  · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
-    rfl
+    (acts : e.acts = made ++ roots.map Act.leave) : e.opens = [] :=
+  opens_leaves h.unopened acts
 
 /-! ## The first list of an edge's chain -/
 
