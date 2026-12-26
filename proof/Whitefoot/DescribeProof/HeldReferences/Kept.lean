@@ -187,9 +187,9 @@ theorem selected_run {s : Store} {idx : String → Option Int} {b : RunBase} {es
               cases hq : es[z.toNat]? with
               | none => simp [selectedPlace, hz, h0, hel, guard, derefStep, hq] at h
               | some e =>
-                refine ⟨x, rest, z, el, e, rfl, hz, h0, hel, hq, ?_⟩
+                refine ⟨x, rest, z, el, e, rfl, hz, h0, rfl, hq, ?_⟩
                 simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
-          · simp [selectedPlace, hz, h0, guard] at h
+          · simp [selectedPlace, hz, h0, guard, option_failure] at h
   · rintro ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, h⟩
     simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
 

@@ -168,6 +168,18 @@ def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d)))
                 s!"new {new.map fun x => (x, (contentIn memo' x).isSome)}, " ++
                 s!"at {sliceAt _ now u b name ref mode lo hi ty (now.canonTerm x)}"
               | none => "a slice after an act not taken"
+            | some (.formRange name len root path ty sel x) =>
+              match takeActsWith recorded (r.value k' g) st (e.acts.take (n - 1)) (r.read k f) (r.value k f) with
+              | some (b, w) =>
+                let now := st.applyAll (e.acts.take (n - 1))
+                let act : Act (tracedOf r.d) := .formRange name len root path ty sel x
+                let u := w.supply (supplied now act (r.value k' g))
+                let memo := evalAll _ u now
+                s!"the run {name} of {root}, {repr path}, {repr sel}: nodes {newNodesB now u act}, " ++
+                s!"run {isRun (u.own name)}, at {rangeAt _ now u b name root path ty sel (now.canonTerm x)}, " ++
+                s!"slots {takesSlotsB (now.versionType root path) (some ty) (u.own name)}, " ++
+                s!"parent {(sel.canonical now.canon).parent?.map fun (y : String) => isRun (contentIn memo y)}"
+              | none => "a run after an act not taken"
             | _ => "an act of another kind"
           Except.error s!"{edge}: {act} is not taken, act {n} of {e.acts.length}"
         | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)

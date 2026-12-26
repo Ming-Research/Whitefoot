@@ -434,7 +434,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
   | .formRange name len root path ty sel e =>
     if newNodesB st v (.formRange name len root path ty sel e) && σ.rangeCells.isSome &&
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
-      takesSlotsB (st.versionType root path) (some ty) (v.own name)
+      ((sel.canonical st.canon).parent?.any (fun r => isRun (contentIn (evalAll σ v st) r)) ||
+        takesSlotsB (st.versionType root path) (some ty) (v.own name))
     then some a else none
   | .slice name len ref mode lo hi ty e =>
     if newNodesB st v (.slice name len ref mode lo hi ty e) &&
@@ -611,7 +612,14 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       cases h
       simp only [Bool.and_eq_true] at c
       obtain ⟨tc, cells⟩ := Option.isSome_iff_exists.1 c.1.1.2
-      exact ⟨rfl, newNodesB_sound c.1.1.1, ⟨tc, cells, lawful tc cells⟩, c.1.2, takesSlotsB_sound c.2⟩
+      refine ⟨rfl, newNodesB_sound c.1.1.1, ⟨tc, cells, lawful tc cells⟩, c.1.2, fun one => ?_⟩
+      rcases Bool.or_eq_true_iff.1 c.2 with run | slots
+      · obtain ⟨r, parent, run⟩ := any_some run
+        unfold isRun at run
+        split at run
+        · next b es ks held => exact absurd held (one r b es ks parent)
+        · cases run
+      · exact takesSlotsB_sound slots
     · cases h
   | slice name len ref mode lo hi ty e =>
     simp only [takeAct] at h
