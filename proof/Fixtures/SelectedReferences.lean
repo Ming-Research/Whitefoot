@@ -66,14 +66,17 @@ structure Failure where
   edge : String
   taken : Nat
   ref : String
-  /-- Whether the statement speaks of it: a valid binding holds it, an act of the
-  edge gave it its name and none since ended it (`LiveReference`), or it is the
-  version of a root and has a known place on every path. -/
+  /-- Whether it is live: a valid binding holds it, an act of the edge gave it its
+  name and none since ended it (`LiveReference`), or it is the version of a root
+  whose binding is valid. -/
   live : Bool
+  /-- Whether every path to the point gives it a known place (`placesKnown`). The
+  statement speaks of a live reference with a known place. -/
+  known : Bool
   deriving BEq, Repr
 
 def Failure.text (f : Failure) : String :=
-  s!"{f.edge}, after {f.taken}: {f.ref}, {if f.live then "live" else "ended"}"
+  s!"{f.edge}, after {f.taken}: {f.ref}, {if f.live then "live" else "ended"}{if f.known then "" else ", place unknown"}"
 
 /-- The run of a program with what the check of facts carries at each machine. -/
 structure Followed where
@@ -145,10 +148,10 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
           let given := (before.find? fun ((_, was, _, _), act) =>
             !was.has ref && (was.perform act).has ref).any fun (_, act) => act.givesReference
           let ended := before.any fun ((_, was, c, u), act) => was.has ref && (act.ends was u c).any h.endedBy
-          ({ edge, taken := n, ref, live := valid || (given && !ended) } : Failure)
+          ({ edge, taken := n, ref, live := valid || (given && !ended), known := now.placesKnown ref } : Failure)
         let roots := (versions now b w).filterMap fun ((root, ver, selects) : String × String × Bool) =>
           if now.placesKnown ver && !selects then
-            some ({ edge, taken := n, ref := s!"{ver} of {root}", live := true } : Failure) else none
+            some ({ edge, taken := n, ref := s!"{ver} of {root}", live := true, known := true } : Failure) else none
         values ++ roots
     return found.flatten
   return found.flatten
@@ -258,14 +261,18 @@ def copiedEnded : String := program "" ["  let a = 1_u64;", "  let p = &a;", "  
   "    let t = 3_u64;", "    set p = &t;", "  }", "  let q = p;", "  let e = a;"]
 
 /-- A copy of `r` in a loop, after a conditional that binds it again in the
-second passage alone, and after one that would and is not taken: there the
-state has the target of the arm not taken alone. -/
+second passage alone. -/
 def copiedLater : String := program "" ["  let k = 1_u64;", "  let j = 2_u64;", "  let r = &k;",
   "  for (i in 0_u64..2_u64) {", "    if i == 1_u64 {", "      set r = &j;", "    }", "    let q = r;", "    let c = q^;", "  }",
   "  let e = k;"]
 
-def copiedUnknown : String := program "" ["  let k = 1_u64;", "  let r = &k;", "  for (i in 0_u64..1_u64) {",
-  "    if i == 1_u64 {", "      let t = 3_u64;", "      set r = &t;", "    }", "    let q = r;", "  }", "  let e = k;"]
+/-- A copy of `r` in a loop, after a conditional that puts a reference to a
+binding of its own into it and is not taken. The condition is of a call's
+result, so the state keeps both ways, and it has the target of the arm not taken
+alone. -/
+def copiedUnknown : String := program "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n"
+  ["  let k = 1_u64;", "  let r = &k;", "  let z = four();", "  for (i in 0_u64..2_u64) {", "    if z == 5_u64 {",
+   "      let t = 3_u64;", "      set r = &t;", "    }", "    let q = r;", "  }", "  let e = k;"]
 
 /-- Fails the build unless what `found` is of a program is as expected. -/
 def expect (what : String) (ok : List Failure → Bool) (found : Except String (List Failure)) : IO Unit :=
@@ -318,7 +325,9 @@ would be valid in its own binding, and the state has no target it selects. -/
 
 #eval expect "copied" (·.isEmpty) (failures DeclaredPlaces.params copied)
 #eval expect "copiedLater" (·.isEmpty) (failures DeclaredPlaces.params copiedLater)
-#eval expect "copiedUnknown" (·.isEmpty) (failures DeclaredPlaces.params copiedUnknown)
+-- The copy is live and selects no target, but its place is not known.
+#eval expect "copiedUnknown" (fun fs => fs.any (·.live) && fs.all fun f => !(f.live && f.known))
+  (failures DeclaredPlaces.params copiedUnknown)
 #eval expectStuck "copiedEnded" (failures DeclaredPlaces.params copiedEnded)
 
 /-! ## The version a reference variable holds now
