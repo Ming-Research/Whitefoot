@@ -86,11 +86,11 @@ def updateBeside (named : List (StepR T)) (reads : List RowStep) : Lowered :=
         nd [.scopeExit [["x", "r", "seen"]]] [5],
         nd [retStatus 0] []] },
     { params := [("old", "Inner", .own), ("r", if named.isEmpty then "Outer" else "Inner", .ref)],
-      locals := [("n", "u64", .own)], result := some "Inner", row := [rowReads "r" reads],
+      locals := [("n", "u64", .own)], results := ["Inner"], row := [rowReads "r" reads],
       nodes := [
         nd [.init "n" (.leaf (bare (via "r" (if named.isEmpty then [.field 1] else [.field 0]))))] [1],
         nd [.scopeExit [["n", "r"]]] [2],
-        nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+        nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 open OwnFixture in
 /-- `ownerTaken` lowered. -/
@@ -100,15 +100,15 @@ def peekBeside : Lowered :=
       nodes := [
         nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
         nd [.formRef "r" (at_ "x" [.field 0])] [2],
-        nd [.call 1 [.ref (via "r"), .own (mv (B "x"))] [] (some "k") false] [3],
+        nd [.call 1 [.ref (via "r"), .own (mv (B "x"))] [] ["k"] false] [3],
         nd [.scopeExit [["x", "r", "k"]]] [4],
         nd [retStatus 0] []] },
     { params := [("r", "Inner", .ref), ("owner", "Outer", .own)], locals := [("n", "u64", .own)],
-      result := some "u64",
+      results := ["u64"],
       nodes := [
         nd [.init "n" (.leaf (bare (at_ "owner" [.field 1])))] [1],
         nd [.scopeExit [["r", "owner"]]] [2],
-        nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+        nd [.ret [.leaf (bare (B "n"))] none] []] }] }
 
 open OwnFixture in
 /-- The rules by which chapter 7 rejects a program. -/
