@@ -316,7 +316,8 @@ theorem walked {α : Type} {leaves : List RowEvent → ArrivalAt (R.setting src)
       exact fun v holds covers => (undefined v holds covers act p mem place).later done
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
-they give its value has it, one of its type. -/
+they give its value has it, one of its type where the reading types the
+expression. -/
 theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
@@ -331,15 +332,16 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
-          some h ∧ ValueTyped (st0.applyAll (done ++ acts)) v x) →
+          some h ∧ ((rd.exprTy e).isSome = true → ValueTyped (st0.applyAll (done ++ acts)) v x)) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k)
       a.store acc := by
   obtain ⟨fin, walk, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel e a.store
+  obtain ⟨node, walks⟩ := expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside name acts x
+    gives _ a held acc (along.inRow stood.valid.validWith edge)
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.expr_rootless gives) edge (fun ne => absurd rfl ne)
-    ((expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside name acts x gives _ a held
-      acc (along.inRow stood.valid.validWith edge)).2 ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
+    (walks ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
   refine does_walk walk (fun t' events h eq => ?_) stop
   obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
   subst eq
@@ -349,7 +351,15 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
     ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
-    (by rw [State.applyAll_append] at says ⊢; exact says)
+    (by
+      rw [State.applyAll_append] at says ⊢
+      intro v holds covers
+      obtain ⟨here, typed⟩ := says v holds covers
+      refine ⟨here, fun given h' t content type => ?_⟩
+      obtain ⟨t', given⟩ := Option.isSome_iff_exists.1 given
+      obtain rfl := Option.some.inj (type.symm.trans (node t' given))
+      obtain rfl := Option.some.inj (here.symm.trans content)
+      exact typed _ given)
 
 /-- A place of the statement, found: its acts are taken, and it is the storage
 they name where the store has one there and the acts `later`, which follow on

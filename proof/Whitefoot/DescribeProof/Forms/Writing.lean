@@ -304,7 +304,8 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
 theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "set_stmt") {p e : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
     (within : Walked fn f.point.pos id p) (place : p.prod = "place") (expr : pi.stmt.kids.find? (·.prod == "expr") = some e)
-    (inside : (f.point.pos, e) ∈ typedExprs fn) (update : updateOf (R.params src) (R.source src) pi.stmt = none)
+    (inside : (f.point.pos, e) ∈ typedExprs fn) (given : (rd.exprTy e).isSome = true)
+    (update : updateOf (R.params src) (R.source src) pi.stmt = none)
     (updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
@@ -349,8 +350,8 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
         edge_.before stood ?_
       intro h b out acc along _ stood value
-      refine does_target row within place writes along edge_ value stood
-        fun q act before c last acc along' stood eq written => ?_
+      refine does_target row within place writes along edge_
+        (fun v holds covers => ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun q act before c last acc along' stood eq written => ?_
       have edge' : OnEdge R src f st0 (before ++ [act]) := by
         rw [eq]
         exact edge_
@@ -388,7 +389,8 @@ theorem give_after_takes {phase : Nat}
 theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "give_stmt") {q : SPos} {x : String} {e : Tree}
     (init : enclosingInit fn.body pos = some (q, x)) (expr : pi.stmt.kids.find? (·.prod == "expr") = some e)
-    (inside : (f.point.pos, e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
+    (inside : (f.point.pos, e) ∈ typedExprs fn) (given : (rd.exprTy e).isSome = true)
+    (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (library : instanceOf? (R.params src) (R.source src) name none e = none)
@@ -420,7 +422,8 @@ theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
       edge_.before stood ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
+      (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>
+        ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun c last acc along' stood _ => ?_
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
 
 /-! ## A branch on a condition's value -/

@@ -158,9 +158,9 @@ theorem slot_iff {ty : T} {a : Owned} {z : Int} {k : Nat} :
   | some n =>
     show ((if 0 ≤ z ∧ z < n then some () else none).bind fun _ => some z.toNat) = some k ↔ _
     by_cases c : 0 ≤ z ∧ z < n
-    · rw [if_pos c]
+    · rw [ite_eq_left c]
       exact ⟨fun h => ⟨n, rfl, c.1, c.2, (Option.some.inj h).symm⟩, fun ⟨_, _, _, _, h⟩ => congrArg some h.symm⟩
-    · rw [if_neg c]
+    · rw [ite_eq_right c]
       exact ⟨fun h => (by cases h), fun ⟨n', e, h1, h2, _⟩ => absurd (by cases e; exact ⟨h1, h2⟩) c⟩
 
 /-- Each step into a value is an offset's. -/
@@ -169,18 +169,16 @@ theorem part_index {o : ObservationStep} {a : Owned} {ty el : T} {p : Path}
     ∃ z k, o = .index z ∧ tElement ty = some el ∧ tSlot ty a z = some k ∧ p = tSlotsPath ty ++ [k] := by
   cases o with
   | index z =>
-    have h' : (match tElement ty, tSlot ty a z with
-      | some el, some k => some (tSlotsPath ty ++ [k], el)
-      | _, _ => none) = some (p, el) := h
-    split at h'
-    · next e k he hk =>
-      cases h'
-      exact ⟨z, k, rfl, he, hk, rfl⟩
-    · cases h'
-  | payload vn f =>
-    unfold ObservationStep.part at h
+    simp only [ObservationStep.part] at h
     split at h
-    · next hf => cases hf
+    · next e k he hk =>
+      cases h
+      exact ⟨z, k, rfl, he, hk, rfl⟩
+    · cases h
+  | payload vn f =>
+    simp only [ObservationStep.part] at h
+    split at h
+    · next hf => exact nomatch (show (none : Option (Nat × T)) = some _ from hf)
     · cases h
   | _ => cases h
 
@@ -227,12 +225,12 @@ theorem walked_replaced (idx : String → Option Int) (w w' w'' : Owned) (ty ty'
     (typed' : shut.typed w' ty' = true) (put : w.setAt q (some w') = some w'') : shut.typed w'' ty = true := by
   rcases walk_ends typed walk with ⟨rfl, _⟩ | ⟨rfl, rfl, n, c, d, x, y, rfl, h1, h2, h3, h4, h5, which⟩
   · cases w <;> cases put
-  · rcases typed_cases typed' with ⟨_, z, rfl, hz⟩ | ⟨e, _⟩
+  · rcases typed_cases (w := w') (ty := u64) typed' with ⟨_, z, rfl, hz⟩ | ⟨e, _⟩
     · rcases which with rfl | ⟨rfl, rfl⟩
       · cases put
-        exact typed_window h1 h2 hz h4 h5
+        exact typed_window (c := c) (d := d) h1 h2 hz h4 h5
       · cases put
-        exact typed_window h1 h2 h3 hz (.inl rfl)
+        exact typed_window (c := c) (d := d) h1 h2 h3 hz (.inl rfl)
     · cases e
 
 theorem parts (idx : String → Option Int) (w : Owned) (ty : shut.Ty) (path : SPath) (q : Path) (ty' : shut.Ty)
@@ -305,7 +303,9 @@ theorem slot_within_both (ty : shut.Ty) (a b : Owned) (z n n' : Int) (_ : a.tag?
 
 theorem not_lawful : ¬ StateLaws shut := fun laws =>
   absurd (laws.part_replaced (window 1 2 0 4 3) (u 9) (window 1 2 0 4 9) (T.arr u64) u64 [Layout.slots, 1]
-    (by decide +kernel) (.cons [Layout.slots, 1] [] u64 u64 (.slot 1 u64 rfl) (.nil _ _)) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+    (by decide +kernel)
+    (show TypeLeads shut (tagsIn (window 1 2 0 4 3)) (T.arr u64) ([Layout.slots, 1] ++ []) u64 from
+      TypeLeads.cons (σ := shut) (ty := T.arr u64) [Layout.slots, 1] [] u64 u64 (TypeStep.slot (σ := shut) (ty := T.arr u64) 1 u64 rfl) (.nil _ _))
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
 
 end ReplacedSlots
