@@ -1477,6 +1477,10 @@ import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.PlainRows
+import Whitefoot.DescribeProof.Forms.RootsApart
+import Whitefoot.DescribeProof.Forms.Formals
+import Whitefoot.DescribeProof.Forms.Closed
+import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
