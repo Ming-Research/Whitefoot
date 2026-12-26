@@ -216,7 +216,8 @@ private theorem member_begins {prm : RowParams} {src : Source} {s : SourceSite} 
 /-- The members of a run stand above the frame that reached it. -/
 private theorem run_stack {s : SourceSite} (hs : s ∈ c.sites) (form : s.form = .run) {base : ActId}
     {x : Frame SourcePt} {callers : List (Frame SourcePt)}
-    (leaves : ∀ p, s.positions.getLast? = some p → AfterMember c s.fn p base x) (stack : Stacked (Linked c) (x :: callers))
+    (leaves : ∀ p, s.positions.getLast? = some p → AfterMember c s.fn p base x)
+    (stack : Stacked (Linked c) (x :: callers))
     {F : SPos → Except String (SourcePt × List (String × Held))}
     (each : ∀ p e, F p = .ok e → e.1.memberOf = some (s.fn, p, base) ∧ e.1.fn = s.fn ∧ e.1.pos = p ∧ e.1.phase = 0)
     (o : StrandId) :
