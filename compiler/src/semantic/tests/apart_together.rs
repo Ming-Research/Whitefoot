@@ -1007,7 +1007,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 fn asked(source: &str, ask: AskCertificates<'_>) -> FunctionPermissions {
     accepted(source, |data| {
         let functions = &data.functions;
-        let table = analyze_permission(
+        let (table, _) = analyze_permission(
             functions,
             &signatures_of(functions),
             &NoHandles,
