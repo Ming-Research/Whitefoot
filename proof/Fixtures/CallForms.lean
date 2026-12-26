@@ -37,7 +37,7 @@ private def hostFn (name : String) (params : List (BoundaryParam Ty)) (results :
     (reads : List String := []) (waits : Bool := false) : Fn Ty RelClause :=
   { name, body := none, host := true,
     boundary := { params, results, waits, requires := [], ensures := [], supplied := true,
-                  row := reads.map (⟨.reads, ·, []⟩) ++ writes.map (⟨.writes, ·, []⟩) } }
+                  row := reads.map (⟨.reads, ·, [], false⟩) ++ writes.map (⟨.writes, ·, [], false⟩) } }
 
 /-- The boundaries of appendix B's functions the programs call, and three
 functions of no module: one whose three results and write no other has, and

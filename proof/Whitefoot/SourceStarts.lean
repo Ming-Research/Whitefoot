@@ -698,8 +698,7 @@ private theorem refill_one {is : Tree → Bool} {e n : Tree} (hn : is n = true) 
     · rename_i at_
       rw [List.filter_cons_of_pos at_] at h
       have rest : ks.filter is = [] := (List.cons.inj h).2
-      have same : refill is ks [] = ks := by cases ks <;> simp [refill]
-      rw [same, List.filter_cons_of_pos hn, rest]
+      rw [List.filter_cons_of_pos hn, rest]
     · rename_i at_
       rw [List.filter_cons_of_neg at_] at h ⊢
       exact refill_one hn ks h
