@@ -201,7 +201,7 @@ theorem staticValid_holder {R : Realized C P Ty} {fn j : Nat} {an : Analysis Ty}
 omit [DecidableEq Ty] in
 /-- A location that holds a reference selects each of its places. -/
 theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
-    {l : Loc Ty} {ts : List Place} {base : Option Place} (h : locHolds tc val store act l ts base = true) :
+    {l : Loc Ty} {ts : List Place} {base : Option RunBase} (h : locHolds tc val store act l ts base = true) :
     ∀ q ∈ ts, concretizesB tc val store act l q = true := by
   intro q hq
   have hs : locSelects tc val store act l ts base = true := by
