@@ -880,6 +880,7 @@ import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.OwnProofs.HostSteps
 import Whitefoot.OwnProofs.HostLeft
 import Whitefoot.OwnProofs.OtherRoots
+import Whitefoot.OwnProofs.UnheldStates
 import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
@@ -1419,6 +1420,7 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
@@ -1455,6 +1457,7 @@ import Whitefoot.DescribeProof.Expressions.Evaluated
 import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.StateProof.JudgedViews
+import Whitefoot.StateProof.ValueFrames
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
