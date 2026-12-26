@@ -601,9 +601,10 @@ inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
       t ∈ g.children → FrameReturns R src prior t under n later h rs atEnd → under.frames = [h] →
       under.resultTo = some dest → ParametersAtEntry h.act params →
       CallEnds R src prior s made earlier g store events params atEnd (.joinOne dest next)
-  | inPlace (c : Control SourcePt) (callee : String) (called : Store) (own : List RowEvent) (r : Owned) :
+  | inPlace (c : Control SourcePt) (callee : String) (targs : List String) (called : Store) (own : List RowEvent)
+      (r : Owned) :
       (∀ entry passed dests resume, c ≠ .call entry passed dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
-      CalledInPlace R src made s g callee called own r → own <+: events → atEnd = made.afterRow s called own →
+      CalledInPlace R src made s g callee targs called own r → own <+: events → atEnd = made.afterRow s called own →
       (∀ e ∈ params, ∃ w, e.held = .owned w) →
       CallEnds R src prior s made earlier g store events params atEnd c
 
@@ -1267,7 +1268,7 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
     | .call _ args _ _ | .start _ args _ _ _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧ ∀ e ∈ params, (e.name, e.held) ∈ args
-    | _ => ∃ own r targs ws, CalledInPlace R src m s f info.callee a1.store own r ∧
+    | _ => ∃ own r targs ws, CalledInPlace R src m s f info.callee targs a1.store own r ∧
         ValidAs m s f.readAct own (st.applyAll before) a1 ∧
         (R.params src).operation info.callee targs ws = .ok r ∧
         ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →

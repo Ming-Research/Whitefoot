@@ -66,8 +66,8 @@ theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atE
   | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
   | joined dest next t under n later h rs child returns alone to_ _ =>
     exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
-  | inPlace c callee called own r noCall noJoin here first eq _ =>
-    exact .inPlace c callee called own r noCall noJoin here first eq (fun _ h => by cases h)
+  | inPlace c callee targs called own r noCall noJoin here first eq _ =>
+    exact .inPlace c callee targs called own r noCall noJoin here first eq (fun _ h => by cases h)
 
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/

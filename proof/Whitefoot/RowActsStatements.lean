@@ -169,12 +169,12 @@ inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       EdgeFrom R src m prior s f st0 (R.reading src m prior s f) inputs
   | called (q : SPt) (before after : List (Act (R.setting src))) (info : CallInfo (R.setting src))
       (st : State (R.setting src)) (inputs args : SValuation → Prop) (a1 : ArrivalAt (R.setting src))
-      (own : List RowEvent) (r : Owned) :
+      (targs : List String) (own : List RowEvent) (r : Owned) :
       SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
       R.stateAt src (SPt.of f.point) = some st →
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args →
-      CalledInPlace R src m s f info.callee a1.store own r → ValidAs m s f.readAct own (st.applyAll before) a1 →
+      CalledInPlace R src m s f info.callee targs a1.store own r → ValidAs m s f.readAct own (st.applyAll before) a1 →
       EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info)
         { a1 with history := R.history src (m.afterRow s a1.store own).trace }
         (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (m.afterRow s a1.store own).trace }

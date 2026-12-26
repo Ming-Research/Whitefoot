@@ -131,7 +131,7 @@ theorem in_place_no_reference {R : Reader} {src : SourceProgram} {prior earlier 
   cases ends with
   | body entry passed dests resume => exact absurd rfl (noCall entry passed dests resume)
   | joined dest next => exact absurd rfl (noJoin dest next)
-  | inPlace _ _ _ _ _ _ _ _ _ _ values =>
+  | inPlace _ _ _ _ _ _ _ _ _ _ _ values =>
     obtain ⟨w, eq⟩ := values e he
     rw [eq]
     rfl

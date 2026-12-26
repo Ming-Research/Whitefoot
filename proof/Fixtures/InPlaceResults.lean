@@ -128,25 +128,4 @@ def ends (text : String) : Bool :=
 
 #guard programs.all fun x => ends x.2
 
-/-! ## What the values of a call made in place say of its references -/
-
-variable {σ : StateSetting}
-
-theorem values_owned {params : List (RootEntry σ.toRelSetting)} {ws : List Owned}
-    (h : params.map (·.held) = ws.map Held.owned) : ∀ e ∈ params, ∃ w, e.held = .owned w := by
-  intro e he
-  have mem : e.held ∈ ws.map Held.owned := h ▸ List.mem_map_of_mem he
-  obtain ⟨w, _, eq⟩ := List.mem_map.mp mem
-  exact ⟨w, eq.symm⟩
-
-theorem writes_none {st : State σ} {info : CallInfo σ} (refs : info.refs = []) : callWrites σ info st.canon = [] := by
-  unfold callWrites
-  rw [List.filterMap_eq_nil_iff]
-  intro w _
-  simp [CallInfo.actualWrite, refs]
-
-theorem places_none {st : State σ} {info : CallInfo σ} (refs : info.refs = []) (v : SValuation) (s : Store) :
-    callPlaces σ st info v s = [] := by
-  simp [callPlaces, writes_none refs]
-
 end InPlaceResults

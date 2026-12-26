@@ -36,28 +36,20 @@ def ValidAs {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act :
   ∀ r ∈ st.roots, σ.refValid a.history (.binding act r.1) =
     Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act r.1)
 
-/-- What the row of a statement evaluates at a point (`sourceRowWith`): the
-statement, or the one over held values where it moved a part first, with the
-names its places are found by and the fuel of its walks. -/
-def statementRead (f : SourceFn) (pt : SourcePt) : Option (Tree × List (String × String) × Nat) :=
-  (posInfo f pt.pos).map fun pi =>
-    match partMove? pi.scope pi.stmt with
-    | none => (pi.stmt, pi.scope, pi.fuel)
-    | some m => (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
-
 /-- The row of frame `f`, executed in the machine `m` by strand `s`, begins
-with a call of `callee` that enters no body, and evaluated from there alone the
+with a call of `callee`, written with the type arguments `targs`, that enters
+no body, and evaluated from there alone the
 call gives `r`, the store `store` and the records `events`. The call is the
 first expression of the statement at the frame's point. The row then goes on
 from that store and after those records, which are the first of its own
 (`CalledInPlace.first`). -/
 def CalledInPlace (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
-    (callee : String) (store : Store) (events : List RowEvent) (r : Owned) : Prop :=
+    (callee : String) (targs : List String) (store : Store) (events : List RowEvent) (r : Owned) : Prop :=
   ∃ strand fn stmt scope fuel e k,
     m.strand? s = some strand ∧ (R.source src).fn? f.point.fn = some fn ∧
     statementRead fn f.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
     (∃ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc ∧ dc.enters = false ∧
-      dc.callee = callee) ∧
+      dc.callee = callee ∧ ∃ ck, e.kids = [.node "call" ck] ∧ callTargs ck = targs) ∧
     Code.rowAt (R.code src) f.point f.act =
       withExpr (R.params src) (R.source src) f.readAct scope fuel e k ∧
     Walks (Q := SourcePt) strand.reach m.store (withExpr (R.params src) (R.source src) f.readAct scope fuel e)
@@ -76,14 +68,15 @@ theorem Walks.gives_same {α Q : Type} {r : StrandReach} {s : Store} {W : (α �
 section Called
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
-  {callee : String} {store : Store} {events : List RowEvent} {r : Owned}
+  {callee : String} {targs : List String} {store : Store} {events : List RowEvent} {r : Owned}
 
 /-- A row makes one call in place, which ends in one way. -/
-theorem CalledInPlace.same (h : CalledInPlace R src m s f callee store events r) {callee' : String} {store' : Store}
-    {events' : List RowEvent} {r' : Owned} (h' : CalledInPlace R src m s f callee' store' events' r') :
+theorem CalledInPlace.same (h : CalledInPlace R src m s f callee targs store events r) {callee' : String}
+    {targs' : List String} {store' : Store} {events' : List RowEvent} {r' : Owned}
+    (h' : CalledInPlace R src m s f callee' targs' store' events' r') :
     callee = callee' ∧ store = store' ∧ events = events' ∧ r = r' := by
-  obtain ⟨strand, fn, stmt, scope, fuel, e, k, at_, fn_, read, first, ⟨dc, declared, _, rfl⟩, _, walk⟩ := h
-  obtain ⟨_, _, _, _, _, _, _, at_', fn_', read', first', ⟨dc', declared', _, rfl⟩, _, walk'⟩ := h'
+  obtain ⟨strand, fn, stmt, scope, fuel, e, k, at_, fn_, read, first, ⟨dc, declared, _, rfl, _⟩, _, walk⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, at_', fn_', read', first', ⟨dc', declared', _, rfl, _⟩, _, walk'⟩ := h'
   cases at_.symm.trans at_'
   cases fn_.symm.trans fn_'
   cases read.symm.trans read'
@@ -94,7 +87,7 @@ theorem CalledInPlace.same (h : CalledInPlace R src m s f callee store events r)
   exact ⟨rfl, one, two, by cases three; rfl⟩
 
 /-- The records of a call made in place are the first of its row's. -/
-theorem CalledInPlace.first (h : CalledInPlace R src m s f callee store events r) {strand : Strand SourcePt}
+theorem CalledInPlace.first (h : CalledInPlace R src m s f callee targs store events r) {strand : Strand SourcePt}
     (at_ : m.strand? s = some strand) {store' : Store} {events' : List RowEvent} {c : Control SourcePt}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store' events' c) :
     events <+: events' := by
