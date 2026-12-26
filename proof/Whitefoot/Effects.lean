@@ -271,7 +271,7 @@ def byValueEffects (args : List CallArg) : List CallEffect :=
     | _ => []
 
 -- spec EFF-5 513e76fa71da0baf
--- spec HOST-3 e0085fa41c854d7e
+-- spec HOST-3 d4e97d498f4fa4f8
 /-- A call's accesses: exactly its substituted row's reads and writes and
 each by-value argument's consumption or read. Its definition, a Whitefoot
 body or one the build supplies, a host function's among them, adds none and

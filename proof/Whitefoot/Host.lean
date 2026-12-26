@@ -52,11 +52,10 @@ def wellFormedFrom (called produced resumed : List (StrandId × Nat)) (over : Bo
 def WellFormedHistory (h : List Event) : Prop :=
   wellFormedFrom [] [] [] false h = true
 
--- spec PRE-2 e2aa98a1588aedbe
 -- spec HOST-3 1600037b1a95cdca
 /-- The histories of host execution events a host permits. Each function a
-host module of appendix B declares is a host function [HOST-3] and a call of
-one is a host call; what the appendix states of a host function is the
+host module of appendix B declares and gives no body is a host function
+[HOST-3] and a call of one is a host call; what the appendix states of a host function is the
 outcomes the host may produce for its calls and the histories the module
 permits, and a host that meets the appendix gives no other history. A host
 call's outcome and what it writes through its arguments are inputs of the

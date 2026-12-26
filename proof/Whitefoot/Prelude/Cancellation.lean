@@ -31,7 +31,34 @@ def cancellationTypeLines : List String := [
   "  public fired: Bool;",
   "}"]
 
-/-- The eight functions with their bodies. -/
+-- spec PRE-2 a8a79c88b5cdfc86
+-- spec PRE-2 1f0231ca2b81cba3
+-- spec PRE-2 260016489be319ac
+-- spec PRE-2 b158a9476f1cf191
+-- spec PRE-2 c00755fce35efced
+-- spec PRE-2 9de26c6d6e10a6e1
+-- spec PRE-2 4b4924e86d0f6541
+-- spec PRE-2 03896b159d53113d
+-- spec PRE-2 ac0398801fa69252
+-- spec PRE-2 0b3e040d50ddaaaa
+-- spec PRE-2 396bf36c1649e51f
+-- spec PRE-2 1276cd51d1827db0
+-- spec PRE-2 5cb7263e607d34b1
+-- spec PRE-2 57063eaa5858d8df
+-- spec PRE-2 1058463a3a53d13f
+-- spec PRE-2 7ae18a6c3cd923c5
+-- spec PRE-2 c3b09517ceb25730
+-- spec PRE-2 b6072bf7b7d139c4
+-- spec PRE-2 f414c7368cf38941
+-- spec PRE-2 bd7693f121705d76
+-- spec PRE-2 07ca9d707d13cd6a
+-- spec PRE-2 32284f4b9f5a312c
+-- spec PRE-2 cb8edeaa93705012
+-- spec PRE-2 aae08cd32212bb40
+-- spec PRE-2 5398e02c5c8325e3
+/-- The eight functions with their bodies. They hold what the appendix says
+of a cancellation state beside them: `cancel_fire` alone writes `fired`, no
+function returns a `CancelState`, and none calls a host function. -/
 def cancellationLines : List String := [
   "fn cancel_state(watch: &CancelWatch) -> result: SharedRead<CancelState> reads(watch) {",
   "  return shared_read_share::<CancelState>(shared: &watch^.state);",
@@ -144,6 +171,7 @@ private def namePathsList (names : List String) : List Tree → List Tree
   | k :: ks => namePaths names k :: namePathsList names ks
 end
 
+-- spec PRE-2 0e4c285804271309
 /-- The program derivation tree with the cancellation declarations after its
 own, where it names one of them, and as it is where it names none. Their
 tokens lie after the program's, so one offset still names one token. -/

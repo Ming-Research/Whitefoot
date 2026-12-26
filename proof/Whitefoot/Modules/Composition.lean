@@ -638,7 +638,7 @@ def composeEntries {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others
       | none => .accept
     else .unfinished
 
--- spec MOD-8 eb6834e8e0fa61d2
+-- spec MOD-8 d065eb99a184d074
 -- spec MOD-8 21ab60044be41602
 -- spec MOD-17 21ab60044be41602
 -- spec MOD-9 0845ba02273d2bbb
