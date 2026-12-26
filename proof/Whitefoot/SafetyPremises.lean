@@ -341,7 +341,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
   exit's clauses read through (`ExitSources`, #2180); that each write leaves a
-  value (`WriteGives`, #2153, #2154 and #2025 for a row's writes, #2180 and #1995
+  value (`WriteGives`, #2182, #2154 and #2025 for a row's writes, #2180 and #1995
   about a call); and that each value whose measure a relation of the state reads has
   its type (`MeasuresTyped`, #1967).
 - `overlapped`: of an execution that takes a permission, only that no strand is
