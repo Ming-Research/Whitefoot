@@ -485,7 +485,12 @@ def positionsKept : Bool :=
                 (at_.steps.drop a.steps.length).map fun (s : StepR FTy) => s.syms.map (r.val b.before b.frame)).getD false
         | _ => false
 
-/-- `CoversApart` of the running frame, its three clauses. -/
+/-- `Sel.Outside`: what `x` selects lies nowhere below `w`, and is no range of
+its elements. -/
+def outside (w : Place) (x : Sel) : Bool :=
+  (!w.covers x.storage || w == x.storage) && x.base?.all fun b => b != w
+
+/-- `CoversApart` of the running frame, its four clauses. -/
 def coversApart (m : Machine Pt) : Bool :=
   (top m).all fun fr => (r.site fr.point).any fun (fn, i) => (boundaryOf prog fn).any fun self =>
     let covers := (comparedCovers self).filterMap fun (w, c) => match (r.states fn i).resolve c with
@@ -498,7 +503,13 @@ def coversApart (m : Machine Pt) : Bool :=
             (x.places.all fun a => y.base?.all fun b => !a.covers b) &&
             y.places.all fun a => x.base?.all fun b => !a.covers b) &&
         (List.range (p.steps.length + 1)).all fun n => (standing m.store fr.act (p.take n)).all fun z =>
-          y.places.all fun a => !a.covers z.storage)) &&
+          y.places.all fun a => !a.covers z.storage) &&
+      match q.steps.getLast? with
+      | some (.part _ part) => !part.holdsLast ||
+        ((standing m.store fr.act (q.take (q.steps.length - 1))).all fun z => z.base?.isSome ||
+          (List.range (p.steps.length + 1)).all fun n => (p.steps.take n).any StepR.isNamed ||
+            (standing m.store fr.act (p.take n)).all (outside z.storage))
+      | _ => true) &&
     self.row.all fun e => e.cat != .writes || (rootSel m.store fr.act (.refParam e.root)).all fun u =>
       (u.places ++ u.base?.toList).all fun p => match p.root with
         | .constant _ => false

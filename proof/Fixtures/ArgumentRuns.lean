@@ -300,7 +300,8 @@ def Case.argumentStorages (x : Case) (b : Beginning) (m : Machine Pt) : List Pla
 
 /-- What `StorageChangesNamedAt` asks of a step that does not keep a storage,
 of the frame at the head of its strand. -/
-def Case.changeNamed (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) (w : Place) : Bool :=
+def Case.changeNamed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (t : Taken) (p : Nat) (w : Place) :
+    Bool :=
   match t.before.strand? t.src.concerns with
   | none => false
   | some st => match st.pending, st.frames with
@@ -309,17 +310,23 @@ def Case.changeNamed (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) (w :
         | .binding a _ => a == fr.act
         | _ => false
       let returns := ((t.after.strand? st.id).map (·.frames.map (·.act))) == some (rest.map (·.act))
-      own || x.writeNames t.before fr t.before.store w || bs.any fun b => decide (b.index ≤ p) &&
+      let held := match w.root with
+        | .state o => st.reach.holding.contains o
+        | _ => true
+      let on := fun (m : Machine Pt) (g : Frame Pt) =>
+        (running m).any fun y => y.1.id == st.id && y.2.act == g.act && y.2.point == g.point
+      let ran := (ms.take (p + 1)).any fun m => on m fr && x.writeNames m fr t.before.store w
+      held && (own || ran || bs.any fun b => decide (b.index ≤ p) && on b.before b.frame &&
         ((b.act == fr.act && (x.real.supplied fr.point).isSome) ||
           (returns && (rest.head?).any fun g => g.act == b.frame.act)) &&
-        x.writeNames b.before b.frame t.before.store w
+        x.writeNames b.before b.frame t.before.store w)
     | _, _ => false
 
 /-- `StorageChangesNamedAt` of the `p`-th step. -/
-def Case.changesNamed (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) : Bool :=
+def Case.changesNamed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (t : Taken) (p : Nat) : Bool :=
   bs.all fun b => !(decide (b.index ≤ p) && inUse bs (p + 1) t.after b.act) ||
     (x.argumentStorages b t.before).all fun w =>
-      keepsStorage t.before.store t.after.store w || x.changeNamed bs t p w
+      keepsStorage t.before.store t.after.store w || x.changeNamed ms bs t p w
 
 /-- Whether each place the rows, controls and passed values of a step name is
 one its frame may name, the places of `RowsStayLocalIn`. -/
@@ -476,7 +483,7 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("Accepted", x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone),
     ("RealizesCalls", h.all x.controlRealized),
     ("PathsResolveByStep.passed", x.pathsPlain),
-    ("StorageChangesNamedAt", steps.all fun (t, p) => x.changesNamed bs t p),
+    ("StorageChangesNamedAt", steps.all fun (t, p) => x.changesNamed ms bs t p),
     ("StartArgsAreValues", h.all x.startsPassValues),
     ("RowsStayLocalIn", h.all (·.staysLocal x.rows)),
     ("ReferencesKept", x.referencesKept ms bs),
