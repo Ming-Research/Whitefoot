@@ -218,6 +218,7 @@ private theorem of_any {α : Type} {o : Option α} {f : α → Bool} (h : o.any 
   | none => cases h
   | some x => exact ⟨x, rfl, h⟩
 
+omit [TypeSys T] in
 private theorem selected_of {a : CodePath} {q : Place} (h : q ∈ r.placesAt m fr fn i a) :
     ∃ z, r.selectedAt m fr fn i a = some z ∧ q ∈ z.places := by
   have h : q ∈ ((r.selectedAt m fr fn i a).map Sel.places).getD [] := h

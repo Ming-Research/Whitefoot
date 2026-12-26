@@ -521,7 +521,7 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   was passed, the reference the parameter held as the activation was entered.
 - `positions`: a position of a parameter's regions, which the state reads of the
   entry arguments (`frozenIndex`), has the value of the symbol chapter 9's path has
-  there.
+  there, where it has a value.
 - `referents`: what a parameter leads to has the type the parameter's type gives, or
   that of a word of a window's layout, which has no parts; and the values below
   it are whole.
@@ -541,7 +541,7 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
     (rt : Root → Option R.BodyTy) : Prop where
   entered : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d h, st.formal? r = some d →
     a.capture d = some h → m.store.root? (.binding f.act (entryName d.parameter)) = some h
-  positions : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →
+  positions : letI := R.bodyTypes src; ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →
     RegionReads.CoversRead fn.boundary o (RegionReads.positionTerms (R.setting src) d)
       (frozenIndex st a.entry (a.inputs d) d) (w.callVal m f)
   referents : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ x, rootSel m.store f.act (.refParam y) = some x →

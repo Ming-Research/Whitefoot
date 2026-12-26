@@ -201,13 +201,15 @@ def ownKey (self : Boundary T K) (e : Term) : String :=
 
 /-- Two readings give the positions of a path one value each: `eval` reads the terms
 the state names them by, of which `terms` lists all, and `val` the symbols the
-resolved steps have. A name has the symbol's value. Another term may lie below zero,
-where it is no offset. -/
+resolved steps have. A name has the symbol's value, and a literal has a value.
+Another term may lie below zero, where it is no offset, and one that a read gives may
+have no value, where a requirement states nothing of the element there [REL-4]. -/
 def PositionsRead (self : Boundary T K) (terms : List Term) (eval : Term → Option Int) (val : Valuation)
     (steps : List RStep) (ts : List (StepR T)) : Prop :=
   ∀ (i : Nat) (r : RStep) (t : StepR T) (n : String) (s : Sym), steps[i]? = some r → ts[i]? = some t →
     PositionPair r t n s → ∀ e ∈ terms, ownKey self e = n →
-      ∃ z, eval e = some z ∧ (∀ k : Nat, z = k → val s = k) ∧ ∀ x, e = .name x → z = ((val s : Nat) : Int)
+      (e.direct = true → (eval e.norm).isSome = true) ∧ (∀ k : Nat, eval e.norm = some (k : Int) → val s = k) ∧
+        ∀ x, e = .name x → eval e = some ((val s : Nat) : Int)
 
 /-- `PositionsRead` of each path a caller of `self` compares, as it resolves at a point. -/
 def CoversRead [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (terms : List Term)

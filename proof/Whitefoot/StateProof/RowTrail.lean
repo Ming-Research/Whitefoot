@@ -160,7 +160,7 @@ section Formal
 variable {rt : Root → Option T} {S : State σ} {a : ArrivalAt σ} {d : FormalReads} {ty : σ.Ty} {t u : T} {h : Held}
   {x : Sel}
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 /-- The path a region goes the way of, from what the parameter holds. -/
 theorem goes_from {idx : String → Option Int} {r : ObservationPath} {ts : List (StepR T)}
     (goes : Goes σ tc d idx val ty t r ts) (sel : h.sel? = some x) (mode : heldRange h = d.mode.isSome)
