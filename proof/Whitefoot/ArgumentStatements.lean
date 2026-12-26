@@ -67,26 +67,41 @@ def Realization.WindowAt [DecidableEq T] [Code C P] (r : Realization T P) (c : C
     step.windowBase = some t ∧ (r.states fn i).tc.window t = true ∧
     l'.select (r.states fn i).tc (r.val n g) (n.store.recall m.store g.act) g.act (r.targets n g) = some (.one w)
 
+/-- Frame `g` of machine `m₀` made the host call whose outcome strand `s` waits
+for at machine `m`: it ran in `s`, whose step from `m₀` left it at that call.
+The frame has since stood at the point the call goes on at, so only `g` tells
+which node called. -/
+def HostCallMadeAt [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (m₀ : Machine P) (g : Frame P) :
+    Prop :=
+  ∃ (st₀ x st : Strand P) (m₁ : Machine P) (k : Nat) (dest : Place) (writes : List Place) (next : P),
+    RunningFrame c env m₀ s st₀ g ∧ stepBy c env m₀ s = some m₁ ∧ Reaches c env m₁ m ∧
+    m₁.strand? s = some x ∧ x.mode = .host k dest writes next none ∧
+    m.strand? s = some st ∧ st.mode = .host k dest writes next none ∧ st.origin = x.origin
+
 /-- Owed by the reading of a program (#762) and the operations' rows (#1225):
 where a step leaves the window at `w` (`Realization.WindowAt`) a smaller `len` or another `head`, some
 write shown at the step's point (`Realization.WriteShown`) selects `w` or a
 place above it, or is the last or the filled part of the window at `w`
 [WIN-2, OP-10]; or the step returns a result to a place at or above `w`
 [OP-12]. A step is one of a running frame, or the host's production of the
-outcome a strand waits for [HOST-2]. -/
+outcome a strand waits for [HOST-2], whose writes are those of the call: they
+are read at the frame that made it, in its machine (`HostCallMadeAt`), where
+the row named the places. -/
 def LengthFallsWithElements [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   ∀ (m m' : Machine P) (src : StepSource) (s : StrandId) (st : Strand P) (fr : Frame P) (rest : List (Frame P))
-    (w : Place),
+    (m₀ : Machine P) (g : Frame P) (w : Place),
     Reaches c env (Machine.start c) m → stepAt c env m src = some m' → m.strand? s = some st →
-    st.frames = fr :: rest → (src = .strand s ∧ st.pending = [] ∧ st.mode = .run ∨ src = .host s) →
+    st.frames = fr :: rest →
+    (src = .strand s ∧ st.pending = [] ∧ st.mode = .run ∧ m₀ = m ∧ g = fr ∨
+      src = .host s ∧ HostCallMadeAt c env m s m₀ g) →
     ((∃ k k', wordAt m.store w Layout.len = some k ∧ wordAt m'.store w Layout.len = some k' ∧ k' < k) ∨
       ∃ k k', wordAt m.store w Layout.head = some k ∧ wordAt m'.store w Layout.head = some k' ∧ k' ≠ k) →
     r.WindowAt c env m w → (∃ d ∈ fr.dests, d.covers w = true) ∨
-    ∃ fn i a, r.WriteShown prog fr.point fn i a ∧
-      ((∃ q ∈ r.placesAt m fr fn i a, q.covers w = true) ∨
+    ∃ fn i a, r.WriteShown prog g.point fn i a ∧
+      ((∃ q ∈ r.placesAt m₀ g fn i a, q.covers w = true) ∨
         ∃ (a₀ : CodePath) (p : WinPart), (p = .last ∨ p = .filled) ∧
-          a = { a₀ with steps := a₀.steps ++ [.part p] } ∧ w ∈ r.placesAt m fr fn i a₀)
+          a = { a₀ with steps := a₀.steps ++ [.part p] } ∧ w ∈ r.placesAt m₀ g fn i a₀)
 
 /-- A condition on the build's implementations of appendix A's definitions
 [PRE-1, FN-1], read in the paths of the caller: `SuppliedMeets` (`Safety.lean`)

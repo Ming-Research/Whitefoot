@@ -150,7 +150,7 @@ a place a path the body exhibits names (`OverlapAt.places`), a write's a written
 one, and how many under one such a path reaches in the store the access is made
 in (`reachedIn`). -/
 def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false) : Option (Nat × Nat × Nat) := do
-  let m := (checkFrom x.tc x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
+  let m := (checkFrom x.tc {} x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
   let (st, f) ← rootFrame m
   guard (f.point == (1, j))
   let .ok _ evs _ := execRow st.reach (x.low.rowAt f.point f.act) m.store [] | none

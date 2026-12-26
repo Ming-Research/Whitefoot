@@ -1,5 +1,6 @@
 import Fixtures.ComparedCalls
 import Fixtures.HostSteps
+import Whitefoot.ArgumentStatements
 import Whitefoot.CallProof.HostWrites
 import Whitefoot.CallProof.MatchArms
 import Whitefoot.CallProof.Transfers
@@ -92,6 +93,48 @@ example (e : Event) (mem : e ∈ after.trace.toList.drop before.trace.size) (a :
   (hostCallWithinRow Pt env before after [] (.inl steps) e mem a kind).2
 
 end Redirected
+
+/-! ## HOST-2: the node of a host call that waits
+
+While the call waits its frame stands at the point after it, so the frame no
+longer tells which node's row names what the host may write.
+`HostCallMadeAt` gives the frame that made the call. -/
+namespace WaitingCall
+
+def calling : Script := ⟨[[
+  fun a => .finish (.host "fill" [] true (v a "n") [v a "out"] (0, 1)),
+  fun _ => .finish (.ret []) ]]⟩
+
+def frame : Frame Pt := { point := (0, 0), act := ([], 0), origin := [] }
+def strand : Strand Pt := { id := [], frames := [frame] }
+def waiting : Machine Pt := (stepBy calling {} (Machine.start calling) []).getD (Machine.start calling)
+
+theorem steps : stepBy calling {} (Machine.start calling) [] = some waiting :=
+  HostSteps.some_getD (by decide +kernel)
+
+/-- Whether a strand waits for an outcome the host has not produced. -/
+def waits (x : Strand Pt) : Bool :=
+  match x.mode with
+  | .host _ _ _ _ none => true
+  | _ => false
+
+#guard ((waiting.strand? []).bind (·.frames.head?)).map (·.point) == some (0, 1)
+
+theorem made : HostCallMadeAt calling {} waiting [] (Machine.start calling) frame := by
+  have h : (waiting.strand? []).any waits = true := by decide +kernel
+  cases found : waiting.strand? [] with
+  | none => rw [found] at h; cases h
+  | some x =>
+    rw [found] at h
+    have h : waits x = true := h
+    unfold waits at h
+    split at h
+    · rename_i mode
+      exact ⟨strand, x, x, waiting, _, _, _, _, ⟨.refl _, rfl, rfl, rfl, rfl, [], rfl⟩, steps, .refl _,
+        found, mode, found, mode, rfl⟩
+    · cases h
+
+end WaitingCall
 
 /-! ## ERR-2: labels of two kinds
 

@@ -142,7 +142,7 @@ theorem tick_realized : RealizesCalls tickCode tickEnv progT realT := by
       obtain rfl := exec_finish hx
       exact And.intro (resultsTo_nil fun _ hd => by cases hd) (refArgs_one rfl fnT_upd rfl rfl)
   · exact dest_site fnT_main rfl (dest_rows fun _ _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial))
+      RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end)
   · exact dest_site fnT_upd rfl fun _ _ _ _ _ _ _ hrun hx => tick_step hrun hx
   · exact dest_site fnT_upd rfl (dest_rows fun _ _ => RowEnds.finish _ (by exact trivial))
 

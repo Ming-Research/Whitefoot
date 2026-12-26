@@ -55,7 +55,7 @@ def countIn (x : Both) (m : Machine Pt) (f : Frame Pt) (j : Nat) (write : Bool) 
 
 /-- The machine at the step of `f1`'s node `j`. -/
 def machineAt (x : Both) (j : Nat) : Machine Pt :=
-  (checkFrom x.tc x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
+  (checkFrom x.tc {} x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
 
 /-- The counts of the reads, or the writes, of that step's row. -/
 def ofStep (x : Both) (j : Nat := 0) (write : Bool := false) (row : Option EffRow := none) : Option Tally := do

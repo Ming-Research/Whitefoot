@@ -264,7 +264,8 @@ def hostCallEnds (callee : Fn T K) (ctl : Control P) : Prop :=
   (∃ (args : List Owned) (dest : Place) (writes : List Place) (next : P),
     ctl = .host callee.name args callee.boundary.waits dest writes next) ∨
   (callee.boundary.waits = true ∧
-    ∃ (args : List Owned) (status : Held), ctl = .endExecution callee.name args status)
+    ∃ (args : List Owned) (status : Held) (dest : Option Place),
+      ctl = .endExecution callee.name args status dest)
 
 /-- How a call node of `callee`, a function with a definition, ends: a call
 of its entry with one destination for each of its results, or, at a
@@ -394,17 +395,19 @@ binding a start names, which the join of its context writes [WAIT-3]; and a
 host call's destination and the places the host writes through the arguments
 [HOST-3]. An overlap site's join writes the cells its members accumulate,
 which may be places a reference names [PAR-4]; they are not among these, since
-the site is no call node (#1890). A creation, a further handle and the join of
-one context write a binding of their own activation (`controlMatches`), which
-places no close and no input at a node. Unlike `Control.pendingDest`, which
-part L4 reads of its own nodes, this has the places of a host call. -/
+the site is no call node (#1890). A creation, a further handle, an input and
+the join of one context write a binding of their own activation
+(`controlMatches`), which places no close at a node. A host call that ends the
+execution writes nothing at the destination it names. Unlike
+`Control.pendingDest`, which part L4 reads of its own nodes, this has the places
+of a host call. -/
 def Control.callWrites : Control P → List Place
   | .call _ _ dests _ => dests
   | .start _ _ dest _ _ => dest.toList
   | .host _ _ _ dest writes _ => dest :: writes
   | .goto _ | .ret _ | .tail _ _ _ | .join _ | .joinOne _ _ | .overlap _ _ _ | .create _ _ _ _ _
   | .share _ _ _ | .close _ _ _ | .scopeExit _ _ _ | .atomicBegin _ _ _ | .atomicEnd _ | .input _ _
-  | .endExecution _ _ _ => []
+  | .endExecution _ _ _ _ => []
 
 /-- The integer a call or a start passes for a by-value argument is the value
 of the name the argument has in the caller's paths [EFF-2, FN-1]: at a running
@@ -444,7 +447,8 @@ def RefArgsRealized (prog : Prog T K) (places : CodePath → List Place) (site :
 `places` naming each path's machine places at the step: at a call node, a
 call's or a start's destinations and reference arguments, and a host call's
 destination and the places the host may write, those of its substituted
-row's write entries (`hostWritePlaces`) [HOST-3]; at a self-tail transfer,
+row's write entries (`hostWritePlaces`) [HOST-3], and the destination of one
+that ends the execution, which is never written; at a self-tail transfer,
 its reference arguments. -/
 def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (act : ActId) (node : NodeView T)
     (contrib : List PathAccess) (ctl : Control P) : Prop :=
@@ -457,6 +461,7 @@ def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (ac
     ResultsTo places act contrib [dest] ∧
       ∀ g, prog.fn? site.callee = some g →
         writes = hostWritePlaces places ((g.boundary.substRow site.args).map (·.access))
+  | .call _ _, .endExecution _ _ _ dest => ResultsTo places act contrib dest.toList
   | .tail site _, .tail _ args _ => RefArgsRealized prog places site args
   | _, _ => True
 
@@ -579,7 +584,7 @@ def Control.continuations : Control P → List P
   | .atomicEnd next => [next]
   | .host _ _ _ _ _ next => [next]
   | .input _ next => [next]
-  | .endExecution _ _ _ => []
+  | .endExecution _ _ _ _ => []
 
 /-- The entries of an overlapped run's members; no other control has one. -/
 def Control.memberEntries : Control P → List P
