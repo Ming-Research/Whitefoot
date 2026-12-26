@@ -84,8 +84,8 @@ before it. -/
 def localReads {σ : StateSetting} (pts : List (SPt × Into σ SPt)) : List (ReadSite σ) :=
   pts.filterMap fun (_, into) =>
     match into with
-    | .invariant p acts inv _ => some { input := (p, acts), clauses := [.rel inv.rel],
-                                      steps := inv.certificate.getD [] }
+    | .invariant p acts inv _ =>
+      some { input := (p, acts), clauses := [.rel inv.rel], steps := inv.certificate.getD [] }
     | _ => none
 
 /-- A header supplies a version for each written root whose binding it does

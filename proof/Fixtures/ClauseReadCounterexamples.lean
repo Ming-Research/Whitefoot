@@ -22,8 +22,9 @@ what its statement needs to say so:
   `StateCounterexamples.ConsumedHeader`: the obligations of the invariant are
   derived, and what it reads holds no value.
 - `Listing`: the premise that the body lists those reads. It fails of the body
-  that lists none and of one that leaves out what a certificate's step reads,
-  and asks for the reads of a range clause too.
+  that lists none, of one that leaves out what a certificate's step reads, and
+  of one that lists a read before the ends of scopes it comes after. It asks for
+  the reads of a range clause too.
 - `Counts`: the premise that a range's count is a `u64`.
 -/
 
@@ -472,6 +473,95 @@ theorem holds_with_step :
 #guard ([ProofUse.scaled "n" .le (.deref (.name "r")) (.name "b"), .named "kept" [.name "k", .deref (.name "r")]].map
     fun s => s.readUses.map fun u => (u.root, u.selection.isSome)) ==
   [[("n", false), ("r", true), ("b", false)], [("k", false), ("r", true)]]
+
+-- The site read from an invariant's point of the symbolic code has the reads of
+-- its certificate's step after those of its relation, and those of the relation
+-- alone where it has no certificate.
+def certified : LocalInvariant :=
+  { name := "low", rel := .cmp .eq (.name "x") (.name "x"),
+    certificate := some [.cmp .le (.deref (.name "r")) (.lit 64 false 3)] }
+
+def usesOf (inv : LocalInvariant) : List (List (String × Bool)) :=
+  (localReads [(SPt.of next, (.invariant (SPt.of start) [] inv "low" : Into cx SPt))]).map fun r =>
+    r.readUses.map fun u => (u.root, u.selection.isSome)
+
+#guard usesOf certified == [[("x", false), ("x", false), ("r", true)]]
+#guard usesOf { certified with certificate := none } == [[("x", false), ("x", false)]]
+
+/-! The invariant of `InBody.twoBlocks`, on the edge from node 4 to node 5: it
+is read once the inner block's `t` has left scope and before the outer block's
+`k` does. The body has to list the read there: listed before both ends, where
+the reference is still valid, it does not meet the premise. -/
+
+def last : SourcePt := { fn := "f", pos := [4] }
+def after : SourcePt := { fn := "f", pos := [5] }
+
+def betweenEdge : Arrive cx :=
+  { src := last, choice := none,
+    reads := [{ input := (SPt.of last, [.leave "t"]),
+                clauses := [.rel (.cmp .eq (.deref (.name "r")) (.deref (.name "r")))] }] }
+
+def betweenCode : SrcCode cx :=
+  { table := [], nexts := [], order := [], arrivals := [((last, after), [betweenEdge])] }
+
+/-- The body with the read listed at node 4 after the ends of `n` scopes. -/
+def endsBefore (n : Nat) : Lowered := InBody.listing InBody.twoBlocks 4 [{ place := via "r", left := n }]
+
+theorem gone_between : betweenEdge.goneBy 0 = ["t"] := rfl
+
+theorem holds_between :
+    InvariantReadsListed betweenCode (fun _ => some named) [] nodeOf (endsBefore 1).prog := by
+  refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
+  obtain rfl := List.mem_singleton.1 he
+  obtain rfl := List.mem_singleton.1 ha
+  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  match i with
+  | i + 1 => simp [betweenEdge] at hr
+  | 0 =>
+    obtain rfl := Option.some.inj hr
+    intro st hst u hu _ x hx _
+    cases hst
+    have hu' : u ∈ [through, through] := hu
+    have : u = through := by simpa using hu'
+    subst this
+    have at_ : (named.applyAll [.leave "t"]).names.lookup "r" = some "r" := by decide
+    obtain rfl := Option.some.inj (at_.symm.trans hx)
+    refine Or.inr ⟨0, 4, _, _, { place := via "r", left := 1 }, rfl, rfl, rfl, List.mem_singleton.2 rfl, rfl,
+      Or.inr ⟨[["t"], ["k"]], rfl, ?_, ?_⟩⟩
+    · show ∀ xs ∈ [["t"]], ∀ x ∈ xs, x ∈ ["t"]
+      decide
+    · show ∀ xs ∈ [["k"]], ∀ x ∈ xs, x ∉ ["t"]
+      decide
+
+theorem fails_before_both :
+    ¬ InvariantReadsListed betweenCode (fun _ => some named) [] nodeOf (endsBefore 0).prog := by
+  intro h
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) betweenEdge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
+    through (List.mem_cons_self) (by intro b hb; cases hb) "r" (by decide) (by intro e; cases e)
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, judged⟩
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    obtain rfl := Option.some.inj hn
+    cases mem
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    obtain rfl := Option.some.inj hn
+    obtain rfl := List.mem_singleton.1 mem
+    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, -, still⟩
+    · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
+    · have same : scopes = [["t"], ["k"]] := by
+        have e := Option.some.inj hs
+        injection e with e
+        exact e.symm
+      subst same
+      have out : "t" ∉ betweenEdge.goneBy 0 := still ["t"] List.mem_cons_self "t" List.mem_cons_self
+      rw [gone_between] at out
+      exact out List.mem_cons_self
+
+-- So the read through the ended reference is refused under the listing the
+-- premise asks for, and only the other one would accept it.
+#guard InBody.rules (endsBefore 1) == [("REF-2", 4)]
+#guard InBody.ok (endsBefore 0)
 
 /-- `forall kept(k in 0_u64..n^): r^[k] == b`. -/
 def ranged : Stated := .range {
