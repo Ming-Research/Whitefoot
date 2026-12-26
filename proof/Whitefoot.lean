@@ -132,6 +132,7 @@ import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
+import Whitefoot.StateProof.Fits
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Writes.Observations
@@ -987,6 +988,8 @@ import Whitefoot.ObligationProblem.MeasureProof
 import Whitefoot.ObligationProblem.Interp
 import Whitefoot.ObligationProblem.KeptProof
 import Whitefoot.ObligationProblem.HeaderProof
+import Whitefoot.ObligationProblem.ZoneProof
+import Whitefoot.ObligationProblem.WindowProof
 import Whitefoot.ObligationProblem.ModelProof
 import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.ObligationProblem.FactProof
@@ -1400,6 +1403,7 @@ import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 
