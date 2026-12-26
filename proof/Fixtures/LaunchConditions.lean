@@ -15,7 +15,8 @@ what they separate is one slot (`wrongJudges_refused`, `wrongJudges_unsound`).
 Of two reference parameters that the row alone tells apart, `a.next` and
 `b[i]`, the third holds in a store where `i` is below the length of the one
 window both name (`rowApart_widened`), and not in one where `b` holds slots at
-or after it (`beyondLength_refused`).
+or after it (`beyondLength_refused`). A place that names selected entries of a
+map stands for their length too (`entriesHeld`).
 -/
 
 namespace Probe.LaunchConditions
@@ -107,9 +108,9 @@ def standsB (l : Loc Nat) : Bool :=
   l.heldAt (r.cells f.point) v m₀.store f.act (r.targets m₀ f) &&
     l.targetHeld (r.cells f.point) v m₀.store f.act (r.targets m₀ f)
 
-/-- The machine places a location selects at a launch. -/
+/-- The machine places a location stands for at a launch. -/
 def placesB (l : Loc Nat) : List Place :=
-  ((l.select (r.cells f.point) v m₀.store f.act (r.targets m₀ f)).map Sel.places).getD []
+  ((l.select (r.cells f.point) v m₀.store f.act (r.targets m₀ f)).map Sel.reach).getD []
 
 variable {r m₀ f v}
 
@@ -354,7 +355,7 @@ def sameWindow : Machine Unit := paramMachine 2 (.ref (Place.binding ([], 0) "x"
 /-- `b` holds all three slots of the window, of which one is filled. -/
 def beyondLength : Machine Unit :=
   let x := Place.binding ([], 0) "x"
-  paramMachine 1 (.range x [slot x 0, slot x 1, slot x 2])
+  paramMachine 1 (.range x.run [slot x 0, slot x 1, slot x 2])
 
 -- Only the row's answer separates the two, and the judges answer so.
 #guard paramState.pr (.apart aNext bAt)
@@ -395,6 +396,23 @@ theorem beyondLength_refused : ¬WidenedApartHoldsAt paramJudges (paramReading 2
   unfold LaunchReading.Holds at apart
   revert apart
   decide +kernel
+
+/-! ## The length of selected entries -/
+
+/-- `b` holds one selected entry of what `x` names. -/
+def entriesHeld : Machine Unit :=
+  let x := Place.binding ([], 0) "x"
+  paramMachine 2 (.range x.keyedBase [slot x 0])
+
+/-- Where a map keeps the number 1, the length of one selected entry. -/
+def lengthOne : Place := (Place.binding ([], 0) "x").below [Layout.lengths, 1]
+
+-- The place `b` of a member's view covers a read of `b.len` where `b` holds
+-- selected entries, though no entry covers it; an ordinary range has no such place.
+#guard standsB (paramReading 0) entriesHeld paramFrame (paramVal 0) (.path b)
+#guard (placesB (paramReading 0) entriesHeld paramFrame (paramVal 0) (.path b)).any (·.covers lengthOne)
+#guard !(slot (Place.binding ([], 0) "x") 0).covers lengthOne
+#guard !(placesB (paramReading 0) beyondLength paramFrame (paramVal 0) (.path b)).any (·.covers lengthOne)
 
 /-! ## A loop-header summary, and a step below a part -/
 

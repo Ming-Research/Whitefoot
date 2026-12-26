@@ -9,14 +9,15 @@ import Whitefoot.SideSymbols
 file gives the one reading the composition uses (`launchDenotes`), in two
 parts. The containers of a place, an array say, are selected in the store of
 the launching machine, a last `next` or `last` standing for what a call may
-reach (`Loc.duringCall`) [PAR-1, WIN-2]. The offsets of the place have the
-values that the member which makes the access gives them in its own run from
-the launch (`LaunchReading.value`): the binder of its iteration and what it
-computes from it have no value at the launch [PAR-2]. A member that is a call
-computes none, so its places are read at the launch alone
-(`launchDenotes_ofLaunch`). `ContextPremises` states with this reading both
-that each access of a member is covered and that what the judges separate is
-apart.
+reach (`Loc.duringCall`) [PAR-1, WIN-2], and selected entries of a map for the
+map's numbers too, where their length is (`Sel.reach`) [REF-4]. The offsets of
+the place have the values that the member which makes the access gives them in
+its own run from the launch (`LaunchReading.value`): the binder of its
+iteration and what it computes from it have no value at the launch [PAR-2]. A
+member that is a call computes none, so its places are read at the launch
+alone (`launchDenotes_ofLaunch`). `ContextPremises` states with this reading
+both that each access of a member is covered and that what the judges separate
+is apart.
 
 Two members may name one offset and give it two values, so the judgment
 compares their places with each side's symbols renamed (`side`), under one
@@ -121,9 +122,10 @@ structure Stands (v : Valuation) (l : Loc T) : Prop where
   held : l.heldAt (r.cells f.point) v m₀.store f.act (r.targets m₀ f) = true
   target : l.targetHeld (r.cells f.point) v m₀.store f.act (r.targets m₀ f) = true
 
-/-- A location selects machine place `x` in the launch's store. -/
+/-- A location selects machine place `x` in the launch's store, or `x` holds
+the map's numbers beside the entries it selects (`Sel.reach`). -/
 def Selects (v : Valuation) (l : Loc T) (x : Place) : Prop :=
-  ∃ sel, l.select (r.cells f.point) v m₀.store f.act (r.targets m₀ f) = some sel ∧ x ∈ sel.places
+  ∃ sel, l.select (r.cells f.point) v m₀.store f.act (r.targets m₀ f) = some sel ∧ x ∈ sel.reach
 
 /-- A question of the judgment is true in the launch's store. -/
 def Holds (v : Valuation) (q : Query T) : Prop :=
@@ -133,10 +135,10 @@ end LaunchReading
 
 /-- What place `q` of a view stands for, for member `k`, at machine `m₀`,
 whose frame `f` launches the site: the machine places the location `q` names
-at the launch's point selects in `m₀`'s store, with a last `next` as `free`
-and a last `last` as `filled` (`Loc.duringCall`), its symbols having the values
-the member's own run gives them where it makes the access. The member lists
-`q`, and the location stands there. -/
+at the launch's point selects in `m₀`'s store (`Selects`), with a last `next` as
+`free` and a last `last` as `filled` (`Loc.duringCall`), its symbols having the
+values the member's own run gives them where it makes the access. The member
+lists `q`, and the location stands there. -/
 def launchDenotes (r : LaunchReading P Q T) : Machine P → Frame P → Nat → Q → Place → Prop :=
   fun m₀ f k q x => (r.views f.point).Lists k q ∧
     ∃ l v, r.loc f.point q = some l ∧ r.value m₀ f k q v ∧ r.Stands m₀ f v l.duringCall ∧

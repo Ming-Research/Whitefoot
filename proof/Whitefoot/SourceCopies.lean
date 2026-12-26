@@ -198,6 +198,20 @@ private theorem plain_count {k : Held → Row P} (hk : ∀ h : Held, h.Plain →
   · exact hk _ (owned_plain _)
   · exact .outside _
 
+private theorem plain_entries {k : Place → List Place → Row P}
+    (hk : ∀ q ks, q.outsideCopies = true → (∀ p ∈ ks, p.outsideCopies = true) → RowPlain (k q ks)) {h : Held}
+    (hh : h.Plain) : RowPlain (withEntriesLength k h) := by
+  cases h with
+  | owned v => exact .outside _
+  | ref q ks => exact .outside _
+  | range b es ks =>
+    obtain ⟨m, keyed⟩ := b
+    cases keyed with
+    | false => exact .outside _
+    | true =>
+      exact hk _ _ (Place.plain_of_root (p := m) rfl (hh m (range_places.mpr (.inr (.inl rfl)))))
+        fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
+
 private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {scope : List (String × String)}
     (hs : ScopePlain scope) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h : Held, h.Plain → RowPlain (k h)) →
@@ -229,13 +243,21 @@ private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {s
       · exact place _ _ fun q hq => .consume hq hk
       · rename_i p _
         cases runBorrow? p with
-        | none => exact place _ _ fun q hq => hk _ (ref_plain hq)
+        | none =>
+          dsimp only
+          split
+          · split
+            · exact place _ _ fun q hq => .read hq fun h hh =>
+                plain_entries (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
+            · exact .outside _
+          · exact place _ _ fun q hq => hk _ (ref_plain hq)
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _
           | exact place _ _ fun q hq => .read hq hk
           | exact place _ _ fun q hq => .read (Place.plain_of_root (p := q) rfl hq) hk
           | exact place _ _ fun q hq => .read hq fun h _ => plain_count hk h
+          | exact place _ _ fun q hq => .read hq fun h hh => plain_entries (fun _ _ hm _ => .read hm hk) hh
           | exact place _ _ fun _ _ => hk _ (owned_plain _)
           | exact runOf _ _ fun h _ => plain_count hk h
           | split
@@ -1058,11 +1080,13 @@ private theorem memberCallRow_plain (rd : ReaderNames prm src) (pt : SourcePt) (
     have hp := posInfo_plain (fnOf rd.source fn) info
     split
     · split
-      · rename_i called
-        obtain ⟨c, hc, called⟩ := Option.bind_eq_some_iff.mp called
-        have cc := kid hp.stmt (List.mem_of_mem_head? (Option.mem_def.mpr hc))
-        exact plain_callRow hp.scope (call rd.source called (single cc)) noDests
       · exact .outside _
+      · split
+        · rename_i called
+          obtain ⟨c, hc, called⟩ := Option.bind_eq_some_iff.mp called
+          have cc := kid hp.stmt (List.mem_of_mem_head? (Option.mem_def.mpr hc))
+          exact plain_callRow hp.scope (call rd.source called (single cc)) noDests
+        · exact .outside _
     · exact .outside _
 
 end SourceCopies

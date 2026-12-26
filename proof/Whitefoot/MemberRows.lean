@@ -19,12 +19,6 @@ bindings: those declared outside end in the strand that launched it.
 
 namespace Kernel
 
-/-- Phase after an overlap member's last step, which is no phase of the
-source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
-member returns to the machine, which resumes the site only after all the
-members have returned. -/
-def memberReturnPhase : Nat := 10
-
 namespace MemberAt
 
 variable (w : MemberAt) (own : ActId)
@@ -45,7 +39,7 @@ def place (p : Place) : Place :=
 def held : Held → Held
   | .owned v => .owned v
   | .ref p ks => .ref (w.place own p) (ks.map (w.place own))
-  | .range b es ks => .range (w.place own b) (es.map (w.place own)) (ks.map (w.place own))
+  | .range b es ks => .range ⟨w.place own b.toPlace, b.keyed⟩ (es.map (w.place own)) (ks.map (w.place own))
 
 def args (as : List (String × Held)) : List (String × Held) := as.map fun a => (a.1, w.held own a.2)
 

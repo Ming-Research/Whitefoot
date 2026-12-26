@@ -459,7 +459,7 @@ the loop's header with the range they run over. -/
 def loopLaunchPhase : Nat := 19
 
 /-- The first point of a member that is a call the site's own strand reaches:
-it keeps the caller for operand selection alone. -/
+it keeps the caller, in whose activation its operands are selected. -/
 def SourceSite.entry (s : SourceSite) (caller : ActId) (p : SPos) : SourcePt :=
   { fn := s.fn, pos := p, caller := some (.call caller) }
 
@@ -550,17 +550,22 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
 
 /-- Evaluate a member's call in the saved caller's activation. Its
 continuation returns from the member and leaves the source edge to the
-starter. -/
+starter. As at the launch (`siteMember`), a statement that moves a part of a
+binding is refused. -/
 def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) : Row SourcePt :=
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
   | none => .outside whyNormalExit
   | some pi =>
     if pi.stmt.prod == "expr_stmt" then
-      match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
-      | some (g, args) =>
-        let resume := pi.next.map fun _ => { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }
-        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
-      | none => .outside "a member with no call of a function of the source"
+      match partMove? pi.scope pi.stmt with
+      | some _ => .outside "a member that moves a part of a binding"
+      | none =>
+        match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
+        | some (g, args) =>
+          let resume := pi.next.map fun _ =>
+            { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+          callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
+        | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
 /-- The header of a counted loop that is a site: it reads the binder and the
@@ -629,11 +634,12 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
   | some s => siteRow c.base.params c.base.source s pt act
   | none =>
     match pt.caller with
-    | none =>
-      if pt.phase == memberReturnPhase && c.inRun pt.fn pt.pos then .finish (.ret [])
-      else c.plainRow pt act
+    | none => c.plainRow pt act
     | some (.call caller) =>
-      if pt.phase == 0 && c.inRun pt.fn pt.pos then memberCallRow c.base.params c.base.source pt caller
+      if c.inRun pt.fn pt.pos then
+        if pt.phase == memberReturnPhase then .finish (.ret [])
+        else if pt.phase == 0 then memberCallRow c.base.params c.base.source pt caller
+        else sourceRowOf c.base.params c.base.source posInfo pt act
       else sourceRowOf c.base.params c.base.source posInfo pt act
     | some (.member w) =>
       if c.hasMember w then
@@ -666,17 +672,19 @@ theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : R
     cases role : pt.caller with
     | none =>
       simp only [SiteCode.rowAt, site, role]
-      split
-      · exact ret
-      · exact plain role
+      exact plain role
     | some role' =>
       cases role' with
       | call a =>
         simp only [SiteCode.rowAt, site, role]
         split
         · rename_i here
-          simp only [Bool.and_eq_true, beq_iff_eq] at here
-          exact call a role here.1 here.2
+          split
+          · exact ret
+          · split
+            · rename_i entry
+              exact call a role (beq_iff_eq.mp entry) here
+            · exact source
         · exact source
       | member w =>
         simp only [SiteCode.rowAt, site, role]

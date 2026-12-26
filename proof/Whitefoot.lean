@@ -250,6 +250,7 @@ import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.SourceNames
 import Whitefoot.SourceViews
+import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness

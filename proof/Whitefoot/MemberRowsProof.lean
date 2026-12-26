@@ -67,8 +67,9 @@ theorem held_plain {h : Held} (plain : h.Plain) : (w.held own h).Plain := by
     intro p hp
     rcases range_places.mp hp with hp | rfl | hp
     · exact places_plain w own (fun k hk => plain k (range_places.mpr (.inl hk))) p hp
-    · rw [place_outside]
-      exact plain b (range_places.mpr (.inr (.inl rfl)))
+    · show (w.place own b.toPlace).outsideCopies = true
+      rw [place_outside]
+      exact plain b.toPlace (range_places.mpr (.inr (.inl rfl)))
     · exact places_plain w own (fun k hk => plain k (range_places.mpr (.inr (.inr hk)))) p hp
 
 /-- The names a control binds its arguments to, and a guard's words. -/
