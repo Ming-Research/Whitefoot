@@ -1,0 +1,43 @@
+name: tmp-2071-probe
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version > /dev/null
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: none-${{ github.sha }}
+          restore-keys: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        working-directory: proof
+        run: |
+          timeout 900 lake build +Fixtures.KeptProbeDefs > "$RUNNER_TEMP/build.txt" 2>&1 || { grep -v '^✔' "$RUNNER_TEMP/build.txt" | cut -c1-600 | tail -80; exit 1; }
+          tail -2 "$RUNNER_TEMP/build.txt"
+      - name: Ask
+        working-directory: proof
+        run: |
+          for f in KeptAsk0 KeptAsk1 KeptProbe0 KeptProbe1 KeptProbe2; do
+            ( a=$(date +%s); timeout 700 lake lean Fixtures/$f.lean > "$RUNNER_TEMP/$f.txt" 2>&1; echo "$f exit $? after $(($(date +%s) - a)) s" >> "$RUNNER_TEMP/$f.txt" ) &
+          done
+          wait
+          for f in KeptAsk0 KeptAsk1 KeptProbe0 KeptProbe1 KeptProbe2; do echo "=== $f"; cut -c1-6000 "$RUNNER_TEMP/$f.txt" | head -150; done
+      - name: Proofs
+        working-directory: proof
+        run: |
+          timeout 900 lake build +Whitefoot.ObligationProblem.ValuesProof > "$RUNNER_TEMP/proof.txt" 2>&1 || true
+          grep -v '^✔' "$RUNNER_TEMP/proof.txt" | cut -c1-900 | tail -150
