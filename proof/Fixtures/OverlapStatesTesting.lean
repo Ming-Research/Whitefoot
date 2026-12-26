@@ -148,8 +148,8 @@ def part (what : String) (extra calls : List String) (first : Nat) : List String
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- The run of a loop that sets `pair.left`, where its header lists
-`pair.right` instead: `drifted` has to find it, and nothing without the
-change. -/
+`pair.right` instead: `drifted` itself has to report a version, whatever
+`Subject.failures` says of the steps, and nothing without the change. -/
 def partControl : List String :=
   match DeclaredPlaces.treeOf (partText ["set p^.pair.left = i;"] outside) with
   | none => ["the source has no tree"]
@@ -161,7 +161,9 @@ def partControl : List String :=
       (q, match i with | .header e acts h => .header e acts (other h) | i => i) }
     let wrong := { S with F := { S.F with sym }, states := Kernel.statesOf sym srcDerives }
     (if (drifted S).isEmpty then [] else ["the header as it is drifts"]) ++
-      if (drifted wrong).isEmpty && wrong.failures.isEmpty then ["a header that lists the other field goes unnoticed"] else []
+      if (drifted wrong).isEmpty then
+        [s!"no version is said to drift under a header that lists the other field; the steps say {wrong.failures}"]
+      else []
 
 #eval show IO Unit from do
   unless partControl.isEmpty do throw (IO.userError ("\n".intercalate partControl))
