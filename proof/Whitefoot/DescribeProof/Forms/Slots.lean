@@ -53,6 +53,37 @@ structure Past (strand : Strand SourcePt) (x : String) (row : Row SourcePt) (acc
   entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a
   emptied : Emptied (.binding f.readAct x) a.store s0
 
+/-- The record of the taking of a value out of the slot of the binding `x`. -/
+abbrev takenRecord (act : ActId) (x : String) : RowEvent :=
+  .access { kind := .consume, place := Place.binding act x } none
+
+/-- The record of the slot's taking changes which references are valid nowhere. -/
+theorem taken_valid {strand : Strand SourcePt} {row : Row SourcePt} (free : SlotFree R src m f strand x)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc) (q : Root) :
+    Kernel.refValid (m.emit s ((acc ++ [takenRecord f.readAct x]).map RowEvent.toEvKind)).trace q =
+      Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace q := by
+  refine valid_records_apart (x := .binding f.readAct x) (r := q) [takenRecord f.readAct x] (fun ev mem => ?_)
+    (unreferred_emit free.trace (free.records _ _ _ path)) fun q ts b mem => ?_
+  · rw [List.mem_singleton.1 mem]
+    exact .inr rfl
+  · cases List.mem_singleton.1 mem
+
+/-- The strand's row past the taking of a value out of its slot. -/
+theorem Stood.taken {strand : Strand SourcePt} {k : Held → Row SourcePt} (free : SlotFree R src m f strand x)
+    (stood : Stood R src m s f st0 strand (.consume (Place.binding f.readAct x) k) acc done a) {h : Held} {t : Store}
+    (move : RowAdvance strand.reach (.consume (Place.binding f.readAct x) k) a.store
+      { kind := .consume, place := Place.binding f.readAct x } [takenRecord f.readAct x] (k h) t)
+    (is : t = a.store.setRoot (.binding f.readAct x) none) :
+    Past R src m s f st0 strand x (k h) (acc ++ [takenRecord f.readAct x]) done a t where
+  path := .step stood.path move
+  valid := fun r mem => (stood.valid r mem).trans (taken_valid free stood.path (.binding f.readAct r.1)).symm
+  entries := fun r mem =>
+    (stood.entries r mem).trans (taken_valid free stood.path (.binding f.readAct (entryName r.1))).symm
+  emptied := by
+    rw [is]
+    exact ⟨⟨fun r ne => Store.root?_setRoot_other _ _ ne, fun _ _ _ => Iff.rfl⟩,
+      .inl (Store.root?_setRoot_self _ _ _)⟩
+
 /-- The taking of a value out of its slot. -/
 theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k : Held → Row SourcePt} {Site : Prop}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (free : SlotFree R src m f strand x)
@@ -93,29 +124,7 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
               { kind := .consume, place := Place.binding f.readAct x }
               [.access { kind := .consume, place := Place.binding f.readAct x } none] (k h) t :=
             .consume (mark := false) (by rw [same]) hd hg hp
-          have same_ : ∀ q, Kernel.refValid (m.emit s
-              ((acc ++ [RowEvent.access { kind := .consume, place := Place.binding f.readAct x } none]).map
-                RowEvent.toEvKind)).trace q =
-              Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace q := fun q =>
-            valid_records_apart _ (fun ev mem' => (by
-              rw [List.mem_singleton.1 mem']
-              exact .inr rfl)) (unreferred_emit free.trace (free.records _ _ _ stood.path)) fun q ts b mem' => by
-                cases List.mem_singleton.1 mem'
-          have valid : ValidAs m s f.readAct
-              (acc ++ [RowEvent.access { kind := .consume, place := Place.binding f.readAct x } none])
-              (st0.applyAll done) a := fun r mem => (stood.valid r mem).trans (same_ (.binding f.readAct r.1)).symm
-          have entries : EntriesValidAs m s f.readAct
-              (acc ++ [RowEvent.access { kind := .consume, place := Place.binding f.readAct x } none])
-              (st0.applyAll done) a := fun r mem =>
-            (stood.entries r mem).trans (same_ (.binding f.readAct (entryName r.1))).symm
-          have rest := rest h t (acc ++ [.access { kind := .consume, place := Place.binding f.readAct x } none]) hg {
-            path := .step stood.path move
-            valid
-            entries
-            emptied := by
-              rw [is]
-              exact ⟨⟨fun r ne => Store.root?_setRoot_other _ _ ne, fun _ _ _ => Iff.rfl⟩,
-                .inl (Store.root?_setRoot_self _ _ _)⟩ }
+          have rest := rest h t _ hg (stood.taken free move is)
           refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
             simp only [execRow, same, hd, hg, hp, Bool.false_eq_true, ↓reduceIte] at eq
           · exact rest.1 t' events c eq
