@@ -2046,7 +2046,7 @@ fn wide_value(fields: &str, function: &str) -> String {
 }
 
 /// An integer after the first 512 of a joined value has no bound [STATE-4], so
-/// the product of one that is at most 7 in each input is open. The repair
+/// the square of one that is at most 7 in each input is open. The repair
 /// names it and says why; bound to a binding of its own before the branches
 /// join, its product is accepted. The inputs are elements of two arrays, since
 /// the active checker, which decides the guard's redundancy, bounds the
@@ -2063,21 +2063,21 @@ pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
         };
         RepairPair {
             name: "draft-source-past-the-bounded-parts.wf",
-            rejected: leak("value", "  let product = value.last * 1000_u64;\n  return product;\n"),
+            rejected: leak("value", "  let product = value.last * value.last;\n  return product;\n"),
             rule: "OP-17",
             sentences: &[
                 "]: UnprovedObligation\n",
-                "\n  obligation: value.last *defined 1000_u64\n",
+                "\n  obligation: value.last *defined value.last\n",
                 "\n  disposition: Unproved\n",
-                "\n  mechanical_fix: guard `value.last * 1000_u64` with `if value.last *defined 1000_u64 { ... }`, so that it is reached only where `value.last *defined 1000_u64` holds; or bind `value.last` on its own before the branches join, give that binding its value in each branch and use it in place of `value.last` in `value.last * 1000_u64`, since `value.last` comes after the first 512 integers and lengths of the value the branches join and the join gives it no bound\n",
+                "\n  mechanical_fix: guard `value.last * value.last` with `if value.last *defined value.last { ... }`, so that it is reached only where `value.last *defined value.last` holds; or bind `value.last` on its own before the branches join, give that binding its value in each branch and use it in place of `value.last` in `value.last * value.last`, since `value.last` comes after the first 512 integers and lengths of the value the branches join and the join gives it no bound\n",
             ],
             repaired: Box::leak(
                 vec![
                     leak(
                         "value",
-                        "  if value.last *defined 1000_u64 {\n    let product = value.last * 1000_u64;\n    return product;\n  }\n  return 0_u64;\n",
+                        "  if value.last *defined value.last {\n    let product = value.last * value.last;\n    return product;\n  }\n  return 0_u64;\n",
                     ),
-                    leak("last", "  let product = last * 1000_u64;\n  return product;\n"),
+                    leak("last", "  let product = last * last;\n  return product;\n"),
                 ]
                 .into_boxed_slice(),
             ),
@@ -2108,13 +2108,13 @@ fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
     };
     let within = fix(
         "  last: u64;\n  many: Manyi;\n",
-        &format!("{}  let product = value.last * 1000_u64;\n  return product;\n", set("10000000000000000000_u64")),
+        &format!("{}  let product = value.last * value.last;\n  return product;\n", set("10000000000000000000_u64")),
     );
-    assert!(within.contains("guard `value.last * 1000_u64`"), "{within}");
+    assert!(within.contains("guard `value.last * value.last`"), "{within}");
     assert!(!within.contains("on its own before the branches join"), "{within}");
     let bound = fix(
         "  many: Manyi;\n  last: u64;\n",
-        &format!("{}  let taken = value.last;\n  let product = taken * 1000_u64;\n  return product;\n", set("7_u64")),
+        &format!("{}  let taken = value.last;\n  let product = taken * taken;\n  return product;\n", set("7_u64")),
     );
     assert!(bound.contains("` on its own before the branches join"), "{bound}");
 }

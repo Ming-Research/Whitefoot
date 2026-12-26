@@ -1000,12 +1000,14 @@ impl<'unit> Checker<'_, 'unit> {
         scrutinee: &super::super::TypedExpression,
     ) -> Result<(Vec<CheckedMatchBinder>, Vec<CheckedProjectedDrop>), CheckStop> {
         let mode = scrutinee.mode;
-        let written = if let Some(list) = self
+        let list = self
             .types
             .declarations
             .tree
-            .first_child_with(arm, Production::FieldbindList)?
-        {
+            .first_child_with(arm, Production::FieldbindList)?;
+        // [GRAM-8] the binder list whose names fail is the rejection's site.
+        let site = list.unwrap_or(arm);
+        let written = if let Some(list) = list {
             self.types
                 .declarations
                 .tree
@@ -1040,13 +1042,13 @@ impl<'unit> Checker<'_, 'unit> {
                 return self
                     .types
                     .declarations
-                    .invalid_match_fields(variant, written);
+                    .invalid_match_fields(variant, site);
             };
             if offset > 0 && !rest {
                 return self
                     .types
                     .declarations
-                    .invalid_match_fields(variant, written);
+                    .invalid_match_fields(variant, site);
             }
             covered.extend(cursor..cursor.saturating_add(offset));
             let index = cursor + offset;
@@ -1132,7 +1134,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if cursor < variant.fields.len() {
             if !rest {
-                return self.types.declarations.invalid_match_fields(variant, arm);
+                return self.types.declarations.invalid_match_fields(variant, site);
             }
             covered.extend(cursor..variant.fields.len());
         }

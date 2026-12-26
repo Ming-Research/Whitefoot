@@ -362,7 +362,7 @@ impl<'unit> Checker<'_, 'unit> {
             if self.types.declarations.identifier(field)? != parameter.name {
                 return self.types.declarations.issue_node(
                     self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
-                    field,
+                    node,
                     self.invalid_named_arguments(signature, node)?,
                 );
             }

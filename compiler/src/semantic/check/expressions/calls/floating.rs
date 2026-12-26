@@ -73,6 +73,9 @@ impl<'unit> Checker<'_, 'unit> {
         // and `fnan` have no operand at all, so [TYPE-5] retains their
         // written result type and they are the one float row that reads it.
         let mut selected = None;
+        // [OP-7] an operand of a type no float row takes is the rejection's
+        // site; a nullary row's written argument is the call's.
+        let first = atoms.first().copied();
         for atom in atoms {
             let argument = self.check_atom(context, atom, bindings, loop_depth)?;
             let operand_type = *selected.get_or_insert(argument.expression.ty());
@@ -108,7 +111,7 @@ impl<'unit> Checker<'_, 'unit> {
         ) {
             return self.types.declarations.issue_node(
                 self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
-                node,
+                first.unwrap_or(node),
                 SemanticIssueKind::invalid_operation(),
             );
         }

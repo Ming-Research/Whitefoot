@@ -87,7 +87,7 @@ def isSubseq : List String → List String → Bool
   | _ :: _, [] => false
   | x :: xs, y :: ys => if x == y then isSubseq xs ys else isSubseq (x :: xs) ys
 
--- spec GRAM-8 45570c0f1932583f
+-- spec GRAM-8 5e5e82ff829bd95e
 /-- The failures of a binder list of an arm or a struct destructuring: it
 writes declared fields, each at most once and in declared order, and a
 final `..` covers every one it does not write [GRAM-8]. That a binder is
@@ -99,7 +99,7 @@ def binderListFailures (fields written : List String) (rest : Bool) : List Strin
 
 -- spec GRAM-8 b2134e610d44ac48
 -- spec GRAM-8 d76ed636e648804b
--- spec GRAM-8 45570c0f1932583f
+-- spec GRAM-8 5e5e82ff829bd95e
 -- spec GRAM-8 44b2e1f715815524
 -- spec GRAM-8 8135b2943cc4c014
 /-- The failures of GRAM-8 at a node: a call of a function writes its

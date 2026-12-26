@@ -19,7 +19,6 @@ impl TypeContext<'_> {
     pub(in crate::semantic::check) fn preflight_value_equality(
         &self,
         context: FunctionContext<'_, '_>,
-        node: NodeId,
         operation: CheckedIntegerOperation,
         operands: &[NodeId],
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -33,7 +32,7 @@ impl TypeContext<'_> {
         let mut selected = None;
         for &operand in operands {
             if let Some(ty) = self.equality_operand_type(context, operand, bindings)? {
-                if let Some(expected) = selected {
+                if let Some((_, expected)) = selected {
                     if ty != expected {
                         return self.declarations.issue_node(
                             SemanticRule::Type5,
@@ -45,12 +44,13 @@ impl TypeContext<'_> {
                         );
                     }
                 } else {
-                    selected = Some(ty);
+                    selected = Some((operand, ty));
                 }
             }
         }
-        if let Some(ty) = selected {
-            self.require_equality_type(context.check_context, node, ty, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))?;
+        // [OP-7] the first operand of a type no equality row takes.
+        if let Some((first, ty)) = selected {
+            self.require_equality_type(context.check_context, first, ty, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))?;
         }
         Ok(())
     }
@@ -148,7 +148,6 @@ impl TypeContext<'_> {
     pub(in crate::semantic::check) fn check_equality_operand_types(
         &self,
         context: &CheckContext<'_>,
-        node: NodeId,
         operands: &[(NodeId, TypedExpression)],
     ) -> Result<(), CheckStop> {
         let [(left_node, left), (right_node, right)] = operands else {
@@ -185,7 +184,7 @@ impl TypeContext<'_> {
                 },
             );
         }
-        self.require_equality_type(context, node, selected, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))
+        self.require_equality_type(context, *left_node, selected, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))
     }
 
     pub(in crate::semantic::check) fn require_equality_type(

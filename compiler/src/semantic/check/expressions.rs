@@ -533,7 +533,6 @@ impl<'unit> Checker<'_, 'unit> {
                 let operation = self.types.declarations.infix_operation(operator)?;
                 self.types.preflight_value_equality(
                     context,
-                    node,
                     operation,
                     &[left, right],
                     bindings,
@@ -1602,7 +1601,7 @@ impl<'unit> Checker<'_, 'unit> {
             {
                 return self.types.declarations.issue_node(
                     SemanticRule::Gram8,
-                    written,
+                    node,
                     SemanticIssueKind::InvalidConstructionFields {
                         constructor: constructor_name,
                         declared_fields: site.shape.fields.clone(),
@@ -2005,7 +2004,7 @@ impl<'unit> Checker<'_, 'unit> {
             {
                 return self.types.declarations.issue_node(
                     SemanticRule::Gram8,
-                    written,
+                    node,
                     SemanticIssueKind::InvalidConstructionFields {
                         constructor: constructor_name,
                         declared_fields: declared_field_names,

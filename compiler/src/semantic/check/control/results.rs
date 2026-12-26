@@ -266,12 +266,14 @@ impl<'unit> Checker<'_, 'unit> {
                     .destructuring_shape_rejection(node, &written);
             }
         };
-        let binders = match self
+        let list = self
             .types
             .declarations
             .tree
-            .first_child_with(node, Production::FieldbindList)?
-        {
+            .first_child_with(node, Production::FieldbindList)?;
+        // [GRAM-8] the binder list whose names fail is the rejection's site.
+        let site = list.unwrap_or(node);
+        let binders = match list {
             Some(list) => self
                 .types
                 .declarations
@@ -291,7 +293,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self
                 .types
                 .declarations
-                .invalid_destructuring_fields(&written, &fields, node);
+                .invalid_destructuring_fields(&written, &fields, site);
         }
         let mut binder_ids = Vec::with_capacity(fields.len());
         let mut cursor = 0_usize;
@@ -314,14 +316,14 @@ impl<'unit> Checker<'_, 'unit> {
                 return self.types.declarations.invalid_destructuring_fields(
                     &written,
                     &fields,
-                    written_binder,
+                    site,
                 );
             };
             if offset > 0 && !rest {
                 return self.types.declarations.invalid_destructuring_fields(
                     &written,
                     &fields,
-                    written_binder,
+                    site,
                 );
             }
             covered.extend(cursor..cursor.saturating_add(offset));
@@ -385,7 +387,7 @@ impl<'unit> Checker<'_, 'unit> {
                 return self
                     .types
                     .declarations
-                    .invalid_destructuring_fields(&written, &fields, node);
+                    .invalid_destructuring_fields(&written, &fields, site);
             }
             covered.extend(cursor..fields.len());
         }

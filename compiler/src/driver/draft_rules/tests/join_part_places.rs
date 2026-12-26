@@ -46,7 +46,8 @@ fn last_bounded(counted: usize, program: &str, rule: &str, at: &str, part: &str)
 }
 
 /// A `Wide` of a `Block`, `fields` and `last`, whose `last` each branch sets to
-/// at most 7 and whose product with 1,000 reads the joined value's interval.
+/// at most 7 and whose square reads the joined value's interval alone: a product
+/// with a literal is a relation [OP-17], which each branch's value proves.
 fn product_of_last(counted: usize, declarations: &str, fields: &str, taken: &str) {
     let program = format!(
         "{declarations}struct Wide {{
@@ -61,12 +62,12 @@ fn scaled(flag: Bool, given: Wide) -> result: u64 pure {{
   }} else {{
     set value.last = 7_u64;
   }}
-  let product = value.last * 1000_u64;
+  let product = value.last * value.last;
   return product;
 }}
 "
     );
-    last_bounded(counted, &program, "OP-17", "value.last * 1000_u64", "`value.last` ");
+    last_bounded(counted, &program, "OP-17", "value.last * value.last", "`value.last` ");
 }
 
 /// [STATE-4] a payload's integers count in each variant, though a value holds
@@ -149,7 +150,7 @@ fn scaled(flag: Bool, block: Block) -> result: u64 pure {
   }
   match selected {
     Found(value: wide) => {
-      let product = wide.last * 1000_u64;
+      let product = wide.last * wide.last;
       return product;
     }
     Absent() => {
@@ -159,7 +160,7 @@ fn scaled(flag: Bool, block: Block) -> result: u64 pure {
 }
 ",
         "OP-17",
-        "wide.last * 1000_u64",
+        "wide.last * wide.last",
         "`wide.last` ",
     );
 }
@@ -227,12 +228,12 @@ fn scaled(wide: &Wide, flag: Bool) -> result: u64 writes(wide) {
   } else {
     set wide^.last = 7_u64;
   }
-  let product = wide^.last * 1000_u64;
+  let product = wide^.last * wide^.last;
   return product;
 }
 ",
         "OP-17",
-        "wide^.last * 1000_u64",
+        "wide^.last * wide^.last",
         "`wide^.last` ",
     );
 }

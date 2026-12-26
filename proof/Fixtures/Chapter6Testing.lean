@@ -200,10 +200,10 @@ def destructured (bx byName : String) : Program :=
        stmt (.letDestr (here "Pair") [] [("x", bx), ("y", byName)] false (place "p" (cat 840 841)) true)
          (cat 830 842)]]
 
--- A destructuring's field binder whose spelling is its paired field's is not
--- fresh: condition 2 [TYPE-6 line 1044]; fresh binders are admitted.
+-- A destructuring's binder is a local binding: it may have its paired field's
+-- name, and two of one name in one list are a redeclaration, condition 4.
 #guard accepted (destructured "a" "b")
-#guard rejectsBy (destructured "x" "b") "TYPE-6"
+#guard accepted (destructured "x" "b")
 #guard rejectsBy (destructured "a" "a") "TYPE-6"
 
 /-- `fn give() -> r: u64 pure`, whose body is `body` and then `return x;`. -/
@@ -574,6 +574,8 @@ def sharedArms (w argTy : String) : Program :=
 #guard rejectsBy (sharedArms "w" "u8") "TYPE-5"
 #guard accepted (sharedArms "v" "u16")
 #guard rejectsBy (sharedArms "v" "u8") "TYPE-5"
+-- One that has its own field's name is not fresh: condition 2.
+#guard rejectsBy (sharedArms "b" "u16") "TYPE-6"
 
 /-! ## The view typing fills
 
@@ -822,8 +824,8 @@ def splitRead : Program :=
   | some (.ok (.local l)) => l.point == some 0
   | _ => false
 
--- Check the inventory alone. A field binder and an ordinary local in
--- distinct child blocks need a live competitor for conditions 2 and 5.
+-- Check the inventory alone. A destructuring's binder and an ordinary local in
+-- distinct child blocks need a live competitor for condition 5.
 -- A second declaration in the parent needs none for condition 4.
 def nestedNames (a : Nat) : List StmtW :=
   [ifTrue a 1 2,
@@ -838,7 +840,7 @@ def splitConflicts (body : List StmtW) :=
 
 #guard splitConflicts (splitValue (nestedNames 822) []) == []
 #guard splitConflicts (splitValue [] (nestedNames 857)) ==
-  [(cat 866 869, "TYPE-6", ["condition 2", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
+  [(cat 866 869, "TYPE-6", ["condition 5", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
 #guard splitConflicts (splitValue
   [stmt (.letE "x" (.atom (lit "1" "u8" (cat 843 847)))) (cat 842 848)] []) ==
     [(cat 842 848, "TYPE-6", ["condition 4", "x"])]

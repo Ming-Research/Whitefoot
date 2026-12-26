@@ -972,6 +972,35 @@ fn the_cited_rule_follows_the_callee_class_and_not_the_argument_problem() {
     );
 }
 
+/// [GRAM-8] a rejection of names is at the construct whose names fail, and
+/// [OP-7] one of an operand's type at the first operand no row takes.
+#[test]
+fn failed_names_and_operand_types_are_located_at_their_rules_sites() {
+    for (statement, rule, site) in [
+        ("let v = take(other: 1_i32);", SemanticRule::Gram8, "take(other: 1_i32)"),
+        ("let v = Pair(b: 1_i32, a: 2_i32);", SemanticRule::Gram8, "Pair(b: 1_i32, a: 2_i32)"),
+        ("let Pair(a: one, c: two) = pair;", SemanticRule::Gram8, "a: one, c: two"),
+        ("let Pair(a: one) = pair;", SemanticRule::Gram8, "a: one"),
+        ("match pick {\n    Both(b: one, a: two) => {\n    }\n  }", SemanticRule::Gram8, "b: one, a: two"),
+        ("let v = 1.0_f64 < 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
+        ("let v = 1.0_f64 == 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
+        ("let v = fabs(1_i32);", SemanticRule::Op7, "1_i32"),
+    ] {
+        let source = format!(
+            "struct Pair {{\n  a: i32;\n  b: i32;\n}}\n\nenum Pick {{\n  Both(a: i32, b: i32);\n}}\n\nfn take(value: i32) -> result: i32 pure {{\n  return value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let pair = Pair(a: 1_i32, b: 2_i32);\n  let pick = Pick::Both(a: 1_i32, b: 2_i32);\n  {statement}\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+                panic!("{statement}: {outcome:?}");
+            };
+            let SemanticLocation::SourceNode(_, coordinate) = issue.location();
+            let [start, end] = [coordinate.start(), coordinate.end()]
+                .map(|offset| usize::try_from(offset.value()).expect("test offset fits usize"));
+            assert_eq!((issue.rule(), &source[start..end]), (rule, site), "{statement}");
+        });
+    }
+}
+
 #[test]
 fn effect_mismatch_is_located_at_the_written_effect_row() {
     // [EFF-2] the body places one value into the window behind its reference

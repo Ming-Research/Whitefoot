@@ -228,7 +228,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         self.types
-            .preflight_value_equality(context, node, operation, atoms, bindings)?;
+            .preflight_value_equality(context, operation, atoms, bindings)?;
         let mut operands = Vec::with_capacity(operand_count);
         for atom in atoms.iter().copied() {
             // An `infix_tail` operand is always an `atom`; a `clause_expr`
@@ -600,7 +600,7 @@ impl<'unit> TypeContext<'unit> {
             operation,
             CheckedIntegerOperation::Equal | CheckedIntegerOperation::NotEqual
         ) {
-            self.check_equality_operand_types(context, node, &operands)?;
+            self.check_equality_operand_types(context, &operands)?;
             let operand_type = operands[0].1.expression.ty();
             if !matches!(
                 operand_type,
@@ -736,7 +736,7 @@ impl<'unit> TypeContext<'unit> {
                         };
                         return self.declarations.issue_node(
                             self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
-                            node,
+                            atom,
                             kind,
                         );
                     }

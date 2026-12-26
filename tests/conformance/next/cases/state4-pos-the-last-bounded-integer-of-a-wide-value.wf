@@ -55,7 +55,7 @@ fn scaled(flag: Bool, given: Levelj) -> result: u64 pure {
   } else {
     set value.left.right.right.right.right.right.right.right.right.right = 7_u64;
   }
-  let product = value.left.right.right.right.right.right.right.right.right.right * 1000_u64;
+  let product = value.left.right.right.right.right.right.right.right.right.right * value.left.right.right.right.right.right.right.right.right.right;
   return product;
 }
 
