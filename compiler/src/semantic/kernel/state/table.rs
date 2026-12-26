@@ -2184,19 +2184,19 @@ impl State<'_> {
 /// Whether `condition` holds in no state, as the integer constants it names
 /// decide alone: two that differ are equal, or a position lies in a range it
 /// is before or past. The steps alone do not settle a position against a
-/// window part [STATE-3], so the derivation opens that condition.
+/// window part, nor against the index at which a row inserts, removes or
+/// splits [STATE-3], so the derivation opens those conditions.
 pub(super) fn never_holds(values: &Values, condition: &Condition) -> bool {
     let ordered = |left: ValueId, right: ValueId| Some(integer_constant(values, left)?.cmp(&integer_constant(values, right)?));
     let below = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_lt);
     let at_most = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_le);
     match *condition {
         Condition::Equal(left, right) => ordered(left, right).is_some_and(std::cmp::Ordering::is_ne),
-        Condition::Less(left, right) => at_most(right, left),
         Condition::Within { index, start, end } => below(index, start) || at_most(end, index),
         Condition::RangesMeet { left, right } => {
             at_most(left.1, right.0) || at_most(right.1, left.0) || at_most(left.1, left.0) || at_most(right.1, right.0)
         }
-        Condition::AtOrPast { .. } | Condition::RangePast { .. } | Condition::Taken { .. } => false,
+        Condition::Less(..) | Condition::AtOrPast { .. } | Condition::RangePast { .. } | Condition::Taken { .. } => false,
     }
 }
 

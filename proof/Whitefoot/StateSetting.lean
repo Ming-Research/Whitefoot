@@ -671,7 +671,7 @@ structure StateSetting extends RelSetting where
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- Whether the results of row `r` at two lists of operands are one value:
 the operands are one in order, or in the other order where the row's two
 operands may stand in either [STATE-3]. `same` says which two operands are

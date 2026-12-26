@@ -59,7 +59,7 @@ path it names [STATE-4]: a part of the version along fields alone
 def joinReads (σ : StateSetting) (ty : σ.Ty) (path : SPath) : Bool :=
   path.all (fun | .field _ => true | _ => false) || !(σ.partMeasures ty).isEmpty
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- `olderAt`, through the writes whose case the steps alone settle
 [STATE-3]: along a path a write leaves, the older version's; at or below the
 place it wrote, the written value, or the read the written value is, along
@@ -88,7 +88,7 @@ def olderRead (st : State σ) (ty : σ.Ty) : Nat → String → SPath → Option
             | _ => none
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- The read of a version along a path, named `name`. The read of a whole
 version that holds a written value is that value, the read of one version
 along one path is one value, and so is the read of a written version and the
@@ -104,7 +104,7 @@ def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
     | some x => (st.alias name x).addTypeFacts name x ty
     | none => st.addValue name (.read ver path) ty
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- A value that its operands determine, named `name`: where an older node has
 the same definition and type the two are one value, so `name` then names the
 older one again, with its type's facts. -/
@@ -128,7 +128,7 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
   | none => st
 
 -- spec STATE-2 b9a36ec5455ea8a4
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- An application of an operation table row, its result named `name`, at
 the step that applies it: the row's result facts at its operands. The
 result of one row at operands that are one, which for the exact
@@ -160,7 +160,7 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
   | none => st
 
 -- spec STATE-2 d7ebf074b0e86428
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- A program's read of a measure of the value `x`, named `name`: one value
 with an older read of that measure, with what the measure's Measures cell
 states of it. -/

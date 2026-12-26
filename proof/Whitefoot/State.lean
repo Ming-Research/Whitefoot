@@ -1693,7 +1693,7 @@ def litIndex (st : State σ) (x : String) : Option Int :=
   | some ⟨_, .val (.lit (.int b s z)), ty⟩ => if inTypeRange σ (.owned (.int b s z)) ty then some z else none
   | _ => none
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- The version whose content along `p` the version `ver` keeps, where `ver`
 is a write whose place the steps alone separate from `p` [STATE-3]. -/
 def beforeWrite (st : State σ) (ver : String) (p : SPath) : Option String :=
@@ -1702,7 +1702,7 @@ def beforeWrite (st : State σ) (ver : String) (p : SPath) : Option String :=
     if SPath.apart st.litIndex p place && (st.tyOf old).any (σ.sameTy ty) then some old else none
   | _ => none
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- `beforeWrite`, for a write through a reference too: under no condition
 its version is the write's own, and under one that selects a target the read
 is known where the version keeps the old content along `p` either way, the
@@ -1715,7 +1715,7 @@ def unwritten (st : State σ) (ver : String) (p : SPath) : Option String :=
     else if st.beforeWrite chosen p == some other then some other else none
   | _ => st.beforeWrite ver p
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- The value a write gave the version `ver`, with the rest of `p` below the
 place it wrote, where the steps alone put `p` at or below that place
 [STATE-3]. -/
@@ -1762,7 +1762,7 @@ def apartFromRow (st : State σ) : SPath → SPath → Option (String × String)
   | s :: p, t :: q, run => s.apart st.litIndex t || (s.passes st.litIndex t && st.apartFromRow p q run)
   | _, _, _ => false
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- Where the value of the read of `src` along `p` comes from, `src` a
 version or a value: past each write the steps alone separate from the path
 [STATE-3], a call's own included, and into the value a write put at or above
@@ -1789,7 +1789,7 @@ def readSource (st : State σ) : Nat → String → SPath → String × SPath
       | _ => (src, p)
     | _, _, _ => (src, p)
 
--- spec STATE-3 640c6c82b4ebf8f5
+-- spec STATE-3 615ddf22e2e33a95
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, which for
 the exact multiplication row may stand in either order, the reads of one
@@ -1800,9 +1800,10 @@ input passes that value. The state names such values once (`aliases`) where a
 transfer finds the older one by its name (`readVer`), so a transfer that
 makes a value one with an older one then gives it the older one's name. A
 value of its own is one with another only through such a join. The comparison
-does not look into what a table row's call gives (`SVal.handed`): that the
-element `take_back` returns is the one `place_back` placed shows only in what
-the two evaluate to (`nodeContent`). Nor does it follow a write through a
+compares only literals: an offset that a rule forms as a sum of them settles
+nothing here. It does not look into what a table row's call gives
+(`SVal.handed`): that the element `take_back` returns is the one `place_back`
+placed shows only in what the two evaluate to (`nodeContent`). Nor does it follow a write through a
 reference to an element of a run or through a projected formal, whose places
 the state knows only at an arrival. -/
 def oneValue (st : State σ) : Nat → String → String → Bool

@@ -395,7 +395,10 @@ read premise of `DerivesSound`.
   looks for the read by its version and path (`State.joinReads`): a part along
   fields alone, or a value that has a measure. Under the older name the join
   would not find the part, and its bound would be lost (`MeasureOfPart`). Nor
-  does it do so past a call's write. The state then keeps two names for one
+  does it do so past a call's write. `State.oneValue` itself compares only
+  literals: it settles nothing by an offset that a rule forms as a sum of
+  them, such as a slice's element's in its base, nor by what a row of the
+  operation table leaves in a window. The state then keeps two names for one
   value, which only leaves a goal open that the draft decides.
 - **Contradiction.** STATE-1's "a state with no arrival" is read through the
   derivation: a state `derives` finds contradictory. `ContradictoryHasNoArrival`
