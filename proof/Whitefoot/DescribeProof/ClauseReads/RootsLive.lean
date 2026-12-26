@@ -326,7 +326,7 @@ theorem header_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : W
       obtain rfl : g' = g := same_of_nodup_map h.reads.functionKeys g' hg' g hg (own.symm.trans named)
       rw [nextTable] at listed
       exact next_site entry mem listed input
-  obtain ⟨listed, beside⟩ := sites.2 at'
+  obtain ⟨listed, beside⟩ := (sites (counter := none)).2 at'
   -- The states.
   have transfer : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) := by
     have one := listed_transfer (R.symbolic src) (R.derives src) (p := p) (acts := acts) (by
