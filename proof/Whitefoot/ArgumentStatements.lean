@@ -1,4 +1,5 @@
 import Whitefoot.ArgumentPaths
+import Whitefoot.Concurrency
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.ViewsStatements
 
@@ -15,6 +16,10 @@ A step's selection also reads the words of a window. `WritesNameOnlyLengths`
 and `LengthFallsWithElements` say what a write to them comes with: a row that
 only writes a window's `len` is judged beside `a[3]` as one that keeps the
 elements [WIN-2], so an operation that takes elements away has to name them.
+`SuppliedWritesWithinCall` says the same of a definition the build supplies,
+which has no body the program shows, and `SiblingsKeepArguments` takes from
+part L12 what no row says: that the members of an overlapped run leave each
+other's arguments alone.
 -/
 
 namespace Kernel
@@ -84,15 +89,60 @@ def LengthFallsWithElements [DecidableEq T] [Code C P] (c : C) (env : Env) (prog
         ∃ (a₀ : CodePath) (p : WinPart), (p = .last ∨ p = .filled) ∧
           a = { a₀ with steps := a₀.steps ++ [.part p] } ∧ w ∈ r.placesAt m fr fn i a₀)
 
+/-- A condition on the build's implementations of appendix A's definitions
+[PRE-1, FN-1], read in the paths of the caller: `SuppliedMeets` (`Safety.lean`)
+is that condition on the trusted base, and the reading of a program (#762)
+carries it to the substituted row. At a running frame at a point of a supplied
+definition, in an activation a call began, a write of its row is of a binding of
+the activation, claims a one-word cell's word, which no row names [SHARE-3], or
+lies under a place that a write of the row the call substituted named where the
+activation began. Where the row's accesses leave a window outside the
+activation a smaller `len` or another `head`, a write of the substituted row
+selected the window or a place above it, or the last or the filled part of the
+window [OP-10]. -/
+def SuppliedWritesWithinCallAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (n : Machine P) : Prop :=
+  ∀ (m₀ m₁ : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (gn : String) (k : Nat) (gf f : Fn T K)
+    (gb : BodyView T) (site : CallSite) (store : Store) (evs : List RowEvent) (ctl : Control P),
+    BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n → AtNode prog r g.point gn k gf gb →
+    (gb.node k).callSite? = some site → prog.fn? site.callee = some f → RunningFrame c env n s st fr →
+    r.supplied fr.point = some site.callee →
+    execRow st.reach (Code.rowAt c fr.point fr.act) n.store [] = .ok store evs ctl →
+    let written := (f.boundary.substRow site.args).filter (·.access.write)
+    (∀ a ∈ RowEvent.accesses evs, a.writes = true → a.claim = false → (∀ x, a.place.root ≠ .binding fr.act x) →
+      ∃ e ∈ written, ∃ q ∈ r.placesAt m₀ g gn k e.access.path, q.covers a.place = true) ∧
+    ∀ w : Place, (∀ x, w.root ≠ .binding fr.act x) →
+      ((∃ j j', wordAt n.store w Layout.len = some j ∧ wordAt store w Layout.len = some j' ∧ j' < j) ∨
+        ∃ j j', wordAt n.store w Layout.head = some j ∧ wordAt store w Layout.head = some j' ∧ j' ≠ j) →
+      r.WindowAt c env n w →
+      ∃ e ∈ written, (∃ q ∈ r.placesAt m₀ g gn k e.access.path, q.covers w = true) ∨
+        ∃ (a₀ : CodePath) (p : WinPart), (p = .last ∨ p = .filled) ∧
+          e.access.path = { a₀ with steps := a₀.steps ++ [.part p] } ∧ w ∈ r.placesAt m₀ g gn k a₀
+
+/-- Owed by part L12's judgment of an overlapped run [PAR-1, PAR-2], which
+#2067 proves: a step under one taken member of a run, however deep, keeps the
+arguments of each activation in use under another member of it
+(`ActivationKeepsArguments`), in every step passed before machine `m`. The
+members' accesses are disjoint where they may overlap, and no row of either
+says so. -/
+def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (n n' : Machine P) (src : StepSource) (y z : StrandId) (key key' : MemberKey) (act : ActId),
+    Reaches c env (Machine.start c) n → stepAt c env n src = some n' → Reaches c env n' m →
+    (y, key) ∈ n'.members → (z, key') ∈ n'.members → key.taken = true → key'.taken = true →
+    key.origin = key'.origin → key.site = key'.site → y ≠ z → y <+: src.concerns → z <+: act.1 →
+    InUse c env n' act → ActivationKeepsArguments c env prog r n act → ActivationKeepsArguments c env prog r n' act
+
 /-- In an execution of code that realizes an accepted program, whose two views
 agree, the paths passed for an activation's reference arguments select, while
 the activation is in use at machine `m`, what they selected when it began
 (`ArgumentsStillSelectAt`): nothing the activation or one beside it writes
 takes the storage they name away or moves it. A callee writes only under the
 paths its row substitutes, which the call proved apart from the other
-arguments; the caller writes nothing it lent before the call returns or the
-join; and a window whose elements move or leave has a write that names them.
-The premises on answers speak of the machines before `m`. #2064 proves it. -/
+arguments; a started activation was passed values alone [WAIT-3], so its
+starter may write what it goes on with; the members of an overlapped run keep
+to themselves; a row names only places its frame may name; and a window whose
+elements move or leave has a write that names them. The premises on answers speak of the machines before `m`. #2064 proves it. -/
 def ArgumentsStillSelect : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap) (m : Machine P),
@@ -102,10 +152,12 @@ def ArgumentsStillSelect : Prop :=
     RealizesCalls R.code R.env prog r → ControlCellsStructural R.code prog r → MembersRealized R.code prog r →
     SuppliedCodeConfined R.code prog r → PathsResolveByStep prog r → WritesNameOnlyLengths prog r →
     LengthFallsWithElements R.code R.env prog r → RowWritesCovered R.code R.env prog r →
+    StartArgsAreValues (P := P) R.code → RowsStayLocalIn R.code R.env m → SiblingsKeepArguments R.code R.env prog r m →
     Reaches R.code R.env (Machine.start R.code) m → R.AgreedRun m →
     (∀ n, Reaches R.code R.env n m →
       CoverPositionsKeptAt R.code R.env prog r n ∧ ParametersMissOpenedStatesAt R.code R.env prog r n ∧
-        ReferencesHeldAt R.code R.env n ∧ EntryReferentsApartAt R.code prog r n) →
+        ReferencesHeldAt R.code R.env n ∧ EntryReferentsApartAt R.code prog r n ∧
+        SuppliedWritesWithinCallAt R.code R.env prog r n) →
     (∀ n src n', stepAt R.code R.env n src = some n' → Reaches R.code R.env n' m → AnswersHoldAt R.code R.env r n) →
     ArgumentsStillSelectAt R.code R.env prog r m
 

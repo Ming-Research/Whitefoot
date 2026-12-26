@@ -109,7 +109,7 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
     have here : InUse c env m fr.act := by
       rw [same]
       exact used
-    have referents := (H.passed n s st fr fn i f b path run here at').2.2 same
+    have referents := (H.passed _ here n s st fr fn i f b path run rfl at').2.2 same
     rw [same] at referents
     refine covers_transfer (H.entry fn f b at₀) (H.paths.cells _ _ _ _) ?_ (refs referents)
     intro w cv x ts mem root res
@@ -127,7 +127,7 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
       rw [rootSel_recall] at hu hv
       exact (H.kept m₀ path₀).2 s₀ st₀ g gn k gf x a u v begins.running at₀.site at₀.fn param opened hu hv
     obtain ⟨held, ch, named, through⟩ :=
-      (H.passed n s st fr site.callee i f b path run used at').1 m₀ s₀ st₀ g m₁ gn k gf gb site begins after at₀ node
+      (H.passed _ used n s st fr site.callee i f b path run rfl at').1 m₀ s₀ st₀ g m₁ gn k gf gb site begins after at₀ node
         rfl
     have facts := rowFacts (entry := m₀.store) (H.cells gn k) held
       (fun q yes => H.answers m₀ (.strand s₀) m₁ begins.step on s₀ st₀ g gn k q begins.running at₀.site yes) rows
@@ -169,7 +169,7 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
     have I := ih (.step _ _ _ (.strand s₀) begins.step on) (InUse.before used begins on) s₀ st₀ g k gf gb
       begins.running rfl at₀ reached₀
     refine covers_transfer I (H.paths.cells _ _ _ _) ?_
-      (refs ((H.passed n s st fr gn i gf gb path run used at').2.1 m₀ s₀ st₀ g m₁ k begins after at₀ node))
+      (refs ((H.passed _ used n s st fr gn i gf gb path run rfl at').2.1 m₀ s₀ st₀ g m₁ k begins after at₀ node))
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := alike at₀.fn at₀.body reached reached₀ mem root res
     exact ⟨us, res', shapes, ((H.kept n path).1 s st fr gn i gf gb run at').2.1 m₀ s₀ st₀ g m₁ k w cv x ts us begins
