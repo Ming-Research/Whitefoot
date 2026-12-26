@@ -152,10 +152,9 @@ end Take
 
 /-! ## A test of a value a call returned -/
 
-/-- The point a test is resumed at has the bindings of its first. -/
-theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
-    (test : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) (k : Nat) :
-    leavingRootsBy posInfo fn pos 1 pos (leavePhase k) [] = [] := by
+/-- The point a statement is resumed at has the bindings of its first. -/
+theorem resumed_same {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (k : Nat) :
+    leavingRootsBy posInfo fn pos 1 pos (leavePhase k) [] = leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] := by
   have info : ∃ pi, posInfo fn pos = some pi := by
     unfold posInfo
     rw [stands]
@@ -167,10 +166,15 @@ theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt 
   have far : (leavePhase k == 1) = false := by
     unfold leavePhase
     exact beq_eq_false_iff_ne.2 (by omega)
-  refine Eq.trans ?_ (test_quiet stands test k)
   unfold leavingRootsBy
   rw [scope]
   simp [far, show ¬ leavePhase 0 ≤ 1 by decide, show ¬ leavePhase 0 ≤ 0 by decide]
+
+/-- A resumed test goes to a phase of its own with every binding in scope. -/
+theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
+    (test : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) (k : Nat) :
+    leavingRootsBy posInfo fn pos 1 pos (leavePhase k) [] = [] :=
+  (resumed_same stands k).trans (test_quiet stands test k)
 
 section Test
 

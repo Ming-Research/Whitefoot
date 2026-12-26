@@ -102,8 +102,13 @@ structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- A read at a found place is taken, after other acts that place no root and
 change no store, and names what the store has there: the whole value, or the
-part a step leads to, which the value has. -/
+part a step leads to, which the value has. The value is one of the type the
+reading gives the place. -/
 structure PlaceReads : Prop where
+  typed : ∀ {p tag acts q place done b held acc},
+    Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
+    ∀ {v}, b.store.get? place = some (.owned v) → ∀ t, rd.exprTy (placeExpr p) = some t →
+      (R.setting src).typed v t = true
   whole : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Rootless mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
@@ -136,9 +141,9 @@ structure PartTaken (σ : StateSetting) where
 /-- The reads of the parts are taken one after the other, and at the end each
 names its part. -/
 theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
-    (reads : PlaceReads R src m prior s f st0 inputs strand fn rd fuel written) {p : Tree} {tag : String}
+    {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
     {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
-    (found : Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc)
+    (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc)
     {t : (R.setting src).Ty} (type : rd.exprTy (placeExpr p) = some t) {v : Owned}
     (got : b.store.get? place = some (.owned v)) :
     ∀ (xs : List (PartTaken (R.setting src))) (mid : List (Act (R.setting src))) {out : SValuation → Prop},

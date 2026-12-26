@@ -180,33 +180,39 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {acc : List RowEvent}
   {done : List (Act (R.setting src))}
 
-/-- The value at a found place is taken, and the acts read it and its parts and
-end the binding that is moved. The row goes on with the value, where each name
-has what it stands for. -/
-theorem does_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
-    (reads : PlaceReads R src m prior s f st0 inputs strand fn rd fuel written) {p : Tree} {tag : String}
+/-- The value at a found place is taken: the acts read it whole, add what `mid`
+says of it, read its parts and end the binding that is moved. The row goes on
+with the value, where each name has what it stands for. -/
+theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
     {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
-    (found : Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc)
+    (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc)
     {v : Owned} (got : b.store.get? place = some (.owned v)) {name : String} {value : Act (R.setting src)}
-    (whole : q.reading name = some value) {xs : List (PartTaken (R.setting src))}
+    (whole : q.reading name = some value) {mid : List (Act (R.setting src))} (rootlessM : Rootless mid)
+    (quietM : ∀ act ∈ mid, act.quiet = true)
+    (between : ∀ first, Along R src m prior s f st0 inputs (done ++ [value]) b first →
+      (∀ w, first w → CoversUnder (R.setting src) (st0.applyAll (done ++ [value])) b w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [value])))
+          ((st0.applyAll (done ++ [value])).canon name) = some (.owned v)) →
+      ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) mid b b first last) {xs : List (PartTaken (R.setting src))}
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
     (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
     (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
-    (edge : OnEdge R src f st0 (done ++ value :: xs.map PartTaken.act ++ ends)) {k : Held → Row SourcePt}
+    (edge : OnEdge R src f st0 (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
     (stood : Stood R src m s f st0 strand (taking moved place k) acc done b)
-    (rest : ∀ c out acc, Along R src m prior s f st0 inputs (done ++ value :: xs.map PartTaken.act ++ ends) c out →
-      Stood R src m s f st0 strand (k (.owned v)) acc (done ++ value :: xs.map PartTaken.act ++ ends) c →
+    (rest : ∀ c out acc, Along R src m prior s f st0 inputs (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends) c out →
+      Stood R src m s f st0 strand (k (.owned v)) acc (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends) c →
       c.place = b.place →
       (∀ w, out w →
-        CoversUnder (R.setting src) (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)) c w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)))
-          ((st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)).canon name) = some (.owned v)) →
+        CoversUnder (R.setting src) (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) c w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)))
+          ((st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)).canon name) = some (.owned v)) →
       (∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, out w →
-        CoversUnder (R.setting src) (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)) c w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)))
-          ((st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)).canon y.name) = some (.owned u)) →
+        CoversUnder (R.setting src) (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) c w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)))
+          ((st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)).canon y.name) = some (.owned u)) →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) c.store acc) :
     Does strand.reach Post (R.SiteReached src) (taking moved place k) b.store acc := by
   have along_ : ∀ {xs ys : List (Act (R.setting src))}, OnEdge R src f st0 (xs ++ ys) →
@@ -216,11 +222,18 @@ theorem does_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
     have formed := row.formed _ after mem
     rw [actsFormed_append, Bool.and_eq_true] at formed
     exact ⟨acts_wellFormed row.laws row.wellFormed formed.1, formed.2⟩
-  have edgeR : OnEdge R src f st0 (done ++ value :: xs.map PartTaken.act) := edge.before
-  have edgeV : OnEdge R src f st0 (done ++ [value] ++ xs.map PartTaken.act) := by
-    rw [List.append_assoc]
+  have edgeR : OnEdge R src f st0 (done ++ value :: (mid ++ xs.map PartTaken.act)) := edge.before
+  have split_ : done ++ value :: (mid ++ xs.map PartTaken.act) =
+      done ++ (value :: mid) ++ xs.map PartTaken.act := by simp
+  have first_ : done ++ value :: (mid ++ xs.map PartTaken.act) =
+      done ++ [value] ++ (mid ++ xs.map PartTaken.act) := by simp
+  have edgeX : OnEdge R src f st0 (done ++ (value :: mid) ++ xs.map PartTaken.act) := by
+    rw [← split_]
     exact edgeR
-  have rootlessV : Rootless [value] := rootless_one (reading_rootless _ _ _ whole)
+  have edgeV : OnEdge R src f st0 (done ++ [value] ++ (mid ++ xs.map PartTaken.act)) := by
+    rw [← first_]
+    exact edgeR
+  have rootlessV : Rootless (value :: mid) := rootless_cons (reading_rootless _ _ _ whole) rootlessM
   have rootlessX : Rootless (xs.map PartTaken.act) := fun act mem => by
     obtain ⟨y, inside, eq⟩ := List.mem_map.1 mem
     rw [← eq]
@@ -229,39 +242,48 @@ theorem does_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
   obtain ⟨first, taken0, value0⟩ := reads.whole found rootless_nil (.nil _ _ _) got whole
     (by rw [List.append_nil]; exact edgeV.before)
   rw [List.append_nil] at taken0 value0
+  obtain ⟨middle, takenM⟩ := between first (found.along.step taken0) value0
+  have takenV : ActsTaken (R.setting src) (st0.applyAll done) (value :: mid) b b held middle := by
+    refine ActsTaken.append (xs := [value]) taken0 ?_
+    rw [State.applyAll_append] at takenM
+    exact takenM
   -- Then its parts.
   obtain ⟨last, taken1, values1⟩ : ∃ last,
-      ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) (xs.map PartTaken.act) b b first last ∧
+      ActsTaken (R.setting src) (st0.applyAll (done ++ value :: mid)) (xs.map PartTaken.act) b b middle last ∧
       ∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, last w →
-        CoversUnder (R.setting src) (st0.applyAll (done ++ [value] ++ xs.map PartTaken.act)) b w →
-          contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [value] ++ xs.map PartTaken.act)))
-            ((st0.applyAll (done ++ [value] ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) := by
+        CoversUnder (R.setting src) (st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)) b w →
+          contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)))
+            ((st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) := by
     by_cases none_ : xs = []
     · subst none_
-      exact ⟨first, .nil _ _ _, fun _ mem => nomatch mem⟩
+      exact ⟨middle, .nil _ _ _, fun _ mem => nomatch mem⟩
     · obtain ⟨t, typed, steps⟩ := type none_
-      exact parts_taken row reads found typed got xs [value] rootlessV taken0
-        (fun y mem => ⟨steps y mem, each y mem⟩) edgeV
-  have value1 := rootless_kept row.laws taken1 (along_ edgeV).1 (along_ edgeV).2 rootlessX value0
-  rw [← State.applyAll_append] at value1
-  have regroup : done ++ [value] ++ xs.map PartTaken.act = done ++ value :: xs.map PartTaken.act :=
-    List.append_assoc _ _ _
-  rw [regroup] at value1 values1
-  have all_ : ActsTaken (R.setting src) (st0.applyAll done) (value :: xs.map PartTaken.act) b b held last := by
-    refine ActsTaken.append (xs := [value]) taken0 ?_
-    rw [State.applyAll_append] at taken1
+      exact parts_taken row reads found typed got xs (value :: mid) rootlessV takenV
+        (fun y mem => ⟨steps y mem, each y mem⟩) edgeX
+  have after0 : ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) (mid ++ xs.map PartTaken.act) b b first last := by
+    refine takenM.append ?_
+    rw [← State.applyAll_append, List.append_assoc]
     exact taken1
+  have value1 := rootless_kept row.laws after0 (along_ edgeV).1 (along_ edgeV).2 (rootless_append rootlessM rootlessX) value0
+  rw [← State.applyAll_append, ← first_] at value1
+  rw [← split_] at values1
+  have all_ : ActsTaken (R.setting src) (st0.applyAll done) (value :: (mid ++ xs.map PartTaken.act)) b b held last := by
+    refine ActsTaken.append (xs := [value]) taken0 ?_
+    rw [State.applyAll_append] at after0
+    exact after0
   have along1 := found.along.step all_
   -- The reads leave the roots.
   obtain ⟨well, formedR⟩ := along_ edgeR
   have quiet := quiet_acts row.laws well formedR fun act mem => by
     rcases List.mem_cons.1 mem with rfl | mem
     · exact reading_quiet whole
-    · obtain ⟨y, inside, eq⟩ := List.mem_map.1 mem
-      rw [← eq]
-      exact reading_quiet (each y inside)
+    · rcases List.mem_append.1 mem with mem | mem
+      · exact quietM act mem
+      · obtain ⟨y, inside, eq⟩ := List.mem_map.1 mem
+        rw [← eq]
+        exact reading_quiet (each y inside)
   rw [← State.applyAll_append] at quiet
-  have stood1 : Stood R src m s f st0 strand (taking moved place k) acc (done ++ value :: xs.map PartTaken.act) b :=
+  have stood1 : Stood R src m s f st0 strand (taking moved place k) acc (done ++ value :: (mid ++ xs.map PartTaken.act)) b :=
     ⟨stood.path, fun r mem => stood.valid r (by rw [← quiet.roots]; exact mem)⟩
   rcases ended with ⟨rfl, rfl⟩ | ⟨rfl, root, ver, atRoot, direct, empty, rfl⟩
   · simp only [List.append_nil] at rest
@@ -299,6 +321,38 @@ theorem does_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
         have kept := value_kept row.laws taken2 (along_ edge).1 (along_ edge).2 names says
         rw [← State.applyAll_append] at kept
         exact ⟨u, part, kept⟩
+
+/-- The value at a found place is taken, and the acts read it and its parts and
+end the binding that is moved. The row goes on with the value, where each name
+has what it stands for. -/
+theorem does_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    (reads : PlaceReads R src m prior s f st0 inputs strand fn rd fuel written) {p : Tree} {tag : String}
+    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
+    (found : Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc)
+    {v : Owned} (got : b.store.get? place = some (.owned v)) {name : String} {value : Act (R.setting src)}
+    (whole : q.reading name = some value) {xs : List (PartTaken (R.setting src))}
+    (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
+    (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
+    {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
+    (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
+    (edge : OnEdge R src f st0 (done ++ value :: xs.map PartTaken.act ++ ends)) {k : Held → Row SourcePt}
+    {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (stood : Stood R src m s f st0 strand (taking moved place k) acc done b)
+    (rest : ∀ c out acc, Along R src m prior s f st0 inputs (done ++ value :: xs.map PartTaken.act ++ ends) c out →
+      Stood R src m s f st0 strand (k (.owned v)) acc (done ++ value :: xs.map PartTaken.act ++ ends) c →
+      c.place = b.place →
+      (∀ w, out w →
+        CoversUnder (R.setting src) (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)) c w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)))
+          ((st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)).canon name) = some (.owned v)) →
+      (∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, out w →
+        CoversUnder (R.setting src) (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)) c w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)))
+          ((st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)).canon y.name) = some (.owned u)) →
+      Does strand.reach Post (R.SiteReached src) (k (.owned v)) c.store acc) :
+    Does strand.reach Post (R.SiteReached src) (taking moved place k) b.store acc :=
+  does_parts_between row reads found got whole (mid := []) rootless_nil (fun _ mem => nomatch mem)
+    (fun first _ _ => ⟨first, .nil _ _ _⟩) each type ended plain edge stood rest
 
 end Parts
 
