@@ -615,8 +615,8 @@ def Reader.RunAtRow (R : Reader) (src : SourceProgram) (prior : List (Machine So
 - `enters`: a strand that waits at the guard of an atomic statement and whose
   step lets it into the block took the edge into it, from the reading of the
   machine that tested the guard. The run it stands at is the one at the machine
-  that executed the statement's row (`Reader.RunAtRow`), from which the way to
-  the next arrival begins (`Reader.Begins`).
+  that executed the statement's row (`Reader.RunAtRow`), and the way to the next
+  arrival begins at the reading of the first machine (`Reader.Begins`).
 - `ends`, `stops`: as in `FormsTake`; each speaks of one step already. -/
 structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
@@ -786,8 +786,8 @@ def SharingFormsReachEdges : Prop := GroupReachesEdges .sharing
 def ReturningFormsReachEdges : Prop := GroupReachesEdges .returning
 
 /-- `FormsTake.arrives` alone: an arrival after a point that makes no call is
-reached from a run there, at the reading of the machine that ran the row
-(`Reader.Begins`). -/
+reached from a run there, at the reading of the machine that ran the row or, of
+an atomic statement, of the one that tested its guard (`Reader.Begins`). -/
 def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
@@ -809,15 +809,18 @@ def FormsReachEdges : Prop :=
 releases it owes, its wait and the steps of other sources leave what its edge's
 acts left, wherever the state at the next point reads; and the way to that point
 passes the joins, headers and invariant statements between, its arrivals agreeing
-with the moment (`Moment`). -/
+with the moment (`Moment`). Over a loop's back edge the version of a referent
+that the loop writes in part follows the store by `HeaderPartsFollow`. There too the
+arguments of a call started before the loop stand for what they did, since the
+start precedes the loop's entry (`StartedCallsPrecede`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
+    OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow → FormsReachEdges → EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → EveryDescribed FormsTake
+    OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow → EveryDescribed FormsTake
 
 end Kernel

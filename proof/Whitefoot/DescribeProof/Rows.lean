@@ -14,10 +14,12 @@ import Whitefoot.ConcurrencyProof.StepReasons
 namespace Kernel
 
 theorem rowTakesActs_of_parts (references : ReferencesSelect) (writes : WritesTakeActs)
-    (expressions : ExpressionsTakeActs) (forms : FormsTakeActs) : RowTakesActs := by
+    (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) (parts : HeaderPartsFollow)
+    (forms : FormsTakeActs) : RowTakesActs := by
   intro covered formed typed others R w permits src env h free m prior so
   exact {
-    toFormsTake := forms covered formed typed references writes expressions others R w permits src env h free m prior so
+    toFormsTake :=
+      forms covered formed typed references writes expressions others started parts R w permits src env h free m prior so
     calls := (expressions covered formed typed references writes others R w permits src env h free m prior so).calls }
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
@@ -56,11 +58,11 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
       · exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
-  intro covered formed typed references writes expressions others R w permits src env h free m prior so
+  intro covered formed typed references writes expressions others started parts R w permits src env h free m prior so
   have step := steps covered formed typed references writes expressions others R w permits src env h free m prior so
   exact {
-    arrives := arrivals covered formed typed references writes expressions others steps R w permits src env h free m prior
-      so
+    arrives := arrivals covered formed typed references writes expressions others started parts steps R w permits src env
+      h free m prior so
     ends := step.ends
     stops := step.stops }
 

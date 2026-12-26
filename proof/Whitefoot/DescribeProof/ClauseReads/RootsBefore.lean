@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.ClauseReads.RootsHeld
 import Whitefoot.DescribeProof.ClauseReads.RootsKept
-import Whitefoot.DescribeProof.Since
+import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.Transfers
 
 /-!

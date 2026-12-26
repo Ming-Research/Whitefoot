@@ -74,7 +74,7 @@ theorem continued_fresh {f : SourceFn} {pos : SPos} {s0 : Tree} (at_ : stmtAt f.
     · exact .inr (.inl h)
     · exact .inr (.inr (.inl h))
     · exact .inr (.inr (.inr (.inl ⟨h, prod k⟩)))
-    · exact .inr (.inr (.inr (.inr (.inr ⟨h, prod k⟩))))
+    · exact .inr (.inr (.inr (.inr (.inr ⟨.inr h, prod k⟩))))
   · rename_i some_
     rw [ite_eq_right some_]
     have info : posInfo f pos = some pi := info

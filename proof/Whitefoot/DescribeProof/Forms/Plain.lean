@@ -166,7 +166,6 @@ theorem Here.atPoint (h : Here R src m prior s f strand fn s0 st0 inputs) {w : W
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtPoint R src m s f st0 strand fn f.point pi rd fuel := by
   obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
-    (match_arms premises.reads h.mem h.stands)
   rw [read.edges] at some_ listed
   exact {
     ready := h.ready

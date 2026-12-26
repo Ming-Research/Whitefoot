@@ -4,12 +4,11 @@ import Whitefoot.StateProof.Bounds.Places
 /-!
 # The roots the acts of an evaluation leave (part L8, #2123)
 
-An act that places no root (`Rootless`) gives a state no root of a new name but
-that of a named constant, which its first read makes: a value leaves the roots as
-they were, and a write gives a root the state has another version
-(`rootless_roots`). So what is known of where the roots of a point's state are
-placed holds of the state after the acts of an expression, a place or a write's
-target too.
+An act that places no root (`Rootless`) gives a state no root of a new name: a
+value leaves the roots as they were, and a write gives a root the state has
+another version (`rootless_roots`). So what is known of where the roots of a
+point's state are placed holds of the state after the acts of an expression, a
+place or a write's target too.
 -/
 
 namespace Kernel
@@ -20,22 +19,18 @@ open StateProof StateProof.Growing StateProof.Bounds
 
 variable {σ : StateSetting}
 
-/-- Each root of `T` is a named constant's or has the name of a root of `st`. -/
-def RootsFrom (st T : State σ) : Prop :=
-  ∀ r ∈ T.roots, (∃ r' ∈ st.roots, r'.1 = r.1) ∨ ∃ c, r.1 = State.constRootName c
+/-- Each root of `T` has the name of a root of `st`. -/
+def RootsFrom (st T : State σ) : Prop := ∀ r ∈ T.roots, ∃ r' ∈ st.roots, r'.1 = r.1
 
-theorem RootsFrom.same {st T : State σ} (h : T.roots = st.roots) : RootsFrom st T :=
-  fun r mem => .inl ⟨r, h ▸ mem, rfl⟩
+theorem RootsFrom.same {st T : State σ} (h : T.roots = st.roots) : RootsFrom st T := fun r mem => ⟨r, h ▸ mem, rfl⟩
 
 theorem RootsFrom.grown {st T : State σ} (h : Grown st T) : RootsFrom st T := .same h.roots
 
 theorem RootsFrom.trans {st T U : State σ} (h : RootsFrom st T) (h' : RootsFrom T U) : RootsFrom st U := by
   intro r mem
-  rcases h' r mem with ⟨r', mem', eq⟩ | const
-  · rcases h r' mem' with ⟨r'', mem'', eq'⟩ | ⟨c, eq'⟩
-    · exact .inl ⟨r'', mem'', eq'.trans eq⟩
-    · exact .inr ⟨c, eq.symm.trans eq'⟩
-  · exact .inr const
+  obtain ⟨r', mem', eq⟩ := h' r mem
+  obtain ⟨r'', mem'', eq'⟩ := h r' mem'
+  exact ⟨r'', mem'', eq'.trans eq⟩
 
 theorem rootsFrom_foldl {α : Type} {g : State σ → α → State σ} (each : ∀ s x, RootsFrom s (g s x)) :
     ∀ (l : List α) (s : State σ), RootsFrom s (l.foldl g s)
@@ -55,9 +50,9 @@ theorem rootsFrom_set {st T : State σ} (same : T.roots = st.roots) {root ver : 
   intro r mem
   rcases set_roots mem with rfl | mem
   · obtain ⟨old, found⟩ := Option.isSome_iff_exists.1 has
-    exact .inl ⟨(root, old), mem_of_lookup _ found, rfl⟩
+    exact ⟨(root, old), mem_of_lookup _ found, rfl⟩
   · rw [same] at mem
-    exact .inl ⟨r, mem, rfl⟩
+    exact ⟨r, mem, rfl⟩
 
 private theorem grown_addSame (st : State σ) (name : String) (sv : SVal) (ty : σ.Ty) :
     Grown st (st.addSame name sv ty) := by
@@ -167,24 +162,6 @@ private theorem grown_arm (st : State σ) (s : String) (arms : List ArmPattern) 
     · exact .refl _
   · exact .refl _
 
-private theorem roots_constRead (st : State σ) (name c : String) : RootsFrom st (st.constRead name c) := by
-  have root : RootsFrom st (st.constRoot c) := by
-    unfold State.constRoot
-    dsimp only
-    split
-    · intro r mem
-      rcases set_roots mem with rfl | mem
-      · exact .inr ⟨c, rfl⟩
-      · rw [addNode_roots] at mem
-        exact .inl ⟨r, mem, rfl⟩
-    · exact .same rfl
-  have read := root.trans (.grown (grown_readInto (st.constRoot c) name (State.constRootName c) []))
-  unfold State.constRead
-  dsimp only
-  split
-  · exact read.trans (.grown ((grown_addFact _ _ _ _ (by decide)).trans (grown_addFact _ _ _ _ (by decide))))
-  · exact read
-
 private theorem roots_write (st : State σ) (root : String) (place : SPath) (w : WriteKind) (ver : String) :
     RootsFrom st (st.write root place w ver) := by
   unfold State.write
@@ -221,7 +198,6 @@ theorem act_roots {act : Act σ} (rootless : DescribeProof.Formed.rooting act = 
     exact .grown ((grown_readMeasuredThrough _ _ _ _ _).trans (grown_measureOf _ _ _ _))
   | measureAt name root path m => exact .grown ((grown_readMeasured _ _ _ _ _).trans (grown_measureOf _ _ _ _))
   | lengthOf name ref => exact .grown (grown_addSame _ _ _ _)
-  | constant name c => exact roots_constRead _ _ _
   | own name ty => exact .grown (grown_addValue _ _ _ _)
   | form name root path ty extent => exact .grown (grown_formRef _ _ _ _ _ _)
   | formRange name len root path ty sel e => exact .grown (grown_formRange _ _ _ _ _ _ _ _)
@@ -237,9 +213,9 @@ theorem act_roots {act : Act σ} (rootless : DescribeProof.Formed.rooting act = 
   | atomic => cases rootless
   | binder => cases rootless
   | leave => cases rootless
+  | constant => cases rootless
 
-/-- The roots after acts that place none are the state's and those of named
-constants. -/
+/-- The roots after acts that place none have the names of the state's. -/
 theorem rootless_roots : ∀ {acts : List (Act σ)}, DescribeProof.Formed.Rootless acts → ∀ st : State σ,
     RootsFrom st (st.applyAll acts)
   | [], _, _ => .same rfl
