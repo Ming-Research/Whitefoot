@@ -249,6 +249,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
   reduce := fun h ok _ => h.keep (.reduce ok)
   results := fun h ok _ => h.keep (.results ok)
   commit := fun h => h.keep (.of rfl)
+  note := fun h => h.keep (.of rfl)
 
 /-- A row's control leaves no more handles of `o`, or it adds one. -/
 theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Strand P} {s : StrandId}
