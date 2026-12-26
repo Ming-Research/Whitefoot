@@ -519,7 +519,9 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
         (by rw [frames]; exact vacant_head (f := g) (f' := { g with point := next }) rfl own)
     · have store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
       have own := mine fun _ _ _ _ => .of_eq store
-      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', strands, id, _, cases_⟩ :=
+        atomic_out hend hs hcomp hexh hp hmode hfr
+          ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
       refine still strands id (fun _ _ _ _ => .of_eq store) ?_
       rcases cases_ with ⟨_, frames, _⟩ | ⟨_, _, frames, _⟩
       · rw [frames]

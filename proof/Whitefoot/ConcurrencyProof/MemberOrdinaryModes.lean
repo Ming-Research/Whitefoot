@@ -407,20 +407,20 @@ private theorem Current.atomicWait (cur : Current m u a) {o : ObjId} {header : A
 
 private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header : Atomic}
     (pending : a.pending = []) (data : Built m u a v)
-    (free : u.strands.any (fun x => x.id != a.id && x.holding.contains o) = false) :
+    (free : (header.held o).any (fun i => u.strands.any fun x => x.id != a.id && x.holding.contains i) = false) :
     Move m u (v.setStrand (Strand.goto { a with
       steps := a.steps + 1
       mode := .run
-      holding := [o]
+      holding := header.held o
       readOnly := header.readOnly } next)) a.id := by
   have stage := data.stage cur.state.index
-  have exclusive : ∀ d ∈ u.strands, ∀ q ∈ [o], q ∈ d.holding → a.id = d.id := by
+  have exclusive : ∀ d ∈ u.strands, ∀ q ∈ header.held o, q ∈ d.holding → a.id = d.id := by
     intro d hd q hq held
-    cases List.mem_singleton.mp hq
     by_cases eq : d.id = a.id
     · exact eq.symm
-    have conflict : u.strands.any (fun x => x.id != a.id && x.holding.contains o) = true :=
-      List.any_eq_true.mpr ⟨d, hd, by simp [eq, held]⟩
+    have conflict : (header.held o).any (fun i => u.strands.any fun x => x.id != a.id && x.holding.contains i) =
+        true :=
+      List.any_eq_true.mpr ⟨q, hq, List.any_eq_true.mpr ⟨d, hd, by simp [eq, held]⟩⟩
     rw [free] at conflict
     cases conflict
   have resume (fs : List (Frame P)) (stack : Stack m v a.id fs) :
@@ -428,7 +428,7 @@ private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header :
         frames := fs
         steps := a.steps + 1
         mode := .run
-        holding := [o]
+        holding := header.held o
         readOnly := header.readOnly } := by
     refine cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result ?_ exclusive
     simp [pending]
@@ -450,7 +450,7 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
     {seen : List (Held × Nat)} (pending : a.pending = []) (mode : a.mode = .atomic o header seen next)
     (word : ∀ p, header.words[seen.length]? = some p → Local m a.id p)
     (test : ∀ b reads, header.words[seen.length]? = none →
-      evalTest [o] (header.test (seen.map (·.1))) u.store [] = .ok (b, reads) →
+      evalTest (header.held o) (header.test (seen.map (·.1))) u.store [] = .ok (b, reads) →
       ∀ r ∈ reads, Local m a.id r.place)
     (step : Kernel.atomicStep u { a with steps := a.steps + 1 } o header seen next = .next v eff) :
     Move m u v a.id := by
@@ -473,8 +473,7 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
     split at step
     · cases step
     rename_i free
-    have alone : u.strands.any (fun x => x.id != a.id && x.holding.contains o) = false :=
-      by simpa using free
+    have alone := Bool.eq_false_iff.mpr free
     split at step
     · cases step
     · rename_i reads run
@@ -482,8 +481,9 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
       apply cur.atomicEffect pending _ alone
       apply cur.base.emit
       intro k hk
-      rcases List.mem_cons.mp hk with rfl | read
-      · trivial
+      rcases List.mem_append.mp hk with effect | read
+      · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+        trivial
       · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp read
         exact ⟨test _ _ full run r hr, by simp [testReads run r hr]⟩
     · split at step

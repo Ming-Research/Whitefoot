@@ -128,6 +128,11 @@ theorem begin_extends {s : StrandId} {o : ObjId} {m n : Machine P} (h : beginSta
        rw [List.mem_singleton.mp hk]
        exact trivial)
 
+theorem begins_extends {s : StrandId} {os : List ObjId} {m n : Machine P} (h : beginStatements m s os = .ok n) :
+    ConsumeKeeps.Extends ConsumeKeeps.InertKind m n :=
+  beginStatements_keeps (R := ConsumeKeeps.Extends ConsumeKeeps.InertKind m)
+    (fun _ kept one => kept.trans (begin_extends one)) (.refl _ _) h
+
 /-! ## A row that accesses nothing -/
 
 /-- A row that records no access changes nothing. -/

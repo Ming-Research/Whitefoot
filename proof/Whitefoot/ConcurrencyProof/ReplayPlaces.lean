@@ -159,7 +159,7 @@ theorem writesHeld {st : Strand P} {o : ObjId} (h : o ∈ st.writes) : o ∈ st.
   unfold Strand.writes StrandReach.writeHolding at h
   split at h
   · cases h
-  · exact h
+  · exact List.mem_of_mem_take h
 
 /-- A release a strand may consume, of a binding or of the state of an
 object its reach holds, owes no cleanup of an older object while each such

@@ -225,6 +225,9 @@ theorem calm_begin {y : StrandId} {i : ObjId} (ok : beginStatement m y i = .ok n
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_store]; rfl)
 
+theorem calm_begins {y : StrandId} {is : List ObjId} (ok : beginStatements m y is = .ok n) : Calm m n :=
+  beginStatements_keeps (R := fun u => Calm m u) (fun _ kept one => kept.trans (calm_begin one)) (.refl _) ok
+
 theorem calm_endHandle {y : StrandId} {i : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endHandle m y i r = .ok (n, ps)) : Calm m n ∧ dropsOf ps = [] := by
   refine ⟨⟨endHandle_strands ok, ?_⟩, ?_⟩ <;> simp only [endHandle] at ok
@@ -1143,7 +1146,7 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
     · split at ok
       · rename_i hc
         cases ok
-        exact ⟨_, g.calm (f' := f) (k.trans (calm_begin hc)) hid hfr rfl rfl nd active
+        exact ⟨_, g.calm (f' := f) (k.trans (calm_begins hc)) hid hfr rfl rfl nd active
           (fun i hi => idle rfl hi)⟩
       · cases ok
   case atomicEnd =>

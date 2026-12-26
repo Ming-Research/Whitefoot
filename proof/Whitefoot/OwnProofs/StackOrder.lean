@@ -1500,6 +1500,10 @@ theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_store] <;> rfl)
 
+theorem begins_store {m u : Machine P} {sid : StrandId} {os : List ObjId}
+    (ok : beginStatements m sid os = .ok u) : u.store = m.store :=
+  beginStatements_keeps (R := fun x => x.store = m.store) (fun _ kept one => (begin_store one).trans kept) rfl ok
+
 /-- A release empties the place it takes and writes nothing else. -/
 theorem release_put {m u : Machine P} {pend : List Pending} {p : Place} {walk : Owned → List ObjId}
     {sid : StrandId} (hr : Kernel.release walk m sid p = .ok (u, pend)) :
@@ -1832,8 +1836,8 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     · split at hc
       · rename_i m₃ he
         cases hc
-        refine ⟨by simp only [setStrand_store]; rw [begin_store he]; exact refs, ?_⟩
-        rw [Strands.setStrand_strands, OwnStep.begin_strands he]
+        refine ⟨by simp only [setStrand_store]; rw [begins_store he]; exact refs, ?_⟩
+        rw [Strands.setStrand_strands, OwnStep.begins_strands he]
         exact stacks_set hM1s old (sx'.congr rfl rfl)
       · cases hc
   case atomicEnd next =>
@@ -1935,7 +1939,8 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       rw [h2]
       exact stacks_set rfl old (stk'.top hfr hfr' rfl rfl rfl hres)
     · obtain ⟨st', h2, _, _, _, _, _, hres, hcase⟩ :=
-        Strands.atomic_strands hend hs hc hex hp hmode hfr hu
+        Strands.atomic_strands hend hs hc hex hp hmode hfr
+          ((reached_strands h.1 h.2.2.1).held_alone hs hmode) hu
       refine ⟨by rw [atomic_store hend hs hc hex hp hmode hu]; exact inv.1, ?_⟩
       rw [h2]
       rcases hcase with ⟨_, hf', _⟩ | ⟨_, _, hf'⟩

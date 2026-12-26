@@ -370,6 +370,11 @@ private theorem begin_silent {sid : StrandId} {o : ObjId} (he : beginStatement m
     | (cases he; done)
     | (cases he; exact emit_silent (by rfl) _ _ (by simp))
 
+private theorem begins_silent {sid : StrandId} {os : List ObjId} (he : beginStatements m sid os = .ok n) :
+    Silent m.trace n.trace :=
+  beginStatements_keeps (R := fun x => Silent m.trace x.trace) (fun _ kept one => kept.trans (begin_silent one))
+    (Silent.refl _) he
+
 private theorem owned_pair {xs : List Place} {ys : List Owned} :
     ∀ q ∈ xs.zip (ys.map Held.owned), q.2.targets = none := by
   intro q hq
@@ -442,6 +447,14 @@ private theorem atomic_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {s
     | (cases step; done)
     | (cases step; rw [installed_trace]; exact Silent.refl _)
     | (cases step; rw [installed_trace]; exact emit_silent (by rfl) _ _ (by simp))
+    | (cases step
+       rw [installed_trace]
+       refine emit_silent (by rfl) _ _ fun k hk => ?_
+       rcases List.mem_append.mp hk with effect | read
+       · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+         simp
+       · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+         simp)
 
 /-! ## What a step keeps of an activation -/
 
@@ -1015,10 +1028,10 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     · split at hc
       · rename_i y' hy
         cases hc
-        have closed := T.closed after live (installed_at (OwnStep.begin_strands hy) found (by exact yid))
+        have closed := T.closed after live (installed_at (OwnStep.begins_strands hy) found (by exact yid))
           (by exact Or.inr ⟨_, _, _, _, rfl⟩)
-        have k := kept_same (StackOrder.begin_store hy) (begin_silent hy)
-        rw [installed, installed_trace, setStrand_strands, OwnStep.begin_strands hy]
+        have k := kept_same (StackOrder.begins_store hy) (begins_silent hy)
+        rw [installed, installed_trace, setStrand_strands, OwnStep.begins_strands hy]
         refine (old.keep fun _ _ _ a _ _ => k a).set rfl ?_
         simp only [Ready, stack, resume, WaitTop]
         refine ⟨empty, ⟨⟨id, origin, T.keep (fun x _ => (k x.act).1) (.inl (k f.act).2) land.1⟩, ?_⟩,
@@ -1259,7 +1272,7 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
       · rename_i hy
         cases hc
         rw [installed_trace]
-        exact .inl ((begin_silent hy).quiet a)
+        exact .inl ((begins_silent hy).quiet a)
       · cases hc
   case atomicEnd =>
     simp only [applyControl] at hc
@@ -1495,8 +1508,9 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
       have hk := kept_same (StackOrder.atomic_store hend hs hc hex hp mode step) q
       suffices All T m.store m.trace n.strands from this.keep hk
       simp only [Ready, mode, hfr, resume] at ready
+      have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs mode
       simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte,
-        atomicStep] at step
+        atomicStep, alone] at step
       repeat' split at step
       all_goals first
         | (cases step; done)

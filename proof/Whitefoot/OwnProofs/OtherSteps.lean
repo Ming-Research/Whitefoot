@@ -413,7 +413,8 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
   have quiet := atomic_quiet reach live hs running unspent hp hm hss
   have stored : (commit n e).store = m.store := StackOrder.atomic_store (u := n) live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, kind⟩ :=
-    Strands.atomic_strands live hs running unspent hp hm hfr hss
+    Strands.atomic_strands live hs running unspent hp hm hfr
+      ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
   have before := hfrom.2.1.2 live s st hs

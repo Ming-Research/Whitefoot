@@ -850,7 +850,7 @@ theorem Waiter.cell_root (all : Everywhere (P := P) c env J T) (reach : Reaches 
       rw [same]
       split at held
       · cases held
-      · exact held
+      · exact List.mem_of_mem_take held
 
 /-- Every activation of a site's region is on its starter's side of each
 context. -/

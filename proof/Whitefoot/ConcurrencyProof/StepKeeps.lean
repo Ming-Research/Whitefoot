@@ -125,7 +125,7 @@ theorem Keeps.waits (was : ∀ k, x.mode.begun k = false) (owes : X.pending = []
     rintro p ⟨k, h, seen, next, i, e, _⟩
     have no := begun k
     rw [e] at no
-    simp [Mode.begun] at no
+    simp [Mode.begun, Atomic.target_mem_held] at no
   stated := fun k h => .inl (by
     rcases h with h | h
     · exact .inl (held ▸ h)

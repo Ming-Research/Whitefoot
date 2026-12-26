@@ -666,7 +666,9 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
       refine back_of (frames_set h2 fun c hc => Or.inl ?_) fun g' bg x q _ hr => plain_back pl hr
       rw [hfr'] at hc
       exact head_moved hmem hfr hc rfl hg hn
-    · obtain ⟨st', h2, _, _, alt⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', h2, _, _, alt⟩ :=
+        atomic_out hend hs hcomp hexh hp hmode hfr
+          ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
       have hst := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
       refine back_of (frames_set h2 fun c hc => Or.inl ?_) fun g' bg x q _ hr => by
         rw [hst] at hr

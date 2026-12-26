@@ -522,7 +522,7 @@ private theorem rowStorage {t : Strand P} {f : Frame P} {env : Env} {evs : List 
     · simpa [Access.admitted, root] using read
     · unfold StrandReach.writeHolding at write
       split at write <;> simp [Access.admitted, root] at write
-      exact write
+      exact List.mem_of_mem_take write
   | frozen w =>
     simp only [HandleSource, root] at source
     exact ⟨f, frame, selected source.1⟩

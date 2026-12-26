@@ -158,7 +158,7 @@ theorem Writable.admitted {st : Strand P} {a : Access}
     simp [Access.writes, ok] at write
   · intro o root
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at ok
-    exact .inl ok.2
+    exact .inl (List.mem_of_mem_take ok.2)
 
 /-- A place a statement of the strand may write: where it is an object's
 state, the strand holds that object. -/
@@ -170,7 +170,7 @@ theorem Granted.admitted {st : Strand P} {a : Access}
     (ok : a.admitted st.writes = true) : Granted m u st a.place := by
   refine ⟨.admitted loc write ok, fun o root => ?_⟩
   simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at ok
-  exact ok.2
+  exact List.mem_of_mem_take ok.2
 
 theorem Writable.object {st : Strand P} {o : ObjId} (zero : Zero u o) (k : ObjKind) :
     Writable m u st ⟨k.root o, []⟩ := by
@@ -516,6 +516,10 @@ theorem beginStatement (h : Built m u st v)
       exact next.emit _ (by simp [Checks])
     · cases run
   · cases run
+
+theorem beginStatements (h : Built m u st v) {os : List ObjId}
+    (run : Kernel.beginStatements v st.id os = .ok t) : Built m u st t :=
+  beginStatements_keeps (R := Built m u st) (fun _ kept one => kept.beginStatement one) h run
 
 theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
     {val : Owned} {p : Place} (fresh : u.obj? o = none)

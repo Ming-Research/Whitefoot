@@ -67,7 +67,7 @@ theorem strandOf (step : stepAt c env m src = some n) (live : src ≠ .terminate
 /-- A step that tests a guard is a point. -/
 theorem guardPoint (guards : GuardsNameNoWord c) (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) {g : GuardReads} (h : (stepLabelOf m n src).guard = some g) :
-    GuardPoints.Point m n src.concerns g.object g.reads ∧ g.words = [] := by
+    ∃ o hd, GuardPoints.Point m n src.concerns o hd g.reads ∧ g.objects = hd.held o ∧ g.words = [] := by
   cases src with
   | host s => cases h
   | terminate => cases h
@@ -77,7 +77,7 @@ theorem guardPoint (guards : GuardsNameNoWord c) (reach : Reaches c env (Machine
     · obtain ⟨x, o, hd, seen, next, look, mode⟩ := waits
       obtain ⟨reads, G⟩ := GuardPoints.point guards reach step look mode
       obtain rfl := Option.some.inj (h.symm.trans G.guard)
-      exact ⟨G, rfl⟩
+      exact ⟨o, hd, G, rfl, rfl⟩
     · rw [GuardPoints.reads_none waits] at h
       cases h
 
@@ -198,24 +198,25 @@ theorem apartIds : x.id ≠ y.id := by
   exact T.ne
 
 /-- The second step is no statement's effect. -/
-theorem noEffect (he : e ∈ stepEvents p q) : e.kind ≠ .atomicEffect o := by
+theorem noEffect {point : Bool} (he : e ∈ stepEvents p q) : e.kind ≠ .atomicEffect o point := by
   intro kind
-  obtain ⟨s, z, hd, seen, next, eq, look, mode⟩ := effects T.reachP T.second he kind
+  obtain ⟨s, z, t, hd, seen, next, eq, look, mode, _⟩ := effects T.reachP T.second he kind
   have look : p.strand? b.concerns = some z := by
     rw [eq]
     exact look
   obtain rfl := Option.some.inj (T.same.symm.trans look)
-  exact T.plain ⟨y, o, hd, seen, next, T.right, mode⟩
+  exact T.plain ⟨y, t, hd, seen, next, T.right, mode⟩
 
-/-- Where the first step is a statement's point, the second's strand does not
-hold the statement's object. -/
-theorem point (he : e ∈ stepEvents m p) (kind : e.kind = .atomicEffect o) : o ∉ y.holding := by
-  obtain ⟨s, z, hd, seen, next, eq, look, mode⟩ := effects T.reach T.first he kind
+/-- Where the first step is a statement's point, the second's strand holds no
+object the statement names. -/
+theorem point {point : Bool} (he : e ∈ stepEvents m p) (kind : e.kind = .atomicEffect o point) :
+    o ∉ y.holding := by
+  obtain ⟨s, z, t, hd, seen, next, eq, look, mode, named⟩ := effects T.reach T.first he kind
   have first := T.first
   have ne := T.ne
   rw [eq] at first ne
   obtain ⟨reads, G⟩ := GuardPoints.point T.guards T.reach first look mode
-  refine G.alone y T.memB ?_
+  refine G.alone o named y T.memB ?_
   rw [StepWalk.found_id T.right]
   exact ne.symm
 
@@ -477,11 +478,11 @@ theorem uses : RecountSide.UsedApart (stepEvents m p) (stepEvents p q) := by
       | true => rfl
       | false =>
         exfalso
-        rcases statement use' inside' h' with kind' | kind'
+        rcases statement use' inside' h' with ⟨_, kind'⟩ | kind'
         · exact T.noEffect he' kind'
         obtain ⟨z, look, holds⟩ := UseSources.completes T.reachP T.second he' kind'
         obtain rfl := Option.some.inj (T.same.symm.trans look)
-        rcases statement use inside h with kind | kind
+        rcases statement use inside h with ⟨_, kind⟩ | kind
         · exact T.point he kind holds
         · obtain ⟨z, look, holds'⟩ := UseSources.completes T.reach T.first he kind
           obtain rfl := Option.some.inj (T.left.symm.trans look)
@@ -500,7 +501,8 @@ theorem sparesFirst : (stepLabelOf m p a).Spares (stepLabelOf p q b) := by
       rintro ⟨z, i, hd, seen, next, look, mode⟩
       obtain rfl := Option.some.inj (T.same.symm.trans look)
       exact T.plain ⟨y, i, hd, seen, next, T.right, mode⟩
-    have guard := (guardPoint T.guards T.reachP T.second h).1.guard
+    obtain ⟨_, _, point, _⟩ := guardPoint T.guards T.reachP T.second h
+    have guard := point.guard
     rw [GuardPoints.reads_none waits] at guard
     cases guard
   refine ⟨fun g h => (none_ g h).elim, fun e he => ⟨?_, T.noJoinA he, ?_, fun g h => (none_ g h).elim, ?_, ?_⟩⟩
@@ -516,17 +518,18 @@ first read or changed besides. -/
 theorem sparesSecond : (DrainedLabel.beforeEnd ⟨stepLabelOf p q b, []⟩).Spares (stepLabelOf m p a) := by
   refine ⟨fun g h => ?_, fun e mem => ?_⟩
   · intro z hz act mem name root
-    obtain ⟨e, he, kind⟩ := (guardPoint T.guards T.reach T.first h).1.read hz
+    obtain ⟨_, _, point, _⟩ := guardPoint T.guards T.reach T.first h
+    obtain ⟨e, he, kind⟩ := point.read hz
     exact T.foreignF he (T.G.compared mem) name (names_access kind root)
   · obtain ⟨he, last⟩ := List.mem_filter.mp mem
     refine ⟨?_, T.noJoinB he, by simpa using last, fun g h => ?_, ?_, ?_⟩
     · exact fun kind => T.G.starts he kind ⟨x, T.left⟩
-    · obtain ⟨point, empty⟩ := guardPoint T.guards T.reach T.first h
-      refine ⟨T.noEffect he, fun kind => ?_, fun z kind => ⟨fun _ t ht => ?_, fun writes z' hz => ?_⟩⟩
+    · obtain ⟨_, _, point, objects, empty⟩ := guardPoint T.guards T.reach T.first h
+      refine ⟨fun i named => ⟨fun _ => T.noEffect he, fun kind => ?_⟩, fun z kind => ⟨fun _ t ht => ?_, fun writes z' hz => ?_⟩⟩
       · obtain ⟨z, look, holds⟩ := UseSources.completes T.reachP T.second he kind
         obtain rfl := Option.some.inj (T.same.symm.trans look)
-        obtain ⟨e₁, he₁, kind₁⟩ := point.effect
-        exact T.point he₁ kind₁ holds
+        exact point.alone i (objects ▸ named) y T.memB
+          (by rw [StepWalk.found_id T.right]; exact T.ne.symm) holds
       · rw [empty] at ht
         cases ht
       · obtain ⟨e₁, he₁, kind₁⟩ := point.read hz

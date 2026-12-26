@@ -65,7 +65,7 @@ theorem atomicBegin_store {o : ObjId} {hd : Atomic} {n : P}
     · rename_i m' hb
       cases h
       simp only [setStrand_store]
-      exact StackOrder.begin_store hb
+      exact StackOrder.begins_store hb
     · cases h
 
 theorem atomicEnd_store {n : P}

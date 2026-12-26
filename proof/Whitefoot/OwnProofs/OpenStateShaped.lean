@@ -1008,8 +1008,8 @@ theorem atomic_header (reach : R.Reached m) (run : R.AgreedRun m) {o : ObjId} {h
     have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
-    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words free hfr hn1
-      lookup).1
+    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words
+      (by rw [(reached_strands reach.1 reach.2.2.1).held_alone hs hm]; simpa using free) hfr hn1 lookup).1
     rw [set] at same
     simp only [readOnlyStatement, only] at same
     refine List.any_eq_true.mpr ⟨node, List.mem_of_getElem? hnode, List.any_eq_true.mpr
@@ -1035,7 +1035,9 @@ theorem atomic_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R 
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hinv := hold_inv reach
   have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
-  obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
+  have alone : hd.held o = [o] := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
+  obtain ⟨st', hstr, hid, _, hcase⟩ :=
+    atomic_out hend hs hc hx hp hm hfr alone h
   rcases hcase with ⟨hhold, hfr', _, _, readOnly⟩ | ⟨hhold, _, hfr', words, free, readOnly⟩
   · exact still_fit old mem hstr hid hfr' hhold readOnly fun _ _ _ _ => .of_eq store
   refine set_fit_one old hstr hid (fun _ _ _ _ _ => .of_eq store) ?_
@@ -1069,8 +1071,8 @@ theorem atomic_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R 
     have statement : statementAt R.prog R.nodeOf g = some (b, x, hh') := by
       simp [statementAt, hn1, hb, hnode, last]
     unfold guardStateFit at fit
-    simp only [hp, hm, words, Option.isSome_none, free, Bool.or_self, Bool.false_or, hfr, List.head?_cons,
-      Option.bind_some, statement, decl] at fit
+    simp only [hp, hm, words, alone, List.any_cons, List.any_nil, Option.isSome_none, free, Bool.or_self, Bool.false_or,
+      hfr, List.head?_cons, Option.bind_some, statement, decl] at fit
     exact fit
 
 end Waits

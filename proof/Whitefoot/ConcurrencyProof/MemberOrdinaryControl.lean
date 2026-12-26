@@ -641,7 +641,7 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
     split at step
     · rename_i after run
       cases step
-      exact r.atomicBegin (data.beginStatement run) target header k
+      exact r.atomicBegin (data.beginStatements run) target header k
     · cases step
   | atomicEnd k =>
     simp only [applyControl] at step

@@ -29,7 +29,9 @@ whose identity no strand has (`FrameStep.Inv`), typed as the start's event
 result goes to a binding. A joining step goes on at the join's successor. An
 atomic statement begins only where its strand holds no object, and leaves the
 frame at its node; the step that takes effect holds the object and goes on at
-the begin's successor, and the end holds none.
+the begin's successor, and the end holds none. A begin `controlMatches` admits
+names no object beside its target, so the object held is the target
+(`StrandShape.alone`, `StrandsShape.held_alone`).
 
 `reached_shape`, the one strand of a run of a program that starts and joins
 no strand (`OwnProgram.sequential`), is a corollary.
@@ -181,6 +183,9 @@ structure StrandShape (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P →
     ∃ g rest o h seen next, x.frames = g :: rest ∧ x.mode = .atomic o h seen next ∧ x.holding = [] ∧
       AtomicWait prog nodeOf g next
   children : ∀ g ∈ x.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i
+  /-- An atomic statement a realized run begins names no object beside its
+  target (`controlMatches`). -/
+  alone : ∀ o h seen next, x.mode = .atomic o h seen next → h.beside = []
 
 /-- The shape of a list of strands: distinct identities, one strand in a run
 of a sequential program, and each strand's shape. -/
@@ -254,6 +259,7 @@ theorem StrandShape.set {xs : List (Strand P)} {st st' x : Strand P}
   done := h.done
   mode := h.mode.imp id (Or.imp (fun ⟨g, rest, ids, next, h1, h2, h3⟩ => ⟨g, rest, ids, next, h1, h2, h3.set r⟩) id)
   children := fun g hg i hi => (h.children g hg i hi).set r
+  alone := h.alone
 
 omit [DecidableEq Ty] in
 theorem ShapeL.set {xs : List (Strand P)} {st st' : Strand P} (hsh : ShapeL tc prog nodeOf xs)
@@ -306,6 +312,7 @@ theorem StrandShape.append {xs : List (Strand P)} {c x : Strand P}
   done := h.done
   mode := h.mode.imp id (Or.imp (fun ⟨g, rest, ids, next, h1, h2, h3⟩ => ⟨g, rest, ids, next, h1, h2, h3.append⟩) id)
   children := fun g hg i hi => (h.children g hg i hi).append
+  alone := h.alone
 
 omit [DecidableEq Ty] in
 theorem ShapeL.append {xs : List (Strand P)} {c : Strand P} (hsh : ShapeL tc prog nodeOf xs)
@@ -363,6 +370,33 @@ theorem lastFn_head {g g' : Frame P} {rest : List (Frame P)}
   | cons b rest => rw [lastFn_cons_cons, lastFn_cons_cons]
 
 omit [DecidableEq Ty] in
+/-- The modes of a strand of the shape, an atomic statement's naming no object
+beside its target. -/
+theorem StrandShape.modes {xs : List (Strand P)} {x : Strand P} (h : StrandShape tc prog nodeOf xs x) :
+    x.mode = .run ∨ (∃ g rest ids next, x.frames = g :: rest ∧ x.mode = .joining ids [] next ∧
+      Joining tc prog nodeOf xs g ids next) ∨
+      ∃ g rest o h seen next, x.frames = g :: rest ∧ x.mode = .atomic o h seen next ∧ x.holding = [] ∧
+        AtomicWait prog nodeOf g next ∧ h.beside = [] := by
+  rcases h.mode with run | joins | ⟨g, rest, o, hd, seen, next, frames, mode, free, waits⟩
+  · exact .inl run
+  · exact .inr (.inl joins)
+  · exact .inr (.inr ⟨g, rest, o, hd, seen, next, frames, mode, free, waits, h.alone _ _ _ _ mode⟩)
+
+/-- A statement that names no object beside its target holds its target alone. -/
+theorem held_alone {hd : Atomic} (o : ObjId) (alone : hd.beside = []) : hd.held o = [o] := by
+  unfold Atomic.held
+  rw [alone]
+  rfl
+
+omit [DecidableEq Ty] in
+/-- A strand waiting at an atomic statement of a machine of the shape waits for
+the statement's target alone. -/
+theorem StrandsShape.held_alone {m : Machine P} {s : StrandId} {st : Strand P} {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : P} (shape : StrandsShape tc prog nodeOf m) (hs : m.strand? s = some st)
+    (hm : st.mode = .atomic o hd seen next) : hd.held o = [o] :=
+  Strands.held_alone o ((shape.2.2 st (List.mem_of_find?_eq_some hs)).alone _ _ _ _ hm)
+
+omit [DecidableEq Ty] in
 /-- A strand replaced by one of its identity, with the same result, that has
 not completed and whose last frame runs the same function, keeps the shape,
 holding no object or one; its own mode and frames are judged among the strands
@@ -377,22 +411,32 @@ theorem ShapeL.stepHold {xs : List (Strand P)} {st st' : Strand P}
     (mode : st'.mode = .run ∨ (∃ g rest ids next, st'.frames = g :: rest ∧ st'.mode = .joining ids [] next ∧
       Joining tc prog nodeOf xs g ids next) ∨
       ∃ g rest o h seen next, st'.frames = g :: rest ∧ st'.mode = .atomic o h seen next ∧ st'.holding = [] ∧
-        AtomicWait prog nodeOf g next)
+        AtomicWait prog nodeOf g next ∧ h.beside = [])
     (children : ∀ g ∈ st'.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i) :
     ShapeL tc prog nodeOf (setL xs st') := by
   have r : Replaces tc prog nodeOf xs st st' := ⟨hst, hid, hres, fun _ _ _ h =>
     ⟨fun _ => by rw [hlast]; exact h.1 hcomp, fun v hv => h.2 v (by rw [← hr']; exact hv)⟩⟩
   have old := hsh.2.2 st hmem
-  refine hsh.set r ⟨?_, ?_, hhold, frames, fun hc => ?_, ?_, ?_⟩
+  refine hsh.set r ⟨?_, ?_, hhold, frames, fun hc => ?_, ?_, ?_, ?_⟩
   · rw [hred]; exact old.redirect
   · rw [hwit]; exact old.within
   · rw [hcomp'] at hc; cases hc
   · rcases mode with hm | ⟨g, rest, ids, next, h1, h2, h3⟩ | ha
     · exact .inl hm
     · exact .inr (.inl ⟨g, rest, ids, next, h1, h2, h3.set r⟩)
-    · exact .inr (.inr ha)
+    · obtain ⟨g, rest, o, h, seen, next, h1, h2, h3, h4, _⟩ := ha
+      exact .inr (.inr ⟨g, rest, o, h, seen, next, h1, h2, h3, h4⟩)
   · intro g hg i hi
     exact (children g hg i hi).set r
+  · intro o h seen next hm
+    rcases mode with h' | ⟨_, _, _, _, _, h', _⟩ | ⟨_, _, _, _, _, _, _, h', _, _, alone⟩
+    · rw [hm] at h'
+      cases h'
+    · rw [hm] at h'
+      cases h'
+    · rw [hm] at h'
+      cases h'
+      exact alone
 
 omit [DecidableEq Ty] in
 /-- A strand replaced by one of its identity, with the same result and the
@@ -408,7 +452,7 @@ theorem ShapeL.step {xs : List (Strand P)} {st st' : Strand P}
     (mode : st'.mode = .run ∨ (∃ g rest ids next, st'.frames = g :: rest ∧ st'.mode = .joining ids [] next ∧
       Joining tc prog nodeOf xs g ids next) ∨
       ∃ g rest o h seen next, st'.frames = g :: rest ∧ st'.mode = .atomic o h seen next ∧ st'.holding = [] ∧
-        AtomicWait prog nodeOf g next)
+        AtomicWait prog nodeOf g next ∧ h.beside = [])
     (children : ∀ g ∈ st'.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i) :
     ShapeL tc prog nodeOf (setL xs st') :=
   hsh.stepHold hst hmem hid hres hred hwit (by rw [hhold]; exact (hsh.2.2 st hmem).holding) hcomp' hcomp hr'
@@ -424,7 +468,8 @@ theorem ShapeL.finish {xs : List (Strand P)} {st st' : Strand P}
     (hfit : ∀ d t, st.resultTo = some d → ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t) :
     ShapeL tc prog nodeOf (setL xs st') := by
   have old := hsh.2.2 st hmem
-  refine hsh.set ⟨hst, hid, hres, hfit⟩ ⟨?_, ?_, ?_, ?_, fun _ => hframes, .inl hmode, ?_⟩
+  refine hsh.set ⟨hst, hid, hres, hfit⟩ ⟨?_, ?_, ?_, ?_, fun _ => hframes, .inl hmode, ?_,
+    fun _ _ _ _ hm => by rw [hmode] at hm; cases hm⟩
   · rw [hred]; exact old.redirect
   · rw [hwit]; exact old.within
   · rw [hhold]; exact old.holding
@@ -701,6 +746,17 @@ theorem controlMatches_joinOne {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 :
       simp only [hl, Bool.and_eq_true, beq_iff_eq] at h2
       exact ⟨x, rfl, h2.1⟩
     all_goals simp [hl] at h2
+
+/-- A begin `controlMatches` admits names no object beside its target. -/
+theorem controlMatches_alone {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty}
+    {evs : List (Ev Ty)} {store : Store} {act : ActId} {o : ObjId} {hd : Atomic} {n : P}
+    (h : controlMatches cx fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) :
+    hd.beside = [] := by
+  unfold controlMatches at h
+  generalize nodeReleases cx st0 evs = r at h
+  obtain ⟨rels, ends⟩ := r
+  simp only [Bool.and_eq_true] at h
+  exact List.isEmpty_iff.mp h.1.2
 
 /-- A return `controlMatches` admits carries as many values as its node's
 return event, so at most one. -/
@@ -995,7 +1051,7 @@ theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
-    (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
+    (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest) (alone : hd.held o = [o])
     (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ (st'.id = st.id ∧ st'.resultTo = st.resultTo ∧
       st'.redirect = st.redirect ∧ st'.within = st.within ∧ st'.completed = false ∧
@@ -1003,7 +1059,7 @@ theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
       ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
         (st'.holding = [o] ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest))) := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  simp only [atomicStep] at h
+  simp only [atomicStep, alone] at h
   split at h
   · split at h
     · cases h
@@ -1056,7 +1112,7 @@ theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat 
   intro x hx
   simp only [Machine.start, List.mem_singleton] at hx
   subst hx
-  refine ⟨rfl, rfl, .inl rfl, ?_, (fun h => by cases h), .inl rfl, ?_⟩
+  refine ⟨rfl, rfl, .inl rfl, ?_, (fun h => by cases h), .inl rfl, ?_, fun _ _ _ _ hm => by cases hm⟩
   · intro g hg
     simp only [List.mem_singleton] at hg
     subst hg
@@ -1066,6 +1122,20 @@ theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat 
     simp only [List.mem_singleton] at hg
     subst hg
     simp at hi
+
+/-- A row of a realized run that begins an atomic statement names no object
+beside its target. -/
+theorem begins_alone {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
+    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame c env m s st f)
+    {u : Store} {evs : List RowEvent} {o : ObjId} {hd : Atomic} {n : P}
+    (res : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok u evs (.atomicBegin o hd n)) :
+    hd.held o = [o] := by
+  obtain ⟨_, _, _, hrz⟩ := realizes_at hreal run
+  rw [res] at hrz
+  obtain ⟨_, _, _, _, hacts, _⟩ := stepRealizes_ok hrz
+  simp only [stepActs, Bool.and_eq_true] at hacts
+  exact held_alone o (controlMatches_alone hacts.2)
 
 /-- A step of any strand from a machine a realized run reaches keeps the
 shape. -/
@@ -1105,7 +1175,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         cases hss
         unfold StrandsShape
         rw [setStrand_strands, release_strands hr]
-        exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
+        exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.modes kids
     | endOfLife o recv =>
       cases hr : endOfLife m st.id o recv with
       | error err => simp [pendingStep, hr] at hss
@@ -1115,7 +1185,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         cases hss
         unfold StrandsShape
         rw [setStrand_strands, endOfLife_strands hr]
-        exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
+        exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.modes kids
     | drop act =>
       simp only [pendingStep] at hss
       split at hss
@@ -1137,7 +1207,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             rw [hcomp, Bool.false_or]
             exact Bool.eq_false_iff.mpr done
           exact hsh'.step hst hmem rfl rfl rfl rfl rfl incomplete hcomp rfl rfl
-            hshape.frames hshape.mode kids
+            hshape.frames hshape.modes kids
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
         ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
@@ -1301,7 +1371,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
                 have := OwnProgram.sequential_node hq hb hnd _ (Ev.mem_of_getLast? hl)
                 simp [Ev.concurrent] at this
             have hSshape : StrandShape tc prog nodeOf (m.strands ++ [S]) S := by
-              refine ⟨hSred, hSwit, .inl hShold, ?_, fun h => Bool.noConfusion (hScomp.symm.trans h), .inl hSmode, ?_⟩
+              refine ⟨hSred, hSwit, .inl hShold, ?_, fun h => Bool.noConfusion (hScomp.symm.trans h), .inl hSmode, ?_,
+                fun _ _ _ _ hm => by rw [hSmode] at hm; cases hm⟩
               · rw [hSfr]
                 intro g hg
                 simp only [List.mem_singleton] at hg
@@ -1405,7 +1476,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             · show lastFn nodeOf (f :: callers) = lastFn nodeOf st.frames
               rw [hfr]
             · exact .inr (.inr ⟨f, callers, o, hd, [], n, rfl, rfl, hh0,
-                fn, j, b, node, hfn, hb, hnd, ⟨k, hn, hsucc⟩, x, hp0, gd, hl⟩)
+                ⟨fn, j, b, node, hfn, hb, hnd, ⟨k, hn, hsucc⟩, x, hp0, gd, hl⟩,
+                controlMatches_alone hcm⟩)
             · intro g hg i hi
               rcases List.mem_cons.mp hg with rfl | hg
               · exact kf i hi
@@ -1438,12 +1510,13 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             { g with point := next } rfl (same_fn hg hn)
         · exact hshape.children g' (by rw [hfr]; exact List.mem_cons_of_mem _ hg') i hi
     · obtain ⟨st', h2, hid, hres, hred, hwit, hcp, hrs, hcase⟩ :=
-        atomic_strands hend hs hcomp hexh hp hmode hfr hss
+        atomic_strands hend hs hcomp hexh hp hmode hfr (hsh.held_alone hs hmode) hss
       unfold StrandsShape; rw [h2]
       have atg : AtNodes nodeOf (g :: rest) := by rw [← hfr]; exact hshape.frames
       rcases hcase with ⟨hh, hf', seen', hmd⟩ | ⟨hh, hmd, hf'⟩
       · refine hsh'.step hst hmem hid hres hred hwit hh hcp hcomp hrs (by rw [hf']) (by rw [hf']; exact hshape.frames)
-          (.inr (.inr ⟨g, rest, o, hd, seen', next, by rw [hf', hfr], hmd, hh.trans hh0, hwait⟩)) ?_
+          (.inr (.inr ⟨g, rest, o, hd, seen', next, by rw [hf', hfr], hmd, hh.trans hh0, hwait,
+            hshape.alone _ _ _ _ hmode⟩)) ?_
         rw [hf']
         exact hshape.children
       · obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _⟩ := hwait

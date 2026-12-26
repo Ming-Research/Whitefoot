@@ -144,7 +144,6 @@ private theorem Fixed.equal (h : Fixed hdr W m) : m.fixUp hdr W = m := by
         obtain ⟨f, rest, hf, hh⟩ := good
         rw [hf]
         exact congrArg (fun h => Mode.atomic _ h _ _) hh.symm
-        rfl
       all_goals cases x.frames <;> rfl
     have hp : x.pending.map (pending W) = x.pending := by
       apply map_fixed

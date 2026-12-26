@@ -363,7 +363,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     · cases ok
     rename_i none
     rw [ite_eq_right none]
-    rcases (h.begin (y := b.id) o).out with ⟨_, er⟩ | ⟨_, _, like, hl, hr⟩
+    rcases (h.beginAll (y := b.id) (hd.held o)).out with ⟨_, er⟩ | ⟨_, _, like, hl, hr⟩
     · simp only [er] at ok
       cases ok
     · simp only [hr] at ok
@@ -489,11 +489,12 @@ theorem owed {p : Pending} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) 
 at the point, the object's state and the places its test reads are. -/
 theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} (h : Like Z K G L b.id m n)
     (same : a.bare = b.bare) (k : K b.id) (words : ∀ w, Z (.word w))
-    (free : n.strands.any (fun x => x.id != b.id && x.holding.contains o) = false →
-      m.strands.any (fun x => x.id != b.id && x.holding.contains o) = false)
-    (tested : ∀ t reads, n.strands.any (fun x => x.id != b.id && x.holding.contains o) = false →
+    (free : (hd.held o).any (fun i => n.strands.any fun x => x.id != b.id && x.holding.contains i) = false →
+      (hd.held o).any (fun i => m.strands.any fun x => x.id != b.id && x.holding.contains i) = false)
+    (tested : ∀ t reads,
+      (hd.held o).any (fun i => n.strands.any fun x => x.id != b.id && x.holding.contains i) = false →
       hd.words[seen.length]? = none →
-      evalTest [o] (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Z r.place.root)
+      evalTest (hd.held o) (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Z r.place.root)
     (roots : ∀ r, (m.store.root? r).isSome = true → m.store.rootExists r = true)
     (ok : atomicStep n b o hd seen next = .next n' e) :
     ∃ m', atomicStep m a o hd seen next = .next m' e ∧ Like Z K G L b.id m' n' := by
@@ -518,10 +519,10 @@ theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} 
     split at ok
     · cases ok
     rename_i alone
-    have alone' : n.strands.any (fun x => x.id != b.id && x.holding.contains o) = false :=
+    have alone' : (hd.held o).any (fun i => n.strands.any fun x => x.id != b.id && x.holding.contains i) = false :=
       Bool.eq_false_iff.mpr alone
     rw [ite_eq_right (Bool.eq_false_iff.mp (free alone'))]
-    cases test : evalTest [o] (hd.test (seen.map (·.1))) n.store [] with
+    cases test : evalTest (hd.held o) (hd.test (seen.map (·.1))) n.store [] with
     | error w =>
       simp only [test] at ok
       cases ok
@@ -551,11 +552,12 @@ theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} 
 is held below. -/
 theorem atomicWaits {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {r : Wait}
     (h : Like Z K G L b.id m n) (same : a.bare = b.bare)
-    (held : n.strands.any (fun x => x.id != b.id && x.holding.contains o) = true →
-      m.strands.any (fun x => x.id != b.id && x.holding.contains o) = true)
-    (tested : ∀ t reads, n.strands.any (fun x => x.id != b.id && x.holding.contains o) = false →
+    (held : (hd.held o).any (fun i => n.strands.any fun x => x.id != b.id && x.holding.contains i) = true →
+      (hd.held o).any (fun i => m.strands.any fun x => x.id != b.id && x.holding.contains i) = true)
+    (tested : ∀ t reads,
+      (hd.held o).any (fun i => n.strands.any fun x => x.id != b.id && x.holding.contains i) = false →
       hd.words[seen.length]? = none →
-      evalTest [o] (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Z r.place.root)
+      evalTest (hd.held o) (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Z r.place.root)
     (roots : ∀ r, (m.store.root? r).isSome = true → m.store.rootExists r = true)
     (waits : atomicStep n b o hd seen next = .stop (.waits r)) :
     ∃ r', atomicStep m a o hd seen next = .stop (.waits r') := by
@@ -568,13 +570,14 @@ theorem atomicWaits {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next 
     split at waits <;> cases waits
   | none =>
     simp only [word] at waits ⊢
-    by_cases busy : m.strands.any (fun x => x.id != b.id && x.holding.contains o) = true
+    by_cases busy : (hd.held o).any (fun i => m.strands.any fun x => x.id != b.id && x.holding.contains i) = true
     · rw [ite_eq_left busy]
       exact ⟨_, rfl⟩
-    have alone : ¬ n.strands.any (fun x => x.id != b.id && x.holding.contains o) = true := fun e => busy (held e)
+    have alone : ¬ (hd.held o).any (fun i => n.strands.any fun x => x.id != b.id && x.holding.contains i) = true :=
+      fun e => busy (held e)
     rw [ite_eq_right alone] at waits
     rw [ite_eq_right busy]
-    cases test : evalTest [o] (hd.test (seen.map (·.1))) n.store [] with
+    cases test : evalTest (hd.held o) (hd.test (seen.map (·.1))) n.store [] with
     | error w =>
       simp only [test] at waits
       cases waits

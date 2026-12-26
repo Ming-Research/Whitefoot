@@ -380,8 +380,9 @@ theorem owes {p : Pending} (hp : p ∈ x.pending) : Owes (Off os) n p := by
 /-- A begun statement's test reads outside the sites. -/
 theorem tested {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (mode : x.mode = .atomic o hd seen next) : ∀ t reads,
-      n.strands.any (fun z => z.id != x.id && z.holding.contains o) = false → hd.words[seen.length]? = none →
-      evalTest [o] (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Off os r.place.root := by
+      (hd.held o).any (fun i => n.strands.any fun z => z.id != x.id && z.holding.contains i) = false →
+      hd.words[seen.length]? = none → evalTest (hd.held o) (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) →
+      ∀ r ∈ reads, Off os r.place.root := by
   intro t reads alone none test r hr
   have b := h.between
   obtain ⟨_, _, facts⟩ := b.all n b.reach
@@ -396,8 +397,7 @@ theorem tested {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
   | binding a name => exact h.binding (loc a name root) name
   | state i =>
     have eq := test_holds test (fun _ ha => by cases ha) r hr i root
-    rw [List.mem_singleton.mp eq]
-    exact h.state alone
+    exact h.state (Bool.eq_false_iff.mpr (List.any_eq_false.mp alone i eq))
   | constant w => exact h.constant w
   | frozen w => exact h.frozen w
   | word w => exact h.word w
@@ -570,10 +570,12 @@ theorem stepOf (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
       obtain ⟨m₁, run, like⟩ := SerialStep.atomic (a := { y with steps := y.steps + 1 })
         (b := { x with steps := x.steps + 1 }) h.like (alike bare) h.kept h.word (fun alone => by
           rw [List.any_eq_false]
-          intro z hz test
+          intro i named busy
+          obtain ⟨z, hz, test⟩ := List.any_eq_true.mp busy
           have below := (everywhere h.faithful L).ordinary h.pair.inside.reaches h.endM
           obtain ⟨w, hw, hold, _⟩ := h.holding (below.index.lookup z hz)
-          refine List.any_eq_false.mp alone w (List.mem_of_find?_eq_some hw) ?_
+          refine List.any_eq_false.mp alone i named
+            (List.any_eq_true.mpr ⟨w, List.mem_of_find?_eq_some hw, ?_⟩)
           rw [← hold, Lineage.foundId hw]
           exact test) (h.tested mode) h.live_roots ok
       exact ⟨m₁, by rw [stepAtomic h.endM hy ly room oweM modeM]; exact run, like⟩

@@ -344,14 +344,14 @@ theorem atomic_full {c : C} {m m₂ : Machine P} {s : StrandId} {o : ObjId} {hd 
     {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
-    (hfr : st.frames = g :: rest) (h : stepStrand c env m s = .next m₂ e) :
+    (hfr : st.frames = g :: rest) (alone : hd.held o = [o]) (h : stepStrand c env m s = .next m₂ e) :
     (∃ seen', m₂.strands = setL m.strands
       { st with steps := st.steps + 1, mode := .atomic o hd seen' next }) ∨
     m₂.strands = setL m.strands
       { st with steps := st.steps + 1, mode := .run, holding := [o], readOnly := hd.readOnly
                 frames := { g with point := next } :: rest } := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  simp only [atomicStep] at h
+  simp only [atomicStep, alone] at h
   split at h
   · split at h
     · cases h
@@ -678,7 +678,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         (fun _ hS => by cases hS)
         (fun _ ne to fn₀ b₀ t₀ began => old.walked st mem hcomp ne to fn₀ b₀ t₀ (last.symm.trans began))
       rwa [List.append_nil] at next_
-    · rcases atomic_full hend hs hcomp hexh hp hmode hfr hss with ⟨seen', h2⟩ | h2
+    · rcases atomic_full hend hs hcomp hexh hp hmode hfr (all.1.held_alone hs hmode) hss with ⟨seen', h2⟩ | h2
       · exact same h2 rfl (by simp [kids, awaited, hmode]) hcomp rfl rfl rfl rfl
       · obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _⟩ := hwait
         refine same h2 rfl (by simp [kids, awaited, hmode, hfr]) hcomp rfl rfl rfl ?_

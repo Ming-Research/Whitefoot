@@ -104,6 +104,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
   -- the node the strand waits at begins the statement, and nothing else
   obtain ⟨free, wait⟩ : st.holding = [] ∧ Strands.AtomicWait R.prog R.nodeOf f next := by
     rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩
@@ -303,7 +304,9 @@ theorem guardReadsDefined : GuardReadsDefined := by
       · cases root
   -- each read of the guard is one of its places' reads
   have header := headers m s st f callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) a node reach.2.2.1
-    live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
+    live hs hp hm words (by rw [alone]; simpa only [List.any_cons, List.any_nil, Bool.or_false] using others) hf point
+    (by simp [nodeAt?, body, input, atNode, ctxAt])
+  rw [alone] at header
   refine reads_of_attempts (fun q k acc ok => ?_) _ [] header.2
   simp only [guardRealizes] at ok
   obtain ⟨sa, index, ok⟩ := any_witness ok

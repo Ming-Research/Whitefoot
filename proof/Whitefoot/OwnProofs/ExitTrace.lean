@@ -527,6 +527,14 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         | (cases step; done)
         | (cases step; exact h)
         | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
+        | (cases step
+           apply Kept.install
+           refine h.emit _ _ fun k hk => ?_
+           rcases List.mem_append.mp hk with effect | read
+           · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+             simp
+           · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+             simp)
 
 private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept m := by
   refine reach.invariant Kept ?_ ?_

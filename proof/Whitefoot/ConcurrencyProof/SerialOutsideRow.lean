@@ -40,7 +40,7 @@ theorem row_held {P : Type} {r : StrandReach} {row : Row P} {s t : Store} {evs :
         unfold StrandReach.writeHolding at h
         split at h
         · cases h
-        · exact h
+        · exact List.mem_of_mem_take h
       cases adv with
       | read _ defined _ => exact holds _ defined
       | consume _ defined _ _ => exact written (holds _ defined)

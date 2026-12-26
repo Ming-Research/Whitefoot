@@ -56,6 +56,19 @@ theorem begin_reason {x : ObjId} (h : beginStatement m s x = .error why) : stuck
   · cases h; decide +kernel
 
 omit [Code C P] in
+theorem begins_reason {os : List ObjId} (h : beginStatements m s os = .error why) :
+    stuckOwner why = some .contexts := by
+  induction os generalizing m with
+  | nil => simp [beginStatements] at h
+  | cons x os ih =>
+    simp only [beginStatements] at h
+    split at h
+    · rename_i first
+      cases h
+      exact begin_reason first
+    · exact ih h
+
+omit [Code C P] in
 /-- A control stuck for a reason of chapter 7's has a site. -/
 theorem site_of_control {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff : List Effect}
@@ -84,7 +97,7 @@ theorem site_of_control {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       · cases h
       · rename_i e he
         cases h
-        exact (other ho (begin_reason he) (by decide)).elim
+        exact (other ho (begins_reason he) (by decide)).elim
   case endExecution =>
     simp only [applyControl] at h
     split at h

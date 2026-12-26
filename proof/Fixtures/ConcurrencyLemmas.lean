@@ -185,8 +185,9 @@ def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
       | none => true) &&
     (match m.guardReads s with
      | some g =>
-       (n.strands.any fun x => x.id != s && x.holding.contains g.object) ==
-           (m.strands.any fun x => x.id != s && x.holding.contains g.object) &&
+       g.objects.all (fun i =>
+           (n.strands.any fun x => x.id != s && x.holding.contains i) ==
+             (m.strands.any fun x => x.id != s && x.holding.contains i)) &&
          g.words.all (fun p =>
            match p.root with
            | .word w => claimsSame n m w
@@ -315,8 +316,8 @@ def framesAndInvariants (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
 /-- `GuardReads.Keeps` decided. -/
 def guardKeptB (g : GuardReads) (e : Event) : Bool :=
   match e.kind with
-  | .atomicEffect o => o != g.object
-  | .atomicEnd o => o != g.object
+  | .atomicEffect o _ => !g.objects.contains o
+  | .atomicEnd o => !g.objects.contains o
   | .access a =>
     (!a.claim || g.words.all (·.root != a.place.root)) && (!a.writes || g.reads.all fun b => !a.overlaps b)
   | _ => true

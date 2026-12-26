@@ -193,7 +193,7 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
   split at control
   · rename_i mc begins
     cases control
-    have ext := begin_extends begins
+    have ext := begins_extends begins
     have strands := ext.strands.trans (Machine.afterRow_strands d.m d.strand d.store d.events)
     have store : m'.store = d.store := by
       rw [eq]

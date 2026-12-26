@@ -232,7 +232,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
           obtain ⟨ob, there, dead⟩ := ExitHistory.pendingObjectsEnded reach st acts
             (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [pending]; exact List.mem_cons_self) rfl
           obtain ⟨ob', there', alive⟩ := reach.statementsLive y mem o'
-            (.inr (by rw [mode]; simp [Mode.begun]))
+            (.inr (by rw [mode]; simp [Mode.begun, Atomic.target_mem_held]))
           rw [there] at there'
           obtain rfl := Option.some.inj there'
           rw [dead] at alive
@@ -438,7 +438,8 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
       rw [now] at e
       cases e
     · obtain ⟨X, strands, _, _, _, _, _, _, kind⟩ :=
-        atomic_strands live found going supplied pending atomic stack taken
+        atomic_strands live found going supplied pending atomic stack
+          ((reached_strands reach.1 reach.2.2.1).held_alone found atomic) taken
       rcases kind with ⟨_, still, seen'', now⟩ | ⟨_, now, _⟩
       · rw [strands] at there
         rcases mem_setL there with ⟨rfl, _⟩ | ⟨old, _⟩
@@ -499,7 +500,7 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
   · rename_i mc begun
     cases control
     obtain ⟨new, grows, inert⟩ :=
-      (RowControl.begin_extends begun).trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
+      (RowControl.begins_extends begun).trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
     rw [eq]
     show refValid mc.trace _ = true

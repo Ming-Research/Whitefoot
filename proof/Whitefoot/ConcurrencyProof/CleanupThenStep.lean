@@ -583,8 +583,8 @@ def guardOf (t : Store) (pending : List Pending) (mode : Mode P) : Option GuardR
   match pending, mode with
   | [], .atomic o h seen _ =>
     if h.words.length ≤ seen.length then
-      some { object := o, words := h.words,
-             reads := match evalTest [o] (h.test (seen.map (·.1))) t [] with
+      some { objects := h.held o, words := h.words,
+             reads := match evalTest (h.held o) (h.test (seen.map (·.1))) t [] with
                | .ok (_, reads) => reads
                | .error _ => [] }
     else none
@@ -675,10 +675,10 @@ theorem guards {s : StrandId} (lined : ∀ x y, n.strand? s = some x → m.stran
         dsimp only
         by_cases le : h.words.length ≤ seen.length
         · rw [ite_eq_left le, ite_eq_left le]
-          have ans := MoreHandles.test (g := g) [o] (h.test (seen.map (·.1))) m.store []
+          have ans := MoreHandles.test (g := g) (h.held o) (h.test (seen.map (·.1))) m.store []
           rw [← b.total.fewer.store] at ans
           have same := reads_same ans (cl.2 (List.getElem?_eq_none le))
-          exact congrArg (fun reads => some ({ object := o, words := h.words, reads } : GuardReads)) same
+          exact congrArg (fun reads => some ({ objects := h.held o, words := h.words, reads } : GuardReads)) same
         · rw [ite_eq_right le, ite_eq_right le]
       | _ => rfl
     · have px : ps = p :: qs := px

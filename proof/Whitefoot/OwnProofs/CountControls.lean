@@ -302,23 +302,30 @@ theorem atomicBegin {o : ObjId} {hd : Atomic} {n : P}
     · split at hss
       · rename_i M2 began
         cases hss
-        simp only [beginStatement] at began
+        rw [begins_alone T.reach.1 T.running T.res] at began
+        simp only [beginStatements] at began
         split at began
+        · cases began
+        rename_i first
+        cases began
+        simp only [beginStatement] at first
+        split at first
         · rename_i ob found
-          split at began
+          split at first
           · rename_i some_
-            cases began
+            cases first
             exact (((Moves.more found (by simpa using some_)).trans (.emit _ _ _)).trans (.setStrand _ _)).weaken
               (fun _ h => h) (fun _ h => h) fun q => by simp
-          · cases began
-        · cases began
+          · cases first
+        · cases first
       · cases hss
   refine T.count.same T.live T.nodup (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands rfl rfl ?_ (fun q => ?_)
     (fun _ h => h) T.row.hpend0 T.row.hpend0 T.going (fun g hg => ?_) (fun i hi => by cases hi) back
   · rw [T.kids_eq]
     simp [kids, awaited]
   · rw [T.unmarked]
-    simp [mark, Mode.begun, free, Control.carriedHandles, List.count_singleton]
+    simp [mark, Mode.begun, begins_alone T.reach.1 T.running T.res, free, Control.carriedHandles,
+      List.count_singleton]
   · rw [T.row.hfr] at hg
     exact ⟨g, hg, rfl⟩
 

@@ -235,7 +235,7 @@ private theorem Away.write {reach : StrandReach} (h : Away r reach.holding) :
   unfold StrandReach.writeHolding at mem
   split at mem
   · simp at mem
-  · exact h x hx mem
+  · exact h x hx (List.mem_of_mem_take mem)
 
 private theorem putOther {p : Place} {w : Option Held} {a b : Store}
     (put : a.put p w = some b) (ne : r ≠ p.root) : b.root? r = a.root? r := by
@@ -539,6 +539,10 @@ private theorem Quiet.beginAtomic {x : ObjId} (h : beginStatement m s x = .ok n)
   cases h
   exact (Quiet.update ho {ob with handles := ob.handles + 1} rfl).trans
     (Quiet.emit s (by simp [NoWrite]))
+
+private theorem Quiet.beginAll {xs : List ObjId} (h : beginStatements m s xs = .ok n) : Quiet o r m n :=
+  beginStatements_keeps (R := fun u => Quiet o r m u) (fun _ kept one => kept.trans (Quiet.beginAtomic one))
+    (.refl m) h
 
 private def Queue (r : Root) (l : Option Bool) (ps : List Pending) :=
   ∀ p ∈ ps, Owed r l p
@@ -1171,10 +1175,10 @@ private theorem HeldAway.mode {l : Option Bool} {t t' : Strand P} (h : HeldAway 
 
 /-- A strand whose mode is an atomic statement keeps its relation to the state
 as the statement goes on. -/
-private theorem HeldAway.atomic {l : Option Bool} {t t' : Strand P} {i : ObjId} {hd hd' : Atomic}
+private theorem HeldAway.atomic {l : Option Bool} {t t' : Strand P} {i : ObjId} {hd : Atomic}
     {seen seen' : List (Held × Nat)} {next next' : P} (h : HeldAway r l t)
     (mode : t.mode = .atomic i hd seen next) (hold : t'.holding = t.holding)
-    (inside : t'.within = t.within) (mode' : t'.mode = .atomic i hd' seen' next') :
+    (inside : t'.within = t.within) (mode' : t'.mode = .atomic i hd seen' next') :
     HeldAway r l t' := by
   intro x hx hl
   obtain ⟨a, b, c⟩ := h x hx hl
@@ -1216,6 +1220,21 @@ private theorem beginStatement_ne {x z : ObjId} (h : beginStatement m s x = .ok 
   split at h <;> try contradiction
   rename_i ob ho
   simp [life, ho] at absent
+
+/-- A statement begins only on objects that were created. -/
+private theorem beginStatements_ne {xs : List ObjId} {z : ObjId} (h : beginStatements m s xs = .ok n)
+    (absent : life m z = none) : z ∉ xs := by
+  intro named
+  induction xs generalizing m with
+  | nil => cases named
+  | cons x xs ih =>
+    simp only [beginStatements] at h
+    split at h
+    · cases h
+    · rename_i u first
+      rcases List.mem_cons.mp named with rfl | later
+      · exact beginStatement_ne first absent rfl
+      · exact ih h ((Quiet.beginAtomic (o := z) (r := .state z) first).live.trans absent) later
 
 private theorem retire (ok : ValidAny o r m) {i : ObjId} {ob : Obj} (found : m.obj? i = some ob) :
     Action o r x m (m.setObj i {ob with live := false}) := by
@@ -1683,15 +1702,13 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     rename_i u h
     cases move
     refine Quiet.action ?_ ok
-    refine (Quiet.beginAtomic h).set _ ⟨good.1, good.2.1, ?_⟩
+    refine (Quiet.beginAll h).set _ ⟨good.1, good.2.1, ?_⟩
     intro z hz hl
     obtain ⟨a, b, _⟩ := good.2.2 z hz hl
     refine ⟨a, b, ?_⟩
     have same : z = o := ok.root.stateEq hz
-    have ne := beginStatement_ne h (z := z) (by rw [same]; exact hl)
-    first
-      | simpa [Mode.begun] using ne
-      | exact beq_false_of_ne ne
+    exact Bool.eq_false_iff.mpr fun named =>
+      beginStatements_ne h (z := z) (by rw [same]; exact hl) (List.contains_iff_mem.mp named)
   | atomicEnd next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
@@ -1755,22 +1772,17 @@ private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List
     · rename_i reads test
       cases move
       have good' : Thread r (life m o)
-          {t with mode := .run, holding := [i], readOnly := header.readOnly} := by
+          {t with mode := .run, holding := header.held i, readOnly := header.readOnly} := by
         refine ⟨good.1, good.2.1, ?_⟩
         intro z hz hl
         obtain ⟨_, b, c⟩ := good.2.2 z hz hl
         rw [mode] at c
-        have ne : i ≠ z := by
-          intro h
-          subst h
-          simp [Mode.begun] at c
-        refine ⟨?_, b, rfl⟩
-        intro mem
-        exact ne (List.mem_singleton.mp mem).symm
+        exact ⟨fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem)), b, rfl⟩
       refine Quiet.set (Quiet.emit t.id ?_) _ (Thread.goto good' next)
       intro k hk
-      rcases List.mem_cons.mp hk with rfl | access
-      · simp [NoWrite]
+      rcases List.mem_append.mp hk with effect | access
+      · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+        simp [NoWrite]
       obtain ⟨a, ha, rfl⟩ := List.mem_map.mp access
       have read := StepWalk.evalTest_reads test (by simp) a ha
       simp [NoWrite, read]

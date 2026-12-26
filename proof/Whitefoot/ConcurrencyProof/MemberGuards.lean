@@ -31,25 +31,26 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 /-! ## The step that tests a guard -/
 
 /-- The step from `u` to `v` of strand `b` tests guard `g` of the statement
-that `b`'s record `st` has begun, with header `h`: no other strand holds the
-statement's object, the step changes no storage, and the strand holds the
-object or has still begun on it after the step. -/
-structure Tested (u v : Machine P) (b : StrandId) (g : GuardReads) (st : Strand P) (h : Atomic)
+on `o` that `b`'s record `st` has begun, with header `h`: no other strand
+holds an object the statement names, the step changes no storage, and the
+strand holds each of those objects or has still begun on it after the step. -/
+structure Tested (u v : Machine P) (b : StrandId) (g : GuardReads) (st : Strand P) (o : ObjId) (h : Atomic)
     (seen : List (Held × Nat)) (next : P) (t : Bool) : Prop where
   look : u.strand? b = some st
   live : st.completed = false
   pending : st.pending = []
-  mode : st.mode = .atomic g.object h seen next
+  mode : st.mode = .atomic o h seen next
+  objects : g.objects = h.held o
   words : g.words = h.words
   full : h.words.length ≤ seen.length
-  test : evalTest [g.object] (h.test (seen.map (·.1))) u.store [] = .ok (t, g.reads)
-  alone : ∀ r ∈ u.strands, g.object ∈ r.holding → r.id = b
+  test : evalTest g.objects (h.test (seen.map (·.1))) u.store [] = .ok (t, g.reads)
+  alone : ∀ i ∈ g.objects, ∀ r ∈ u.strands, i ∈ r.holding → r.id = b
   store : v.store = u.store
   after : ∃ X : Strand P, v.strands = setL u.strands X ∧ X.id = b ∧ X.completed = false ∧
-    HeldLive.Holds X g.object
+    ∀ i ∈ g.objects, HeldLive.Holds X i
 
 theorem tested (step : stepBy c env u b = some v) (guard : u.guardReads b = some g) :
-    ∃ st h seen next t, Tested u v b g st h seen next t := by
+    ∃ st o h seen next t, Tested u v b g st o h seen next t := by
   unfold Machine.guardReads at guard
   cases look : u.strand? b with
   | none =>
@@ -76,26 +77,28 @@ theorem tested (step : stepBy c env u b = some v) (guard : u.guardReads b = some
     split at raw
     · cases raw
     · rename_i alone
-      have single : ∀ r ∈ u.strands, o ∈ r.holding → r.id = b := by
-        intro r hr held
-        refine Classical.byContradiction fun ne => alone (List.any_eq_true.mpr ⟨r, hr, ?_⟩)
+      have single : ∀ i ∈ h.held o, ∀ r ∈ u.strands, i ∈ r.holding → r.id = b := by
+        intro i named r hr held
+        refine Classical.byContradiction fun ne =>
+          alone (List.any_eq_true.mpr ⟨i, named, List.any_eq_true.mpr ⟨r, hr, ?_⟩⟩)
         simp [id, ne, held]
       split at raw
       · cases raw
       · rename_i reads test
         cases raw
         have strands : v.strands = setL u.strands (Strand.goto { st with
-            steps := st.steps + 1, mode := .run, holding := [o], readOnly := h.readOnly } next) := by
+            steps := st.steps + 1, mode := .run, holding := h.held o, readOnly := h.readOnly } next) := by
           rw [eq]
           show setL (Machine.emit _ _ _).strands _ = setL u.strands _
           rw [Machine.emit_strands]
-        refine ⟨st, h, seen, next, true, look, active, pending, mode, rfl, full, ?_, single, ?_,
-          _, strands, (StepWalk.goto_id _ _).trans id, (StrandOrigins.goto_completed _ _).trans active, .inl ?_⟩
+        refine ⟨st, o, h, seen, next, true, look, active, pending, mode, rfl, rfl, full, ?_, single, ?_,
+          _, strands, (StepWalk.goto_id _ _).trans id, (StrandOrigins.goto_completed _ _).trans active,
+          fun i named => .inl ?_⟩
         · simp only [test]
         · rw [eq]
           exact Machine.emit_store _ _ _
         · rw [HeldLive.goto_holding]
-          exact List.mem_cons_self
+          exact named
       · rename_i reads test
         split at raw
         · cases raw
@@ -103,22 +106,29 @@ theorem tested (step : stepBy c env u b = some v) (guard : u.guardReads b = some
               steps := st.steps + 1, mode := .atomic o h [] next } := by
             rw [eq]
             rfl
-          refine ⟨st, h, seen, next, false, look, active, pending, mode, rfl, full, ?_, single, ?_,
-            _, strands, id, active, .inr ?_⟩
+          refine ⟨st, o, h, seen, next, false, look, active, pending, mode, rfl, rfl, full, ?_, single, ?_,
+            _, strands, id, active, fun i named => .inr ?_⟩
           · simp only [test]
           · rw [eq]
             rfl
-          · simp [Mode.begun]
+          · exact List.contains_iff_mem.mpr named
         · cases raw
 
-/-- A guard's test reads no one-word cell, and no state but the
-statement's. -/
-theorem testRoots {t : Test} {s : Store} {r : Bool} {reads : List Access}
-    (run : evalTest [o] t s [] = .ok (r, reads)) :
-    ∀ d ∈ reads, (∀ i, d.place.root ≠ .word i) ∧ ∀ i, d.place.root = .state i → i = o := by
-  suffices walk : ∀ t acc, evalTest [o] t s acc = .ok (r, reads) →
-      (∀ d ∈ acc, (∀ i, d.place.root ≠ .word i) ∧ ∀ i, d.place.root = .state i → i = o) →
-      ∀ d ∈ reads, (∀ i, d.place.root ≠ .word i) ∧ ∀ i, d.place.root = .state i → i = o from
+/-- The strand has begun its statement on each object the guard names. -/
+theorem Tested.begun {h : Atomic} {seen : List (Held × Nat)} {next : P} {t : Bool}
+    (test : Tested u v b g st o h seen next t) {i : ObjId} (named : i ∈ g.objects) : st.mode.begun i = true := by
+  rw [test.mode]
+  rw [test.objects] at named
+  exact List.contains_iff_mem.mpr named
+
+/-- A guard's test reads no one-word cell, and no state but those of the
+objects the statement names. -/
+theorem testRoots {t : Test} {s : Store} {r : Bool} {reads : List Access} {os : List ObjId}
+    (run : evalTest os t s [] = .ok (r, reads)) :
+    ∀ d ∈ reads, (∀ i, d.place.root ≠ .word i) ∧ ∀ i, d.place.root = .state i → i ∈ os := by
+  suffices walk : ∀ t acc, evalTest os t s acc = .ok (r, reads) →
+      (∀ d ∈ acc, (∀ i, d.place.root ≠ .word i) ∧ ∀ i, d.place.root = .state i → i ∈ os) →
+      ∀ d ∈ reads, (∀ i, d.place.root ≠ .word i) ∧ ∀ i, d.place.root = .state i → i ∈ os from
     walk _ _ run (by simp)
   intro t
   induction t with
@@ -129,11 +139,11 @@ theorem testRoots {t : Test} {s : Store} {r : Bool} {reads : List Access}
     exact prior
   | read p k ih =>
     intro acc ok prior
-    have fine : (∀ i, p.root ≠ .word i) ∧ ∀ i, p.root = .state i → i = o := by
+    have fine : (∀ i, p.root ≠ .word i) ∧ ∀ i, p.root = .state i → i ∈ os := by
       refine ⟨fun i root => ?_, fun i root => ?_⟩
       · simp [evalTest, root] at ok
       · refine Classical.byContradiction fun ne => ?_
-        have no : ({ kind := .read, place := p } : Access).defined s [o] = false := by
+        have no : ({ kind := .read, place := p } : Access).defined s os = false := by
           simp [Access.defined, Access.admitted, root, ne]
         simp [evalTest, root, no] at ok
     simp only [evalTest] at ok
@@ -379,7 +389,7 @@ include from' step to concerns
 /-- The member's strand ends no execution, and no statement of its takes
 effect or completes. -/
 theorem calm (strand : src ≠ .terminate) : ∀ e ∈ stepEvents u v,
-    ∀ i, e.kind ≠ .atomicEffect i ∧ e.kind ≠ .atomicEnd i := by
+    ∀ i, (∀ point, e.kind ≠ .atomicEffect i point) ∧ e.kind ≠ .atomicEnd i := by
   intro e he i
   have pre := append zone.reach from'
   have path : Reaches c env u last := .step _ _ _ _ step to
@@ -389,9 +399,9 @@ theorem calm (strand : src ≠ .terminate) : ∀ e ∈ stepEvents u v,
   have sound := state.get look
   have fits := StepEvents.fitting strand step look he
   constructor
-  · intro kind
+  · intro point kind
     rw [kind] at fits
-    obtain ⟨h, seen, next, mode⟩ := fits
+    obtain ⟨_, h, seen, next, mode, _⟩ := fits
     have := (sound.atomic _ _ _ _ mode).1
     rw [member] at this
     cases this
@@ -509,8 +519,8 @@ theorem next (strand : src ≠ .terminate) : Guarded v b o := by
   intro r hr owns
   refine Classical.byContradiction fun ne => ?_
   have quiet : ¬ StepKeeps.Told u v o := by
-    rintro ⟨e, he, kind | kind⟩
-    · exact (zone.calm from' step to concerns strand e he o).1 kind
+    rintro ⟨e, he, ⟨point, kind⟩ | kind⟩
+    · exact (zone.calm from' step to concerns strand e he o).1 point kind
     · exact (zone.calm from' step to concerns strand e he o).2 kind
   obtain ⟨r', hr', ne', owns'⟩ := (StepKeeps.holders pre step quiet).mp ⟨r, hr, ne, owns⟩
   exact ne' (guarded.alone r' hr' owns')
@@ -529,8 +539,8 @@ theorem Zone.back (zone : Zone c env last m p z a b k) (from' : Reaches c env m 
   refine ⟨⟨y, look, running, holds⟩, fun r hr owns => ?_⟩
   refine Classical.byContradiction fun ne => ?_
   have quiet : ¬ StepKeeps.Told u v o := by
-    rintro ⟨e, he, kind | kind⟩
-    · exact (zone.calm from' step to concerns strand e he o).1 kind
+    rintro ⟨e, he, ⟨point, kind⟩ | kind⟩
+    · exact (zone.calm from' step to concerns strand e he o).1 point kind
     · exact (zone.calm from' step to concerns strand e he o).2 kind
   obtain ⟨r', hr', ne', owns'⟩ := (StepKeeps.holders pre step quiet).mpr ⟨r, hr, ne, owns⟩
   exact ne' (guarded.alone r' hr' owns')
@@ -604,9 +614,12 @@ theorem Zone.keeps (zone : Zone c env last m p z a b k) (facts : Facts (P := P) 
     (concerns : src.concerns = a) (strand : src ≠ .terminate) (tail : Reaches c env va last)
     (outer : stepBy c env ub b = some vb) (guard : ub.guardReads b = some g)
     (toB : Reaches c env m ub) (restB : Reaches c env ub last) (record : ub.strand? b = m.strand? b)
-    (guarded : Guarded w b g.object) (link : (w.store = ub.store ∧ Reaches c env ub w) ∨ ub = va) :
+    (guarded : ∀ i ∈ g.objects, Guarded w b i) (link : (w.store = ub.store ∧ Reaches c env ub w) ∨ ub = va) :
     (∀ e ∈ stepEvents ua va, g.Keeps e) ∧ ∀ r ∈ g.reads, Local (ub.originOf b) r.place := by
-  obtain ⟨st, h, seen, next, t, test⟩ := tested outer guard
+  obtain ⟨st, o, h, seen, next, t, test⟩ := tested outer guard
+  have targeted : o ∈ g.objects := by
+    rw [test.objects]
+    exact h.target_mem_held o
   have reachB := append zone.reach toB
   have toA := append toW path.reaches
   have reachA := append zone.reach toA
@@ -627,9 +640,10 @@ theorem Zone.keeps (zone : Zone c env last m p z a b k) (facts : Facts (P := P) 
     rw [(sound.stack.frame f hf).origin, Strand.origin, frames]
   have here : ub.originOf b = st.origin := by simp only [Machine.originOf, test.look]
   obtain ⟨V, den, after⟩ := facts vb (reachB.tail (s := .strand b) outer)
-  obtain ⟨sources, places⟩ := after.faithful.stayLocal.2.2.2 ub st f fs g.object h seen next t g.reads
-    ⟨reachB, .step _ _ _ (.strand b) outer (.refl _)⟩ mem test.mode frames len test.test
+  obtain ⟨sources, places⟩ := after.faithful.stayLocal.2.2.2 ub st f fs o h seen next t g.reads
+    ⟨reachB, .step _ _ _ (.strand b) outer (.refl _)⟩ mem test.mode frames len (by rw [← test.objects]; exact test.test)
   have sources := sources ⟨reachB, vb, by rw [id]; exact outer, .refl _⟩
+  rw [← test.objects] at sources
   have under : ∀ q, LocalTo [ub.store] f.act st.reach.redirect q → Local (ub.originOf b) q := by
     intro q loc
     rw [here, ← home]
@@ -638,19 +652,24 @@ theorem Zone.keeps (zone : Zone c env last m p z a b k) (facts : Facts (P := P) 
     (HeldLive.All.passed zone.counted ⟨reachB, restB⟩)
     (Ordinary.keepsAlong zone.ordinary reachB restB (.refl _)).contexts
   have based : ∀ q, LocalTo [ub.store] f.act st.reach.redirect q →
-      ((∃ act name, q.root = .binding act name) ∨ q.root = .state g.object) →
-      Base last b (m.originOf b) g.object q.root := by
-    rintro q loc (⟨act, name, root⟩ | root)
+      ((∃ act name, q.root = .binding act name) ∨ ∃ i ∈ g.objects, q.root = .state i) →
+      ∃ i ∈ g.objects, Base last b (m.originOf b) i q.root := by
+    rintro q loc (⟨act, name, root⟩ | ⟨i, named, root⟩)
     · have same := point.selected st mem f hf q loc act name root
       rw [id] at same
-      exact .inl ⟨act, name, root, same, origin ▸ under q loc act name root⟩
-    · exact .inr root
-  obtain ⟨atA, sameA⟩ := zone.run context path toW restA guarded
-  have sameV := fun q => zone.steady context toA step tail concerns atA (q := q)
-  have baseA : ∀ q, Base last b (m.originOf b) g.object q.root → ua.store.get? q = ub.store.get? q := by
+      exact ⟨o, targeted, .inl ⟨act, name, root, same, origin ▸ under q loc act name root⟩⟩
+    · exact ⟨i, named, .inr root⟩
+  have runs := fun (i : ObjId) (named : i ∈ g.objects) => zone.run context path toW restA (guarded i named)
+  have sameV : ∀ q, (∃ i ∈ g.objects, Base last b (m.originOf b) i q.root) →
+      va.store.get? q = ua.store.get? q := by
+    rintro q ⟨i, named, base⟩
+    exact zone.steady context toA step tail concerns (runs i named).1 base
+  have baseA : ∀ q, (∃ i ∈ g.objects, Base last b (m.originOf b) i q.root) →
+      ua.store.get? q = ub.store.get? q := by
     intro q base
     rcases link with ⟨store, _⟩ | rfl
-    · rw [sameA q base, store]
+    · obtain ⟨i, named, base⟩ := base
+      rw [(runs i named).2 q base, store]
     · exact (sameV q base).symm
   have stillA : ∀ i, HeldLive.Alive ub i → HeldLive.Alive ua i →
       ua.store.root? (.frozen i) = ub.store.root? (.frozen i) := by
@@ -664,22 +683,23 @@ theorem Zone.keeps (zone : Zone c env last m p z a b k) (facts : Facts (P := P) 
     rcases link with ⟨_, ahead⟩ | rfl
     · exact aliveKept reachB ((append ahead path.reaches).tail step) before now
     · rfl
-  have redirect : ({ st with holding := [g.object] } : Strand P).reach.redirect = st.reach.redirect := by
+  have redirect : ({ st with holding := g.objects } : Strand P).reach.redirect = st.reach.redirect := by
     rw [reachRedirect, reachRedirect]
-  have holding : ({ st with holding := [g.object] } : Strand P).reach.holding = [g.object] := rfl
-  have selected : ∀ q, LocalTo [ub.store] f.act ({ st with holding := [g.object] } : Strand P).reach.redirect q →
+  have holding : ({ st with holding := g.objects } : Strand P).reach.holding = g.objects := by
+    rw [test.objects] <;> rfl
+  have selected : ∀ q, LocalTo [ub.store] f.act ({ st with holding := g.objects } : Strand P).reach.redirect q →
       ((∃ act name, q.root = .binding act name) ∨
-        ∃ t, q.root = .state t ∧ t ∈ ({ st with holding := [g.object] } : Strand P).reach.holding) →
-      Base last b (m.originOf b) g.object q.root := by
+        ∃ t, q.root = .state t ∧ t ∈ ({ st with holding := g.objects } : Strand P).reach.holding) →
+      ∃ i ∈ g.objects, Base last b (m.originOf b) i q.root := by
     intro q loc root
     rw [redirect] at loc
     refine based q loc (root.imp (fun h => h) ?_)
     rintro ⟨i, eq, held⟩
     rw [holding] at held
-    rw [eq, List.mem_singleton.mp held]
+    exact ⟨i, held, eq⟩
   refine ⟨fun e he => ?_, fun r hr => under _ (places r hr)⟩
-  have quiet := zone.calm toA step tail concerns strand e he g.object
-  refine ⟨quiet.1, quiet.2, fun acc kind => ⟨fun claim q hq same => ?_, fun writes r hr => ?_⟩⟩
+  refine ⟨fun i _ => zone.calm toA step tail concerns strand e he i,
+    fun acc kind => ⟨fun claim q hq same => ?_, fun writes r hr => ?_⟩⟩
   · -- a claim
     rw [test.words] at hq
     obtain ⟨i, found⟩ := List.mem_iff_getElem?.mp hq
@@ -715,23 +735,24 @@ theorem Zone.keeps (zone : Zone c env last m p z a b k) (facts : Facts (P := P) 
     obtain ⟨noWord, onlyState⟩ := testRoots test.test r hr
     cases root : r.place.root with
     | binding act name =>
-      exact zone.write (x := m.originOf b) context toA step tail concerns atA he kind writes
-        (by rw [same]; exact based _ (places r hr) (.inl ⟨act, name, root⟩))
+      obtain ⟨i, named, base⟩ := based _ (places r hr) (.inl ⟨act, name, root⟩)
+      exact zone.write (x := m.originOf b) context toA step tail concerns (runs i named).1 he kind writes
+        (by rw [same]; exact base)
     | constant name =>
       exact reaches_spares_constants reachV (List.mem_of_mem_drop he) kind writes name (same.trans root)
     | state i =>
-      exact zone.write (x := m.originOf b) context toA step tail concerns atA he kind writes
-        (.inr (by rw [same, root, onlyState i root]))
+      exact zone.write (x := m.originOf b) context toA step tail concerns (runs i (onlyState i root)).1 he kind
+        writes (.inr (by rw [same, root]))
     | word i => exact noWord i root
     | frozen i =>
       obtain ⟨prior, rest, split⟩ := List.append_of_mem hr
       have source := sources.1 prior r rest split
       unfold HandleSource at source
       rw [root] at source
-      obtain ⟨_, aliveA⟩ := selectsAlive (st := { st with holding := [g.object] }) (w := ua)
+      obtain ⟨_, aliveA⟩ := selectsAlive (st := { st with holding := g.objects }) (w := ua)
         (fun q loc base => baseA q (selected q loc base)) stillA
         (handles ub reachB) (handles ua reachA) source.1
-      obtain ⟨_, aliveV⟩ := selectsAlive (st := { st with holding := [g.object] }) (w := va)
+      obtain ⟨_, aliveV⟩ := selectsAlive (st := { st with holding := g.objects }) (w := va)
         (fun q loc base => (sameV q (selected q loc base)).trans (baseA q (selected q loc base))) stillV
         (handles ub reachB) (handles va reachV) source.1
       obtain ⟨_, foundV, liveV⟩ := aliveV

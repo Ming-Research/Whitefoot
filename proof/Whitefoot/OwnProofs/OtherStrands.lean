@@ -312,6 +312,9 @@ theorem begun (h : Quiet Z a m) {o : ObjId} (ok : beginStatement m y o = .ok n) 
     | (cases ok; done)
     | (cases ok; exact (h.replaced _ _).emit _ _ (plain_one (plain_kind (by simp) (by simp) (by simp))))
 
+theorem allBegun (h : Quiet Z a m) {os : List ObjId} (ok : beginStatements m y os = .ok n) : Quiet Z a n :=
+  beginStatements_keeps (R := Quiet Z a) (fun _ kept one => kept.begun one) h ok
+
 private theorem handleEnded (h : Quiet Z a m) {o : ObjId} {ps : List Pending}
     (ok : endHandle m y o none = .ok (n, ps)) : Quiet Z a n := by
   simp only [endHandle, ite_self] at ok
@@ -505,7 +508,7 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     repeat' split at ok
     all_goals first
       | (cases ok; done)
-      | (rename_i begins; cases ok; exact (h.begun begins).installed _)
+      | (rename_i begins; cases ok; exact (h.allBegun begins).installed _)
   case atomicEnd =>
     simp only [applyControl] at ok
     split at ok
@@ -532,8 +535,9 @@ theorem guarded (h : Quiet Z a m) {o : ObjId} {hd : Atomic} {seen : List (Held �
       · rename_i reads tested
         cases ok
         refine (h.emit _ _ fun k hk => ?_).installed _
-        rcases List.mem_cons.mp hk with rfl | hk
-        · exact plain_kind (by simp) (by simp) (by simp)
+        rcases List.mem_append.mp hk with hk | hk
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+          exact plain_kind (by simp) (by simp) (by simp)
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
           have reading := StepWalk.evalTest_reads tested (fun _ h => by cases h) x hx
           exact access_kind (fun ne => (ne reading).elim) (by rw [reading]; simp)

@@ -136,6 +136,10 @@ theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m
     | (cases h; done)
     | (cases h; rw [emit_walks]; rfl)
 
+theorem begins_walks {s : StrandId} {os : List ObjId} (h : beginStatements m s os = .ok m') :
+    m'.walks = m.walks :=
+  beginStatements_keeps (R := fun x => x.walks = m.walks) (fun _ kept one => (begin_walks one).trans kept) rfl h
+
 /-- An atomic statement's completion adds no record. -/
 theorem complete_walks {s : StrandId} :
     ∀ (os : List ObjId) {m₁ m₂ : Machine P} {ps : List Pending},
@@ -270,7 +274,7 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     · split at h
       · rename_i m₂ hs
         cases h
-        simp [Machine.setStrand, begin_walks hs]
+        simp [Machine.setStrand, begins_walks hs]
       · cases h
   case atomicEnd =>
     simp only [applyControl] at h

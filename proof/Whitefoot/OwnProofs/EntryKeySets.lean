@@ -1031,14 +1031,15 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
 
 omit [DecidableEq Ty] in
 /-- A guard and the effect of an atomic statement write nothing. -/
-theorem atomic_keys (old : KeysHeld R m) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
-    {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
+theorem atomic_keys (reach : R.Reached m) (old : KeysHeld R m) {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
     (hwait : AtomicWait R.prog R.nodeOf g next) (h : stepStrand R.code R.env m s = .next m₂ e) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
-  obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, _, hcase⟩ :=
+    atomic_out hend hs hc hx hp hm hfr ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) h
   refine still_keys (st := st) old mem hstr hid (by rw [store]; exact .refl)
     (fun _ _ _ _ _ _ => .of_eq store) fun held => ?_
   rcases hcase with ⟨_, hfr', _⟩ | ⟨_, _, hfr', _⟩
@@ -1095,7 +1096,7 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_keys reach run old running hfr res S hss
     · exact joining_keys reach run old hend hs hcomp hexh hp hmode hfr hjoin hss
-    · exact atomic_keys old hend hs hcomp hexh hp hmode hfr hwait hss
+    · exact atomic_keys reach old hend hs hcomp hexh hp hmode hfr hwait hss
 
 /-- At every machine of an agreed run the key sets each frame's arguments
 depend on are live, and no place a frame writes on its return covers one of a

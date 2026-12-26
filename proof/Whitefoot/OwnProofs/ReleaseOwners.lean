@@ -2301,6 +2301,9 @@ private theorem begin_store {o : ObjId} (h : beginStatement m s o = .ok m') : m'
     | (cases h; done)
     | (cases h; exact emit_store _ _ _)
 
+private theorem begins_store {os : List ObjId} (h : beginStatements m s os = .ok m') : m'.store = m.store :=
+  beginStatements_keeps (R := fun x => x.store = m.store) (fun _ kept one => (begin_store one).trans kept) rfl h
+
 private theorem create_preserves {hs : List ObjId} {o : ObjId} {w : Owned → List ObjId}
     {v : Owned} {d : Place} (hd : Ordinary d.root)
     (h : create m s hs o .shared w v d = .ok m') : Preserves m.store m'.store := by
@@ -2724,8 +2727,8 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
     · cases h
     split at h
     · rename_i m2 hc
-      have he := OwnStep.begin_strands hc
-      have same := begin_store hc
+      have he := OwnStep.begins_strands hc
+      have same := begins_store hc
       cases h
       refine hset _ _ he rfl (by rw [same]; exact Away.refl _ _) rfl (owes hp) ?_
       rw [same]

@@ -348,6 +348,9 @@ theorem begins (h : Before s x a m) {o : ObjId} (ok : beginStatement m s o = .ok
     · contradiction
   · contradiction
 
+theorem beginAll (h : Before s x a m) {os : List ObjId} (ok : beginStatements m s os = .ok n) : Before s x a n :=
+  beginStatements_keeps (R := Before s x a) (fun _ kept one => kept.begins one) h ok
+
 theorem reduce (h : Before s x a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     (ok : reduceCell m s r acts i cl = .ok n) : Before s x a n := by
   unfold reduceCell at ok
@@ -508,7 +511,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     split at ok
     · contradiction
     · split at ok
-      · next made => cases ok; exact (beginStatements_keeps (R := Before s x a) (fun _ kept one => kept.begins one) h made).set _
+      · next made => cases ok; exact (h.beginAll made).set _
       · contradiction
   case atomicEnd =>
     split at ok
