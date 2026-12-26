@@ -42,13 +42,13 @@ theorem room_slot (w : Owned) (ty : σ.Ty) (k : Nat) :
 /-- A walk goes to the first step's part, and on from the value there. -/
 theorem walk_cons (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (s : SStep) (rest : SPath) :
     walkPath σ idx w ty (s :: rest) =
-      ((stepAt idx s).bind fun o => ObservationStep.part σ w ty o).bind fun e =>
+      ((Writes.stepAt idx s).bind fun o => ObservationStep.part σ w ty o).bind fun e =>
         match w.at? e.1 with
         | some c => (walkPath σ idx c e.2 rest).map fun x => (e.1 ++ x.1, x.2)
         | none => if rest.isEmpty && room w e.1 then some e else none := by
   cases s with
   | field f =>
-    have hr : ((stepAt idx (.field f)).bind fun o => ObservationStep.part σ w ty o) =
+    have hr : ((Writes.stepAt idx (.field f)).bind fun o => ObservationStep.part σ w ty o) =
       (σ.field ty f).map fun e => ([e.1], e.2) := rfl
     rw [hr]
     simp only [walkPath]
@@ -59,7 +59,7 @@ theorem walk_cons (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (s : SS
       simp only [Option.map_some, Option.bind_some, room_one]
       cases w.at? [i] <;> rfl
   | payload vn f =>
-    have hr : ((stepAt idx (.payload vn f)).bind fun o => ObservationStep.part σ w ty o) =
+    have hr : ((Writes.stepAt idx (.payload vn f)).bind fun o => ObservationStep.part σ w ty o) =
       ObservationStep.part σ w ty (.payload vn f) := rfl
     rw [hr]
     simp only [walkPath, ObservationStep.part]
@@ -138,7 +138,7 @@ and it lies apart from the step's part or at or below it, at it only where the
 steps end there. -/
 def Clear (σ : StateSetting) (idx : String → Option Int) : Owned → σ.Ty → SPath → Path → Prop
   | _, _, [], _ => True
-  | a, ty, s :: p, q => ∃ o t el, stepAt idx s = some o ∧ ObservationStep.part σ a ty o = some (t, el) ∧
+  | a, ty, s :: p, q => ∃ o t el, Writes.stepAt idx s = some o ∧ ObservationStep.part σ a ty o = some (t, el) ∧
       (∀ z, o = .index z → ∀ w ∈ layoutPaths σ ty a (.slot z), pathsApart q w = true) ∧
       (pathsApart t q = true ∨ ∃ q', q = t ++ q' ∧ (q' = [] → p = []) ∧ ∀ c, a.at? t = some c → Clear σ idx c el p q')
 
