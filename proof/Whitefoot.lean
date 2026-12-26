@@ -1291,6 +1291,7 @@ import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
 import Whitefoot.DescribeProof.SitePlaces
 import Whitefoot.DescribeProof.SiteLaunch
+import Whitefoot.DescribeProof.SiteHistory
 import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
