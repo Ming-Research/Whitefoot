@@ -114,12 +114,15 @@ theorem row_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : Stran
     ∃ s₁ evs ctl, execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl := by
   obtain ⟨running, ⟨st', found', active⟩, room⟩ := stepStrand_next_shape raw
   cases found.symm.trans found'
-  simp only [stepStrand, running, found, active, room, idle, run, Bool.false_eq_true, ↓reduceIte] at raw
-  simp only [rowStep, frames] at raw
-  split at raw
-  · cases raw
-  · rename_i ran
-    exact ⟨_, _, _, ran⟩
+  have here : stepStrand c env m s = rowStep c env m { st with steps := st.steps + 1 } := by
+    simp only [stepStrand, running, found, active, room, idle, run, Bool.false_eq_true, ↓reduceIte]
+  cases row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+  | ok s₁ evs ctl => exact ⟨s₁, evs, ctl, rfl⟩
+  | stuck why =>
+    have row' : execRow ({ st with steps := st.steps + 1 } : Strand P).reach (Code.rowAt c f.point f.act) m.store [] =
+        .stuck why := row
+    rw [here, rowStep_stuck (st := { st with steps := st.steps + 1 }) frames row'] at raw
+    cases raw
 
 section Step
 
@@ -343,10 +346,12 @@ theorem base_steps [Code C P] {c : C} {env : Env} {V : Root → Bool} {ks ls : L
         unfold waitingAtJoin
         simp only [h.strand]
       rw [waits] at raw
-      cases none_ : waitingAtJoin m ids with
-      | some i => simp [none_] at raw
+      cases w : waitingAtJoin m ids with
+      | some i =>
+        rw [w] at raw
+        cases raw
       | none =>
-        try dsimp only
+        dsimp only
         repeat' split
         all_goals first
           | exact .inl ⟨_, _, rfl⟩

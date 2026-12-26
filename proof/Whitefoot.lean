@@ -656,6 +656,8 @@ import Whitefoot.ConcurrencyProof.CellRuns
 import Whitefoot.ConcurrencyProof.HeldValues
 import Whitefoot.ConcurrencyProof.HeldRuns
 import Whitefoot.ConcurrencyProof.HeldRows
+import Whitefoot.ConcurrencyProof.CellLaws
+import Whitefoot.ConcurrencyProof.MemberAccumulates
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
@@ -934,6 +936,7 @@ import Whitefoot.OpProof.FactsOther
 import Whitefoot.OpProof.Values
 import Whitefoot.OpProof.Rounding
 import Whitefoot.OpProof.Accumulate
+import Whitefoot.OpProof.AccumulateOperands
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows

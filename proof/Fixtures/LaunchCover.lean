@@ -117,8 +117,9 @@ theorem listed_zero {k : Nat} {q : RPlace T}
 theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = some q) :
     (launchDenotes (reader tc val us) m f).place 0 q x ↔ x ∈ placesOf tc val m f q := by
   constructor
-  · rintro ⟨_, l, _, el, rfl, st, sel, hs, x, hx, rfl⟩
+  · rintro ⟨_, l, v, el, e, st, sel, hs, x, hx, rfl⟩
     cases el
+    cases e.symm
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     unfold placesOf
     split
@@ -136,8 +137,9 @@ theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = s
 theorem words_iff {q : RPlace T} {w : Place} (listed : ∃ u ∈ us, u.place = some q) :
     (launchDenotes (reader tc val us) m f).words 0 q w ↔ w ∈ wordsOf tc val m f q := by
   constructor
-  · rintro ⟨_, l, _, el, rfl, st, ⟨sel, hs⟩, wl, hwl, sel', hs', w, hx, rfl⟩
+  · rintro ⟨_, l, v, el, e, st, ⟨sel, hs⟩, wl, hwl, sel', hs', w, hx, rfl⟩
     cases el
+    cases e.symm
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     have some_ : (selected tc val m f (Loc.path q).duringCall).isSome = true :=
       Option.isSome_iff_exists.mpr ⟨sel, hs⟩
