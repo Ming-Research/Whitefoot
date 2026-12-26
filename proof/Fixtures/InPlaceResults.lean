@@ -74,8 +74,30 @@ def programs : List (String × String) :=
      "  let y = p.left;"]),
    ("a root", program "" ["  let k = 1_u64;", "  set k = wrapped(a: 1_u64, b: 2_u64);", "  let y = k;"])]
 
+/-- Where a program's run stops, and why. -/
+def stops (text : String) : String :=
+  match treeOf text with
+  | none => "no tree"
+  | some tree =>
+    let c : SourceCode := { source := readSource tree, params }
+    match (machines c).getLast? with
+    | none => "no machine"
+    | some m =>
+      let at_ := (m.strand? []).bind fun st => st.frames.head?.map fun f => (f.point.fn, f.point.pos, f.point.phase)
+      let why := match stepStrand c {} m [] with
+        | .stop (.stuck why) => why
+        | _ => "not stuck"
+      s!"{at_.map fun x => x.1} {at_.map fun x => x.2.1} {at_.map fun x => x.2.2}: {why}"
+
+def arms (scrutinee : String) (okFirst : Bool) (used : String) : String :=
+  let ok := ["    Ok(value: v) => {", s!"      set k = {used};", "    }"]
+  let err := ["    Err(..) => {", "      set k = 0_u64;", "    }"]
+  program sumDecl (["  let k = 1_u64;", s!"  match {scrutinee} \{"] ++ (if okFirst then ok ++ err else err ++ ok) ++ ["  }", "  let e = k;"])
+
 #eval show IO Unit from do
-  throw (IO.userError (" || ".intercalate (programs.map fun (what, text) => s!"{what}: {failures text}")))
+  let texts := (programs.filter (·.1 == "scrutinee")) ++
+    ["k +checked 2_u64", "added(a: k, b: 2_u64)"].flatMap fun s => [true, false].map fun o => (s!"{s} {o}", arms s o "v")
+  throw (IO.userError (" || ".intercalate (texts.map fun (what, text) => s!"{what}: {stops text}; {failures text}")))
 
 /-! ## What the values of a call made in place say of its references -/
 
