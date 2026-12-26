@@ -28,6 +28,7 @@ use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, Tails, compare, in_bases, may_change, may_overlap};
 use super::graph::Def;
 use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
+use super::sums::integer_constant;
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::{Named, Types};
 use super::unread::Inputs;
@@ -47,7 +48,7 @@ use crate::semantic::places::WindowPart;
 /// How the subscripts of a path become values.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Subscripts {
-    /// Each subscript's value class.
+    /// The value each subscript captures ([`State::subscript_value`]).
     Classes,
     /// One unknown value for every subscript and for the unknown steps of a
     /// loop-carried reference, which so equal no other: a loop header asks only
@@ -1809,7 +1810,7 @@ impl State<'_> {
         }
     }
 
-    /// A path whose subscripts are values: each subscript's class; a row's
+    /// A path whose subscripts are values: the value each captures; a row's
     /// window part against the length the window had in `previous`. `None` where `start` names nothing.
     ///
     /// `start` is what the path's root names. The path is walked down it as
@@ -1902,10 +1903,27 @@ impl State<'_> {
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
-            (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
+            (Subscripts::Classes, Offset::Ir(value)) => self.subscript_value(value),
             (Subscripts::Classes, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }
+    }
+
+    /// The value the subscript `offset` captures [OP-4]: of a map's
+    /// byte-run key, the value of the bytes it names, over their whole run,
+    /// where it was evaluated, so that two keys over one content are one;
+    /// of every other subscript, its class. A key set's selection is one of
+    /// its own for each formation [PRE-1].
+    pub(super) fn subscript_value(&mut self, offset: IrValueId) -> Result<ValueId, StateFailure> {
+        if self.is_key(offset)
+            && self.value_type(offset) != Some(CheckedType::KeySet)
+            && let Some(Def::Instruction { block, index }) = self.graph.defs.get(offset.index()).copied().flatten()
+            && let Some(naming) = self.naming_of(offset)?
+            && let Some(bytes) = self.held(naming, Point::at(block, index)?, &[])?
+        {
+            return Ok(bytes);
+        }
+        self.class(offset)
     }
 
     /// The value at `path` below `value`: at a measure its type's cell
@@ -2165,23 +2183,22 @@ impl State<'_> {
     }
 }
 
-/// Whether `condition` holds in no state: two integer constants that differ
-/// are equal.
+/// Whether `condition` holds in no state, as the integer constants it names
+/// decide alone: two that differ are equal, or a position lies in a range it
+/// is before or past. The steps alone do not settle a position against a
+/// window part, nor against the index at which a row inserts, removes or
+/// splits [STATE-3], so the derivation opens those conditions.
 pub(super) fn never_holds(values: &Values, condition: &Condition) -> bool {
-    let Condition::Equal(left, right) = condition else {
-        return false;
-    };
-    let constant = |value: ValueId| match values.node(value) {
-        Node::Operation { row, operands } if operands.is_empty() => match values.row_at(*row) {
-            Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), i128::from(*bits))),
-            _ => None,
-        },
-        Node::Constant(value) => Some((None, *value)),
-        _ => None,
-    };
-    match (constant(*left), constant(*right)) {
-        (Some((left_type, left)), Some((right_type, right))) => left_type == right_type && left != right,
-        _ => false,
+    let ordered = |left: ValueId, right: ValueId| Some(integer_constant(values, left)?.cmp(&integer_constant(values, right)?));
+    let below = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_lt);
+    let at_most = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_le);
+    match *condition {
+        Condition::Equal(left, right) => ordered(left, right).is_some_and(std::cmp::Ordering::is_ne),
+        Condition::Within { index, start, end } => below(index, start) || at_most(end, index),
+        Condition::RangesMeet { left, right } => {
+            at_most(left.1, right.0) || at_most(right.1, left.0) || at_most(left.1, left.0) || at_most(right.1, right.0)
+        }
+        Condition::Less(..) | Condition::AtOrPast { .. } | Condition::RangePast { .. } | Condition::Taken { .. } => false,
     }
 }
 

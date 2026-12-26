@@ -232,7 +232,8 @@ impl Builder<'_> {
                 self.offer(obligation)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = range_source_in_place(source);
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
+                let reads_place = expression.formation_reads_place();
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, reads_place, None, Places::default())
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let parts = self
@@ -262,6 +263,7 @@ impl Builder<'_> {
                     node,
                     in_place,
                     CheckedMode::Reference,
+                    expression.formation_reads_place(),
                     Some(*writable),
                     write_places.clone(),
                 )
@@ -291,7 +293,8 @@ impl Builder<'_> {
                     CheckedSegmentSource::Storage(_) => true,
                     CheckedSegmentSource::Element(place) => place.root.formation.is_some(),
                 };
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
+                let reads_place = expression.formation_reads_place();
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, reads_place, None, Places::default())
             }
             CheckedExpression::BoxDeref { value, .. } => {
                 match self.expression_parts(value, node)? {
@@ -319,6 +322,7 @@ impl Builder<'_> {
                     node,
                     true,
                     CheckedMode::Reference,
+                    expression.formation_reads_place(),
                     Some(*writable),
                     write_places.clone(),
                 )
@@ -593,6 +597,7 @@ impl Builder<'_> {
         node: IrNodeId,
         in_place: bool,
         mode: CheckedMode,
+        reads_place: bool,
         writable: Option<bool>,
         write_places: super::super::places::Places,
     ) -> Built<IrValueId> {
@@ -607,6 +612,7 @@ impl Builder<'_> {
                 place,
                 in_place,
                 mode,
+                reads_place,
                 writable,
                 write_places,
             },

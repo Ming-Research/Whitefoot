@@ -45,7 +45,7 @@ use super::super::instances::{
 use super::super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::search::Problem;
 use super::super::theory::AtomKind;
-use super::{AtomKey, Base, Former, Taken};
+use super::{AtomKey, Base, Former};
 use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
@@ -113,6 +113,9 @@ impl Former<'_, '_> {
                 .instance(&clause, &tuple)?
                 .into_iter()
                 .map(|mut rule| {
+                    for literal in rule.guards.iter_mut().chain(&mut rule.conclusions) {
+                        literal.orient();
+                    }
                     rule.guards.sort_unstable();
                     rule.guards.dedup();
                     (rule.guards, rule.conclusions)
@@ -182,7 +185,7 @@ impl Former<'_, '_> {
         let Some(mut formed) = self.clause(clause, at, roots)? else {
             return Ok(None);
         };
-        formed.under = under.map(|under| self.joins_condition(under, Taken::All)).transpose()?;
+        formed.under = self.under(under)?;
         Ok(Some(formed))
     }
 
