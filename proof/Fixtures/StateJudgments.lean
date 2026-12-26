@@ -67,7 +67,7 @@ def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c
     invariant := (invariantRejections c derives).length
     typeInvariant := (typeInvariantRejections c derives).length
     entry := (entryRejections c derives).length
-    formation := (formationRejections c derives).length }
+    formation := (formationRejections src c derives).length }
 
 /-- What differs from what a program names, and each point from which its
 code does not go on. -/

@@ -134,16 +134,18 @@ theorem invariant_formed {c : SrcCode σ} {derives : State σ → Obligation →
 
 /-! ## The relations judged formed -/
 
-theorem formed_at {sites : List (SPt × PlaceKind × Option (State σ) × List Stated)} (passed : unformedAt sites = [])
-    {q : SPt} {k : PlaceKind} {st : State σ} {ss : List Stated} (mem : (q, k, some st, ss) ∈ sites) :
-    ∀ s ∈ ss, statedFailure σ.toRelSetting (st.placeCtx s) k s = none ∧ st.shadowed s = [] := by
+theorem formed_at {sites : List (SPt × PlaceKind × Option (State σ) × List Stated)} {scope : SPt → List String}
+    (passed : unformedAt sites scope = []) {q : SPt} {k : PlaceKind} {st : State σ} {ss : List Stated}
+    (mem : (q, k, some st, ss) ∈ sites) :
+    ∀ s ∈ ss, statedFailure σ.toRelSetting (st.placeCtx s) k s = none ∧
+      st.shadowed s (scope q) = [] := by
   intro s hs
   unfold unformedAt at passed
   have h1 := List.flatMap_eq_nil_iff.1 passed _ mem
   dsimp only at h1
   unfold refusedAt at h1
   have h3 := List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 (List.map_eq_nil_iff.1 h1) s hs)
-  refine ⟨?_, List.map_eq_nil_iff.1 h3.2⟩
+  refine ⟨?_, List.map_eq_nil_iff.1 (List.append_eq_nil_iff.1 h3.2).1⟩
   cases hf : statedFailure σ.toRelSetting (st.placeCtx s) k s with
   | none => rfl
   | some f =>
@@ -154,9 +156,9 @@ theorem formed_at {sites : List (SPt × PlaceKind × Option (State σ) × List S
 /-- The uses of the relations acceptance judged formed at a place begin at the
 names of the state there. -/
 theorem uses_at (laws : StateLaws σ) (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
-    {sites : List (SPt × PlaceKind × Option (State σ) × List Stated)} (passed : unformedAt sites = []) {q : SPt}
-    {k : PlaceKind} (at' : InvariantPlace k) {st : State σ} {ss : List Stated}
-    (mem : (q, k, some st, ss) ∈ sites) : UsesIn st ss := fun s hs =>
+    {sites : List (SPt × PlaceKind × Option (State σ) × List Stated)} {scope : SPt → List String}
+    (passed : unformedAt sites scope = []) {q : SPt} {k : PlaceKind} (at' : InvariantPlace k)
+    {st : State σ} {ss : List Stated} (mem : (q, k, some st, ss) ∈ sites) : UsesIn st ss := fun s hs =>
   judged_uses laws plain at' (formed_at passed mem s hs).1 (formed_at passed mem s hs).2
 
 theorem header_site {c : SrcCode σ} {derives : State σ → Obligation → Bool} {q e : SPt} {eacts : List (Act σ)}
@@ -186,7 +188,8 @@ theorem invariant_site {c : SrcCode σ} {derives : State σ → Obligation → B
     x.map (fun st => st.applyAll acts), ([.rel inv.rel] : List Stated))) state
 
 theorem judged_formed {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) :
-    unformedAt ((R.symbolic src).invariantSites (R.derives src) (stateAt (R.symbolic src) (R.derives src))) = [] := by
+    unformedAt ((R.symbolic src).invariantSites (R.derives src) (stateAt (R.symbolic src) (R.derives src)))
+      (R.source src).namesAt = [] := by
   have h := accepts.states
   unfold stateRejections at h
   exact (List.append_eq_nil_iff.1 h).2

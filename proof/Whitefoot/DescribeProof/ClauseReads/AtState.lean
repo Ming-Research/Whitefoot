@@ -91,14 +91,14 @@ bound variable of it has a name's name (`State.shadowed`). -/
 theorem judged_uses (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) {st : State σ} {s : Stated}
     {k : PlaceKind} (at' : InvariantPlace k) (formed : statedFailure σ.toRelSetting (st.placeCtx s) k s = none)
-    (clear : st.shadowed s = []) :
+    {scope : List String} (clear : st.shadowed s scope = []) :
     (∀ u ∈ s.readUses, ClauseRoots.Plain u ∧ RootUse (StateName st) (StateReference st) u ∧ u.root ∈ s.names) ∧
       ∀ r ∈ s.rootReads, ∃ u ∈ s.readUses, ClauseRoots.ReadsAt r u := by
   have hk : (k != .postcondition) = true := by rcases at' with rfl | rfl <;> rfl
   refine formed_uses (Ok := fun _ => True) (RelSubst.statedOver_of_formed hk (fun _ _ _ => Or.inr trivial) s formed)
     (rooted_of_formed laws (fun x ty h => rootTy_state plain at' h) formed) ?_
   rintro c rfl b hb name
-  have h : b.var ∈ st.shadowed (.range c) := by
+  have h : b.var ∈ st.shadowed (.range c) scope := by
     refine List.mem_filter.2 ⟨List.mem_map.2 ⟨b, hb, rfl⟩, ?_⟩
     rcases name with ⟨ty, r, ver, h1, h2, h3⟩ | hc
     · simp [h1, h2, h3]

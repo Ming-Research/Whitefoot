@@ -37,6 +37,7 @@ inductive SiteFault where
   | obligation (o : Obligation)
   | unformed (failure : Failure)
   | shadowing (name : String)
+  | repeated (name : String)
 
 /-- A refusal at a point of the symbolic code. -/
 structure SiteRejection where
@@ -432,34 +433,56 @@ def SrcCode.invariantSites (c : SrcCode σ) (derives : State σ → Obligation �
     | .invariant p acts inv _ => some (q, .localInvariant, (states p).map (·.applyAll acts), [.rel inv.rel])
     | _ => none
 
+/-- The names the source gives the bindings in scope at the statement of a
+point [TYPE-6]. A binding a started call will deliver is among them before the
+state has a value for it, since its join decides only when the value is there
+[WAIT-3]. -/
+def Source.namesAt (src : Source) (q : SPt) : List String :=
+  ((src.fn? q.fn).map fun f => (scopeAt f q.pos).map (·.1)).getD []
+
 /-- The bound variables of a relation that have the name of a binding in scope
-or of a named constant, which TYPE-6 refuses as shadowing. So a name the
-relation reads outside a variable's scope is none of its variables. -/
-def State.shadowed (st : State σ) (s : Stated) : List String :=
+or of a named constant, which TYPE-6 refuses as shadowing: a name the state has,
+a loop's counter among them, or one of `scope`, the source's names there. So a
+name the relation reads outside a variable's scope is none of its variables. -/
+def State.shadowed (st : State σ) (s : Stated) (scope : List String) : List String :=
   match s with
   | .rel _ => []
   | .range c => (c.binders.map (·.var)).filter fun x =>
-      (((st.names.lookup x).bind st.rootVer).bind st.tyOf).isSome || (σ.constant x).isSome
+      (((st.names.lookup x).bind st.rootVer).bind st.tyOf).isSome || (σ.constant x).isSome || scope.contains x
+
+/-- The names of a list that a later one repeats. -/
+def repeatedNames : List String → List String
+  | [] => []
+  | x :: xs => if xs.contains x then x :: repeatedNames xs else repeatedNames xs
+
+/-- The bound variables of a relation that a later one of its clause repeats.
+Each is in scope at those after it [REL-3], so TYPE-6 refuses the later one. -/
+def Stated.repeated : Stated → List String
+  | .rel _ => []
+  | .range c => repeatedNames (c.binders.map (·.var))
 
 -- spec REL-5 4471771a61086c4a
 -- spec MSR-3 40c25f7548a22d8f
 /-- The relations of a list of sites that are not formed at their place
-[REL-5], and the bound variables that shadow a name there [TYPE-6]. The former
+[REL-5], and the bound variables that shadow a name there or repeat one of their
+clause [TYPE-6]. `scope` gives the source's names at a point. The former
 `entry(..)` is a postcondition's alone [MSR-3], so no invariant reads a
 parameter at the function's entry through it. -/
-def unformedAt (sites : List (SPt × PlaceKind × Option (State σ) × List Stated)) : List SiteRejection :=
+def unformedAt (sites : List (SPt × PlaceKind × Option (State σ) × List Stated))
+    (scope : SPt → List String := fun _ => []) : List SiteRejection :=
   sites.flatMap fun (q, k, st, ss) =>
     refusedAt q (match st with
       | none => [.noState]
       | some st => ss.flatMap fun s =>
         ((statedFailure σ.toRelSetting (st.placeCtx s) k s).map SiteFault.unformed).toList ++
-          (st.shadowed s).map SiteFault.shadowing)
+          ((st.shadowed s (scope q)).map SiteFault.shadowing ++ s.repeated.map SiteFault.repeated))
 
 /-- The invariants of a symbolic code whose relation is not formed where it is
 written, a loop header's and an invariant statement's. No other judgment
 reads their formation. -/
-def formationRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  unformedAt (c.invariantSites derives (stateAt c derives))
+def formationRejections (src : Source) (c : SrcCode σ) (derives : State σ → Obligation → Bool) :
+    List SiteRejection :=
+  unformedAt (c.invariantSites derives (stateAt c derives)) src.namesAt
 
 /-! ## Together -/
 
@@ -472,6 +495,6 @@ def stateRejections (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List SiteRejection :=
   rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives ++
     exitRejections sp src c derives ++ invariantRejections c derives ++ typeInvariantRejections c derives ++
-    entryRejections c derives ++ formationRejections c derives
+    entryRejections c derives ++ formationRejections src c derives
 
 end Kernel
