@@ -461,7 +461,9 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (x : Machine P) :
   counts := fun h _ _ _ _ => h.same rfl rfl
   call := fun {_ m _ o args} h _ _ =>
     ((h.same (n := { m with store := bindArgs m.store (o, (m.counts o).acts) args }) rfl rfl).emit _ _).same rfl rfl
-  start := fun h _ _ _ => Goes.emit (Goes.same h rfl rfl) _ _
+  start := fun h _ _ _ => by
+    refine Goes.emit ?_ _ _
+    exact h.same rfl rfl
   launch := fun h _ _ => starts h
   inOrder := fun h _ _ => inOrder h
   create := fun h _ ok _ _ _ => (h.create ok).same rfl rfl
