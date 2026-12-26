@@ -1116,8 +1116,7 @@ private theorem rowRefs [Named] [Code C P] {R : Realized C P Ty} {m : Machine P}
         rw [← hbase]
         exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [Creation.argument_name])⟩
       · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atm
-        rw [single] at last
-        cases last
+        simp at last
 
 /-! ## What a call or a start passes -/
 
