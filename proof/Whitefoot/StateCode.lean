@@ -537,6 +537,12 @@ def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : S
   (st.formal? root).all fun d =>
     (a.place d.parameter).any fun p => σ.refValid a.history p.root
 
+/-- Where a root's place holds a reference, whether its binding is valid at
+this arrival [REF-2]. A read of the root copies that reference. Without this the
+copy of one that has ended counts as valid where it is bound again. -/
+def holderValid {σ : StateSetting} (a : ArrivalAt σ) (root : String) : Bool :=
+  (a.place root).all fun p => (a.store.get? p).all fun h => h.targets.isNone || σ.refValid a.history p.root
+
 /-- The source of a direct read outside a formal's known paths. The
 original binding was valid on entry. L4 supplies the validity of the
 reference at use and L3 the selected type. -/
@@ -577,15 +583,18 @@ def historyAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : 
   validAfter st a a' (fun _ q => q == p) ev &&
     (!p.path.isEmpty || h.all fun held => held.targets.isNone || σ.refValid a'.history p.root)
 
-/-- The binding that leaves scope with a root [REF-2], if the root is one: that
-of an atomic statement's state is a place of the object, which no scope ends. -/
+/-- The root in the store that a root of the state leaves with [REF-2]: its
+binding, which its scope ends, or, of the state an atomic statement opened, the
+object's, whose references from the statement's strand end when the statement
+completes [SHARE-2]. -/
 def ArrivalAt.leaving {σ : StateSetting} (a : ArrivalAt σ) (root : String) : List Root :=
   match a.place root with
   | some ⟨.binding act x, []⟩ => [.binding act x]
+  | some ⟨.state o, []⟩ => [.state o]
   | _ => []
 
 /-- The arrival after a root leaves the state counts as valid the references of
-the other roots that its scope's end leaves valid. -/
+the other roots that its leaving (`ArrivalAt.leaving`) leaves valid. -/
 def historyLeft {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (root : String) : Bool :=
   validAfter st a a' (fun r _ => r == root) (.scopeEnd (a.leaving root))
 
@@ -619,7 +628,8 @@ leaving scope ends the references into it (`historyLeft`) and changes nothing
 else; every other act changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
 defined there; and the value a read names has a content, an older value it
-names again among them, the read being made there. -/
+names again among them, the read being made there, of a root whose binding is
+valid where it holds a reference (`holderValid`). -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
@@ -660,7 +670,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         ∀ z, folded = some z → ∃ b s, w = .int b s z
   | .read name root path =>
     a' = a ∧ NewNodesTaken σ st v (.read name root path) ∧
-      formalValid st a root = true ∧
+      formalValid st a root = true ∧ holderValid a root = true ∧
       (st.versionRead root path || independentRead σ st v a name root path) = true ∧
       (contentIn (evalAll σ v (st.perform (.read name root path)))
         ((st.perform (.read name root path)).canon name)).isSome = true

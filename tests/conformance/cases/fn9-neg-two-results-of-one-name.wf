@@ -1,0 +1,12 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn split(whole: u64) -> (half: u64, half: u64) pure {
+  doc "Two results of one list share a name, so the later is not fresh [FN-9, FN-1, TYPE-6].";
+  let left = whole / 2_u64;
+  return left, left;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

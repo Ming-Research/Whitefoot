@@ -260,6 +260,7 @@ import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.SiteViews
+import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.StateReadings
@@ -276,6 +277,8 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
+import Fixtures.AtomicArrivals
+import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances

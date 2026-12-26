@@ -3,7 +3,7 @@ import Fixtures.DeclaredPlaces
 import Whitefoot.RowActsStatements
 
 /-!
-# The references valid at the arrivals on the way to a machine's
+# The references and the store at the arrivals on the way to a machine's
 
 A setting that reads validity of the trace (REF-2) is run over the steps of
 real runs. For each step of an activation, from one of its points to the next,
@@ -25,6 +25,17 @@ row (`owedConsumes`) and the edge by acts of its own, so the records `InRow`
 and `WritesTake.takes` are given for the later of these acts have them too
 (`RowReleases`). The releases of `u64` bindings are the stand-in `releasing`
 gives; what they are of does not bear on which references they end.
+
+The store at each arrival on the way is compared with the moment's too
+(`Reader.holdsAt`), and so is the store before the roots leave that an edge's
+end takes away. The references alone do not tell an arrival whose outer binding
+is emptied, or one of an earlier round of a loop, from the step's. Four more
+runs serve this: an outer owner whose release is still owed at an invariant
+statement between two block ends, a call that ends a block before one, a
+conditional's arm with one alone, and a loop gone round. Neither tells an
+arrival that has a binding elsewhere, where the edge binds it and leaves it on
+one way: what tells it is where the binding is placed
+(`Reader.bindingsPlaced`), which a fifth run shows.
 -/
 
 namespace ArrivalMoments
@@ -130,9 +141,31 @@ whether it counts the same references valid as
 - `row`: the trace with the row's own events alone, without a callee's and
   without the releases the row leaves;
 - `noEnds`: the moment's trace without the scopes left;
-- `allEnds`: that trace with every scope the row leaves ended. -/
+- `allEnds`: that trace with every scope the row leaves ended.
+
+And whether its store holds, at each ordinary root the state there has, what
+these do:
+
+- `held`: the store of the moment;
+- `released`: the row's store with every place it left a release of emptied,
+  also those whose roots the state still has and no act consumes.
+
+`emptied` has, for each ordinary root that holds something at a point no
+machine stands at, whether the arrival with that root's place emptied is told
+from the moment by its references and by its store.
+
+`placed` is whether each binding is where the machine has it, and `moved` has,
+for each binding that holds something at such a point, whether the arrival that
+has its value at another place still agrees with the moment by its references
+and its store, and whether it does by where its bindings are. -/
 structure Seen where
   tag : String
+  held : Bool
+  referred : Nat
+  released : Bool
+  emptied : List (Bool × Bool)
+  placed : Bool
+  moved : List (Bool × Bool)
   moment : Bool
   before : Bool
   row : Bool
@@ -150,19 +183,47 @@ structure Releases where
   partWay : List (Bool × Bool)
   deriving BEq, Repr
 
+/-- The same way taken from the first arrival of the activation at the step's
+first point, where the step is a later one from there.
+
+- `references`: every arrival counts the references valid that the moment does.
+- `settles`: the last settles into the machine's.
+- `held`: every arrival's store is the moment's at the roots there.
+- `begins`: it starts where the step did (`Reader.Begins`): at the reading of
+  the machine that ran the row. -/
+structure Earlier where
+  references : Bool
+  settles : Bool
+  held : Bool
+  begins : Bool
+  deriving BEq, Repr
+
 /-- A step of an activation, from one of its points to the next, with the
 arrivals on the way, the last first. `leaving` has the arrivals `LeavesIn`
 speaks of, which are on no point: that after the edge's acts up to the roots
 that leave scope at its end, and that after each root. Of each it says whether
 the arrival counts the same references valid as the moment's trace does with
-the ends so far, and as it does without the ends. `early` says whether a root
+the ends so far, and as it does without the ends. `made` says whether the store
+there, before any of these roots leaves, is the moment's. `completing` has as
+much of those after the edge's last act of another kind and before the
+completion of an atomic statement, the leaving of a root placed at an object's
+state, which `EdgeTaken` has among the acts before. `early` says whether a root
 leaves on the edge before its last act of another kind. -/
 structure Step where
   text : String
   seen : List Seen
   releases : Option Releases
   leaving : List (Bool × Bool)
+  made : Bool
+  completing : List (Bool × Bool)
   early : Bool
+  earlier : Option Earlier
+
+/-- Whether two arrivals have the same places and hold the same at each root of
+a state. -/
+def sameAt {σ : StateSetting} (st : State σ) (a b : ArrivalAt σ) : Bool :=
+  st.roots.all fun r => a.place r.1 == b.place r.1 &&
+    (a.place r.1).all fun p => sameHeld (a.store.get? p) (b.store.get? p)
 
 /-- Whether the one strand runs in an activation. -/
 def runsIn (m : Machine SourcePt) (act : ActId) : Bool :=
@@ -170,9 +231,9 @@ def runsIn (m : Machine SourcePt) (act : ActId) : Bool :=
   | some { mode := .run, frames := g :: _, .. } => g.act == act
   | _ => false
 
-/-- The steps of the activations of a run of `main`, each checked, or why one
-cannot be. -/
-def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
+/-- The steps of the activations of a run of `main` up to its machine `most`,
+each checked, or why one cannot be. -/
+def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except String Step) :=
   (treeOf text).toList.flatMap fun tree =>
     let σ := tracedOf (typeDeclsOf tree)
     let src := readSource tree
@@ -180,7 +241,7 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
     let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
     let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
-    let ks : List FactsCarry := match machines code with
+    let ks : List FactsCarry := match (machines code).take most with
       | [] => []
       | m :: rest => (rest.foldl (init := [factsStart F m]) fun ks m =>
           match ks with
@@ -212,20 +273,60 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
               (rowAt k g).map fun (_, store, events, _) => k.prev.afterRow [] store events
           | _ => some (after events)
         let some atEnd := ended | .error "the callee's last row does not complete"
-        let (owed, trace, ends) : List RowEvent × History × List Root := match c with
+        let (owed, trace, ends, stood, bare) : List RowEvent × History × List Root × Store × Store := match c with
           | .scopeExit names rel _ =>
             let gone := names.map (Root.binding f.act)
             let left := (stateAt sym derives (SPt.of f'.point)).elim gone (endedIn · f'.act gone)
             let owed := owedConsumes reach left rel
-            (owed, (after (events ++ owed)).trace, gone)
-          | _ => ([], resumed.prev.trace, [])
-        let (_, _, seen) ← walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
-          (SPt.of f.point) (read k f) (value k f) 8 (SPt.of f'.point)
+            (owed, (after (events ++ owed)).trace, gone, store.emptied ((RowEvent.accesses owed).map (·.place)),
+              store.emptied (rel.map (·.1)))
+          | _ => ([], resumed.prev.trace, [], resumed.prev.store, resumed.prev.store)
+        let wayFrom := fun (k : FactsCarry) (f : Frame SourcePt) =>
+          walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
+            (SPt.of f.point) (read k f) (value k f) 8 (SPt.of f'.point)
+        let earlier : Option Earlier ← match (ks.take i).findSome? fun (k0 : FactsCarry) =>
+            (atPoint k0.prev).bind fun f0 => if f0.act == f.act && f0.point == f.point then some (k0, f0) else none with
+          | none => .ok none
+          | some (k0, f0) => match wayFrom k0 f0 with
+            -- That arrival takes another branch.
+            | .error _ => .ok none
+            | .ok (last, v, seen) => do
+              let some st := stateAt sym derives (SPt.of f'.point) | .error "no state at the step's end"
+              let some st0 := stateAt sym derives (SPt.of f.point) | .error "no state at the step's start"
+              let states ← seen.mapM fun (q, b) => match stateAt sym derives q with
+                | none => Except.error s!"no state at {q.tag}"
+                | some st => .ok (st, b)
+              .ok (some {
+                references := states.all fun (st, b) => Reader.validAt st f.act trace ends b
+                settles := sameAt st last (read k' f') && untouchedB σ st v last (read k' f')
+                held := states.all fun (st, b) => Reader.holdsAt st stood b
+                begins := sameAt st0 (read k0 f0) (read k f) })
+        let (_, _, seen) ← wayFrom k f
         let seen : List Seen ← seen.mapM fun (q, b) => match stateAt sym derives q with
           | none => Except.error s!"no state at {q.tag}"
           | some st =>
             let valid := fun (t : History) (ends : List Root) => Reader.validAt st f.act t ends b
-            .ok { tag := q.tag, moment := valid trace ends, before := valid k.prev.trace ends,
+            let emptied : List (Bool × Bool) := if q.tag.isEmpty then [] else st.roots.filterMap fun (r, _) => do
+              if (st.formal? r).isSome then none
+              let p ← b.place r
+              let _ ← b.store.get? p
+              let b' := { b with store := b.store.emptied [p] }
+              return (Reader.validAt st f.act trace ends b', Reader.holdsAt st stood b')
+            let moved : List (Bool × Bool) := if q.tag.isEmpty then [] else st.roots.filterMap fun (r, _) => do
+              if (referentBinding r).isSome then none
+              let p ← b.place r
+              let h ← b.store.get? p
+              let away := Place.binding f.act (r ++ " elsewhere")
+              let store ← b.store.put away (some h)
+              let b' := { b with place := fun x => if x == r then some away else b.place x, store }
+              return (Reader.validAt st f.act trace ends b' && Reader.holdsAt st stood b',
+                Reader.bindingsPlaced st f.act b')
+            .ok { tag := q.tag, held := Reader.holdsAt st stood b
+                  placed := Reader.bindingsPlaced st f.act b, moved
+                  referred := (st.roots.filter fun (r, _) => (b.place r).any fun p =>
+                    refValid b.history p.root && (b.store.get? p).any fun h => !(heldPlaces h).isEmpty).length
+                  released := Reader.holdsAt st bare b, emptied,
+                  moment := valid trace ends, before := valid k.prev.trace ends,
                   row := valid (after events).trace ends, noEnds := valid trace [],
                   allEnds := valid (trace.push ⟨[], .scopeEnd ends, [], false⟩) [] }
         let releases : Option Releases ← if owed.isEmpty then .ok none else do
@@ -244,26 +345,38 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
           let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
           let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
-        let left : List (Bool × Bool) × Bool ← match (src.fn? f.point.fn).bind fun fn =>
+        let left : List (Bool × Bool) × Bool × List (Bool × Bool) × Bool ← match (src.fn? f.point.fn).bind fun fn =>
             (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
               e.dst == f'.point && e.call.isNone && e.exit.isNone with
-          | none => .ok ([], false)
+          | none => .ok ([], true, [], false)
           | some e => do
             let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
             let isLeave := fun (act : Act σ) => match act with
               | .leave _ => true
               | _ => false
-            -- As `EdgeTaken` splits the edge: every root that leaves at its end.
             let made := e.acts.length - (e.acts.reverse.takeWhile isLeave).length
+            let some (b, _) := takeActsWith recorded (value k' f') st (e.acts.take made) (read k f) (value k f)
+              | .error "an act of the edge is not taken"
+            -- As `EdgeTaken` splits the edge: every binding that leaves at its
+            -- end, after the last completion of an atomic statement.
+            let last := (e.acts.drop made).reverse.findIdx? fun (act : Act σ) => match act with
+              | .leave root => match b.place root with
+                | some { root := .state _, path := [] } => true
+                | _ => false
+              | _ => false
+            let completions := last.elim 0 (e.acts.length - made - ·)
             let arrivals ← (List.range (e.acts.length + 1 - made)).mapM fun i =>
               let acts := e.acts.take (made + i)
               match takeActsWith recorded (value k' f') st acts (read k f) (value k f) with
               | some (b, _) =>
                 let valid := fun (ends : List Root) => Reader.validAt (st.applyAll acts) f.act trace ends b
-                Except.ok (valid ends, valid [])
+                Except.ok ((valid ends, valid []), Reader.holdsAt (st.applyAll acts) stood b)
               | none => .error "an act of the edge is not taken"
-            .ok (arrivals, (e.acts.take made).any isLeave)
-        return ({ text := head, seen, releases, leaving := left.1, early := left.2 } : Step) : Except String Step).mapError
+            let ends := arrivals.drop completions
+            .ok (ends.map (·.1), (ends.head?.map (·.2)).getD false, (arrivals.take completions).map (·.1),
+              (e.acts.take made).any isLeave)
+        return ({ text := head, seen, releases, leaving := left.1, made := left.2.1, completing := left.2.2.1,
+                  early := left.2.2.2, earlier } : Step) : Except String Step).mapError
           fun e => s!"{head}: {e}"
 
 /-- The arrivals of a run for which a comparison fails, and the steps that
@@ -317,6 +430,31 @@ def propagated : String := program (sumDecl ++ "fn checked(n: u64) -> made: Sum 
   "  let q = &k;\n  let given = checked(n: n);\n  let x = propagate given;\n  return Ok(value: x);\n}\n\n")
   ["  let failed = go(n: 0_u64);", "  let passed = go(n: 4_u64);"]
 
+/-- A call that ends a block, with an invariant statement after the block's end
+that reads what the call wrote through its reference and a binding of the block
+around. -/
+def called : String := program ("fn bump(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 5_u64;\n" ++
+    "  return 4_u64;\n}\n\n")
+  ["  let a = 1_u64;", "  let k = 2_u64;", "  let r = &k;", "  if a == 1_u64 {", "    let o = 3_u64;",
+   "    if a == 1_u64 {", "      let u = bump(slot: &k);", "    }", "    invariant bounded: k <= 5_u64 + o;", "  }",
+   "  let e = a;"]
+
+/-- A conditional whose arm holds an invariant statement and nothing else: the
+row at the arm's own point (`leavePhase`) passes it and ends no scope. -/
+def armed : String := program "" ["  let a = 1_u64;", "  let q = &a;", "  if a == 1_u64 {",
+  "    invariant bounded: a <= 2_u64;", "  }", "  let e = a;"]
+
+/-- A loop that is gone round without end. Its first round leaves `n` as every
+later one does, and only `o`, which leaves scope with the body, differs. The
+inner block ends before the invariant statement and the body after it. -/
+def rounds : String := program "" ["  let n = 0_u64;", "  loop {", "    let o = n;", "    set n = 1_u64;",
+  "    if n == 1_u64 {", "      let t = 3_u64;", "    }", "    invariant bounded: o <= 1_u64;", "  }"]
+
+/-- A block whose last binding the invariant statement at its end reads: one
+edge binds `z`, passes the statement and leaves `z`. -/
+def dropped : String := program "" ["  let a = 1_u64;", "  if a == 1_u64 {", "    let z = 5_u64;",
+  "    invariant bounded: z <= 5_u64;", "  }", "  let e = a;"]
+
 def steppedSteps := stepsOf DeclaredPlaces.params stepped
 def loopedSteps := stepsOf DeclaredPlaces.params looped
 def betweenSteps := stepsOf DeclaredPlaces.params between
@@ -324,15 +462,24 @@ def releasedSteps := stepsOf (releasing ["b", "c"]) released
 def partedSteps := stepsOf DeclaredPlaces.params parted
 def propagatedSteps := stepsOf (releasing ["b", "c"]) propagated
 
-/-- The steps of the six runs. -/
-def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps]
+/-- `between`, where the outer block's `o` is an owner that is released. -/
+def keptSteps := stepsOf (releasing ["o"]) between
+def calledSteps := stepsOf DeclaredPlaces.params called
+def armedSteps := stepsOf DeclaredPlaces.params armed
+/-- Its first two rounds, and a part of the third. -/
+def roundsSteps := stepsOf DeclaredPlaces.params rounds 14
+def droppedSteps := stepsOf DeclaredPlaces.params dropped
+
+/-- The steps of the eleven runs. -/
+def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps, keptSteps,
+  calledSteps, armedSteps, roundsSteps, droppedSteps]
 
 /-! ## The trace of the moment
 
 Every step of every run is checked, and each arrival on its way counts the
 references valid that the moment's trace does. -/
 
-#guard allSteps.map (·.length) == [7, 15, 10, 7, 6, 20]
+#guard (allSteps.take 6).map (·.length) == [7, 15, 10, 7, 6, 20]
 #guard allSteps.flatMap (failing (·.moment)) == []
 -- The loop's header is passed as the loop is entered and twice going round.
 #guard (loopedSteps.flatMap fun | .ok s => s.seen.map (·.tag) | .error _ => []).count "header" == 3
@@ -391,5 +538,57 @@ def earlyOf (steps : List (Except String Step)) : List String :=
 #guard releasesOf partedSteps == [{ placed := true, partWay := [(true, true)] }]
 -- The failed propagation and the return after the other each release both.
 #guard releasesOf propagatedSteps == List.replicate 2 { placed := true, partWay := [(true, true), (true, false)] }
+
+/-! ## The store of the moment
+
+Every arrival on a way holds what the moment's store does at the roots its
+state has, and so does an edge's arrival before the roots leave that leave at
+its end. -/
+
+def okSteps (steps : List (Except String Step)) : List Step := steps.filterMap (·.toOption)
+
+#guard allSteps.flatMap (failing (·.held)) == []
+#guard allSteps.all fun steps => (okSteps steps).all (·.made)
+-- The places a reference parameter refers to are among those compared.
+#guard (okSteps steppedSteps).any fun s => s.text == "reset [0] 0 to [1] 0" && s.seen.all (·.referred == 1)
+-- A call ends a block here, by a row of its own after the return. An arm that
+-- runs no statement is left from a point of its own, by a row that passes the
+-- invariant statement and ends no scope.
+#guard [calledSteps, armedSteps].map (fun steps => (okSteps steps).filterMap fun s =>
+    if s.seen.any (·.tag == "edge 0 invariant 0") then some s.text else none) ==
+  [["main [3, 0, 1, 0, 0] 1 to [4] 0"], ["main [2] 20 to [3] 0"]]
+-- At the invariant statement `o` still has the value the row left the release
+-- of, so a store with every released place emptied is not the moment's.
+#guard allSteps.flatMap (failing (·.released)) == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+
+/-- At the points no machine stands at, whether the arrivals with one root's
+place emptied are told from the moment, as `told` says of the comparison of the
+references and of the stores. -/
+def emptiedTold (told : Bool → Bool → Bool) : Bool :=
+  allSteps.all fun steps => (okSteps steps).all fun s => s.seen.all fun x => x.emptied.all fun (r, h) => told r h
+
+-- The references tell none of them, and the last arrival settles whatever the
+-- root that left held. The store tells each.
+#guard allSteps.any fun steps => (okSteps steps).any fun s => s.seen.any fun x => !x.emptied.isEmpty
+#guard emptiedTold fun references _ => references
+#guard emptiedTold fun _ held => !held
+
+/-- The way of the second round of `rounds` past the invariant statement, taken
+from the arrival of the first. -/
+def earlierRound : List Earlier :=
+  (okSteps roundsSteps).filterMap fun s => if s.text == "main [1, 0, 2, 0, 0] 0 to [1, 0, 0] 0" then s.earlier else none
+
+-- It has the references of the moment and settles into the machine's arrival.
+-- What tells it is where it begins, and what `o` holds.
+#guard earlierRound == [{ references := true, settles := true, held := false, begins := false }]
+
+/-! ## Where the bindings are -/
+
+#guard allSteps.flatMap (failing (·.placed)) == []
+-- One edge binds `z`, passes the invariant statement and leaves `z`.
+#guard (okSteps droppedSteps).any fun s => s.seen.any fun x => x.tag == "edge 0 invariant 0" && x.moved.length ≥ 2
+-- An arrival that has a binding's value at another place agrees with the moment
+-- by its references and its store. Where the binding is placed tells each.
+#guard allSteps.all fun steps => (okSteps steps).all fun s => s.seen.all fun x => x.moved.all (· == (true, false))
 
 end ArrivalMoments

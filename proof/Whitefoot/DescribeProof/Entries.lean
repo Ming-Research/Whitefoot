@@ -1,4 +1,5 @@
 import Whitefoot.EntryReturnStatements
+import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.CallerRecords
 
 /-!
@@ -90,7 +91,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     rw [row.own, List.cons_append, eq] at h
     exact h
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
-      a2.history start b out := by
+      a1 args a2 start b out := by
     refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
       params result at_.into at_.state at_.taken (fun v hv covers => ?_) goes.typed goes.posts goes.invariants acts
     have given := kept.given v hv covers
@@ -98,10 +99,21 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     exact reads.returns s f.act made earlier g strand store events c row start before after info st a1 a2
       inputs args params result v at_.into at_.state traced at_.taken hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
-  have ended : R.CallEnded src s f.act (m :: prior) (SPt.of g.point) a2.history :=
-    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl,
-      callEnds_bare kept.ended, kept.history⟩
-  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ traced back ended,
+  have leaves : R.CallLeaves src atEnd (SPt.of g.point) start a1 args a2 := by
+    refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
+    rw [at_.into] at into
+    rw [at_.state] at state
+    cases into
+    cases state
+    exact kept.written
+  have ended : R.CallEnded src s f.act (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args
+      a2 :=
+    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl, rfl,
+      callEnds_bare kept.ended, leaves⟩
+  have begins : R.Begins src m prior s f start b out :=
+    .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row (callEnds_bare kept.ended)
+      traced back leaves
+  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ _ _ traced back ended, begins,
     keeps.trans (kept.same.2.2.1.trans (at_.took.trans took)), way, ⟨?_, ?_, untouched⟩, follow, slots⟩
   · rw [places.2, entry, kept.same.1, at_.entry]
   · rw [places.1, place, kept.same.2.1, at_.place]
@@ -120,7 +132,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
   · obtain ⟨start, sig, into, arrival, last, to_, way, settles, follow, slots⟩ := entries s f ready arrives first
     exact ⟨start, sig, into, R.reading src m prior s f, fun _ => True, last, to_,
       .entry _ start sig _ into arrival (first_reading so.execution arrives first),
-      first_took so.execution arrives first, way, settles,
+      .entry start sig _ first into, first_took so.execution arrives first, way, settles,
       follow, slots⟩
   · have point' := point
     unfold Reader.lastPoint at point'
@@ -138,7 +150,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
       have here : g.point = p := gp.trans last_
       obtain ⟨sub, ready0, own, last⟩ := left
       obtain ⟨_, strand, running, _⟩ := id ready0
-      obtain ⟨store_, events, c, row⟩ := left_row so.execution ⟨sub, ready0, own, last⟩ arrives running
+      obtain ⟨store_, events, c, row⟩ := left_row so.execution ⟨sub, ready0, own, last⟩ arrives ready.1 running
       have callRow : CallRow R src (m0 :: during) s f.act made earlier g strand store_ events c :=
         ⟨sub, ready0, own, last, running, row⟩
       have placesOf : (R.symbolic src).opens p = [] →

@@ -68,8 +68,9 @@ before the call and after it (`PlaceApart`); that the call brings into view no
 part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
-(`CallEnds`): the return has its history, and the clauses read its store
-through the parameters. -/
+(`CallEnds`): the return has its history, the clauses read its store through the
+parameters, and each place the call writes holds after it what that machine
+holds there. -/
 structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
@@ -85,14 +86,16 @@ structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine So
   ended : CallEnds R src prior s made earlier g store events params atEnd c
   history : a2.history = R.history src atEnd.trace
   reads : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
+  written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
+    ∀ w ∈ callPlaces (R.setting src) st info v a1.store, a2.store.get? w.2 = atEnd.store.get? w.2
 
 /-- What a call guarantees the caller, and how the caller goes on from the
 arrival `a2` after it: the result is one of the callee's result type, the
 postconditions and the invariants hold in the frame of the return, the acts
 after the call take its result, each write giving its place what the act says
 (`WriteGives`), and the transfers after them reach the caller's arrival in the
-newest machine by the way of one step (`Reader.StepWay`), counting references
-valid as its moment does (`Moment`). The acts after the call pass no join, so
+newest machine by the way of one step (`Reader.StepWay`), agreeing with its
+moment (`Moment`, `Reader.ValidIn`). The acts after the call pass no join, so
 they keep what the joins took. The last arrival there has the entry store and
 the places `a2` has, what the state reads of it is untouched, the versions
 follow the store, and the hidden slots hold what the run names
@@ -142,7 +145,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 /-! ## What each part takes -/
 
 /-- A part takes what `EntriesAndReturns` takes, and that each reference read
-through selects one target (`ReferencesSelect`, #2009). -/
+through selects one target (`ReferencesSelect`, #2096). -/
 def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs → ReferencesSelect → ClauseReadsAvailable →
@@ -198,9 +201,9 @@ def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine Sou
 
 /-- The first arrival of an activation, as the machine reads it, meets what
 its function's entry asks, and the transfers from there reach its point by the
-way of one step (`Reader.StepWay`), counting references valid as its moment
-does (`Moment`). There the versions follow the store and the hidden slots hold
-what the run names. The program's first activation has it from the trusted
+way of one step (`Reader.StepWay`), agreeing with its moment (`Moment`,
+`Reader.ValidIn`). There the versions follow the store and the hidden slots
+hold what the run names. The program's first activation has it from the trusted
 base; another from the state of its caller, which covers the call or the start
 and derived the requirements there. The arguments are apart where a caller's row writes one of
 them (`comparedApart`), by EFF-5's judgment of the call over the same boundary
