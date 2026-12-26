@@ -637,8 +637,8 @@ impl Binder<'_> {
                     None => {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
-                            let ty = super::operations::operand_type(&application.row, position);
-                            let Some(value) = self.linear(state, operand, SumOf::Operand(ty), evaluated)? else {
+                            let of = super::operations::operand_of(&application.row, position);
+                            let Some(value) = self.linear(state, operand, of, evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);

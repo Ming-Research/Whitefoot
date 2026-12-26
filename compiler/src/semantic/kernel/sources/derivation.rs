@@ -16,12 +16,12 @@ use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::theory::Tags;
 use super::super::derive::{self, Outcome, Shortcuts};
-use super::super::relation::{Atom, DomainAtom, RangeClause, Relation};
+use super::super::relation::{Atom, DomainAtom, RangeClause, Relation, Sum};
 use super::super::state::facts::Fact;
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked};
+use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, within_range};
 use super::{Claim, Goal};
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -209,7 +209,13 @@ impl One {
                                     .is_some_and(|product| (range.0..=range.1).contains(&product))
                             })
                         });
-                        within.then_some(Relation::True)
+                        if within {
+                            Some(Relation::True)
+                        } else if state.is_symbolic_constant(a) || state.is_symbolic_constant(b) {
+                            Some(within_range(&Sum::term(state.product(a, b)?), range))
+                        } else {
+                            None
+                        }
                     }
                     DomainCell::None => None,
                 };

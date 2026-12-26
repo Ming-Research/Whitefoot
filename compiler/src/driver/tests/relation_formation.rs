@@ -13,7 +13,7 @@ use crate::SourceInput;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
-    Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear,
+    Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Linear,
     Read, Refusal, Relation, Root, Shared, Step, Version,
 };
 use crate::semantic::model::{CheckedType, IntegerType};
@@ -773,41 +773,32 @@ fn a_type_that_holds_itself_through_a_box_has_no_value_equality() {
 /// [REL-2, MSR-6] a const generic is a constant, so `n * x` is a product a
 /// relation admits. At an instance that fixes `n` it forms scaled by that
 /// value: `3 * x <= 100` is `x <= 33`. At the symbolic instance no integer
-/// coefficient states `n`, so it stops at a compiler limit there, and no
-/// instance refuses it.
+/// states `n`, and the product is one term over its two factors.
 #[test]
-fn a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit() {
+fn a_product_with_a_const_generic_factor_forms_at_each_instance() {
     let (records, outcome) = records(
         "fn scaled<const n: u64>(x: u64) -> result: u64 pure contract {\n  requires n * x <= 100_u64;\n} {\n  return x;\n}\n\nfn three() -> result: u64 pure {\n  let made = scaled::<3>(x: 5_u64);\n  return made;\n}\n",
     );
     let formed = records
         .iter()
         .filter(|record| record.spelling.contains("n * x <= 100_u64"))
-        .map(|record| &record.new)
+        .map(|record| match &record.new {
+            Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom)))) => atom,
+            other => panic!("no comparison: {other:?}; the check: {outcome}"),
+        })
         .collect::<Vec<_>>();
-    let concrete = formed.iter().any(|new| {
-        matches!(
-            new,
-            Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom))))
-                if *atom.constant() == Num::from(-33_i128)
-                    && matches!(atom.terms(), [(read, Num::Small(1))] if read.root == Root::Parameter(0))
-        )
-    });
-    let symbolic = formed.iter().any(|new| {
-        matches!(
-            new,
-            Err(FormationFailure::Unsupported {
-                limit: Limit::SymbolicFactor,
-                ..
-            })
-        )
-    });
-    let refused = formed
-        .iter()
-        .any(|new| matches!(new, Err(FormationFailure::Refused { .. })));
     assert!(
-        concrete && symbolic && !refused,
-        "the instance at n = 3 forms x - 33 <= 0 and the symbolic instance stops at the limit: {formed:?}; the check: {outcome}"
+        formed.iter().any(|atom| *atom.constant() == Num::from(-33_i128)
+            && matches!(atom.terms(), [(read, Num::Small(1))] if read.root == Root::Parameter(0))),
+        "the instance at n = 3 forms x - 33 <= 0: {formed:?}"
+    );
+    assert!(
+        formed.iter().any(|atom| *atom.constant() == Num::from(-100_i128)
+            && matches!(atom.terms(), [(read, Num::Small(1))] if matches!(&read.root, Root::Apply(product)
+                if product.row.is_product()
+                    && matches!(product.operands.iter().map(|side| side.terms.as_slice()).collect::<Vec<_>>().as_slice(),
+                        [[(n, Num::Small(1))], [(x, Num::Small(1))]] if matches!(n.root, Root::ConstGeneric(..)) && x.root == Root::Parameter(0))))),
+        "the symbolic instance forms n * x - 100 <= 0: {formed:?}"
     );
 }
 
@@ -871,7 +862,6 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
         Ok(_) => "formed".to_owned(),
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
         Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
-        Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
         Err(FormationFailure::Untyped { .. }) => "no row takes the operands".to_owned(),
         Err(FormationFailure::Pending(_)) => "PendingSpawnResult".to_owned(),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
@@ -891,20 +881,13 @@ fn line(case: &Path, record: &FormationRecord) -> String {
     )
 }
 
-/// The relations the active checker forms that the new formation stops at
-/// a compiler limit: by case, a fragment of the relation's spelling, and the
-/// limit.
-const EXPECTED_LIMITS: [(&str, &str, Limit); 0] = [];
-
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the
-/// new formation forms too, except exactly the compiler limits
-/// [`EXPECTED_LIMITS`] names. Every relation the new formation forms also
-/// forms alike under each other site's environment over the same scope, or
+/// new formation forms too. Every relation the new formation forms also forms
+/// alike under each other site's environment over the same scope, or
 /// is refused there for a name or version that environment does not bind.
 /// The test prints the relations the active checker refuses and the new
-/// formation forms, those both refuse, and the new formation's
-/// compiler-limit stops, for the research record.
+/// formation forms, and those both refuse, for the research record.
 #[test]
 fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let cases = relation_cases();
@@ -930,9 +913,6 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let mut lost = Vec::new();
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
-    let mut unsupported = Vec::new();
-    let mut stopped = Vec::new();
-    let mut limits_met = [false; EXPECTED_LIMITS.len()];
     let mut unlike: Vec<_> = differences.into_iter().flatten().collect();
     let mut formed = 0_usize;
     for case in cases {
@@ -940,23 +920,8 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
         for record in &case.relations {
             match (&record.old, &record.new) {
                 (OldOutcome::Formed, Ok(_)) => formed += 1,
-                (OldOutcome::Formed, Err(FormationFailure::Unsupported { limit, .. })) => {
-                    stopped.push(line(path, record));
-                    let name = path.file_name().and_then(|name| name.to_str());
-                    match EXPECTED_LIMITS.iter().position(|(expected, spelling, expected_limit)| {
-                        name == Some(*expected)
-                            && record.spelling.contains(spelling)
-                            && limit == expected_limit
-                    }) {
-                        Some(position) => limits_met[position] = true,
-                        None => lost.push(line(path, record)),
-                    }
-                }
                 (OldOutcome::Formed, Err(_)) => lost.push(line(path, record)),
                 (OldOutcome::Refused(_), Ok(_)) => widened.push(line(path, record)),
-                (_, Err(FormationFailure::Unsupported { .. })) => {
-                    unsupported.push(line(path, record));
-                }
                 (OldOutcome::Refused(_), Err(_)) => both_refuse.push(line(path, record)),
                 _ => {}
             }
@@ -965,8 +930,6 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     for (title, list) in [
         ("old refused, new formed", &mut widened),
         ("both refused", &mut both_refuse),
-        ("new unsupported", &mut unsupported),
-        ("old formed, new unsupported", &mut stopped),
     ] {
         list.sort();
         list.dedup();
@@ -977,17 +940,12 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     }
     unlike.sort();
     unlike.dedup();
-    for ((case, spelling, limit), met) in EXPECTED_LIMITS.iter().zip(limits_met) {
-        if !met {
-            lost.push(format!("{case}\t{spelling}\tno longer stops at {limit:?}"));
-        }
-    }
     lost.sort();
     lost.dedup();
     // The lost relations come last: a long failure keeps its end.
     assert!(
         lost.is_empty() && unlike.is_empty(),
-        "{} relations form otherwise under another site's environment, the first 20:\n{}\n{} relations the active checker forms the new formation does not, beyond the expected limits ({formed} formed by both):\n{}",
+        "{} relations form otherwise under another site's environment, the first 20:\n{}\n{} relations the active checker forms the new formation does not ({formed} formed by both):\n{}",
         unlike.len(),
         unlike.iter().take(20).cloned().collect::<Vec<_>>().join("\n"),
         lost.len(),
@@ -1178,32 +1136,22 @@ fn a_range_binder_has_its_endpoints_type() {
     assert_eq!(parity.operands[1], Linear::constant(1));
 }
 
-/// [REL-4, OP-16] a range clause's guard or conclusion holds where its own
-/// reads are defined, while the draft defines `!=` of two values as the
-/// complement of their equality [REL-1]. A negated value equality of
-/// `Option<u32>` values, whose payload reads are defined only where a side is
-/// `Some`, cannot be stated as one such conclusion, so it stops at a
-/// compiler limit, as a conclusion and as a guard. The same `!=` in a
-/// requirement is the complement of the equality, and forms.
+/// [REL-1, OP-16] `!=` of two values is the complement of their equality, and
+/// a payload read is inside it, defined or not. So a range clause states it as
+/// one conclusion or one guard, as a requirement does.
 #[test]
-fn a_range_disequality_of_payload_values_stops_at_a_limit() {
+fn a_range_disequality_of_payload_values_is_one_relation() {
     let slots = "a: &Slots<Option<u32>, 4>, b: &Slots<Option<u32>, 4>";
     for clause in [
         "forall unlike(k in 0_u64..a^.len): a^[k] != b^[k]",
         "forall unlike(k in 0_u64..a^.len) when a^[k] != b^[k]: a^.len <= 4_u64",
     ] {
         let record = record_in(&contract(slots, &format!("  requires {clause};\n")), "forall unlike(k in 0_u64..a^.len)");
-        assert!(
-            matches!(
-                record.new,
-                Err(FormationFailure::Unsupported {
-                    limit: Limit::RangePayloadDisequality,
-                    ..
-                })
-            ),
-            "{clause}: {:?}",
-            record.new
-        );
+        let Ok(Formed::Forall(formed)) = &record.new else {
+            panic!("{clause}: {:?}", record.new);
+        };
+        let stated = if clause.contains("when") { &formed.guards } else { &formed.conclusions };
+        assert!(matches!(stated.as_slice(), [Relation::Not(_)]), "{clause}: {stated:?}");
     }
     let plain = record_in(&contract("a: Option<u32>, b: Option<u32>", "  requires a != b;\n"), "a != b");
     assert!(

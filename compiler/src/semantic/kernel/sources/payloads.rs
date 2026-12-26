@@ -874,6 +874,7 @@ pub(crate) fn entry_held(state: &State<'_>, value: ValueId) -> bool {
                 | Node::DerivedConst(_)
                 | Node::NamedConst(_) => {}
                 Node::Operation { operands, .. } => below.extend(operands.iter().copied()),
+                Node::Product(factors) => below.extend(factors.iter().copied()),
                 _ => return false,
             }
         }
@@ -991,6 +992,16 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
     if let Node::Sum { terms, constant } = state.node(value).clone() {
         let text = spell_linear(walk, state, point, &Linear { terms, constant }, Some(IntegerType::U64))?;
         if !text.contains(DESCRIBED_OPEN) {
+            return Ok(text);
+        }
+    }
+    if let Node::Product(factors) = state.node(value).clone() {
+        let mut spelled = Vec::with_capacity(factors.len());
+        for factor in factors {
+            spelled.push(grouped(spell(walk, state, point, factor)?));
+        }
+        let text = spelled.into_iter().reduce(|left, right| format!("{} * {right}", grouped(left)));
+        if let Some(text) = text.filter(|text| !text.contains(DESCRIBED_OPEN)) {
             return Ok(text);
         }
     }
@@ -1290,6 +1301,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::ReadBack { .. } | Node::OverCeiling(_) => "the value at the place a reference names".to_owned(),
         Node::Cond { .. } => "the value a storage row hands over".to_owned(),
         Node::Sum { .. } => "the slot an element is at".to_owned(),
+        Node::Product(_) => "a product by a constant expression over the function's const generics".to_owned(),
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),

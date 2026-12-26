@@ -2057,6 +2057,7 @@ impl State<'_> {
             Node::Opaque(_)
             | Node::Operation { .. }
             | Node::Sum { .. }
+            | Node::Product(_)
             | Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)

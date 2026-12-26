@@ -177,6 +177,19 @@ pub(crate) struct SelectedRow {
     pub(crate) types: Vec<CheckedType>,
 }
 
+impl SelectedRow {
+    /// `*` of two integers, one of them a constant expression over const
+    /// generics [REL-2]: at no type, since the product is the integer,
+    /// whatever its size, and no value of the program.
+    pub(crate) const fn product() -> Self {
+        Self { family: "*", types: Vec::new() }
+    }
+
+    pub(crate) fn is_product(&self) -> bool {
+        self.family == "*" && self.types.is_empty()
+    }
+}
+
 /// One row applied to its operands: a pure, total one a relation writes, or
 /// an exact sum, product or conversion below one. Each operand is the value
 /// the program computes as written: one term, or a constant or a sum of const
@@ -715,27 +728,9 @@ pub(crate) enum FormationFailure {
         node: NodePath,
         operand: Option<(CheckedType, CheckedType)>,
     },
-    /// A compiler limit, never a source verdict.
-    Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler
     /// failure, never a source verdict.
     Malformed { node: NodePath },
-}
-
-/// The compiler limit a relation stops at.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Limit {
-    /// `!=` between two values whose value equality has a payload part,
-    /// written in a range clause. The clause states each conclusion where
-    /// the reads it depends on are defined [REL-4], and the payload reads
-    /// inside the equality this complements are not among them, while this
-    /// formation's payload reads carry their own definedness.
-    RangePayloadDisequality,
-    /// A product whose constant factor names a const generic this instance
-    /// does not fix, such as `n * x` at a generic function's symbolic
-    /// instance: a product [REL-2] admits, which no integer coefficient of
-    /// an affine sum states.
-    SymbolicFactor,
 }
 
 /// How a written form fails a condition of [REL-5]; [`Refusal::condition`]

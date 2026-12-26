@@ -801,6 +801,14 @@ impl Reads for Versions<'_> {
         Ok(x(AtomId::try_from(atom).expect("an atom")))
     }
 
+    fn product(&mut self, _: &Lin, _: &Lin) -> Result<Lin, StateFailure> {
+        Err(StateFailure("these clauses write no product".to_owned()))
+    }
+
+    fn any(&mut self, _: Vec<Literal>) -> Result<AtomId, StateFailure> {
+        Err(StateFailure("these clauses write no disjunction".to_owned()))
+    }
+
     fn selected(&mut self, read: u32, position: usize) -> Result<Vec<Lin>, StateFailure> {
         Ok(self
             .0

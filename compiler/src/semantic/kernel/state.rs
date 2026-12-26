@@ -31,6 +31,7 @@ pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
 mod point;
+mod products;
 #[cfg(test)]
 pub(crate) mod recording;
 mod reading;
@@ -248,6 +249,8 @@ pub(crate) struct State<'f> {
     pub(crate) left_out_late: usize,
     /// What each truth value a rule asked for states.
     truths: HashMap<ValueId, Rc<Stated>>,
+    /// What each const expression over const generics computes [CONST-1].
+    const_expressions: HashMap<ValueId, ValueId>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
     sourced: bool,
     /// The one constant each value a literal gives is,
@@ -352,6 +355,7 @@ impl<'f> State<'f> {
             #[cfg(test)]
             left_out_late: 0,
             truths: HashMap::new(),
+            const_expressions: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
             declared_bounds: HashMap::new(),

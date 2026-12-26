@@ -334,8 +334,8 @@ impl State<'_> {
                     None => {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
-                            let ty = operations::operand_type(&application.row, position);
-                            let Some(value) = self.linear_in(point, operand, ty, evaluated)? else {
+                            let of = operations::operand_of(&application.row, position);
+                            let Some(value) = self.linear_in(point, operand, of, evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);
@@ -648,9 +648,8 @@ impl State<'_> {
                     None => {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
-                            let ty = operations::operand_type(&application.row, position);
-                            let Some(value) =
-                                self.clause_linear(at, roots, &[], operand, SumOf::Operand(ty), evaluated)?
+                            let of = operations::operand_of(&application.row, position);
+                            let Some(value) = self.clause_linear(at, roots, &[], operand, of, evaluated)?
                             else {
                                 return Ok(None);
                             };
@@ -776,15 +775,16 @@ impl State<'_> {
         linear: &Linear<Read>,
         ty: Option<IntegerType>,
     ) -> Result<Option<ValueId>, StateFailure> {
-        self.linear_in(point, linear, ty, &mut Evaluated::new())
+        self.linear_in(point, linear, SumOf::Operand(ty), &mut Evaluated::new())
     }
 
-    /// [`Self::linear_value`], within the resolution that has `evaluated`.
+    /// The value of an affine sum of reads at `point`, as [`Self::sum_of`]
+    /// gives one, within the resolution that has `evaluated`.
     fn linear_in(
         &mut self,
         point: Point,
         linear: &Linear<Read>,
-        ty: Option<IntegerType>,
+        of: SumOf,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
@@ -796,7 +796,7 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum_of(&terms, &linear.constant, SumOf::Operand(ty))
+        self.sum_of(&terms, &linear.constant, of)
     }
 
     /// The value of `terms + constant` as what `of` says it is. A subscript

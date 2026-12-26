@@ -90,6 +90,13 @@ impl State<'_> {
                 }
                 self.sum(&copied, &constant)
             }
+            Node::Product(factors) => {
+                let mut copied = Vec::with_capacity(factors.len());
+                for factor in factors {
+                    copied.push(self.in_iteration(copy, factor)?);
+                }
+                self.product_of(copied)
+            }
             _ => {
                 let named = self.values.named(value);
                 let copied = self.values.intern(Node::InIteration { copy, value });
