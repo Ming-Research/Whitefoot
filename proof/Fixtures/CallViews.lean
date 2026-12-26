@@ -88,11 +88,13 @@ def partSlots (n : Nat) : String → Option (List Nat)
   | _ => none
 
 /-- Windows whose word 0 is the length, the slots after it. `grow` reads
-through `a` what `shown` lists. `place_back` has the prelude's row; `resize`
-writes the length alone, and `put_first` element 0. -/
+through `a` what `shown` lists. `place_back` is the prelude's operation table
+row, whose `next` is the one slot; `resize` writes the length alone, and
+`put_first` element 0. -/
 def windows (shown : List RowRegion) : StateSetting :=
   { IndexSupport.layout with
     rowPaths := fun fn x => if fn == "grow" && x == "a" then shown else []
+    rowOp := fun fn => if fn == "place_back" then some fn else none
     rowWrites := fun fn => match fn with
       | "grow" => [("b", next), ("b", len)]
       | "place_back" => [("window", next), ("window", len)]
@@ -386,7 +388,7 @@ two elements for both, `i` being 0 and `j` 1. The lookup through `a` reads the
 length, which the row does not declare. The step `set b^[j] = ..` is apart from
 that word because the comparison of the arguments still speaks of what `a`
 shows (`stillCompared`), before the write and after it: what `ownWrite_words`
-takes. -/
+takes. After an element of the window is taken it may not (`Fixtures/OwnWrites.lean`). -/
 namespace OwnWriteBesideLookup
 
 open StateProbe RelProbe StateCounter StateProof.OwnWrite

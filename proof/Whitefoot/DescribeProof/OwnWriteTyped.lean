@@ -40,7 +40,8 @@ theorem put_typed (laws : StateLaws σ) {s t : Store} {u : Place} {q : Path} {h 
   rw [tagsAt_owned old] at way
   have there : (ownedAt s ⟨u.root, u.path ++ q⟩).isSome = true := there
   rw [ownedAt_suffix, old, Option.bind_some] at there
-  rcases store_written (s := s) (t := t) (r := u.root) (path := u.path) (q := q) put with ⟨rfl, new⟩ | ⟨v, v', ne, gv, gv', set⟩
+  rcases store_written (s := s) (t := t) (r := u.root) (path := u.path) (q := q) put with
+    ⟨rfl, new⟩ | ⟨v, v', ne, gv, gv', set⟩
   · rcases leads_first way with ⟨_, rfl⟩ | ⟨t', u', mid, eq, step, _⟩
     · exact ⟨x, new, typedX⟩
     · exact absurd (List.append_eq_nil_iff.1 eq.symm).1 (typeStep_ne_nil step)
@@ -130,9 +131,13 @@ theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String
   obtain ⟨c, hc, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨rty, hty, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨p1, hp, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain rfl := Option.some.inj h
+  have same : p1 = p := by
+    split at h
+    all_goals
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact Option.some.inj h
+  subst same
   exact ⟨c, rty, hc, hty, hp⟩
 
 /-- A write at an ordinary root goes by steps of types from the root's place. -/
@@ -407,9 +412,9 @@ theorem formal_written (laws : StateLaws σ) {st : State σ} {a a1 : ArrivalAt �
     obtain ⟨_, _, el, he, each⟩ := there
     have among : u ∈ (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el) := among
     rw [he] at among
-    obtain ⟨el', hel, among⟩ := List.mem_flatMap.1 among
+    obtain ⟨el', hel, held⟩ := List.mem_flatMap.1 among
     obtain rfl := List.mem_singleton.1 hel
-    obtain ⟨e, he', rfl⟩ := List.mem_map.1 among
+    obtain ⟨e, he', rfl⟩ := List.mem_map.1 held
     have apart := apart b es ks rfl
     obtain ⟨j, hj⟩ := List.getElem?_of_mem he'
     refine run_typed laws _ he (a := projectRange a.store es) (b := projectRange a1.store es) ?_ (fun i hi => ?_) sel
@@ -494,7 +499,8 @@ theorem write_typed (K : RowFacts R w permits src env m prior s f i j body fn b 
     have mem0 := mem_of_lookup _ W.rootVer
     exact typed_moved (formal r) ((W.mine _ mem rfl).1.trans W.oldTy.symm) (params r old mem0) (target old mem0 W.rootVer)
   · obtain ⟨u', mem', _, ty'⟩ := W.others _ mem same
-    exact typed_moved (formal r) ty' (params r u' mem')
+    exact typed_moved (formal r) (ty'.trans (W.same.types u' (has_of_isVer (Growing.wf_rootVer wf _ mem'))))
+      (params r u' mem')
       (typed_kept laws cover rooted (readsKept_put laws cover (inputs_held cover rooted r0) put apart) entry place mem'
         (beq_eq_false_iff_ne.2 same))
 
@@ -673,7 +679,7 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
     fun s f ready act changes => writes_follow covered formed h free ex ready changes⟩
   have outside := EntryRecords.reading_outside h free ex ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free ex so.inOrder ready
-  obtain ⟨rt, reaches⟩ := reach frames R w permits src env h free m prior so s f ready i j node.point body fn b n o
+  obtain ⟨rt, reaches⟩ := reach frames R w permits src env h free m prior so s f ready i j node.node body fn b n o
     node.code node.view
   have K : RowFacts R w permits src env m prior s f i j body fn b n o rt := ⟨h, runsKnown covered formed h, node, reaches⟩
   refine change_taken K free (newest_reached ex) ready found outside row known written makes put

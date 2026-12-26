@@ -399,7 +399,8 @@ theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
   | write root place wk ver =>
     obtain ⟨p, c, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives
-    exact ⟨root, p, c, rfl, ⟨(Writes.placeAtPath_val (u := v) (v := v.supply batch) rfl same.symm root _).trans goes, gives⟩, put, attributed⟩
+    have goes' := (Writes.placeAtPath_val (u := v) (v := v.supply batch) rfl same.symm root _).trans goes
+    exact ⟨root, p, c, rfl, ⟨goes', gives⟩, put, attributed⟩
   | through ref place wk ver =>
     obtain ⟨t, p, c, _, _, only, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives only
