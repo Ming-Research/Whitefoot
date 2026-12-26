@@ -2758,7 +2758,7 @@ private theorem valid_start (real : RealizesProgram R.code R.env R.tc R.pr R.pro
   · intro g hg fn j b hn hb
     obtain rfl := List.mem_singleton.mp hg
     intro x h hx
-    exact callee.entries fn j b hn hb x (argument _ _ (entry_reserved x) (by rw [hx]; simp)).2
+    exact callee fn j b hn hb x (argument _ _ (entry_reserved x) (by rw [hx]; simp)).2
 
 /-- The places a strand that waits for the host is to be written at are in no
 reserved binding. -/
