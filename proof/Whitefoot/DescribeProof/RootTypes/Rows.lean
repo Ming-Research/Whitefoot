@@ -533,10 +533,12 @@ theorem matched_back (R : Root s0.stmt) (kind : (matched s).prod = "match_stmt" 
       have hc : tl.find? (·.prod == "expr") = some c := hc
       have found : rowExprs (.node "let_stmt" [.leaf k, .leaf x, .leaf o, .node "value_match" tl]) =
           (tl.find? (·.prod == "expr")).toList := by
-        show (match tl.find? (fun x : Tree => x.prod == "expr") with
-          | some e => some e
-          | none => (none : Option Tree)).toList = _
-        cases tl.find? (fun x : Tree => x.prod == "expr") <;> rfl
+        have node : ∀ q l, (Tree.node q l).prod = q := fun _ _ => rfl
+        have leaf : ∀ t, (Tree.leaf t).prod = "" := fun _ => rfl
+        have inside : ∀ q l, (Tree.node q l).kids = l := fun _ _ => rfl
+        cases here : tl.find? (·.prod == "expr") with
+        | none => simp [rowExprs, letRights, node, leaf, inside, here]
+        | some _ => simp [rowExprs, letRights, node, leaf, inside, here]
       rw [shape, whole, found, hc]
       exact List.mem_singleton.2 rfl
     exact let_one is0 he one
