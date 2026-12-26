@@ -217,12 +217,6 @@ def problems (what : String) (source : Source) (later : Later) : List String :=
 
 /-! ## What the places stand for after a launch -/
 
-/-- The first machine on an execution with its sites taken that has members. -/
-def launched (c : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt)
-  | 0, _ => none
-  | n + 1, m =>
-    if m.members.isEmpty then (nextMachines c MemberProbe.taking.unordered m)[0]?.bind (launched c n) else some m
-
 /-- The cells the site a machine has launched lists. -/
 def listedCells (m : Machine SourcePt) : List Cell :=
   m.strands.flatMap fun st =>
@@ -230,12 +224,23 @@ def listedCells (m : Machine SourcePt) : List Cell :=
     | .joining _ cells _ => cells
     | _ => []
 
+/-- The first machine on an execution with its sites taken where the site just
+launched lists a cell. -/
+def launched (c : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt)
+  | 0, _ => none
+  | n + 1, m =>
+    if (listedCells m).isEmpty then (nextMachines c MemberProbe.taking.unordered m)[0]?.bind (launched c n) else some m
+
+/-- The members a machine runs. -/
+def running (m : Machine SourcePt) : List StrandId :=
+  (m.members.map (·.1)).filter fun y => (m.baseFrame? y).isSome
+
 /-- What the views of a machine's members get wrong of the cells `places`: an
 access told of cell `i` that stands for another place, and one of storage
 outside the member told of no cell that stands for a place overlapping one. An
 offset not evaluated yet stands for every element. -/
 def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) : List String :=
-  m.members.flatMap fun (y, _) =>
+  (running m).flatMap fun y =>
     match c.ctxOf? m y with
     | none => [s!"member {y} has no reading"]
     | some x => (x.view.accesses.filter fun a => !a.own).filterMap fun a =>
@@ -251,7 +256,7 @@ def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) : List
   let some m := launched c fuel (Machine.start c) | throw <| IO.userError "no launch"
   let places := (listedCells m).map (·.cell)
   let sum := Place.binding ([], 0) (binderName "s" [1])
-  unless places == [sum] && m.members.length == 4 do throw <| IO.userError s!"the launch: {reprStr places}"
+  unless places == [sum] && (running m).length == 4 do throw <| IO.userError s!"the launch: {reprStr places}, {running m}"
   unless m.store.get? sum == some (MemberProbe.u64V 10) do throw <| IO.userError "the cell holds no value"
   unless (misplaced c m places).isEmpty do
     throw <| IO.userError s!"places that stand for others: {misplaced c m places}"
