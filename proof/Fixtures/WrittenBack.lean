@@ -79,14 +79,24 @@ def updated : Both where
 /-! ## The same element, updated by a host function that writes another -/
 
 /-- `f1`, whose body is `set r^[i] = fill(&r^[j])`, `fill` a host function that
-writes its argument. `r^[j]` is slot 1 of `main`'s ring. -/
+writes its argument. `r^[j]` is slot 1 of `main`'s ring. The lowering passes the
+old value too, to a body that only gives the call's operands their names, and
+the patch replaces the call by the host's. -/
 def hostUpdated : Both :=
   let place := (Place.binding ([], 0) "w").below [Layout.slots, 1]
   let toHost : Control Pt → Control Pt := fun
     | .call _ _ [dest] next => .host (fnName 2) [] false dest [place] next
     | ctl => ctl
+  let operands : Body T :=
+    { keep with params := [("old", "u64", .own), ("out", "u64", .ref)], row := [rowWrites "out"] }
+  let body := fun f1 : Body T =>
+    { f1 with nodes := nd [.update (slot "i" 100).1 2 [.ref (slot "j" 101).1] []] [1] :: f1.nodes.drop 1 }
   { updated with
-    low := { updated.low with patch := [((1, 0), patchRow (fun _ h => h) toHost)] }
+    low := { updated.low with
+      prog := (updated.low.prog.take 1 ++ ((updated.low.prog.drop 1).take 1).map body) ++ [operands]
+      patch := [((1, 0), patchRow (fun _ h => h) toHost)]
+      -- the two literals `main` passes are distinct
+      facts := (0, .ne (.at 104) (.at 103)) :: updated.low.facts }
     prog := updated.prog.take 1 ++ [
       fn 1 (bnd [refP "r" "Ring<u64>", valP "i" "u64", valP "j" "u64"]
           [ent .writes "r" [.index "i"], ent .writes "r" [.index "j"]])

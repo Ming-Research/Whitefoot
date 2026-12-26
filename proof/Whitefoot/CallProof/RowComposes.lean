@@ -203,7 +203,7 @@ theorem written_named {prog : Prog T K} {r : Realization T P} {m : Machine P} {f
         dsimp only
         rw [found]
         dsimp only
-        rw [if_pos host]
+        rw [ite_eq_left host]
         exact List.mem_append_right _ (List.mem_map.mpr ⟨y, hy, rfl⟩)
   | _ => cases hd
 
