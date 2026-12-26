@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod probe1955;
 mod boxed_contents;
 mod carried_limit;
 mod carried_limit_corners;
