@@ -1,0 +1,21 @@
+fn probe(a: u64, b: u64, c: u64, d: u64, w: u64) -> result: unit pure contract {
+  requires a <= 65536_u64;
+  requires b <= 4294967296_u64;
+  requires w <= 1024_u64;
+  requires 4096_u64 * a + 1_u64 <= b;
+  requires c <= 65536_u64;
+  requires d <= 4294967296_u64;
+  requires 2047_u64 * c + 1_u64 <= d;
+} {
+  let p = w * b;
+  let q = w * a;
+  invariant scaled: 4096_u64 * q + w <= p {
+    use w times (4096_u64 * a + 1_u64 <= b);
+    use (2047_u64 * c + 1_u64 <= d);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
