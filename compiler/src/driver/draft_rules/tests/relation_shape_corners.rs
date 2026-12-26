@@ -11,12 +11,15 @@ enum Expect {
     Accept,
     /// Rejected by one of these rules.
     Reject(&'static [&'static str]),
-    /// Rejected, or stopped as unsupported: the program is wrong.
-    NotAccepted,
+    /// Rejected by one of these rules, or stopped as unsupported: the program
+    /// is wrong, and which of its faults is judged first is not specified.
+    NotAccepted(&'static [&'static str]),
 }
 use Expect::{Accept, NotAccepted, Reject};
 
 const REL5: Expect = Reject(&["REL-5"]);
+/// What a name that is not declared there, or not free there, breaks.
+const NAMES: &[&str] = &["GRAM-8", "REL-3", "REL-5"];
 const REL6: Expect = Reject(&["REL-6"]);
 
 fn program(items: &str) -> String {
@@ -25,7 +28,10 @@ fn program(items: &str) -> String {
 
 fn right(verdict: &Result<(), CompilationFailure>, expected: &Expect) -> bool {
     match (verdict, expected) {
-        (Ok(()), Accept) | (Err(_), NotAccepted) => true,
+        (Ok(()), Accept) => true,
+        (Err(failure), NotAccepted(rules)) => {
+            failure.rule_id().is_none_or(|rule| rules.contains(&rule))
+        }
         (Err(failure), Reject(rules)) => {
             failure.rule_id().is_some_and(|rule| rules.contains(&rule))
         }
@@ -326,7 +332,7 @@ fn a_truth_row_takes_the_relations_its_row_says() {
         ),
         (
             "unchanged with one version",
-            clause("requires bnot(row^ unchanged);"),
+            clause("requires 1_u64 <= row^.len;\n  requires bnot(row^[0_u64] unchanged);"),
             REL5,
         ),
     ]);
@@ -465,7 +471,7 @@ fn a_range_s_end_is_any_affine_expression() {
     };
     let steps = |cells: u8, last: u8| {
         format!(
-            "fn need(row: &[u64]) -> r: unit pure contract {{\n  requires forall steps(i in 0_u64..row^.len - 1_u64): row^[i] <= row^[i + 1_u64];\n}} {{\n  return unit;\n}}\n\nfn probe() -> r: unit pure {{\n  let cells = array_filled::<u64, 4>(value: 3_u64);\n  set cells[2_u64] = {last}_u64;\n  need(row: &cells[0_u64..{cells}_u64]);\n  return unit;\n}}\n"
+            "fn need(row: &[u64]) -> r: unit pure contract {{\n  requires forall steps(i in 0_u64..row^.len - 1_u64, j in i + 1_u64..i + 2_u64): row^[i] <= row^[j];\n}} {{\n  return unit;\n}}\n\nfn probe() -> r: unit pure {{\n  let cells = array_filled::<u64, 4>(value: 3_u64);\n  set cells[2_u64] = {last}_u64;\n  need(row: &cells[0_u64..{cells}_u64]);\n  return unit;\n}}\n"
         )
     };
     hold(vec![
@@ -489,11 +495,11 @@ fn a_range_s_end_is_any_affine_expression() {
         ),
         ("a truth value", clause("requires forall all(k in 0_u64..flag): row^[k] <= a;"), REL5),
         ("a product of two values", clause("requires forall all(k in 0_u64..a * b): row^[k] <= a;"), REL5),
-        ("its own name", clause("requires forall all(k in 0_u64..k + 1_u64): row^[k] <= a;"), NotAccepted),
+        ("its own name", clause("requires forall all(k in 0_u64..k + 1_u64): row^[k] <= a;"), NotAccepted(NAMES)),
         (
             "a later name",
             clause("requires forall all(k in 0_u64..j + 1_u64, j in 0_u64..a): row^[k] <= row^[j];"),
-            NotAccepted,
+            NotAccepted(NAMES),
         ),
         (
             "an unproved subscript",
@@ -511,48 +517,48 @@ const SPAN: &str = "enum Span {\n  Range(low: u64, high: u64, mark: u64);\n  Emp
 fn a_route_binds_each_name_to_the_field_beside_it() {
     let made = |route: &str, relation: &str, asked: &str| {
         format!(
-            "{SPAN}fn span(a: u64, b: u64) -> r: Span pure contract {{\n  ensures when {route}: {relation};\n}} {{\n  if a < b {{\n    return Span::Range(low: a, high: b, mark: 7_u64);\n  }}\n  return Span::Empty();\n}}\n\nfn probe(a: u64, b: u64) -> r: unit pure {{\n  match span(a: a, b: b) {{\n    Range(low: low, high: high, mark: mark) => {{\n      invariant asked: {asked};\n    }}\n    Empty() => {{\n    }}\n  }}\n  return unit;\n}}\n"
+            "{SPAN}fn span(a: u64, b: u64) -> r: Span pure contract {{\n  ensures when {route}: {relation};\n}} {{\n  if a < b {{\n    return Span::Range(low: a, high: b, mark: 7_u64);\n  }}\n  return Span::Empty();\n}}\n\nfn probe(a: u64, b: u64) -> r: unit pure {{\n  match span(a: a, b: b) {{\n    Range(low: lo, high: hi, mark: tag) => {{\n      invariant asked: {asked};\n    }}\n    Empty() => {{\n    }}\n  }}\n  return unit;\n}}\n"
         )
     };
     hold(vec![
         (
             "in order",
-            made("Range(low: x, high: y)", "x < y", "low < high"),
+            made("Range(low: x, high: y)", "x < y", "lo < hi"),
             Accept,
         ),
         (
             "turned",
-            made("Range(high: x, low: y)", "y < x", "low < high"),
+            made("Range(high: x, low: y)", "y < x", "lo < hi"),
             Accept,
         ),
         (
             "turned, unproved",
-            made("Range(high: x, low: y)", "x < y", "low == low"),
+            made("Range(high: x, low: y)", "x < y", "lo == lo"),
             REL6,
         ),
         (
             "turned, the caller asks the other",
-            made("Range(high: x, low: y)", "y < x", "high < low"),
+            made("Range(high: x, low: y)", "y < x", "hi < lo"),
             REL6,
         ),
         (
             "names of the other field",
-            made("Range(low: high, high: low)", "high < low", "low < high"),
+            made("Range(low: high, high: low)", "high < low", "lo < hi"),
             Accept,
         ),
         (
             "names of the other field, unproved",
-            made("Range(low: high, high: low)", "low < high", "low == low"),
+            made("Range(low: high, high: low)", "low < high", "lo == lo"),
             REL6,
         ),
         (
             "the last two",
-            made("Range(high: x, mark: y)", "y == 7_u64", "mark == 7_u64"),
+            made("Range(high: x, mark: y)", "y == 7_u64", "tag == 7_u64"),
             Accept,
         ),
         (
             "the last two, unproved",
-            made("Range(high: x, mark: y)", "x == 7_u64", "low == low"),
+            made("Range(high: x, mark: y)", "x == 7_u64", "lo == lo"),
             REL6,
         ),
         (
@@ -560,7 +566,7 @@ fn a_route_binds_each_name_to_the_field_beside_it() {
             made(
                 "Range(low: x, high: y, mark: z)",
                 "band(x < y, z == 7_u64)",
-                "low + mark < high + 7_u64 + 1_u64",
+                "lo + tag < hi + 7_u64 + 1_u64",
             ),
             Accept,
         ),
@@ -569,33 +575,29 @@ fn a_route_binds_each_name_to_the_field_beside_it() {
             made(
                 "Range(low: x, high: y)",
                 "bnot(bor(x != a, y != b))",
-                "band(low == a, high == b)",
+                "band(lo == a, hi == b)",
             ),
             Accept,
         ),
         (
             "the result's name",
-            made("r is Range(low: x, high: y)", "x < y", "low < high"),
+            made("r is Range(low: x, high: y)", "x < y", "lo < hi"),
             Accept,
         ),
         (
             "the routed result itself",
-            made(
-                "r is Range(low: x, high: y)",
-                "r is not Empty",
-                "low == low",
-            ),
-            NotAccepted,
+            made("r is Range(low: x, high: y)", "r is not Empty", "lo == lo"),
+            NotAccepted(NAMES),
         ),
         (
             "a parameter's name",
-            made("Range(low: a, high: y)", "a < y", "low == low"),
-            NotAccepted,
+            made("Range(low: a, high: y)", "a < y", "lo == lo"),
+            NotAccepted(NAMES),
         ),
         (
             "a function's binder",
-            made("Range(low: x, high: r)", "x < r", "low == low"),
-            NotAccepted,
+            made("Range(low: x, high: r)", "x < r", "lo == lo"),
+            NotAccepted(NAMES),
         ),
     ]);
 }
@@ -710,7 +712,7 @@ fn a_route_of_a_result_list_and_of_an_instance() {
     };
     let generic = |given: &str, argument: &str, asked: &str| {
         format!(
-            "enum Both<T: copy> {{\n  Two(first: T, second: T);\n  Neither();\n}}\n\nfn same<T: copy>(value: T) -> r: Both<T> pure contract {{\n  ensures when Two(first: x, second: y): x == y;\n}} {{\n  return Both<T>::Two(first: value, second: value);\n}}\n\nfn probe(n: u64, f: f64) -> r: unit pure {{\n  match same::<{given}>(value: {argument}) {{\n    Two(first: first, second: second) => {{\n      invariant asked: {asked};\n    }}\n    Neither() => {{\n    }}\n  }}\n  return unit;\n}}\n"
+            "enum Both<T: copy> {{\n  Two(first: T, second: T);\n  Neither();\n}}\n\nfn same<T: copy>(value: T) -> r: Both<T> pure contract {{\n  ensures when Two(first: x, second: y): x == y;\n}} {{\n  return Both<T>::Two(first: value, second: value);\n}}\n\nfn probe(n: u64, f: f64) -> r: unit pure {{\n  match same::<{given}>(value: {argument}) {{\n    Two(first: one, second: two) => {{\n      invariant asked: {asked};\n    }}\n    Neither() => {{\n    }}\n  }}\n  return unit;\n}}\n"
         )
     };
     hold(vec![
@@ -723,12 +725,12 @@ fn a_route_of_a_result_list_and_of_an_instance() {
         ),
         (
             "an integer instance",
-            generic("u64", "n", "first == second"),
+            generic("u64", "n", "one == two"),
             Accept,
         ),
         (
             "an integer instance, more",
-            generic("u64", "n", "first < second"),
+            generic("u64", "n", "one < two"),
             REL6,
         ),
         ("a float instance", generic("f64", "f", "n == n"), Accept),
@@ -739,22 +741,38 @@ fn a_route_of_a_result_list_and_of_an_instance() {
 /// formal's, or relates the fields the other way, is never accepted.
 #[test]
 fn a_formal_s_route_of_two_fields_binds_its_actual() {
-    let bound = |actual: &str| {
+    const TWO: &str = "Range(low: x, high: y): x <= y";
+    const ONE: &str = "Range(high: y): y == 0_u64";
+    let bound = |formal: &str, given: &str, actual: &str| {
         format!(
-            "{SPAN}fn drive<fn cut(n: u64) -> r: Span pure contract {{\n  ensures when Range(low: x, high: y): x <= y;\n}}>(n: u64) -> r: u64 pure {{\n  match cut(n: n) {{\n    Range(low: low, high: high, mark: mark) => {{\n      return high - low;\n    }}\n    Empty() => {{\n      return 0_u64;\n    }}\n  }}\n}}\n\nfn back(n: u64) -> r: Span pure{actual} {{\n  return Span::Range(low: 5_u64, high: 0_u64, mark: n);\n}}\n\nfn probe() -> r: u64 pure {{\n  let got = drive::<fn back>(n: 3_u64);\n  return got;\n}}\n"
+            "{SPAN}fn drive<fn cut(n: u64) -> r: Span pure contract {{\n  ensures when {formal};\n}}>(n: u64) -> r: u64 pure {{\n  match cut(n: n) {{\n    Range(low: lo, high: hi, mark: tag) => {{\n      return {given};\n    }}\n    Empty() => {{\n      return 0_u64;\n    }}\n  }}\n}}\n\nfn back(n: u64) -> r: Span pure{actual} {{\n  return Span::Range(low: 5_u64, high: 0_u64, mark: n);\n}}\n\nfn probe() -> r: u64 pure {{\n  let got = drive::<fn back>(n: 3_u64);\n  return got;\n}}\n"
         )
     };
+    let same = format!(" contract {{\n  ensures when {ONE};\n}}");
     hold(vec![
-        ("no promise", bound(""), NotAccepted),
+        ("the control, of one field", bound(ONE, "hi", &same), Accept),
+        (
+            "no promise",
+            bound(TWO, "hi - lo", ""),
+            NotAccepted(&["FN-4", "REL-6"]),
+        ),
         (
             "the other way",
-            bound(" contract {\n  ensures when Range(high: x, low: y): x <= y;\n}"),
-            NotAccepted,
+            bound(
+                TWO,
+                "hi - lo",
+                " contract {\n  ensures when Range(high: x, low: y): x <= y;\n}",
+            ),
+            NotAccepted(&["FN-4", "REL-6"]),
         ),
         (
             "one field",
-            bound(" contract {\n  ensures when Range(high: y): y == 0_u64;\n}"),
-            NotAccepted,
+            bound(
+                TWO,
+                "hi - lo",
+                " contract {\n  ensures when Range(high: y): y == 0_u64;\n}",
+            ),
+            NotAccepted(&["FN-4", "REL-6"]),
         ),
     ]);
 }
@@ -765,6 +783,12 @@ fn a_formal_s_route_of_two_fields_binds_its_actual() {
 /// call with positional arguments, which [GRAM-8] refuses of every function.
 #[test]
 fn a_misplaced_truth_row_is_not_repaired_by_a_rename() {
+    let named = program(&body("let band = 1_u64;"));
+    let (failure, _) = rejected(&named, RuleSet::Draft);
+    assert!(
+        format!("{failure}").contains("rename this name"),
+        "{failure}"
+    );
     let mut wrong = Vec::new();
     for items in [
         body("band(a, b);"),
