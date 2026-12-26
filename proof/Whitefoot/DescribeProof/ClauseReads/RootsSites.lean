@@ -463,15 +463,16 @@ theorem into_walk {sig : EntrySig σ} (entry : sp.entry f = some sig) {e : SymEd
     rcases on.class with c' | c'
     · exact two (is.symm.trans c')
     · exact three (is.symm.trans c')
-  have machine : ∀ t, y ≠ SPt.of t := by
-    rintro t rfl
-    exact no 0 tagClass_empty (by decide) (by decide)
+  have machine : ∀ {t : SourcePt}, t.caller = none → y ≠ SPt.of t := by
+    rintro t caller rfl
+    exact no 0 ((congrArg (fun p : SPt => tagClass p.tag) (SPt.of_plain caller)).trans tagClass_empty) (by decide)
+      (by decide)
   refine ⟨fun i mem takes => ?_, fun ins mem => ?_⟩
   · rcases table_cases entry mem with ⟨rfl, _⟩ | mem | ⟨at', _⟩ | ⟨e', he', mem⟩ | ⟨q, part, hq, found, mem⟩ |
       ⟨t, r, found, eq⟩ | ⟨e', he', ⟨rfl, _, _, _, rfl⟩ | ⟨tag, _⟩⟩
     · exact (no 1 tagClass_entry (by decide) (by decide)).elim
     · exact (no 1 (entryChain_class mem) (by decide) (by decide)).elim
-    · exact (machine _ at').elim
+    · exact (machine (entry_point f).2.1 at').elim
     · cases OnWalk.same (live_edge he').1 he (onWalk_of_key (List.mem_map.2 ⟨_, mem, rfl⟩)) on
       have deps : ∀ z, z ∈ i.incoming → z ∈ i.deps := by
         intro z hz
@@ -482,7 +483,10 @@ theorem into_walk {sig : EntrySig σ} (entry : sp.entry f = some sig) {e : SymEd
     · rcases headerPart_point found mem with ⟨_, tag, _⟩ | ⟨tag, _⟩
       · exact (no 4 tag (by decide) (by decide)).elim
       · exact (no 0 (by rw [tag]; exact tagClass_empty) (by decide) (by decide)).elim
-    · exact (machine t (by rw [← joined_key prm src f _ found, eq])).elim
+    · obtain ⟨e1, he1, dst, _⟩ := joined_whole found x (by rw [eq]; exact takes)
+      have caller := (live_arrives prm sp src f e1 he1).2.2.1
+      rw [dst] at caller
+      exact (machine caller (by rw [← joined_key prm src f _ found, eq])).elim
     · cases OnWalk.same (exit_edge he').1 he ⟨_, rfl, .inl rfl⟩ on
       exact .inl (by simpa [Into.incoming, Into.deps] using takes)
     · exact (no 5 tag (by decide) (by decide)).elim
@@ -512,7 +516,9 @@ theorem way_back (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src)
   | nil _ _ _ => exact id
   | cons p q r a b d before here after step valid _ ih =>
     intro at'
-    have on : OnWalk e q := (ih at').resolve_left fun same => tagged q b valid (by rw [same]; rfl)
+    have on : OnWalk e q := (ih at').resolve_left fun same => tagged q b valid (by
+      rw [same]
+      exact congrArg SPt.tag (SPt.of_plain (edge_at _ _ _ f he).2.2.1))
     have own : q.fn = f.name := by
       obtain ⟨t, rfl, _⟩ := on
       exact (edge_at _ _ _ f he).2.1

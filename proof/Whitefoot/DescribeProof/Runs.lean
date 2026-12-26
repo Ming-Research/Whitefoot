@@ -2,16 +2,14 @@ import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
 import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.SourceStops
 
 /-!
 # Runs that read an execution, and the executions before it (part L8)
 
 A run that reads an execution (`Reader.Traced`) is a run (`traced_run`) and
-reads every longer execution (`traced_later`). An execution that reaches no
-parallel group reached none before (`noMember_before`), none of its frames
-stands at a member's entry (`noMember_plain`), and its records are those of its
-beginning (`arrivalRecords_append`).
+reads every longer execution (`traced_later`). An execution that takes no
+parallel group's permission took none before (`noneTaken_before`), and its
+records are those of its beginning (`arrivalRecords_append`).
 -/
 
 namespace Kernel
@@ -52,49 +50,24 @@ theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.se
   | [] => h
   | m :: more => .later m (more ++ ms) p a inputs (traced_later h more)
 
-/-! ## No parallel group before -/
+/-! ## No permission taken before -/
 
-/-- An execution up to a machine reached no parallel group where it reached
-none up to a later one. -/
-theorem noMember_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: m0 :: before)) (none_ : NoMember m) : NoMember m0 := by
+/-- An execution up to a machine took no group's permission where it took none
+up to a later one. -/
+theorem noneTaken_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: m0 :: before)) (none_ : NoneTaken m) : NoneTaken m0 := by
   have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have grow := members_of_reaches reach ((Reaches.refl m0).tail step)
-  have none' : m.members = [] := none_
-  rw [none'] at grow
-  exact List.eq_nil_of_subset_nil grow
-
-/-- Where an execution reached no parallel group, no frame stands at a member's
-entry, whose point alone saves its caller. -/
-theorem noMember_plain (formed : SitesFormed (R.code src))
-    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) {m : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (none_ : NoMember m) :
-    m.SettledIn fun q : SourcePt => q.caller = none := by
-  refine reaches_invariant (c := R.code src) (env := env) (m₀ := Machine.start (R.code src))
-    (fun m => m.members = [] → m.SettledIn fun q : SourcePt => q.caller = none) ?_ ?_ reach none_
-  · intro _ st hst
-    obtain rfl := List.mem_singleton.mp hst
-    refine ⟨fun f mem => ?_, True.intro⟩
-    obtain rfl := List.mem_singleton.mp mem
-    show (R.code src).base.source.entryPt.caller = none
-    unfold Source.entryPt
-    split
-    · exact entryWith_caller _
-    · rfl
-  · intro m n from_ before kept step none'
-    have grow := members_of_reaches before ((Reaches.refl m).tail step)
-    rw [none'] at grow
-    exact SourceStops.settled_step (L := Control.Launches)
-      (fun pt act plain => SiteCode.rowAt_noCaller formed texts plain act)
-      (fun l h same => SourceStops.launched l h (same.trans none')) (kept (List.eq_nil_of_subset_nil grow)) step
+  exact fun x hx => none_ x (grow hx)
 
 /-! ## The records of the execution's beginning -/
 
 section Records
 
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+  {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),
     i < rest.length →

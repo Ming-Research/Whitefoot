@@ -1024,7 +1024,7 @@ fn different_conditions_across_a_join_do_not_keep_one_arms_bound() {
 #[test]
 fn condition_written_through_a_reference() {
     check(
-        &condition("  let writer = &inside;\n  set writer^ = True();\n"),
+        &condition("  let writer = &inside;\n  set writer^ = flag;\n"),
         Some(SemanticRule::Op4),
     );
 }

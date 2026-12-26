@@ -16,8 +16,7 @@ live (`root_live`).
 
 That the machine stands at the node the relation is listed at is `stands_at`:
 the way from the relation's point ends at the point `Toward` names, and no frame
-of an execution that reached no parallel group saves a caller
-(`noMember_plain`).
+at a row saves a caller (`Others.ready_plain`).
 -/
 
 namespace Kernel
@@ -49,25 +48,24 @@ theorem symStep_state {p q : SPt} {a b : ArrivalAt (R.setting src)} {before afte
 /-- Where what is left of a way begins at a point that goes on to `d`, that
 point has a state and the frame stands at `d`. -/
 theorem stands_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
-    (none_ : NoMember m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {g : SourceFn}
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {q : SPt} {d : SourcePt} (named : q.fn = g.name)
     (toward : Toward (R.params src) (R.stateParams src) (R.source src) g q d)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {b last : ArrivalAt (R.setting src)}
     {after to_ : SValuation → Prop} (rest : R.RestOfWay src passes q b after (SPt.of f.point) last to_) :
     f.point = d ∧ ∃ S, R.stateAt src q = some S := by
+  have caller : f.point.caller = none := Others.ready_plain h free (newest_reached ex) ready
+  have untagged : (SPt.of f.point).tag = "" := congrArg SPt.tag (SPt.of_plain caller)
   rcases rest with ⟨rfl, _⟩ | ⟨_, way⟩
   · exfalso
-    have zero : tagClass (SPt.of f.point).tag = 0 := tagClass_empty
+    have zero : tagClass (SPt.of f.point).tag = 0 := (congrArg tagClass untagged).trans tagClass_empty
     rcases toward_class toward with c | c | c | c <;> rw [zero] at c <;> cases c
   · obtain ⟨fn, plain⟩ := toward_plain toward
-    have ends : SPt.of f.point = SPt.of d := way_ends h.reads hg way rfl named toward
-    obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-    have caller : f.point.caller = none :=
-      (noMember_plain h.contexts.sites h.rows.texts (newest_reached ex) none_ st (List.mem_of_find?_eq_some found)).1 f
-        (by rw [frames]; exact List.mem_cons_self)
+    have ends : SPt.of f.point = SPt.of d := way_ends h.reads hg way untagged named toward
     refine ⟨of_inj caller plain (congrArg SPt.fn ends) ends, ?_⟩
     cases way with
+    | here _ _ _ tagged _ => exact absurd untagged tagged
     | last _ _ _ _ _ _ step _ => exact symStep_state step
     | more _ _ _ _ _ _ _ _ _ step _ _ _ => exact symStep_state step
 
@@ -84,8 +82,8 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
     {x : String} (listed : ReadBefore (R.bodies src) (w.nodeOf f.point) p (some mode)) (root : p.root = .binding x) :
     ∃ b : Body R.BodyTy, ((b.decl? x).map (·.2) = some mode ∧ p.steps = (if mode = .ref then [.deref] else []) ∧
         referentBinding x = none) ∧
-      Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S f.act ends), [], false⟩) b f.act x ∧
-      ∀ held, t.store.root? (.binding f.act x) = some held → held.counted := by
+      Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S f.readAct ends), [], false⟩) b f.readAct x ∧
+      ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
   obtain ⟨i, j, b, node, point, body, here, mem, declared⟩ := listed
   have reach := newest_reached ex
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.code src) env m s st f := by
@@ -106,18 +104,20 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
   have clean := clause_not_rejected h.accepts.ownership at_ mem
   have before := usable_before (usable_of_clean clean root declared)
   have usable : Usable b a x := before
+  have read : f.readAct = f.act := Others.ready_own h free reach ready
   have stands := stands_ready (R := w.realized src env) run running point' body' state usable
+  rw [← read] at stands
   have back := moment_back h free ex ready arrives moment S x
   refine ⟨b, declared mode rfl x root, ?_⟩
   rcases stands with ⟨own, v, there⟩ | ⟨ref, held, ts, there, targets, valid⟩
-  · obtain ⟨v', at'⟩ : ∃ v', t.store.root? (.binding f.act x) = some (.owned v') := by
+  · obtain ⟨v', at'⟩ : ∃ v', t.store.root? (.binding f.readAct x) = some (.owned v') := by
       rcases back.2 _ there with same | ⟨owned, _⟩
       · exact ⟨v, same⟩
       · exact owned
     refine ⟨.inl ⟨own, v', at'⟩, fun held eq => ?_⟩
     obtain rfl := Option.some.inj (at'.symm.trans eq)
     exact True.intro
-  · have at' : t.store.root? (.binding f.act x) = some held := by
+  · have at' : t.store.root? (.binding f.readAct x) = some held := by
       rcases back.2 _ there with same | ⟨_, v, eq⟩
       · exact same
       · obtain rfl := Option.some.inj eq
@@ -126,7 +126,7 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
         cases targets
     refine ⟨.inr ⟨ref, held, ts, at', targets, back.1 valid⟩, fun held' eq => ?_⟩
     obtain rfl := Option.some.inj (at'.symm.trans eq)
-    exact h.ownership.counted free m reach (Place.binding f.act x) held there
+    exact h.ownership.counted free m reach (Place.binding f.readAct x) held there
 
 /-! ## The arrival's root -/
 
@@ -209,7 +209,7 @@ theorem read_before {w : Witness R} {permits : HostPermits} (h : DescribePremise
       (R.setting src).refValid a.history q.root = true → contentIn (evalAll (R.setting src) v T) ver = some held →
       T.tyOf ver = some ty → (R.setting src).referent ty = some rty → T.placesKnown ver = true →
       ReferentThere (R.setting src) a.store rty held)
-    (valid : Reader.bindingsPlaced S f.act a = true ∧ Reader.validAt S f.act t.trace ends a = true ∧
+    (valid : Reader.bindingsPlaced S f.readAct a = true ∧ Reader.validAt S f.readAct t.trace ends a = true ∧
       Reader.holdsAt S t.store a = true)
     {x ver : String} {ty : (R.setting src).Ty} (root : T.rootVer x = some ver) (typed : T.tyOf ver = some ty)
     (known : ((R.setting src).referent ty).isSome = true → T.placesKnown ver = true) (plain : T.formal? x = none)
