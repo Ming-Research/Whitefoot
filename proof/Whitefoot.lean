@@ -1495,6 +1495,7 @@ import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.DescribeProof.WaysKept.Bridge
+import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.Returned
