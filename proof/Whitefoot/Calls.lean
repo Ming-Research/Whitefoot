@@ -345,10 +345,11 @@ apart.
   so nothing passed to the function names the state it opens [WAIT-1]. No row
   entry is needed.
 
-Part L6's
-statement `RowApartSound` says this answer is true in the store of each machine
-at which the function runs, also where the function has moved a window part
-its row names. -/
+Part L6's statement `RowApartSound` says this answer is true in the store of a
+machine at which the function runs, also where the function has moved a window
+part its row names. Where a parallel group's permission was taken on the way
+to the machine, it says so of two reference parameters only if the row names
+both (`ParamKept`): a member may move what only another's contract reads. -/
 def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (p q : RPlace T) : Bool :=
   let covers := comparedCovers self
