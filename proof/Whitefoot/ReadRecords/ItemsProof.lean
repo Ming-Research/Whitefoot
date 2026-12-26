@@ -69,7 +69,7 @@ theorem paths_of {f : FileId} {r : RecordView} {d : DeclView} (h : DeclCovers f 
         simp only [List.mem_append] at hx
         rcases hx with ((((hx | hx) | hx) | hx) | hx) | hx
         · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
-          exact h.params p (List.mem_append.mpr hp)
+          exact h.params p hp
         · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
           obtain ⟨hg, e⟩ := List.mem_filter.mp hg
           exact (h.generics g hg).const (by simpa using e)
@@ -125,8 +125,8 @@ theorem paths_of {f : FileId} {r : RecordView} {d : DeclView} (h : DeclCovers f 
     · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
       unfold DeclView.initializerCalls at hc
       dsimp only at hc
-      obtain ⟨⟨i, q, xs, v⟩, hc, rfl⟩ := List.mem_map.mp hc
-      obtain ⟨t, ht, e⟩ := List.mem_filterMap.mp (indexed_mem hc)
+      obtain ⟨⟨i, q, xs, v⟩, at', rfl⟩ := List.mem_map.mp hc
+      obtain ⟨t, ht, e⟩ := List.mem_filterMap.mp (indexed_mem at')
       split at e
       · cases e
         exact h.value _ _ _ _ ht
@@ -201,7 +201,9 @@ theorem shape_of {d : DeclView} (h : DeclShape d) : L3.SourceRecord.shape d = tr
   · rintro ⟨i, c⟩ hc
     obtain ⟨s, hs, hc⟩ := written_call hc
     have ok := ((h.stmts s hs).exprs _ (calls_exprs hc)).call c rfl
-    exact ⟨⟨⟨ok.callee, ok.member⟩, ok.bare⟩, ok.targs⟩
+    have callee := ok.callee
+    simp only [Bool.and_eq_true] at callee
+    exact ⟨⟨⟨callee, ok.member⟩, ok.bare⟩, ok.targs⟩
   · intro s hs
     have ok := h.stmts s hs
     refine ⟨fun a ha => ?_, ?_⟩
@@ -644,10 +646,10 @@ theorem item_node {item : Tree} (h : Good item) (hq : item.prod = "item") :
       obtain ⟨z, hz, hh⟩ := inv_alt ha
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
       rcases hz with rfl | rfl | rfl | rfl | rfl | rfl <;> obtain ⟨_, ls, rfl, _, _⟩ := inv_ref hh <;>
-        exact ⟨[.leaf t], _, ls, by simp, by simp [Tree.prod], by decide⟩
+        exact ⟨[.leaf t], _, ls, rfl, rfl, by decide⟩
     all_goals
       obtain ⟨_, ls, rfl, _, _⟩ := inv_ref hs
-      exact ⟨[], _, ls, by simp, rfl, by decide⟩
+      exact ⟨[], _, ls, rfl, rfl, by decide⟩
   obtain ⟨pre, q, ls, rfl, none', hq'⟩ := one
   have ne : q ≠ "" := by
     intro e
