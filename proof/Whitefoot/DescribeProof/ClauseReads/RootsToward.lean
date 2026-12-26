@@ -314,6 +314,13 @@ theorem toward_class {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) :
   | edge _ _ on => rcases on.class with c | c <;> simp [c]
   | header _ _ _ c => simp [c]
 
+/-- The machine point is the function's, and no member's. -/
+theorem toward_plain {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) : d.fn = f.name ∧ d.caller = none := by
+  cases h with
+  | entry _ => exact ⟨(entry_point f).1, (entry_point f).2.1⟩
+  | edge e he _ => exact ⟨(live_arrives _ _ _ f e he).2.1, (live_arrives _ _ _ f e he).2.2.1⟩
+  | header e he _ _ => exact ⟨(live_arrives _ _ _ f e he).2.1, (live_arrives _ _ _ f e he).2.2.1⟩
+
 /-- The end of an edge's walk goes on to where the edge does. -/
 theorem last_toward {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) {e : SymEdge σ}
     (he : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f))
@@ -711,7 +718,7 @@ theorem way_ends (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src)
   | more p q r a b e before here after step _ tagged _ ih =>
     intro none' d named h
     rcases step_toward reads hf named h step with rfl | ⟨own, t⟩
-    · exact absurd rfl tagged
+    · exact absurd (congrArg SPt.tag (SPt.of_plain (toward_plain h).2)) tagged
     · exact ih none' own t
 
 end Source

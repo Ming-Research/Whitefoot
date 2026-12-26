@@ -81,7 +81,7 @@ def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf 
     | some st => r.readUses.filterMap fun u =>
       if u.scope.any (·.var == u.root) then none else
       ((st.applyAll r.input.2).names.lookup u.root).bind fun x =>
-        if counter == some x || listed x u.selection.isSome ((st.applyAll r.input.2).modeOf x) then none
+        if counter == some u.root || listed x u.selection.isSome ((st.applyAll r.input.2).modeOf x) then none
         else some (edge, i, x, u.selection.isSome)
   ((c.arrivals.flatMap fun (e, edges) => edges.flatMap fun a =>
       let edge := s!"{pointText e.1}>{pointText e.2}"

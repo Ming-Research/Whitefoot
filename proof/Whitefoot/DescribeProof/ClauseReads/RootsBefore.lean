@@ -28,13 +28,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env}
 
 /-! ## The point the way ends at -/
 
-theorem toward_plain {f : SourceFn} {x : SPt} {d : SourcePt}
-    (h : Toward (R.params src) (R.stateParams src) (R.source src) f x d) : d.fn = f.name ∧ d.caller = none := by
-  cases h with
-  | entry _ => exact ⟨(entry_point f).1, (entry_point f).2.1⟩
-  | edge e he _ => exact ⟨(live_arrives _ _ _ f e he).2.1, (live_arrives _ _ _ f e he).2.2.1⟩
-  | header e he _ _ => exact ⟨(live_arrives _ _ _ f e he).2.1, (live_arrives _ _ _ f e he).2.2.1⟩
-
 /-- A transfer is from a point with a state. -/
 theorem symStep_state {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a before q b after) : ∃ st, R.stateAt src p = some st := by
