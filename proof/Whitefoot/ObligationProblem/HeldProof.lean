@@ -643,9 +643,16 @@ theorem heldOf_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : F
     {ask : List Stated → Stated → Bool} (hask : AskSound f ask) {bs : List Binder} {gs : List Rel}
     (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) (reads : List ReadUse) :
     ∀ s ∈ heldOf st us ask bs gs reads, StatedOwed σ.toRelSetting f s := by
-  intro s hs
-  obtain ⟨t, _, hs⟩ := List.mem_flatMap.1 hs
-  exact knownAt_owed (heldFacts_true laws hm hsrc hask hbs t) s hs
+  have each : ∀ ts : List Term, InScope f bs gs fun g =>
+      ∀ r ∈ ts.flatMap (heldFacts st us ask bs gs), evalRel σ.toRelSetting g r = some true := by
+    intro ts
+    induction ts with
+    | nil => exact InScope.of_all hbs fun g r hr => by simp at hr
+    | cons t ts ih =>
+      refine ((heldFacts_true laws hm hsrc hask hbs t).and ih).mono fun g hg r hr => ?_
+      rw [List.flatMap_cons] at hr
+      exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
+  exact knownAt_owed (each (distinctTerms reads))
 
 /-- Clauses that hold with their reads defined. -/
 def AllOwed (f : RelFrame σ.toRelSetting) (hs : List Stated) : Prop := ∀ s ∈ hs, StatedOwed σ.toRelSetting f s

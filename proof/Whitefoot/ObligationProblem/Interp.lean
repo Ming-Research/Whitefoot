@@ -261,6 +261,15 @@ def altMem (E : Env σ) (g : String → Mem) (x : String) (i : Nat) : Mem :=
     | none => fun _ => 0
   | _ => fun _ => 0
 
+/-- What a conditional version holds where its condition does, and elsewhere
+the content the write under it is made over, so that what the write says of its
+version holds in either case. -/
+def takenMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g : String → Mem) (x : String) : Mem :=
+  match E.st.node? x with
+  | some ⟨_, .ver (.cond c choice _ other), _⟩ =>
+    if v.holds c && choiceHolds M choice then g x else g (E.base c other)
+  | _ => g x
+
 def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : VerKey → Mem
   | .node x => E.mem v M x
   | .raw x =>
@@ -269,7 +278,7 @@ def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : Ve
     | none => fun _ => 0
   | .part x k => partMem E (E.mem v M) x k
   | .alt x i => altMem E (E.mem v M) x i
-  | .taken x => E.mem v M x
+  | .taken x => takenMem E v M (E.mem v M) x
 
 def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (k : Nat) : Mem :=
   match E.vers[k]? with

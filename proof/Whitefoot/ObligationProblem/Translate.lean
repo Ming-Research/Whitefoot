@@ -36,8 +36,8 @@ open Der (Affine Lit VerDef WVal Schema BVar TruthDef Goal Problem)
 /-- A version of a problem: a node's value or content, what the frame binds a
 value's name to, a construction with its first `k` fields left out, from
 which the construction is written field by field, what the alternative `i` of
-a read through a reference gives, and what a conditional version holds, as the
-case of its condition. -/
+a read through a reference gives, and what a conditional version holds where its
+condition does. -/
 inductive VerKey where
   | node (x : String)
   | raw (x : String)
@@ -101,10 +101,12 @@ inductive Miss (σ : StateSetting) where
 abbrev Tr (σ : StateSetting) (α : Type) := Except (Miss σ) α
 
 /-- The state a problem is made from, the names known to hold a value of
-their type, and the lists that number a problem's parts. -/
+their type, those known to hold some owned value, and the lists that number a
+problem's parts. -/
 structure Env (σ : StateSetting) where
   st : State σ
   typed : List String
+  made : List String := []
   labels : Labels := []
   vers : List VerKey := []
   keys : List Key := []
@@ -165,9 +167,9 @@ def Env.endAt (E : Env σ) (C : Ctx) (ver : Nat) (path : List Der.Step) (l : Lab
   E.readAt C ver (path ++ [.sel n])
 
 /-- Whether a type fact whose condition is part of `c` names a value, or it is
-known to hold a value of its type. -/
+known to hold a value. -/
 def Env.valued (E : Env σ) (c : Cond) (x : String) : Bool :=
-  E.typed.contains x ||
+  E.typed.contains x || E.made.contains x ||
     E.st.facts.any fun f => f.source == .type && f.cond.all c.contains && f.stated.names.contains x
 
 /-- The node whose content a node has whole, whatever that is: the value of a
@@ -1012,7 +1014,7 @@ def fieldsTr (E : Env σ) (x : String) : Nat → List (SStep × String) → Tr �
 /-- Whether a read through a reference has an owned value wherever the state
 holds, and each alternative reads a version at a path of the read's type. -/
 def Env.wholeReads (E : Env σ) (n : SNode σ) (reads : List RefRead) : Bool :=
-  (E.typed.contains n.name || (E.valued [] n.name && (defaultHeld σ n.ty).isSome)) &&
+  (E.typed.contains n.name || E.made.contains n.name || (E.valued [] n.name && (defaultHeld σ n.ty).isSome)) &&
     reads.all fun r => r.source.isNone && E.reaches r.version r.path n.ty
 
 /-- Whether a condition names inputs of joins alone. -/
@@ -1161,6 +1163,43 @@ def Env.chosenPath (E : Env σ) (c : Cond) (chosen other : String) : Option SPat
     if (E.keptPath [] m).isSome then none
     else (E.keptPath c m).bind fun k => if k.1 == other then some k.2 else none
 
+/-- Whether what a conditional version of a type is made of has its type and
+its condition names inputs of joins alone. -/
+def Env.splits (E : Env σ) (c : Cond) (chosen other : String) (ty : σ.Ty) : Bool :=
+  E.names c && [chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy ty)
+
+/-- The version whose content a version has where the condition `d` holds, past
+each conditional version whose condition `d` rules out. Two targets of a
+reference in one root make one conditional version of the other, and a case that
+left the first for the second to decide would say nothing of the root's other
+parts. -/
+def Env.past (E : Env σ) (d : Cond) : Nat → String → String
+  | 0, x => x
+  | n + 1, x =>
+    match E.st.node? x with
+    | some ⟨_, .ver (.cond c _ chosen other), ty⟩ =>
+      if E.splits c chosen other ty && c.any fun a => d.any fun b => a.join == b.join && a.input != b.input then
+        E.past d n other
+      else x
+    | _ => x
+
+/-- The version a write to the target of the condition `c` is made over. -/
+def Env.base (E : Env σ) (c : Cond) (other : String) : String := E.past c E.st.nodes.length other
+
+/-- `Env.base`, and where that is a conditional version whose condition `d`
+includes, the version it holds then. -/
+def Env.along (E : Env σ) (d : Cond) (x : String) : VerKey :=
+  match E.st.node? (E.base d x) with
+  | some ⟨name, .ver (.cond c none chosen other), ty⟩ =>
+    if E.splits c chosen other ty && c.all d.contains then
+      if (E.chosenPath c chosen other).isSome then .taken name else .node chosen
+    else .node name
+  | _ => .node (E.base d x)
+
+/-- What a conditional version holds in each way it keeps the old content. -/
+def Env.kept (E : Env σ) (x other : String) : Tr σ (List Nat) :=
+  (E.selectCases x).tail.mapM fun d => E.ver (E.along d other)
+
 /-- What the alternatives of a read through a reference give, each as a version
 that is the read of its own. -/
 def altsTr (E : Env σ) (x : String) (reads : List RefRead) : Tr σ (List (Nat × VerDef)) :=
@@ -1236,16 +1275,16 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
     if !(E.selectCases n.name).isEmpty &&
         [chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy n.ty) then do
       let a ← E.key (.select n.name)
-      let o ← E.ver (.node other)
+      let os ← E.kept n.name other
       match E.chosenPath c chosen other with
       | some place => do
+        let o ← E.ver (.node (E.base c other))
         let new ← E.ver (.taken n.name)
         let p ← pathTr E place
-        return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o))),
-          (new, .write o p .own)]
+        return [(self, .joined a ((new :: os).map some)), (new, .write o p .own)]
       | none => do
         let new ← E.ver (.node chosen)
-        return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o)))]
+        return [(self, .joined a ((new :: os).map some))]
     else .error .none
   | .val (.refRead reads _) =>
     if (E.selectCases n.name).isEmpty then return [] else do
@@ -1425,20 +1464,20 @@ def copiedTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
 
 /-! ## The obligation -/
 
-/-- What the types of the names known to hold values of theirs state, and that
-they hold one; and what the types of the names read as the frame binds them
+/-- What the types of the names known to hold values state, and that they hold
+one; and what the types of the names read as the frame binds them
 state, since what it binds one to lies in its type's range whether or not the
 value exists. -/
 def typedFacts (E : Env σ) : Tr σ (List Lit) := do
   let raws := E.vers.filterMap fun k => match k with
     | .raw x => some x
     | _ => none
-  let rs := (E.typed ++ raws).flatMap fun x => match E.st.node? x with
+  let rs := (E.typed ++ E.made ++ raws).flatMap fun x => match E.st.node? x with
     | some ⟨_, .val _, ty⟩ => (typeFacts σ x ty).filterMap fun s => match s with
       | .rel r => some r
       | .range _ => none
     | _ => []
-  let exs := (E.typed.filter E.st.isVal).filterMap fun x => (findAt Key.same E.keys (.ex (E.holder x))).map exists_
+  let exs := ((E.typed ++ E.made).filter E.st.isVal).filterMap fun x => (findAt Key.same E.keys (.ex (E.holder x))).map exists_
   return (← skipAll (relTr E {}) rs).map (·.lit) ++ exs
 
 /-- What the Measures cells and a measure's type state of the measures of
@@ -1724,9 +1763,9 @@ once. -/
 def Env.sound (E : Env σ) : Bool :=
   noRepeat E.labels && keysOrdered E.keys && decide (E.keys.length ≤ localBase)
 
-def envOf (st : State σ) (typed : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
+def envOf (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Env σ :=
-  let E : Env σ := { st, typed }
+  let E : Env σ := { st, typed, made }
   ((E.fill facts held shown goal).fill facts held shown goal).fill facts held shown goal
 
 def _root_.Kernel.Stated.isRel : Stated → Bool
@@ -1737,9 +1776,9 @@ def _root_.Kernel.Stated.isRel : Stated → Bool
 clauses that hold with their reads defined. A relation that holds has its reads
 defined, so one of those is a premise. -/
 def problemOf (st : State σ) (typed : List String) (ps : List Stated) (shown : Bool) (goal : Stated)
-    (held : List Stated := []) : Option Problem :=
+    (held : List Stated := []) (made : List String := []) : Option Problem :=
   let facts := st.facts ++ (ps ++ held.filter Stated.isRel).map premise
-  let E := envOf st typed facts held shown goal
+  let E := envOf st typed made facts held shown goal
   match goalTr E shown goal with
   | .ok (g, more) => if E.sound then some (E.problem facts held goal g more) else none
   | .error _ => none
@@ -1758,18 +1797,19 @@ def rangeOwed (c : RangeClause) (k : Nat) : Stated :=
 
 /-- Whether the one derivation derives, in a state, a clause over its values,
 from premises over them, where `typed` are names known to hold values of
-their types and `held` are clauses that hold with their reads defined. A clause one of whose ranges need not have a value owes that each
-has one under the ranges before it [REL-4], and is then derived with that
-known. -/
+their types, `made` names known to hold some, and `held` clauses that hold with
+their reads defined. A clause one of whose ranges need not have a value owes
+that each has one under the ranges before it [REL-4], and is then derived with
+that known. -/
 def derivesValues (st : State σ) (typed : List String) (ps : List Stated) (goal : Stated)
-    (held : List Stated := []) : Bool :=
-  match problemOf st typed ps false goal held with
+    (held : List Stated := []) (made : List String := []) : Bool :=
+  match problemOf st typed ps false goal held made with
   | some p => proves p
   | none =>
     match goal with
     | .range c =>
-      ((List.range c.binders.length).all fun k => (problemOf st typed ps true (rangeOwed c k) held).any proves) &&
-        (problemOf st typed ps true (.range c) held).any proves
+      ((List.range c.binders.length).all fun k => (problemOf st typed ps true (rangeOwed c k) held made).any proves) &&
+        (problemOf st typed ps true (.range c) held made).any proves
     | .rel _ => false
 
 end Kernel.ObligationProblem

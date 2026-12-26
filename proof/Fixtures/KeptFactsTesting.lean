@@ -77,6 +77,11 @@ def within : St := callContinuation stSetting
 #guard derived within (.rel (eq (.field (n "w") "secret") (lit 0)))
 #guard !derived within (.rel (eq (lo (n "w")) (lit 6)))
 #guard !derived within (.rel (eq (hi (n "w")) (lit 7)))
+/-- The same call again. -/
+def withinTwice : St := callContinuation stSetting within
+  { call "setSecond" "q" "vr" u64 with result := "got2", site := "call2" }
+#guard derived withinTwice (.rel (eq (.field (n "w") "secret") (lit 0)))
+#guard !derived withinTwice (.rel (eq (lo (n "w")) (lit 6)))
 
 /-- One target of `r` is the referent of a parameter, of which nothing says
 that it holds the variant. -/
@@ -87,6 +92,17 @@ def branches (x : String) : Stated := .rel (.isV (deref x) false "Branch")
 #guard derived (variants [branches "a", branches "b"]) (branches "r")
 #guard !derived (variants [branches "a"]) (branches "r")
 #guard !defined (variants [branches "a"]) (.payload (deref "r") "Branch" "c")
+
+/-- `let r = if m < 10 { a } else { b };`, two reference parameters. -/
+def params (ty : T) (reqs : List Rel) : St := ite ((stateAtEntry stSetting
+    (sig [("a", .ref ty, false), ("b", .ref ty, false), ("m", u64, false)] (reqs.map .rel))).applyAll small)
+  [.read "ra" "a" [], .declare "r" "r" "ra" "r1"] [.read "rb" "b" [], .declare "r" "r" "rb" "r2"]
+def numbers : St := params u64 [le (deref "a") (lit 3), le (deref "b") (lit 4)]
+#guard derived numbers (.rel (le (deref "r") (lit 4)))
+#guard !derived numbers (.rel (le (deref "r") (lit 3)))
+def pairs : St := params .pair [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 6)]
+#guard derived pairs (.rel (eq (lo (deref "r")) (lit 6)))
+#guard !derived pairs (.rel (eq (hi (deref "r")) (lit 6)))
 
 end TwoTargets
 
@@ -231,11 +247,21 @@ def nonneg (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
 #guard derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 4)] 9)
 #guard !derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 5)] 9)
 
-/-- `forall k in 0..4, h in 0..k`, the later binder's end naming the first. -/
+/-- `forall j in 0..4, i in 0..j: v^[i] <= v^[j]`, or the converse. -/
+def sorted (converse := false) : Stated :=
+  let a := Term.index (deref "v") (n "i")
+  let b := Term.index (deref "v") (n "j")
+  .range { name := "all", binders := [{ var := "j", lo := lit 0, hi := lit 4 }, { var := "i", lo := lit 0, hi := n "j" }],
+           guards := [], concl := [if converse then le b a else le a b] }
+#guard derived (on (.arr u64) [four, sorted]) sorted
+#guard !derived (on (.arr u64) [four, sorted]) (sorted true)
+
+/-- `forall k in 0..4, h in 0..k: v^[h] <= z`. No read has the subscript `k`, so
+no instance of what is known of `v^[h]` under both variables is formed [DER-1]. -/
 def below2 (z : Int) : Stated :=
   .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 4 }, { var := "h", lo := lit 0, hi := n "k" }],
            guards := [], concl := [le (.index (deref "v") (n "h")) (lit z)] }
-#guard derived (on (.arr u64) [four, upto 3]) (below2 3)
+#guard limit (on (.arr u64) [four, upto 3]) (below2 3)
 #guard !derived (on (.arr u64) [four, upto 3]) (below2 2)
 
 -- A binder with the reference's name takes it.

@@ -166,7 +166,7 @@ theorem lead_static : ∀ {path : SPath}, path.all isField = true → ∀ (w w' 
   | .payload _ _ :: _, h, _, _, _ => Bool.noConfusion (show false = true from h)
   | .index _ :: _, h, _, _, _ => Bool.noConfusion (show false = true from h)
 
-theorem map_fields : ∀ fs : List String, SPath.all (fs.map SStep.field) isField = true
+theorem map_fields : ∀ fs : List String, (fs.map SStep.field).all isField = true
   | [] => rfl
   | _ :: fs => map_fields fs
 
@@ -614,7 +614,7 @@ theorem changed_leaf (laws : StateLaws σ) (hL : L.Nodup) {path : SPath} {p : Li
   | set hp hne' hw _ ih =>
     intro hl q h1 h2
     obtain ⟨r, rfl⟩ := hp
-    have h3 := lead_set laws path path ty _ _ _ _ (past_self path) (lead_below r hl) hne' hw
+    have h3 := lead_set (val := val) laws path path ty _ _ _ _ (past_self path) (lead_below r hl) hne' hw
     rw [ih (h3.trans hl) q h1 h2]
     exact lead_put_apart laws hL path p q _ _ _ ty el t r hl hc hw h1 h2
   | whole hp _ _ =>

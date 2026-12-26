@@ -949,7 +949,12 @@ theorem Base.typed_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below 
       rw [B.key_at hJ h2]
       simp only [keyVal, B.holder_value]
     obtain ⟨n, hn, rfl, hk⟩ := isVal_mem hval
-    obtain ⟨w, hw, _⟩ := B.typed n.name hx n (node?_of_mem B.names hn) hk
+    have hw : ∃ w, contentValue (evalAll σ v E.st) n.name = some w := by
+      rcases List.mem_append.1 hx with hx | hx
+      · obtain ⟨w, hw, _⟩ := B.typed n.name hx n (node?_of_mem B.names hn) hk
+        exact ⟨w, hw⟩
+      · exact B.made n.name hx
+    obtain ⟨w, hw⟩ := hw
     rw [holds_exists, h4, hw]
     exact Int.le_refl _
 

@@ -397,6 +397,30 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
         rw [← hnt] at h2
         exact ⟨W, Growing.contentValue_of hcn, owned h2⟩
       · cases hx
+  have hmade : ∀ x ∈ mappedMade m us, ∃ W, contentValue (evalAll σ w t) x = some W := by
+    intro x hx
+    unfold mappedMade at hx
+    obtain ⟨u, hu, hx⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 hx)
+    split at hx
+    · next hc =>
+      rw [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
+      obtain ⟨b, hsel⟩ := Option.isSome_iff_exists.1 hc.1
+      obtain ⟨⟨e, hl, _, hcn⟩, hag⟩ := huses u hu x hx
+      unfold ReadUse.Agrees at hag
+      rw [hsel, hx] at hag
+      obtain ⟨e0, _, e', _, _, _, hl', hs⟩ := hag
+      rw [hl] at hl'
+      cases hl'
+      unfold ReadUse.selectionAgrees at hs
+      split at hs
+      · cases hs
+      · obtain ⟨_, _, _, W, _, hW, _⟩ := hs
+        rw [hW] at hcn
+        exact ⟨W, Growing.contentValue_of hcn⟩
+      · have h1 := hs.2.2.2.1
+        rw [hc.2] at h1
+        cases h1
+    · cases hx
   have hsub : ∀ s ∈ hs ++ ps ++ [g], s.readUses ⊆ us := by
     intro s hs u hu
     rw [← hus]
@@ -404,7 +428,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
   have hform : ∀ s ∈ hs ++ ps ++ [g], StatedShaped s := fun s hs => statedShaped_of (List.all_eq_true.1 hshape s hs)
   have hgm : g ∈ hs ++ ps ++ [g] := List.mem_append_right _ (List.mem_singleton.2 rfl)
   refine (means_stated laws (hform g hgm) hg' (hagree g g' [] (hsub g hgm) hg')).2
-    (derivesValues_sound laws hder hwt hch hfacts (constantsInStore_stores hfold rfl rfl) htyped' (fun p' hp' => ?_)
+    (derivesValues_sound laws hder hwt hch hfacts (constantsInStore_stores hfold rfl rfl) htyped' hmade (fun p' hp' => ?_)
       fun s' hs1 => ?_)
   · obtain ⟨p, hp, hpp⟩ := mapM_mem hps' p' hp'
     have hpm : p ∈ hs ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_right _ hp)
@@ -563,22 +587,24 @@ def StateDerivationSound : Prop :=
 theorem stateDerivationSound : StateDerivationSound := fun _ laws => ObligationProblem.derives_sound laws
 
 /-- A clause the one derivation derives over a state's own values, from
-premises over them and clauses that hold with their reads defined, holds under
+premises over them and clauses that hold with their reads defined, where the
+names `typed` hold values of their types and the names `made` some, holds under
 every valuation under which the state's facts and those hold. -/
 def ValueDerivationSound : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (typed : List String) (ps held : List Stated) (goal : Stated) (v : SValuation)
+  ∀ (σ : StateSetting) (st : State σ) (typed made : List String) (ps held : List Stated) (goal : Stated) (v : SValuation)
     (entry now : Store) (hist : σ.History),
-    StateLaws σ → ObligationProblem.derivesValues st typed ps goal held = true → st.WellFormed = true →
+    StateLaws σ → ObligationProblem.derivesValues st typed ps goal held made = true → st.WellFormed = true →
       v.choosesIn st → FactsHold σ st v entry now hist →
       ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) →
       (∀ x ∈ typed, ∀ n, st.node? x = some n → (∃ sv, n.kind = .val sv) →
         ∃ w, contentValue (evalAll σ v st) x = some w ∧ σ.typed w n.ty = true) →
+      (∀ x ∈ made, ∃ w, contentValue (evalAll σ v st) x = some w) →
       (∀ p ∈ ps, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) p) →
       (∀ s ∈ held, ObligationProblem.StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) s) →
       Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal
 
 theorem valueDerivationSound : ValueDerivationSound :=
-  fun _ _ _ _ _ _ _ _ _ _ laws h hw hch hf hc ht hps hheld =>
-    (ObligationProblem.derivesValues_sound laws h hw hch hf hc ht hps hheld).holds
+  fun _ _ _ _ _ _ _ _ _ _ _ laws h hw hch hf hc ht hmade hps hheld =>
+    (ObligationProblem.derivesValues_sound laws h hw hch hf hc ht hmade hps hheld).holds
 
 end Kernel

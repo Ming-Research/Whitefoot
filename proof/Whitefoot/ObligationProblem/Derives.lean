@@ -69,6 +69,12 @@ def mappedTyped (st t : State σ) (m : ReadMap) (us : List ReadUse) : List Strin
     | none => (m.name u.root).filter fun y => (t.tyOf y).any fun ty => (σ.referent ty).isNone
     | some _ => if (m.length u.root).isNone && !st.selectsFormal u.root then u.mapped m else none).eraseDups
 
+/-- The names a map gives to referents, each of which holds an owned value
+where its read is available: a reference that is no range leads to one. -/
+def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
+  (us.filterMap fun u =>
+    if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
+
 /-- Whether a clause, under clauses that hold with their reads defined and
 premises, is derived in a state: the state is formed, no read is of a name in
 scope that a constant has too, each read of the clauses has a value there, and
@@ -80,7 +86,7 @@ def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
     (hs ++ ps ++ [g]).all statedShapedB &&
     match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
         g.checkedValues σ m [] with
-    | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs'
+    | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
     | _, _, _ => false
 
 /-- Whether a read is the whole of a range the state resolves a reference to.
@@ -204,10 +210,12 @@ def distinctTerms (us : List ReadUse) : List Term :=
   us.foldl (fun ts u => if ts.any (·.beq u.term) then ts else ts ++ [u.term]) []
 
 /-- What is known of the terms of some reads at the tuples of some binders at
-which guards hold. -/
+which guards hold, in one clause: an instance takes a value for each binder from
+the clause's own reads, so a clause for each term would have none for a binder
+that another term selects [DER-1]. -/
 def heldOf (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (bs : List Binder)
     (gs : List Rel) (reads : List ReadUse) : List Stated :=
-  (distinctTerms reads).flatMap fun t => knownAt bs gs (heldFacts st us ask bs gs t)
+  knownAt bs gs ((distinctTerms reads).flatMap (heldFacts st us ask bs gs))
 
 /-- That a binder's range has integers for its ends wherever the variables
 before it lie in theirs: each end compared with itself. -/
