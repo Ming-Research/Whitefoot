@@ -1083,3 +1083,31 @@ fn an_ended_reference_is_cited_by_the_first_rule_that_refuses_it() {
         ("a destructuring", ended_of("Pair", "Pair(left: 1_u64)", "let Pair(left: kept) = p;"), Some(("TYPE-7", "p"))),
     ]);
 }
+
+/// [REF-2] A use of an ended reference is refused wherever control brings the
+/// end to it: over a loop's back edge, from one arm, in a nested statement and
+/// at a delivery. The same programs without the end, or with the reference
+/// formed again, are accepted.
+#[test]
+fn an_ended_reference_is_refused_wherever_control_reaches_its_use() {
+    const LOOK: &str = "fn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    const ENDS: &str = "set made = box_new::<u64>(value: 2_u64);";
+    let probe = |statements: &str| {
+        let body = format!("  let flag = True();\n  let made = box_new::<u64>(value: 1_u64);\n  let p = &made.inner;\n{statements}");
+        format!("{LOOK}{}", unit_fn("probe", "", "", &body))
+    };
+    let shapes = [
+        ("over a back edge", "  for (i in 0_u64..2_u64) {\n    look(value: p);\n    @\n  }\n"),
+        ("before a use in the body", "  for (i in 0_u64..2_u64) {\n    @\n    look(value: p);\n  }\n"),
+        ("over an outer back edge", "  for (i in 0_u64..2_u64) {\n    for (j in 0_u64..2_u64) {\n      look(value: p);\n    }\n    @\n  }\n"),
+        ("copied over a back edge", "  for (i in 0_u64..2_u64) {\n    let kept = p;\n    @\n  }\n"),
+        ("from one arm", "  if flag {\n    @\n  }\n  look(value: p);\n"),
+        ("in a nested statement", "  @\n  if flag {\n    look(value: p);\n  }\n"),
+        ("at a delivery", "  @\n  let kept = if flag {\n    give p;\n  } else {\n    give p;\n  }\n"),
+    ];
+    hold(&shapes.map(|(name, shape)| (name, probe(&shape.replace('@', ENDS)), Some(("REF-2", "p")))));
+    let again = format!("{ENDS}\n    set p = &made.inner;");
+    for end in ["let other = 2_u64;", again.as_str()] {
+        hold(&shapes.map(|(name, shape)| (name, probe(&shape.replace('@', end)), None)));
+    }
+}
