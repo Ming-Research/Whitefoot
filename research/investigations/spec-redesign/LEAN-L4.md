@@ -1079,9 +1079,10 @@ proof already read:
 * A call's, creation's, share's or join's destination is a whole binding
   (`pending_shape`).
 * A consuming update's target is vacant (`update_vacant`, `vacant_run`).
-* A copying update's target has a primitive type (`land_update`, from
-  `resultsLandDead`), and what it holds fits that type (`fit_update`, from
-  `pendingFit`).
+* A copying update's target has a type with copy (`targetConsumed`), and what
+  it holds fits that type and owns nothing (`fit_update`, from `pendingFit`).
+  Until #1918 `resultsLandDead` asked for a primitive type, which [OP-12]
+  does not.
 
 `fitsF` keeps its definition; its docstring now states the convention.
 
@@ -2043,14 +2044,16 @@ meet (`scopesClosed` in `programFormed`): `joinLive` and `loopAgreement`
 scope in every predecessor of a join and in the scope that enters a loop, and
 a self transfer rejects nothing, so a binding in scope on one path only, a
 body's binding live on a backedge, or a local live at a transfer would hold an
-owner the state holds dead. Its second clause rests on the three parts of
-`resultsLandDead` in `programFormed` together with ownership during the row
-and the check of what the step leaves. A `.share` binder or a non-tail
-call's destination is dead before the event or has primitive type. An
-update takes its target as the first argument or copies a primitive.
-The take leaves the target vacant. Where the graph relies on primitive
-type, `pendingFit` checks the shape of any value remaining there. The
-entry fit alone cannot justify an earlier write in the same row.
+owner the state holds dead. Its second clause rests, for every result
+but an update's, on `resultsLandDead` in `programFormed`: a `.share` binder or
+a non-tail call's destination is dead before the event or has primitive type.
+For an update it rests on `targetConsumed` and `pendingFit`: the update takes
+its target as the first argument, which leaves the target vacant, or copies it
+(`targetConsumed`). Both rest on ownership during the row and the check of what
+the step leaves. Where a value may remain at the
+destination, `pendingFit` checks its shape, and that a copied target's
+owns nothing (`copyOwnsNothing`). The entry fit alone cannot justify an
+earlier write in the same row.
 A callee writes no hole of its caller
 (block F's `WritesUnderRow`, `CallAliasing` and `waitsHeld`, as for the fit
 conjunct). Both clauses are the owner's answer to item 821's question
@@ -2504,9 +2507,10 @@ gives and the analysis does not judge:
   on entry; and after a self transfer's events only primitive own-mode
   bindings are live.
 - `resultsLandDead`: a `.share` event's binder and a non-tail call's
-  destination are not live before the event, or are of a primitive type; and
-  an update's target is consumed by its first argument (`targetConsumed`), or
-  is of a primitive type.
+  destination are not live before the event, or are of a primitive type. An
+  update's target asks nothing here: its first argument consumes it unless its
+  type has copy (`targetConsumed`) [OP-12], and `pendingFit` checks, where the
+  control leaves, that a copied target's value owns nothing.
 
 Since item 920 it also holds a fact of the rows: every entry of a function's
 effect row names one of its reference parameters (`rowsOnRefParams`) [EFF-1],
@@ -2514,9 +2518,10 @@ which the rows' check, part L6's, gives. An entry is read below the target
 its parameter was passed (`entryName`), and a parameter of another mode has
 none, so a transfer's entry agrees on every row entry only with it.
 
-The construct table owes `ReleasedExactlyOnce` four premises outside
+The construct table owes `ReleasedExactlyOnce` five premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
-both option 1, and `StartsWalkTheirType` since item 1798). The independent
+both option 1, `StartsWalkTheirType` since item 1798, and
+`ReturnedCopiesOwnNothing` since item 1918). The independent
 count `Realized.CountHandles` also takes the first three. Part L2 must supply
 those three before race freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
@@ -2543,11 +2548,21 @@ row and in an exit walk respectively.
   (`StartWalkAgrees`) [WAIT-3]. `controlMatches` checks only that the walk is
   there. With the walk that names no handle, the started strand ends without
   ending its result's handle (`Fixtures/SpawnResultRelease.lean`).
-- `programReleasesOwners`: after a return's events no own-mode binding of a
-  type that is not primitive is live; after a self-tail call only scope exits
+- `programReleasesOwners`: after a return's events every own-mode binding that
+  is live is of a primitive type or of a type with copy; after a self-tail
+  call only scope exits
   follow in its node, which goes on only to transfers
   (`tailCallsTransfer`); and a scope exit lists only declared bindings
   (`scopesNameDeclared`).
+- `ReturnedCopiesOwnNothing` (#1918): a binding of a type with copy that a
+  return leaves live holds a value that owns nothing. `return old;` reads a
+  struct that has copy and moves nothing [OWN-16], so its binding stays live,
+  and the type cells are given, so the value alone does not say that it owns
+  nothing. `TypeProof/CopiedValues.lean` proves it of the draft's cells
+  (`copiedValuesOwnNothing`). It is a premise of the release statements and
+  not of `RealizesProgram`, since only they use it. Tightening `fitsTy`, so
+  that the fact follows from a law on the type cells, would need no premise;
+  it was not tried, because about 25 proof files read `fitsTy`.
 
 `RunPremises` also takes that the store holds each named constant a body
 declares, with a value of its declared type's shape (`constantsHeld`): a path
@@ -5240,8 +5255,9 @@ excludes the displacement through undeclared `z` at (1, 1) in
 On `96d5d0258` (`proof` run 48996841692) checking the pending value
 even for a nonprimitive declaration also excluded the two handle
 overwrite examples at execution. Their graph already fails
-`resultsLandDead`. The step's check now covers just the primitive case,
-preserving the independent evidence for the graph requirement.
+`resultsLandDead`. The step's check was then limited to the primitive case,
+preserving the independent evidence for the graph requirement; since #1918 it
+also covers a copied update target, which the graph admits.
 
 Can an indirect write reach the storage of a reference binding itself
 [REF-1, OWN-17]? In `swapThroughCover`, the two backedges project
@@ -5372,7 +5388,7 @@ sharing's binding that is dead before the last event holds nothing by
 the same walk (`dead_quiet`). A live one has a primitive type
 (`resultsLandDead`), and its value fits that type (`pendingFit`). An
 update's consumed target is vacant (`vacant_run`); otherwise its type
-is primitive.
+has copy and its value fits that type and owns nothing (`pendingFit`).
 
 Premises merged later refuse three of the witnesses above earlier than
 node formation or ownership. `callsTyped` checks each step against its
@@ -10593,16 +10609,16 @@ reached entry target
 `copyNested`, `f(&r, &r.s, &r.s.n)` makes `set y^ = h(y^, &p^)`, passing a
 place around the destination. The plan's `copyInside` was
 `set y^ = h(y^, &y^.a)` with `y: &Pair`, passing a field inside the
-destination, which `h` reads. The model's program form refuses it: a copy
-update's destination must be primitive (`resultsLandDead`, decision
-l4-program-form-closes-scopes-and-lands-results-on-empty-places), so no place
-strictly inside a copied destination can be passed. On 33b97e9f1
+destination, which `h` reads. On 33b97e9f1
 ([run 50831184337](https://github.com/Ming-Research/Whitefoot/actions/runs/50831184337))
-it was accepted and every node formed, but `programFormed` was false. It is
-kept as `copyInsidePair`, expecting exactly `resultsLandDead` to fail.
-`copyInside` is rebuilt within that rule: `set y^ = h(y^, &y^)` on a `u64`
-passes the destination itself, the one case left. Both instances expect
-`h`'s entry to agree and the run to exit 0.
+it was accepted and every node formed, but `programFormed` was false:
+`resultsLandDead` then asked for a primitive destination. `copyInside` was
+rebuilt as `set y^ = h(y^, &y^)` on a `u64`, which passes the destination
+itself. [OP-12] asks only that a target its first argument reads have copy, so
+#1918 dropped that condition, and the program first planned is lawful as
+`copyInsidePair`. All three instances expect `h`'s entry to agree and the run
+to exit 0. The entry proof now covers a place strictly inside a copied
+destination, whose value the callee does not change.
 
 The changed fixtures' green values above come from e183b42b2
 ([run 50821218445](https://github.com/Ming-Research/Whitefoot/actions/runs/50821218445)),
@@ -10741,7 +10757,8 @@ the release list and `releasesMatch` therefore gives membership of the whole
 binding in the machine's release list.
 
 For C5 a live own-mode binding fits a primitive type at return by
-`programReleasesOwners` and row agreement. Such a value has no release
+`programReleasesOwners` and row agreement, or is of a type with copy, where
+`ReturnedCopiesOwnNothing` applies. Such a value has no release
 work. To exclude the argument temporaries that `ownersLive` also allows,
 an induction over execution prefixes keeps each occupied argument slot in
 the top frame of its strand at a transfer-only node, even during pending
@@ -15476,7 +15493,8 @@ invalidation: the statement's access ends there, and the object's life may end
 with it where the statement held its last handle [SHARE-3, EXEC-2].
 `TypeCells.state` gives a handle type's state type; `evTyped` asks a
 creation's value to be of it, a further handle's binding to be of the shared
-handle's type and the statement's binding to be declared with the state type,
+handle's type, or of the read-only handle type of the same state where the
+shared handle is writable (`shared_read`, `readOnlyHandleOf`) [SHARE-1], and the statement's binding to be declared with the state type,
 `LawfulCells` unchanged. `Body.atomicsFormed` asks no written place to be
 rooted at a state, no event but the begin to bind a statement's binding, and
 the construct table's order: the end alone in its node, each successor the one
