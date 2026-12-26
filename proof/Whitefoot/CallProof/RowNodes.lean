@@ -142,7 +142,7 @@ def NodePath (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame
   i < b.nodes.length ∧ ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (w = true → y.write = true) ∧
     (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) w (y.path.upTo (anchorSteps y.path.steps).length) d
 
-omit [TypeSys T] [Code C P] in
+omit [TypeSys T] [ContractReads K] [Code C P] in
 theorem NodePath.less {m : Machine P} {fr : Frame P} {S : Store} {fn : String} {i : Nat} {b : BodyView T} {v w : Bool}
     {q d : Place} (h : NodePath prog r m fr S fn i b v q) (write : w = true → v = true) (cov : q.covers d = true) :
     NodePath prog r m fr S fn i b w d := by
@@ -214,7 +214,7 @@ theorem RowPremises.node_reached (R : RowPremises prog c r env ms p) {e q t n : 
   obtain ⟨l, hl, hz⟩ := List.mem_flatMap.mp hz
   obtain ⟨sel, hsel, hz⟩ := ViewsProof.mem_places hz
   obtain ⟨l', res⟩ := reached_resolves hl
-  have same : l.root = X.path.root := (reached_root res hl).trans (R.paths.rooted fn i _ l' res)
+  have same : l.root = X.path.root := (reached_root res hl).trans (R.paths.rooted fn i (X.path.upTo m) l' res)
   rw [same] at hsel
   exact ⟨l, hl, sel, hsel, z, hz, cov⟩
 
@@ -300,8 +300,8 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
     obtain rfl : s₁ = s := con
     obtain rfl : y = y' := Option.some.inj (look.symm.trans look')
     have rowOf : ∀ {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P},
-        StepUses.Ran c (ms t) y f fs store evs ctl → f = fr ∧ RowAt c env (ms t) s₁ y fr ctl := fun ran => by
-      obtain ⟨rfl, _⟩ := List.cons.inj (ran.frames.symm.trans frames)
+        StepUses.Ran c (ms t) y f fs store evs ctl → fr = f ∧ RowAt c env (ms t) s₁ y fr ctl := fun ran => by
+      obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans ran.frames)
       exact ⟨rfl, run, _, _, ran.row⟩
     cases why with
     | row ran here =>
@@ -369,13 +369,13 @@ def NodeClaim (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : 
           (y.path.upTo (anchorSteps y.path.steps).length) d
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-theorem RunsFor.trans {A B D : ActId} (above : RunsFor c env prog r ms p A B) (below : RunsFor c env prog r ms p B D) :
+theorem _root_.Kernel.RunsFor.trans {A B D : ActId} (above : RunsFor c env prog r ms p A B) (below : RunsFor c env prog r ms p B D) :
     RunsFor c env prog r ms p A D := by
   induction below with
   | self => exact above
   | member _ begins lt at_ node ih => exact .member ih begins lt at_ node
 
-omit [TypeSys T] in
+omit [TypeSys T] [ContractReads K] in
 /-- A claim of a node of one that runs nodes for `A` is one for `A`. -/
 theorem NodeClaim.up {t j j' : Nat} {s' : StrandId} {x A B : ActId} {w : Bool} {d : Place}
     (h : NodeClaim prog c r env ms p t s' x j B w d) (runs : RunsFor c env prog r ms p A B) :
