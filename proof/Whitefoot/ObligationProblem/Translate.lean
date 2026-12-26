@@ -355,10 +355,12 @@ def mulTr (E : Env σ) (C : Ctx) (a b : Term) (e e' : Affine) : Tr σ Affine :=
   else if e'.isConst then .ok (Affine.scale e'.const e)
   else opaqueTerm E C (.mul a b)
 
-/-- What an element's subscript needs to select a slot. -/
-def slotConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (e : Affine) : Tr σ (List Lit) := do
+/-- What a subscript of a value of type `ty` needs to select a slot. A
+subscript that selects a segment selects none: `1 <= 0`. -/
+def slotConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty) (e : Affine) : Tr σ (List Lit) := do
   let a ← E.endAt C v p (.measure "len")
-  return [.le (Affine.ofConst 0 - e), .le (e - Affine.var a + Affine.ofConst 1)]
+  return (if σ.selectsElement ty then [] else [.le (Affine.ofConst 1)]) ++
+    [.le (Affine.ofConst 0 - e), .le (e - Affine.var a + Affine.ofConst 1)]
 
 /-- What a payload field needs to be selected: that its variant is held. -/
 def tagConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (n : Nat) : Tr σ (List Lit) := do
@@ -420,7 +422,7 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
       match σ.element ty with
       | some ty' => do
         let e ← ri.num E C
-        let x ← r.step E C v (p ++ [.sub e]) ty' (slotConds E C v p e) (if ri.ints then ri.need else none)
+        let x ← r.step E C v (p ++ [.sub e]) ty' (slotConds E C v p ty e) (if ri.ints then ri.need else none)
         return { x with facts := ri.facts ++ x.facts }
       | none => .error .none
     | _ => .error .none
