@@ -225,8 +225,8 @@ fn a_body_that_reaches_a_part_or_a_page_has_an_admitted_exact_row() {
         // A page subscripted with no reference formed.
         (
             "p: &Paged<u64>, k: u64, i: u64",
-            "reads(p.len), writes(p.pages[k][i])",
-            "  if k < p^.pages.len {\n    if i < p^.pages[k].len {\n      set p^.pages[k][i] = 1_u64;\n    }\n  }\n",
+            "reads(p.len), reads(p.pages[k].len), reads(p.pages[k][i])",
+            "  if k < p^.pages.len {\n    if i < p^.pages[k].len {\n      let one = p^.pages[k][i];\n    }\n  }\n",
         ),
         (
             "p: &Paged<u64>, k: u64",
