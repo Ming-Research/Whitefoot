@@ -17,7 +17,7 @@ open _root_.Kernel.DescribeProof.Formed (Rootless rootless_append rootless_nil r
   Plain plain_append plain_nil plain_cons place_rootless atom_rootless target_rootless expr_rootless testKind_cases)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
-  {bound : List (String × Owned)} {f : SourceFn} {rootTy : String → Option σ.Ty} {P : Prop} {rd : ActReads σ}
+  {bound : List (String × Owned)} {f : SourceFn} {P : Prop} {rd : ActReads σ}
   {B : String → Option σ.Ty} {W : String → σ.Ty → Prop} {s : Tree} {st : State σ} {pt : SourcePt}
 
 theorem mem_index {α : Type} {l : List α} {x : α} {k : Nat} (h : (x, k) ∈ l.zipIdx) : x ∈ l :=
@@ -30,61 +30,47 @@ theorem parts_rootless {fuel : Nat} {N : Nat → String} {es : List Tree} {parts
   exact Formed.gives_mapM (P := fun x : List (Act σ) × String => Rootless x.1) _
     (fun ⟨_, _⟩ _ ⟨_, _⟩ e => expr_rootless e) parts h x hx
 
-theorem toList_rootless {α : Type} {o : Option α} {F : α → Act σ} (h : ∀ x, Formed.rooting (F x) = false) :
-    Rootless (o.toList.map F) := fun a mem => by
-  obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
-  exact h x
-
-theorem list_rootless {α : Type} {l : List α} {F : α → Act σ} (h : ∀ x, Formed.rooting (F x) = false) :
-    Rootless (l.map F) := fun a mem => by
-  obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
-  exact h x
-
-theorem no_passes {a : SPos × Nat} : ¬Passes (some (a, [])) := fun ⟨_, e, ne⟩ => by
-  cases e
-  exact ne rfl
-
 set_option maxHeartbeats 4000000 in
 theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (fuel : Nat)
-    (X : RowAt prm sp src f rootTy pt P rd B W s st) :
-    AllGood (Clean σ f rootTy) st (stmtEdges prm sp src f pt s rd fuel) := by
+    (X : RowAt prm sp src f pt P rd B W s st) :
+    AllGood (Clean prm sp src f) st (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
     form i moved fields apart values
-  have hEdge : ∀ (k : Nat) q acts owns, Good (Passes q) (Clean σ f rootTy) st acts →
-      AllGood (Clean σ f rootTy) st (edge k q acts none owns) := fun _ _ _ _ h => made_good h
-  have hQuiet : ∀ (k : Nat) q acts owns, Rootless acts → AllGood (Clean σ f rootTy) st (edge k q acts none owns) :=
+  have hEdge : ∀ (k : Nat) q acts owns, Good (Passes q) (Clean prm sp src f) st acts →
+      AllGood (Clean prm sp src f) st (edge k q acts none owns) := fun _ _ _ _ h => made_good h
+  have hQuiet : ∀ (k : Nat) q acts owns, Rootless acts → AllGood (Clean prm sp src f) st (edge k q acts none owns) :=
     fun _ _ _ _ h => made_good (good_rootless h)
   have hUpdate : ∀ (k : Nat) q dc u acts info put owns,
       updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
-      AllGood (Clean σ f rootTy) st (edge k q acts (some { info, after := [put] }) owns) := by
+      AllGood (Clean prm sp src f) st (edge k q acts (some { info, after := [put] }) owns) := by
     intro k q dc u acts info put owns h
     obtain ⟨quiet, still⟩ := update_rootless h
     exact call_good quiet fun _ _ => good_rootless (rootless_one still)
   have hJoin : ∀ (k : Nat) q info after owns, (∀ t, WF t → valueTy t info.result = some info.resultTy →
-      Good (Passes q) (Clean σ f rootTy) t after) →
-      AllGood (Clean σ f rootTy) st (edge k q [] (some { info, after }) owns) := by
+      Good (Passes q) (Clean prm sp src f) t after) →
+      AllGood (Clean prm sp src f) st (edge k q [] (some { info, after }) owns) := by
     intro k q info after owns h
     refine call_good rootless_nil fun hf hi => ?_
     obtain ⟨w', val⟩ := called_value laws X.wf rootless_nil hf hi
     exact h _ w' val
   have hWith : ∀ est (k : Nat) q dc after holder, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
-      Good (Passes q) (Clean σ f rootTy) t after) →
-      AllGood (Clean σ f rootTy) st (callEdgeWith est k q dc after holder) := by
+      Good (Passes q) (Clean prm sp src f) t after) →
+      AllGood (Clean prm sp src f) st (callEdgeWith est k q dc after holder) := by
     intro est k q dc after holder h
     simp only [callEdgeWith]
     split
     · next made => exact named_good laws X.wf made h
     · exact good_nil
   have hCall : ∀ (k : Nat) q dc after holder, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
-      Good (Passes q) (Clean σ f rootTy) t after) →
-      AllGood (Clean σ f rootTy) st (callEdge k q dc after holder) := fun k q dc after holder h => hWith [] k q dc after holder h
+      Good (Passes q) (Clean prm sp src f) t after) →
+      AllGood (Clean prm sp src f) st (callEdge k q dc after holder) := fun k q dc after holder h => hWith [] k q dc after holder h
   have hCallQuiet : ∀ (k : Nat) q dc after holder, Rootless after →
-      AllGood (Clean σ f rootTy) st (callEdge k q dc after holder) :=
+      AllGood (Clean prm sp src f) st (callEdge k q dc after holder) :=
     fun k q dc after holder h => hCall k q dc after holder fun _ _ _ => good_rootless h
-  have hBranches : ∀ acts c, Rootless acts → AllGood (Clean σ f rootTy) st (branches acts c) := by
+  have hBranches : ∀ acts c, Rootless acts → AllGood (Clean prm sp src f) st (branches acts c) := by
     intro acts c h
     exact good_both (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
       (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
@@ -92,17 +78,17 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
       (N := fun k tag => nm s!"arm {k} {tag}") mem
   have hArms : ∀ acts after v m, (∀ steps, ArmStep s pt.pos v m steps → ∀ p,
-      Good p (Clean σ f rootTy) st (acts ++ steps ++ after)) →
-      AllGood (Clean σ f rootTy) st (armEdges acts after v m) := by
+      Good p (Clean prm sp src f) st (acts ++ steps ++ after)) →
+      AllGood (Clean prm sp src f) st (armEdges acts after v m) := by
     intro acts after v m h
     simp only [armEdges]
     refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
     have mem := mem_index hx
     exact made_good (h steps (hSteps _ _ _ _ mem) _)
-  have hEnding : ∀ (k : Nat) acts, Good False (Clean σ f rootTy) st acts →
-      AllGood (Clean σ f rootTy) st (ending k acts none) := fun _ _ h => ending_good h
-  have hReturning : ∀ (k : Nat) acts, Good False (Clean σ f rootTy) st acts →
-      AllGood (Clean σ f rootTy) st (returning k acts) := by
+  have hEnding : ∀ (k : Nat) acts, Good False (Clean prm sp src f) st acts →
+      AllGood (Clean prm sp src f) st (ending k acts none) := fun _ _ h => ending_good h
+  have hReturning : ∀ (k : Nat) acts, Good False (Clean prm sp src f) st acts →
+      AllGood (Clean prm sp src f) st (returning k acts) := by
     intro k acts h
     simp only [returning]
     split
@@ -115,10 +101,10 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       split
       · exact list_rootless fun _ => rfl
       · exact rootless_nil
-  have hReturningQuiet : ∀ (k : Nat) acts, Rootless acts → AllGood (Clean σ f rootTy) st (returning k acts) :=
+  have hReturningQuiet : ∀ (k : Nat) acts, Rootless acts → AllGood (Clean prm sp src f) st (returning k acts) :=
     fun k acts h => hReturning k acts (good_rootless h)
-  have hReturningCall : ∀ (k : Nat) dc after holder, (∀ t, AllWanted (Clean σ f rootTy) t after) →
-      AllGood (Clean σ f rootTy) st (returningCall k dc after holder) := by
+  have hReturningCall : ∀ (k : Nat) dc after holder, (∀ t, AllWanted (Clean prm sp src f) t after) →
+      AllGood (Clean prm sp src f) st (returningCall k dc after holder) := by
     intro k dc after holder h
     simp only [returningCall]
     split
@@ -134,8 +120,8 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       · exact list_rootless fun _ => rfl
       · exact rootless_nil
   have hObject : ∀ q e name holder after, (∀ acts ty, Rootless acts →
-      Good (Passes q) (Clean σ f rootTy) st (acts ++ [.own name ty] ++ after) ∨ rd.exprTy e ≠ some ty) →
-      AllGood (Clean σ f rootTy) st (objectEdge q e name holder after) := by
+      Good (Passes q) (Clean prm sp src f) st (acts ++ [.own name ty] ++ after) ∨ rd.exprTy e ≠ some ty) →
+      AllGood (Clean prm sp src f) st (objectEdge q e name holder after) := by
     intro q e name holder after h
     simp only [objectEdge]
     split
@@ -146,10 +132,10 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         · exact absurd ty no
       · exact good_nil
     · exact good_nil
-  have hObjectQuiet : ∀ q e name holder, AllGood (Clean σ f rootTy) st (objectEdge q e name holder []) :=
+  have hObjectQuiet : ∀ q e name holder, AllGood (Clean prm sp src f) st (objectEdge q e name holder []) :=
     fun q e name holder => hObject q e name holder [] fun _ _ quiet =>
       .inl (good_rootless (rootless_append (rootless_append quiet (rootless_one rfl)) rootless_nil))
-  have hStart : ∀ q e, AllGood (Clean σ f rootTy) st (startEdge q e) := by
+  have hStart : ∀ q e, AllGood (Clean prm sp src f) st (startEdge q e) := by
     intro q e
     simp only [startEdge]
     split
@@ -159,12 +145,12 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     · exact good_nil
   -- A binding of what an expression the statement evaluates gives.
   have hBinds : ∀ (now : P) (e : Tree) (ty : σ.Ty) (root : String), Evals prm sp src P rd B e ty →
-      Bound f rootTy root ty → ∀ x ver,
+      Bound prm sp src f root ty → ∀ x ver,
       (∀ dc, declaredCall? prm sp src e = some dc → ∀ (k : Nat) q holder,
-        AllGood (Clean σ f rootTy) st (callEdge k q dc [Act.declare x root (nm0 "result") ver] holder)) ∧
-      (∀ q name holder, AllGood (Clean σ f rootTy) st (objectEdge q e name holder [Act.declare x root name ver])) ∧
+        AllGood (Clean prm sp src f) st (callEdge k q dc [Act.declare x root (nm0 "result") ver] holder)) ∧
+      (∀ q name holder, AllGood (Clean prm sp src f) st (objectEdge q e name holder [Act.declare x root name ver])) ∧
       ∀ name acts v, exprActs prm sp src rd σ.truth fuel name e = some (acts, v) → ∀ (k : Nat) q,
-        AllGood (Clean σ f rootTy) st (edge k q (acts ++ [Act.declare x root v ver]) none []) := by
+        AllGood (Clean prm sp src f) st (edge k q (acts ++ [Act.declare x root v ver]) none []) := by
     intro now e ty root ev b x ver
     have c := b.clean reads hf
     refine ⟨fun dc called k q holder => hCall _ _ _ _ _ fun t _ val => named_bind (val.trans (congrArg some (ev.decl called))) c,
@@ -177,15 +163,15 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         exact value_own g
       · exact .inr same
     · exact bind_good (expr_rootless made) (ev.value laws now made X.wf (X.rooted now _ X.wf X.typed)) c
-  have machine : ∀ w ∈ machineWords, ∀ ty, Clean σ f rootTy (binderName w pt.pos) ty :=
+  have machine : ∀ w ∈ machineWords, ∀ ty, Clean prm sp src f (binderName w pt.pos) ty :=
     fun w hw ty => machine_clean reads hf hw _ ty
-  have hFailed : ∀ v t, AllWanted (Clean σ f rootTy) t (failed v) := by
+  have hFailed : ∀ v t, AllWanted (Clean prm sp src f) t (failed v) := by
     intro v t
     simp only [failed]
     exact failed_wanted rfl (machine _ (by decide)) _
   have hSucceeded : s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∀ t acts v, WF t → Rootless acts →
       (∀ ty, Evals prm sp src P rd B e ty → t.actsFormed acts = true → valueTy (t.applyAll acts) v = some ty) → ∀ p,
-      Good p (Clean σ f rootTy) t (acts ++ succeeded v) := by
+      Good p (Clean prm sp src f) t (acts ++ succeeded v) := by
     intro is e he t acts v w quiet val p
     obtain ⟨ty, x, u, ev, one, path, b⟩ := X.types.outcome is e he
     simp only [succeeded]
@@ -199,7 +185,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       cases found
       exact e
     · cases found
-  have hApart : s.prod = "let_stmt" → P → ∀ es, apart = some es → AllGood (Clean σ f rootTy) st es := by
+  have hApart : s.prod = "let_stmt" → P → ∀ es, apart = some es → AllGood (Clean prm sp src f) st es := by
     intro is now es h
     simp only [apart] at h
     split at h
@@ -247,7 +233,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     · cases h
   have hListed : s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ acts, listed = some acts → ∀ dc,
       ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c])) = some dc →
-      ∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy → ∀ p, Good p (Clean σ f rootTy) t acts := by
+      ∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy → ∀ p, Good p (Clean prm sp src f) t acts := by
     intro is tuple acts made dc called t w val p
     simp only [listed] at made
     obtain ⟨c, found, made⟩ := Option.bind_eq_some_iff.1 made
@@ -360,7 +346,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     split
     · next some_ =>
       obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 some_
-      obtain ⟨dc, called, val⟩ := (X.returned at_).outcome is e he
+      obtain ⟨dc, called, val⟩ := (X.returned at_).outcome dispatched e he
       refine good_both (hEdge _ _ _ _ ?_) (hReturning _ _ (good_still fun _ => hFailed _ _))
       exact hSucceeded is e he st [] _ X.wf rootless_nil
         (fun ty ev _ => val.trans (congrArg some (ev.decl called))) _
@@ -447,9 +433,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
             cases tys
             exact ⟨rfl, rfl⟩
           obtain ⟨rfl, rfl⟩ := same
-          have state := want_referent reads hf (b := binderName x (pt.pos ++ [0])) (ty := sty) (by
-            rw [b.typed]
-            exact e4)
+          have state := want_referent reads hf b.typed e4
           refine hEdge _ _ _ _ (atomic_good (place_rootless hp) ?_ state (b.clean reads hf))
           split at guard_
           · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_

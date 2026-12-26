@@ -103,9 +103,16 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {bound : List (String × Owned)} {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} {pos : SPos}
 
 /-- A binding has the type the form of its statement gives it. -/
-theorem MapRead.binding (map : MapRead prm sp src f rootTy pageTy) (here : pos ∈ fnPositions f) {s0 : Tree}
+theorem MapGiven.binding (map : MapGiven prm sp src f rootTy pageTy) (here : pos ∈ fnPositions f) {s0 : Tree}
     (hs : stmtAt f.body pos = some s0) {b : String} {ty : Option σ.Ty} (mem : (b, ty) ∈ introduced prm sp src f pos s0) :
-    ∃ t, ty = some t ∧ rootTy b = some t := by
+    ∃ t, ty = some t ∧ Fixed prm sp src f b t := by
+  suffices all : ∀ rootTy pageTy, MapGiven prm sp src f rootTy pageTy → ∃ t, ty = some t ∧ rootTy b = some t by
+    obtain ⟨t, e, _⟩ := all _ _ map
+    refine ⟨t, e, fun rootTy' pageTy' map' => ?_⟩
+    obtain ⟨t', e', h⟩ := all _ _ map'
+    cases e.symm.trans e'
+    exact h
+  intro rootTy pageTy map
   refine map.given (ty, rootTy b) ?_
   unfold typeEquations
   refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(pos, s0), ?_, ?_⟩))
@@ -115,13 +122,13 @@ theorem MapRead.binding (map : MapRead prm sp src f rootTy pageTy) (here : pos �
 
 /-- A `let`'s expression is typed at the statement, and its name has the
 expression's type. -/
-theorem let_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (map : MapRead prm sp src f rootTy pageTy)
+theorem let_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (map : MapGiven prm sp src f rootTy pageTy)
     (here : pos ∈ fnPositions f) {s0 : Tree} (hs : stmtAt f.body pos = some s0) (is : s0.stmt.prod = "let_stmt")
     {w : Tree} {x : Tok} {rest : List Tree} {rhs e : Tree} (hk : s0.stmt.kids = w :: .leaf x :: rest)
     (right : s0.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) :
     Root s0.stmt ∧ beforeGuard s0 = s0.stmt ∧ Own s0.stmt e ∧ e.prod = "expr" ∧
-      ∃ ty, sp.exprTy f pos e = some ty ∧ rootTy (binderName x.text pos) = some ty := by
+      ∃ ty, sp.exprTy f pos e = some ty ∧ Fixed prm sp src f (binderName x.text pos) ty := by
   have R : Root s0.stmt := root_of (down_stmt (each_down Derived)
     (down_stmtAt (each_down Derived) (body_derived reads hf) hs))
   obtain ⟨k, x', o, shape, low⟩ := let_shape R.derived.self is right
@@ -185,7 +192,7 @@ theorem reached_whole (o : Option σ.Ty) (held : Bool) : reachedTy pageTy o held
 
 /-- A typed place that is the whole of a binding, or of its referent, has the
 type of that. -/
-theorem whole_type (map : MapRead prm sp src f rootTy pageTy) {pr : String} {y : Tok} {steps : List Tree} {b : String}
+theorem whole_type (map : MapGiven prm sp src f rootTy pageTy) {pr : String} {y : Tok} {steps : List Tree} {b : String}
     (mem : (pos, placeExpr (.node pr (.node "pbase" [.leaf y] :: steps))) ∈ typedExprs f)
     (hb : (scopeAt f pos).lookup y.text = some b) {held : Bool} (below : Below steps held []) {l : Tree} {t : Tok}
     (last : (Tree.node "pbase" [.leaf y] :: steps).getLast? = some l) (one : l.kids = [.leaf t]) :
@@ -203,7 +210,7 @@ theorem whole_type (map : MapRead prm sp src f rootTy pageTy) {pr : String} {y :
 
 /-- What a place with no step but a referent's starts from is of the type a
 reference to it refers to. -/
-theorem let_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (map : MapRead prm sp src f rootTy pageTy)
+theorem let_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (map : MapGiven prm sp src f rootTy pageTy)
     (here : pos ∈ fnPositions f) {s0 : Tree} (hs : stmtAt f.body pos = some s0) {r : String} {p : Tree}
     (from_ : FromLet s0.stmt pos r p) {y : Tok} {steps : List Tree} (hk : p.kids = .node "pbase" [.leaf y] :: steps)
     {b : String} (hb : (scopeAt f pos).lookup y.text = some b) {held : Bool} (below : Below steps held [])
@@ -211,6 +218,7 @@ theorem let_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
     startTy (rootTy b) held = (rootTy r).bind σ.referent := by
   obtain ⟨is, w, x, rest, rhs, e, ak, kids, same, right, expr, atom, refers⟩ := from_
   obtain ⟨R, whole, own, isExpr, ty, hty, hroot⟩ := let_typed reads hf map here hs is kids right expr
+  have hroot := hroot _ _ map
   rw [same] at hroot
   have listed : ∀ {e}, e ∈ typedTrees s0.stmt → (pos, e) ∈ typedExprs f := fun h =>
     Listed.typed_at here hs (by rw [whole]; exact h)
@@ -328,7 +336,7 @@ def Refers (σ : StateSetting) (f : SourceFn) (rootTy : String → Option σ.Ty)
     (root ∈ bindingRoots f ∧ rootTy root = (rootTy r).bind σ.referent)
 
 theorem within_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
-    (map : MapRead prm sp src f rootTy pageTy) : ∀ (n : Nat) (at_ : SPos) (r : String) (rp : ReferentPlace),
+    (map : MapGiven prm sp src f rootTy pageTy) : ∀ (n : Nat) (at_ : SPos) (r : String) (rp : ReferentPlace),
     referentWithin f (fnPositions f) n at_ r = some rp → r ∈ bindingRoots f → rp.path = [] → rp.run = false →
       Refers σ f rootTy rp.root r := by
   intro n
@@ -399,7 +407,7 @@ theorem within_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
 /-- The root a reference binding refers to the whole of has the type it refers
 to. -/
 theorem referent_type (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
-    (map : MapRead prm sp src f rootTy pageTy) {r root : String} (bound : r ∈ bindingRoots f)
+    (map : MapGiven prm sp src f rootTy pageTy) {r root : String} (bound : r ∈ bindingRoots f)
     (h : referentAt f pos r = some root) : Refers σ f rootTy root r := by
   unfold referentAt referentPlaceAt at h
   obtain ⟨rp, within, h⟩ := Option.bind_eq_some_iff.1 h
@@ -413,7 +421,7 @@ theorem referent_type (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
 /-- So where each binding's root and each binding's referent have the source's
 types, so has each root a reference refers to. -/
 theorem roots_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
-    (map : MapRead prm sp src f rootTy pageTy) {st : State σ}
+    (map : MapGiven prm sp src f rootTy pageTy) {st : State σ}
     (bindings : ∀ b ∈ bindingRoots f, ∀ ver, st.rootVer b = some ver → st.tyOf ver = rootTy b)
     (own : ∀ b ∈ bindingRoots f, ∀ ver, st.rootVer (referentName b) = some ver →
       st.tyOf ver = (rootTy b).bind σ.referent) :

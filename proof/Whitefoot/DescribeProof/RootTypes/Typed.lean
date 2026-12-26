@@ -22,22 +22,32 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {bound : List (String × Owned)} {f : SourceFn}
 
 /-- One map of the types of a function's bindings that meets the source's
-equations and takes the steps of its places as the rows do. -/
-structure MapRead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+equations. -/
+structure MapGiven (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty) : Prop where
   pages : PageTypes pageTy
   given : AllGiven (typeEquations prm sp src f rootTy pageTy)
+
+/-- One such map that takes the steps of the function's places as the rows
+do. -/
+structure MapRead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty) : Prop
+    extends MapGiven prm sp src f rootTy pageTy where
   selects : ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
 
 theorem map_read (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) :
     ∃ rootTy pageTy, MapRead prm sp src f rootTy pageTy := by
   obtain ⟨rootTy, pageTy, pages, given, selects⟩ := reads.places.places f hf
-  exact ⟨rootTy, pageTy, pages, given, selects⟩
+  exact ⟨rootTy, pageTy, ⟨pages, given⟩, selects⟩
+
+/-- The type of a binding that every such map gives it. -/
+def Fixed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (b : String) (ty : σ.Ty) : Prop :=
+  ∀ rootTy pageTy, MapGiven prm sp src f rootTy pageTy → rootTy b = some ty
 
 variable {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
 
 /-- An expression has the type the source fixes of it. -/
-theorem MapRead.expr (map : MapRead prm sp src f rootTy pageTy) {q : SPos} {e : Tree} (mem : (q, e) ∈ typedExprs f)
+theorem MapGiven.expr (map : MapGiven prm sp src f rootTy pageTy) {q : SPos} {e : Tree} (mem : (q, e) ∈ typedExprs f)
     {ty : Option σ.Ty} (fixed : fixedType prm sp src rootTy pageTy f q e = some ty) :
     ∃ t, ty = some t ∧ sp.exprTy f q e = some t := by
   refine map.given (ty, sp.exprTy f q e) ?_

@@ -19,7 +19,7 @@ open _root_.Kernel.DescribeProof.Formed (Rootless rootless_append rootless_nil r
   Plain plain_append plain_nil plain_cons place_rootless atom_rootless target_rootless expr_rootless testKind_cases)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
-  {bound : List (String × Owned)} {f : SourceFn} {rootTy : String → Option σ.Ty} {P : Prop} {rd : ActReads σ}
+  {bound : List (String × Owned)} {f : SourceFn} {P : Prop} {rd : ActReads σ}
   {B : String → Option σ.Ty} {W : String → σ.Ty → Prop} {s : Tree} {st : State σ} {pt : SourcePt}
 
 /-- The name phase 0 of a statement gives the result of its call. -/
@@ -29,20 +29,23 @@ def takenName (pos : SPos) : String := (fun tag : String => s!"{pos}.0 {tag}") "
 the call returns. -/
 structure Returned (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (pos : SPos) (st : State σ) :
     Prop where
-  outcome : s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∃ dc, declaredCall? prm sp src e = some dc ∧
+  outcome : (testKind? s).getD s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∃ dc, declaredCall? prm sp src e = some dc ∧
     valueTy st (takenName pos) = some dc.decl.resultTy
   scrutinee : (testKind? s).getD s.prod = "match_stmt" → ∃ c dc, (matched s).kids.find? (·.prod == "expr") = some c ∧
     declaredCall? prm sp src c = some dc ∧ valueTy st (takenName pos) = some dc.decl.resultTy
 
+/-- What the row of a statement's tree `s` works from, at a state with the
+types `W` allows: `B` gives the types of the names it reads where it evaluates
+an expression (`P`). -/
 structure RowAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
-    (rootTy : String → Option σ.Ty) (pt : SourcePt) (P : Prop) (rd : ActReads σ) (B : String → Option σ.Ty)
+    (pt : SourcePt) (P : Prop) (rd : ActReads σ) (B : String → Option σ.Ty)
     (W : String → σ.Ty → Prop) (s : Tree) (st : State σ) : Prop where
-  types : RowTypes prm sp src f rootTy pt.pos P rd B s
+  types : RowTypes prm sp src f pt.pos P rd B s
   now : pt.phase = 0 → P
   rooted : P → ∀ t, WF t → Typed W t → Rooted rd B t
   wf : WF st
   typed : Typed W st
-  sub : ∀ r ty, Clean σ f rootTy r ty → W r ty
+  sub : ∀ r ty, Clean prm sp src f r ty → W r ty
   self : s.stmt = s
   returned : pt.phase = 1 → Returned prm sp src s pt.pos st
 
@@ -114,25 +117,25 @@ section Arms
 variable (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
 include reads hf
 
-theorem Bound.clean {r : String} {ty : σ.Ty} (b : Bound f rootTy r ty) : Clean σ f rootTy r ty :=
+theorem Bound.clean {r : String} {ty : σ.Ty} (b : Bound prm sp src f r ty) : Clean prm sp src f r ty :=
   want_binding reads hf b.root b.typed
 
 theorem machine_clean {w : String} (hw : w ∈ machineWords) (q : SPos) (ty : σ.Ty) :
-    Clean σ f rootTy (binderName w q) ty := want_machine reads hf ⟨w, hw, q, rfl⟩ ty
+    Clean prm sp src f (binderName w q) ty := want_machine reads hf ⟨w, hw, q, rfl⟩ ty
 
-theorem Bound.apart {r w : String} {ty : σ.Ty} (b : Bound f rootTy r ty) (hw : w ∈ machineWords) (q : SPos) :
+theorem Bound.apart {r w : String} {ty : σ.Ty} (b : Bound prm sp src f r ty) (hw : w ∈ machineWords) (q : SPos) :
     r ≠ binderName w q := fun e => machine_no_binding reads hf ⟨w, hw, q, rfl⟩ (e ▸ b.root)
 
 include laws
 
 /-- The arms of a match on a call's result. -/
-theorem result_arm (types : RowTypes prm sp src f rootTy pt.pos P rd B s)
+theorem result_arm (types : RowTypes prm sp src f pt.pos P rd B s)
     (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     (found : (matched s).kids.find? (·.prod == "expr") = some c) {dc : DeclaredCall σ}
     (called : declaredCall? prm sp src c = some dc) {v : String} {t : State σ} (w : WF t)
     (val : valueTy t v = some dc.decl.resultTy) {steps : List (Act σ)}
     (made : ArmStep s pt.pos v (some (.value (binderName "%scrutinee" pt.pos) v)) steps) {p : Prop} :
-    Good p (Clean σ f rootTy) t steps := by
+    Good p (Clean prm sp src f) t steps := by
   refine held_steps (acts := []) laws w rootless_nil (machine_clean reads hf (by decide) _) made
     fun _ k a hk b hb tk rest kids => ?_
   obtain ⟨ty, u, ev, path, root⟩ := types.arms kind c found k a hk b hb
@@ -149,18 +152,18 @@ theorem result_arm (types : RowTypes prm sp src f rootTy pt.pos P rd B s)
     rw [none_]
   rw [same] at ev
   rw [none_] at root
-  have root : Bound f rootTy (binderName b.2 (pt.pos ++ [k])) u := root
+  have root : Bound prm sp src f (binderName b.2 (pt.pos ++ [k])) u := root
   rw [kids] at path
   exact ⟨ty, u, val.trans (congrArg some (ev.decl called)), path, root.clean reads hf, root.apart reads hf (by decide) _⟩
 
 /-- The arms of a match on what its row evaluates. -/
-theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
+theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
     (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     (found : (matched s).kids.find? (·.prod == "expr") = some c) {fuel : Nat} {name v : String} {acts after : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr c) = some (acts, v))
     (last : after = (acts.drop (acts.length - 1)).filter writesRoot) {steps : List (Act σ)}
     (made : ArmStep s pt.pos v (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pt.pos) v c) steps) {p : Prop} :
-    Good p (Clean σ f rootTy) st (acts.take (acts.length - after.length) ++ steps ++ after) := by
+    Good p (Clean prm sp src f) st (acts.take (acts.length - after.length) ++ steps ++ after) := by
   have quiet := expr_rootless h
   have rooted := X.rooted now st X.wf X.typed
   have split_ : ∃ pre, acts.take (acts.length - after.length) = pre ∧ acts = pre ++ after := by
@@ -202,7 +205,7 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
           rw [e]
           rfl
       rw [none'] at root
-      have root : Bound f rootTy (binderName b.2 (pt.pos ++ [k])) u := root
+      have root : Bound prm sp src f (binderName b.2 (pt.pos ++ [k])) u := root
       rw [kids] at path
       exact ⟨ty, u, ev.value laws now h X.wf rooted formed, path, root.clean reads hf, root.apart reads hf (by decide) _⟩
     · have is : (∃ w, (dispatchedExpr c).kids = [.node "atom" [.leaf w, pl]]) ∨
@@ -213,8 +216,8 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
           ∀ b ∈ armBinders a, ∃ ty u, rd.exprTy (dispatchedExpr c) = some ty ∧ PlaceTyped rd B pl (some ty) ∧
             pathTy σ ty [.payload tk.text b.1] = some u ∧
             if (scrutineeThrough? c).isSome then
-              ∃ r, sp.refOf u = some r ∧ Bound f rootTy (binderName b.2 (pt.pos ++ [k])) r
-            else Bound f rootTy (binderName b.2 (pt.pos ++ [k])) u := by
+              ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName b.2 (pt.pos ++ [k])) r
+            else Bound prm sp src f (binderName b.2 (pt.pos ++ [k])) u := by
         intro k a hk tk rest kids' b hb
         obtain ⟨ty, u, ev, path, root⟩ := X.types.arms kind c found k a hk b hb
         rw [kids'] at path
@@ -301,7 +304,7 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
           obtain ⟨b, hb, name', take, ver, pay, rfl⟩ := each l mem
           obtain ⟨ty, u, _, typed, path, root⟩ := placed k a hk tk rest kids' b hb
           rw [byRef] at root
-          have root : Bound f rootTy (binderName b.2 (pt.pos ++ [k])) u := root
+          have root : Bound prm sp src f (binderName b.2 (pt.pos ++ [k])) u := root
           exact ⟨name', take, _, b.2, _, ver, ty, u, rfl, readOf _ _ _ _ pay, rfl, typed, path, root.clean reads hf⟩
         | true =>
           have referOf := refer byRef

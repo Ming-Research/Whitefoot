@@ -176,6 +176,20 @@ theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {
 
 /-! ## Acts of one row -/
 
+theorem toList_rootless {α : Type} {o : Option α} {F : α → Act σ} (h : ∀ x, Formed.rooting (F x) = false) :
+    Rootless (o.toList.map F) := fun a mem => by
+  obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
+  exact h x
+
+theorem list_rootless {α : Type} {l : List α} {F : α → Act σ} (h : ∀ x, Formed.rooting (F x) = false) :
+    Rootless (l.map F) := fun a mem => by
+  obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
+  exact h x
+
+theorem no_passes {a : SPos × Nat} : ¬Passes (some (a, [])) := fun ⟨_, e, ne⟩ => by
+  cases e
+  exact ne rfl
+
 theorem silent_good (plain : Plain acts) (h : Silent acts) : Good p C s acts := good_of plain fun _ => silent_wanted h
 
 theorem binder_good {x y n : String} {b : Bool} : Good p C s [.binder x y b n] :=

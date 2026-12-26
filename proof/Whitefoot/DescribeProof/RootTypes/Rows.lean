@@ -20,9 +20,10 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {q pos : SPos} {m : PartMove} {P : Prop} {rd : ActReads σ}
 
 /-- The source gives the binding `r` of the function the type `ty`. -/
-structure Bound (f : SourceFn) (rootTy : String → Option σ.Ty) (r : String) (ty : σ.Ty) : Prop where
+structure Bound (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (r : String) (ty : σ.Ty) :
+    Prop where
   root : r ∈ bindingRoots f
-  typed : rootTy r = some ty
+  typed : Fixed prm sp src f r ty
 
 /-- The row reads the expression `e` with the type `ty`, which is its callee's
 declared result where it is a call of a function a declaration names. -/
@@ -210,43 +211,43 @@ theorem Back.inner (b : Back s0 m s) {n : String} {k e : Tree} (atom : k.prod �
     (h : k.kids.find? (·.prod == n) = some e) : (m.written k).kids.find? (·.prod == n) = some (m.written e) := by
   rw [kids_back atom callee, find_back b.atoms, h] <;> rfl
 
-/-- What the source says of the statement a row carries out. `rootTy` gives
-each binding's type and `B` the type of each name the row reads. -/
+/-- What the source says of the statement a row carries out. `B` gives the
+type of each name the row reads. -/
 structure RowTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
-    (rootTy : String → Option σ.Ty) (pos : SPos) (P : Prop) (rd : ActReads σ) (B : String → Option σ.Ty) (s : Tree) :
+    (pos : SPos) (P : Prop) (rd : ActReads σ) (B : String → Option σ.Ty) (s : Tree) :
     Prop where
   lets : s.prod = "let_stmt" → ∀ k x rest rhs e, s.kids = k :: .leaf x :: rest →
     s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs → rhs.kids.find? (·.prod == "expr") = some e →
-    ∃ ty, Evals prm sp src P rd B e ty ∧ Bound f rootTy (binderName x.text pos) ty
+    ∃ ty, Evals prm sp src P rd B e ty ∧ Bound prm sp src f (binderName x.text pos) ty
   outcome : s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∃ ty x u, Evals prm sp src P rd B e ty ∧
-    bindsAfter s = [x] ∧ pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound f rootTy (binderName x pos) u
+    bindsAfter s = [x] ∧ pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound prm sp src f (binderName x pos) u
   listed : s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ c g as, s.kids.find? (·.prod == "call") = some c →
     callOf prm src (.node "expr" [c]) = some (g, as) → ∀ r x, (r, x) ∈ g.results.zip (bindsAfter s) →
       ∃ ty u, Evals prm sp src P rd B (.node "expr" [c]) ty ∧ pathTy σ ty [.field r] = some u ∧
-        Bound f rootTy (binderName x pos) u
+        Bound prm sp src f (binderName x pos) u
   parts : s.prod = "let_stmt" → ∀ p, s.kids.find? (·.prod == "place") = some p →
     ∀ fb ∈ (s.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids, ∀ fld y b,
       fb.kids = [.leaf fld, y, .leaf b] → ∃ t u, (P → PlaceTyped rd B p (some t)) ∧ pathTy σ t [.field fld.text] = some u ∧
-        Bound f rootTy (binderName b.text pos) u
+        Bound prm sp src f (binderName b.text pos) u
   gives : s.prod = "give_stmt" → ∀ q x e, enclosingInit f.body pos = some (q, x) →
     s.kids.find? (·.prod == "expr") = some e →
-    ∃ ty, Evals prm sp src P rd B e ty ∧ Bound f rootTy (binderName x q) ty
+    ∃ ty, Evals prm sp src P rd B e ty ∧ Bound prm sp src f (binderName x q) ty
   arms : (testKind? s).getD s.prod = "match_stmt" → ∀ c, (matched s).kids.find? (·.prod == "expr") = some c →
     ∀ k arm, (armsOf s)[k]? = some arm → ∀ p ∈ armBinders arm, ∃ ty u, Evals prm sp src P rd B (dispatchedExpr c) ty ∧
       pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
-      if (scrutineeThrough? c).isSome then ∃ r, sp.refOf u = some r ∧ Bound f rootTy (binderName p.2 (pos ++ [k])) r
-      else Bound f rootTy (binderName p.2 (pos ++ [k])) u
+      if (scrutineeThrough? c).isSome then ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
+      else Bound prm sp src f (binderName p.2 (pos ++ [k])) u
   dispatch : (testKind? s).getD s.prod = "match_stmt" → ∀ c, (matched s).kids.find? (·.prod == "expr") = some c →
     ∀ p, scrutineeThrough? c = some p → p.prod = "place"
   counted : s.prod = "for_stmt" → ∀ b lo hi x, s.kids.find? (·.prod == "for_binding") = some b →
     b.kids.filter (·.prod == "atom") = [lo, hi] → bindsIn s 0 = [x] →
     ∃ t u, (P → AtomTyped rd B lo ∧ AtomTyped rd B hi) ∧ rd.exprTy (atomExpr lo) = some t ∧
       rd.exprTy (atomExpr hi) = some u ∧
-      Bound f rootTy (hiddenName "lower" pos) t ∧ Bound f rootTy (hiddenName "upper" pos) u ∧
-      Bound f rootTy (binderName x (pos ++ [0])) t
+      Bound prm sp src f (hiddenName "lower" pos) t ∧ Bound prm sp src f (hiddenName "upper" pos) u ∧
+      Bound prm sp src f (binderName x (pos ++ [0])) t
   atomic : s.prod = "atomic_stmt" → ∀ x p, atomicTargets s = [(x, p)] → ∃ hty sty rty,
     rd.exprTy (placeExpr p) = some hty ∧ sp.stateOf hty = some sty ∧ sp.refOf sty = some rty ∧
-      Bound f rootTy (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty
+      Bound prm sp src f (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty
 
 section Row
 
@@ -286,14 +287,14 @@ include here hs b w
 theorem back_lets (is : s.prod = "let_stmt") {k : Tree} {x : Tok} {rest : List Tree} {rhs e : Tree}
     (hk : s.kids = k :: .leaf x :: rest) (right : s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) :
-    ∃ ty, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ Bound f rootTy (binderName x.text pos) ty := by
+    ∃ ty, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ Bound prm sp src f (binderName x.text pos) ty := by
   have is0 : s0.stmt.prod = "let_stmt" := b.prod.symm.trans is
   have isRhs := found_prod right
   have right0 := b.find right
   have expr0 := b.inner (by rw [isRhs]; decide) (by rw [isRhs]; decide) expr
   have kids0 : s0.stmt.kids = m.written k :: .leaf x :: rest.map m.written := by
     rw [b.kids, hk, List.map_cons, List.map_cons, written_leaf]
-  obtain ⟨R, _, own, isExpr, ty, typed, root⟩ := let_typed reads hf map here hs is0 kids0 right0 expr0
+  obtain ⟨R, _, own, isExpr, ty, typed, root⟩ := let_typed reads hf map.toMapGiven here hs is0 kids0 right0 expr0
   have mem := own_expr reads hf here hs (by rw [is0]; decide) (by rw [is0]; decide) own isExpr
   refine ⟨ty, evals reads laws hf map w mem typed, ?_, root⟩
   obtain ⟨k', x', o, shape, _, _, binds⟩ := name_after R is0 (List.mem_of_find?_eq_some right0)
@@ -311,7 +312,7 @@ theorem back_lets (is : s.prod = "let_stmt") {k : Tree} {x : Tok} {rest : List T
 
 theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = some e) :
     ∃ ty x u, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ bindsAfter s = [x] ∧
-      pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound f rootTy (binderName x pos) u := by
+      pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound prm sp src f (binderName x pos) u := by
   have is0 : s0.stmt.prod = "let_stmt" := b.prod.symm.trans is
   obtain ⟨rhs, right, expr⟩ := Option.bind_eq_some_iff.1 h
   have isRhs := found_prod right
@@ -354,7 +355,7 @@ theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = 
 
 theorem back_gives (is : s.prod = "give_stmt") {q : SPos} {x : String} {e : Tree}
     (init : enclosingInit f.body pos = some (q, x)) (expr : s.kids.find? (·.prod == "expr") = some e) :
-    ∃ ty, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ Bound f rootTy (binderName x q) ty := by
+    ∃ ty, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ Bound prm sp src f (binderName x q) ty := by
   have is0 : s0.stmt.prod = "give_stmt" := b.prod.symm.trans is
   have expr0 := b.find expr
   have R := root_of (stmt_derived reads hf hs)
@@ -415,7 +416,7 @@ theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "
     (found : s.kids.find? (·.prod == "call") = some c) (called : callOf prm src (.node "expr" [c]) = some (g, as))
     {r x : String} (mem : (r, x) ∈ g.results.zip (bindsAfter s)) :
     ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (.node "expr" [c]) ty ∧ pathTy σ ty [.field r] = some u ∧
-      Bound f rootTy (binderName x pos) u := by
+      Bound prm sp src f (binderName x pos) u := by
   have is0 : s0.stmt.prod = "let_stmt" := b.prod.symm.trans is
   have R := root_of (stmt_derived reads hf hs)
   have found0 := b.find found
@@ -580,8 +581,8 @@ theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (dispatchedExpr c) ty ∧
       pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
       if (scrutineeThrough? c).isSome then
-        ∃ r, sp.refOf u = some r ∧ Bound f rootTy (binderName p.2 (pos ++ [k])) r
-      else Bound f rootTy (binderName p.2 (pos ++ [k])) u := by
+        ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
+      else Bound prm sp src f (binderName p.2 (pos ++ [k])) u := by
   have kind := matched_kind kind
   have R := root_of (stmt_derived reads hf hs)
   obtain ⟨plain, other, node, plain0, prod, kids, only⟩ := matched_back b R kind
@@ -698,8 +699,8 @@ theorem back_counted (is : s.prod = "for_stmt") {fb lo hi : Tree} {x : String}
     (one : bindsIn s 0 = [x]) :
     ∃ t u, (P → AtomTyped rd (nameTy sp f pos m rootTy) lo ∧ AtomTyped rd (nameTy sp f pos m rootTy) hi) ∧
       rd.exprTy (atomExpr lo) = some t ∧ rd.exprTy (atomExpr hi) = some u ∧
-      Bound f rootTy (hiddenName "lower" pos) t ∧ Bound f rootTy (hiddenName "upper" pos) u ∧
-      Bound f rootTy (binderName x (pos ++ [0])) t := by
+      Bound prm sp src f (hiddenName "lower" pos) t ∧ Bound prm sp src f (hiddenName "upper" pos) u ∧
+      Bound prm sp src f (binderName x (pos ++ [0])) t := by
   obtain ⟨same, eq⟩ := same_back b (.inl is)
   have R := root_of (stmt_derived reads hf hs)
   have found0 : s0.stmt.kids.find? (·.prod == "for_binding") = some fb := by rw [eq]; exact found
@@ -730,7 +731,7 @@ theorem back_counted (is : s.prod = "for_stmt") {fb lo hi : Tree} {x : String}
   have ask : ∀ {r : String} {ty : Option σ.Ty}, (r, ty) ∈
       (bindsIn s0 0).map (fun x => (binderName x (pos ++ [0]), operandTy sp f pos lo)) ++
         [(hiddenName "lower" pos, operandTy sp f pos lo), (hiddenName "upper" pos, operandTy sp f pos hi)] →
-      ∃ t, ty = some t ∧ rootTy r = some t := fun mem => map.binding here hs (by
+      ∃ t, ty = some t ∧ Fixed prm sp src f r t := fun mem => map.binding here hs (by
     unfold introduced
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
     rw [is0, found0]
@@ -770,7 +771,7 @@ theorem back_counted (is : s.prod = "for_stmt") {fb lo hi : Tree} {x : String}
 omit laws hf in
 theorem back_atomic (is : s.prod = "atomic_stmt") {x : String} {p : Tree} (one : atomicTargets s = [(x, p)]) :
     ∃ hty sty rty, rd.exprTy (placeExpr p) = some hty ∧ sp.stateOf hty = some sty ∧ sp.refOf sty = some rty ∧
-      Bound f rootTy (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty := by
+      Bound prm sp src f (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty := by
   obtain ⟨same, eq⟩ := same_back b (.inr is)
   have is0 : s0.stmt.prod = "atomic_stmt" := by rw [eq]; exact is
   have one0 : atomicTargets s0 = [(x, p)] := by
@@ -807,7 +808,7 @@ theorem back_atomic (is : s.prod = "atomic_stmt") {x : String} {p : Tree} (one :
 
 /-- What the source says of a statement that destructures no place. -/
 theorem types_apart (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place") :
-    RowTypes prm sp src f rootTy pos P rd (nameTy sp f pos m rootTy) s where
+    RowTypes prm sp src f pos P rd (nameTy sp f pos m rootTy) s where
   lets is _ _ _ _ _ hk right expr := back_lets reads laws hf map here hs b w is hk right expr
   outcome is _ h := back_outcome reads laws hf map here hs b w is h
   listed is list _ _ _ found called _ _ mem := back_listed reads laws hf map here hs b w is list found called mem
@@ -827,7 +828,7 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
     (place : p.prod = "place") (is : s.prod = "let_stmt")
     (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then p' else k) (place' : p'.prod = "place")
     (typed : ∀ t u fld, sp.exprTy f pos (placeExpr p) = some t → pathTy σ t [.field fld] = some u → P →
-      PlaceTyped rd B p' (some t)) : RowTypes prm sp src f rootTy pos P rd B s := by
+      PlaceTyped rd B p' (some t)) : RowTypes prm sp src f pos P rd B s := by
   have R := root_of (stmt_derived reads hf hs)
   have alone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" →
       s0.stmt.kids.find? (·.prod == n) = none := fun hn ne =>
@@ -951,7 +952,7 @@ theorem place_back {p p' : Tree} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ 
 
 omit b in
 /-- What the source says of a statement a row carries out as it stands. -/
-theorem types_plain (none_ : m.held = []) : RowTypes prm sp src f rootTy pos P rd (nameTy sp f pos m rootTy) s0.stmt := by
+theorem types_plain (none_ : m.held = []) : RowTypes prm sp src f pos P rd (nameTy sp f pos m rootTy) s0.stmt := by
   have same := written_none none_
   by_cases apart : s0.stmt.prod = "let_stmt" ∧ ∃ p ∈ s0.stmt.kids, p.prod = "place"
   · obtain ⟨is0, p, mem, place⟩ := apart
@@ -967,7 +968,7 @@ theorem types_plain (none_ : m.held = []) : RowTypes prm sp src f rootTy pos P r
 omit b in
 /-- What the source says of the statement a second row carries out. -/
 theorem types_second {scope : List (String × String)} (moves : partMove? scope s0.stmt = some m) :
-    RowTypes prm sp src f rootTy pos P rd (nameTy sp f pos m rootTy) m.stmt := by
+    RowTypes prm sp src f pos P rd (nameTy sp f pos m rootTy) m.stmt := by
   have R := root_of (stmt_derived reads hf hs)
   have all : ∀ e ∈ rowExprs s0.stmt, Written e := fun e he => row_written R he
   obtain ⟨e, he, a, ha, moved⟩ := partMove_moves moves

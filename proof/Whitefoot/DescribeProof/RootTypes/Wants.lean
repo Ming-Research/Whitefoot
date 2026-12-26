@@ -192,26 +192,27 @@ theorem slots_held {phase : Nat} {m : PartMove} (h : m ∈ slotsAt prm src f pos
 variable {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
 
 /-- What every point wants of the type of a root that is no slot. -/
-structure Clean (σ : StateSetting) (f : SourceFn) (rootTy : String → Option σ.Ty) (r : String) (ty : σ.Ty) : Prop where
-  binding : r ∈ bindingRoots f → rootTy r = some ty
-  referent : ∀ b ∈ bindingRoots f, r = referentName b → (rootTy b).bind σ.referent = some ty
+structure Clean (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (r : String) (ty : σ.Ty) :
+    Prop where
+  binding : r ∈ bindingRoots f → Fixed prm sp src f r ty
+  referent : ∀ b ∈ bindingRoots f, r = referentName b → ∃ t, Fixed prm sp src f b t ∧ σ.referent t = some ty
   kind : Kinds f r
   slot : ¬Slot r
 
 /-- What a point wants of the type of a root. -/
-structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
-    (rootTy : String → Option σ.Ty) (pos : SPos) (phase : Nat) (r : String) (ty : σ.Ty) : Prop where
-  binding : r ∈ bindingRoots f → rootTy r = some ty
-  referent : ∀ b ∈ bindingRoots f, r = referentName b → (rootTy b).bind σ.referent = some ty
+structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat)
+    (r : String) (ty : σ.Ty) : Prop where
+  binding : r ∈ bindingRoots f → Fixed prm sp src f r ty
+  referent : ∀ b ∈ bindingRoots f, r = referentName b → ∃ t, Fixed prm sp src f b t ∧ σ.referent t = some ty
   kind : ¬Slot r → Kinds f r
   slot : Slot r → ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos ∧
     ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty)
 
-theorem Clean.want {r : String} {ty : σ.Ty} (h : Clean σ f rootTy r ty) (pos : SPos) (phase : Nat) :
-    Want prm sp src f rootTy pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot⟩
+theorem Clean.want {r : String} {ty : σ.Ty} (h : Clean prm sp src f r ty) (pos : SPos) (phase : Nat) :
+    Want prm sp src f pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot⟩
 
-theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f rootTy pos phase r ty)
-    (stays : r ∉ goneAt prm src f pos phase) : Clean σ f rootTy r ty ∨
+theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f pos phase r ty)
+    (stays : r ∉ goneAt prm src f pos phase) : Clean prm sp src f r ty ∨
       leavingSlots prm src f pos phase = false ∧ slotsAt prm src f pos phase ≠ [] := by
   by_cases s : Slot r
   · obtain ⟨m, hm, x, hx, e, _⟩ := h.slot s
@@ -229,19 +230,20 @@ theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f
 /-- Where every root has a type the point wants, the roots have the source's
 types. -/
 theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
-    (map : MapRead prm sp src f rootTy pageTy) {phase : Nat} {st : State σ} (w : WF st)
-    (typed : Typed (Want prm sp src f rootTy pos phase) st) : RootsTyped prm sp src f rootTy pos phase st := by
+    (map : MapGiven prm sp src f rootTy pageTy) {phase : Nat} {st : State σ} (w : WF st)
+    (typed : Typed (Want prm sp src f pos phase) st) : RootsTyped prm sp src f rootTy pos phase st := by
   have at_ : ∀ {r ver : String}, st.rootVer r = some ver → ∃ ty, st.tyOf ver = some ty ∧
-      Want prm sp src f rootTy pos phase r ty := fun hv => by
+      Want prm sp src f pos phase r ty := fun hv => by
     obtain ⟨ty, ht⟩ := Writes.version_typed w hv
     exact ⟨ty, ht, typed _ ty (rootAt_some hv ht)⟩
   have bindings : ∀ b ∈ bindingRoots f, ∀ ver, st.rootVer b = some ver → st.tyOf ver = rootTy b := by
     intro b hb ver hv
     obtain ⟨ty, ht, want⟩ := at_ hv
-    rw [ht, want.binding hb]
+    rw [ht, want.binding hb _ _ map]
   refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun m hm x hx mem ver hv => ?_⟩
   · obtain ⟨ty, ht, want⟩ := at_ hv
-    rw [ht, want.referent b hb rfl]
+    obtain ⟨t, fixed, refers⟩ := want.referent b hb rfl
+    rw [ht, fixed _ _ map, Option.bind_some, refers]
   · obtain ⟨ty, ht, want⟩ := at_ hv
     have number := held_numbered reads hf hm
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
@@ -256,35 +258,36 @@ variable {phase : Nat} {r : String} {ty : σ.Ty}
 
 /-- A binding's root is to have the type the source gives the binding. -/
 theorem want_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (hb : r ∈ bindingRoots f)
-    (h : rootTy r = some ty) : Clean σ f rootTy r ty :=
+    (h : Fixed prm sp src f r ty) : Clean prm sp src f r ty :=
   ⟨fun _ => h, fun b _ e => absurd e (binding_no_referent reads hf hb b), .inl hb, fun s => slot_no_binding reads hf s hb⟩
 
 /-- A binding's referent is to have the type the binding refers to. -/
-theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {b : String}
-    (h : (rootTy b).bind σ.referent = some ty) : Clean σ f rootTy (referentName b) ty := by
+theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {b : String} {t : σ.Ty}
+    (fixed : Fixed prm sp src f b t) (h : σ.referent t = some ty) : Clean prm sp src f (referentName b) ty := by
   refine ⟨fun hb => absurd rfl (binding_no_referent reads hf hb b), fun b' _ e => ?_, .inr (.inl ⟨b, rfl⟩),
     fun s => absurd rfl (slot_no_referent s)⟩
   have same : some b = some b' := by rw [← referent_own b, e, referent_own]
   cases same
-  exact h
+  exact ⟨t, fixed, h⟩
 
 /-- The machine's own roots may have any type. -/
 theorem want_machine (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (m : Machine r) (ty : σ.Ty) :
-    Clean σ f rootTy r ty :=
+    Clean prm sp src f r ty :=
   ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun _ _ e => absurd e (machine_no_referent m), .inr (.inr m),
     machine_no_slot m⟩
 
 /-- The roots a function's state begins with have the types its entry states. -/
 theorem want_entry (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
-    (map : MapRead prm sp src f rootTy pageTy) {sig : EntrySig σ} (entry : sp.entry f = some sig)
-    (formed : sig.formed = true) (h : rootAt (stateAtEntry σ sig) r = some ty) : Clean σ f rootTy r ty := by
+    {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    (formed : sig.formed = true) (h : rootAt (stateAtEntry σ sig) r = some ty) : Clean prm sp src f r ty := by
   obtain ⟨p, hp, h⟩ := rootAt_entry laws formed h
   have param : p.1 ∈ bindingRoots f := by
     obtain ⟨sig', entry', _, names, _⟩ := reads.entry f hf
     rw [entry] at entry'
     cases entry'
     exact List.mem_append_left _ (by rw [← names]; exact List.mem_map.2 ⟨p, hp, rfl⟩)
-  have typed : rootTy p.1 = some p.2.1 := by
+  have typed : Fixed prm sp src f p.1 p.2.1 := by
+    intro rootTy pageTy map
     obtain ⟨t, e, h⟩ := map.given (some p.2.1, rootTy p.1) (by
       unfold typeEquations
       refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨p, ?_, rfl⟩))
@@ -293,8 +296,6 @@ theorem want_entry (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     exact (show rootTy p.1 = some t from h).trans (show some p.2.1 = some t from e).symm
   rcases h with ⟨rfl, rfl⟩ | ⟨_, rfl, refers⟩
   · exact want_binding reads hf param typed
-  · refine want_referent reads hf ?_
-    rw [typed]
-    exact refers
+  · exact want_referent reads hf typed refers
 
 end Kernel.DescribeProof.RootTypes
