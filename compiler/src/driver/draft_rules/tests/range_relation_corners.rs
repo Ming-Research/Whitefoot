@@ -114,23 +114,29 @@ fn a_guard_the_bounds_derive_holds() {
 
 /// [OP-17, DER-1] A relation enters the problem with its negations moved to
 /// its atoms, so a query under two of them is positive and its Domain cell
-/// derives it.
+/// derives it: the denial of a conjunction holds where one member fails, and
+/// that of a disjunction only where both do.
 #[test]
 fn a_query_under_two_negations_is_derived_by_its_cell() {
     let plain = "x: u64, b: u64, c: u64";
     let clauses = "v: &[u64], b: u64, c: u64";
     let small = format!("{EACH}: v^[k] <= 9_u64");
+    let either = |x: &str| format!("bnot(band(bnot({x} +defined b), 4_u64 < c))");
+    let both = |x: &str| format!("bnot(bor(bnot({x} +defined b), 4_u64 < c))");
+    let each = |relation: String| format!("{EACH}: {relation}");
+    let (x, element) = ("x <= 9_u64", small.as_str());
+    let (b, c) = ("b <= 9_u64", "c <= 4_u64");
     assert_judged(&[
-        (
-            "plain: a query under two negations",
-            from(plain, &["x <= 9_u64", "b <= 9_u64"], "bnot(band(bnot(x +defined b), 4_u64 < c))"),
-            None,
-        ),
-        (
-            "a query under two negations",
-            from(clauses, &[&small, "b <= 9_u64"], &format!("{EACH}: bnot(band(bnot(v^[k] +defined b), 4_u64 < c))")),
-            None,
-        ),
+        ("plain: a conjunction denied", from(plain, &[x, b], &either("x")), None),
+        ("plain: a conjunction denied, no bound", from(plain, &[x], &either("x")), REFUSED),
+        ("plain: a disjunction denied", from(plain, &[x, b, c], &both("x")), None),
+        ("plain: a disjunction denied, the query alone", from(plain, &[x, b], &both("x")), REFUSED),
+        ("plain: a disjunction denied, the comparison alone", from(plain, &[x, c], &both("x")), REFUSED),
+        ("a conjunction denied", from(clauses, &[element, b], &each(either("v^[k]"))), None),
+        ("a conjunction denied, no bound", from(clauses, &[element], &each(either("v^[k]"))), REFUSED),
+        ("a disjunction denied", from(clauses, &[element, b, c], &each(both("v^[k]"))), None),
+        ("a disjunction denied, the query alone", from(clauses, &[element, b], &each(both("v^[k]"))), REFUSED),
+        ("a disjunction denied, the comparison alone", from(clauses, &[element, c], &each(both("v^[k]"))), REFUSED),
     ]);
 }
 
