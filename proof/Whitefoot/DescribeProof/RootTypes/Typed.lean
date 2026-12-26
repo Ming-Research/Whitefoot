@@ -445,13 +445,22 @@ theorem measured_place (reads : StateReading src prm sp bound) (laws : StateLaws
       run_element reads laws hf map typed hk hb no range reach forms as offset borrow refers hu
     refine measured_untyped kids word sel as2 ?_ below
     rw [hk] at last
+    have ends : (next :: more).getLast? = some m := by
+      have parts : Tree.node "pbase" [.leaf x] :: (above ++ s :: next :: more) =
+          (Tree.node "pbase" [.leaf x] :: (above ++ [s])) ++ (next :: more) := by simp
+      rw [parts, List.getLast?_append] at last
+      cases found : (next :: more).getLast? with
+      | none => exact absurd (List.getLast?_eq_none_iff.1 found) (List.cons_ne_nil _ _)
+      | some z =>
+        rw [found] at last
+        exact last
     cases more with
     | nil =>
-      have is : next = m := by simpa using last
+      have is : next = m := Option.some.inj ends
       obtain ⟨_, _, _, hn⟩ := index_kids sub
       rw [is, kids] at hn
       cases hn
-    | cons a more => simpa [List.getLast?_append] using last
+    | cons a more => simpa using ends
 
 end Place
 
@@ -593,7 +602,7 @@ theorem written_place (none_ : ∀ t : Tree, m.written t = t) (held : m.held = [
     refine place_typed reads laws hf map w mem (fun _ _ _ => by rw [none_]; exact mem) fun _ _ _ => ?_
     rw [none_]
     cases p with
-    | leaf _ => cases is
+    | leaf _ => exact absurd (show "" = "place" from is) (by decide)
     | node pr ks => rw [fixed_place, measured, ite_eq_right (by decide)]
 
 omit laws map w in
