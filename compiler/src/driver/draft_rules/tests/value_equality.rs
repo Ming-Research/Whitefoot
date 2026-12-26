@@ -168,13 +168,12 @@ fn a_struct_s_equality_is_its_fields_whatever_their_length() {
     assert_programs(programs);
 }
 
-/// `Wide`, a struct of 4097 integers in nested structs.
+/// `Wide`, a struct of 4097 parts, all but one in arrays of 512, each short
+/// enough to be listed [REL-1]. The active checker runs first and closes over
+/// scalar fields pair by pair, which 4097 of them are too many for.
 fn wide() -> String {
-    let mut text = "struct Manya {\n  left: u64;\n  right: u64;\n}\n\n".to_owned();
-    for (below, level) in ('a'..='k').zip('b'..='l') {
-        text.push_str(&format!("struct Many{level} {{\n  left: Many{below};\n  right: Many{below};\n}}\n\n"));
-    }
-    text + "struct Wide {\n  many: Manyl;\n  last: u64;\n}\n\n"
+    let runs = ('a'..='h').map(|name| format!("  run{name}: Array<u8, 512>;\n")).collect::<String>();
+    format!("struct Wide {{\n{runs}  last: u64;\n}}\n\n")
 }
 
 /// `need`, whose requirement over two values of `ty` is `relation`.

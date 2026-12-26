@@ -282,16 +282,16 @@ now no equality type and fails condition 2 (site test
 A product whose constant factor is a const generic the instance does not
 fix, `n * x` at a generic function's symbolic instance, is a product
 REL-2 admits [MSR-6], but no integer coefficient of an affine sum states
-`n`. It stops at the limit `SymbolicFactor`, so the active outcome stands,
-and at an instance that fixes `n` it forms scaled by that value (site test
-`a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit`). It was
+`n`. It stopped at the limit `SymbolicFactor` until item 1955. It is now one
+term, the same in every order of its factors, and at an instance that fixes
+`n` it forms scaled by that value (site test
+`a_product_with_a_const_generic_factor_forms_at_each_instance`). It was
 refused as `Product` and printed REL-5 condition 1; the test
 `draft_rules_admit_a_product_with_a_const_generic_factor` fails on any
 REL-5 for `n * x` or `n * n`.
 
-A disequality of two non-integer values in a range clause forms where the
-values have no payload part, as the complement of their equality, and stops
-at the limit `RangePayloadDisequality` where they have one (note 6).
+A disequality of two non-integer values in a range clause forms as the
+complement of their equality, payload parts included (note 6).
 
 Left to other stages, which the active checker judges today and the rule map
 maps: condition 1's field accessibility [MOD-5], the lookup of an
@@ -441,16 +441,16 @@ keeps it is the chapter's decision.
    the equality has (OP-16 makes `!=` the exact Boolean complement of `==`).
    A requirement forms it today, an enum's, a Bool's and a struct's alike
    (site test `a_non_integer_disequality_the_active_checker_forms_is_formed`),
-   so every site forms it. In a range clause's guard or conclusion it is
-   formed where the values have no payload part, a Bool's included, which
+   so every site forms it, a range clause's guard or conclusion included, a
+   Bool's there too, which
    RANGE-1 refuses today (`range1-neg-equality-bool-disequality`, site test
-   `a_range_disequality_of_two_bools_is_formed`). Where they have one it
-   stops at the limit `RangePayloadDisequality`: each conclusion holds where
-   its own reads are defined, so the payload reads under a negated equality
-   would narrow where it is claimed, and over `Option<u32>` it would not hold
-   where one side is `None` and the other `Some` (site test
-   `a_range_disequality_of_payload_values_stops_at_a_limit`). [REL-1] admits
-   the form, so it is no rejection.
+   `a_range_disequality_of_two_bools_is_formed`). Values with payload parts
+   stopped at the limit `RangePayloadDisequality` until item 1955: each
+   conclusion holds where its own reads are defined, so the payload reads under
+   a negated equality would narrow where it is claimed. Each payload part now
+   carries its variant's condition inside the relation, which holds where one
+   side is `None` and the other `Some` too (site test
+   `a_range_disequality_of_payload_values_is_one_relation`).
 7. A plain relation forms `==` of two non-integer values as the conjunction of
    their parts, each payload part required only where both sides hold its
    variant. No conformance relation depends on it. A Bool formed as a
