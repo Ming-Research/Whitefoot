@@ -147,7 +147,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
 - `invariantReads`: the bodies list what the loops' invariants and the local
-  invariants read, which chapter 7 judges there (`InvariantReadsListed`; #762).
+  invariants read, their certificates' steps included, which chapter 7 judges
+  there (`InvariantReadsListed`; #762).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -277,7 +278,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   `noMember` says who owes it elsewhere.
 - `ordered`: the symbolic code read from the source lists its points in an
   order (part L8, #1881 from the statements of its five pieces, #1910 to
-  #1913, #2021 and #2011). That each of its steps is formed is a condition
+  #1912, #2020, #2021 and #2011). That each of its steps is formed is a condition
   of acceptance (`unformedSteps`).
 - `noMember`: the executions that reach no parallel group (#1881, from the
   same statements). What a sound derivation asks of an arrival is among them:

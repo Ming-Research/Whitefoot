@@ -143,7 +143,8 @@ inductive Ev (Ty : Type) where
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)
 
-/-- A place that a relation written in the body reads [REL-3], and where in
+/-- A place that a relation written in the body reads [REL-3], or a step of a
+local invariant's certificate [PRF-1], and where in
 its node the relation is judged. A read of a binding is written
 `⟨.binding x, []⟩`, and one through a reference variable `⟨.binding r, [.deref]⟩`
 with the steps that name its keys.
@@ -160,7 +161,7 @@ structure ClauseRead (Ty : Type) where
 /-- A node of the structural graph: its events, its forward successors, the
 loop head its backedge returns to, if any, at a counted loop's head the
 counted binder, and what the loop's invariants and the local invariants judged
-at the node read. A read of a relation is no event: it does nothing when the
+at the node read, the steps of a local invariant's certificate included. A read of a relation is no event: it does nothing when the
 program runs. The reads leave out what is no binding of the body's own (a
 named constant, a clause's bound variable) and the loop's counted binder. An
 entry's and a return's clauses read what a caller passed, whatever the body

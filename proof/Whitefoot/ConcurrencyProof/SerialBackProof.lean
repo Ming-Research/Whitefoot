@@ -7,8 +7,11 @@ import Whitefoot.OpStatements
 # From a level to the one above
 
 `serialBack` proves `SerialBack` from the six other parts, which it takes as
-premises. The level above first takes the joins the level below does not have
-(`joins_done`). Then each open site has a member left to run (`running`), so a
+premises, and `serialMatchesInOrder` proves piece 1 of the simulation
+(`SerialMatchesInOrder`) from the seven.
+
+For `serialBack`, the level above first takes the joins the level below does
+not have (`joins_done`). Then each open site has a member left to run (`running`), so a
 step below has a strand above to take it (`stepAbove`), and the part of its
 kind gives the step below that matches (`lower_one`), which is the one it
 started from.
@@ -698,5 +701,9 @@ theorem serialBack : SerialBack := by
       obtain ⟨s', n', early', step', _⟩ := stepAbove d faithful pair joined early step
       rw [none s' early'] at step'
       cases step'
+
+/-- Piece 1 of the simulation, from the seven parts between adjacent levels. -/
+theorem serialMatchesInOrder : SerialMatchesInOrder :=
+  serialMatchesInOrder_of serialRows serialCalls serialPending serialLaunch serialJoin serialOthers serialBack
 
 end Kernel
