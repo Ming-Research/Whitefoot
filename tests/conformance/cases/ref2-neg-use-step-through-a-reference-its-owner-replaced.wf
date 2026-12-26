@@ -1,16 +1,17 @@
-fn probe(start: Box<Slots<u64>>, fresh: Box<Slots<u64>>, n: u64, m: u64) -> result: u64 pure {
+fn probe(start: Box<Slots<u64>>, fresh: Box<Slots<u64>>, scale: u64, low: u64, high: u64) -> result: u64 pure contract {
+  requires scale <= 1000_u64;
+  requires high <= 1000_u64;
+  requires low <= high;
+} {
   doc "REF-2, PRF-1: The owner is replaced and a use step then names a length through the ended reference.";
+  let bottom = scale * low;
+  let top = scale * high;
   let w = move start;
   let r = &w.inner;
-  let k = r^.len;
-  if n <= k {
-    if k <= m {
-      set w = move fresh;
-      invariant tripled: 3_u64 * n <= 3_u64 * m {
-        use 3 times (n <= r^.len);
-        use 3 times (r^.len <= m);
-      }
-    }
+  set w = move fresh;
+  invariant ordered: bottom <= top {
+    use scale times (low <= high);
+    use (r^.len <= r^.len);
   }
   return 0_u64;
 }
