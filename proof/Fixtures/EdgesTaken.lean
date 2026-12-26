@@ -216,4 +216,28 @@ def plain (from_ to_ : SPos × Nat) : Step :=
 #guard firstSteps [] "main" [0] 0 (store := other (binderName "cell" [0])) ==
   [some { plain ([0], 0) ([1], 0) with state := false, versions := false }]
 
+/-! ## The stages of a returned list -/
+
+/-- The acts without those that make a value of its own. -/
+def unmade {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .own _ _ => false
+    | _ => true
+
+/-! ## A match that takes its value, and a loop gone round -/
+
+/-- A match that moves its scrutinee, whose arm takes the payloads. -/
+def matched : String := program folderDecl ["  let k = 0_u64;", "  let o = make_ticket(first: 6_u64);", "  match move o {",
+  "    Blank() => {", "      set k = 1_u64;", "    }", "    Issued(serial: n, seat: w) => {", "      set k = n;", "    }", "  }",
+  "  let e = k;"]
+
+/-- A `for` of two rounds. -/
+def counted : String := program "" ["  let k = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set k = i;", "  }", "  let e = k;"]
+
+/-- The acts without those that consume a value. -/
+def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .write _ _ .consumed _ => false
+    | _ => true
+
 end EdgesTaken

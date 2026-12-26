@@ -90,8 +90,8 @@ latter backwards: the last one with its valuation, and all of them, the last
 first. Only invariant statements, headers and the points after calls are
 passed. `ended` is the store and the history a call on the edge ends with,
 `later` the valuation of the machine's arrival after the edge and `took` the
-choices it has at joins. -/
-def walk (history : HistoryOf σ) (c : SrcCode σ) (derives : State σ → Obligation → Bool)
+choices it has at joins. `change` changes the acts of each part of the way. -/
+def walk (change : List (Act σ) → List (Act σ)) (history : HistoryOf σ) (c : SrcCode σ) (derives : State σ → Obligation → Bool)
     (ended : Store × σ.History) (later : SValuation) (took : String → Option Nat) (p : SPt)
     (a0 : ArrivalAt σ) (v0 : SValuation) :
     Nat → SPt → Except String (ArrivalAt σ × SValuation × Passing σ)
@@ -99,10 +99,11 @@ def walk (history : HistoryOf σ) (c : SrcCode σ) (derives : State σ → Oblig
   | n + 1, q =>
     let along : SPt → List (Act σ) → Along σ := fun r acts =>
       (if r == p then .ok (a0, v0, []) else if r.tag.isEmpty then .error s!"another point, {r.pos} {r.phase}"
-        else walk history c derives ended later took p a0 v0 n r).bind fun (a, v, seen) =>
+        else walk change history c derives ended later took p a0 v0 n r).bind fun (a, v, seen) =>
       match stateAt c derives r with
       | none => .error s!"no state at {r.pos} {r.phase} {r.tag}"
       | some st =>
+        let acts := change acts
         match takeActsWith history later st acts a v with
         | some (b, w) => .ok (b, w, seen, st.applyAll acts)
         | none =>
@@ -126,7 +127,7 @@ def walk (history : HistoryOf σ) (c : SrcCode σ) (derives : State σ → Oblig
         | some entering => .ok (b, placed (renewed (entering.applyAll eacts) w later) b, (q, b) :: seen)
     | .continuation r before info after => (along r before).bind fun (b, w, seen, st) =>
         let a2 : ArrivalAt σ := { b with store := ended.1, history := ended.2 }
-        match takeActsWith history later (callContinuation σ st info) after a2 (placed (renewed st w later) a2) with
+        match takeActsWith history later (callContinuation σ st info) (change after) a2 (placed (renewed st w later) a2) with
         | some (z, u) => .ok (z, placed u z, (q, z) :: seen)
         | none => .error "an act after the call is not taken"
     | .entry _ => .error "the activation's entry"
@@ -237,8 +238,9 @@ def runsIn (m : Machine SourcePt) (act : ActId) : Bool :=
   | _ => false
 
 /-- The steps of the activations of a run of `main` up to its machine `most`,
-each checked, or why one cannot be. -/
-def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except String Step) :=
+each checked, or why one cannot be. `change` changes the acts of each edge. -/
+def stepsOf (prm : RowParams) (text : String) (most : Nat := 900)
+    (change : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ) := id) : List (Except String Step) :=
   (treeOf text).toList.flatMap fun tree =>
     let σ := tracedOf (typeDeclsOf tree)
     let src := readSource tree
@@ -287,7 +289,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
               store.emptied (rel.map (·.1)))
           | _ => ([], resumed.prev.trace, [], resumed.prev.store, resumed.prev.store)
         let wayFrom := fun (k : FactsCarry) (f : Frame SourcePt) =>
-          walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
+          walk change recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
             (SPt.of f.point) (read k f) (value k f) 8 (SPt.of f'.point)
         let earlier : Option Earlier ← match (ks.take i).findSome? fun (k0 : FactsCarry) =>
             (atPoint k0.prev).bind fun f0 => if f0.act == f.act && f0.point == f.point then some (k0, f0) else none with
@@ -337,6 +339,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
         let releases : Option Releases ← if owed.isEmpty then .ok none else do
           let .step from_ acts := SymCode.into sym (SPt.of f'.point) | .error "the releases are not on one step"
           let some st := stateAt sym derives from_ | .error "no state before the releases"
+          let acts := change acts
           let consumed : List (String × Nat) := acts.zipIdx.filterMap fun ((act : Act σ), i) =>
             match act with
             | .write root _ .consumed _ => some (root, i)
@@ -357,6 +360,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
           | none => .ok ([], (true, true, []), [], false)
           | some e => do
             let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
+            let e := { e with acts := change e.acts }
             let isLeave := fun (act : Act σ) => match act with
               | .leave _ => true
               | _ => false
@@ -478,6 +482,21 @@ def dispatched : String := program folderDecl ["  let k = 0_u64;", "  let r = &k
   "    Issued(serial: n, seat: w) => {", "      let x = n;", "    }",
   "  }", "  let o = make_ticket(first: 7_u64);", "  match &o {", "    Blank() => {", "      set k = 1_u64;", "    }",
   "    Issued(serial: n, seat: w) => {", "      let x = n^;", "    }", "  }", "  let e = r^;"]
+
+/-- A call given a part of each of two owners, of which the second holds an
+array with a slot that has no value (`sparing`). A reference refers into each
+owner beside the part, and `q` to a binding that stays. -/
+def twoParted : String := program (purseDecl ++ stockDecl ++
+    "fn joined(old: Token, other: Shelf) -> made: u64 pure {\n  return old.number;\n}\n\n")
+  ["  let s = make_purse(first: 6_u64);", "  let b = make_stock(first: 2_u64);", "  let k = 1_u64;", "  let r = &s.count;",
+   "  let d = &b.count;", "  let q = &k;", "  let t = joined(old: move s.token, other: move b.shelf);", "  let e = q^;"]
+
+/-- An in-place update that is given another part of the target's owner. `r`
+refers to that part, and `n` into the target, which the update writes. -/
+def updated : String := program (purseDecl ++ "fn raise(old: Token, by: u64) -> made: Token pure {\n" ++
+    "  let n = old.number +wrap by;\n  let next = Token(number: n, mark: 6_u64);\n  return move next;\n}\n\n")
+  ["  let s = make_purse(first: 6_u64);", "  let r = &s.count;", "  let n = &s.token.number;",
+   "  set s.token = raise(old: move s.token, by: s.count);", "  let e = r^;"]
 
 def steppedSteps := stepsOf DeclaredPlaces.params stepped
 def loopedSteps := stepsOf DeclaredPlaces.params looped
@@ -621,5 +640,30 @@ def earlierRound : List Earlier :=
 -- An arrival that has a binding's value at another place agrees with the moment
 -- by its references and its store. Where the binding is placed tells each.
 #guard allSteps.all fun steps => (okSteps steps).all fun s => s.seen.all fun x => x.moved.all (· == (true, false))
+
+/-! ## Parts taken in one row
+
+A call given parts of two owners, a returned list whose first expression is a
+part and whose second makes a handle, and an in-place update. The edge writes
+each owner whose part is taken as consumed, and the update's target when the
+call returns. Without that act the arrival is told from the moment. -/
+
+/-- The acts without those that end a whole owner. -/
+def unended {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .write _ [] .consumed _ => false
+    | _ => true
+
+/-- The acts without those that write a value to a part. -/
+def unwritten {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .write _ (_ :: _) (.value _) _ => false
+    | _ => true
+
+def twoPartedSteps := stepsOf sparing twoParted
+def gaveUpSteps := stepsOf handling gaveUp
+def updatedSteps := stepsOf DeclaredPlaces.params updated
+
+def takingSteps := [twoPartedSteps, gaveUpSteps, updatedSteps]
 
 end ArrivalMoments

@@ -1,0 +1,53 @@
+# Builds the Lean modules named in TARGETS from the kept build of this branch,
+# for the errors of a few modules without the rest of the model.
+name: tmp-lean-modules
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  modules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TARGETS: >-
+        Fixtures.TakingProbe
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tree
+        run: echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.tree.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - id: cache
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build the named modules
+        env:
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1800
+          WHITEFOOT_PROOF_CACHE: ${{ steps.cache.outputs.cache-matched-key != '' && 'restored' || '' }}
+          WHITEFOOT_PROOF_TARGETS: ${{ env.TARGETS }}
+          WHITEFOOT_PROOF_ESTIMATE: 1000
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
