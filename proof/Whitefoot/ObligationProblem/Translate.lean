@@ -2113,7 +2113,7 @@ def leftBy (q : List Der.Step) (m : List (Nat × Nat)) : VerDef → Option Nat
   | .write old place _ => if partsFrom place q then some (seenAs m old) else none
   | .joined _ (some v :: vs) => if vs.all fun w => w.any fun u => seenAs m u == seenAs m v then some (seenAs m v) else none
   | .joined .. => none
-  | .kept old changed => if changed.any (·.covers (q.map Der.Step.shape)) then none else some (seenAs m old)
+  | .kept old changed _ => if changed.any (·.covers (q.map Der.Step.shape)) then none else some (seenAs m old)
 
 /-- For the versions that leave the part at `q` as it was, the oldest that holds
 it, in one pass over the definitions. -/

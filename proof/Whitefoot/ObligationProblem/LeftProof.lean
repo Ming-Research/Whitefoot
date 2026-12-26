@@ -101,16 +101,18 @@ theorem leftBy_mem {J : Interp} {m : List (Nat × Nat)} {q : List Der.Step}
             have h2 : seenAs m u = seenAs m w := by simpa using h1
             exact (he _).trans ((hm u).trans (by rw [h2]))
         · cases h
-  | kept old changed =>
-    have hd : Der.VerDef.holds J self [] (.kept old changed) := hp
+  | kept old changed put =>
+    have hd : Der.VerDef.holds J self [] (.kept old changed put) := hp
     simp only [leftBy] at h
     split at h
     · cases h
     · next hc =>
       cases h
-      refine (hd _ ?_).trans (hm old)
-      rw [shapes_val]
-      exact Bool.eq_false_iff.2 hc
+      rcases hd (q.map (Der.Step.val J.val)) with h1 | ⟨c, hin, ht, _⟩
+      · exact (h1 _ (.inl rfl)).trans (hm old)
+      · have h2 := (Bool.and_eq_true_iff.1 ht).1
+        rw [shapes_val] at h2
+        exact absurd (List.any_eq_true.2 ⟨c, hin, h2⟩) hc
 
 theorem leftAs_right {J : Interp} (q : List Der.Step) : ∀ {defs : List (Nat × Der.VerDef)},
     (∀ d ∈ defs, Passes J d) → SeenRight J (leftAs defs q) (q.map (Der.Step.val J.val))
@@ -324,10 +326,19 @@ theorem Base.vers_one (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
           · cases hd
             exact pick (new :: os) _ rfl hval (hl new)
           · cases List.mem_singleton.1 hd
-        · obtain ⟨new, _, h⟩ := bind_ok h
-          cases pure_ok h
-          cases List.mem_singleton.1 hd
-          exact pick (new :: os) _ rfl hval (hl new)
+        · split at h
+          · obtain ⟨_, _, h⟩ := bind_ok h
+            obtain ⟨new, _, h⟩ := bind_ok h
+            obtain ⟨_, _, h⟩ := bind_ok h
+            cases pure_ok h
+            rcases List.mem_cons.1 hd with hd | hd
+            · cases hd
+              exact pick (new :: os) _ rfl hval (hl new)
+            · cases List.mem_singleton.1 hd
+          · obtain ⟨new, _, h⟩ := bind_ok h
+            cases pure_ok h
+            cases List.mem_singleton.1 hd
+            exact pick (new :: os) _ rfl hval (hl new)
       · cases h
     · next reads selection =>
       split at h
@@ -370,8 +381,19 @@ theorem Base.vers_one (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
         obtain ⟨_, _, h⟩ := bind_ok h
         cases pure_ok h
         cases List.mem_singleton.1 hd
-      · cases pure_ok h
-        cases hd
+      · split at h
+        · obtain ⟨_, _, h⟩ := bind_ok h
+          obtain ⟨_, _, h⟩ := bind_ok h
+          cases pure_ok h
+          cases List.mem_singleton.1 hd
+        · split at h
+          · obtain ⟨_, _, h⟩ := bind_ok h
+            obtain ⟨_, _, h⟩ := bind_ok h
+            obtain ⟨_, _, h⟩ := bind_ok h
+            cases pure_ok h
+            cases List.mem_singleton.1 hd
+          · cases pure_ok h
+            cases hd
 
 theorem Base.passes (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) {n : SNode σ} (hn : n ∈ E.st.nodes) {ds : List (Nat × Der.VerDef)}
@@ -381,7 +403,7 @@ theorem Base.passes (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
   cases e with
   | joined a vs => exact B.vers_one hJ hn h hd
   | write old place w => exact h1
-  | kept old changed => exact h1
+  | kept old changed put => exact h1
 
 /-- What the problem states of a part that versions left as it was holds. -/
 theorem Base.left_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
