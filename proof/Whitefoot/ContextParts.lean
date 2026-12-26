@@ -15,9 +15,9 @@ launch (`viewsAt`, `denotesAt`). `StepsFaithful.of_parts` puts the parts
 together.
 
 Two conditions here are on the reader of a program and not on its executions: its
-sites are of the source's call statements (`SitesFormed`), and the view it
-gives of a site's place has a member for each statement and accumulates no
-cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
+sites are of the source's statements, each a run or a counted loop
+(`SitesFormed`), and the view it gives of a site's place is one of the site's
+form and accumulates no cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
 each launch fits its view. `SourceCopies.lean` has a third, on the names the
 source uses and the releases the reader gives (`ReaderNames`), and proves
 from it that no step names a copy.

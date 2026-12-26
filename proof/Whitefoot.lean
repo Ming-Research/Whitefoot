@@ -246,6 +246,7 @@ import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces
 import Whitefoot.SideSymbols
 import Whitefoot.SourceSitesFormed
+import Whitefoot.SiteViewsFormed
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.SourceNames

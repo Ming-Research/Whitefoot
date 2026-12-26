@@ -1,4 +1,4 @@
-import Whitefoot.SourceSites
+import Whitefoot.SiteViewsFormed
 
 /-! # The certificates of whole programs
 
@@ -6,7 +6,12 @@ Each program holds one loop with a separation certificate. Its verdict
 (`CertifiedAt.verdict`) is compared with the one listed: that it holds, the rule
 a rejection cites, or none where this reading does not form what [PAR-3]
 judges. A holding certificate makes its loop a site unless another of [PAR-1]'s
-conditions refuses it. -/
+conditions refuses it.
+
+`rowSites_separate` is the race statement's part on what the judges separate,
+of the program whose pair only its step separates. Of its conditions this
+program leaves two: that the derivation's answers are true, and that references
+are well formed. -/
 
 namespace SiteCertificates
 
@@ -57,6 +62,22 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("an iteration that returns",
     fill [] (guarded "i" ++ ["if i == 9_u64 {", "  return unit;", "}"]), [("holds", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("none", false)])]
+
+/-- The code of the loop that needs its step, with its derived sites. -/
+def rowCode : SiteCode :=
+  siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
+
+/-- What the judges separate at the certified loop's launch is apart, given that
+the derivation's answers are true (#1880, at the states #1881 describes) and
+that the references are well formed (#814). -/
+theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
+    (references : SiteReferencesHold rowCode env) :
+    LaunchesSeparate rowCode env rowCode.judges rowCode.launchView (launchDenotes (siteReading rowCode env)) :=
+  siteCode_launchesSeparate answers references
+
+/-- Its views are of its sites' forms. -/
+theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.launchView :=
+  siteCode_viewsHaveTheirMembers _ _
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, listed) =>

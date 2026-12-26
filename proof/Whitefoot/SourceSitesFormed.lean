@@ -105,7 +105,8 @@ theorem sitesOf_derived {prm : RowParams} {src : Source} {s : SourceSite} (h : s
     simpa using same
   exact sitesIn_derived (by rw [name]; exact found) _ _ _ s h
 
-private theorem mapM_some_each {A B : Type} {f : A → Option B} :
+/-- A list's successful map has a result for each entry, and no more. -/
+theorem mapM_some_each {A B : Type} {f : A → Option B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = some ys →
       ys.length = l.length ∧ ∀ x ∈ l, ∃ y ∈ ys, f x = some y
   | [], ys, h => by
@@ -137,6 +138,36 @@ private theorem mapM_some_each {A B : Type} {f : A → Option B} :
         · exact ⟨y, List.mem_cons_self, first⟩
         · obtain ⟨z, hz, e⟩ := each x hx
           exact ⟨z, List.mem_cons_of_mem _ hz, e⟩
+
+/-- Each result of a list's successful map comes from one of its entries. -/
+theorem mapM_some_of {A B : Type} {f : A → Option B} :
+    ∀ {l : List A} {ys : List B}, l.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ l, f x = some y
+  | [], ys, h, y, hy => by
+    rw [List.mapM_nil] at h
+    have h : some [] = some ys := h
+    cases h
+    cases hy
+  | a :: l, ys, h, y, hy => by
+    rw [List.mapM_cons] at h
+    cases first : f a with
+    | none =>
+      rw [first] at h
+      have h : none = some ys := h
+      cases h
+    | some z =>
+      cases more : l.mapM f with
+      | none =>
+        rw [first, more] at h
+        have h : none = some ys := h
+        cases h
+      | some zs =>
+        rw [first, more] at h
+        have h : some (z :: zs) = some ys := h
+        cases h
+        rcases List.mem_cons.mp hy with rfl | hy
+        · exact ⟨a, List.mem_cons_self, first⟩
+        · obtain ⟨x, hx, e⟩ := mapM_some_of more y hy
+          exact ⟨x, List.mem_cons_of_mem _ hx, e⟩
 
 /-- A statement that has a view is one the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}

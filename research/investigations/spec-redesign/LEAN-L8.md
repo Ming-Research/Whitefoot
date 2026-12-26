@@ -3210,11 +3210,12 @@ way are those of the last statement's edge, of which `ReadsThere` and
 against the acts of the symbolic code, and at every machine the row condition
 of `CallsTake` and `SiteFrames`.
 
-No iterations of a loop run as members in the model's code. `siteRow`
-(`SourceSites.lean`) alone makes the control `.overlap`, over a `SourceSite`,
-whose members are the adjacent call statements of one block; no row of the
-construct table (`sourceRowWith`, `Rows.lean`), a loop's among them, makes one. So a loop [PAR-2] runs as any other loop, whose
-states the symbolic code has, and needs no form of its own here.
+`siteRow` (`SourceSites.lean`) alone makes the control `.overlap`, over a
+`SourceSite`, whose members are adjacent statements of one block or the
+iterations of a counted loop ([LEAN-L12/2108.md](LEAN-L12/2108.md)); no row of
+the construct table (`sourceRowWith`, `Rows.lean`) makes one. The symbolic code
+has the states of a loop run in order. What it says of an iteration that runs as
+a member, or of any member that is no call, is #2117's.
 
 What an overlapped member's arrival reads is not settled. It has the bindings
 of the activation that reached the site, but its strand is its own, and its
