@@ -66,27 +66,26 @@ def ReadBefore {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (p
 
 /-- The body lists the read of `p` at the node `at_`, judged after its events:
 after all of them where none ends a scope; otherwise before the scope exit and
-after the ends of the innermost scopes of it, those whose bindings are in
-`gone`, the ones that have left scope by then. It declares the binding as for
-`ReadBefore`. -/
-def ReadAfter {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (gone : List String)
+after the ends of its innermost scopes. The scopes not ended by then are of
+bindings that are roots where the relation is read (`here`), so every binding
+the exit ends that is no root there has ended for the judgment too; and none
+the exit ends is a root where the edge arrives (`later`), so the edge ends each
+of them. It declares the binding as for `ReadBefore`. -/
+def ReadAfter {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (here later : String → Prop)
     (p : RPlace Ty) (mode : Option BindMode) : Prop :=
   ∃ i j b node r, at_ = some (i, j) ∧ prog[i]? = some b ∧ b.nodes[j]? = some node ∧ r ∈ node.reads ∧ r.place = p ∧
     Declares b p mode ∧
     (((∀ scopes, Ev.scopeExit scopes ∉ node.evs) ∧ r.after = node.evs.length ∧ r.left = 0) ∨
       ∃ scopes, node.evs[r.after]? = some (.scopeExit scopes) ∧
-        (∀ xs ∈ scopes.take r.left, ∀ x ∈ xs, x ∈ gone) ∧ ∀ xs ∈ scopes.drop r.left, ∀ x ∈ xs, x ∉ gone)
+        (∀ xs ∈ scopes.drop r.left, ∀ x ∈ xs, here x) ∧ ∀ xs ∈ scopes, ∀ x ∈ xs, ¬ later x)
 
 section
 
 variable {σ : StateSetting} {Ty : Type}
 
-/-- The roots that have left scope on an edge when its `i`th relations are
-read. -/
-def Arrive.goneBy (a : Arrive σ) (i : Nat) : List String :=
-  (a.reads.take (i + 1)).flatMap fun r => r.input.2.filterMap fun
-    | .leave x => some x
-    | _ => none
+/-- `x` is a root of the state at a point after some acts. -/
+def RootAt (state : SPt → Option (State σ)) (input : SPt × List (Act σ)) (x : String) : Prop :=
+  ∃ st, state input.1 = some st ∧ ((st.applyAll input.2).rootVer x).isSome = true
 
 /-- The binding of the counter of the loop whose header an edge passes. -/
 def Arrive.counter (a : Arrive σ) : Option String :=
@@ -142,13 +141,14 @@ def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (f
     (nodeOf : SourcePt → Option (Nat × Nat)) (prog : OwnProgram Ty) : Prop :=
   (∀ e ∈ c.arrivals, ∀ a ∈ e.2,
     (∀ (i : Nat) (r : ReadSite σ), a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p mode =>
-      ReadBefore prog (nodeOf e.1.2) p mode ∨ ReadAfter prog (nodeOf e.1.1) (a.goneBy i) p mode) ∧
+      ReadBefore prog (nodeOf e.1.2) p mode ∨
+        ReadAfter prog (nodeOf e.1.1) (RootAt state r.input) (RootAt state (SPt.of e.1.2, [])) p mode) ∧
     (∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
     ∀ h entering last, a.passes = some (h, entering, last) → ∀ st, state last.1 = some st →
       ∀ x through, HeaderRead h (st.applyAll last.2) x through →
         ReadBefore prog (nodeOf e.1.2) (headerPlace x through) ((st.applyAll last.2).modeOf x) ∨
-          ReadAfter prog (nodeOf e.1.1) (a.goneBy (a.reads.length - 1)) (headerPlace x through)
-            ((st.applyAll last.2).modeOf x)) ∧
+          ReadAfter prog (nodeOf e.1.1) (RootAt state last) (RootAt state (SPt.of e.1.2, []))
+            (headerPlace x through) ((st.applyAll last.2).modeOf x)) ∧
   ∀ f ∈ fns, ∀ e ∈ c.entryReads, e.1 = f.name → ∀ r ∈ e.2,
     r.Listed state none (ReadBefore prog (nodeOf (entryWith f).1))
 

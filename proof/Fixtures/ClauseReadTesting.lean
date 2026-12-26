@@ -59,13 +59,12 @@ def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (throu
     (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through && r.after == 0 && r.left == 0
 
 /-- `ReadAfter`, decided. -/
-def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (gone : List String) (x : String) (through : Bool)
+def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (here later : String → Bool) (x : String) (through : Bool)
     (mode : Option BindMode) : Bool :=
   declared prog at_ x through mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
     ((n.evs.all (fun | .scopeExit _ => false | _ => true) && r.after == n.evs.length && r.left == 0) ||
       match n.evs[r.after]? with
-      | some (.scopeExit scopes) => (scopes.take r.left).all (·.all gone.contains) &&
-          (scopes.drop r.left).all (·.all fun y => !gone.contains y)
+      | some (.scopeExit scopes) => (scopes.drop r.left).all (·.all here) && scopes.all (·.all fun y => !later y)
       | _ => false)
 
 def pointText (p : SourcePt) : String := s!"{p.pos}.{p.phase}"
@@ -73,6 +72,8 @@ def pointText (p : SourcePt) : String := s!"{p.pos}.{p.phase}"
 /-- What `InvariantReadsListed` asks and the bodies do not list. -/
 def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf : SourcePt → Option (Nat × Nat))
     (prog : OwnProgram T) : List Asked :=
+  let rootAt := fun (input : SPt × List (Act σ)) (x : String) =>
+    (stateAt c (fun _ _ => false) input.1).any fun st => ((st.applyAll input.2).rootVer x).isSome
   let missing := fun (edge : String) (i : Nat) (r : ReadSite σ) (counter : Option String)
       (listed : String → Bool → Option BindMode → Bool) =>
     match stateAt c (fun _ _ => false) r.input.1 with
@@ -85,7 +86,8 @@ def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf 
   ((c.arrivals.flatMap fun (e, edges) => edges.flatMap fun a =>
       let edge := s!"{pointText e.1}>{pointText e.2}"
       (a.reads.zipIdx.flatMap fun (r, i) => missing edge i r (a.counterAt i) fun x t m =>
-        before prog (nodeOf e.2) x t m || after prog (nodeOf e.1) (a.goneBy i) x t m) ++
+        before prog (nodeOf e.2) x t m ||
+          after prog (nodeOf e.1) (rootAt r.input) (rootAt (SPt.of e.2, [])) x t m) ++
       (match a.passes with
         | none => []
         | some (h, _, last) => match stateAt c (fun _ _ => false) last.1 with
@@ -99,7 +101,7 @@ def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf 
               | none => []
             (ends ++ counters).filterMap fun x =>
               if before prog (nodeOf e.2) x false (st.modeOf x) ||
-                after prog (nodeOf e.1) (a.goneBy i) x false (st.modeOf x) then none
+                after prog (nodeOf e.1) (rootAt last) (rootAt (SPt.of e.2, [])) x false (st.modeOf x) then none
               else some (edge, i, x, false)) ++
       a.afterHeader.flatMap fun r => missing (edge ++ " after the header") 0 r a.counter (before prog (nodeOf e.2))) ++
     fns.flatMap fun f => c.entryReads.flatMap fun (g, rs) =>
