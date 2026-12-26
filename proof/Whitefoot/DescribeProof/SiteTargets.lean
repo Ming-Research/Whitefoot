@@ -133,7 +133,7 @@ statement (`GoesOn`), whose row lists no hidden slot. -/
 structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame SourcePt) : Prop where
   point : SPt.of f.point = SPt.of (PointReading.statement f.point)
   goes : ∀ st, R.stateAt src (SPt.of p) = some st →
-    GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
+    Formed.GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
   closed : (R.symbolic src).opens (PointReading.statement p) = []
   slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
     f.readAct = []

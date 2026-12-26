@@ -16,7 +16,7 @@ namespace Kernel
 namespace DescribeProof
 namespace SiteSteps
 
-open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof
+open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof Others
 
 variable {R : Reader} {src : SourceProgram} {env : Env}
 
@@ -41,7 +41,7 @@ theorem onward_way (laws : StateLaws (R.setting src))
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {a : ArrivalAt (R.setting src)} (valid : ∀ q, passes q a)
     {q : SPt} {final : ArrivalAt (R.setting src)} (ends : passes q final) {p r : SPt}
-    (on : Onward (R.symbolic src) (R.derives src) p r) :
+    (on : Formed.Onward (R.symbolic src) (R.derives src) p r) :
     (∀ st inputs, R.stateAt src r = some st →
       ∃ out, Arriving (R.symbolic src) (R.derives src) r [] st a inputs q final out) →
     ∀ inputs, (∃ st, R.stateAt src p = some st) →
@@ -81,7 +81,7 @@ theorem goes_way (laws : StateLaws (R.setting src))
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {a : ArrivalAt (R.setting src)}
     (valid : ∀ q (took : String → Option Nat), passes q { a with took := took }) {p : SPt} {from_ d : SourcePt}
-    (goes : GoesOn (R.symbolic src) (R.derives src) p from_ d) {inputs : SValuation → Prop}
+    (goes : Formed.GoesOn (R.symbolic src) (R.derives src) p from_ d) {inputs : SValuation → Prop}
     (state : ∃ st, R.stateAt src p = some st)
     (follow : VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs) :
     ∃ took to_, R.StepWay src passes p a inputs (SPt.of d) { a with took := took } to_ ∧
