@@ -523,6 +523,7 @@ import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
