@@ -76,7 +76,7 @@ private theorem waiting_refused {T : TypeTable} {a : AtomicStmt} (h : atomicReje
 call [WAIT-1, SHARE-2]. -/
 theorem tail_outside {prm : RowParams} {src : Source} {ty : SourceTyping} {scope : List (String × String)}
     (accepts : sourceRejections prm src ty = []) {f : SourceFn} (self : src.fn? f.name = some f) {pos : SPos}
-    {t s' e : Tree} {as : List Tree} (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s')
+    {t s' e : Tree} {as : List Tree} (at' : stmtAt f.body pos = some t) (h : SourceStarts.Carries scope t.stmt s')
     (prod : s'.prod = "return_stmt") (one : s'.kids.filter (·.prod == "expr") = [e])
     (tail : tailArgs prm src f e = some as) : atomicAround f.body pos = none := by
   cases around : atomicAround f.body pos with
