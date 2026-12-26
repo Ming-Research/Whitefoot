@@ -96,8 +96,8 @@ theorem Entered.beside {y : String} {q : Place} (h : Entered self o val s act y 
     stands_of root List.not_mem_nil ⟨rfl, rfl⟩
   have h : X.Apart (.one w) := by
     rcases selects_of hx nd now with h | h
-    · exact (whole _ _ _ everyKept (Or.inl (apart c ts hc res nd)) stands).1 X h
-    · exact (below _ _ X (Or.inl (apart c ts hc res nd)) h).1 _ (Or.inl stands)
+    · exact (whole _ _ _ _ _ everyKept (Or.inl (apart c ts hc res nd)) (Or.inl rfl) (Or.inl rfl) stands).1 X h
+    · exact (below _ _ _ X (Or.inl (apart c ts hc res nd)) (Or.inl rfl) h).1 _ (Or.inl stands)
   exact h.1 q (Sel.places_reach hq) w (Sel.places_reach (List.mem_singleton.2 rfl))
 
 /-- A named constant is apart from a place under a written entry. -/

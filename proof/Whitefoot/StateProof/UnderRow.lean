@@ -84,15 +84,15 @@ theorem away_of_rowApart {K : Type} [TypeSys T] [ContractReads K] {self : Bounda
     have h : X.Apart Y := by
       rcases hX with hX | hX
       · rcases hY with hY | hY
-        · exact (whole P _ Y everyKept (Or.inl apart) hY).1 X hX
-        · exact ((below _ P Y (Or.inr apart) hY).1 X (Or.inl hX)).swap
-      · exact (below P _ X (Or.inl apart) hX).1 Y hY
+        · exact (whole P _ _ _ Y everyKept (Or.inl apart) (Or.inl rfl) (Or.inl rfl) hY).1 X hX
+        · exact ((below _ P _ Y (Or.inr apart) (Or.inl rfl) hY).1 X (Or.inl hX)).swap
+      · exact (below P _ _ X (Or.inl apart) (Or.inl rfl) hX).1 Y hY
     exact h.1 q (Sel.places_reach hq) e (Sel.places_reach he)
   · have hw := stands_of (act := act) root (fun hm => nd (List.mem_of_mem_take hm)) hw
     have h : X.clears (.one w) := by
       rcases hX with hX | hX
-      · exact (whole _ P X everyKept (Or.inr apart) hX).2 k _ hw
-      · exact (below P _ X (Or.inl apart) hX).2 k _ hw
+      · exact (whole _ P _ _ X everyKept (Or.inr apart) (Or.inl rfl) (Or.inl rfl) hX).2 k _ hw
+      · exact (below P _ _ X (Or.inl apart) (Or.inl rfl) hX).2 k _ hw
     exact Bool.eq_false_iff.2 fun hc => Bool.eq_false_iff.1 (Bool.or_eq_false_iff.1 h).1
       (List.any_eq_true.2 ⟨q, hq, hc⟩)
 
