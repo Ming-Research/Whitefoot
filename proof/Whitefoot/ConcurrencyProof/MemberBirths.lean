@@ -503,6 +503,7 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept
   reduce := fun h ok _ => h.same (reductions_index ok)
   results := fun h ok _ => h.same (results_index ok)
   commit := fun h => h.same (by rfl)
+  note := fun h => h.same (by rfl)
 
 /-- `Kept` is closed under what the host's steps compose. -/
 private theorem hostWalk (s : StrandId) : HostWalk s (Kept (P := P)) where
