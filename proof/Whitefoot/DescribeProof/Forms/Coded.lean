@@ -56,6 +56,12 @@ theorem Within.plain {acts : List (Act σ)} (h : Within acts) : Plain acts := fu
   have := h a mem
   cases a <;> first | rfl | exact absurd this (by simp [crosses])
 
+/-- Acts that let no root leave end with none that does. -/
+theorem Within.last {acts : List (Act σ)} (h : Within acts) {root : String} (last : acts.getLast? = some (.leave root)) :
+    False := by
+  have := h _ (List.mem_of_getLast? last)
+  cases this
+
 /-- An edge whose acts open no state but for the roots that leave opens
 none. -/
 theorem Within.opens {e : SymEdge σ} {made : List (Act σ)} {roots : List String} (h : Within made)

@@ -145,8 +145,7 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
     intro h b out acc along _ stood _
-    exact row.goes (fun _ h => by cases h) (expr_rootless gives).within (row.places along edge_ (expr_rootless gives))
-      along stood.valid (.refl _)
+    exact row.goes (expr_rootless gives).within (row.places along edge_ (expr_rootless gives)) along stood.valid
 
 /-! ## A binding of an expression's value -/
 
@@ -233,9 +232,8 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_
       (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ kept => ?_
-    exact row.goes (fun _ h => by cases h) (within_append (expr_rootless gives).within (within_one rfl))
+    exact row.goes (within_append (expr_rootless gives).within (within_one rfl))
       (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid
-      (.refl _)
 
 end Simple
 

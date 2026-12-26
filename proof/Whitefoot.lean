@@ -1299,6 +1299,7 @@ import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Stores
+import Whitefoot.DescribeProof.Forms.Unreferred
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
