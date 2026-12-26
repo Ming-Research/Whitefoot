@@ -83,12 +83,11 @@ def values : Valuation
   | .at 104 => 1
   | _ => 0
 
-/-- Every overlapped run is taken; a case with none has no choice to make. A
-host's outcome is a window of two elements. -/
-def env : Env where
-  overlap _ _ := true
-  inputs := { hostOutcome := fun _ _ =>
-    .owned (storage 2 8 0 ((List.range 8).map fun k => if k < 2 then some (u k) else none)) }
+/-- What a host's call gives: a window of two elements. -/
+def outcome : Held := .owned (storage 2 8 0 ((List.range 8).map fun k => if k < 2 then some (u k) else none))
+
+/-- Every overlapped run is taken; a case with none has no choice to make. -/
+def env : Env := { overlap := fun _ _ => true, inputs := { hostOutcome := fun _ _ => outcome } }
 
 namespace Case
 
