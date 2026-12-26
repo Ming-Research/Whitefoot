@@ -183,7 +183,7 @@ private theorem passChain_points (f : SourceFn) (inv : SPos → Option LocalInva
         rcases ih _ _ _ x hx with mem | made
         · rcases List.mem_append.1 mem with mem | mem
           · exact .inl mem
-          · refine .inr ⟨_, _, _, _, ?_⟩
+          · refine .inr ⟨start.1, (start.2.partition keep).2, i, s!"invariant {ipos}", ?_⟩
             rw [List.mem_singleton.1 mem]
         · exact .inr made
 

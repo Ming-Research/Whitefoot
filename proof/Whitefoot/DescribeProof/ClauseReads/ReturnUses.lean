@@ -173,14 +173,14 @@ private theorem given_rooted (laws : StateLaws σ)
   rw [show (PlaceKind.postcondition != PlaceKind.postcondition) = false from rfl, Bool.false_or] at form
   dsimp only
   by_cases same : (x == info.contract.result) = true
-  · rw [if_pos same] at form ⊢
+  · rw [ite_eq_left same] at form ⊢
     have form : carriedFormed σ info.returnCtx info.resultTy c = true := form
     refine rooted_single (carried_rooted laws plain (binder := (σ.carriedClause c).1) (ctx := info.returnCtx)
       (Option.isNone_iff_eq_none.1 form)) (fun y hy => .inr (.inr hy)) (Or.inr (Or.inl (beq_iff_eq.1 same)))
       fun refers => ?_
     rw [shape.result] at refers
     cases refers
-  · rw [if_neg same] at form ⊢
+  · rw [ite_eq_right same] at form ⊢
     cases look : info.returnCtx.params.lookup x with
     | none =>
       rw [look] at form
@@ -232,7 +232,7 @@ theorem parameter_held {st st' : State σ} (formed : info.formedIn st = true) {v
       rw [← names]
       exact List.mem_map.2 ⟨e, he, rfl⟩
     obtain ⟨y, passed, _⟩ := parts.args _ _ mem
-    rw [if_pos refers] at passed
+    rw [ite_eq_left refers] at passed
     exact absurd (List.mem_map.2 ⟨_, RelSubst.mem_of_lookup passed, rfl⟩)
       (CallReads.nodup_apart parts.keys e.name (List.mem_map.2 ⟨_, RelSubst.mem_of_lookup given, rfl⟩))
   · refine ⟨fun none_ => ?_, fun _ w eq => ?_⟩

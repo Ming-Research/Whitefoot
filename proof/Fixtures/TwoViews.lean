@@ -1,5 +1,6 @@
 import Fixtures.Calls
 import Fixtures.OwnershipCases
+import Whitefoot.ViewsAgree
 
 /-!
 # Chapter 7's and chapter 9's judgments of one call
