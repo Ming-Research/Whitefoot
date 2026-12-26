@@ -1513,10 +1513,12 @@ import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.DescribeProof.Expressions.ReadsValid
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.RowReads
+import Whitefoot.DescribeProof.Expressions.Walking
 import Whitefoot.DescribeProof.Expressions.Evaluated
 import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.OperationRow
 import Whitefoot.DescribeProof.Expressions.Atoms
+import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
