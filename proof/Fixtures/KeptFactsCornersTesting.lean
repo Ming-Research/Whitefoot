@@ -37,8 +37,8 @@ def known : List Stated :=
   [("i", "j"), ("i", "k"), ("i", "d"), ("j", "k"), ("j", "d"), ("k", "d")].map (fun e => .rel (.cmp .ne (n e.1) (n e.2))) ++
   names.map (fun x => is (lo (at_ "ws" x)) 6) ++
   names.map (fun x => is (hi (at_ "ws" x)) (if x == "i" then 7 else 8)) ++ [is (len (n "ws")) 9]
-def fork : St := (stateAtEntry stSetting (sig ([("ws", .arr .pair, false), ("m", u64, false)] ++ names.map (·, u64, false)) known)).applyAll
-  (small ++ names.map (fun x => .read s!"v{x}" x []) ++ [.lit "one" (u 1) u64, .lit "two" (u 2) u64])
+def fork : St := (stateAtEntry stSetting (sig ([("ws", .arr .pair, false), ("m", u64, false)] ++ names.map (fun x => (x, u64, false))) known)).applyAll
+  (small ++ names.map (fun x => (.read s!"v{x}" x [] : Act stSetting)) ++ [.lit "one" (u 1) u64, .lit "two" (u 2) u64])
 def to (x : String) : List (Act stSetting) :=
   [.form s!"r{x}" "ws" [.index s!"v{x}"] (.ref .pair) none, .declare "r" "r" s!"r{x}" s!"r at {x}"]
 /-- `if m < 10 { yes; r = &ws[i]; } else { no; r = &ws[j]; }`. -/
@@ -49,14 +49,20 @@ def st : St := choice [] []
 #guard derived st (is (lo (deref "r")) 6)
 #guard derived st (.rel (le (hi (deref "r")) (lit 8)))
 #guard !derived st (.rel (le (hi (deref "r")) (lit 7)))
-def kept : List Stated := [is (hi (at_ "ws" "i")) 7, is (hi (at_ "ws" "j")) 8, is (lo (at_ "ws" "k")) 6, is (len (n "ws")) 9]
-def lost : List Stated := [is (lo (at_ "ws" "i")) 6, is (lo (at_ "ws" "j")) 6]
-#guard derived (bump st) kept[0]
-#guard derived (bump st) kept[1]
-#guard derived (bump st) kept[2]
-#guard derived (bump st) kept[3]
-#guard !derived (bump st) lost[0]
-#guard !derived (bump st) lost[1]
+def hiI : Stated := is (hi (at_ "ws" "i")) 7
+def hiJ : Stated := is (hi (at_ "ws" "j")) 8
+def loK : Stated := is (lo (at_ "ws" "k")) 6
+def length : Stated := is (len (n "ws")) 9
+def loI : Stated := is (lo (at_ "ws" "i")) 6
+def loJ : Stated := is (lo (at_ "ws" "j")) 6
+def kept : List Stated := [hiI, hiJ, loK, length]
+def lost : List Stated := [loI, loJ]
+#guard derived (bump st) hiI
+#guard derived (bump st) hiJ
+#guard derived (bump st) loK
+#guard derived (bump st) length
+#guard !derived (bump st) loI
+#guard !derived (bump st) loJ
 #guard derived (bump st) (.rel (le (hi (deref "r")) (lit 8)))
 #guard !derived (bump st) (is (lo (deref "r")) 6)
 /-- The same call again. -/
@@ -66,24 +72,24 @@ def twice : St := callContinuation stSetting (bump st) (again (call "bump" "p" "
 
 /-- On the edge where `m >= 10` the call changed `ws[j]` alone. -/
 def edge (on : Bool) : St := (bump st).applyAll [.branch "small" on "later"]
-#guard derived (edge false) lost[0]
-#guard !derived (edge false) lost[1]
-#guard derived (edge true) lost[1]
-#guard !derived (edge true) lost[0]
+#guard derived (edge false) loI
+#guard !derived (edge false) loJ
+#guard derived (edge true) loJ
+#guard !derived (edge true) loI
 
 /-- `set r^.lo = 1;`. -/
 def written : St := st.applyAll [.through "vr" [.field "lo"] (.value "one") "wsw"]
-#guard derived written kept[0]
-#guard derived written kept[1]
-#guard derived written kept[2]
-#guard derived written kept[3]
-#guard !derived written lost[0]
+#guard derived written hiI
+#guard derived written hiJ
+#guard derived written loK
+#guard derived written length
+#guard !derived written loI
 #guard derived written (.rel (le (lo (at_ "ws" "i")) (lit 6)))
 #guard derived written (is (lo (deref "r")) 1)
 #guard !derived written (is (lo (deref "r")) 6)
 -- and a call after it.
-#guard derived (bump written) kept[2]
-#guard derived (bump written) kept[0]
+#guard derived (bump written) loK
+#guard derived (bump written) hiI
 
 /-! Each arm changes `ws` before it forms its reference, so the two targets are
 formed in two versions. -/
@@ -93,19 +99,19 @@ def set_ (x v ver : String) : Act stSetting := .write "ws" [.index x, .field "hi
 def oneArm : St := choice [set_ "vd" "one" "ws1"] []
 #guard kept.all (derived oneArm)
 #guard derived oneArm (is (lo (deref "r")) 6)
-#guard derived (bump oneArm) kept[0]
-#guard derived (bump oneArm) kept[1]
-#guard derived (bump oneArm) kept[2]
-#guard derived (bump oneArm) kept[3]
-#guard !derived (bump oneArm) lost[0]
-#guard !derived (bump oneArm) lost[1]
+#guard derived (bump oneArm) hiI
+#guard derived (bump oneArm) hiJ
+#guard derived (bump oneArm) loK
+#guard derived (bump oneArm) length
+#guard !derived (bump oneArm) loI
+#guard !derived (bump oneArm) loJ
 /-- `if m < 10 { set ws[d].hi = 1; r = &ws[i]; } else { set ws[d].hi = 2; r = &ws[j]; }`. -/
 def bothArms : St := choice [set_ "vd" "one" "ws1"] [set_ "vd" "two" "ws2"]
 #guard kept.all (derived bothArms)
-#guard derived (bump bothArms) kept[0]
-#guard derived (bump bothArms) kept[2]
-#guard derived (bump bothArms) kept[3]
-#guard !derived (bump bothArms) lost[0]
+#guard derived (bump bothArms) hiI
+#guard derived (bump bothArms) loK
+#guard derived (bump bothArms) length
+#guard !derived (bump bothArms) loI
 
 /-- `if m < 10 { bump(p: &ws[i]); }`, then `bump(p: &ws[j]);`, both formed before. -/
 def inArm : St :=
@@ -119,10 +125,10 @@ def inArm : St :=
 
 /-- A loop that calls `bump(p: r)`, `r` chosen before it: a call in its body. -/
 def loop : St := bump (header stSetting (fun _ _ => false) st { name := "L", writes := [("ws", { path := [.index "*", .field "lo"] })] })
-#guard derived loop kept[0]
-#guard derived loop kept[1]
-#guard derived loop kept[3]
-#guard !derived loop kept[2]
+#guard derived loop hiI
+#guard derived loop hiJ
+#guard derived loop length
+#guard !derived loop loK
 #guard lost.all (!derived loop ·)
 
 /-! ### Range facts over what a call leaves -/
@@ -152,17 +158,17 @@ open DerivedObligationsTesting.CallForms (ticks) in
 /-- `tick(p: &ws[i].lo);`. -/
 def ticked : State ticks :=
   callContinuation ticks ((stateAtEntry ticks
-      { fn := "f", params := [("ws", T.arr .pair, false)] ++ names.map (·, u64, false), ctx := {}
+      { fn := "f", params := [("ws", T.arr .pair, false)] ++ names.map (fun x => (x, u64, false)), ctx := {}
         contract := { params := "ws" :: names, result := "result", requires := known, ensures := [] } }).applyAll
     [.read "vi" "i" [], .form "ri" "ws" [.index "vi", .field "lo"] (.ref u64) none])
-    { callee := "tick", values := [], refs := [("p", "ri")], ctx := { params := [("p", .ref u64)], written := ["p"] },
+    { callee := "tick", values := [], refs := [("p", "ri")], ctx := { params := [("p", T.ref u64)], written := ["p"] },
       contract := { params := ["p"], result := "result", requires := [], ensures := [] },
       result := "got", resultTy := u64, site := "call" }
-#guard derived ticked kept[0]
-#guard derived ticked kept[2]
-#guard derived ticked kept[3]
-#guard derived ticked lost[1]
-#guard !derived ticked lost[0]
+#guard derived ticked hiI
+#guard derived ticked loK
+#guard derived ticked length
+#guard derived ticked loJ
+#guard !derived ticked loI
 
 /-! ### Two references in one call -/
 
@@ -172,19 +178,19 @@ def pairs : StateSetting :=
 /-- `both(p: &ws[i], q: &ws[j]);`. -/
 def two : State pairs :=
   callContinuation pairs ((stateAtEntry pairs
-      { fn := "f", params := [("ws", T.arr .pair, false)] ++ names.map (·, u64, false), ctx := {}
+      { fn := "f", params := [("ws", T.arr .pair, false)] ++ names.map (fun x => (x, u64, false)), ctx := {}
         contract := { params := "ws" :: names, result := "result", requires := known, ensures := [] } }).applyAll
-    [.read "vi" "i" [], .read "vj" "j" [], .form "ri" "ws" [.index "vi"] (.ref T.pair) none, .form "rj" "ws" [.index "vj"] (.ref T.pair) none])
+    [.read "vi" "i" [], .read "vj" "j" [], .form "ri" "ws" [.index "vi"] (T.ref .pair) none, .form "rj" "ws" [.index "vj"] (T.ref .pair) none])
     { callee := "both", values := [], refs := [("p", "ri"), ("q", "rj")],
-      ctx := { params := [("p", .ref .pair), ("q", .ref .pair)], written := ["p", "q"] },
+      ctx := { params := [("p", T.ref .pair), ("q", T.ref .pair)], written := ["p", "q"] },
       contract := { params := ["p", "q"], result := "result", requires := [], ensures := [] },
       result := "got", resultTy := u64, site := "call" }
-#guard derived two kept[0]
-#guard derived two kept[1]
-#guard derived two kept[2]
-#guard derived two kept[3]
-#guard !derived two lost[0]
-#guard !derived two lost[1]
+#guard derived two hiI
+#guard derived two hiJ
+#guard derived two loK
+#guard derived two length
+#guard !derived two loI
+#guard !derived two loJ
 
 end Elements
 
