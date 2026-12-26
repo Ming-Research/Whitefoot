@@ -758,7 +758,7 @@ fn field_effects_reject_missing_selected_access_and_extra_siblings() {
         "reads(holder.value)",
         "pure",
         "writes(holder.before), writes(holder.value)",
-        "writes(holder.value), writes(holder.after)",
+        "writes(holder.after), writes(holder.value)",
         "writes(holder.after)",
     ] {
         let source = FIELD_ASSIGNMENT.replace("writes(holder.value)", row);

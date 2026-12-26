@@ -1603,10 +1603,15 @@ fn positive(value: u8) -> result: unit pure contract {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  if values[0_u64] < 10_u8 {
-    positive(value: values[0_u64]);
+  let chosen = passed(value: values);
+  if chosen[0_u64] < 10_u8 {
+    positive(value: chosen[0_u64]);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn passed(value: Array<u8, 2>) -> result: Array<u8, 2> pure {
+  return value;
 }
 "#;
     with_semantics(source, |outcome| {
