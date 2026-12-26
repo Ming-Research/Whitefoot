@@ -239,6 +239,85 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
   {acc : List RowEvent}
 
+/-- The arm of a value's variant is entered: the roots stay, and the value and
+its type are what they were. -/
+theorem outcome_armed (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    {v site variant : String} {pats : List ArmPattern} {k tag : Nat} {heap : Bool} {parts : Parts}
+    {names : List String} {ty : (R.setting src).Ty} (edge : OnEdge R src f st0 (done ++ [.arm v pats k site]))
+    (along : Along R src m prior s f st0 inputs done a held) (pattern : pats[k]? = some (.variant variant))
+    (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
+    (variants : (R.setting src).variants ty = some names) (index : indexIn variant names = some tag)
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) =
+        some (.owned (.agg heap tag parts))) :
+    ∃ out, Along R src m prior s f st0 inputs (done ++ [.arm v pats k site]) a out ∧
+      (st0.applyAll (done ++ [.arm v pats k site])).roots = (st0.applyAll done).roots ∧
+      (st0.applyAll (done ++ [.arm v pats k site])).tyOf ((st0.applyAll (done ++ [.arm v pats k site])).canon v) =
+        some ty ∧
+      ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ [.arm v pats k site])) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.arm v pats k site])))
+          ((st0.applyAll (done ++ [.arm v pats k site])).canon v) = some (.owned (.agg heap tag parts)) := by
+  have formed : st0.actsFormed (done ++ [.arm v pats k site]) = true := by
+    obtain ⟨after, there⟩ := edge
+    exact row.formed _ after there
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨before, arming⟩ := formed
+  have wf := acts_wellFormed row.laws row.wellFormed before
+  rw [State.applyAll_append]
+  have along1 := fun out => along.step (acts := [.arm v pats k site]) (b := a) (out := out)
+  -- From here the state after the acts before the arm is any.
+  generalize st0.applyAll done = st at *
+  have isVal : st.isVal (st.canon v) = true := by
+    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at arming
+    exact arming.1.1
+  have taken := taken_arm (site := site) wf pattern isVal typed variants index (a := a) (prior := held)
+    fun w holds covers => ⟨heap, parts, value w holds covers⟩
+  refine ⟨_, along1 _ taken, ?_, type_kept row.laws wf arming (rootless_one rfl) typed,
+    rootless_kept row.laws taken wf arming (rootless_one rfl) value⟩
+  obtain ⟨facts, shape⟩ := (arm_addsFacts st v pats k site).shape
+  show (st.arm v pats k site).roots = _
+  rw [shape]
+
+/-- A binding only the acts have comes to exist with an owned value. -/
+theorem aside_declared (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    (history : ReadsTrace (R.setting src) (R.history src)) {v o ver : String} {x : Owned} {ty : (R.setting src).Ty}
+    (edge : OnEdge R src f st0 (done ++ [.declare o o v ver]))
+    (along : Along R src m prior s f st0 inputs done a held)
+    (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned x))
+    (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
+    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
+    ∃ b out, Along R src m prior s f st0 inputs (done ++ [.declare o o v ver]) b out ∧
+      b.place = a.place ∧
+      b.store = a.store.setRoot (.binding f.readAct o) (some (.owned x)) ∧
+      b.history = R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace ∧
+      Spares (st0.applyAll (done ++ [.declare o o v ver])) f.readAct b o ∧
+      (st0.applyAll (done ++ [.declare o o v ver])).formal? o = none ∧
+      (st0.applyAll (done ++ [.declare o o v ver])).rootVer o = some ver ∧
+      (st0.applyAll (done ++ [.declare o o v ver])).tyOf ver = some ty := by
+  have formed : st0.actsFormed (done ++ [.declare o o v ver]) = true := by
+    obtain ⟨after, there⟩ := edge
+    exact row.formed _ after there
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have declares := formed.2
+  obtain ⟨c, out, taken, store, placed, _⟩ := row.writes.takes s f strand row.ready row.at_ (.declare o o v ver)
+    (st0.applyAll done) a _ acc (along.inRow valid.validWith edge) trivial
+    (Place.binding f.readAct o) (some (.owned x)) (a.store.setRoot (.binding f.readAct o) (some (.owned x)))
+    (fun w holds covers => ⟨at_, (value w holds covers).symm⟩) (fun no => by cases no) rfl
+  rw [State.applyAll_append]
+  have along1 := fun b out => along.step (acts := [.declare o o v ver]) (b := b) (out := out)
+  generalize st0.applyAll done = st at *
+  have at' : c.place o = some (Place.binding f.readAct o) := by
+    rw [placed]
+    exact at_
+  have taken' := declare_aside (h := R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace) taken at' spares
+    value fun r mem => (history _ _).1.trans (valid r mem).symm
+  have fresh : st.has ver = false := by
+    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at declares
+    exact (fresh_parts declares.1.1.1).1
+  exact ⟨_, _, along1 _ _ taken', placed, store, rfl, spares_declared at_ spares store placed, declared_root typed fresh⟩
+
 /-- The acts enter the arm of a value's variant and put the value into the
 binding `o`. The arrival's store then holds the value at `o`, where the row's
 has nothing, its places are those before the acts, and it has the history of
@@ -265,62 +344,10 @@ theorem outcome_held (row : AtReads R src env m prior s f st0 strand fn stmt rd 
       (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).formal? o = none ∧
       (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).rootVer o = some ver ∧
       (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).tyOf ver = some ty := by
-  have formed2 : st0.actsFormed (done ++ [.arm v pats k site] ++ [.declare o o v ver]) = true := by
-    obtain ⟨after, there⟩ := edge
-    exact row.formed _ after there
-  rw [actsFormed_append, Bool.and_eq_true] at formed2
-  obtain ⟨formed1, declares⟩ := formed2
-  rw [actsFormed_append, Bool.and_eq_true] at formed1
-  obtain ⟨formed0, arming⟩ := formed1
-  have wf0 := acts_wellFormed row.laws row.wellFormed formed0
-  have perform : ∀ xs act, st0.applyAll (xs ++ [act]) = (st0.applyAll xs).perform act := fun xs act => by
-    rw [State.applyAll_append]
-    rfl
-  -- The arm of the value's variant.
-  have isVal : (st0.applyAll done).isVal ((st0.applyAll done).canon v) = true := by
-    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at arming
-    exact arming.1.1
-  have taken1 := taken_arm (site := site) wf0 pattern isVal typed variants index (a := a) (prior := held)
-    fun w holds covers => ⟨heap, parts, value w holds covers⟩
-  have along1 := along.step taken1
-  have roots1 : (st0.applyAll (done ++ [.arm v pats k site])).roots = (st0.applyAll done).roots := by
-    obtain ⟨facts, shape⟩ := (arm_addsFacts (st0.applyAll done) v pats k site).shape
-    rw [perform]
-    show ((st0.applyAll done).arm v pats k site).roots = _
-    rw [shape]
-  have value1 : ∀ w, FromAct (st0.applyAll done) (.arm v pats k site) a a held w →
-      CoversUnder (R.setting src) (st0.applyAll (done ++ [.arm v pats k site])) a w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.arm v pats k site])))
-          ((st0.applyAll (done ++ [.arm v pats k site])).canon v) = some (.owned (.agg heap tag parts)) := by
-    rw [State.applyAll_append]
-    exact rootless_kept row.laws taken1 wf0 arming (rootless_one rfl) value
-  have typed1 : (st0.applyAll (done ++ [.arm v pats k site])).tyOf
-      ((st0.applyAll (done ++ [.arm v pats k site])).canon v) = some ty := by
-    rw [State.applyAll_append]
-    exact type_kept row.laws wf0 arming (rootless_one rfl) typed
-  have valid1 : ValidAs m s f.readAct acc (st0.applyAll (done ++ [.arm v pats k site])) a := fun r mem =>
-    valid r (by rw [roots1] at mem; exact mem)
-  have spares1 : Spares (st0.applyAll (done ++ [.arm v pats k site])) f.readAct a o := fun r mem =>
-    spares r (by rw [roots1] at mem; exact mem)
-  -- The binding comes to exist.
-  have quiet : (Act.declare o o v ver : Act (R.setting src)).writes = true → False := fun no => by cases no
-  obtain ⟨c, out, taken2, store, placed, _⟩ := row.writes.takes s f strand row.ready row.at_ (.declare o o v ver)
-    (st0.applyAll (done ++ [.arm v pats k site])) a _ acc (along1.inRow valid1.validWith edge) trivial
-    (Place.binding f.readAct o) (some (.owned (.agg heap tag parts)))
-    (a.store.setRoot (.binding f.readAct o) (some (.owned (.agg heap tag parts))))
-    (fun w holds covers => ⟨at_, (value1 w holds covers).symm⟩) (fun no => (quiet no).elim) rfl
-  have at' : c.place o = some (Place.binding f.readAct o) := by
-    rw [placed]
-    exact at_
-  have taken3 := declare_aside (h := R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace) taken2 at' spares1
-    value1 fun r mem => (history _ _).1.trans (valid1 r mem).symm
-  refine ⟨_, _, along1.step taken3, placed, store, rfl, ?_, ?_⟩
-  · rw [perform (done ++ [.arm v pats k site])]
-    exact spares_declared at_ spares1 store placed
-  · rw [perform (done ++ [.arm v pats k site])]
-    refine declared_root typed1 ?_
-    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at declares
-    exact (fresh_parts declares.1.1.1).1
+  obtain ⟨out, along1, roots, typed1, value1⟩ :=
+    outcome_armed row edge.before along pattern typed variants index value
+  exact aside_declared row history edge along1 typed1 value1 at_
+    (fun r mem => spares r (by rw [roots] at mem; exact mem)) fun r mem => valid r (by rw [roots] at mem; exact mem)
 
 /-- **The payload of a value's variant, read in a binding only the acts have.**
 After the acts of `outcome_held` the payload is read from the binding `o`. The

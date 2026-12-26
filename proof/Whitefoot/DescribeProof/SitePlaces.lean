@@ -286,9 +286,9 @@ theorem no_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : Sr
   dsimp only
   have first : (match row with
       | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option (Nat × Nat)))] else []
       | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option (Nat × Nat)))] else []
       | _ => []) = [] := by
     cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
   have kept : ¬ [4, 9, 12, 13, 14].contains pt.phase = true := by

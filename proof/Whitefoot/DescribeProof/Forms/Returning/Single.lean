@@ -213,7 +213,44 @@ theorem returning_onEdge {done : List (Act (R.setting src))} {exit : Option SymE
   obtain ⟨after, eq⟩ := starts.1 done more acts rootless.plain
   exact ⟨after, eq ▸ there⟩
 
-/-- `returning_does` under the parts of `Returns`. -/
+/-- `returning_does` under the parts of `Returns`, for a row whose store `t` may
+lack what it took out of the slots of the statement's earlier rows. -/
+theorem Returns.does_beside (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
+    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
+      returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
+    (rootless : DescribeProof.Formed.Rootless done) {hs : List Held}
+    (along : Along R src m prior s f st0 inputs done a held) {t : Store}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc)
+    (beside : Beside f.readAct (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos)
+      a.store t)
+    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
+    (entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a)
+    (value : ∀ x rs, exit = some x → hs = rs.map Held.owned → ∀ v, held v →
+      CoversUnder (R.setting src) (st0.applyAll done) a v →
+        contentIn (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) =
+          some (.owned (packResults rs))) :
+    Does strand.reach
+      (Reached R src m prior s f st0 inputs strand.reach
+        (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
+      (R.SiteReached src)
+      (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc := by
+  have edge : OnEdge R src f st0 done :=
+    returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
+  have twice : ∀ x ∈ (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos) ++
+      takenNames (R.params src) (R.source src) name pi.stmt pos,
+      x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos := fun x mem =>
+    (List.mem_append.1 mem).elim id (List.mem_append_right _)
+  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each h.listed row.listed
+    (fun e mem => by rw [edges]; exact mem) (by rw [← edges]; exact row.some_)
+    (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
+    (fun x mem => List.mem_append_left _ mem) h.apart (fun x mem => h.absent rootless x (twice x mem))
+    (h.outer _ fun x mem => .inl (kept_hidden mem)) h.names (h.stays done edge rootless) h.owned along path
+    beside valid entries value
+
+/-- The same of a row that stands with the arrival's store. -/
 theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
     (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
@@ -231,19 +268,8 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       (Reached R src m prior s f st0 inputs strand.reach
         (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
       (R.SiteReached src)
-      (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) a.store acc := by
-  have edge : OnEdge R src f st0 done :=
-    returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
-  have twice : ∀ x ∈ (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos) ++
-      takenNames (R.params src) (R.source src) name pi.stmt pos,
-      x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos := fun x mem =>
-    (List.mem_append.1 mem).elim id (List.mem_append_right _)
-  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each h.listed row.listed
-    (fun e mem => by rw [edges]; exact mem) (by rw [← edges]; exact row.some_)
-    (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
-    (fun x mem => List.mem_append_left _ mem) h.apart (fun x mem => h.absent rootless x (twice x mem))
-    (h.outer _ fun x mem => .inl (kept_hidden mem)) h.names (h.stays done edge rootless) h.owned along stood.path
-    (.refl _) stood.valid stood.entries value
+      (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) a.store acc :=
+  h.does_beside row low edges rootless along stood.path (.refl _) stood.valid stood.entries value
 
 /-- **A return of one expression that enters no function.** -/
 theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)

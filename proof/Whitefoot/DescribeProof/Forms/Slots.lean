@@ -50,6 +50,7 @@ structure Past (strand : Strand SourcePt) (x : String) (row : Row SourcePt) (acc
     (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (s0 : Store) : Prop where
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
   valid : ValidAs m s f.readAct acc (st0.applyAll done) a
+  entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a
   emptied : Emptied (.binding f.readAct x) a.store s0
 
 /-- The taking of a value out of its slot. -/
@@ -64,7 +65,7 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
   | some copy =>
     cases copy with
     | true =>
-      exact does_read plain stood fun h acc got stood => rest h a.store acc got ⟨stood.path, stood.valid, .refl _ _⟩
+      exact does_read plain stood fun h acc got stood => rest h a.store acc got ⟨stood.path, stood.valid, stood.entries, .refl _ _⟩
     | false =>
       have same : (Place.binding f.readAct x).redirectBy strand.reach.redirect = Place.binding f.readAct x := by
         rw [plain]
@@ -92,12 +93,17 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
               { kind := .consume, place := Place.binding f.readAct x }
               [.access { kind := .consume, place := Place.binding f.readAct x } none] (k h) t :=
             .consume (mark := false) (by rw [same]) hd hg hp
+          have same_ : ∀ q, Kernel.refValid (m.emit s ((acc ++ [.access { kind := .consume,
+              place := Place.binding f.readAct x } none]).map RowEvent.toEvKind)).trace q =
+              Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace q := fun q =>
+            valid_records_apart _ (fun ev mem' => (by
+              rw [List.mem_singleton.1 mem']
+              exact .inr rfl)) (unreferred_emit free.trace (free.records _ _ _ stood.path)) fun q ts b mem' => by
+                cases List.mem_singleton.1 mem'
           have rest := rest h t (acc ++ [.access { kind := .consume, place := Place.binding f.readAct x } none]) hg {
             path := .step stood.path move
-            valid := fun r mem => (stood.valid r mem).trans (valid_records_apart _ (fun ev mem' => (by
-                rw [List.mem_singleton.1 mem']
-                exact .inr rfl)) (unreferred_emit free.trace (free.records _ _ _ stood.path)) (fun q ts b mem' => by
-                  cases List.mem_singleton.1 mem')).symm
+            valid := fun r mem => (stood.valid r mem).trans (same_ _).symm
+            entries := fun r mem => (stood.entries r mem).trans (same_ _).symm
             emptied := by
               rw [is]
               exact ⟨⟨fun r ne => Store.root?_setRoot_other _ _ ne, fun _ _ _ => Iff.rfl⟩,
@@ -107,6 +113,12 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
           · exact rest.1 t' events c eq
           · exact rest.2 why eq
 
+/-- The row's store past its slot differs from the arrival's there alone. -/
+theorem Past.aside {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0) :
+    Beside f.readAct [x] a.store s0 :=
+  ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
+    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
+
 /-- What a row past its slot leaves for the end of its edge. -/
 theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0)
     (unnamed : ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ x) :
@@ -114,8 +126,7 @@ theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x r
   valid := by
     rw [List.append_nil]
     exact past.valid
-  beside := ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
-    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
+  beside := past.aside
   apart := fun y mem => .inr (by
     rw [List.mem_singleton.1 mem]
     exact unnamed)
@@ -249,7 +260,10 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand 
         exact value w holds covers)
     refine past_goOn (row := branchRow P (testTarget posInfo fn P.pos P.phase established pi.stmt 0 first)
       (testTarget posInfo fn P.pos P.phase established pi.stmt 1 other) h) (done := [.branch v truth site])
-      ⟨past.path, fun r mem => past.valid r ?_, past.emptied⟩ ?_ (stays k) (quiet k) (within_one rfl) places along made
+      ⟨past.path, fun r mem => past.valid r ?_, fun r mem => past.entries r ?_, past.emptied⟩ ?_
+      (stays k) (quiet k) (within_one rfl) places along made
+    · rw [roots] at mem
+      exact mem
     · rw [roots] at mem
       exact mem
     · rw [roots]

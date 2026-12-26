@@ -101,28 +101,23 @@ theorem structOk_of {t : σ.Ty} {tag : Nat} {fields : List String} (h : StructRe
   simp [order x.2 x.1 (List.mem_zipIdx_iff_getElem?.mp hx)]
 
 /-- `OutcomeRead` of one value: the row goes on with a success and returns a
-failure, of the variants the setting numbers so. -/
-def outcomeOk (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (w : Owned) : Bool :=
+failure, of the variants the setting numbers so, and the failure is of the
+function's `result` type. -/
+def outcomeOk (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (result : Option σ.Ty) (w : Owned) :
+    Bool :=
   match σ.variants t, w.tag? with
   | some vs, some tag =>
-    let went := (prm.outcome src w).toOption.map (·.1)
-    (indexIn "Ok" vs != some tag || went == some true) && (indexIn "Err" vs != some tag || went == some false)
+    match prm.outcome src w with
+    | .ok (true, _) => indexIn "Ok" vs == some tag
+    | .ok (false, failed) => indexIn "Err" vs == some tag && result.any (σ.typed failed)
+    | .error _ => false
   | _, _ => false
 
 theorem outcomeOk_of {prm : RowParams} {src : Source} {t : σ.Ty} {result : Option σ.Ty} {w : Owned}
-    (h : OutcomeRead σ prm src t result w) : outcomeOk σ prm src t w = true := by
-  obtain ⟨vs, tag, parts, hv, rfl, success, failure⟩ := h
-  unfold outcomeOk
-  rw [hv]
-  refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-  · by_cases e : indexIn "Ok" vs = some tag
-    · obtain ⟨k, y, _, _, out⟩ := success e
-      simp [out, Except.toOption]
-    · simp [e]
-  · by_cases e : indexIn "Err" vs = some tag
-    · obtain ⟨k, y, r, n, _, _, _, _, _, out⟩ := failure e
-      simp [out, Except.toOption]
-    · simp [e]
+    (h : OutcomeRead σ prm src t result w) : outcomeOk σ prm src t result w = true := by
+  obtain ⟨vs, tag, parts, hv, rfl, ⟨index, k, y, _, _, out⟩ | ⟨index, k, y, r, n, _, _, rfl, _, _, typed, out⟩⟩ := h
+  · simp [outcomeOk, hv, Owned.tag?, out, index]
+  · simp [outcomeOk, hv, Owned.tag?, out, index, typed]
 
 end Checks
 
@@ -225,7 +220,7 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
           | some t =>
             let ws := (values t).filter fun w => σ.typed w t
             if ws.length < 2 then ["a propagation with no value"]
-            else if ws.all (outcomeOk σ prm src t) then [] else ["propagation"]
+            else if ws.all (outcomeOk σ prm src t (resultTy f.name)) then [] else ["propagation"]
           | none => ["a propagation with no type"]
         | none => []
       arms ++ apart ++ passed
