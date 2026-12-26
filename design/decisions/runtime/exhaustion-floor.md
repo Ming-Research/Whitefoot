@@ -7,6 +7,10 @@ Heap and stack exhaustion write one fixed record that names only the exhausted r
 - rejected: an agent proposed a language-level trap, or a record with fields a reader could take for a proof failure; the owner rejected it, because a record with no source construct, rule, function or address is what tells exhaustion apart from a language trap record.
 - replaced: A compiler decision that heap exhaustion ends the process by a defined abort was on main; the owner changed it, because [STOR-8] now says in the language that allocation is total and that exhaustion ends the program from the trusted base.
 
+### decision exhaustion-stops-every-context
+Exhaustion met by one context stops the whole program: no context steps after it, and no join, release or scope exit runs [EXEC-8].
+- rejected: an agent proposed stopping only the context that meets it while the others go on; the overseer rejected it for the owner, because the objects that context holds would stay held, so contexts waiting for them might never finish.
+
 ### decision generated-functions-carry-stack-probes
 The entry runs on a stack the runtime sizes, every generated function carries the backend's stack-probing attribute, and a fault below a stack keeps the host's own handling.
 - rejected: an agent proposed comparing the stack pointer with a per-thread limit in every generated prologue; the owner rejected it, because the check spends the headroom it guards, while native probing stops frames that cross the guard without a check in each function.

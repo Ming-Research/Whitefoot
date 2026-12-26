@@ -26,7 +26,9 @@ use super::super::references::RequiredReferent;
 /// names.
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
 use super::super::write_admission::WriteAdmission;
-use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{
+    AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
+};
 use super::{MutationTarget, PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 /// The declared type of a written place and whether the place is a run of
@@ -216,8 +218,15 @@ impl<'unit> Checker<'_, 'unit> {
         if offset.expression.ty() != CheckedType::Integer(IntegerType::U64)
             || offset.mode != CheckedMode::Own
         {
+            self.types.declarations.reject_reference_operand(
+                node,
+                offset,
+                CheckedType::Integer(IntegerType::U64),
+            )?;
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types
+                    .declarations
+                    .cited(SemanticRule::Type5, SemanticRule::Op4),
                 node,
                 SemanticIssueKind::type_mismatch(
                     "own u64",
@@ -589,7 +598,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             if options.explicit_move && Checker::judges_class_spelling(check_context) {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Own1,
+                    self.misspelled_use_rule(place, options.consumes)?,
                     use_node,
                     self.ownership_issue(
                         check_context,
@@ -604,13 +613,13 @@ impl<'unit> Checker<'_, 'unit> {
             let mut effects = range.offsets.effects;
             let mut accesses = range.offsets.accesses;
             let places = range.resolved.members;
-            self.check_commit_places_live(&places, use_node)?;
+            self.check_commit_read(&places, use_node)?;
             for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
                 effects.add_read(path);
             }
             accesses.push(PlaceAccess {
                 place: places,
-                selected: true,
+                role: AccessRole::Selected,
             });
             return Ok(TypedExpression {
                 expression: CheckedExpression::RangeMeasure {
@@ -682,7 +691,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 if options.explicit_move && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.misspelled_use_rule(place, options.consumes)?,
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -699,7 +708,7 @@ impl<'unit> Checker<'_, 'unit> {
                 for step in element.path.iter().map(CheckedPlaceStep::place_step) {
                     resolved.append_step(step);
                 }
-                self.check_commit_places_live(&resolved.members, use_node)?;
+                self.check_commit_read(&resolved.members, use_node)?;
                 let mut effects = range.offsets.effects.union(carried.effects);
                 for path in self.effect_paths_for_descriptor(&resolved.members, bindings, measure) {
                     effects.add_read(path);
@@ -712,7 +721,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .collect::<Vec<_>>();
                 accesses.push(PlaceAccess {
                     place: resolved.members,
-                    selected: true,
+                    role: AccessRole::Selected,
                 });
                 return Ok(TypedExpression {
                     expression: CheckedExpression::RangeElementMeasure {
@@ -799,7 +808,7 @@ impl<'unit> Checker<'_, 'unit> {
         // measured value nor an affine use of it.
         if options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.misspelled_use_rule(place, options.consumes)?,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -812,7 +821,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let places = container.resolved.members;
-        self.check_commit_places_live(&places, use_node)?;
+        self.check_commit_read(&places, use_node)?;
         let mut effects = container.offsets.effects;
         for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
             effects.add_read(path);
@@ -825,7 +834,7 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         accesses.push(PlaceAccess {
             place: places,
-            selected: true,
+            role: AccessRole::Selected,
         });
         let expression = CheckedExpression::ContainerMeasure {
             measure,
@@ -926,8 +935,11 @@ impl<'unit> Checker<'_, 'unit> {
                     .reject_shared_read_write(source_place, &member, bindings)?;
             }
         }
-        let liveness = self.check_commit_places_live(&place.resolved.members, node);
+        let liveness = self.check_commit_read(&place.resolved.members, node);
         let copy = self.types.is_copy_type(check_context, place.root.ty)?;
+        if copy {
+            self.body.note_commit_copy(node, &place.resolved.identity);
+        }
         let read_out = liveness.is_ok()
             && options.explicit_move
             && !copy
@@ -957,7 +969,7 @@ impl<'unit> Checker<'_, 'unit> {
         let inspected = self.inspects_referent(source_place, options)?;
         if !copy && !read_out && !inspected {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 node,
                 self.ownership_issue(
                     check_context,
@@ -971,7 +983,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 node,
                 self.ownership_issue(
                     check_context,
@@ -995,7 +1007,7 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         accesses.push(PlaceAccess {
             place: place.resolved.members,
-            selected: true,
+            role: AccessRole::Selected,
         });
         let expression = CheckedExpression::ReadStorage {
             carrier: self.types.declarations.tree.path(node)?.clone(),
@@ -1167,7 +1179,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -1184,7 +1196,7 @@ impl<'unit> Checker<'_, 'unit> {
             && Checker::judges_class_spelling(check_context)
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -1215,6 +1227,26 @@ impl<'unit> Checker<'_, 'unit> {
         let captured = self
             .body
             .note_capture(self.captured_of(offset_node, &offset.expression), bindings);
+        let range_element = match &indexed {
+            CheckedIndexedPlace::Range(range) => {
+                let mut element = range.resolved.clone();
+                element.append_step(PlaceStep::Index(captured));
+                for step in range_path.iter().map(CheckedPlaceStep::place_step) {
+                    element.append_step(step);
+                }
+                self.body.note_commit_copy(use_node, &element.identity);
+                Some(element.members)
+            }
+            _ => None,
+        };
+        // The storage a range selects may lie in what an update of this
+        // statement took [OP-12]. The other bases left here are named
+        // constants, which no statement takes.
+        if let Some(element) = &range_element
+            && !element_read_out
+        {
+            self.check_commit_read(element, use_node)?;
+        }
         let mut effects = offset.effects.union(carried.effects);
         let mut accesses = offset
             .accesses
@@ -1227,29 +1259,28 @@ impl<'unit> Checker<'_, 'unit> {
                 if let Some(place) = array.resolved_place() {
                     accesses.push(PlaceAccess {
                         place: self.types.places.one(&place),
-                        selected: true,
+                        role: AccessRole::Selected,
                     });
                 }
             }
             CheckedIndexedPlace::Buffer(buffer) => accesses.push(PlaceAccess {
                 place: buffer.resolved.members.clone(),
-                selected: true,
+                role: AccessRole::Selected,
             }),
-            CheckedIndexedPlace::Range(range) => {
-                accesses.push(PlaceAccess {
-                    place: range.resolved.members.below(
-                        std::iter::once(PlaceStep::Index(captured))
-                            .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
-                    ),
-                    selected: true,
-                });
-            }
+            CheckedIndexedPlace::Range(_) => {}
             CheckedIndexedPlace::Container(_) => {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
         }
-        if let CheckedIndexedPlace::Range(range) = &indexed {
+        if let (CheckedIndexedPlace::Range(range), Some(element)) = (&indexed, &range_element) {
+            accesses.push(PlaceAccess {
+                place: element.clone(),
+                role: AccessRole::Selected,
+            });
             effects = effects.union(range.offsets.effects.clone());
+            for path in self.effect_paths_for_place(element, bindings) {
+                effects.add_read(path);
+            }
             accesses.extend(
                 range
                     .offsets
@@ -1281,27 +1312,18 @@ impl<'unit> Checker<'_, 'unit> {
                     target_domain: CheckedTargetDomainObligation::ElementAddress,
                 }
             }
-            CheckedIndexedPlace::Range(range) => {
-                let elements = range.resolved.members.below(
-                    std::iter::once(PlaceStep::Index(captured))
-                        .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
-                );
-                for path in self.effect_paths_for_place(&elements, bindings) {
-                    effects.add_read(path);
-                }
-                CheckedExpression::RangeIndex {
-                    carrier: self.types.declarations.tree.path(use_node)?.clone(),
-                    place: Box::new(CheckedRangeElementPlace {
-                        root: range.root,
-                        offset: offset.expression,
-                        captured,
-                        path: range_path,
-                        ty: selected_type,
-                        obligation,
-                        target_domain: CheckedTargetDomainObligation::ElementAddress,
-                    }),
-                }
-            }
+            CheckedIndexedPlace::Range(range) => CheckedExpression::RangeIndex {
+                carrier: self.types.declarations.tree.path(use_node)?.clone(),
+                place: Box::new(CheckedRangeElementPlace {
+                    root: range.root,
+                    offset: offset.expression,
+                    captured,
+                    path: range_path,
+                    ty: selected_type,
+                    obligation,
+                    target_domain: CheckedTargetDomainObligation::ElementAddress,
+                }),
+            },
             CheckedIndexedPlace::Container(_) => {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
@@ -1788,6 +1810,17 @@ impl<'unit> Checker<'_, 'unit> {
                     .unwrap_or_default();
                 for path in self.effect_paths_for_place(&keys, bindings) {
                     offset.effects.add_read(path);
+                }
+                if !set_place && !keys.is_empty() {
+                    // A key formed here selects the bytes it names, which are
+                    // this subscript's read and no place it stands for.
+                    offset
+                        .accesses
+                        .retain(|access| access.role != AccessRole::Selected);
+                    offset.accesses.push(PlaceAccess {
+                        place: keys,
+                        role: AccessRole::KeyBytes,
+                    });
                 }
             }
             let captured = self.body.note_capture(captured, bindings);
@@ -2306,7 +2339,7 @@ impl<'unit> Checker<'_, 'unit> {
                 accesses: formed
                     .accesses
                     .into_iter()
-                    .filter(|access| !access.selected)
+                    .filter(|access| access.role != AccessRole::Selected)
                     .collect(),
             },
         }))
@@ -2398,15 +2431,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .get(&declaration)
                     .cloned()
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                if !local.live {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
-                        node,
-                        SemanticIssueKind::UseAfterMove {
-                            mechanical_fix: "introduce a new `let` binding before reuse",
-                        },
-                    );
-                }
+                self.types.declarations.require_live(&local, node)?;
                 let (path, ty, offsets) = self.resolve_storage_path(
                     context,
                     base_suffixes,

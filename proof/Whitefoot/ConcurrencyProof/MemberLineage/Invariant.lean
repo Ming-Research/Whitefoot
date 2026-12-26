@@ -209,7 +209,7 @@ structure Advance (c : C) (env : Env) (last m n : Machine P) (s : StrandId)
     ∀ js cells next, t.mode = .joining js cells next → t.pending = [] → Clear m js
   protect : ∀ x, Active m x → ¬ x <+: m.originOf s → Protected m n x
   /-- The places of the step's accesses and the activations it begins or ends. -/
-  locality : ∃ ids : List StrandId, Trace (m.originOf s) ids m n ∧
+  locality : ∃ ids : List StrandId, Trace Any (m.originOf s) ids m n ∧
     (∀ a : ActId, (a ∈ m.store.acts ↔ a ∈ n.store.acts) ∨ a.1 = m.originOf s ∨ a.1 ∈ ids ∨
       ∃ len, Fresh (m.originOf s) (m.counts (m.originOf s)).started len a.1) ∧
     (∀ x ∈ ids, Child m (m.originOf s) x) ∧ Clear m ids

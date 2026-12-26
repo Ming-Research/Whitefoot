@@ -187,6 +187,7 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
         None,
         CompilerLimits::default(),
         FrontEnd::under(RuleSet::Draft),
+        crate::VerdictScope::BUNDLE,
         |checked, _| Ok(checked.data.permission.clone()),
     )
     .unwrap_or_else(|failure| panic!("the draft's rules accept the program: {failure}"));

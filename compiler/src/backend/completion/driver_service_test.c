@@ -46,15 +46,15 @@ void wf_driver_service_test_destroy(void *opaque) {
 void wf_driver_service_test_resume(void *opaque) {
     service_frame *frame = opaque;
     CHECK(wf_driver_service == NULL);
-    CHECK((wf_context_outside & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
+    CHECK((wf__run_departed & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
     /* Reassignment may win even between OUTSIDE and this function's entry. */
     if (frame->kind == FRAME_FAIR) {
         /* With no request, a pass goes on however often it is reached. */
         for (unsigned pass = 0u; pass < 3u; ++pass) CHECK(wf__context_pass(frame) == 0);
         /* The monitor's request, made as wf_monitor_watch makes it. */
-        uint64_t expected = wf_context_outside;
+        uint64_t expected = wf__run_departed;
         CHECK(atomic_compare_exchange_strong(&wf_driver_self->service_token, &expected,
-            (wf_context_outside & ~WF_DRIVER_PHASE_MASK) | WF_DRIVER_YIELD));
+            (wf__run_departed & ~WF_DRIVER_PHASE_MASK) | WF_DRIVER_YIELD));
         CHECK(wf__context_pass(frame) == 1);
         CHECK(wf_context_parked_away == WF_SUSPEND_FAIR);
         CHECK(!atomic_load(&wf_context_current->wake_gate));
@@ -68,12 +68,14 @@ void wf_driver_service_test_resume(void *opaque) {
         CHECK(wf__driver_index() == 0u);
         wf_cmap_user *user = wf_cmap_user_at(handoff_map, wf__driver_index());
         wf_cmap_entry entry;
-        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"old", 3u, 0, &entry);
+        entry.stage = 0;
+        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"old", 3u, 0, &entry, frame);
+        CHECK(slot != NULL);
         *slot = 19u;
         atomic_store(&computing, 1u);
         while (!atomic_load(&release_compute)) wf_prim_yield();
         CHECK(wf__driver_index() == 0u && *slot == 19u);
-        wf_cmap_unlock_entry(user, &entry, 0, 1);
+        wf_cmap_unlock_entry(user, &entry, 1);
         CHECK(wf_driver_service == NULL);
         if (frame->handback == WF_HAND_BACK_COMPLETE) frame->done = 1;
         else if (frame->handback == WF_HAND_BACK_WAIT) {
@@ -87,9 +89,11 @@ void wf_driver_service_test_resume(void *opaque) {
         wf_cmap_user *user = wf_cmap_user_at(handoff_map, wf__driver_index());
         CHECK(user != wf_cmap_user_at(handoff_map, 0u));
         wf_cmap_entry entry;
-        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"new", 3u, 0, &entry);
+        entry.stage = 0;
+        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"new", 3u, 0, &entry, frame);
+        CHECK(slot != NULL);
         *slot = 23u;
-        wf_cmap_unlock_entry(user, &entry, 0, 1);
+        wf_cmap_unlock_entry(user, &entry, 1);
         CHECK(!atomic_load(&release_compute));
         atomic_fetch_add(&ran_timer, 1u);
         frame->done = 1;
@@ -164,7 +168,7 @@ static void fixture_begin(void) {
     CHECK(wf_contexts.head == NULL);
     /* The token the last resumed invocation left is global to the thread; the
      * drivers below start with a zero token, so start from zero here too. */
-    wf_context_outside = 0u;
+    wf__run_departed = 0u;
     wf_contexts.next_identity = 0u;
     memset(&wf_driver_root, 0, sizeof(wf_driver_root));
     memset(&wf_context_root, 0, sizeof(wf_context_root));
@@ -232,8 +236,8 @@ static void fair_yield_boundaries(void) {
     service_frame frame = {0};
     wf_context peer = {.driver = &wf_driver_root};
     uint64_t run = WF_DRIVER_EPOCH_STEP;
-    wf_context_outside = run | WF_DRIVER_OUTSIDE;
-    atomic_store(&wf_driver_root.service_token, wf_context_outside);
+    wf__run_departed = run | WF_DRIVER_OUTSIDE;
+    atomic_store(&wf_driver_root.service_token, wf__run_departed);
     wf_context_current = &wf_context_root;
     wf_context_parked_away = WF_SUSPEND_NONE;
 
@@ -277,7 +281,7 @@ static void fair_yield_boundaries(void) {
         wf_context_adopt(&wf_driver_root, &wf_context_root);
         CHECK(wf_run_take(&wf_driver_root) == &wf_context_root);
     }
-    atomic_store(&wf_driver_root.service_token, wf_context_outside);
+    atomic_store(&wf_driver_root.service_token, wf__run_departed);
     wf_context_parked_away = WF_SUSPEND_NONE;
     fixture_end();
 }

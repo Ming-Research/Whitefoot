@@ -768,20 +768,24 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
           exact build _ typed
         | cons a l =>
           simp only [hv] at typed ⊢
-          cases hs : (a :: l)[tag]? with
-          | none => simp [hs] at typed
-          | some fs =>
-            simp only [hs] at typed ⊢
-            exact build _ typed
+          cases heap with
+          | true => simp at typed
+          | false =>
+            cases hs : (a :: l)[tag]? with
+            | none => simp [hs] at typed
+            | some fs =>
+              simp only [hs, Bool.false_eq_true, ↓reduceIte] at typed ⊢
+              exact build _ typed
     · cases gives
 
-/-- What an arm's binder takes from a fitting operand fits the binder's
-declared type [OWN-13]. -/
-theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs : List (String × Nat)} {cov : List Nat}
-    {T : Ty} {o : Owned} (typed : armFieldsTyped tc b (.use q um) v bs cov = true)
+/-- A fitting operand of an arm is an aggregate that is no storage, and an
+arm's binder is declared with the type of the part it takes [OWN-13]. -/
+theorem arm_shape {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs : List (String × Nat)}
+    {cov : List Nat} {T : Ty} {o : Owned} (typed : armFieldsTyped tc b (.use q um) v bs cov = true)
     (tT : b.placeTy tc q = some T) (fit : ∃ m, fitsF tc m T o [] = true)
     (held : ∀ n, v = some n → ∃ hp ps, o = .agg hp n ps) {x : String} {i : Nat} (mem : (x, i) ∈ bs) :
-    ∃ t, b.decl? x = some (t, .own) ∧ ∀ w, o.at? [i] = some w → ∃ m, fitsF tc m t w [] = true := by
+    tc.elem T = none ∧ (∃ hp tag ps, o = .agg hp tag ps) ∧
+      ∃ t, b.decl? x = some (t, .own) ∧ partTy tc T o i = some t := by
   obtain ⟨m, fit⟩ := fit
   cases m with
   | zero => simp [fitsF] at fit
@@ -831,10 +835,24 @@ theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs 
     simp only at here
     split at here
     · rename_i t ht
-      refine ⟨t, ht, fun w hw => ?_⟩
-      obtain ⟨w', hw', hf⟩ := part_fit_except (u := t) fit rfl el ((part i).trans (by simpa using here)) rfl
-      obtain rfl : w' = w := Option.some.inj (hw'.symm.trans hw)
-      exact ⟨m, hf⟩
+      exact ⟨el, ⟨hp, tag, ps, rfl⟩, t, ht, (part i).trans (by simpa using here)⟩
     · cases here
+
+/-- What an arm's binder takes from a fitting operand fits the binder's
+declared type [OWN-13]. -/
+theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs : List (String × Nat)} {cov : List Nat}
+    {T : Ty} {o : Owned} (typed : armFieldsTyped tc b (.use q um) v bs cov = true)
+    (tT : b.placeTy tc q = some T) (fit : ∃ m, fitsF tc m T o [] = true)
+    (held : ∀ n, v = some n → ∃ hp ps, o = .agg hp n ps) {x : String} {i : Nat} (mem : (x, i) ∈ bs) :
+    ∃ t, b.decl? x = some (t, .own) ∧ ∀ w, o.at? [i] = some w → ∃ m, fitsF tc m t w [] = true := by
+  obtain ⟨el, ⟨hp, tag, ps, rfl⟩, t, ht, part⟩ := arm_shape typed tT fit held mem
+  refine ⟨t, ht, fun w hw => ?_⟩
+  obtain ⟨m, fit⟩ := fit
+  cases m with
+  | zero => simp [fitsF] at fit
+  | succ m =>
+    obtain ⟨w', hw', hf⟩ := part_fit_except (u := t) fit rfl el part rfl
+    obtain rfl : w' = w := Option.some.inj (hw'.symm.trans hw)
+    exact ⟨m, hf⟩
 
 end Kernel.FitEdit

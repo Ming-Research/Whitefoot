@@ -937,7 +937,10 @@ whitefootc --par --par-ledger sort.wf -o sort
 A decision the compiler cannot prove stays sequential, and the program is
 still accepted: permission to overlap is separate from acceptance. A
 counted loop is a site of its own, and its iterations may overlap when each
-writes only its own elements. [Write sequential code, get parallel
+writes only its own elements. A statement or an iteration that waits, or that
+writes or consumes an outside place holding a handle of a [shared
+object](#13-concurrency-and-waiting), always runs in order, because another
+context could see the difference. [Write sequential code, get parallel
 results](../articles/sequential-code-parallel-results.md) follows the
 compiler from the checked rows to the parallel code.
 

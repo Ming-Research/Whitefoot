@@ -106,7 +106,7 @@ theorem formed_ready {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {name : String} {p
       have nq : namesPart q = false := by
         cases he : namesPart q with
         | false => rfl
-        | true => simp [accessRejection, he] at check
+        | true => simp [accessRejection, placeRejection, he] at check
       refine ⟨⟨?_, ?_⟩, ?_⟩
       · intro x hx
         apply read.1 x
@@ -231,12 +231,9 @@ section Occupancy
 
 variable {C P : Type} [Code C P]
 
-/-- The places the occupancy statement speaks of: slots of a storage in the
-activation, or strictly under a reached entry target or the open statement's
-captured state (`rowEntryTargets`). -/
-def Qualifies (d : RowContext C P Ty) (q : Place) : Prop :=
-  outsideAct d.f.act q = false ∨
-    ∃ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j, t.covers q = true ∧ t ≠ q
+/-- The places the occupancy statement speaks of (`OccupancyAsked`). -/
+abbrev Qualifies (d : RowContext C P Ty) (q : Place) : Prop :=
+  OccupancyAsked d.m.store d.b d.f.act d.j q
 
 /-- Each reference variable the node's state holds valid before the event
 at the boundary `pre` holds a reference in the store, and each place of it
@@ -292,7 +289,7 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     ok | ⟨n, x, hroot, hx, mem⟩ | ⟨g, gm, valid, _, x, hx, mem⟩
   · exact ok
   · have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
-      (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+      (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
     exact inner n x (formed_root_reached (c := d.context) typed place hroot) hx q mem qual
   · obtain ⟨hd, ts, root, targets, filled⟩ := occupied g gm valid
     obtain ⟨y, hy, places⟩ := sel_of_targets targets
@@ -389,12 +386,12 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
 the valid references of the event's state, and the inner places of the
 reference parameters' entry targets. -/
 theorem rowBindingOccupied_of_boundaries
-    (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+    (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
       (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
-      BoundaryOccupied d pre s ∧ EntryInnerFilled d s) :
+      BoundaryOccupied d.toRowContext pre s ∧ EntryInnerFilled d.toRowContext s) :
     RowBindingOccupied := by
   intro C P Ty instCode instEq d x h w _ _ binds selected q hq qual
-  exact occupied_of_boundary d x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual
+  exact occupied_of_boundary d.toRowContext x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual
 
 end Occupancy
 

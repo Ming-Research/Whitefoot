@@ -530,12 +530,14 @@ def layoutCycles (inv : Inventory) (start : Ty) : Nat → List (Ty × Option Str
       else if path.any (·.1 == u) then []
       else layoutCycles inv start fuel (path ++ [(u, fld)]) u
 
--- spec TYPE-2 0c5789e6dd003e34
+-- spec TYPE-2 d66c87d4372e3d54
 -- spec TYPE-2 bdd44ce1055b7017
 -- spec TYPE-2 c94bd5c7277d39cf
 -- spec TYPE-2 1a29939a3aa59b9c
 /-- Whether a nominal type is among its own proper owned parts other than
-below a part whose Layout ceiling cell is a pair: a chain of fields and
+below a part whose Layout ceiling cell is a pair, since its own pair would
+otherwise be read from itself, an element type's pair being read at capacity
+zero too (`layoutStepTys`): a chain of fields and
 payload fields that reaches it from itself. It is judged at each instance:
 the walk starts at the instance and substitutes its arguments, so
 `struct S { p: P<S>; }` with `struct P<T> { x: T; }` reaches `S` through `p`

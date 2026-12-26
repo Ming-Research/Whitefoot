@@ -69,6 +69,7 @@ impl IrFunction {
             &mut self.whole_read_reference_parameters,
             &mut self.whole_write_reference_parameters,
             &mut self.box_keeping_reference_parameters,
+            &mut self.unnamed_reference_parameters,
         ] {
             for value in list {
                 *value = remap(*value);
@@ -170,7 +171,7 @@ fn remap_estimate(estimate: &mut IrWorkEstimate, remap: &impl Fn(IrValueId) -> I
 }
 
 /// The value ids an instruction reads, its loop-split estimate included.
-fn instruction_uses(instruction: &IrInstruction) -> Vec<IrValueId> {
+pub(super) fn instruction_uses(instruction: &IrInstruction) -> Vec<IrValueId> {
     let mut uses = instruction.operands();
     if let IrInstruction::Define {
         operation: IrOperation::LoopSplit {
@@ -191,6 +192,7 @@ fn table_values(function: &IrFunction) -> Vec<IrValueId> {
     values.extend(&function.whole_read_reference_parameters);
     values.extend(&function.whole_write_reference_parameters);
     values.extend(&function.box_keeping_reference_parameters);
+    values.extend(&function.unnamed_reference_parameters);
     values.extend(function.source_calls.iter().map(|call| call.result));
     for range in &function.counted_ranges {
         values.push(range.lower);

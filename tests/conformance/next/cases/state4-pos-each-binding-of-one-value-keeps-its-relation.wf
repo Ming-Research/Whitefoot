@@ -1,0 +1,34 @@
+fn probe(x: u64, n: u64, c: Bool, d: Bool) -> r: unit pure contract {
+  requires x < n;
+  requires n <= 1000_u64;
+} {
+  let a = x;
+  let b = x;
+  if c {
+    let next_a = a + 1_u64;
+    if next_a < n {
+      set a = next_a;
+    }
+    let next_b = b + 2_u64;
+    if next_b < n {
+      set b = next_b;
+    }
+  }
+  if d {
+    let next_a = a + 1_u64;
+    if next_a < n {
+      set a = next_a;
+    }
+    let next_b = b + 2_u64;
+    if next_b < n {
+      set b = next_b;
+    }
+  }
+  invariant first: a < n;
+  invariant second: b < n;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,31 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn gate(x: u8) -> out: u8 pure waits contract {
+  ensures out <= x;
+  ensures out >= 5_u8;
+} {
+  if x < 5_u8 {
+    loop {
+      continue;
+    }
+  }
+  return x;
+}
+
+fn start(a: u8) -> total: u8 pure waits {
+  let pending = spawn gate(x: a);
+  invariant ready: pending >= 0_u8 {
+    use (a >= 0_u8);
+  }
+  let other = a;
+  let seen = pending;
+  let quotient = 100_u8 / a;
+  let sum = quotient +wrap seen;
+  return sum;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  let total = start(a: 7_u8);
+  return exit_status(code: total);
+}

@@ -140,7 +140,7 @@ def betweenStartAndJoin : List SourcePt :=
 /-- The points of main from the end of its atomic statement on. -/
 def mainAfterAtomic : List SourcePt :=
   [casePt "main" [1, 0, 2] 8, casePt "main" [1, 0, 1] 5, casePt "main" [1, 0, 1] 6, casePt "main" [1] 3,
-   casePt "main" [1] 2, casePt "main" [2], casePt "main" [2] 4]
+   casePt "main" [1] 2, casePt "main" [1] (leavePhase 1), casePt "main" [2], casePt "main" [2] 4]
 
 /-- The points of the started context from the end of its atomic statement
 on. -/

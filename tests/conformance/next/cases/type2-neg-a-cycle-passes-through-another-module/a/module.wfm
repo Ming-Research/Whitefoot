@@ -1,0 +1,4 @@
+public struct Wrap<T: drop> {
+  public label: u8;
+  public value: Option<T>;
+}

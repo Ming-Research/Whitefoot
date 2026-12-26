@@ -1,0 +1,9 @@
+public struct Link<T: drop> {
+  public one: Option<Box<pkg::m3::Link<Array<T, 1>>>>;
+  public two: Option<Box<pkg::m3::Link<Array<T, 2>>>>;
+  public three: Option<Box<pkg::m3::Link<Array<T, 3>>>>;
+  public four: Option<Box<pkg::m3::Link<Array<T, 4>>>>;
+  public five: Option<Box<pkg::m3::Link<Array<T, 5>>>>;
+  public six: Option<Box<pkg::m3::Link<Array<T, 6>>>>;
+  public seven: Option<Box<pkg::m3::Link<Array<T, 7>>>>;
+}

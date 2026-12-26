@@ -140,6 +140,11 @@ def stateType (inv : Inventory) (t : Ty) : Option Ty :=
   | .handle, .stateReached, .named _ (s :: _) _ _ => some s
   | _, _, _ => none
 
+/-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
+def readOnlyHandle : Ty → Bool
+  | .named (.prelude "SharedRead") .. => true
+  | _ => false
+
 /-- A type's Drop cell with its declaration test: drop as TYPE-12 decides it,
 or else `declaredNodrop` where the type's own declaration carries `nodrop`,
 whatever its parts, and `unavailable` where only a part lacks drop. -/
@@ -164,6 +169,10 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     window := fun t => rowWindow (rowOf inv t)
     handle := rowHandle inv
     state := stateType inv
+    readOnly := readOnlyHandle
+    run := fun t => match t with
+      | .run .. => true
+      | _ => false
     primitive := rowPrimitive
     releaseAction := releaseAction inv []
     word := Ty.u64
@@ -200,11 +209,11 @@ def ReadsBack (op : SegmentOps) : Prop :=
         descriptor st q = some (ns.length, 0, ns.sum) ∧
         ∀ val : Valuation,
           selStep tc val st (.one q) (.segAll t) =
-            some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
+            some (.elems q.run (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
           (∀ i n, ns[val i]? = some n →
             let a := (ns.take (val i)).sum
             selStep tc val st (.one q) (.segment t i) =
-              some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))) ∧
+              some (.elems q.run (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))) ∧
           ∀ act b, concretize tc val st act b = some (.one q) →
             lenOf tc val st act b = some ns.length ∧
             lenOf tc val st act (b.extend [.segAll t]) = some ns.sum ∧

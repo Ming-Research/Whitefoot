@@ -1,0 +1,26 @@
+struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn span(low: u64, high: u64) -> result: Span pure contract {
+  requires low <= high;
+  ensures result.low <= result.high;
+} {
+  return Span(low: low, high: high);
+}
+
+fn probe(flag: Bool) -> result: Span pure contract {
+  ensures result.low <= result.high;
+} {
+  let selected = if flag {
+    give span(low: 1_u64, high: 9_u64);
+  } else {
+    give span(low: 2_u64, high: 9_u64);
+  }
+  return selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -87,6 +87,30 @@ theorem applyRegion_eq {src : RangeSource} {row : RowRegion} {args : List (Strin
     | none => rfl
     | some o => exact bind_owned _
 
+/-- Where an entry's version holds something, its places are resolved. -/
+theorem applyRegion_some {src : RangeSource} {row : RowRegion} {args : List (String × Option Int)}
+    {base : Option Place} {parent cap input : Option Held} {refTy : Option σ.Ty} {before old : Option Owned} {r : Held}
+    (h : src.applyRegion σ row args base parent cap refTy before old input = some r) :
+    ∃ c ty w target ps, cap = some c ∧ refTy.bind σ.referent = some ty ∧ before = some w ∧
+      src.selected base parent c w = some target ∧
+      row.places σ (fun x => (args.lookup x).join) ty c (some target) = some ps := by
+  unfold RangeSource.applyRegion at h
+  cases cap with
+  | none => simp only [Option.bind_eq_bind, Option.bind_none, reduceCtorEq] at h
+  | some c =>
+    cases hty : refTy.bind σ.referent with
+    | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, reduceCtorEq] at h
+    | some ty =>
+      cases before with
+      | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, reduceCtorEq] at h
+      | some w =>
+        cases hs : src.selected base parent c w with
+        | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, hs, reduceCtorEq] at h
+        | some target =>
+          cases hp : row.places σ (fun x => (args.lookup x).join) ty c (some target) with
+          | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, hs, hp, reduceCtorEq] at h
+          | some ps => exact ⟨c, ty, w, target, ps, rfl, rfl, rfl, hs, hp⟩
+
 /-- The content of the version one entry makes, in a later state. -/
 theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same st S u u) {t : RefTarget}
     {ref name old before : String} {row : RowRegion} {ty : σ.Ty} {s : Store} {ps : List Place}

@@ -1,0 +1,23 @@
+fn drop_last(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len > 0_u64;
+  ensures window^.len + 1_u64 == entry(window)^.len;
+} {
+  let old = take_back(window: window);
+  return unit;
+}
+
+fn probe(window: &Paged<u64>) -> result: u64 writes(window) contract {
+  requires window^.len > 1000_u64;
+  requires window^.pages.len > 1_u64;
+} {
+  let page = &window^.pages[1_u64];
+  if page^.len <= 8_u64 {
+    drop_last(window: window);
+    return page^.len;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

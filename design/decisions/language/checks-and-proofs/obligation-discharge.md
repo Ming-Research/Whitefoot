@@ -11,6 +11,11 @@ While a call-graph component is checked, a call to one of its members receives e
 Every step of a local certificate reads the same entering context and publishes nothing; only the checked outer invariant becomes a fact.
 - rejected: an agent proposed cumulative steps that build on each other; the owner rejected it, because one flat weighted combination is checked without any search over step order.
 
+### decision a-held-facts-step-is-not-derived
+In the draft `spec/next/`, a step that names a range fact the state holds without a condition gives that fact's instance at the written values with no derivation of its own.
+- replaced: refusing such a step where no read selects the written values was on main; the owner changed it, because programs the active language proves would be rejected, often with no good rewrite, and a value the writer names would have no effect.
+- replaced: deriving each named step's instance, as a comparison is, was on main; the overseer changed it for the owner, because an instance of a fact that holds needs no proof of its own, and each such step then costs one derivation fewer.
+
 ### decision named-const-affine-atom
 An integer-typed named const is an affine atom folded at formation to the one value it declares.
 - rejected: an agent proposed leaving named consts out of the affine fragment; the owner rejected it, because a limit declared once must mean that number in the relations written about it, or a stale inline digit silently splits the code from the proof.

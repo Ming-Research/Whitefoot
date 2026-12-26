@@ -112,14 +112,15 @@ def firstAtomic : Lowered :=
 -- with the analysis of each body.
 #guard firstAtomic.insAgree
 
-#eval expectNone "the first case's walk" (walksClean "first case" firstAtomic)
-
--- The walk is not vacuous: it meets a machine with a strand waiting at an
--- atomic statement, one with two strands that have not completed and one
--- with a strand holding the object, along more than one interleaving.
-#eval expectNone "the first case's walk, not vacuous"
-  (let r := checkWalk firstAtomic
-   problem r.atomic "no strand waiting at an atomic statement" ++
+-- The walk is clean, and not vacuously: it meets a machine with a strand
+-- waiting at an atomic statement, one with two strands that have not completed
+-- and one with a strand holding the object, along more than one interleaving.
+-- Both are read of one walk.
+#eval do
+  let r := checkWalk firstAtomic
+  expectNone "the first case's walk" (walkProblems "first case" firstAtomic r)
+  expectNone "the first case's walk, not vacuous"
+    (problem r.atomic "no strand waiting at an atomic statement" ++
      problem r.twoLive "no machine with two live strands" ++
      problem r.holding "no strand holding the object" ++
      problem (decide (1 < r.paths)) s!"one interleaving: {r.text}")
@@ -365,7 +366,7 @@ def ctlText : Control SourcePt → String
   | .atomicBegin _ _ n => s!"atomicBegin, next {ptText n}"
   | .atomicEnd n => s!"atomicEnd, next {ptText n}"
   | .scopeExit es rs n =>
-    s!"scopeExit of {es.map rootText} with {rs.length} releases, next {ptText n}"
+    s!"scopeExit of {es} with {rs.length} releases, next {ptText n}"
   | c => ctlKind c
 
 #eval expectNone "the first case's rows"

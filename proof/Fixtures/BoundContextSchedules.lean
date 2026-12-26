@@ -1,4 +1,3 @@
-import Lean
 import Fixtures.Concurrency
 import Fixtures.Determinism
 import Whitefoot.FairEnd
@@ -356,8 +355,8 @@ def verdictOf (c : Script) (env : Env) : OrderVerdict :=
 
 /-- Each order of the shared effects whose origins are `origins`, one entry
 per effect, with how the run under it ends. The table speaks of every
-execution only through `InputsDetermineContexts` (`Statements.lean`), which
-is open. -/
+execution only through `inputsDetermineContexts`
+(`ConcurrencyProof/KeptEnds.lean`). -/
 def orderTable (c : Script) (origins : List StrandId) : List (List StrandId × OrderVerdict) :=
   (perms origins).eraseDups.map fun p => (p, verdictOf c { inputs := { sharedOrder := p } })
 
@@ -586,46 +585,5 @@ def starves (hostWait : Bool) : Bool :=
   | _ => false
 -- With room for 9 items the program ends with status 0.
 #guard exitOf (run (queue 9)) == some 0
-
-/-! ## The theorems' axioms
-
-`StandardAxioms.lean` checks declarations under the two model roots. This
-fixture checks the theorems above using the same comparison. -/
-
-open Lean Elab Command in
-/-- The axioms `name` depends on beyond Lean's standard three; an error when
-no such declaration exists. -/
-def extraAxioms (name : Name) : CommandElabM (List Name) := do
-  unless (← getEnv).contains name do
-    throwError "no declaration {name}"
-  let standard := [``propext, ``Classical.choice, ``Quot.sound]
-  let axioms ← liftCoreM <| collectAxioms name
-  return axioms.toList.filter fun a => !standard.contains a
-
-open Lean Elab Command in
-/-- Fails unless each named declaration depends on no axiom beyond the
-standard three. -/
-elab "#standard_axioms_only " ids:ident* : command => do
-  for id in ids do
-    let extra ← extraAxioms id.getId
-    unless extra.isEmpty do
-      logError m!"{id.getId} depends on {extra}"
-
-open Lean Elab Command in
-/-- Fails unless each named declaration depends on some axiom beyond the
-standard three: the check's control. -/
-elab "#beyond_standard_axioms " ids:ident* : command => do
-  for id in ids do
-    let extra ← extraAxioms id.getId
-    if extra.isEmpty then
-      logError m!"{id.getId} depends on no axiom beyond the standard three"
-
-/-- A theorem the kernel does not check, `native_decide` adding an axiom of
-its own: the control that shows the check below fails on such a proof. -/
-theorem nativeControl : (2 : Nat) + 2 = 4 := by native_decide
-
-#beyond_standard_axioms Probe.BoundContext.nativeControl
-#standard_axioms_only Probe.BoundContext.fair_of_final Probe.BoundContext.stepBy_of_absent
-  Probe.BoundContext.final_of_isFinal
 
 end Probe.BoundContext

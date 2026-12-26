@@ -123,6 +123,28 @@ fn identity(value: u64) -> result: own u64 pure {
 }
 ```
 
+## 结果的名字不能和参数、定义、别的结果相同
+
+结果的名字只给契约用。契约里一个名字只能指一样东西，所以结果不能和参数、契约里的 `define` 或同一个函数的另一个结果同名，也不能和这里看得见的常量同名，有没有 `ensures` 都一样。函数体看不见结果的名字，所以函数体里的 `let` 可以再用它。
+
+能过：
+
+```whitefoot
+fn split(total: u64) -> (half: u64, rest: u64) pure {
+  let half = total / 2_u64;
+  let rest = total % 2_u64;
+  return half, rest;
+}
+```
+
+被拒：结果和参数都叫 `total`，契约里也没有 `ensures`。
+
+```whitefoot reject FN-9
+fn keep(total: u64) -> total: u64 pure {
+  return total;
+}
+```
+
 ## `main` 是普通函数，退出码是它返回的状态
 
 `main` 可以没有参数，也可以收一个 `inputs: Inputs`。收 `Inputs` 时，里面的目录句柄不能丢，每条路上都要亲手关掉。

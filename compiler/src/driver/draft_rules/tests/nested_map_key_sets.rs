@@ -67,6 +67,7 @@ fn verdicts(probe: &str) -> Result<(bool, bool), String> {
         None,
         CompilerLimits::default(),
         FrontEnd::under(RuleSet::Draft),
+        crate::VerdictScope::BUNDLE,
         |checked, _| Ok(checked.data.permission.clone()),
     );
     let groups = recording.finish();

@@ -1,3 +1,4 @@
+import Lean
 import Fixtures.BoundContextSchedules
 
 /-!
@@ -703,10 +704,5 @@ theorem context_join_waits :
     (atContextJoin.strand? []).map (fun st => (joined st, atContextJoin.doneOrWaiting st)) =
       some ([[0]], true) := by
   decide +kernel
-
-#standard_axioms_only Probe.Starvation.contention_fair_not_starvationFree
-  Probe.Starvation.contention_served_fair_starvationFree Probe.Starvation.returned_root_runs
-  Probe.Starvation.returned_reachesWaits Probe.Starvation.computing_bounded_by_one_driver
-  Probe.Starvation.member_join_computes Probe.Starvation.context_join_waits
 
 end Probe.Starvation

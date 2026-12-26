@@ -182,7 +182,7 @@ def throughVersion (ref : String) (place : SPath) (wk : WriteKind) (region : Opt
   match region with
   | some (row, roots) => Ver.region old ((roots.lookup t.root).getD old) (st.rangeSource t.root ref) row
   | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) wk
-    else Ver.slots old (st.rangeSource t.root ref) place wk
+    else Ver.slots old (st.rangeSource t.root (t.capture.source ref)) (t.capture.below ++ place) wk
 
 /-- One target's part of a write through a reference: the version that holds
 its new content, and the version that chooses between it and the old one. -/
@@ -295,7 +295,11 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
           dsimp only
           split
           · exact writeVersion_ok h.wf hold hw2
-          · exact ⟨slots_reads h.wf hold href' hw', rfl⟩
+          · refine ⟨slots_reads h.wf hold (ht.source h.wf href') ⟨fun x hx => ?_, hw'.2⟩, rfl⟩
+            rw [subscripts_append] at hx
+            rcases List.mem_append.1 hx with hx | hx
+            · exact ht.below x hx
+            · exact hw'.1 x hx
       obtain ⟨h1, v1⟩ := addNode_version_inv h hf u1 u2
       obtain ⟨h2, v2⟩ := addNode_version_inv h1 (name := ver ++ "?" ++ toString i)
         (v := .cond t.cond t.choice (State.writtenVersion ver i) old) (ty := ty) hc (fun y hy => by

@@ -133,6 +133,29 @@ fn indexed_aliases_execute_one_private_storage_per_resolved_root() {
     std::fs::remove_dir_all(directory).expect("remove alias observer artifacts");
 }
 
+/// [PAR-2] the loops of `par2-pos-indexed-helper-call` update an array through
+/// a helper that reads its length before each update: at four workers each is
+/// split into four leaves, and the program, which compares each result with the
+/// sequential one, exits 0 as it does unsplit.
+#[test]
+fn indexed_helpers_that_read_a_length_split_and_keep_the_sequential_values() {
+    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf");
+    let directory = test_directory();
+    let executable = observed_executable(
+        source,
+        &["reduce", "composed", "nested_owner", "two_roots"],
+        &directory,
+    );
+    for (zero, leaves) in [(false, 4), (true, 1)] {
+        let report = run_observed(&executable, zero);
+        assert!(
+            report.contains(&format!("indexed loops={leaves},{leaves},{leaves},{leaves},")),
+            "zero={zero}: {report}"
+        );
+    }
+    std::fs::remove_dir_all(directory).expect("remove length-reading helper artifacts");
+}
+
 #[test]
 fn indexed_ir_contains_private_fill_ordered_combine_and_release() {
     let module = emit_with_overlap(PROGRAM);

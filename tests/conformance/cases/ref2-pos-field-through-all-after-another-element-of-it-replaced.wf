@@ -1,0 +1,17 @@
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  let first = &s^.all;
+  if first^.len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &first^[1_u64].value;
+  set first^[0_u64] = Cell(value: 5_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

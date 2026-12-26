@@ -1,0 +1,18 @@
+fn small(x: u64) -> r: u64 pure contract {
+  requires x < 8_u64;
+} {
+  return x;
+}
+
+fn probe(ids: &[u64], rows: &[Array<u64, 4>], k: u64) -> r: u64 reads(ids), reads(rows) contract {
+  requires k < ids^.len;
+} {
+  let at = ids^[k];
+  let low = iand(rows^[at][1_u64], 7_u64);
+  let v = small(x: low);
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

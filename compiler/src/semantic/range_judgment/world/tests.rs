@@ -226,6 +226,7 @@ fn a_call_footprint_loss_belongs_to_its_query_and_live_version() {
         captured: CapturedRange {
             start: CapturedValue::new(CaptureId::ValueDetermined, CapturedTerm::Literal(1)),
             end: CapturedValue::new(CaptureId::ValueDetermined, CapturedTerm::Literal(2)),
+            all: false,
         },
         prefix: Vec::new(),
         projection: Vec::new(),

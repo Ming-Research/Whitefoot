@@ -1,0 +1,22 @@
+fn fire(source: std::time::CancelSource) -> result: unit pure waits {
+  std::time::cancel_fire(source: &source);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let ready = shared_new::<u8>(value: 3_u8);
+  spawn fire(source: move source);
+  let agreed = False();
+  let code = 0_u8;
+  atomic work = &ready, first = &stop, second = &stop when first^.fired {
+    set agreed = second^.fired;
+    set code = work^;
+  }
+  if agreed {
+    return std::process::exit_status(code: code);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,165 @@
+alias Clock = std::time::Clock;
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias exit_status = std::process::exit_status;
+alias instant_after = std::time::instant_after;
+alias instant_reached = std::time::instant_reached;
+alias now = std::time::now;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn compute(clock: &Clock) -> result: unit writes(clock) {
+  doc "Computes for 3 ms without waiting, longer than a run may keep its driver beside other contexts, so that others begin their statements meanwhile.";
+  let begun = now(clock: clock);
+  let limit = instant_after(instant: begun, nanoseconds: 3000000_u64);
+  loop @run {
+    let at = now(clock: clock);
+    if instant_reached(deadline: limit, instant: at) {
+      break @run;
+    }
+  }
+  return unit;
+}
+
+fn add_pair(clock: &Clock, first: &Shared<u64>, second: &Shared<u64>) -> result: unit reads(first), reads(second), writes(clock) waits {
+  atomic left = &first^, right = &second^ {
+    set left^ = left^ +wrap 1_u64;
+    compute(clock: clock);
+    set right^ = right^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn add_entry_and_object(clock: &Clock, map: &Shared<ConcurrentHashMap<u64>>, target: &Shared<u64>) -> result: unit reads(map), reads(target), writes(clock) waits {
+  let key = &names[0_u64..1_u64];
+  atomic slot = &map^[key], count = &target^ {
+    match slot^ {
+      Some(value: seen) => {
+        let next = seen^ +wrap 1_u64;
+        set slot^ = Some<u64>(value: next);
+      }
+      None() => {
+        set slot^ = Some<u64>(value: 1_u64);
+      }
+    }
+    compute(clock: clock);
+    set count^ = count^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn add_entries_and_object(clock: &Clock, map: &Shared<ConcurrentHashMap<u64>>, target: &Shared<u64>) -> result: unit reads(map), reads(target), writes(clock) waits {
+  let later = &names[1_u64..2_u64];
+  let earlier = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: later);
+  key_set_insert(keys: &keys, key: earlier);
+  atomic slots = &map^[keys], count = &target^ {
+    for @each (index in 0_u64..slots^.len) {
+      match slots^[index] {
+        Some(value: seen) => {
+          let next = seen^ +wrap 1_u64;
+          set slots^[index] = Some<u64>(value: next);
+        }
+        None() => {
+          set slots^[index] = Some<u64>(value: 1_u64);
+        }
+      }
+    }
+    compute(clock: clock);
+    set count^ = count^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn count_and_add_object(clock: &Clock, map: &Shared<ConcurrentHashMap<u64>>, target: &Shared<u64>) -> result: unit reads(map), reads(target), writes(clock) waits {
+  let present = 0_u64;
+  atomic all = &map^, count = &target^ {
+    set present = map_count::<u64>(map: all);
+    compute(clock: clock);
+    set count^ = count^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn work(kind: u64, clock: Clock, low: Shared<u64>, high: Shared<u64>, map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  doc "Three statements of one kind, each of which names two targets and computes once it has the first.";
+  for @rounds (round in 0_u64..3_u64) {
+    if kind == 0_u64 {
+      add_pair(clock: &clock, first: &low, second: &high);
+    } else if kind == 1_u64 {
+      add_pair(clock: &clock, first: &high, second: &low);
+    } else if kind == 2_u64 {
+      add_entry_and_object(clock: &clock, map: &map, target: &low);
+    } else if kind == 3_u64 {
+      add_entries_and_object(clock: &clock, map: &map, target: &high);
+    } else {
+      count_and_add_object(clock: &clock, map: &map, target: &low);
+    }
+  }
+  return unit;
+}
+
+fn run(clock: &Clock, low: &Shared<u64>, high: &Shared<u64>, map: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(clock), reads(low), reads(high), reads(map) waits {
+  for @twice (turn in 0_u64..2_u64) {
+    for @kinds (kind in 0_u64..5_u64) {
+      let own_clock = std::time::clock_share(clock: clock);
+      let own_low = shared_share::<u64>(shared: low);
+      let own_high = shared_share::<u64>(shared: high);
+      let own_map = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+      spawn work(kind: kind, clock: move own_clock, low: move own_low, high: move own_high, map: move own_map);
+    }
+  }
+  return unit;
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Ten contexts begin statements over two objects and one map whose targets cross: the objects in both orders, and an entry, a set of both entries in the other order and the whole map, each beside one of the objects. Each block computes for 3 ms, so the others meet their targets held and wait, some with an earlier target in hand. The exit status is 0 when every statement took effect exactly once: 24 additions to one object, 18 to the other, 12 to one entry and 6 to the other.";
+  let Inputs(cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
+  std::fs::close_directory(factory: &handles, directory: move cwd);
+  let low = shared_new::<u64>(value: 0_u64);
+  let high = shared_new::<u64>(value: 0_u64);
+  let map = shared_map_new::<u64>(capacity: 4_u64);
+  run(clock: &clock, low: &low, high: &high, map: &map);
+  let low_total = 0_u64;
+  let high_total = 0_u64;
+  atomic left = &low, right = &high {
+    set low_total = left^;
+    set high_total = right^;
+  }
+  let first_total = 0_u64;
+  let second_total = 0_u64;
+  let first_key = &names[0_u64..1_u64];
+  let second_key = &names[1_u64..2_u64];
+  atomic first = &map[first_key], second = &map[second_key] {
+    match first^ {
+      Some(value: seen) => {
+        set first_total = seen^;
+      }
+      None() => {
+      }
+    }
+    match second^ {
+      Some(value: seen) => {
+        set second_total = seen^;
+      }
+      None() => {
+      }
+    }
+  }
+  if low_total != 24_u64 {
+    return exit_status(code: 1_u8);
+  }
+  if high_total != 18_u64 {
+    return exit_status(code: 2_u8);
+  }
+  if first_total != 12_u64 {
+    return exit_status(code: 3_u8);
+  }
+  if second_total != 6_u64 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

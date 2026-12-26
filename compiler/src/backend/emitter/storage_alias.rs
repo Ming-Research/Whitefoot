@@ -129,10 +129,9 @@ pub(super) fn runtime_word(ty: IrType, field: u32) -> &'static str {
 /// A scope requires a readonly formal with a bare-root declared read; an
 /// exclusion requires a different formal with a bare-root declared write.
 /// EFF-1 covers every physical descendant word in both sets, so EFF-5 rejects
-/// sharing for each load/store pair. Narrow rows need not cover implicit
-/// accesses such as a range's preliminary full-length load. Read/read sharing
-/// (including the shared empty header) remains possible. Result destinations
-/// and by-value inputs make no such promise.
+/// sharing for each load/store pair. A narrow row need not cover every implicit
+/// access. Read/read sharing (including the shared empty header) remains
+/// possible. Result destinations and by-value inputs make no such promise.
 #[derive(Default)]
 pub(super) struct OwnerAliases {
     roots: HashMap<IrValueId, BTreeSet<usize>>,

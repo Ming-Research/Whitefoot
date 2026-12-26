@@ -219,6 +219,11 @@ def winContent (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
   .agg false 0 (.full (u64V len) (.full (u64V cap) (.full (u64V head)
     (.full (.agg false 0 (Parts.ofList slots)) .nil))))
 
+/-! At capacity zero a ring's head is zero: a head of 5 is above the capacity,
+which TYPE-12 gives as its bound in every state. -/
+#guard ((WindowLayout.machine true).view (winContent 0 0 0 [])).isSome
+#guard ((WindowLayout.machine true).view (winContent 0 0 5 [])).isNone
+
 /-- What the machine's layout stores in a content of four parts whose last is
 an aggregate. -/
 theorem machine_store_content (ring : Bool) (a b c : Owned) (heap : Bool) (tag : Nat) (ss : Parts)
@@ -588,6 +593,6 @@ theorem lt_u8_typed_at_program :
       OperandsTyped (Inventory.of []) [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] ∧
       rowOrder.eval .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) ∧
       HasType (Inventory.of []) Ty.bool (Owned.bool true) :=
-  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, Values.hasType_bool [] true⟩
+  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, hasType_bool [] true⟩
 
 end OpCounter

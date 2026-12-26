@@ -8,8 +8,8 @@
 //! violation: single dominating definitions, contents only as proof and jump
 //! operands, one new content for every possibly written root, an origin for
 //! every instruction and a role for every block parameter, no block
-//! parameter whose incoming arguments other than itself are one definition,
-//! and kinds, types and tables that agree with the phase. An expanded
+//! parameter but a counted loop's binder at its header whose incoming
+//! arguments other than itself are one definition, and kinds, types and tables that agree with the phase. An expanded
 //! function is checked for its phase, its origins and single dominating
 //! definitions; it may be a synthesized chunk, which alone has parameters. [`validate_rewritten`] checks a run-phase function the
 //! rewrites produced for its phase and single dominating definitions.
@@ -37,12 +37,15 @@ pub enum IrInvariant {
     /// the run phase, a block's sources are neither none nor one for each
     /// instruction, or one names no node of the function's table.
     Origins,
-    /// A block parameter's incoming arguments, other than itself, are one
-    /// definition.
+    /// The incoming arguments of a block parameter that is no counted loop's
+    /// binder at its header, other than itself, are one definition.
     TrivialParameter,
     /// An instruction kind, type form or table the function's phase does not
     /// admit.
     Phase,
+    /// A body uses a reference parameter that no entry of its function's
+    /// declared effects names.
+    UnnamedParameter,
 }
 
 /// Where a function broke an invariant.
@@ -186,6 +189,30 @@ pub(crate) fn validate_rewritten(function: &IrFunction) -> Result<(), IrViolatio
     dominance(function, &definitions)
 }
 
+/// [`IrInvariant::UnnamedParameter`]: no instruction, jump, return or work
+/// estimate names a reference parameter the declared effects leave out. A
+/// caller passes no storage for such a parameter
+/// ([`super::IrOperation::UnusedReference`]), so a use of one would read
+/// through that. It holds once the addresses nothing uses are removed.
+pub(crate) fn validate_unnamed_parameters(function: &IrFunction) -> Result<(), IrViolation> {
+    let unnamed = &function.unnamed_reference_parameters;
+    if unnamed.is_empty() {
+        return Ok(());
+    }
+    for (index, block) in function.blocks.iter().enumerate() {
+        let used = block
+            .instructions
+            .iter()
+            .flat_map(super::number::instruction_uses)
+            .chain(block.terminator.operands())
+            .find(|value| unnamed.contains(value));
+        if used.is_some() {
+            return Err(violation(IrInvariant::UnnamedParameter, Some(index), used));
+        }
+    }
+    Ok(())
+}
+
 /// [`IrInvariant::Origins`] of the run phase: each block's sources, if it
 /// has any, are one for each instruction, and each names a source node.
 fn sources(function: &IrFunction) -> Result<(), IrViolation> {
@@ -265,6 +292,7 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
             && function.whole_read_reference_parameters.is_empty()
             && function.whole_write_reference_parameters.is_empty()
             && function.box_keeping_reference_parameters.is_empty()
+            && function.unnamed_reference_parameters.is_empty()
             && function.source_signature.is_none()
             && function.source_calls.is_empty()
             && function.lock_ledger.is_empty()
@@ -665,9 +693,9 @@ fn trivial_parameters(function: &IrFunction) -> Result<(), IrViolation> {
         }
     }
     for (index, block) in function.blocks.iter().enumerate() {
-        for ((value, _), arguments) in block.parameters.iter().zip(&incoming[index]) {
+        for (((value, _), role), arguments) in block.parameters.iter().zip(&block.parameter_roles).zip(&incoming[index]) {
             let others = arguments.iter().filter(|argument| *argument != value).count();
-            if others <= 1 {
+            if others <= 1 && !function.analysis.counted_binder(index, role) {
                 return Err(violation(IrInvariant::TrivialParameter, Some(index), Some(*value)));
             }
         }

@@ -43,7 +43,7 @@ def segmentsMake (ns : List Nat) (fill : Owned) : Owned :=
 /-- The lengths a run of segments' boundaries give, read from the part after
 its slots. -/
 def segmentsLengths (v : Owned) : Option (List Nat) :=
-  match v.at? [Layout.slots + 1] with
+  match v.at? [Layout.bounds] with
   | some (.agg _ _ ps) => (wordsOf ps).map gapsOf
   | _ => none
 
@@ -84,14 +84,14 @@ theorem boundsOnly_ofList : ∀ l : List Nat, (Parts.ofList (l.map fun (b : Nat)
   | b :: l => by simp [Parts.ofList, Parts.wordsOnly, boundsOnly_ofList l]
 
 theorem make_bounds (ns : List Nat) (fill : Owned) :
-    (segmentsMake ns fill).at? [Layout.slots + 1] =
+    (segmentsMake ns fill).at? [Layout.bounds] =
       some (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun (b : Nat) => some (Owned.int 64 false b)))) := by
   first
   | rfl
   | simp [segmentsMake, Owned.at?, Parts.get?, Layout.slots]
 
 theorem metadata_bounds (ns : List Nat) (fill : Owned) :
-    (segmentMetadata (segmentsMake ns fill)).at? [Layout.slots + 1] =
+    (segmentMetadata (segmentsMake ns fill)).at? [Layout.bounds] =
       some (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun (b : Nat) => some (Owned.int 64 false b)))) := by
   first
   | rfl
@@ -166,7 +166,7 @@ theorem view_make (ns : List Nat) (fill : Owned) :
     segmentRun.view (segmentsMake ns fill) = some ⟨(segmentsOf ns fill).flatten, ns.sum, 0⟩ := by
   rw [flatten_segments, WinFacts.view_split]
   have hv := WinFacts.viewCore_slots (v := ⟨List.replicate ns.sum fill, ns.sum, 0⟩)
-    (by simp [View.len]) (by show ns.sum = 0 ∨ 0 < ns.sum; omega)
+    (by simp [View.len]) (Or.inl rfl)
   rw [slots_replicate] at hv
   simp only [View.len, List.length_replicate] at hv
   refine WinFacts.bind_of (a := ns.sum) ?_ (WinFacts.bind_of (a := ns.sum) ?_

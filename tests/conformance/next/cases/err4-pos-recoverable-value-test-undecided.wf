@@ -1,0 +1,26 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Overflow via `.checked` is classified recoverable and delivered as a typed Err value [ERR-4].";
+  let v = match 2147483647_i32 +checked 1_i32 {
+    Ok(value: w) => {
+      give w;
+    }
+    Err(error: e) => {
+      give 0_i32;
+    }
+  }
+  let tested_1 = v == 0_i32;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}

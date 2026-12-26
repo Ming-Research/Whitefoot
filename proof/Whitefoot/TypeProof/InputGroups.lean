@@ -186,19 +186,6 @@ theorem intros_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {
   · rw [ha, hb]
     all_goals rfl
 
-theorem findSome_mem {α β : Type} {f : α → Option β} {l : List α} {y : β}
-    (h : l.findSome? f = some y) : ∃ x ∈ l, f x = some y := by
-  induction l with
-  | nil => cases h
-  | cons x xs ih =>
-    simp only [List.findSome?] at h
-    split at h
-    · rename_i b hb
-      cases h
-      exact ⟨x, List.mem_cons_self, hb⟩
-    · obtain ⟨z, hz, e⟩ := ih h
-      exact ⟨z, List.mem_cons_of_mem _ hz, e⟩
-
 /-- Every const parameter of the expanded list has a known type. -/
 theorem params_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {f : FileId}
     {d : DeclView} (h : retained p m n f d) :
@@ -254,7 +241,7 @@ theorem const_param_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : 
   | none => exact known_u64
   | some t =>
     unfold constParamTy at hs
-    obtain ⟨x, hx, e⟩ := findSome_mem hs
+    obtain ⟨x, hx, e⟩ := List.exists_of_findSome?_eq_some hs
     cases x with
     | c nm t' =>
       dsimp only at e

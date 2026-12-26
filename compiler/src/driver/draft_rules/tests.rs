@@ -5,24 +5,58 @@
 
 use std::ops::Range;
 
+mod boxed_contents;
 mod carried_limit;
 mod carried_limit_corners;
+mod carried_positions;
+mod certificates;
 mod changed_places;
+mod computed_values;
+mod condition_corners;
+mod conditions;
 mod constants;
+mod contract_check_corners;
 mod contract_subscript_corners;
+mod contradictory_contracts;
 mod corners;
+mod effect_order;
+mod expansion;
+mod given_and_ranged;
+mod grammars;
+mod join_part_places;
+mod join_parts;
 mod joined_references;
+mod library;
+mod library_programs;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod moved_clause_corners;
+mod moved_clauses;
+mod misplaced_types;
+mod measures;
+mod nested_definitions;
+mod nested_invariants;
 mod nested_map_key_sets;
 mod nested_subscripts;
+mod node_forms;
+mod node_limit;
+mod permissions;
 mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
+mod relation_shape_corners;
 mod relation_subscripts;
 mod requirement_subscripts;
+mod result_names;
+mod ring_element_corners;
+mod ring_elements;
+mod row_length_corners;
+mod row_lengths;
+mod self_containment;
 mod sources;
+mod truth_values;
+mod type_invariants;
 mod variants;
 mod window_measures;
 
@@ -31,6 +65,18 @@ use crate::{
     CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
+
+/// An equality of more parts than the new checker lists [OP-16], which leaves
+/// its function to the active verdict, and a write of the range `out`.
+const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+  for (spot in 0_u64..2_u64) {
+    if spot < out^.len {
+      set out^[spot] = spot;
+    }
+  }
+";
 
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
     check_under(
@@ -403,8 +449,9 @@ const KEY_SET_TARGET: &str =
 }
 ";
 
-/// [SHARE-2] under the draft's rules a statement names one target, a handle
-/// place alone: a second target is refused at its place, and an entry or a
+/// [SHARE-2] under the draft's rules a statement names one target whose state
+/// may change more than once, each target a handle place alone: a second such
+/// target is refused at its place, and an entry or a
 /// key-set target at its index atom. The active rules accept all three.
 #[test]
 fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {
@@ -571,20 +618,18 @@ fn update(state: Shared<Zeroes>) -> result: unit pure waits {
 }
 ";
 
-/// [REL-6, ENT-2] under the draft's rules a block that rebinds its binding
-/// leaves the state's invariant unproved where it leaves the block: the
-/// affine witness, which the active rules accept, and the range witness are
-/// both refused at the statement. The affine witness's instance is not
-/// derived [REL-6], whose payload names the place, the clause, the instance,
-/// its first atom not derived and its disposition, and its repair names the
-/// rebinding; the range witness is judged by the range path, which cites
-/// [TYPE-11] under both rule sets.
+/// [REL-6, STATE-3] the state an atomic statement holds is a root of its own,
+/// so a block that breaks it and then rebinds the binding leaves it broken:
+/// under the draft's rules the affine witness, which the active rules accept,
+/// and the range witness are both refused at the statement [REL-6], with the
+/// broken instance. A block that rebinds its binding and leaves the state
+/// whole is accepted.
 #[test]
 fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
-    for (witness, rule) in [(REBOUND_AFFINE, "REL-6"), (REBOUND_RANGE, "TYPE-11")] {
+    for witness in [REBOUND_AFFINE, REBOUND_RANGE] {
         let source = format!("{witness}{MAIN}");
         let (failure, at) = rejected(&source, RuleSet::Draft);
-        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         assert!(at.starts_with("atomic a = &state {"), "{failure}");
     }
     let affine = format!("{REBOUND_AFFINE}{MAIN}");
@@ -595,15 +640,16 @@ fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
         "\n  place: TypeInvariant\n",
         "\n  instance: a^.low < a^.high\n",
         "\n  atom: a^.low < a^.high\n",
-        "\n  disposition: Unproved\n",
+        "\n  disposition: Refuted\n",
     ] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
     assert!(text.contains("\n  clause: "), "{text}");
-    assert!(
-        text.contains("because the `set` on line 12 rebinds `a`"),
-        "{text}"
-    );
+    // The state mended before the rebinding, and a block that never breaks it.
+    let mended = affine.replace("    set a = &fresh;", "    set a^.low = 0_u64;\n    set a^.high = 1_u64;\n    set a = &fresh;");
+    let whole = affine.replace("    let top = a^.high;\n    set a^.low = top;\n", "");
+    assert_accepted(&mended, RuleSet::Draft);
+    assert_accepted(&whole, RuleSet::Draft);
     // The active rules accept the affine witness, and cite [TYPE-11] for the
     // same block when it breaks the state through a copy (below).
     assert_accepted(&affine, RuleSet::Active);
@@ -679,11 +725,11 @@ fn update(state: Shared<Ordered>) -> result: unit pure waits {
 }
 "
     );
-    for rule_set in [RuleSet::Active, RuleSet::Draft] {
+    for (rule_set, rule) in [(RuleSet::Active, "TYPE-11"), (RuleSet::Draft, "REL-6")] {
         let (failure, at) = rejected(&source, rule_set);
         assert_eq!(
             failure.rule_id(),
-            Some("TYPE-11"),
+            Some(rule),
             "{rule_set:?}: {failure}"
         );
         assert!(
@@ -796,15 +842,15 @@ fn main() -> status: std::process::ExitStatus pure {
 /// [OWN-13] a match through a reference reads a map entry whose value is not
 /// copy in place and binds its payload as a reference, in a statement's
 /// block and in a callee, under either rule set; a match on a local map's
-/// entry is an own-mode place, which [OWN-1] refuses since it would take the
-/// value out of the map.
+/// entry is an own-mode place, whose bare use [OWN-16] refuses since it would
+/// take the value out of the map.
 #[test]
 fn a_match_through_a_reference_reads_an_entry_in_place() {
     let source = format!("{ENTRY_MATCHED_THROUGH_A_REFERENCE}{MAIN}");
     assert_accepted(&source, RuleSet::Active);
     assert_accepted(&source, RuleSet::Draft);
     let (failure, at) = rejected(ENTRY_MATCHED_AS_AN_OWN_PLACE, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("OWN-1"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("OWN-16"), "{failure}");
     assert!(at.starts_with("table[a]"), "{failure}");
 }
 
@@ -988,8 +1034,14 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains("\n  condition: 1\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  condition: 1\n  reason: BareTruth\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{contract}{text}");
     }
     for contract in [
@@ -1017,7 +1069,10 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
         assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{text}");
     }
 }
@@ -1031,7 +1086,7 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
 fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
     let source = |body: &str| {
         format!(
-            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         )
     };
     let append = "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";
@@ -1050,14 +1105,15 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
 }
 
 /// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
-/// the complement of their equality, so the relation forms and the draft's
-/// rules give the active checker's rejection of it.
+/// the complement of their equality, so the relation forms, where the active
+/// formation refuses it.
 #[test]
 fn draft_rules_form_a_range_disequality_of_two_bools() {
     let source =
         include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
-    let (failure, _) = rejected(source, RuleSet::Draft);
+    let (failure, _) = rejected(source, RuleSet::Active);
     assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
+    assert_accepted(source, RuleSet::Draft);
 }
 
 /// [REL-3] a generic function's relation is formed at its symbolic instance,
@@ -1350,13 +1406,30 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
 #[test]
 fn the_draft_cites_the_specific_pending_read() {
     for (case, read, join) in [
-        ("neg-different-pending-starts", "later", "let extra = later;"),
-        ("neg-proof-only-loop-header", "pending", "let seen = pending;"),
-        ("neg-pending-target-before-step", "pending", "let seen = pending;"),
-        ("neg-one-pending-range-header", "earlier", "join:"),
+        (
+            "cases/wait3-neg-different-pending-starts",
+            "later",
+            "let extra = later;",
+        ),
+        (
+            "cases/wait3-neg-proof-only-loop-header",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "next/cases/wait3-neg-pending-target-before-step-comparison-step",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "cases/wait3-neg-one-pending-range-header",
+            "earlier",
+            "join:",
+        ),
     ] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/conformance/cases").join(format!("wait3-{case}.wf"));
+            .join("../tests/conformance")
+            .join(format!("{case}.wf"));
         let source = std::fs::read_to_string(path).unwrap();
         let (failure, at) = rejected(&source, RuleSet::Draft);
         let text = failure.to_string();

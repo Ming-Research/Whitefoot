@@ -308,6 +308,25 @@ pub struct IrAnalysisTables {
 }
 
 impl IrAnalysisTables {
+    /// [STATE-5] Whether `role`, a parameter's of `block`, is the binder of
+    /// the counted loop `block` heads. The binder holds a value of its own
+    /// there whether or not a backedge returns to the header, so this
+    /// parameter stands where any other with one incoming definition is
+    /// replaced by it.
+    pub(crate) fn counted_binder(&self, block: usize, role: &IrParameterRole) -> bool {
+        let binder = u32::try_from(block)
+            .ok()
+            .and_then(|block| self.loops.get(&block))
+            .and_then(|inputs| inputs.binder);
+        match (binder, role.of) {
+            (Some(binder), IrParameterOf::Content(root)) => self
+                .roots
+                .get(root.index())
+                .is_some_and(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binder))),
+            _ => false,
+        }
+    }
+
     /// Whether the tables hold nothing but source nodes, as in the run
     /// phase.
     pub(crate) fn only_nodes(&self) -> bool {
@@ -344,6 +363,10 @@ pub struct IrAnalysisArgument {
 pub struct IrReference {
     pub(crate) roots: Vec<IrRootId>,
     pub(crate) written: bool,
+    /// The places the callee's row writes through the actual [EFF-5], below
+    /// every place its reference variable may name in the function [REF-1];
+    /// empty where the row writes none.
+    pub(crate) written_places: CheckedPlaces,
 }
 
 /// One call of a checked function.
@@ -380,6 +403,11 @@ pub enum IrProof {
     Postcondition { record: u32, value: IrValueId },
     /// One other obligation record of the checked function, owed here.
     Obligation { record: u32 },
+    /// One separation judgment of the checked function, answered here: right
+    /// before the call or the write whose places it compares, or, for what a
+    /// call leaves of a window, where what the call ensures holds [EFF-5,
+    /// REF-2, OP-11].
+    Separation { judgment: u32 },
 }
 
 /// The cells of one indexed family a range split keeps private to each leaf
@@ -423,6 +451,9 @@ pub enum IrAnalysisInstruction {
         /// payload leaves to release; empty where a payload has nothing
         /// beside it to release.
         cleanup: Vec<CheckedOwnedTakeCleanup>,
+        /// The storage the move empties, which counts as written [PAR-1],
+        /// named as [`Self::Write`] names a target.
+        written_places: CheckedPlaces,
     },
     /// A literal checked value that is not a scalar constant.
     Literal { result: IrValueId, value: CheckedValue },
@@ -437,6 +468,11 @@ pub enum IrAnalysisInstruction {
         displaces_live_value: bool,
         releases_displaced_storage: bool,
         atomic_read_out: bool,
+        /// The places a `set` may write: its target below every place its
+        /// reference variable may name in the function [REF-1], with the
+        /// values its subscripts captured; empty where the write initializes
+        /// a `let`.
+        written_places: CheckedPlaces,
     },
     /// A path to a place [REF-1, REF-4]; its result is a path value.
     Borrow {
@@ -444,6 +480,9 @@ pub enum IrAnalysisInstruction {
         place: IrPlaceId,
         in_place: bool,
         mode: CheckedMode,
+        /// Whether forming the path reads the place it names: a ring's
+        /// `head` decides the slot of a subscript written in it [REF-1].
+        reads_place: bool,
         /// Whether writes through the path are permitted, where the checked
         /// tree records it at the formation [SET-1, EFF-2].
         writable: Option<bool>,
@@ -749,6 +788,26 @@ impl IrAtomicStep {
 }
 
 impl IrAnalysisInstruction {
+    /// The places the instruction may write, by what the checked tree
+    /// resolved of a `set`'s target, a move's source and a call's written
+    /// actuals; a `let`'s own storage, a rebound reference variable and what
+    /// a release ends are not among them.
+    pub(crate) fn written_places(&self) -> impl Iterator<Item = &CheckedPlaces> {
+        let (own, call) = match self {
+            Self::Write { written_places, .. } | Self::Take { written_places, .. } => (Some(written_places), None),
+            Self::Call { call, .. } | Self::ContextStart { call, .. } | Self::GuardedCall { call, .. } => {
+                (None, Some(call))
+            }
+            _ => (None, None),
+        };
+        let passed = call
+            .into_iter()
+            .flat_map(|call| &call.arguments)
+            .filter_map(|argument| argument.reference.as_ref())
+            .map(|reference| &reference.written_places);
+        own.into_iter().chain(passed).filter(|places| !places.is_empty())
+    }
+
     /// Every value the instruction defines, contents included.
     pub(crate) fn results(&self) -> Vec<IrValueId> {
         match self {
@@ -928,7 +987,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => {
@@ -975,7 +1035,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => call

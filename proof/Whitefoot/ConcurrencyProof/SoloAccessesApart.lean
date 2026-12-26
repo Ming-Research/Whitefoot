@@ -9,14 +9,16 @@ machine: of two different members of a taken site, each run alone from the
 launch, two accesses of which one writes do not overlap, unless they are
 accumulating accesses of one of the site's cells. Each run is one member's
 alone, so what a member before it does is no premise. That an interleaving
-of the members makes only such accesses is `PermissionSeparates`' and
-`ChapterTwelveRaceFree`'s, which stay open; `Fixtures/SoloMembers.lean` shows
-that step for members apart from the machine.
+of the members makes only such accesses is `ChapterTwelveRaceFree`'s, which
+stays open; `PermissionSeparates` (`Separation.lean`) separates the accesses
+of an interleaving from the cover of its own trace, and
+`Fixtures/SoloMembers.lean` shows that step for members apart from the
+machine.
 -/
 
 namespace Kernel
 
--- spec PAR-1 afc6dc3b0911514e
+-- spec PAR-1 05ed2fa8ed9332c8
 -- spec PAR-2 002efe7ba637d7e3
 /-- Two accesses of two different members of a taken site, each made by its
 member run alone from the site's launch, one of them a write, do not overlap,

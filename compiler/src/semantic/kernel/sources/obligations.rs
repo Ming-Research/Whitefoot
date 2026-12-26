@@ -1,6 +1,7 @@
 //! The checker's obligation records this block answers: the goal each poses
 //! over the state's values, at the point the analysis phase owes it
-//! [OP-4, OP-17, REF-4]; the key each is known by in the draft's ledger; and
+//! [OP-4, OP-17, REF-4], a question about places by its judgments
+//! ([`super::separations`]); the key each is known by in the draft's ledger; and
 //! the one table of draft obligations the walk forms with no record (decision
 //! `draft-only-obligations-come-from-one-table`).
 
@@ -67,8 +68,18 @@ pub(crate) enum RecordKind {
     HeaderInvariant,
     /// [REL-3, PRF-1] a local invariant, owed at its point.
     LocalInvariant,
-    /// A kind another block answers: a condition or a separation.
-    Other,
+    /// [EFF-5] two accesses of one call.
+    CallSeparation,
+    /// [OP-11] an exchange's two places.
+    ExchangeSeparation,
+    /// [REF-2] a reference valid at its use through an event before it.
+    ReferencePreservation,
+    /// [HOLD-1] a write beside a block's protected regions.
+    HeldSeparation,
+    /// [SHARE-2] two targets of one atomic statement.
+    AtomicTargets,
+    /// [OP-5] an `if`'s condition, judged at the end of its block.
+    Condition,
 }
 
 impl RecordKind {
@@ -88,26 +99,41 @@ impl RecordKind {
             | Self::Postcondition
             | Self::HeaderInvariant
             | Self::LocalInvariant
-            | Self::Other => false,
+            | Self::CallSeparation
+            | Self::ExchangeSeparation
+            | Self::ReferencePreservation
+            | Self::HeldSeparation
+            | Self::AtomicTargets
+            | Self::Condition => false,
         }
+    }
+
+    /// Whether the record is a question about places, which a judgment of
+    /// [`CheckedFunction::separations`] stands behind.
+    pub(crate) const fn separation(self) -> bool {
+        matches!(
+            self,
+            Self::CallSeparation
+                | Self::ExchangeSeparation
+                | Self::ReferencePreservation
+                | Self::HeldSeparation
+                | Self::AtomicTargets
+        )
     }
 }
 
 /// A goal the walk may form with no checker record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DraftKind {
-    /// [REL-4] a call requirement's reads are defined where the call owes
-    /// it: each subscript of a read lies below its base's length.
-    RequirementReads,
     /// The kinds a record covers: a goal of one of them with no record is a
     /// defect of the walk or of the records.
     IntegerDomain,
     ConversionDomain,
     CallRequirement,
     PostconditionReads,
-    /// [REL-3, INV-2] a type invariant a site owes where the checker forms
-    /// no record for it: a part's invariant lifted to its path, or one a
-    /// type carries at a site the active checker does not owe it at.
+    /// [REL-3, INV-2] a type invariant a site owes, its own or a part's
+    /// lifted to its path, whether or not the checker forms a record for it:
+    /// the goal answers the record where there is one.
     CarriedInvariant,
     /// [REL-4] the reads in the ranges of the function's own range
     /// requirement, owed at its entry after its earlier requirements, which
@@ -124,11 +150,11 @@ pub(crate) enum DraftKind {
     /// exit its route selects, which the active checker's range judgment
     /// judges with no record.
     RangePostcondition,
-    /// The function's own requirement or postcondition the active formation
-    /// stops at ([`crate::semantic::model::MovedClause`]), or a callee's,
+    /// The function's own requirement or postcondition only the new checker
+    /// has a form of ([`crate::semantic::model::MovedClause`]), or a callee's,
     /// which nothing of the active checker judges: the bounds of each
     /// subscript the requirement reads, at the entry after the earlier
-    /// requirements [REL-3, REL-4],
+    /// requirements [REL-3, REL-4], or a type invariant's at its declaration,
     MovedRequirementReads,
     /// a callee's requirement, owed at the call [REL-3],
     MovedRequirement,
@@ -136,6 +162,15 @@ pub(crate) enum DraftKind {
     MovedPostconditionReads,
     /// its instance, at each exit its route selects [REL-3, REL-4, REL-6].
     MovedPostcondition,
+    /// The same of a loop header invariant, at each input of its header in
+    /// its loop's batch [REL-3, STATE-5]: the bounds of each subscript it
+    /// reads, and
+    MovedHeaderReads,
+    /// its instance;
+    MovedHeaderInvariant,
+    /// and the bounds of each subscript a local invariant reads, at its point:
+    /// its record owes the instance.
+    MovedLocalReads,
 }
 
 impl DraftKind {
@@ -148,8 +183,7 @@ impl DraftKind {
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 10] = [
-    DraftKind::RequirementReads,
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 12] = [
     DraftKind::CarriedInvariant,
     DraftKind::RangeEndpoints,
     DraftKind::RangeRequirement,
@@ -159,6 +193,9 @@ pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 10] = [
     DraftKind::MovedRequirement,
     DraftKind::MovedPostconditionReads,
     DraftKind::MovedPostcondition,
+    DraftKind::MovedHeaderReads,
+    DraftKind::MovedHeaderInvariant,
+    DraftKind::MovedLocalReads,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
@@ -185,8 +222,21 @@ pub(crate) struct Formed {
     pub(crate) clause: Option<String>,
     /// The node the goal of a clause without a record is formed from.
     pub(crate) relation: Option<NodePath>,
-    /// The draft-only goals forming this one reached.
-    pub(crate) drafts: Vec<(DraftKind, Formed)>,
+    /// A carried invariant's instance over the value the site names, where it
+    /// names one.
+    pub(crate) stated: Option<Stated>,
+}
+
+/// A carried invariant's instance as the source writes it [DIAG-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Stated {
+    pub(crate) instance: String,
+    /// Whether the name the instance is written with, an atomic statement's
+    /// binding, names another object where the block is left.
+    pub(crate) rebound: bool,
+    /// Whether the relation spelled by its values is the instance where each
+    /// has a spelling: a formed value has no name yet.
+    pub(crate) by_values: bool,
 }
 
 /// The postcondition the record `record` of `function` owes, where it owes
@@ -268,7 +318,17 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
-            _ => RecordKind::Other,
+            ObligationFamily::CallSeparation(query) => {
+                // A held region's question is of the same family.
+                let held = function
+                    .call_separations
+                    .get(*query as usize)
+                    .is_some_and(|question| question.held_use.is_some());
+                if held { RecordKind::HeldSeparation } else { RecordKind::CallSeparation }
+            }
+            ObligationFamily::ExchangeSeparation(_) => RecordKind::ExchangeSeparation,
+            ObligationFamily::ReferencePreservation(_) => RecordKind::ReferencePreservation,
+            ObligationFamily::AtomicTargetSeparation(_) => RecordKind::AtomicTargets,
         },
         // [TYPE-11] a construction's type invariants are requirements the
         // function owes itself.
@@ -284,11 +344,11 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
         {
             Some(postcondition) if postcondition.selector.generated => RecordKind::CarriedPostcondition,
             Some(_) => RecordKind::Postcondition,
-            None => RecordKind::Other,
+            None => RecordKind::Condition,
         },
         ObligationSubject::LoopInvariant { .. } => RecordKind::HeaderInvariant,
         ObligationSubject::SourceProof => RecordKind::LocalInvariant,
-        ObligationSubject::Condition => RecordKind::Other,
+        ObligationSubject::Condition => RecordKind::Condition,
     }
 }
 
@@ -412,18 +472,22 @@ pub(crate) fn record_goal(
         RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
-        RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
-        RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
-        // The state models no edge that leaves an atomic block yet (#477).
-        RecordKind::AtomicExit => Ok(Err(Unsupported::AtomicExit)),
         RecordKind::RelationBounds(_)
         | RecordKind::CertificateBounds
         | RecordKind::Postcondition
+        | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
+        | RecordKind::Construction
+        | RecordKind::AtomicExit
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
         | RecordKind::RangeEndpoints
-        | RecordKind::Other => Ok(Err(Unsupported::NoInstruction)),
+        | RecordKind::CallSeparation
+        | RecordKind::ExchangeSeparation
+        | RecordKind::ReferencePreservation
+        | RecordKind::HeldSeparation
+        | RecordKind::AtomicTargets
+        | RecordKind::Condition => Ok(Err(Unsupported::NoInstruction)),
     }
 }
 
@@ -523,7 +587,7 @@ fn domain_goal(
             site: Some(site),
             clause: None,
             relation: None,
-            drafts: Vec::new(),
+            stated: None,
         }));
     }
     Ok(Err(Unsupported::NoInstruction))
@@ -643,7 +707,7 @@ fn bounds_goal(
         site: Some(site),
         clause: None,
         relation: None,
-        drafts: Vec::new(),
+        stated: None,
     }))
 }
 
@@ -711,7 +775,7 @@ fn range_goal(
         site: Some(site),
         clause: None,
         relation: None,
-        drafts: Vec::new(),
+        stated: None,
     }))
 }
 

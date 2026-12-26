@@ -1,0 +1,49 @@
+enum Pick {
+  First();
+  Second();
+  Third();
+}
+
+fn probe(x: u64, p: u64, q: u64, first: u64, second: u64, third: u64, pick: Pick) -> result: unit pure contract {
+  requires x <= 100_u64;
+  requires p <= 50_u64;
+  requires q <= 50_u64;
+  requires first <= 50_u64;
+  requires second <= 50_u64;
+  requires third <= 50_u64;
+} {
+  let one = x;
+  if p < first {
+    let s = p + q;
+    set one = x + s;
+  }
+  let two = x;
+  if p < second {
+    let s = p + q;
+    set two = x + s;
+  }
+  let three = x;
+  if p < third {
+    let s = p + q;
+    set three = x + s;
+  }
+  let y = one;
+  match pick {
+    First() => {
+    }
+    Second() => {
+      set y = two;
+    }
+    Third() => {
+      set y = three;
+    }
+  }
+  let part = x + p;
+  let top = part + q;
+  invariant least: y < top;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

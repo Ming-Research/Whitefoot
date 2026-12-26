@@ -23,41 +23,7 @@ open StrandLocal
 
 variable {P : Type}
 
-theorem accesses_append (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp [RowEvent.accesses]
-
-/-! ## Every write a row makes is admitted -/
-
-theorem row_admitted {r : StrandReach} {row : Row P} {initial final : Store} {evs : List RowEvent}
-    {ctl : Control P} (ok : execRow r row initial [] = .ok final evs ctl) :
-    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.admitted r.writeHolding = true := by
-  refine execRow_induction r row initial final evs ctl ok
-    (fun _ acc => ∀ a ∈ RowEvent.accesses acc, a.kind ≠ .read → a.admitted r.writeHolding = true)
-    ?_ ?_
-  · intro a ha
-    simp [RowEvent.accesses] at ha
-  · intro row' s acc a added next t _ adv _ q0
-    intro a' ha' hk
-    rw [accesses_append, adv.one_access] at ha'
-    rcases List.mem_append.mp ha' with h | h
-    · exact q0 a' h hk
-    · have e : a' = a := List.mem_singleton.mp h
-      rw [e] at hk ⊢
-      cases adv with
-      | read ha _ _ => exact absurd (by rw [ha]) hk
-      | consume ha hd _ _ =>
-        unfold Access.defined at hd
-        simp only [Bool.and_eq_true] at hd
-        exact hd.2
-      | write ha hd _ =>
-        unfold Access.defined at hd
-        simp only [Bool.and_eq_true] at hd
-        exact hd.2
-      | claim ha hd _ _ _ =>
-        unfold Access.defined at hd
-        simp only [Bool.and_eq_true] at hd
-        exact hd.2
+/-! ## What a strand's write holdings are -/
 
 theorem writeHolding_mem {st : Strand P} (hw : st.within = []) {o : ObjId}
     (h : o ∈ st.reach.writeHolding) : o ∈ st.holding := by
@@ -147,7 +113,7 @@ theorem row_apart {r : StrandReach} {row : Row P} {initial final : Store} {evs :
   intro row' s acc a added next t _ adv exec q0
   obtain ⟨more, hm⟩ := own_execRow_extends r next t (acc ++ added) final evs ctl exec
   have hacc : a ∈ RowEvent.accesses evs := by
-    rw [hm, accesses_append, accesses_append, adv.one_access]
+    rw [hm, RowEvent.accesses_append, RowEvent.accesses_append, adv.one_access]
     exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr (List.mem_singleton_self a))))
   have hz : a.kind ≠ .read → ¬ Z a.place.root := hall a hacc
   have hstore : SameOn Z s t := by

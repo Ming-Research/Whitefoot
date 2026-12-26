@@ -2,8 +2,15 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
+mod expansion_limit;
 mod finiteness;
 mod operands;
+mod written_uses;
+
+#[cfg(test)]
+pub(in crate::semantic::check) use expansion_limit::count_instance;
+#[cfg(test)]
+pub(crate) use expansion_limit::take_expansion_work;
 
 use crate::syntax::NodeId;
 use crate::{
@@ -17,6 +24,7 @@ use super::super::model::{
     CheckedConst, CheckedGenericRequirement, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
+use super::super::places::CapturedTerm;
 use super::{
     CheckStop, CheckedFunctionInventory, Checker, FunctionSignature, FunctionTemplate, PreludeType,
 };
@@ -189,6 +197,19 @@ impl GenericSubstitution {
                 GenericArgument::Const(value) => Some(*value),
                 GenericArgument::Type(_) | GenericArgument::Function(_) => None,
             })
+    }
+
+    /// [FN-2, MSR-6] the value a position written as the const generic
+    /// `declaration` has at this instance: the argument's value, or the
+    /// caller's own const parameter where that was the argument. A const
+    /// generic with no argument here, and one whose argument is an operation
+    /// over symbolic consts, stays the declaration, as a read of it does.
+    pub(super) fn captured_const(&self, declaration: DeclarationId) -> CapturedTerm {
+        match self.const_argument(declaration) {
+            Some(CheckedConst::Value(value)) => CapturedTerm::Literal(value),
+            Some(CheckedConst::Parameter(supplied)) => CapturedTerm::Const(supplied),
+            Some(CheckedConst::Derived(_)) | None => CapturedTerm::Const(declaration),
+        }
     }
 
     /// Whether this is the symbolic validation substitution of its own
@@ -1348,6 +1369,7 @@ impl<'unit> Checker<'_, 'unit> {
                     });
             }
         }
+        self.form_generic_invariants(check_context)?;
         self.install_call_requirements(check_context, &mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees(&phase_a)?;
@@ -1611,7 +1633,29 @@ impl<'unit> Checker<'_, 'unit> {
         template: &FunctionTemplate,
         caller: &GenericSubstitution,
     ) -> Result<GenericSubstitution, CheckStop> {
-        let leading_regions = match self.types.declarations.tree.argument_list(node)? {
+        let written_list = self.types.declarations.tree.argument_list(node)?;
+        // The draft's [FN-2] condition 4 refuses the written list itself at
+        // the callee, whatever number of arguments it expands to.
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && template.generic_parameters.is_empty()
+            && written_list.is_some()
+        {
+            let callee = self
+                .types
+                .declarations
+                .tree
+                .first_child_with(node, Production::Callee)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            return self.types.declarations.issue_node(
+                SemanticRule::Fn2,
+                callee,
+                SemanticIssueKind::type_mismatch(
+                    crate::semantic::written_count(0, "generic argument"),
+                    "a written generic argument list",
+                ),
+            );
+        }
+        let leading_regions = match written_list {
             Some(targs) => self.types.declarations.user_call_region_prefix(
                 &self
                     .types
@@ -1695,13 +1739,14 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             regions.push(*actual);
         }
+        let argument_rule = self.types.declarations.nominal_argument_rule(node)?;
         Ok(self
             .generic_substitution(
                 check_context,
                 node,
                 parameters,
                 caller,
-                SemanticRule::Type5,
+                argument_rule,
                 written_parameters.len(),
             )?
             .with_regions(regions))
@@ -1781,10 +1826,14 @@ impl<'unit> Checker<'_, 'unit> {
                 ),
             );
         }
+        // The active rules locate a kind or bound mismatch at the argument, the
+        // draft's at the call, type or construction that writes the list.
+        let rules = self.types.declarations.rule_set();
         let mut bindings = Vec::with_capacity(parameters.len());
         let mut binding_sites = Vec::new();
         for (parameter, argument) in parameters.iter().copied().zip(arguments) {
             let source = argument.source();
+            let site = rules.select(source, node);
             let value = match argument {
                 super::behavior::WrittenArgument::Expanded { value, .. } => value,
                 super::behavior::WrittenArgument::Source(source) => match parameter {
@@ -1797,7 +1846,7 @@ impl<'unit> Checker<'_, 'unit> {
                         else {
                             return self.types.declarations.behavior_mismatch(
                                 argument_rule,
-                                source,
+                                site,
                                 "a type argument occupies this parameter position",
                             );
                         };
@@ -1812,7 +1861,7 @@ impl<'unit> Checker<'_, 'unit> {
                         else {
                             return self.types.declarations.behavior_mismatch(
                                 argument_rule,
-                                source,
+                                site,
                                 "a const argument occupies this parameter position",
                             );
                         };
@@ -1822,7 +1871,12 @@ impl<'unit> Checker<'_, 'unit> {
                         GenericArgument::Const(value)
                     }
                     GenericParameter::Function { .. } => GenericArgument::Function(
-                        self.parse_function_argument(check_context, source, caller)?,
+                        self.parse_function_argument(
+                            check_context,
+                            source,
+                            (rules.select(SemanticRule::Fn2, argument_rule), site),
+                            caller,
+                        )?,
                     ),
                 },
             };
@@ -1853,8 +1907,8 @@ impl<'unit> Checker<'_, 'unit> {
                     };
                     if let Some(required) = requirement {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Fn3,
-                            source,
+                            rules.select(SemanticRule::Fn3, SemanticRule::Fn2),
+                            site,
                             SemanticIssueKind::type_mismatch(
                                 required,
                                 self.types.checked_type_name(ty)?,
@@ -1864,7 +1918,7 @@ impl<'unit> Checker<'_, 'unit> {
                     if bound == GenericBound::Eq {
                         self.types.require_equality_type(
                             check_context,
-                            source,
+                            site,
                             ty,
                             SemanticRule::Fn2,
                         )?;
@@ -1876,14 +1930,17 @@ impl<'unit> Checker<'_, 'unit> {
                         {
                             node
                         } else {
-                            source
+                            site
                         };
                         self.types.check_linearity_bound(
                             check_context,
                             &spelling,
                             required,
                             ty,
-                            bound_site,
+                            (
+                                self.types.declarations.cited(SemanticRule::Prov6, SemanticRule::Fn2),
+                                bound_site,
+                            ),
                         )?;
                     }
                 }
@@ -1892,7 +1949,7 @@ impl<'unit> Checker<'_, 'unit> {
                 _ => {
                     return self.types.declarations.behavior_mismatch(
                         argument_rule,
-                        source,
+                        site,
                         "the expanded argument kind matches its formal parameter",
                     );
                 }
@@ -2208,6 +2265,8 @@ impl<'unit> TypeContext<'unit> {
         let mut spelling = String::new();
         self.write_substitution_identity(substitution, &mut spelling, false, &mut HashSet::new())
             .ok()?;
+        #[cfg(test)]
+        super::behavior::counted::add(|counts| counts.identity_bytes += spelling.len());
         let digest = crate::spec::sha256::digest(spelling.as_bytes());
         let mut suffix = String::with_capacity(16);
         for byte in &digest[..8] {
@@ -2262,22 +2321,40 @@ impl<'unit> TypeContext<'unit> {
                     reference,
                     ..
                 }) => {
-                    let reference = self.function_reference(*reference)?;
+                    let id = *reference;
+                    if let Some(known) = self.behavior.identities.borrow().get(&id) {
+                        out.push_str(known);
+                        continue;
+                    }
+                    let reference = self.function_reference(id)?;
                     let spelling = self
                         .declarations
                         .declaration_spelling(reference.declaration)?;
-                    out.push_str("fn ");
-                    out.push_str(
+                    let mut text = "fn ".to_owned();
+                    text.push_str(
                         &self
                             .declarations
                             .module_symbol_base(reference.declaration, &spelling),
                     );
-                    self.write_substitution_identity(
-                        &reference.substitution,
-                        out,
-                        false,
-                        visiting,
-                    )?;
+                    // A digest stands for the function's own arguments, so the
+                    // text does not grow with how often they are named below.
+                    if !reference.substitution.entries().is_empty() {
+                        let mut below = String::new();
+                        self.write_substitution_identity(
+                            &reference.substitution,
+                            &mut below,
+                            false,
+                            visiting,
+                        )?;
+                        text.push('#');
+                        for byte in crate::spec::sha256::digest(below.as_bytes()) {
+                            let _ = write!(text, "{byte:02x}");
+                        }
+                        #[cfg(test)]
+                        super::behavior::counted::add(|counts| counts.identity_bytes += below.len());
+                        self.behavior.identities.borrow_mut().insert(id, text.clone());
+                    }
+                    out.push_str(&text);
                 }
                 GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_)) => {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());

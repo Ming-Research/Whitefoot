@@ -5,10 +5,10 @@
 
 use super::{
     BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, admit_entry, composition_inputs,
-    entry_selection, require_module_verdicts, with_checked_program_using,
-    with_library_records_under,
+    entry_selection, module_check_inputs, registered_module, require_module_verdicts,
+    with_checked_program_using, with_library_records_under,
 };
-use crate::{RuleSet, SourceInput};
+use crate::{RuleSet, SourceInput, VerdictScope};
 
 /// The rules one front-end run judges under and the cache it may use: the
 /// active rules, reusing and recording proof receipts in a cache when one is
@@ -56,9 +56,41 @@ pub fn check_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
-    with_checked_program_using(inputs, None, limits, FrontEnd::under(rule_set), |_, _| {
-        Ok(())
-    })
+    with_checked_program_using(
+        inputs,
+        None,
+        limits,
+        FrontEnd::under(rule_set),
+        VerdictScope::BUNDLE,
+        |_, _| Ok(()),
+    )
+}
+
+/// [`super::check_module`] of `module`, or of its interface alone, under
+/// `rule_set`, with no cache.
+///
+/// # Errors
+///
+/// Returns the module check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_module_under(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    (module, interface_only): (&str, bool),
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<(), CompilationFailure> {
+    let inputs = &with_library_records_under(graph, inputs, rule_set);
+    let target = registered_module(graph, module)?;
+    let selected = module_check_inputs(graph, inputs, target, interface_only);
+    with_checked_program_using(
+        &selected,
+        Some(graph.modules()),
+        limits,
+        FrontEnd::under(rule_set),
+        VerdictScope::Module(target),
+        |_, _| Ok(()),
+    )
 }
 
 /// [`super::check_module_program`] under `rule_set`, with no cache.
@@ -101,6 +133,7 @@ pub fn check_module_entry_under(
         Some(graph.modules()),
         limits,
         front,
+        VerdictScope::Composition,
         |checked, resolved| admit_entry(&checked, resolved, &selection),
     )
 }
@@ -119,9 +152,14 @@ pub(super) fn record_wait_restoration_entry(
     let selection = entry_selection(graph, entry)?;
     let inputs = &with_library_records_under(graph, inputs, rule_set);
     let (_, selected) = composition_inputs(graph, inputs, selection.module);
-    with_checked_program_using(&selected, Some(graph.modules()), limits, FrontEnd::under(rule_set), |checked, resolved| {
-        admit_entry(&checked, resolved, &selection)
-    })
+    with_checked_program_using(
+        &selected,
+        Some(graph.modules()),
+        limits,
+        FrontEnd::under(rule_set),
+        VerdictScope::Composition,
+        |checked, resolved| admit_entry(&checked, resolved, &selection),
+    )
 }
 
 /// [`super::compile`] under `rule_set`, with no cache: the module a source

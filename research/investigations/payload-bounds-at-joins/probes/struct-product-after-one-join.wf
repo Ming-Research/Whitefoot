@@ -1,0 +1,27 @@
+struct Span {
+  width: u32;
+  height: u32;
+}
+
+fn span(width: u32, height: u32) -> result: Span pure contract {
+  requires width <= 100_u32;
+  requires height <= 100_u32;
+  ensures result.width <= 100_u32;
+  ensures result.height <= 100_u32;
+} {
+  return Span(width: width, height: height);
+}
+
+fn probe(flag: Bool) -> result: u32 pure {
+  let selected = if flag {
+    give span(width: 1_u32, height: 2_u32);
+  } else {
+    give span(width: 3_u32, height: 4_u32);
+  }
+  let area = selected.width * selected.height;
+  return area;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

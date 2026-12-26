@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn reset<P0: drop, P1: drop, P2: drop, P3: drop, P4: drop, P5: drop, P6: drop>() -> result: u8 pure {
+  let part0 = reset::<u8, P1, P2, P3, P4, P5, P6>();
+  let part1 = reset::<P0, u8, P2, P3, P4, P5, P6>();
+  let part2 = reset::<P0, P1, u8, P3, P4, P5, P6>();
+  let part3 = reset::<P0, P1, P2, u8, P4, P5, P6>();
+  let part4 = reset::<P0, P1, P2, P3, u8, P5, P6>();
+  let part5 = reset::<P0, P1, P2, P3, P4, u8, P6>();
+  let part6 = reset::<P0, P1, P2, P3, P4, P5, u8>();
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Each application closes one of seven parameters, so 127 argument lists arrive over 7 applications.";
+  return exit_status(code: 0_u8);
+}

@@ -8,7 +8,7 @@ struct Deep {
   invariant two(deep): deep.stack.slots.len >= 2_u64;
 }
 
-fn replace_last(stack: &Stack, value: u64) -> result: unit writes(stack.slots.last), writes(stack.slots.next), writes(stack.slots.len) {
+fn replace_last(stack: &Stack, value: u64) -> result: unit writes(stack.slots.last), writes(stack.slots.len), writes(stack.slots.next) {
   let old = take_back(window: &stack^.slots);
   place_back(window: &stack^.slots, value: value);
   return unit;

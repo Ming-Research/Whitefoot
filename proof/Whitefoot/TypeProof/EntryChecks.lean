@@ -336,7 +336,7 @@ theorem instanceCheckEq (p : Program) (pr : Params) (l3 : L3Params)
   simp only [chapter6InstanceCheck, untypedEntries, instanceScopeEq, hi]
   cases L3.instanceScope pr l3 p.untyped i.fn with
   | none => rfl
-  | some src => simp only [Option.map_some, scDecl, constQuestionsEq, functionQuestionsAt]
+  | some src => simp only [Option.map_some, scDecl, constQuestionsEq, declarationQuestionsAt]
 
 /-! ## Nominal requests -/
 

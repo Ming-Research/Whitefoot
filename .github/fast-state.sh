@@ -213,7 +213,8 @@ names)
     # ledger's entries, each named `ledger/<id>`; `named`, every name taken,
     # as given; `skipped`, a name the fast check does not run, with the reason,
     # apart by a tab: a test the file WALKS, which walks the whole corpus or the
-    # whole ledger or takes long, with the part to name instead (decision
+    # whole ledger or takes long, with the part to name instead where the file
+    # gives one (decision
     # `fast-checks-never-run-a-whole-walk`; WALKS is main's copy, not the
     # commit's, so that a commit older than the list is held to it too); and
     # `refused`, a name this commit cannot read, with the reason, apart by a

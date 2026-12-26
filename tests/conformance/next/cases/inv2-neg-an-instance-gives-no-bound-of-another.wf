@@ -1,0 +1,14 @@
+struct Cup<const n: u64> {
+  used: u64;
+  invariant fits(ring): ring.used <= n;
+}
+
+fn narrow(large: Cup<8>) -> result: unit pure {
+  let used = large.used;
+  let small = Cup<4>(used: used);
+  return unit;
+}
+
+fn main() -> code: i32 pure {
+  return 0_i32;
+}

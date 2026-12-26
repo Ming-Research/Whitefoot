@@ -110,6 +110,17 @@ pub(super) struct BehaviorInventory {
     pub(super) formals: HashMap<DeclarationId, FormalGroup>,
     pub(super) actuals: HashMap<DeclarationId, ActualGroup>,
     references: RefCell<Vec<FunctionReference>>,
+    /// The text that stands for each function reference with arguments of its
+    /// own in an identity. References share the ones they name, so writing
+    /// each one out wherever it is named could double the text at each level.
+    pub(super) identities: RefCell<HashMap<FunctionReferenceId, String>>,
+    /// How each function reference is written in the name of a type or an
+    /// instance over it, once every function it names has an instance.
+    pub(super) spellings: RefCell<HashMap<FunctionReferenceId, String>>,
+    /// How many functions with arguments were written without an instance.
+    pub(super) unnamed: std::cell::Cell<usize>,
+    /// The arguments each binding group gives, the same wherever it is named.
+    expanded: HashMap<DeclarationId, Vec<GenericArgument>>,
     binding_sites: RefCell<BindingSites>,
     /// [TYPE-9, FN-2] the parameter selected by each exchange in its
     /// canonical symbolic body. Equal concrete arguments must retain their
@@ -352,10 +363,13 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
+    /// The function that `argument` supplies; `mismatch` is the rule and the
+    /// site of an argument of another kind.
     pub(super) fn parse_function_argument(
         &mut self,
         check_context: &CheckContext<'_>,
         argument: NodeId,
+        mismatch: (SemanticRule, NodeId),
         caller: &GenericSubstitution,
     ) -> Result<FunctionArgument, CheckStop> {
         let Some(reference) = self
@@ -365,8 +379,8 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(argument, Production::FunctionArg)?
         else {
             return self.types.declarations.behavior_mismatch(
-                SemanticRule::Fn2,
-                argument,
+                mismatch.0,
+                mismatch.1,
                 "a function argument writes `fn` and an explicit source function",
             );
         };
@@ -379,6 +393,14 @@ impl<'unit> Checker<'_, 'unit> {
         node: NodeId,
         caller: &GenericSubstitution,
     ) -> Result<FunctionArgument, CheckStop> {
+        #[cfg(test)]
+        counted::add(|counts| counts.expansions += 1);
+        // The draft states what a function argument or a binding entry may
+        // supply in [FN-3], and keeps [FN-2] for the arguments of a call.
+        let argument_rule = self
+            .types
+            .declarations
+            .cited(SemanticRule::Fn2, SemanticRule::Fn3);
         let callee = self
             .types
             .declarations
@@ -388,7 +410,7 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(application) = self.types.declarations.tree.callee_application(callee)? {
             if self.types.declarations.tree.argument_list(node)?.is_some() {
                 return self.types.declarations.behavior_mismatch(
-                    SemanticRule::Fn2,
+                    argument_rule,
                     node,
                     "a group member has an already instantiated signature",
                 );
@@ -412,7 +434,7 @@ impl<'unit> Checker<'_, 'unit> {
             } => {
                 if self.types.declarations.tree.argument_list(node)?.is_some() {
                     return self.types.declarations.behavior_mismatch(
-                        SemanticRule::Fn2,
+                        argument_rule,
                         node,
                         "a function parameter has an already instantiated signature",
                     );
@@ -438,12 +460,22 @@ impl<'unit> Checker<'_, 'unit> {
                     .node_with_path(written.origin().node())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 let parameters = self.types.parse_generic_parameters(check_context, source)?;
+                if parameters.is_empty()
+                    && self.types.declarations.rule_set() == crate::RuleSet::Draft
+                    && self.types.declarations.tree.argument_list(node)?.is_some()
+                {
+                    return self.types.declarations.behavior_mismatch(
+                        argument_rule,
+                        node,
+                        "a function without generic parameters takes no written arguments, a list that expands to none included",
+                    );
+                }
                 let substitution = self.generic_substitution(
                     check_context,
                     node,
                     &parameters,
                     caller,
-                    SemanticRule::Fn2,
+                    argument_rule,
                     0,
                 )?;
                 if self.is_snapshot_export(declaration)? {
@@ -655,12 +687,18 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if !written.is_empty() {
             return self.types.declarations.behavior_mismatch(
-                SemanticRule::Fn2,
+                self.types.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
                 use_node,
                 "a binding group's written application carries type, const and function arguments only",
             );
         }
         let _ = caller;
+        if let Some(values) = self.types.behavior.expanded.get(&declaration) {
+            // Another checking view may have formed them.
+            let values = values.clone();
+            self.types.activate_arguments(values.iter().copied())?;
+            return Ok(values);
+        }
         let context = GenericSubstitution::default();
         let formal = self
             .types
@@ -689,6 +727,7 @@ impl<'unit> Checker<'_, 'unit> {
                 &context,
             )?));
         }
+        self.types.behavior.expanded.insert(declaration, values.clone());
         Ok(values)
     }
 
@@ -831,6 +870,13 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let contract =
             self.check_behavior_contracts(check_context, node, instance, formal, &bound_actual)?;
+        self.check_supplied_contract_reads(
+            check_context,
+            node,
+            formal,
+            actual,
+            [&boundary.reads, &boundary.writes],
+        )?;
         // [FN-5] the immediate call judgment stays wholly in the formal
         // parameter namespace, including its row roots. Keep a second copy of
         // the same row rebased onto the actual parameter declarations only
@@ -1521,7 +1567,7 @@ impl<'unit> TypeContext<'unit> {
                 .is_some_and(|group| !group.parameters.is_empty())
         {
             return self.declarations.behavior_mismatch(
-                SemanticRule::Fn2,
+                self.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
                 node,
                 "a forwarded group writes its complete type and const application",
             );
@@ -1809,6 +1855,35 @@ impl<'unit> DeclarationInventory<'unit> {
                 "a forwarded group names an interface declaration",
             ),
         }
+    }
+}
+
+/// The work of forming instances over nested function arguments on this
+/// thread, which a compiler test reads.
+#[cfg(test)]
+pub(crate) mod counted {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug, Default)]
+    pub(crate) struct Counts {
+        /// The function bindings expanded.
+        pub(crate) expansions: usize,
+        /// The bytes of text the identities of substitutions took.
+        pub(crate) identity_bytes: usize,
+    }
+
+    thread_local! {
+        static COUNTS: Cell<Counts> = const { Cell::new(Counts { expansions: 0, identity_bytes: 0 }) };
+    }
+
+    pub(crate) fn add(change: impl FnOnce(&mut Counts)) {
+        let mut counts = COUNTS.get();
+        change(&mut counts);
+        COUNTS.set(counts);
+    }
+
+    pub(crate) fn take() -> Counts {
+        COUNTS.take()
     }
 }
 

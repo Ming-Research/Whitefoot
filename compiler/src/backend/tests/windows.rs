@@ -1340,7 +1340,7 @@ fn a_reference_parameter_updates_caller_storage_through_one_address_path() {
   count: u64;
 }
 
-fn update(pool: &Pool) -> result: unit writes(pool.left), writes(pool.count) {
+fn update(pool: &Pool) -> result: unit writes(pool.count), writes(pool.left) {
   let spare = pool^.left.inner.len;
   let ok = 1_u64 < spare;
   if ok {
@@ -1350,7 +1350,7 @@ fn update(pool: &Pool) -> result: unit writes(pool.left), writes(pool.count) {
   return unit;
 }
 
-fn observe(pool: &Pool) -> result: u64 reads(pool.left), reads(pool.count) {
+fn observe(pool: &Pool) -> result: u64 reads(pool.count), reads(pool.left) {
   let spare = pool^.left.inner.len;
   let ok = 1_u64 < spare;
   let count = pool^.count;
@@ -1568,9 +1568,8 @@ fn chunk_summary_instances_preserve_window_abi_and_avoid_allocation() {
     // Each of `combine`'s three reference parameters is one pointer and
     // nothing else: [REF-1] makes a reference "a local name for a path" and
     // [REF-3] keeps it from escaping, so there is nothing beside the address
-    // to carry. The emitted head also carries the attribute set the pending
-    // amendment compiler/backend-facts fixes -- "`noalias`, `captures(none)`,
-    // `nonnull` and `dereferenceable` on every reference parameter" -- so the
+    // to carry. The emitted head also carries the attributes that decision
+    // reference-attributes-follow-each-operation-contract gives, so the
     // parameter's *type* is read past its attributes rather than by matching
     // a bare `ptr %v`.
     let signature = combine

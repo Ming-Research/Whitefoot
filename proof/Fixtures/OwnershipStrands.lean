@@ -168,14 +168,17 @@ def f7 : Lowered := { prog := [
 def acceptedStrands : List (String × Lowered) := [("F1", f1), ("F2", f2), ("F3", f3), ("F4", f4), ("F5", f5),
   ("F6", f6), ("F7", f7)]
 
-/-- An accepted program is accepted and has the form and typing the relation
-takes, and every interleaving ends with status 0 and has no finding. -/
-def walksClean (n : String) (L : Lowered) : List String :=
-  let r := checkWalk L
+/-- What keeps the program `L`, whose walk gave `r`, from being clean: an
+accepted program is accepted and has the form and typing the relation takes,
+and every interleaving ends with status 0 and has no finding. -/
+def walkProblems (n : String) (L : Lowered) (r : WalkReport) : List String :=
   problem (accepted cells L.pr L.prog) s!"{n}: not accepted, {((checkOwnership cells L.pr L.prog).map (·.rule)).take 2}" ++
     problem (programFormed cells L.pr L.prog) s!"{n}: not formed" ++
     problem (callsTyped cells L.prog) s!"{n}: not typed" ++
     problem (r.findings.isEmpty && r.exits.all (· == some 0) && decide (0 < r.paths)) s!"{n}: {r.text}"
+
+/-- `walkProblems` of the walk of `L`. -/
+def walksClean (n : String) (L : Lowered) : List String := walkProblems n L (checkWalk L)
 
 #eval expectNone "accepted programs whose walk is not clean"
   (acceptedStrands.flatMap fun (n, L) => walksClean n L)

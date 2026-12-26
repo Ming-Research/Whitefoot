@@ -1,0 +1,23 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn probe(m: &ConcurrentHashMap<u8>, s: &Segments<KeySet>) -> result: u64 reads(m), writes(s) {
+  doc "REF-2, SHARE-2: all^[0] selected the entries, and one^[0] may be that key set.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  let entries = &m^[all^[0_u64]];
+  key_set_insert(keys: &one^[0_u64], key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

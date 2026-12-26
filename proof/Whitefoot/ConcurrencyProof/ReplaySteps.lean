@@ -79,7 +79,8 @@ theorem inOrder_strands {members : List (P × List (String × Held))} {cells : L
     rw [order] at yes
     cases yes
   · cases h
-    (rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.inOrderMembers_strands]) <;> rfl
+    (rw [Strands.setStrand_strands, Machine.noteLaunch_strands, Machine.emit_strands,
+      OwnStep.inOrderMembers_strands]) <;> rfl
 
 /-- A host call that does not wait goes on at its successor. -/
 theorem hostNow_strands {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place}
@@ -171,7 +172,7 @@ theorem ret_member {r : List Owned} (member : st.member = true)
 
 /-- A scope exit goes on at its successor, owing the releases it names
 through the strand's redirects. -/
-theorem scopeExit_exact {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {next : P}
+theorem scopeExit_exact {ends : List String} {rel : List (Place × (Owned → List ObjId))} {next : P}
     (h : applyControl env m1 st f callers (.scopeExit ends rel next) accs eff = .next m₂ e) :
     m₂.strands = setL m1.strands { st with
       frames := { f with point := next } :: callers,
@@ -257,7 +258,7 @@ theorem pending_strands {st : Strand P} {p : Pending} {e : List Effect}
       cases h
       obtain ⟨_, same, ends⟩ := JoinWrites.releaseLog (W := fun _ => True) rel trivial
       refine .inl ⟨pend, fun a mem => ?_, fun _ eq => (by cases eq), ?_⟩
-      · obtain ⟨_, _, eq⟩ := ends _ mem
+      · obtain ⟨_, eq⟩ := ends _ mem
         cases eq
       · rw [Strands.setStrand_strands, same]
     · cases h
@@ -289,7 +290,7 @@ theorem endHandle_noDrop {s : StrandId} {o : ObjId} {r : Option Place} {pend : L
     (h : endHandle m s o r = .ok (n, pend)) : ∀ a, Pending.drop a ∉ pend := by
   intro a mem
   obtain ⟨_, _, ends⟩ := JoinWrites.endHandleLog (W := fun _ => True) h
-  obtain ⟨_, _, eq⟩ := ends _ mem
+  obtain ⟨_, _, eq, _⟩ := ends _ mem
   cases eq
 
 theorem close_noDrop {s : StrandId} {hs : List ObjId} {handle dest : Place} {pend : List Pending}
@@ -394,18 +395,16 @@ theorem commitOf [Code C P] {c : C} {env : Env} {x x' n : Machine P} {s : Strand
   · exact (Option.some.inj step).symm
   · cases step
 
-/-- A step of a strand that owes nothing and runs rows: its row, then its
-control, committed. -/
-theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {fs : List (Frame P)} (step : stepBy c env x s = some x')
+/-- The row and the control of a step, before it is committed, of a strand that
+owes nothing and runs rows. -/
+theorem rowRaw [Code C P] {c : C} {env : Env} {x n : Machine P} {s : StrandId} {e : List Effect} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} (raw : stepStrand c env x s = .next n e)
     (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs) :
-    ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
+    ∃ store evs ctl, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
       applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
-        .next m₂ e ∧ x' = commit m₂ e := by
-  obtain ⟨n', e, raw⟩ := stepBy_next step
-  have done := commitOf step raw
+        .next n e := by
   obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
   have same : t₀ = st := Option.some.inj (look₀.symm.trans look)
   rw [same] at active
@@ -420,7 +419,21 @@ theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId}
     split at raw
     · cases raw
     · rename_i store evs ctl row
-      exact ⟨store, evs, ctl, n', e, row, raw, done⟩
+      exact ⟨store, evs, ctl, row, raw⟩
+
+/-- A step of a strand that owes nothing and runs rows: its row, then its
+control, committed. -/
+theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} (step : stepBy c env x s = some x')
+    (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
+    (frames : st.frames = f :: fs) :
+    ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
+      applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+        (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+        .next m₂ e ∧ x' = commit m₂ e := by
+  obtain ⟨n', e, raw⟩ := stepBy_next step
+  obtain ⟨store, evs, ctl, row, control⟩ := rowRaw raw look empty mode frames
+  exact ⟨store, evs, ctl, n', e, row, control, commitOf step raw⟩
 
 /-- The same, from the row's result. -/
 theorem rowNextOf [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}

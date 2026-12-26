@@ -114,7 +114,7 @@ theorem isV_name_same {τ : RelSetting} {f g : RelFrame τ} {x y : String} {e e'
     simp only [readAt, hfb, List.lookup, hf]
   have hrg : readAt τ g false (.name y) = some (.held e'.root e'.held, e'.ty, false) := by
     simp only [readAt, hgb, List.lookup, hg]
-  rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV, hrf, hrg]
+  rw [RelSubst.evalRel_isV f (.name x) neg vr rfl, RelSubst.evalRel_isV g (.name y) neg vr rfl, hrf, hrg]
   show RelSubst.isVOf τ neg vr (.held e.root e.held, e.ty, false) =
     RelSubst.isVOf τ neg vr (.held e'.root e'.held, e'.ty, false)
   unfold RelSubst.isVOf

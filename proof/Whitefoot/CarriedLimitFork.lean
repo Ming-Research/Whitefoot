@@ -42,11 +42,8 @@ theorem stepsOf_shape {inv : Inventory} {t : Ty} {v : PartStep Ty} (h : v ∈ st
   cases t with
   | named d ts cs fs => exact Or.inl ⟨d, ts, cs, fs, rfl⟩
   | run b e =>
-    cases b with
-    | true => cases h
-    | false =>
-      have hv : v = PartStep.index e := List.mem_singleton.1 h
-      exact Or.inr ⟨false, by rw [hv]; rfl⟩
+    have hv : v = PartStep.index e := List.mem_singleton.1 h
+    exact Or.inr ⟨b, by rw [hv]; rfl⟩
   | _ => cases h
 
 /-! ## The fork -/

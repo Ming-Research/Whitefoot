@@ -1,0 +1,3 @@
+public struct Link<T: drop> {
+  public item: T;
+}

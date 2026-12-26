@@ -4,8 +4,7 @@ import Whitefoot.TypeProof.Interface
 # Part L3, piece 11, part 1 (#1059): assignment, the typed view and its parts
 
 The proofs of `AssignStoresOnce` and `TypingFillsView`, each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file; that `ValueType`, which the shared
+namespace `Kernel` whose type is the statement; that `ValueType`, which the shared
 statements read, holds of exactly the types `valueTypes` lists, which typing
 writes into the view (`L3.valueType_iff`); and that `TypedViewSources` follows
 from the five statements of `TypeProof/Sources.lean` the later parts of
@@ -133,8 +132,8 @@ theorem typedViewSources_of_parts (entries : TypedViewsEntryFree) (verdicts : Mo
   · intro pr l3 sel p u hp
     obtain ⟨formed, fn6, regular, selected⟩ := verdicts pr l3 sel p u hp
     exact ⟨formed, fn6, regular, selected, scopes pr l3 sel p u hp⟩
-  · intro pr l3 sel p u hp inputs
-    have hv := view pr l3 sel p u hp inputs
-    exact ⟨hv, roots enc faithful pr l3 sel p u hp inputs hv⟩
+  · intro pr l3 sel p u hp
+    have hv := view pr l3 sel p u hp
+    exact ⟨hv, roots enc faithful pr l3 sel p u hp hv⟩
 
 end Kernel

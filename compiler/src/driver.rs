@@ -31,30 +31,31 @@ pub use cache::{
     BuildCache, check_ordered_receipt_batch, check_receipt_batch, content_digest,
     running_compiler_identity,
 };
-use draft_rules::FrontEnd;
-pub use draft_rules::{
-    check_module_entry_under, check_module_program_under, check_under, compile_with_overlap_under,
-};
 pub(crate) use diagnostic::Place;
 use diagnostic::{Anchor, Head, Record};
 pub use diagnostic::{
     DiagnosticFormat, rejection_kinds, render_driver_failure, render_driver_note,
 };
+use draft_rules::FrontEnd;
+pub use draft_rules::{
+    check_module_entry_under, check_module_program_under, check_module_under, check_under,
+    compile_with_overlap_under,
+};
 pub use packages::{
-    FormattedFile, ModuleProgramFailure, form_module_program_graph, format_module_program,
+    FormattedFile, ModuleProgramFailure, form_module_program_graph,
+    form_module_program_graph_under, format_module_program,
 };
 
 use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_layout};
 use crate::semantic::ProofReceipts;
 use crate::target::TargetLayout;
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, BackendFailure, CanonicalLimits, CanonicalOutcome,
-    CanonicalSyntaxUnit, CheckedProgram, EntryRejection, EntryRequest, FinalizeLimits,
-    FinalizeOutcome, LexLimits, LexOutcome, LoweringFailure, ParseLimits, ParseOutcome,
-    RenderOutcome, RenderedSource, ResolutionOutcome, ResolvedSyntaxUnit, SemanticOutcome,
-    SourceBundle, SourceInput, SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical,
-    check_semantics, classify_terminals, finalize, lex, parse, parse_graph, render_canonical,
-    resolve,
+    BackendFailure, CanonicalLimits, CanonicalOutcome, CanonicalSyntaxUnit, CheckedProgram,
+    EntryRejection, EntryRequest, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
+    LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
+    ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
+    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
+    parse_graph, render_canonical, resolve,
 };
 
 /// Host-compiler optimization arguments for every Whitefoot executable.
@@ -806,7 +807,7 @@ fn check_with_proof_receipts(
         inputs,
         None,
         limits,
-        crate::RuleSet::Active,
+        (crate::RuleSet::Active, crate::VerdictScope::BUNDLE),
         Some(receipts),
         |_, _| Ok(()),
     )
@@ -947,7 +948,7 @@ fn form_graph_record(
         }
         Ok(Err(issue)) => Err(CompilationFailure::at_source(
             CompilationStage::ModuleGraph,
-            issue.rule_id(),
+            issue.rule_id(bundle.rule_set()),
             &issue,
             &bundle,
             issue.coordinate(),
@@ -1043,10 +1044,13 @@ pub fn check_module(
     interface_only: bool,
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    let inputs = &with_library_records(graph, inputs);
-    let target = registered_module(graph, module)?;
-    let selected = module_check_inputs(graph, inputs, target, interface_only);
-    with_checked_program(&selected, Some(graph.modules()), limits, |_, _| Ok(()))
+    draft_rules::check_module_under(
+        graph,
+        inputs,
+        (module, interface_only),
+        limits,
+        crate::RuleSet::Active,
+    )
 }
 
 /// [MOD-6, MOD-8] renders one module's resolved public interface after
@@ -1068,15 +1072,22 @@ pub fn render_module_interface(
     let inputs = &with_library_records(graph, inputs);
     let target = registered_module(graph, module)?;
     let selected = module_check_inputs(graph, inputs, target, true);
-    with_checked_program(&selected, Some(graph.modules()), limits, |_, resolved| {
-        resolved.render_interface(target).map_err(|failure| {
-            CompilationFailure::new(
-                CompilationStage::Resolution,
-                CompilationFailureKind::Compiler,
-                failure,
-            )
-        })
-    })
+    let scope = crate::VerdictScope::Module(target);
+    with_checked_program(
+        &selected,
+        Some(graph.modules()),
+        limits,
+        scope,
+        |_, resolved| {
+            resolved.render_interface(target).map_err(|failure| {
+                CompilationFailure::new(
+                    CompilationStage::Resolution,
+                    CompilationFailureKind::Compiler,
+                    failure,
+                )
+            })
+        },
+    )
 }
 
 /// [MOD-8] the records one module's check reads: the module's own records,
@@ -1429,6 +1440,7 @@ fn module_rejection(
             Some(graph.modules()),
             limits,
             FrontEnd::Active(cache),
+            crate::VerdictScope::Module(check.target),
             |_, _| Ok(()),
         ) {
             Ok(()) => break true,
@@ -1692,9 +1704,11 @@ impl<'input> ModuleCheck<'input> {
                 })
                 .collect())
         };
+        let scope = crate::VerdictScope::Module(self.target);
         match prepared {
             Some(canonical) => with_canonical_program_using(
                 canonical,
+                scope,
                 front.cache().map(|cache| cache as &dyn ProofReceipts),
                 continuation,
             ),
@@ -1703,6 +1717,7 @@ impl<'input> ModuleCheck<'input> {
                 Some(graph.modules()),
                 limits,
                 front,
+                scope,
                 continuation,
             ),
         }
@@ -2338,6 +2353,7 @@ pub fn entry_verdict(
                     Some(graph.modules()),
                     limits,
                     FrontEnd::Active(cache),
+                    crate::VerdictScope::Composition,
                     |checked, resolved| admit_entry(&checked, resolved, &selection),
                 )
                 .map(|()| Vec::new()),
@@ -3130,18 +3146,31 @@ fn compile_selected(
     selection: &Selection<'_>,
     front: FrontEnd<'_>,
 ) -> Result<Reported, CompilationFailure> {
-    with_checked_program_using(inputs, modules, limits, front, |checked, resolved| {
-        if modules.is_some() {
-            admit_entry(&checked, resolved, selection)?;
-        }
-        lower_selected(
-            inputs,
-            (modules, limits, overlap, front),
-            selection,
-            resolved,
-            checked,
-        )
-    })
+    // A module program's modules have their verdicts before it composes; a
+    // source bundle is one module.
+    let scope = match modules {
+        Some(_) => crate::VerdictScope::Composition,
+        None => crate::VerdictScope::BUNDLE,
+    };
+    with_checked_program_using(
+        inputs,
+        modules,
+        limits,
+        front,
+        scope,
+        |checked, resolved| {
+            if modules.is_some() {
+                admit_entry(&checked, resolved, selection)?;
+            }
+            lower_selected(
+                inputs,
+                (modules, limits, overlap, front),
+                selection,
+                resolved,
+                checked,
+            )
+        },
+    )
 }
 
 /// Locates and renders an entry's composition rejection [MOD-8, MOD-9,
@@ -3155,7 +3184,7 @@ fn admit_entry(
         return Ok(());
     };
     let bundle = resolved.syntax().classified_bundle().source_bundle();
-    let rule = rejection.rule();
+    let rule = rejection.rule(bundle.rule_set());
     // A named entry's rejection is located at its `entry_decl` in the graph
     // record; an unnamed entry is written only in the build's selection.
     let at_entry = |issue: CompositionIssue| {
@@ -3318,7 +3347,7 @@ fn derive_syntax(
             let span = issue.span();
             return Err(CompilationFailure::at_source(
                 CompilationStage::Lexing,
-                issue.kind().rule_id(),
+                issue.kind().rule_id(bundle.rule_set()),
                 &issue,
                 bundle,
                 crate::SyntaxCoordinate::new(span.source(), span.start(), span.end()),
@@ -3340,41 +3369,42 @@ fn derive_syntax(
             ));
         }
     };
-    let classified = match classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals) {
-        TerminalOutcome::Complete(complete) => complete,
-        TerminalOutcome::SourceIssue(issue) => {
-            let token = issue.token();
-            return Err(CompilationFailure::at_source(
-                CompilationStage::TerminalClassification,
-                issue.owner().id(),
-                &issue,
-                bundle,
-                crate::SyntaxCoordinate::new(token.source(), token.start(), token.end()),
-                Anchor::Start,
-            ));
-        }
-        TerminalOutcome::ResourceFailure(failure) => {
-            return Err(CompilationFailure::new(
-                CompilationStage::TerminalClassification,
-                CompilationFailureKind::Resource,
-                failure,
-            ));
-        }
-        TerminalOutcome::InvocationFailure(failure) => {
-            return Err(CompilationFailure::new(
-                CompilationStage::TerminalClassification,
-                CompilationFailureKind::Invocation,
-                failure,
-            ));
-        }
-        TerminalOutcome::CompilerFailure(failure) => {
-            return Err(CompilationFailure::new(
-                CompilationStage::TerminalClassification,
-                CompilationFailureKind::Compiler,
-                failure,
-            ));
-        }
-    };
+    let classified =
+        match classify_terminals(&lexed, bundle.rule_set().grammar_hash(), limits.terminals) {
+            TerminalOutcome::Complete(complete) => complete,
+            TerminalOutcome::SourceIssue(issue) => {
+                let token = issue.token();
+                return Err(CompilationFailure::at_source(
+                    CompilationStage::TerminalClassification,
+                    issue.owner().id(),
+                    &issue,
+                    bundle,
+                    crate::SyntaxCoordinate::new(token.source(), token.start(), token.end()),
+                    Anchor::Start,
+                ));
+            }
+            TerminalOutcome::ResourceFailure(failure) => {
+                return Err(CompilationFailure::new(
+                    CompilationStage::TerminalClassification,
+                    CompilationFailureKind::Resource,
+                    failure,
+                ));
+            }
+            TerminalOutcome::InvocationFailure(failure) => {
+                return Err(CompilationFailure::new(
+                    CompilationStage::TerminalClassification,
+                    CompilationFailureKind::Invocation,
+                    failure,
+                ));
+            }
+            TerminalOutcome::CompilerFailure(failure) => {
+                return Err(CompilationFailure::new(
+                    CompilationStage::TerminalClassification,
+                    CompilationFailureKind::Compiler,
+                    failure,
+                ));
+            }
+        };
     let parsed = match if graph_segment {
         crate::syntax::parse_graph_segment(classified, limits.parser)
     } else if graph {
@@ -3485,12 +3515,20 @@ fn with_checked_program<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
+    scope: crate::VerdictScope,
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
-    with_checked_program_using(inputs, modules, limits, FrontEnd::Active(None), continuation)
+    with_checked_program_using(
+        inputs,
+        modules,
+        limits,
+        FrontEnd::Active(None),
+        scope,
+        continuation,
+    )
 }
 
 /// [`with_checked_program`] under `front`'s rules, whose checker takes and
@@ -3504,6 +3542,7 @@ fn with_checked_program_using<T, F>(
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
     front: FrontEnd<'_>,
+    scope: crate::VerdictScope,
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
@@ -3513,7 +3552,7 @@ where
         inputs,
         modules,
         limits,
-        front.rule_set(),
+        (front.rule_set(), scope),
         front.cache().map(|cache| cache as &dyn ProofReceipts),
         continuation,
     )
@@ -3523,7 +3562,7 @@ fn with_program_receipts<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
-    rule_set: crate::RuleSet,
+    (rule_set, scope): (crate::RuleSet, crate::VerdictScope),
     receipts: Option<&dyn ProofReceipts>,
     continuation: F,
 ) -> Result<T, CompilationFailure>
@@ -3541,7 +3580,7 @@ where
     }
     .map_err(CompilationFailure::source_envelope)?;
     let canonical = canonical_syntax(&bundle, limits, false)?;
-    with_canonical_program_using(canonical, receipts, continuation)
+    with_canonical_program_using(canonical, scope, receipts, continuation)
 }
 
 /// Resumes the ordinary front end after all records have passed DIAG-1's
@@ -3549,6 +3588,7 @@ where
 /// module verdict uses its original derivation rather than parsing again.
 fn with_canonical_program_using<T, F>(
     canonical: CanonicalSyntaxUnit,
+    scope: crate::VerdictScope,
     receipts: Option<&dyn ProofReceipts>,
     continuation: F,
 ) -> Result<T, CompilationFailure>
@@ -3577,8 +3617,10 @@ where
         }
     };
     let outcome = match receipts {
-        Some(receipts) => crate::semantic::check_semantics_with_receipts(&resolved, receipts),
-        None => check_semantics(&resolved),
+        Some(receipts) => {
+            crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts)
+        }
+        None => check_semantics(&resolved, scope),
     };
     let checked = match outcome {
         SemanticOutcome::Complete(complete) => *complete,

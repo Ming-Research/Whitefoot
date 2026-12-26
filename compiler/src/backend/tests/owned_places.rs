@@ -459,7 +459,8 @@ fn competing_wide_returns_preserve_live_and_referenced_contents() {
     return original;
   }
   let candidate = array_filled::<u64, 512>(value: 37_u64);
-  if original[511_u64] != seed {
+  let original_probe = opaque_u64(value: original[511_u64]);
+  if original_probe != seed {
     return original;
   }
   return candidate;
@@ -473,7 +474,8 @@ fn choose_referenced(seed: u64) -> result: Array<u64, 512> pure {
   let reader = &original[0_u64..512_u64];
   let candidate = array_filled::<u64, 512>(value: 43_u64);
   let trailing = reader^[511_u64];
-  if trailing != seed {
+  let trailing_probe = opaque_u64(value: trailing);
+  if trailing_probe != seed {
     return array_filled::<u64, 512>(value: 99_u64);
   }
   return candidate;
@@ -509,6 +511,10 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 8_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
@@ -1623,7 +1629,8 @@ fn hold_triple() -> result: u8 pure {
   let triple = Triple(first: move first, selected: move selected, tail: move tail);
   let retained = move triple.selected;
   let observed_state = retained.inner;
-  if observed_state != 55_u64 {
+  let observed_state_probe = opaque_u64(value: observed_state);
+  if observed_state_probe != 55_u64 {
     return 1_u8;
   }
   return 0_u8;
@@ -1633,6 +1640,10 @@ fn main() -> status: std::process::ExitStatus pure {
   hold_packet();
   let code = hold_triple();
   return std::process::exit_status(code: code);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#,
     );
@@ -1676,10 +1687,15 @@ fn main() -> status: std::process::ExitStatus pure {
   let other = box_new::<u8>(value: 4_u8);
   let outer = Outer(head: move head, other: move other);
   let taken = move outer.head.inner.selected.inner;
-  if taken.value != 7_u8 {
+  let value_probe = opaque_u8(value: taken.value);
+  if value_probe != 7_u8 {
     return std::process::exit_status(code: 1_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
 }
 "#,
     );
@@ -1842,16 +1858,16 @@ void *wf_test_reallocate(void *allocation, uint64_t old_bytes, uint64_t size) {{
 /// The checker proves the wrapped ring's length and capacity and the drained
 /// length, so the full program folds them into its exit status, zero when
 /// they are 3, 3 and 0, and the trace keeps standard output. The fixed-shape
-/// variant keeps its two zero tests on the freshly boxed ring: the checker
-/// does not carry the facts about a value's fields through `box_new`, so it
-/// cannot decide them (`wf-box-field-facts`).
+/// variant keeps its two zero tests on the boxed ring after it has passed
+/// through a function with no contract, so no checker decides them.
 #[test]
 fn boxed_runtime_ring_wraps_and_releases_each_owner_in_order() {
     let source = include_str!("../../../../tests/programs/runtime_ring_wrap.wf");
     let fixed = source.replace(
         "  let ring = box_ring_new::<Box<u64>>(capacity: 3_u64);",
         r#"  let empty = ring_new::<Box<u64>, 3>();
-  let ring = box_new::<Ring<Box<u64>, 3>>(value: move empty);
+  let made = box_new::<Ring<Box<u64>, 3>>(value: move empty);
+  let ring = passed(value: move made);
   if ring.inner.len != 0_u64 {
     return std::process::exit_status(code: 12_u8);
   }
@@ -1863,7 +1879,9 @@ fn boxed_runtime_ring_wraps_and_releases_each_owner_in_order() {
     let (partial, _) = fixed
         .split_once("  let second_owner = take_front(window: &ring.inner);")
         .expect("the original control drains a second element");
-    let partial = format!("{partial}  return std::process::exit_status(code: 0_u8);\n}}\n");
+    let partial = format!(
+        "{partial}  return std::process::exit_status(code: 0_u8);\n}}\n\nfn passed(value: Box<Ring<Box<u64>, 3>>) -> result: Box<Ring<Box<u64>, 3>> pure {{\n  return move value;\n}}\n"
+    );
     let host = allocation_observer(5, 0).replace(
         "held[id] = allocation;",
         "memset(allocation, 0xa5, size);\n    held[id] = allocation;",
@@ -1971,7 +1989,8 @@ fn exercise(storage: Box<Slots<Box<u64>, 2>>) -> result: Checked pure {
 fn main() -> status: std::process::ExitStatus pure {
   let empty = slots_new::<Box<u64>, 2>();
   let cell = box_new::<Slots<Box<u64>, 2>>(value: move empty);
-  if cell.inner.len != 0_u64 {
+  let len_probe = opaque_u64(value: cell.inner.len);
+  if len_probe != 0_u64 {
     return std::process::exit_status(code: 8_u8);
   }
   let result = exercise(storage: move cell);
@@ -1982,6 +2001,10 @@ fn main() -> status: std::process::ExitStatus pure {
   let values = move storage.inner;
   let inspected = inspect(values: move values);
   return std::process::exit_status(code: inspected);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
@@ -2120,7 +2143,8 @@ fn boxed_window_contracts_keep_the_content_projection_through_a_holder() {
 fn main() -> status: std::process::ExitStatus pure {
   let initial = array_filled::<u64, 2>(value: 29_u64);
   let values = slots_from_array::<u64, 2>(values: initial);
-  let owner = box_new::<Slots<u64, 2>>(value: move values);
+  let made = box_new::<Slots<u64, 2>>(value: move values);
+  let owner = passed(value: move made);
   let size = owner.inner.len;
   if size > 0_u64 {
     let observed_state = &owner.inner;
@@ -2131,6 +2155,10 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 1_u8);
   }
   return std::process::exit_status(code: 2_u8);
+}
+
+fn passed(value: Box<Slots<u64, 2>>) -> result: Box<Slots<u64, 2>> pure {
+  return move value;
 }
 "#;
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
@@ -2339,10 +2367,15 @@ fn main() -> status: std::process::ExitStatus pure {
   let holder = Holder(stamp: 43_u64, selected: move selected, tag: move tag, residual: move residual);
   let owner = box_new::<Holder>(value: move holder);
   let taken = move owner.inner.selected;
-  if taken.inner != 17_u64 {
+  let taken_probe = opaque_u64(value: taken.inner);
+  if taken_probe != 17_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {

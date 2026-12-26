@@ -1,0 +1,7 @@
+fn probe(a: &Frozen<u64>, b: &Frozen<u64>) -> result: Bool reads(a), reads(b) {
+  return a^ == b^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

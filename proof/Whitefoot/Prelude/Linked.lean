@@ -23,16 +23,6 @@ private def Ends (next : P) (cont : Prop) (ctl : Control P) : Prop :=
 private abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
   RowEnds ctl (fun why => ¬ L6Stuck why) row
 
-private theorem RowEnds.weaken {ctl ctl' : Control P → Prop} {out : String → Prop} {row : Row P}
-    (sub : ∀ c, ctl c → ctl' c) (h : RowEnds ctl out row) : RowEnds ctl' out row := by
-  induction h with
-  | read p k _ ih => exact .read p k ih
-  | consume p k _ ih => exact .consume p k ih
-  | write p v n _ ih => exact .write p v n ih
-  | claim p u k _ ih => exact .claim p u k ih
-  | outside why h => exact .outside why h
-  | finish c h => exact .finish c (sub c h)
-
 /-- Take the row apart until a builder with its own lemma is met. -/
 local macro "row_ends" : tactic => `(tactic|
   repeat' first
@@ -168,6 +158,13 @@ private theorem extendWindow_ends (q : Place) (a b : Owned) (i : Option Nat) (ne
     · row_ends
   · row_ends
 
+private theorem shortenWindow_ends (q : Place) (a b : Owned) (next : Row P)
+    (h : Fine ctl next) : Fine ctl (shortenWindow q a b next) := by
+  unfold shortenWindow
+  split
+  · exact foldr_ends (fun _ _ hr => .consume _ _ fun _ => hr) (.write _ _ _ h) _
+  · row_ends
+
 private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Place × Owned)) :
     ∀ (i : Nat) (vs : List Owned) (next : Row P), Fine ctl next →
       Fine ctl (writeWindows op at_ i ws vs next) := by
@@ -190,7 +187,9 @@ private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Pl
       dsimp only
       split
       · exact .write _ _ _ (ih _ _ _ h)
-      · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
+      · split
+        · exact shortenWindow_ends _ _ _ _ (ih _ _ _ h)
+        · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
 
 private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl (k n)) : Fine ctl (natArg v k) := by
   unfold natArg
@@ -273,8 +272,8 @@ private theorem decision_ends (h : Held) (wish : Option Owned) : Fine (Ends next
     · row_ends
   · row_ends
 
-private theorem exit_ends (hc : cont) (roots : List Root) (work : List (Place × (Owned → List ObjId))) :
-    Fine (Ends next cont) (.finish (.scopeExit roots work next)) :=
+private theorem exit_ends (hc : cont) (ends : List String) (work : List (Place × (Owned → List ObjId))) :
+    Fine (Ends next cont) (.finish (.scopeExit ends work next)) :=
   .finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, hc⟩⟩)
 
 private theorem clearMap_ends (hc : cont) (a : ActId) (m : Held) (walk : Owned → List ObjId) :
@@ -340,8 +339,8 @@ private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty
       · row_ends
     · exact ret_ends _
 
-private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (q : Place) :
-    Fine (Ends next cont) (freeEmpty tc t q next) := by
+private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) :
+    Fine (Ends next cont) (freeEmpty tc t a x next) := by
   unfold freeEmpty
   refine .read _ _ fun _ => ?_
   split
@@ -463,7 +462,7 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
   · split at h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _) leave_ends
+        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends
       · cases h
     · split at h
       · obtain rfl := Option.some.inj h

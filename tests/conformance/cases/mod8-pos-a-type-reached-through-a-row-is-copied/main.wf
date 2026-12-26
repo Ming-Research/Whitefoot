@@ -1,0 +1,10 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn main() -> status: ExitStatus pure {
+  doc "The row lists pkg::b alone. Point is declared in pkg::a, whose interface the check reaches through pkg::b, and has copy, so it is used bare twice.";
+  let point = pkg::b::corner();
+  let kept = point;
+  let again = point;
+  return exit_status(code: 0_u8);
+}

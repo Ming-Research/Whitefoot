@@ -179,7 +179,7 @@ theorem ret_last {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → 
 
 /-- Each frame of a stack that keeps a tracked fact keeps it over frames of
 the stack. -/
-theorem stack_at {T : FrameSteps.Tracking R} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
+theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
     ∀ {fs : List (Frame P)}, FrameSteps.Stack T u t h i fs →
       ∀ g ∈ fs, ∃ rest, (∀ x ∈ rest, x ∈ fs) ∧ T.At u t h g rest
   | [], _ => fun g hg => by cases hg
@@ -249,26 +249,6 @@ theorem shorter_types (reach : R.Reached m) (run : RunningFrame R.code R.env m s
   | _ => rfl
 
 omit [Code C P] in
-/-- Every frame below keeps the places the frames above it save clear of what
-its valid references select. -/
-theorem pending_clear {N : Machine P} {frames : List (Frame P)} {d : Place} :
-    ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), d ∈ holes ++ above.dests →
-      R.SuspendedAgree N frames holes above rest → ∀ g ∈ rest, ∃ fn j b a,
-        R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
-          ∀ z ∈ a.holders, z.invalid = none → ∀ x, N.store.root? (.binding g.act z.name) = some x →
-            x.selectsInside d = false
-  | [], _, _, _, _ => fun g hg => by cases hg
-  | h :: rest, holes, above, mem, agree => by
-    simp only [Realized.SuspendedAgree] at agree
-    obtain ⟨_, _, ⟨⟨fn, j, b, a, point, body, state, clear⟩, _⟩, below⟩ := agree
-    intro g hg
-    rcases List.mem_cons.mp hg with rfl | hg
-    · refine ⟨fn, j, b, a, point, body, state, fun z hz valid x root => ?_⟩
-      have is := List.all_eq_true.mp (clear z hz valid x root) d mem
-      simpa using is
-    · exact pending_clear rest _ h (List.mem_append_left _ mem) below g hg
-
-omit [Code C P] in
 theorem typed_some {tc : TypeCells Ty} {rt : Root → Option Ty} {u : Store} {T : Ty} {q : Place}
     (fixed : ∀ c, q.root ≠ .constant c) (typed : typedAt tc u rt T q = true) : ∃ t, rt q.root = some t := by
   obtain ⟨root, path⟩ := q
@@ -300,12 +280,12 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨⟨z0, q0, last⟩, short⟩ := ret_last (c := ctxAt R.tc (R.pr fn) b j) at'.control
   have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
     (at'.unbegun fun _ _ _ eq => by cases eq)
   have noBegin : ∀ y p q, Ev.atomicBegin y p q ∉ node.evs := by
     intro y p q begins
     have only : node.evs = [Ev.atomicBegin y p q] :=
-      (contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary).toRowRun.atomic_only begins
+      (contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary).toRowRun.atomic_only begins
     rw [only] at last
     cases last
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
@@ -375,11 +355,11 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         exact ⟨wf, keeps⟩
       have agree : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f (g :: rest) := by
         have ha := hfrom.2.1.2 live s st hs
-        rw [hp, hfr] at ha
+        rw [Strand.awaited_run hm, hp, hfr] at ha
         rw [hfr]
         exact ha
       have waits := suspendedFramesAgree C P Ty R m s st f (g :: rest) store evs (.ret r) reach run hfr agree.1
-        agree.2 hfrom.2.2.2.2.2 hres
+        agree.2 hfrom.2.2.2.2.2.1 hres
       have pending := waits
       simp only [Realized.SuspendedAgree] at pending
       obtain ⟨_, _, ⟨_, ready⟩, _⟩ := pending
@@ -402,7 +382,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         cases ref
       refine ⟨put_ranges wf put, fun h hh => ?_⟩
       have law : LawfulCells R.tc := by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
         exact law
       obtain ⟨⟨i, k, c, x, _, point, body, state, _⟩, _⟩ := keeps h hh
       refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_ (idle h hh)
@@ -426,7 +406,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
         rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
         · obtain ⟨i2, k2, c2, x2, point2, body2, state2, clear⟩ :=
-            pending_clear (d := d) (g :: rest) [] f (by simpa using saved) waits h hh
+            UpdateReturn.pending_clear (d := d) (g :: rest) [] f (by simpa using saved) waits h hh
           have point2 : R.nodeOf h.point = some (i2, k2) := point2
           rw [point'] at point2
           obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point2)
@@ -453,7 +433,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
             rw [same] at lt
             exact Nat.lt_irrefl _ lt
           rw [bindings h hh] at root
-          exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2 live hs hfr h hh key
+          exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2.1 live hs hfr h hh key
             ⟨i', k', c', x', z, held, point', body', state', hz, valid,
               SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
         · rw [idle h hh n held root] at targets
@@ -487,7 +467,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       have keep := lands h hh
       rcases List.mem_cons.mp hh with eq | hr
       · rw [eq] at keep ⊢
-        have carry := (capturesKept_of_realizes reach.1 m (commit m1 e) s s s st X g g reach.2.2.1 hfrom.2.2.2.1 hs
+        have carry := (capturesKept_step reach.1 m (commit m1 e) s s s st X g g reach.2.2.1 hfrom.2.2.2.1 hs
           (sub g List.mem_cons_self) own rfl).1 rest stack
         rw [stack] at carry
         exact keep.land reach final (.inl carry)

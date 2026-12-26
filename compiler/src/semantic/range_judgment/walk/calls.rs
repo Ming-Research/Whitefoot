@@ -154,7 +154,10 @@ impl Walker<'_> {
         // is a fact of one execution of a certified loop's body only where
         // that execution proves what the call requires. A requirement owed
         // under a route is no clause this judgment can be asked.
+        // [PAR-1] What a call of an earlier member of an overlapped run
+        // ensures is no fact of a later one.
         let established = match self.alone {
+            _ if self.together.silent => false,
             Alone::No => true,
             Alone::Nothing => false,
             Alone::Proved => {

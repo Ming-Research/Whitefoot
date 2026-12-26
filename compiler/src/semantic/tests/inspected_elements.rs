@@ -519,13 +519,19 @@ const names: Array<u8, 1> =[97_u8];
 type Misuse = (&'static str, &'static str, &'static str, &'static str);
 
 /// Judges each misuse under `rule_set` and returns the lines of every one
-/// whose rejection does not cite `rule` at bytes starting with `cited`.
+/// whose rejection does not cite `rule` at bytes starting with `cited`. Under
+/// the draft a use without `move` is no consumption [EXEC-3], so only its
+/// spelling is refused, by OWN-16 where the active rules cite OWN-1.
 fn misjudged(misuses: &[Misuse], rule_set: RuleSet) -> (usize, String) {
     let mut wrong = 0;
     let mut listed = Vec::new();
     for (what, function, rule, cited) in misuses {
         let source = format!("{DECLARATIONS}\n{TALLY}\n{function}{MAIN}");
         let verdict = verdict(&source, rule_set);
+        let rule = match (rule_set, *rule) {
+            (RuleSet::Draft, "OWN-1") if !cited.contains("move ") => "OWN-16",
+            (_, rule) => rule,
+        };
         if !verdict.starts_with(&format!("{rule} at ")) || !verdict.contains(cited) {
             wrong += 1;
         }
@@ -689,7 +695,7 @@ fn a_write_through_a_matched_payload_needs_a_row_that_writes_the_element() {
 /// with no subscript.
 #[test]
 fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
-    let misuses: [Misuse; 12] = [
+    let misuses: [Misuse; 14] = [
         (
             "a window element replaced by `set`",
             "fn replaced(window: &Slots<Slot, 2>, at: u64) -> result: u64 writes(window) {
@@ -871,6 +877,46 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 ",
             "REF-2",
             "binder: kept\n",
+        ),
+        (
+            "an element of a `&[T]` replaced",
+            "fn range_replaced(range: &[Slot], at: u64) -> result: u64 writes(range) {
+  if at < range^.len {
+    match range^[at] {
+      Held(owner: kept) => {
+        set range^[at] = Slot::Empty();
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "binder: kept\n",
+        ),
+        (
+            "an element of a `&Array<T, N>` replaced",
+            "fn array_replaced(array: &Array<Tally, 2>, at: u64) -> result: u64 writes(array) {
+  if at < array^.len {
+    match array^[at] {
+      Counted(n: seen) => {
+        set array^[at] = Tally::Uncounted();
+        return seen^;
+      }
+      Uncounted() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "binder: seen\n",
         ),
         (
             "a payload reference given out of a value match, then its element replaced",

@@ -59,8 +59,17 @@ fn summarize(
         if state.arm_sources(block).len() >= 2 {
             summary.joins += 1;
         }
-        let facts = state.facts(entry)?;
-        summary.bounds += facts.iter().filter(|fact| matches!(fact, Fact::Bound { .. })).count();
+        let facts = state.facts_at(entry)?;
+        summary.bounds += facts
+            .iter()
+            .filter(|fact| {
+                let body = match fact {
+                    Fact::When { fact, .. } => fact.as_ref(),
+                    other => other,
+                };
+                matches!(body, Fact::Bound { .. })
+            })
+            .count();
         if contradictory(&mut state, entry)?.0 {
             summary.contradictory += 1;
             continue;

@@ -3,9 +3,11 @@
 //! of a written relation and the state's reading of a computed truth value
 //! [STATE-2] take them from here.
 
+use std::collections::BTreeMap;
+
 use super::super::super::model::CheckedType;
 use super::super::number::Num;
-use super::{Linear, Read, Relation, Step, Sum, Written, compare};
+use super::{Atom, CompareAtom, CompareOp, Linear, Read, Relation, Shared, Step, Sum, Written, compare};
 
 /// The most parts one value equality lists: an equality of more has more
 /// atoms than a problem holds [DER-2].
@@ -57,8 +59,7 @@ pub(crate) enum NoParts {
     /// holds atoms, so that a problem an instance of them enters is over the
     /// atoms' ceiling [DER-2].
     Past(Vec<Part>),
-    /// A type met again inside itself, or a type with [`Parts::Unlisted`]: a
-    /// compiler limit.
+    /// A type with [`Parts::Unlisted`]: a compiler limit.
     Unlisted,
     /// A part of a type that is not an equality type [OP-16].
     Opaque,
@@ -76,7 +77,6 @@ pub(crate) fn equality_parts(
     let mut expansion = Expansion {
         types: parts,
         parts: Vec::new(),
-        within: Vec::new(),
     };
     let expanded = expansion.expand(left, right, ty, &[]);
     if expansion.parts.len() > MAX_PARTS {
@@ -86,29 +86,22 @@ pub(crate) fn equality_parts(
     expanded.map(|()| expansion.parts)
 }
 
-/// The parts a value equality has expanded into so far, and the types of the
-/// values it is inside. A type met again inside itself holds itself through
-/// a `Box`, so expanding it has no end, with parts on the way or none.
+/// The parts a value equality has expanded into so far. The expansion ends: a
+/// type holds itself only through a `Box`, which is no equality type [OP-16]
+/// and has [`Parts::Opaque`].
 struct Expansion<'p> {
     types: &'p dyn Fn(CheckedType) -> Parts,
     parts: Vec<Part>,
-    within: Vec<CheckedType>,
 }
 
 impl Expansion<'_> {
     fn expand(&mut self, left: &Read, right: &Read, ty: CheckedType, guards: &[Relation<Read>]) -> Result<(), NoParts> {
         // Past the last part listed, what is left changes nothing.
-        if self.parts.len() > MAX_PARTS || self.within.contains(&ty) {
+        if self.parts.len() > MAX_PARTS {
             return Err(NoParts::Unlisted);
         }
-        let parts = (self.types)(ty);
-        if matches!(parts, Parts::Integer) {
-            self.equal(left.clone(), right.clone(), guards);
-            return Ok(());
-        }
-        self.within.push(ty);
-        match parts {
-            Parts::Integer => {}
+        match (self.types)(ty) {
+            Parts::Integer => self.equal(left.clone(), right.clone(), guards),
             Parts::Struct(fields) => {
                 for (field, field_type) in fields {
                     let step = Step::Field(field);
@@ -118,7 +111,7 @@ impl Expansion<'_> {
             Parts::Array(length, element) => {
                 for index in 0..length {
                     let before = self.parts.len();
-                    let step = Step::Index(Linear::constant(i128::from(index)));
+                    let step = Step::Index(Shared::new(Linear::constant(i128::from(index))));
                     self.expand(&below(left, &step), &below(right, &step), element, guards)?;
                     // Every element has the parts of the first, so an
                     // element with none leaves the whole array with none.
@@ -149,7 +142,6 @@ impl Expansion<'_> {
             Parts::Unlisted => return Err(NoParts::Unlisted),
             Parts::Opaque => return Err(NoParts::Opaque),
         }
-        self.within.pop();
         Ok(())
     }
 
@@ -159,6 +151,62 @@ impl Expansion<'_> {
             guards: guards.to_vec(),
         });
     }
+}
+
+/// `relation` with each variant that guards a payload part read of the lesser
+/// of the two sides' tags, so that a value equality, or its negation, has one
+/// form in either order of its sides [PRF-1]. [`equality_parts`] guards a
+/// part by the left side's tag, beside the part that, under the guards before
+/// it, sets the two tags equal: only such a tag is replaced, so the form holds
+/// exactly where the relation does.
+pub(crate) fn in_one_order<K: Clone + Ord>(relation: &Relation<K>) -> Relation<K> {
+    let parts = match relation {
+        Relation::Not(inner) => return Relation::Not(Box::new(in_one_order(inner))),
+        Relation::And(parts) => parts,
+        _ => return relation.clone(),
+    };
+    // The lesser of the two values each part sets equal, by the greater, with
+    // the guards the part has.
+    let mut lesser = BTreeMap::<&K, (&K, &[Relation<K>])>::new();
+    for part in parts {
+        let (equal, guards) = match part {
+            Relation::Or(alternatives) => match alternatives.split_last() {
+                Some(split) => split,
+                None => continue,
+            },
+            part => (part, &[][..]),
+        };
+        if let Relation::Atom(Atom::Compare(atom)) = equal
+            && atom.op == CompareOp::Eq
+            && atom.constant.is_zero()
+            && let [(low, _), (high, _)] = atom.terms.as_slice()
+        {
+            lesser.insert(high, (low, guards));
+        }
+    }
+    let rewritten = |alternatives: &[Relation<K>]| {
+        let guard = |(position, alternative): (usize, &Relation<K>)| {
+            if let Relation::Not(inner) = alternative
+                && let Relation::Atom(Atom::Compare(atom)) = &**inner
+                && let [(tag, coefficient)] = atom.terms.as_slice()
+                && let Some((low, guards)) = lesser.get(tag)
+                && alternatives[..position] == **guards
+            {
+                let atom = CompareAtom {
+                    terms: vec![((*low).clone(), coefficient.clone())],
+                    ..atom.clone()
+                };
+                return Relation::Not(Box::new(Relation::Atom(Atom::Compare(atom))));
+            }
+            alternative.clone()
+        };
+        alternatives.iter().enumerate().map(guard).collect::<Vec<_>>()
+    };
+    let part = |part: &Relation<K>| match part {
+        Relation::Or(alternatives) => Relation::Or(rewritten(alternatives)),
+        part => part.clone(),
+    };
+    Relation::And(parts.iter().map(part).collect())
 }
 
 /// `read` with one more step.

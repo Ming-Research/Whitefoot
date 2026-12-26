@@ -7,7 +7,7 @@ The range judgment is its own forward walk over the checked program, run after e
 - rejected: an agent proposed keeping range facts as new families inside the entailment flow's fact domain; the owner rejected it, because every element write would kill them through the ordinary overlap events, and the flow's families relate no element reads.
 
 ### decision range-walk-reads-recorded-operand-intervals
-At each [ENT-3.S7] operation the walk uses the operand intervals ordinary entailment recorded in the receipt; a certificate of a loop with a header invariant keeps only the bounds it proves again.
+At each [ENT-3.S7] operation the walk uses the operand intervals ordinary entailment recorded in the receipt; a walk of a loop's body that withholds facts keeps only the bounds it proves again.
 - rejected: an agent proposed that the walk compute the intervals from its own state; the owner rejected it, because those differ from the ones S7 reads and would change which row conditions hold.
 - rejected: an agent proposed that ordinary entailment hand over the derived relations; the owner rejected it, because that would fix the walk's result names inside the flow.
 

@@ -2285,17 +2285,13 @@ impl Reasoning<'_, '_, '_> {
     pub(super) fn prove_permission_separation(
         &mut self,
         query: &PermissionSeparationQuery,
-        state: &ProofFlowState,
+        facts: &FactState,
+        affine: &AffineFlowState,
     ) -> Option<ProofResult> {
         if query.formations.is_empty() {
-            return self.prove_range_separation(
-                query.left,
-                query.right,
-                &state.facts,
-                &state.affine,
-            );
+            return self.prove_range_separation(query.left, query.right, facts, affine);
         }
-        let mut affine = state.affine.clone();
+        let mut affine = affine.clone();
         for formation in &query.formations {
             let capture = formation.captured.start.capture;
             match self.range_formation_image(
@@ -2308,7 +2304,7 @@ impl Reasoning<'_, '_, '_> {
                 None => affine.ranges.remove(&capture),
             };
         }
-        self.prove_range_separation(query.left, query.right, &state.facts, &affine)
+        self.prove_range_separation(query.left, query.right, facts, &affine)
     }
 
     /// Submit a finite normalization component to the ordinary numeric

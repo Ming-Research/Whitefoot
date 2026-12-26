@@ -2101,8 +2101,9 @@ fn a_ring_is_not_an_element_projection_base() {
 
 #[test]
 fn range_facts_discharge_page_and_segment_borrow_bounds_at_their_sites() {
-    // [EFF-2] forming a page reads the Paged's length to capture its
-    // initialized extent, while forming a segment borrow reads nothing.
+    // [EFF-2, REF-4] forming a page reads the Paged's length to capture its
+    // initialized extent, and forming a segment reference reads that segment's
+    // length, at an index no parameter names here, so the row names the whole.
     for (storage, row, bound, borrowed, expected) in [
         (
             "Paged<u8>",
@@ -2120,7 +2121,7 @@ fn range_facts_discharge_page_and_segment_borrow_bounds_at_their_sites() {
         ),
         (
             "Segments<u8>",
-            "reads(indices)",
+            "reads(data), reads(indices)",
             "data^.len",
             "data^[i]",
             None,

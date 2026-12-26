@@ -3,18 +3,22 @@
 //! components, level by level [FN-9, MOD-8].
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
+use super::taken_names::TakenNames;
 use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::DeclarationId;
 use crate::semantic::SemanticCompilerFailure;
-use crate::semantic::tree::TreeView;
-use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
+use crate::semantic::analysis_form::{
+    AnalysisInputs, ConstGenericNames, SourceNames, Taken, check_form,
+};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
     postcondition_schedule,
 };
+use crate::semantic::tree::TreeView;
+use crate::DeclarationId;
 
 impl Checker<'_, '_> {
     /// Opens the new checker's permission group of this inventory where a
@@ -41,6 +45,7 @@ impl Checker<'_, '_> {
                 constants: &self.types.checked_constants,
             },
             boundaries,
+            self.types.nominals_holding_handles(),
         );
     }
 
@@ -78,6 +83,7 @@ impl Checker<'_, '_> {
                 .collect::<Vec<_>>(),
         };
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
+        let const_generics = self.types.const_generic_names();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
@@ -167,6 +173,7 @@ impl Checker<'_, '_> {
                 let node = |path: &crate::NodePath| names.node(path);
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                let taken = |id: crate::semantic::model::FunctionId| names.taken(id);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -187,10 +194,12 @@ impl Checker<'_, '_> {
                         node: &node,
                         #[cfg(test)]
                         location: &location,
+                        taken: &taken,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
                         judged_at_template: &judged_at_template,
+                        const_generics: &const_generics,
                     },
                 };
                 crate::in_parallel(&fresh, |index| {
@@ -445,6 +454,7 @@ impl Checker<'_, '_> {
                     let node = |path: &crate::NodePath| names.node(path);
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                    let taken = |id: crate::semantic::model::FunctionId| names.taken(id);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -465,10 +475,12 @@ impl Checker<'_, '_> {
                             node: &node,
                             #[cfg(test)]
                             location: &location,
+                            taken: &taken,
                             function: &function,
                             module: &module,
                             supplied: &supplied,
                             judged_at_template: &judged_at_template,
+                            const_generics: &const_generics,
                         },
                     };
                     crate::in_parallel(&fresh, |index| {
@@ -578,6 +590,10 @@ impl Checker<'_, '_> {
                 }
             }
         }
+        let reused = &self.analysis;
+        self.types.judge_contracts(functions, callees, &contracts, &supplied_definitions, |index| {
+            selected(index) && judged.is_none_or(|judged| judged[index]) && !reused.analysis_reused(index)
+        })?;
         Ok(schedule)
     }
 
@@ -684,10 +700,21 @@ const fn records_states() -> bool {
     false
 }
 
+impl super::TypeContext<'_> {
+    /// The name each const generic of the unit is declared with.
+    pub(super) fn const_generic_names(&self) -> ConstGenericNames {
+        ConstGenericNames::new(
+            self.const_generic_types()
+                .filter_map(|(id, _)| Some((id, self.declarations.declaration_spelling(id).ok()?)))
+                .collect(),
+        )
+    }
+}
+
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
-struct CheckerNames<'t> {
-    tree: &'t TreeView<'t>,
+pub(super) struct CheckerNames<'t> {
+    pub(super) tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
     /// Whether the build supplies each function instance's definition, by
@@ -695,10 +722,15 @@ struct CheckerNames<'t> {
     /// empty elsewhere; read before the analyses because the declaration
     /// inventory is not shared between the threads they run on.
     supplied: &'t [bool],
+    /// The unit's declarations, and their index by the names a restated
+    /// contract may not take, which the first rejection that asks for one
+    /// collects.
+    resolved: &'t crate::ResolvedSyntaxUnit,
+    taken: &'t OnceLock<TakenNames>,
 }
 
 impl<'t> CheckerNames<'t> {
-    fn new(
+    pub(super) fn new(
         types: &'t super::TypeContext<'_>,
         functions: &'t [CheckedFunctionInventory],
         supplied: &'t [bool],
@@ -713,11 +745,25 @@ impl<'t> CheckerNames<'t> {
                 .source_bundle(),
             functions,
             supplied,
+            resolved: types.declarations.resolved,
+            taken: &types.taken_names,
         }
     }
 
-    fn node(&self, path: &crate::NodePath) -> Option<String> {
+    pub(super) fn node(&self, path: &crate::NodePath) -> Option<String> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
+    }
+
+    fn taken(&self, function: crate::semantic::model::FunctionId) -> Taken {
+        self.functions
+            .get(function.0 as usize)
+            .map_or_else(Taken::default, |checked| self.taken_by(&checked.function))
+    }
+
+    pub(super) fn taken_by(&self, function: &crate::semantic::model::CheckedFunction) -> Taken {
+        self.taken
+            .get_or_init(|| TakenNames::collect(self.resolved, self.tree))
+            .of(self.resolved, self.tree, function)
     }
 
     fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
@@ -726,7 +772,7 @@ impl<'t> CheckerNames<'t> {
             .map(|checked| checked.function.name.clone())
     }
 
-    fn module(&self, module: crate::ModuleId) -> Option<String> {
+    pub(super) fn module(&self, module: crate::ModuleId) -> Option<String> {
         let record = self.bundle.module(module)?;
         Some(format!("{}{}", record.record_prefix(), record.path().join("/")))
     }

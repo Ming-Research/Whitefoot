@@ -75,8 +75,8 @@ so the targets are REL-6 and both lines are in `t5.jsonl`.
 
 ## The ready lines
 
-Of the 182 lines of `T3-READY-LINES.jsonl` and `T4-READY-LINES.jsonl`, 16 with a
-target reach it and 10 have none: `call4-pos-indexed-writable-set-result`,
+Of the 182 ready lines families T3 and T4 had at that time, 16 with a
+target reached it and 10 have none: `call4-pos-indexed-writable-set-result`,
 `call4-pos-result-field-stored-in-array-element`,
 `fn10-neg-reference-requires`, `fn10-neg-release-requires`,
 `fn8-neg-guard-through-rebound-local-holder`,
@@ -172,8 +172,8 @@ Through two joins there are two situations:
   settle it either: no map from the state's facts to its `Problem` is written
   yet (`LEAN-L9.md`).
 
-For an integer the first join's recorded bound serves [STATE-4]; a payload is
-no place STATE-4 bounds. The verdicts, on the prototype for the draft's rules:
+For an integer the first join's recorded bound serves [STATE-4]; a payload was
+no place STATE-4 bounded when these ran. The verdicts, on the prototype for the draft's rules:
 
 | Probe | Active checker | Draft's rules |
 | --- | --- | --- |
@@ -189,6 +189,11 @@ no place STATE-4 bounds. The verdicts, on the prototype for the draft's rules:
 
 The product is rejected because an operation's domain by intervals reads facts
 "with no branch split" [OP-18], and no join bound of the payload is recorded.
+Since item 1754 STATE-4 bounds the integers and lengths in a joined value, those
+in an enum's payload under its variant, so the programs the table shows rejected
+by the draft's rules through two joins and the product are accepted. The question
+above on a fact under two joins no longer decides them
+(`research/investigations/payload-bounds-at-joins/RESULTS.md`).
 On these commits `join-inner-join-checked` also lacks the `z == a` that a
 checked integer conversion's `Ok` edge did not publish then, the part of row H
 item 1652 took; that item's run 51051664706 rejects it with that fact.
