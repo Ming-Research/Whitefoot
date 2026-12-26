@@ -68,6 +68,7 @@ def freshObjects (seen : List ObjId) : List ObjId → List ObjId
   | [] => []
   | o :: os => if seen.contains o then freshObjects seen os else o :: freshObjects (o :: seen) os
 
+-- spec SHARE-2 bddc4bde815bdf9b
 /-- The objects a statement on `target` names, the target first, each once:
 the statement counts as one handle of each [EXEC-2]. -/
 def Atomic.held (h : Atomic) (target : ObjId) : List ObjId := target :: freshObjects [target] h.beside

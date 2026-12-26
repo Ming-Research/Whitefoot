@@ -109,7 +109,7 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
 moves a part (`heldMoves`); and an atomic statement's guard, which reads the
-binding of its block. With each are the position its types are read at and the
+bindings of its block. With each are the position its types are read at and the
 tree the source wrote for one of its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
     List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
@@ -125,13 +125,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
       ((heldMoves prm src f pt.pos pt.phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written fuel e) },
           fuel, pt.pos, m.written fuel)) ++
-      (atomicTargets s).map fun (x, _) =>
-        let binder := binderName x (pt.pos ++ [0])
-        let state := referentName binder
-        (s, { rd with
-          names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
-          place := fun r => if r == binder then some { root := state } else rd.place r,
-          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }, fuel, pt.pos ++ [0, 0], id)
+      if (atomicTargets s).isEmpty then []
+      else [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
 
 /-- A place that is a binding, or the referent of one, with no step below it.
 The rows walk such places that the source does not write: the held value a

@@ -98,16 +98,21 @@ fn held_direct_formal_conditional_and_loop_calls_stay_on_the_executor() {
         assert!(pair_permission.runs.iter().any(|run| {
             run.sites.iter().filter(|site| site.call.is_some()).count() >= 2
         }));
-        let loop_permission = checked
+        let folded = checked
             .data
-            .permission
-            .named("folded")
-            .expect("loop judgment");
+            .functions
+            .iter()
+            .find(|function| function.name == "folded")
+            .expect("the folding function");
         assert!(
-            loop_permission
+            checked
+                .data
+                .overlap
+                .function(folded.id)
+                .expect("the overlap table")
                 .loops
                 .iter()
-                .any(|site| site.actualization.is_some())
+                .any(|site| site.split.actualization().is_some())
         );
         let sample = checked
             .data

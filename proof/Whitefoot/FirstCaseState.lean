@@ -340,12 +340,10 @@ def firstCaseBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (St
           | none => acc
         | _ => acc
       else if s.prod == "atomic_stmt" then
-        match atomicTargets s with
-        | [(x, target)] =>
+        ((atomicTargets s).filterMap fun (x, target) =>
           match (firstCaseAtomTy env (.node "atom" [target])).bind firstCaseStateOf with
-          | some (.owned t) => (binderName x (pos ++ [0]), MT.ref (.one t)) :: acc
-          | _ => acc
-        | _ => acc
+          | some (.owned t) => some (binderName x (pos ++ [0]), MT.ref (.one t))
+          | _ => none) ++ acc
       else acc
     | none => acc
 

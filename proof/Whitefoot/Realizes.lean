@@ -2196,7 +2196,8 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
      | _ => false)
   | .atomicBegin o hd n =>
     -- An event of this chapter binds one state, so a statement that names a
-    -- state beside its target realizes no node.
+    -- state beside its target realizes no node, though the machine runs it.
+    -- #2125 extends the event.
     (rels.isEmpty && hd.beside.isEmpty) &&
     (match evs.getLast? with
      | some (.atomicBegin x h _) =>
