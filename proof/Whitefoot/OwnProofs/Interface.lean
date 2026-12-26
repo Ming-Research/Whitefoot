@@ -1709,7 +1709,7 @@ structure RowAccess (d : RowRun C P Ty) where
 
 /-- The number of bytes each key has in the step, which its accesses read
 one by one (`keyAccesses`). -/
-abbrev RowRun.widths (d : RowRun C P Ty) : KeyWidths := keyWidths (d.R.val d.m d.f)
+abbrev RowRun.widths (d : RowRun C P Ty) : ReadWidths := keyWidths (d.R.val d.m d.f)
 
 /-- The access index counts only accesses. In the static list it falls
 inside the event after `pre`, at the offset given by `left`. The access is at
