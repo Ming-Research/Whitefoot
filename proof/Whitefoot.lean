@@ -1475,6 +1475,8 @@ import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.DescribeProof.LeftStates
+import Whitefoot.DescribeProof.ObjectRoots
+import Whitefoot.DescribeProof.EndedStates
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
