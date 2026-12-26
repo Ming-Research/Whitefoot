@@ -154,6 +154,27 @@ theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env)
 theorem sourceJudged (accepts : R.Accepts src) :
     sourceRejections (R.code src).base.params (R.code src).base.source (R.typing src) = [] := accepts.contexts
 
+/-- SHARE-2: each atomic statement of an accepted source begins outside every
+other, on an object with a handle that has not ended. -/
+theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env)
+    (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    StatementsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
+  StatementStops.statementStops_never (R := w.realized src env)
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
+    (own.starts free) own.waits (own.contents free) reach stuck
+
+/-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
+reads one-word cells only before the statement's point. -/
+theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env)
+    (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    GuardsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
+  StatementStops.guardStops_never (R := w.realized src env)
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
+    (own.starts free) own.waits (own.contents free) (own.headers free) own.transfers own.named
+    (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
+
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
 code is, for what acceptance judges (`siteCode_contextStops`), and where an
 atomic statement begins or at its guard, for that and what the bodies and
@@ -163,16 +184,10 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  have settle := siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts
   rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites h.follow texts reach stuck owner
     with statement | guard
-  · exact StatementStops.statementStops_never (R := w.realized src env) settle (codeRealizes accepts own free)
-      (own.holds free) own.constants (own.handles free) (own.walks free) (own.starts free) own.waits
-      (own.contents free) reach stuck statement
-  · exact StatementStops.guardStops_never (R := w.realized src env) settle (codeRealizes accepts own free)
-      (own.holds free) own.constants (own.handles free) (own.walks free) (own.starts free) own.waits
-      (own.contents free) (own.headers free) own.transfers own.named
-      (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck guard
+  · exact statementsDefined accepts own h texts free m s why reach stuck statement
+  · exact guardsDefined accepts own h texts free m s why reach stuck guard
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
