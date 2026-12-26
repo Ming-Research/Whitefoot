@@ -228,7 +228,7 @@ fn an_edit_of_anything_a_proof_reads_judges_it_again() {
         let taking = |name: &str, conclusion: &str, body: &str| {
             format!("fn {name}(a: &Array<u64, 2>) -> result: unit pure contract {{\n{}}} {{\n{body}  return unit;\n}}\n", clause(conclusion))
         };
-        format!("{}\n{}\n{MAIN}", taking("need", owed, ""), taking("probe", known, "  need(a: a);\n"))
+        format!("{}\n{}{MAIN}", taking("need", owed, ""), taking("probe", known, "  need(a: a);\n"))
     };
     for (name, accepted, rejected) in [
         ("a constant", constant("8_u64"), constant("9_u64")),
