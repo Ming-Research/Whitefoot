@@ -37,6 +37,7 @@ import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
 import Fixtures.EntryRanges
+import Fixtures.EntryPositions
 import Fixtures.CallConditions
 import Fixtures.ArgumentPaths
 import Fixtures.ArgumentsApplied

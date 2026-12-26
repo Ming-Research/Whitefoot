@@ -8,45 +8,30 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Check a call whose row range is past the length or reversed
+      - name: Check a call at which a kept position has no value
         run: |
           cat > "$RUNNER_TEMP/probe.wf" <<'WF'
           alias ExitStatus = std::process::ExitStatus;
           alias exit_status = std::process::exit_status;
 
-          fn record(values: &Slots<u64, 8>, lo: u64, hi: u64, slot: u64) -> result: unit ROW contract {
-            requires slot < values^.len;
+          fn pick(values: &Slots<u64, 8>, order: &Slots<u64, 8>) -> result: u64 reads(values.len) contract {
+            requires forall above(k in 0_u64..order^.len): k <= values^[order^[0_u64]];
           } {
-            doc "Writes the first element of the run values[lo..hi] into values[slot] where the run is formed and not empty, and zero otherwise.";
-            let count = 0_u64;
-            if lo <= hi {
-              if hi <= values^.len {
-                let run = &values^[lo..hi];
-                if 0_u64 < run^.len {
-                  set count = run^[0_u64];
-                }
-              }
-            }
-            set values^[slot] = count;
-            return unit;
+            doc "Returns how many values there are.";
+            return values^.len;
           }
 
           fn main() -> status: ExitStatus pure {
-            doc "Calls with the upper end past the length, and with the ends in the other order.";
+            doc "Calls with no element in the window that gives the position.";
             let values = slots_new::<u64, 8>();
+            let order = slots_new::<u64, 8>();
             place_back(window: &values, value: 7_u64);
-            place_back(window: &values, value: 8_u64);
-            place_back(window: &values, value: 9_u64);
-            record(values: &values, lo: 1_u64, hi: 5_u64, slot: 0_u64);
-            record(values: &values, lo: 2_u64, hi: 1_u64, slot: 0_u64);
-            return exit_status(code: 0_u8);
+            let count = pick(values: &values, order: &order);
+            if count == 1_u64 {
+              return exit_status(code: 0_u8);
+            }
+            return exit_status(code: 1_u8);
           }
           WF
           perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
-          for row in 'reads(values.len), reads(values[lo..hi]), writes(values[slot])' \
-                     'reads(values.len), reads(values[lo..hi].len), reads(values[lo..hi]), writes(values[slot])' \
-                     'reads(values[lo..hi]), writes(values[slot])'; do
-            sed "s/ROW/$row/" "$RUNNER_TEMP/probe.wf" > "$RUNNER_TEMP/one.wf"
-            echo "== $row"
-            if compiler/target/gate/whitefootc --check "$RUNNER_TEMP/one.wf"; then echo accepted; else echo "exit $?"; fi
-          done
+          if compiler/target/gate/whitefootc --check "$RUNNER_TEMP/probe.wf"; then echo accepted; else echo "exit $?"; fi
