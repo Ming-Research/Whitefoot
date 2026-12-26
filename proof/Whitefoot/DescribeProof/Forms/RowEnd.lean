@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Since
 
@@ -141,11 +142,6 @@ parameter refers to is outside the activation. -/
 def OwnPlaces : Prop :=
   ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → ∀ x, p.root = .binding act x → r.1 = x
 
-private theorem held_same (o : Option Held) : sameHeld o o = true := by
-  cases o with
-  | none => rfl
-  | some h => cases h <;> simp [sameHeld, Held.same]
-
 /-- The arrival has at each ordinary root what the row's store holds with the
 owed consumptions made, where that store holds nothing at a root only acts have
 (`empty`) and no valid reference in it selects a place of a hidden binding
@@ -174,11 +170,11 @@ theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places
       rw [FrameStep.get?_of_root?_none none_] at found
       cases found
     · exact none_ r mem (places r mem p at_ x e)
-  refine ⟨by rw [same p off, found]; exact held_same _, ?_⟩
+  refine ⟨by rw [same p off, found]; exact held_itself _, ?_⟩
   by_cases valid : σ.refValid a.history p.root = true
   · exact .inr fun q sel => by
       rw [same q (away p h found valid q sel)]
-      exact held_same _
+      exact held_itself _
   · exact .inl (by simpa using valid)
 
 /-- The roots the state has after the edge are placed at none of the bindings
