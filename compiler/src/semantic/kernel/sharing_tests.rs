@@ -125,7 +125,7 @@ fn a_chain_forms_the_relation_its_value_written_out_forms() {
 #[test]
 fn chains_that_differ_at_their_first_define_form_different_relations() {
     let need = |name: &str, first: &str| {
-        let contract = chain(SMALL, first, |before| format!("{before} +wrap {before}"))
+        let contract = chain(SMALL, first, |before| format!("imin({before}, {before})"))
             + &format!("  requires d7 < 4_u64 + {name};\n");
         function(
             &format!("need_{name}"),
@@ -137,9 +137,9 @@ fn chains_that_differ_at_their_first_define_form_different_relations() {
     let recording = Recording::start();
     let (said, _) = counted(&format!(
         "{}{}{}{MAIN}",
-        need("a", "n +wrap n"),
-        need("b", "n +wrap 1_u64"),
-        need("c", "n +wrap n")
+        need("a", "imin(n, n)"),
+        need("b", "imin(n, 1_u64)"),
+        need("c", "imin(n, n)")
     ));
     let records = recording.finish();
     let value = |name: &str| {
@@ -157,8 +157,8 @@ fn chains_that_differ_at_their_first_define_form_different_relations() {
 fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
     let program = |size: usize| {
         let last = size - 1;
-        let defines = chain(size, "n +wrap n", |before| {
-            format!("{before} +wrap {before}")
+        let defines = chain(size, "imin(n, n)", |before| {
+            format!("imin({before}, {before})")
         });
         let need = function(
             "need",
@@ -184,6 +184,36 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
             "{} bytes: {said:.2000}",
             said.len()
         );
+    }
+}
+
+/// A sum in a row's operand is the program's own value and one elsewhere the
+/// relation's integer, so a `define` may be formed for each, and neither
+/// doubles along a chain: one of sums below a row, or one whose every step is
+/// a row of a sum of the step before.
+#[test]
+fn a_chain_of_sums_below_a_row_is_built_and_evaluated_once_per_define() {
+    for (first, step, tallies) in [
+        ("n + n", None, [Tally::Define, Tally::Application]),
+        ("iand(n, 7_u64)", Some("7_u64"), [Tally::Define, Tally::Application]),
+    ] {
+        let program = |size: usize| {
+            let mut defines = format!("  define d0 = {first};\n");
+            for index in 1..size {
+                let before = index - 1;
+                defines.push_str(&match step {
+                    None => format!("  define d{index} = d{before} + d{before};\n"),
+                    Some(mask) => format!("  define s{index} = d{before} + d{before};\n  define d{index} = iand(s{index}, {mask});\n"),
+                });
+            }
+            let last = size - 1;
+            defines.push_str(&format!("  define low = iand(d{last}, 7_u64);\n"));
+            let need = function("need", "n: u64", &format!("{defines}  requires low < 4_u64;\n"), "");
+            let relay = function("relay", "n: u64", &format!("{defines}  requires low < 4_u64;\n"), "  need(n: n);\n");
+            format!("{need}{relay}{MAIN}")
+        };
+        let said = grows_with_the_chain(&tallies, |size| counted(&program(size)));
+        assert_eq!(said, ["accepted", "accepted"], "{first}");
     }
 }
 

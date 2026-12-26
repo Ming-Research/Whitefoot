@@ -453,10 +453,17 @@ def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (t
   | none, _ => (wildParts σ projected (some o) ty c.path).map (·.1)
 
 /-- The slot sequences of the windows whose measure a changed place's own path
-names from `o`. -/
+names from `o`. A value of a type without elements has no slot sequence, though
+it may store a measure, as a `KeySet` does, and a value that stores no such
+measure is no such window. -/
 def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
     List Path :=
-  if c.word.isSome then (wildParts σ projected (some o) ty c.path).map fun x => x.1 ++ σ.slotsPath x.2 else []
+  match c.word with
+  | some m => (wildParts σ projected (some o) ty c.path).filterMap fun x =>
+      if (σ.element x.2).isSome then
+        ((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map fun _ => x.1 ++ σ.slotsPath x.2
+      else none
+  | none => []
 
 /-- What `f` gives of `o`, or, below an unknown tail, of each value the tail
 may lead to. -/
@@ -938,7 +945,7 @@ def TableCall.puts (σ : StateSetting) (v : SValuation) (memo : List (String × 
   | _, _ => none
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 a5220dd7285f88a0
+-- spec STATE-3 903a84450cbeb198
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-5 3d121cdac1098a25
@@ -1586,7 +1593,7 @@ def writeVersion (st : State σ) (root old : String) (path : SPath) (wk : WriteK
   | some r => .slots old (st.rangeSource root r) path wk
   | none => .write old path wk
 
--- spec STATE-3 a5220dd7285f88a0
+-- spec STATE-3 903a84450cbeb198
 -- spec STATE-3 1575058549a22603
 /-- A step that writes a place of a root gives the root a new version, named
 `ver`, whose read along a path `evalNode` gives by STATE-3's cases; a step

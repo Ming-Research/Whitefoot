@@ -133,8 +133,8 @@ binding of one of its own statements, neither path with a referent step
 (`besideOpened`), the pairs L4's `apartGround` accepts: a parameter may name a
 state its caller opened. The premise speaks of the same pairs
 (`ParametersMissOpenedStates`, which part L4's `ParameterStateApart` proves of a
-realized step). Chapter 9's
-judgments read this answer through `OverlapAt.withRow`; L4's validity
+step of a realized run, from the run alone: it takes no fact of
+`MachineFacts`). Chapter 9's judgments read this answer through `OverlapAt.withRow`; L4's validity
 relations and L12's permission judgment take their answers as a parameter,
 with no boundary in reach. `ViewsAgree` asks that chapter 7's answers at a
 node be `(r.states fn i).withRow` of its function, which #762 gives when it
@@ -236,7 +236,8 @@ start and makes no shared access gives no step taken there one.
     [PAR-1, PAR-2], so it is not among the reasons `CallStepsProgress`
     excludes (`l6Reasons`), and that statement takes no premise for it. L12's
     `MembersNeverWait` proves that no member of a permitted execution comes to
-    such a control, and L14 composes it beside `CallStepsProgress`.
+    such a control. L14 is to compose it beside `CallStepsProgress` once a row
+    makes such a control (#1848); until then the rows alone exclude the reason.
   - `Control.start` keeps L12's binding destination; the last return of a
     context a binding statement started hands its results to that binding
     under FN-1's count (`whyResults`), and a self-tail transfer's releases

@@ -179,7 +179,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
 
 /-- The fact as one of the induction over a run. -/
 def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.prog = true) :
-    FrameSteps.Tracking R where
+    FrameSteps.Tracking R R.facts where
   At u _ _ g _ := Prepared R u g
   Wait _ _ _ _ _ := True
   Closed _ := True

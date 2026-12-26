@@ -66,6 +66,7 @@ import Fixtures.SourceStates
 import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
+import Fixtures.HeaderFactsTesting
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -167,6 +168,11 @@ import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.TwoStateTypes
+import Fixtures.TwoStateTypesWalk1
+import Fixtures.TwoStateTypesWalk2
+import Fixtures.TwoStateTypesRealizes
+import Fixtures.WaitingForm
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
@@ -194,7 +200,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
-import Fixtures.SharedInputs
+import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
 import Fixtures.EmptyLoopPlaces
 import Fixtures.PremiseForms
@@ -206,6 +212,7 @@ import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
 import Fixtures.SerialOwed
+import Fixtures.SerialRows
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
@@ -254,6 +261,10 @@ import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.SiteViews
+import Fixtures.SourceHandles
+import Fixtures.ContextParts
+import Fixtures.ReaderConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting
@@ -265,10 +276,14 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.JoinRecords
+import Fixtures.ReferenceCounterexamples
+import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

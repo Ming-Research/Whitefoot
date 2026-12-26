@@ -345,7 +345,7 @@ theorem den_b {o : StrandId} {n k : Nat} {r : Path'} {z : Place} (h : casePlaces
 theorem separation : SeparationSound judges caseViews casePlaces := by
   intro o n k k' p q x y _ hp hq proved
   rw [den_b hp, den_b hq] at proved
-  rcases proved with sep | ⟨l, _, _, cert, _, _⟩
+  rcases proved with sep | ⟨_, l, _, _, cert, _, _⟩
   · have e : judges.separate ["b"] ["b"] = .unproved := rfl
     rw [e] at sep
     cases sep
@@ -574,7 +574,7 @@ theorem siteFacts (b : MemberSite Pt) (hocc : b.Occurs prog takeEnv (mach readyS
       have hu' : StepsAlone prog takeEnv.solo y (fun _ => True) b.start u := hu
       have hnode := soloWalk_alone hu' solo
       refine ⟨⟨copyNamesApart_of_copyNamesAt (soloNode_parts hnode).2.1 y, (soloRow_node hnode).endsNoStatement⟩,
-        u, hu, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
+        u, hu, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
         fun _ _ _ i cl hcl => by simp [hnil] at hcl⟩
 
 theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyValue (mach readyS) where

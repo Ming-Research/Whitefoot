@@ -26,10 +26,14 @@
 //! invariants [INV-2, REL-3] is rejected before any of this, whichever
 //! records it has: the limit is a rule about types and waits on no answer.
 //!
+//! So is one whose contract is contradictory at its declaration [CALL-6]
+//! ([`super::contradictory_contracts`]), type invariants included.
+//!
 //! A function whose contract has a clause the active formation stops at, or
-//! that calls one, reports that stop where the new checker does not decide
-//! it, unless a postcondition has no exit: the active checker judged the
-//! clause nowhere, so its verdict does not speak for the function.
+//! that calls one, or whose body has a local invariant the flow has no value
+//! for, itself or in its certificate, reports that stop where the new checker
+//! does not decide it, unless a postcondition has no exit: the active checker
+//! judged the clause nowhere, so its verdict does not speak for the function.
 //!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, posed every goal, answered its records and found an exit
@@ -53,7 +57,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::PoisonError;
 
-use super::references::{self, InvalidationEvent};
+use super::acceptance::unpreserved_use;
+use super::references::InvalidationEvent;
 use super::{CheckStop, TypeContext, repairs};
 use crate::diagnostic_repairs::redundant::condition_fix;
 use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
@@ -70,7 +75,7 @@ use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_tex
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, Drafted, ExitAnswer, OwedBy, Slot, Sources, separations};
-use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment};
+use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment, MovedClause};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::range_facts::CheckedRangeLoop;
 use crate::semantic::range_judgment::{RangeJudgment, for_each_call};
@@ -204,6 +209,10 @@ impl TypeContext<'_> {
             && !sources.unmatched.is_empty()
         {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
+        }
+        // [CALL-6] the contract is judged before anything its body owes.
+        if let Err(stop) = self.contract_verdict(function) {
+            return Some(Err(stop));
         }
         let deciding = self.deciding(function, functions, range);
         #[cfg(test)]
@@ -660,11 +669,8 @@ impl TypeContext<'_> {
                     .get(query as usize)
                     .and_then(|question| question.reference_use.as_ref())
                     .ok_or(missing)?;
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder: used.binder.clone(),
-                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened },
-                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
-                }
+                let event = if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened };
+                unpreserved_use(used, event)
             }
             CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
         };
@@ -875,6 +881,12 @@ impl TypeContext<'_> {
     }
 }
 
+/// Whether `clause` is of its function's contract, which a caller rests on,
+/// and not of its body.
+const fn of_contract(clause: &MovedClause) -> bool {
+    matches!(clause.place, RelationPlace::Requirement | RelationPlace::Postcondition)
+}
+
 /// How many clauses of `function`'s contract in `place` the active formation
 /// stopped at.
 fn moved(function: &CheckedFunction, place: RelationPlace) -> usize {
@@ -882,25 +894,27 @@ fn moved(function: &CheckedFunction, place: RelationPlace) -> usize {
 }
 
 /// The active formation's stop at a clause the verdict of `function` rests on
-/// and the active checker judged nowhere: the first of its own contract, and
-/// else the first of the first function it calls with one, in source order. A
-/// function with no body owes its contract to no walk, and its callers answer
-/// for it.
+/// and the active checker judged nowhere: that of its first contract
+/// definition with one, else the first of its own contract and body, and else
+/// the first of the contract of the first function it calls with one, in
+/// source order. A function with no body owes its contract to no walk, and its
+/// callers answer for it.
 fn unjudged_clause<'f>(function: &'f CheckedFunction, functions: &[&'f CheckedFunction]) -> Option<&'f SemanticUnsupported> {
     let body = function.body.as_deref()?;
-    let first = |function: &'f CheckedFunction| {
+    let first = |function: &'f CheckedFunction, owed: fn(&MovedClause) -> bool| {
         function
             .moved_clauses
             .iter()
+            .filter(|clause| owed(clause))
             .min_by(|left, right| left.node.components().cmp(right.node.components()))
             .map(|clause| &clause.stop)
     };
-    if let Some(stop) = first(function) {
+    if let Some(stop) = function.stopped_definition.as_ref().or_else(|| first(function, |_| true)) {
         return Some(stop);
     }
     let mut called: Option<(NodePath, &SemanticUnsupported)> = None;
     for_each_call(body, &mut |callee, site| {
-        if let Some(stop) = functions.get(callee.0 as usize).and_then(|callee| first(callee))
+        if let Some(stop) = functions.get(callee.0 as usize).and_then(|callee| first(callee, of_contract))
             && called.as_ref().is_none_or(|(at, _)| site.components() < at.components())
         {
             called = Some((site.clone(), stop));

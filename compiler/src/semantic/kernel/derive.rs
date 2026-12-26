@@ -282,7 +282,7 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
     Ok((contradictory, work))
 }
 
-#[cfg(test)]
+/// [`contradictory`] with the facts `extra` beside those that hold there.
 pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
     Ok(contradictory_from(state, point, extra)?.0)
 }
@@ -749,7 +749,12 @@ fn hold_iterations(former: &mut Former<'_, '_>, iterations: &CountedLoop) -> Res
         binders.push(binder);
     }
     former.set_copy(0);
-    former.hold(vec![vec![Literal::unequal(&binders[0], &binders[1])]], true);
+    let apart = if iterations.ordered {
+        Literal::below(&binders[0], &binders[1])
+    } else {
+        Literal::unequal(&binders[0], &binders[1])
+    };
+    former.hold(vec![vec![apart]], true);
     Ok(())
 }
 

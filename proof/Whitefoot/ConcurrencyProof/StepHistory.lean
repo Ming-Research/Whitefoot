@@ -33,7 +33,7 @@ def Queued (a : Machine P) (s : StrandId) (t : Strand P) : Prop :=
     (∃ z ∈ a.strands, z.id = t.id ∧ z.writes = t.writes ∧ Pending.release p w ∈ z.pending) ∨
     ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
     (t.id = s ∧ ∃ (z : Strand P) (o : ObjId) (rest : List Pending) (kind : ObjKind),
-      a.strand? s = some z ∧ z.pending = .endOfLife o none :: rest ∧ p.root = kind.root o)
+      a.strand? s = some z ∧ z.pending = .endOfLife o none :: rest ∧ p = ⟨kind.root o, []⟩)
 
 def QueuedAll (s : StrandId) (a m : Machine P) : Prop := ∀ t ∈ m.strands, Queued a s t
 
@@ -207,6 +207,7 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
+  note := fun h => h.keep rfl
 
 theorem queuedHost (s : StrandId) : HostWalk s (QueuedAll (P := P) s) where
   mark := fun h => h.keep rfl
@@ -246,7 +247,8 @@ theorem releaseEnded (reach : Reaches c env (Machine.start c) m) :
       · exact .inl (writes ▸ admits)
       · exact .inr ⟨kind, o, root, e, pre.subset he, strand.trans id, life⟩
     · exact .inl admits
-    · have runs : z.mode = .run := StepKeeps.owesRuns before look (by rw [owes]; simp)
+    · replace same : p.root = kind.root o := by rw [same]
+      have runs : z.mode = .run := StepKeeps.owesRuns before look (by rw [owes]; simp)
       cases src with
       | strand s =>
         obtain ⟨u, es, raw⟩ := stepBy_next (step : stepBy c env a s = some b)
@@ -294,6 +296,23 @@ theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
       · exact root_identity (k := .frozen) (r.symm.trans same)
       · exact root_identity (k := .word) (r.symm.trans same)
     exact ended
+
+/-- A release that a strand owes of an object's value or word is of the whole
+root. -/
+theorem releaseWhole (reach : Reaches c env (Machine.start c) m) :
+    ∀ t ∈ m.strands, ∀ p w, Pending.release p w ∈ t.pending → ¬ OrdinaryRoot p.root → p.path = [] := by
+  refine reaches_invariant (fun x : Machine P => ∀ t ∈ x.strands, ∀ p w, Pending.release p w ∈ t.pending →
+    ¬ OrdinaryRoot p.root → p.path = []) ?_ ?_ reach
+  · intro t ht p w mem
+    simp only [Machine.start, List.mem_singleton] at ht
+    subst ht
+    simp at mem
+  · intro a b src _ ih step t ht p w mem extra
+    rcases (queuedWalk c env src.concerns).source (queuedHost _) (.start a _) step t ht p w mem with
+      ⟨z, hz, _, _, was⟩ | admits | ⟨_, _, _, _, _, _, _, same⟩
+    · exact ih z hz p w was extra
+    · exact absurd (ChildEvents.admitted_ordinary admits) extra
+    · rw [same]
 
 /-! ## The beginning of a statement -/
 

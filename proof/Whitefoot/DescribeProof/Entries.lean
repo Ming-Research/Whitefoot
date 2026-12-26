@@ -52,6 +52,19 @@ theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     noMember := noMember_suffix prior m n later so.execution so.noMember (sub.trans (List.suffix_cons _ _))
     before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
 
+/-- The machine a call ended in, without its parameters. -/
+theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atEnd : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {c : Control SourcePt}
+    (h : CallEnds R src prior s made earlier g store events params atEnd c) :
+    CallEnds R src prior s made earlier g store events [] atEnd c := by
+  have none_ : ∀ act, ParametersAtEntry (σ := (R.setting src).toRelSetting) act [] := fun _ _ h => by cases h
+  cases h with
+  | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
+  | joined dest next t under n later h rs child returns alone to_ _ =>
+    exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
+  | inPlace c noCall noJoin eq => exact .inPlace c noCall noJoin eq
+
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/
 theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
@@ -67,16 +80,17 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
       result atEnd)
     (goes : GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result)
     (places : (R.reading src m prior s f).place = (R.reading src made earlier s g).place ∧
-      (R.reading src m prior s f).entry = (R.reading src made earlier s g).entry) :
+      (R.reading src m prior s f).entry = (R.reading src made earlier s g).entry)
+    (took : (R.reading src made earlier s g).took = R.tookBefore src prior s f.act) :
     R.ReachedFrom src m prior s f start := by
-  obtain ⟨b, out, last, to_, acts, way, entry, place, untouched, follow, slots⟩ := goes.goes
+  obtain ⟨b, out, last, to_, acts, keeps, way, entry, place, untouched, follow, slots⟩ := goes.goes
   have traced : R.Traced src s f.act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
     obtain ⟨more, eq⟩ := row.before
     have h := traced_later at_.traced (m :: more)
     rw [row.own, List.cons_append, eq] at h
     exact h
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
-      start b out := by
+      a2.history start b out := by
     refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
       params result at_.into at_.state at_.taken (fun v hv covers => ?_) goes.typed goes.posts goes.invariants acts
     have given := kept.given v hv covers
@@ -84,7 +98,11 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     exact reads.returns s f.act made earlier g strand store events c row start before after info st a1 a2
       inputs args params result v at_.into at_.state traced at_.taken hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
-  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ traced back, way, ⟨?_, ?_, untouched⟩, follow, slots⟩
+  have ended : R.CallEnded src s f.act (m :: prior) (SPt.of g.point) a2.history :=
+    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl,
+      callEnds_bare kept.ended, kept.history⟩
+  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ traced back ended,
+    keeps.trans (kept.same.2.2.1.trans (at_.took.trans took)), way, ⟨?_, ?_, untouched⟩, follow, slots⟩
   · rw [places.2, entry, kept.same.1, at_.entry]
   · rw [places.1, place, kept.same.2.1, at_.place]
 
@@ -101,7 +119,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
            ends := inPlace.ends }
   · obtain ⟨start, sig, into, arrival, last, to_, way, settles, follow, slots⟩ := entries s f ready arrives first
     exact ⟨start, sig, into, R.reading src m prior s f, fun _ => True, last, to_,
-      .entry _ start sig _ into arrival (first_reading so.execution arrives first), way, settles,
+      .entry _ start sig _ into arrival (first_reading so.execution arrives first),
+      first_took so.execution arrives first, way, settles,
       follow, slots⟩
   · have point' := point
     unfold Reader.lastPoint at point'
@@ -129,6 +148,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
           have e : r' = r := Option.some.inj (record'.symm.trans record)
           rw [e]
           exact same
+      have tookOf : (R.reading src made earlier s g).took = R.tookBefore src (m0 :: during) s f.act :=
+        took_left own record same
       have described : R.Described src env (made :: earlier) := so.before _ sub
       obtain ⟨inputs, traced, _⟩ := described.1 s g ready0
       have call' : PassesCall (R.symbolic src) (SPt.of g.point) := by rw [here]; exact call
@@ -143,7 +164,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
         obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run traced)
         obtain ⟨closed, a1, args, given⟩ := taken st inputs into state traced store_ events c row evaluates
         rw [here] at closed
-        exact ⟨closed, st, a1, args, ⟨into, state, traced, given.1, given.2.1, given.2.2.1⟩, given⟩
+        exact ⟨closed, st, a1, args, ⟨into, state, traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1⟩, given⟩
       -- The part that speaks of the row's control.
       suffices reached : ∃ start before info after,
           SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
@@ -161,14 +182,15 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
             info after st inputs a1 args at_ given
         have goes := goes st inputs a1 args at_ given a2 params result atEnd h rs kept
         exact ⟨start, before, info, after, into,
-          reached_after reads callRow at_ kept.toStoreKept goes (placesOf closed)⟩
+          reached_after reads callRow at_ kept.toStoreKept goes (placesOf closed) tookOf⟩
       · by_cases join : ∃ dest next, c = .joinOne dest next
         · obtain ⟨dest, next, rfl⟩ := join
           obtain ⟨closed, start, before, info, after, st, inputs', a1, args, at_, a2, params, result, atEnd, kept,
             goes⟩ :=
             guarantees.joined s f ready arrives made earlier g strand store_ events dest next callRow call'
           rw [here] at closed
-          exact ⟨start, before, info, after, at_.into, reached_after reads callRow at_ kept goes (placesOf closed)⟩
+          exact ⟨start, before, info, after, at_.into,
+            reached_after reads callRow at_ kept goes (placesOf closed) tookOf⟩
         · obtain ⟨start, before, info, after, into, goes⟩ :=
             inPlace.returns s f ready arrives made earlier g strand store_ events c callRow
               (fun entry given_ dests resume e => body ⟨entry, given_, dests, resume, e⟩)
@@ -176,7 +198,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
           obtain ⟨closed, st, a1, args, at_, given⟩ :=
             argued (fun dest next e => join ⟨dest, next, e⟩) start before info after into
           obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
-          exact ⟨start, before, info, after, into, reached_after reads callRow at_ kept goes (placesOf closed)⟩
+          exact ⟨start, before, info, after, into,
+            reached_after reads callRow at_ kept goes (placesOf closed) tookOf⟩
 
 end DescribeProof
 

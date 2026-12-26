@@ -281,7 +281,7 @@ theorem strandAbove (h : Mover c env J T L m n os x)
       exact (overlap_effects ctl₁).trans (overlap_effects ctl₂).symm
     · obtain ⟨_, low', _⟩ := h.stepOf high (fun f fs above evs ctl y' owed mode frames row hy' => by
         obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
-        exact rows owed mode frames row) roomM fun kind level => launch ⟨kind, level⟩
+        exact rows owed mode frames row) roomM fun kind => .inl fun level => launch ⟨kind, level⟩
       cases low.symm.trans low'
       rfl
   refine ⟨_, FrameSample.stepAt_of high ?_⟩

@@ -21,20 +21,20 @@ def frameEvents (gs : List (Frame P)) (entries : List (P × List (String × Held
 theorem Executing.order
     (r : Executing c env last m n u st f fs (.overlap entries cells pt))
     (batch : inOrderMembers (siteStep u f.origin) f.origin site 0 entries = (v, gs))
-    (eq : n = commit ((v.emit st.id (frameEvents gs entries)).setStrand
+    (eq : n = commit (((v.emit st.id (frameEvents gs entries)).noteLaunch f.origin site f.point).setStrand
       (resumeWith st (gs ++ { f with point := pt } :: fs))) eff) :
     Advance c env last m n st.id := by
   let t := resumeWith st (gs ++ { f with point := pt } :: fs)
-  let w := v.emit st.id (frameEvents gs entries)
+  let w := (v.emit st.id (frameEvents gs entries)).noteLaunch f.origin site f.point
   have roots := (r.quiet.store r.turn.state.roots).1
   obtain ⟨alloc, strands, nd, fresh⟩ :=
-    orderBatch (m := siteStep u f.origin) roots r.inputs batch
-  have q : Quiet f.origin [] v w := by
-    refine .emit _ _ _ ?_
+    orderBatch (N := Any) (m := siteStep u f.origin) roots r.inputs batch
+  have q : Quiet Any f.origin [] v w := by
+    refine .trans (.emit _ _ _ ?_) (.noteLaunch _ _ _ _)
     intro k hk
     obtain ⟨⟨g, _, args⟩, mem, h⟩ := List.mem_flatMap.mp hk
     obtain ⟨first, new⟩ := fresh g (List.of_mem_zip mem).1
-    exact bindKinds g.act args (.inr (by rw [first.1]; exact new.child)) k h
+    exact bindKinds g.act args (.inr ⟨by rw [first.1]; exact new.child, trivial⟩) k h
   rw [r.base] at fresh
   have a := r.allocate alloc q eq
   have upd : Update m n t [] := by

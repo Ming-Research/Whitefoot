@@ -100,11 +100,14 @@ def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : Lis
     | _ => false).foldl (fun acc l =>
       (openAt true c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
 
-/-- `Machine.LevelShared` decided. An object's walk is a function the code
-fixes: only whether there is one is compared. -/
+/-- A value of two handles, which two orders of ending them tell apart. -/
+def twoHandles : Owned := .agg false 2 (.full (.handle ([], 0)) (.full (.handle ([], 1)) .nil))
+
+/-- `Machine.LevelShared` decided. An object's walk is a function: two are
+compared at `twoHandles`. -/
 def levelSharedB (m n : Machine P) : Bool :=
   ((m.objects ++ n.objects).map (·.1)).all (fun o =>
-      m.obj? o == n.obj? o && (m.walk? o).isSome == (n.walk? o).isSome) &&
+      m.obj? o == n.obj? o && (m.walk? o).map (· twoHandles) == (n.walk? o).map (· twoHandles)) &&
     ((m.origins ++ n.origins).map (·.1)).all (fun o => Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
     (history m.trace).map Event.proj == (history n.trace).map Event.proj &&
     heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
@@ -372,6 +375,18 @@ def siteBesideContext : Script := ⟨[
     fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
   addingContext 1, [ fun _ => .finish (.ret []) ], addingMember ]⟩
 
+/-- A mark of a cell that holds no value before the site. -/
+def vacantMark : Script := ⟨[
+  [ fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := .mark (u8 9) }] (0, 1)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .write p (.owned (u8 9)) (.finish (.ret []))
+      | _ => .outside "not a reference" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
 /-- A member takes the cell's value out, reaches a site of its own and writes
 the value back with 1 added, so the inner launch finds the cell empty. -/
 def launchWhileTaken : Script := ⟨[
@@ -484,6 +499,8 @@ each pair of every script. -/
 #guard partsHold twoSites takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 0 [.rows, .calls, .launch, .join, .others]
+-- A launch at a cell that holds no value before the site.
+#guard partsHold vacantMark takeAll 0 [.calls, .launch, .join]
 -- A launch in a member that took the value of the cell its own site lists out.
 #guard partsHold launchWhileTaken takeAll 0 [.rows, .calls, .launch, .join]
 #guard partsHold launchWhileTaken takeAll 1 [.rows, .calls, .launch, .join]
