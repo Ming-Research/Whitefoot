@@ -160,7 +160,7 @@ open DescribeProof DescribeProof.EntryRows in
 what the row that entered the function passes it and that those arguments are
 apart. -/
 theorem entriesDescribed : EntriesDescribed := by
-  intro passes apart covered formed typed others rows references _ R w permits src env h free m prior so
+  intro passes apart covered formed typed others rows ways references _ R w permits src env h free m prior so
   cases prior with
   | nil => exact start_described h free so.execution
   | cons made earlier =>
@@ -174,9 +174,9 @@ theorem entriesDescribed : EntriesDescribed := by
       passed.owed passed.traced store events c args passed.ran passed.enters.passes a1 values passed.taken
     obtain ⟨sig, entry, -⟩ := h.reads.entry fn passed.mem
     obtain ⟨given, requires, invariants⟩ := passed_meets h free so.execution
-      (references covered formed R w permits src env h free made earlier before) bound passed gives ready arrives
+      (references covered formed ways R w permits src env h free made earlier before) bound passed gives ready arrives
       first entry
-    have compared := apart passes covered formed typed others rows references R w permits src env h free m
+    have compared := apart passes covered formed typed others rows ways references R w permits src env h free m
       (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first sig (.inl ⟨fn, passed.mem, point, entry⟩)
     have signature := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
     refine described_first h free so.execution arrives first passed.mem point entry
