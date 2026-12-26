@@ -70,7 +70,7 @@ theorem StepsAs.append : ∀ {ss : List Tree} {path : SPath} {ss' : List Tree} {
   | _ :: _, [], _, _, h, _ => False.elim h
 
 theorem pathTy_any (t : σ.Ty) (path : SPath) : pathTy σ t (anyOffset path) = pathTy σ t path :=
-  StateProof.pathTy_canonical _ path t
+  StateProof.ValueActs.pathTy_canonical _ path t
 
 /-- The steps before a place's last one are no page selector's where the acts'
 path reaches a type by the setting's fields. -/
