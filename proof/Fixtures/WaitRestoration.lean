@@ -610,16 +610,19 @@ private def consumesBeforeWait (atomic : Bool) : Probe.Script := ⟨[
        .host "clock" [] true (.binding a "got") [] (0, 2))),
    fun _ => .finish (.ret [.unit])]]⟩
 
-private def waitingAtOrigin (c : Probe.Script) (atomic : Bool) : Bool :=
+/-- After the entry of its wait, the frame of an atomic statement is still at
+the statement's row, and the frame of a waiting host call at the point the
+call resumes at. -/
+private def waitingAfterEntry (c : Probe.Script) (atomic : Bool) : Bool :=
   ((scriptAfter c 2).strand? []).any fun st =>
-    st.frames.head?.any (fun f => f.point == (0, 1)) &&
+    st.frames.head?.any (fun f => f.point == (if atomic then (0, 1) else (0, 2))) &&
       match st.mode with
       | .atomic .. => atomic
       | .host .. => !atomic
       | _ => false
 
 theorem waitEntryConsumesBeforeAdvancing :
-    (∀ atomic, waitingAtOrigin (consumesBeforeWait atomic) atomic = true ∧
+    (∀ atomic, waitingAfterEntry (consumesBeforeWait atomic) atomic = true ∧
       (scriptAfter (consumesBeforeWait atomic) 2).store.get? (watchedPlace ([], 0)) = none) := by
   intro atomic
   cases atomic <;> decide +kernel
@@ -642,9 +645,11 @@ private theorem frameAtRootLocation (m : Machine Probe.Pt) (act : ActId) (pt : P
         simpa [rootLocation, root, head] using seen
       exact ⟨st, f, by simp, head, congrArg Prod.fst location, congrArg Prod.snd location⟩
 
-theorem waitEntryCannotDropDuty (atomic : Bool) (view : Judgment Probe.Pt)
+/-- A begin's row that consumes the place of a duty its point owes: the frame
+stays at that point, so the paused step loses the duty's place. -/
+theorem waitEntryCannotDropDuty (view : Judgment Probe.Pt)
     (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 1)) :
-    ¬ ModelAgreement (consumesBeforeWait atomic) view directPlaces := by
+    ¬ ModelAgreement (consumesBeforeWait true) view directPlaces := by
   intro agreement
   have refuse (atomic : Bool) (agreement : ModelAgreement (consumesBeforeWait atomic) view directPlaces)
       (takes : stepBy (consumesBeforeWait atomic) firstCaseEnv.unordered
@@ -665,8 +670,98 @@ theorem waitEntryCannotDropDuty (atomic : Bool) (view : Judgment Probe.Pt)
     change before.store.get? (watchedPlace ([], 0)) = after.store.get? (watchedPlace ([], 0)) at same
     rw [was, (waitEntryConsumesBeforeAdvancing atomic).2] at same
     cases same
-  cases atomic <;> exact refuse _ agreement (scriptStep _ 1 (by decide +kernel) (by decide +kernel))
+  exact refuse _ agreement (scriptStep _ 1 (by decide +kernel) (by decide +kernel))
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+/-- The point a row's waiting host call resumes at. -/
+private def waitResumesAt : RowResult Probe.Pt → Option Probe.Pt
+  | .ok _ _ (.host _ _ true _ _ next) => some next
+  | _ => none
+
+/-- A judgment of `consumesBeforeWait false` that records the created duty at
+the call, carries it along the call's edge and returns with it. -/
+private def carriedDuty : Judgment Probe.Pt where
+  conditions := conditions
+  owing := fun pt => if pt = (0, 1) ∨ pt = (0, 2) then [⟨watchedPlace ([], 0), ready⟩] else []
+  edges := [((0, 0), (0, 1), .create "Watched" (watchedPlace ([], 0)) (Probe.u8 0)),
+    ((0, 1), (0, 2), .flow),
+    ((0, 2), (0, 3), .leave [⟨watchedPlace ([], 0), ready⟩])]
+  stable := fun _ _ _ => True
+  sameObject := fun _ _ _ => False
+  callDuties := fun _ _ => ([], [])
+  returnDuties := fun _ => [⟨watchedPlace ([], 0), ready⟩]
+  mayWaitInternally := fun _ => true
+
+/-- The premises of `hostWaitEntryCannotDropDuty` hold together of
+`carriedDuty`, so what it refuses there is the agreement with the machine. -/
+theorem carriedDutyPasses :
+    carriedDuty.Passes (0, 0) ∧ ⟨watchedPlace ([], 0), ready⟩ ∈ carriedDuty.owing (0, 1) := by
+  refine ⟨⟨by simp [carriedDuty], ?_⟩, by simp [carriedDuty]⟩
+  intro a b action edge
+  simp only [carriedDuty, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at edge
+  rcases edge with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+  · refine ⟨by simp [Carries, carriedDuty], ?_⟩
+    intro n test _ declared
+    by_cases h : n = ready
+    · subst n
+      exact Or.inr (by simp [carriedDuty])
+    · simp [carriedDuty, conditions, h] at declared
+  · simp [Action.Passes, Carries, carriedDuty]
+  · simp [Action.Passes, carriedDuty]
+
+/-- A waiting host call's row that consumes the place of a duty its point
+owes: the step goes on along the call's edge, which carries the duty and so
+keeps its place. The frame already stands at the resume point when the call
+waits, so only a judgment that passes relates the duty to that point; `Safe4`
+is stated of such judgments only. -/
+theorem hostWaitEntryCannotDropDuty (view : Judgment Probe.Pt)
+    (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 1)) :
+    ¬ (view.Passes (0, 0) ∧ ModelAgreement (consumesBeforeWait false) view directPlaces) := by
+  rintro ⟨passes, agreement⟩
+  let before := scriptAfter (consumesBeforeWait false) 1
+  let after := scriptAfter (consumesBeforeWait false) 2
+  have takes := scriptStep (consumesBeforeWait false) 1 (by decide +kernel) (by decide +kernel)
+  have reached := reaches_firstSteps (consumesBeforeWait false) firstCaseEnv.unordered 1
+    (Machine.start (consumesBeforeWait false))
+  let f : Frame Probe.Pt := { point := (0, 1), act := ([], 0), origin := [] }
+  let st := (before.strand? []).getD { id := [], frames := [] }
+  have lookup : before.strand? [] = some st := by rfl
+  obtain ⟨st', f', lookup', head', act', point'⟩ :=
+    frameAtRootLocation after ([], 0) (0, 2) (by decide +kernel)
+  have resumes : waitResumesAt
+      (execRow st.reach (Code.rowAt (consumesBeforeWait false) f.point f.act) before.store []) =
+        some (0, 2) := by decide +kernel
+  obtain ⟨store, events, name, args, dest, writes, ran⟩ : ∃ store events name args dest writes,
+      execRow st.reach (Code.rowAt (consumesBeforeWait false) f.point f.act) before.store [] =
+        .ok store events (.host name args true dest writes (0, 2)) := by
+    generalize execRow st.reach (Code.rowAt (consumesBeforeWait false) f.point f.act) before.store [] =
+      result at resumes
+    unfold waitResumesAt at resumes
+    split at resumes
+    · cases resumes
+      exact ⟨_, _, _, _, _, _, rfl⟩
+    · cases resumes
+  obtain ⟨b, action, edge, matched⟩ := agreement.rows firstCaseEnv before reached st
+    (List.mem_of_find?_eq_some lookup) rfl rfl rfl f rfl store events _ ran
+  have next : b = (0, 2) := matched.2.1.1
+  have flow : action = .flow := matched.2.2
+  subst next flow
+  have carries : Carries (view.stable (0, 1) (0, 2)) (view.owing (0, 1)) (view.owing (0, 2)) :=
+    passes.2 _ _ _ edge
+  have member : f' ∈ st'.frames := by
+    cases frames : st'.frames with
+    | nil => rw [frames] at head'; cases head'
+    | cons g gs =>
+      rw [frames] at head'
+      cases head'
+      exact List.mem_cons_self
+  have same := (agreement.stable firstCaseEnv before after [] reached takes st f lookup rfl
+    (0, 2) .flow edge st' f' lookup' member act' point' _ (carries _ owes).2).2
+  change before.store.get? (watchedPlace ([], 0)) = after.store.get? (watchedPlace ([], 0)) at same
+  have was : before.store.get? (watchedPlace ([], 0)) = some (.owned (.handle ([], 0))) := by
+    decide +kernel
+  rw [was, (waitEntryConsumesBeforeAdvancing false).2] at same
+  cases same
 
 private def inOrderCode : Probe.Script := ⟨[
   [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
