@@ -11,7 +11,7 @@ use super::{
     StepSeparation, UnprovedSeparations, WindowPart, separation, steps_provably_same,
 };
 use crate::semantic::model::{BindingId, CheckedCallSeparationPositions, CheckedMeasure};
-use crate::semantic::place_graph::Fold;
+use crate::semantic::place_graph::{Fold, Meets, Next};
 use crate::semantic::storage_depth::Selected;
 use crate::syntax::NodeId;
 
@@ -359,8 +359,8 @@ pub(crate) fn below_window(
 /// above, where the two selected apart from each other [SHARE-2]. Only the
 /// next step says whether such a path names an entry or the selection's
 /// length, which is its key set's and lies in no entry.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-enum Selections {
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(super) enum Selections {
     #[default]
     Neither,
     /// The left path did, and the right one selected an entry by a key.
@@ -574,6 +574,52 @@ impl Fold for Containment<'_> {
     }
 }
 
+/// The window of a question no answer to which reads the window's own path.
+const WINDOW: ResolvedPlace = ResolvedPlace::binding(BindingId(0));
+
+/// Whether each place of one set overlaps some place of another [OWN-7], both
+/// of one state, as [`super::places_overlap`] compares two places under
+/// [`UnprovedSeparations`].
+pub(super) struct Reached<'k> {
+    /// The roots whose places are asked about.
+    pub(super) asked: &'k dyn Fn(PlaceRoot) -> bool,
+    pub(super) aliases: &'k [Vec<BindingId>],
+}
+
+impl Meets for Reached<'_> {
+    type Root = KeptRoot;
+    type Step = KeptStep;
+    /// Which paths selected entries of one map apart from each other at the
+    /// step above: only the next step says whether they meet [SHARE-2].
+    type State = Selections;
+
+    fn asks(&self, root: KeptRoot) -> bool {
+        (self.asked)(root.root)
+    }
+
+    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<Selections> {
+        roots_overlap(self.aliases, left, right).then_some(Selections::Neither)
+    }
+
+    fn next(&self, above: Selections, left: Option<KeptStep>, right: Option<KeptStep>) -> Next<Selections> {
+        let (left, right) = (left.map(|kept| kept.step), right.map(|kept| kept.step));
+        if above != Selections::Neither {
+            return if above.length_beside_entry(left, right) { Next::Apart } else { Next::Meet };
+        }
+        let (Some(left), Some(right)) = (left, right) else {
+            return Next::Meet;
+        };
+        match separation(&UnprovedSeparations, &WINDOW, left, right) {
+            StepSeparation::Separate => Next::Apart,
+            StepSeparation::Same => Next::Below(Selections::Neither),
+            StepSeparation::Overlapping => match Selections::at(left, right) {
+                Selections::Neither => Next::Meet,
+                selections => Next::Below(selections),
+            },
+        }
+    }
+}
+
 impl Comparison<'_> {
     fn read(&self, step: PlaceStep) -> Option<PlaceStep> {
         self.reading.map_or(Some(step), |reading| reading(step))
@@ -636,8 +682,6 @@ impl Comparison<'_> {
     }
 
     fn separate(&self, left: PlaceStep, right: PlaceStep, supplied: bool) -> StepSeparation {
-        // No answer here reads the window's own path.
-        const WINDOW: ResolvedPlace = ResolvedPlace::binding(BindingId(0));
         separation(
             &StepOracle {
                 known: self.known,
