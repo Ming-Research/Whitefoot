@@ -102,7 +102,7 @@ def ViewsCoverReads : Prop :=
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowReadsCovered R.code R.env prog r
 
-/-- Two paths chapter 9 holds disjoint select places that do not overlap, at
+/-- Two paths chapter 9 holds disjoint select places that share no storage, at
 each machine whose cells are lawful, whose state answers truly and whose
 running frames hold well-formed references. -/
 def ViewsOverlapSound : Prop :=
