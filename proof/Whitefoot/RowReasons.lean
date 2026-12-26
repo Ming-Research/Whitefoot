@@ -624,7 +624,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
       | (obtain ⟨start, block⟩ := joins.1 (by first | exact .inl (by assumption) | exact .inr (by assumption))
          obtain ⟨⟨x, ck⟩, start⟩ := Option.isSome_iff_exists.1 start
          obtain ⟨ss, block⟩ := Option.isSome_iff_exists.1 block
-         simp_all)
+         simp_all <;> (rename_i no; exact no _ _ _ _ rfl rfl rfl rfl))
 
 private theorem holdRow_ends (good : ∀ q ps, q.caller = none → G (mk q ps)) {pt : SourcePt}
     (plain : pt.caller = none) (pi : PosInfo) (m : PartMove) (second : Nat) :

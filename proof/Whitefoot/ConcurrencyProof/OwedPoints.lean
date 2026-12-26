@@ -220,14 +220,13 @@ theorem value_not_start {v : Tree} (h : valueForm? t.stmt = some v) : spawnBindi
   | none => rfl
   | some r =>
     exfalso
-    have prod := spawnBinding_prod found
     unfold spawnBinding? at found
     dsimp only at found
     split at found
     · cases found
     split at found
     · rename_i kids
-      simp [valueForm?, prod, kids, Tree.prod] at h
+      simp [valueForm?, kids, Tree.prod] at h
     · cases found
 
 /-- What owes the same as the statement `q` whose loop or initializer the

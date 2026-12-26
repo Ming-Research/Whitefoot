@@ -112,7 +112,7 @@ theorem placed (accepts : sourceRejections prm src ty = []) {f : SourceFn} (hf :
   · exact .inl a
   · by_cases b : (spawnStatement? t).isSome = true
     · exact .inr b
-    · exact absurd (by rw [if_neg a, if_neg b]) (stands s!"an operand of a {t.stmt.prod}")
+    · exact absurd (by rw [ite_eq_right a, ite_eq_right b]) (stands s!"an operand of a {t.stmt.prod}")
 
 /-! ## The nodes a statement holds of its own -/
 
@@ -128,7 +128,7 @@ theorem own_kid {n : Nat} {t k c : Tree} (mem : k ∈ t.kids) (plain : k.prod �
     have mem : k ∈ kids := mem
     simp only [ownNodes, Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.mem_cons, List.mem_flatMap]
     refine .inr ⟨k, mem, ?_⟩
-    rw [if_neg]
+    rw [ite_eq_right]
     · exact h
     · rcases apart with ⟨a, b⟩ | ⟨a, b⟩
       · have a : p ≠ "if_stmt" := a
@@ -144,7 +144,7 @@ theorem own_succ : ∀ (n : Nat) (t c : Tree), c ∈ ownNodes false n t → c �
     refine h.imp id fun ⟨k, mem, h⟩ => ⟨k, mem, ?_⟩
     split at h
     · cases h
-    · rw [if_neg (by assumption)]
+    · rw [ite_eq_right (by assumption)]
       exact own_succ n k c h
 
 theorem own_le {n m : Nat} {t c : Tree} (le : n ≤ m) (h : c ∈ ownNodes false n t) : c ∈ ownNodes false m t := by
@@ -198,51 +198,65 @@ private theorem find_map {p : Tree → Bool} {g : Tree → Tree} (same : ∀ k, 
     · rw [fixed k (by assumption)]
     · rfl
 
+private theorem kids_node (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
+
+private theorem of_ite {c d : Bool} {p : String} {a b ks : List Tree} {q : Tree → Bool}
+    (hq : ∀ l, q (.node p l) = q (.node p ks)) :
+    q (if c = true then .node p a else if d = true then .node p b else .node p ks) = q (.node p ks) := by
+  cases c <;> cases d <;> first | rfl | exact hq _
+
+/-- A call with other operands is a call alike. -/
+private theorem withOperands_call (p : String) (ck ops : List Tree) :
+    ∃ ck', withOperands (.node p [.node "call" ck]) ops = .node p [.node "call" ck'] ∧ SameCall ck' ck := by
+  simp only [withOperands, kids_node]
+  refine ⟨_, rfl, ?_, ?_⟩
+  · refine any_map (fun k => ?_) ck
+    cases k with
+    | leaf t => simp [Tree.prod]
+    | node p ks =>
+      exact of_ite (q := fun k => match k with | .leaf t => t.text == "spawn" | .node _ _ => false) fun _ => rfl
+  · refine find_map (fun k => ?_) (fun k is => ?_) ck
+    · cases k with
+      | leaf t => simp [Tree.prod]
+      | node p ks => exact of_ite (q := fun x => x.prod == "callee") fun _ => rfl
+    · have is : k.prod = "callee" := by simpa using is
+      simp [is]
+
+private theorem call_inside {e : Tree} {ck' : List Tree} {ops : List Tree}
+    (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (h : (withOperands e ops).kids = [.node "call" ck']) :
+    ∃ ck, e.kids = [.node "call" ck] := by
+  unfold withOperands at h
+  simp only [kids_node] at h
+  split at h
+  · simp at h
+  · rename_i kids
+    have here := from' _ List.mem_cons_self
+    simp only [List.cons.injEq, and_true] at h
+    simp [operandsOf, kids, h, Tree.prod] at here
+  · simp at h
+  · exact ⟨_, by assumption⟩
+  · exact ⟨_, h⟩
+
 private theorem operands_call {e : Tree} {ck' : List Tree} {ops : List Tree}
     (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (h : (withOperands e ops).kids = [.node "call" ck']) :
     ∃ ck, e.kids = [.node "call" ck] ∧ SameCall ck' ck := by
-  unfold withOperands at h
-  simp only [Tree.kids] at h
-  split at h
-  · cases h
-  · rename_i kids
-    have kids : e.kids = _ := kids
-    have here := from' _ List.mem_cons_self
-    simp only [operandsOf, kids, List.mem_singleton] at here
-    cases h
-    rcases here with bad | bad
-    · simp [Tree.prod] at bad
-    · cases bad
-  · cases h
-  · rename_i ck _ kids
-    cases h
-    refine ⟨ck, kids, ?_, ?_⟩
-    · refine any_map (fun k => ?_) ck
-      cases k with
-      | leaf t => simp [Tree.prod]
-      | node p ks =>
-        dsimp only [Tree.prod]
-        repeat' split
-        all_goals rfl
-    · refine find_map (fun k => ?_) (fun k is => ?_) ck
-      · cases k with
-        | leaf t => simp [Tree.prod]
-        | node p ks =>
-          dsimp only [Tree.prod]
-          repeat' split
-          all_goals rfl
-      · have is : k.prod = "callee" := by simpa using is
-        simp [is]
-  · exact ⟨ck', h, rfl, rfl⟩
+  obtain ⟨ck, kids⟩ := call_inside from' h
+  cases e with
+  | leaf _ => simp [Tree.kids] at kids
+  | node p ks =>
+    obtain rfl : ks = [.node "call" ck] := kids
+    obtain ⟨ck1, eq, same⟩ := withOperands_call p ck ops
+    rw [eq] at h
+    obtain rfl : ck1 = ck' := by simpa [Tree.kids] using h
+    exact ⟨ck, rfl, same⟩
 
 private theorem operands_single {e c : Tree} {ops : List Tree} (kids : e.kids = [c]) :
     ∃ n, (withOperands e ops).kids = [n] := by
   unfold withOperands
-  simp only [Tree.kids]
+  simp only [kids_node]
   split
   · rename_i two
-    rw [kids] at two
-    cases two
+    simp [kids] at two
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
@@ -293,8 +307,7 @@ theorem moved_shape {s e : Tree} {m : PartMove} (h : partMove? scope s = some m)
   unfold partMove? at h
   split at h
   · cases h
-  · rename_i ended _ _
-    dsimp only at h
+  · dsimp only at h
     cases h
     have main : ∀ l, (∃ ops, l = [withOperands e ops] ∧ ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) →
         ∃ ops, Tree.node s.prod (withRowExprs s l).kids = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
@@ -306,21 +319,7 @@ theorem moved_shape {s e : Tree} {m : PartMove} (h : partMove? scope s = some m)
     refine fold_one (W := withOperands) _ _ _ ?_
     rintro ⟨done, held⟩
     dsimp only
-    split
-    rename_i ops' held' eq
-    refine ⟨ops', rfl, fun x hx => ?_⟩
-    have hx : x ∈ (ops', held').1 := hx
-    rw [← eq] at hx
-    refine fold_from _ ?_ _ _ ?_ ?_ x hx
-    · rintro ⟨d, hd⟩ a
-      have from' := hold_from (scope := scope) ended hd a
-      dsimp only
-      split
-      rename_i a' h' eq'
-      first
-        | (rw [eq'] at from'
-           exact ⟨a', rfl, from'⟩)
-        | exact ⟨_, rfl, from'⟩
+    refine ⟨_, rfl, fold_from _ (fun _ _ => ⟨_, rfl, hold_from _ _ _⟩) _ _ ?_ ?_⟩
     · exact fun x hx => .inr (List.mem_of_mem_take hx)
     · exact fun x hx => List.mem_of_mem_drop hx
 
@@ -379,29 +378,9 @@ theorem moved_binding {t : Tree} {x : String} {ck : List Tree} {m : PartMove} (h
   obtain ⟨a, y, b, c, shape, name, form, marked⟩ := binding_shape h
   rw [shape] at moved form
   have rows : rowExprs (letCall a y b ck c) = [.node "expr" [.node "call" ck]] := by
-    simp [rowExprs, letCall, letRights, Tree.prod, Tree.kids, List.findSome?_cons]
-  obtain ⟨ops, stmt, from'⟩ := moved_shape moved rows
-  obtain ⟨n, one⟩ := operands_single (e := .node "expr" [.node "call" ck]) (ops := ops) rfl
-  have inner : ∃ ck', (withOperands (.node "expr" [.node "call" ck]) ops).kids = [.node "call" ck'] := by
-    unfold withOperands
-    simp only [Tree.kids]
-    split
-    · rename_i two
-      cases two
-    · rename_i two
-      cases two
-    · rename_i two
-      cases two
-    · exact ⟨_, rfl⟩
-    · rename_i other
-      exact absurd rfl (other ck)
-  obtain ⟨ck', inner⟩ := inner
-  obtain ⟨ck0, same0, same⟩ := operands_call from' inner
-  cases same0
-  have whole : withOperands (.node "expr" [.node "call" ck]) ops = .node "expr" [.node "call" ck'] := by
-    have node : withOperands (.node "expr" [.node "call" ck]) ops =
-        .node "expr" (withOperands (.node "expr" [.node "call" ck]) ops).kids := rfl
-    rw [node, inner]
+    simp [rowExprs, letCall, letRights, Tree.prod, Tree.kids]
+  obtain ⟨ops, stmt, _⟩ := moved_shape moved rows
+  obtain ⟨ck', whole, same⟩ := withOperands_call "expr" ck ops
   have eq : m.stmt = letCall a y b ck' c := by
     rw [stmt, whole]
     simp [withRowExprs, letCall, letRights, Tree.prod, Tree.kids, refill]
@@ -565,7 +544,7 @@ theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest : List Tre
     {r : SourceFn × List (String × Tree)} (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s')
     (prod : s'.prod = "expr_stmt") (kids : s'.kids = c :: rest) (start : spawnOf prm src (.node "expr" [c]) = some r) :
     startsWhole f.body = true := by
-  have prod : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
+  have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
   obtain ⟨ck, call⟩ := spawnOf_marked start
   obtain ⟨inner, marked⟩ := spawnCall_shape call
   obtain rfl : c = .node "call" ck := List.singleton_inj.1 inner
@@ -574,22 +553,20 @@ theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest : List Tre
   have of_kids : ∀ {ck : List Tree} {rest : List Tree}, t.stmt.kids = .node "call" ck :: rest →
       hasLeaf ck "spawn" = true → (spawnStatement? t).isSome = true := by
     intro ck rest kids marked
-    simp [spawnStatement?, prod, kids, marked]
+    simp [spawnStatement?, kind, kids, marked]
   rcases h with rfl | ⟨m, moved, rfl⟩
   · exact of_kids kids marked
   · cases own : t.stmt.kids with
     | nil =>
       refine absurd ?_ (moved_rows moved)
-      simp [rowExprs, prod, own]
+      simp [rowExprs, kind, own]
     | cons c0 rest0 =>
-      have rows : rowExprs t.stmt = [.node "expr" [c0]] := by simp [rowExprs, prod, own]
+      have rows : rowExprs t.stmt = [.node "expr" [c0]] := by simp [rowExprs, kind, own]
       obtain ⟨ops, stmt, from'⟩ := moved_shape moved rows
       obtain ⟨n, one⟩ := operands_single (e := .node "expr" [c0]) (ops := ops) rfl
       rw [stmt] at kids
-      simp only [withRowExprs, prod, own, Tree.kids, List.flatMap_cons, List.flatMap_nil, List.append_nil] at kids
-      have one' : (withOperands (.node "expr" [c0]) ops).kids = [n] := one
-      simp only [Tree.kids] at one'
-      rw [one'] at kids
+      simp only [withRowExprs, kind, own, kids_node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at kids
+      rw [one] at kids
       simp only [refill, ↓reduceIte] at kids
       obtain rfl : n = .node "call" ck := (List.cons.inj kids).1
       obtain ⟨ck0, same0, alike⟩ := operands_call from' one
