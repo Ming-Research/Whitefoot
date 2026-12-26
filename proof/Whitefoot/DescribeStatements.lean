@@ -747,7 +747,7 @@ structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart
     R.stateAt src (SPt.of p) = some st → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
     R.StateMeets src m o ty
   brought : ∀ m ∈ ms.head?, ∀ (callerTy : String → R.BodyTy) (objectTy : Nat → R.BodyTy),
-    StartTyped (R.cells src) (R.bodies src)[0]? start callerTy objectTy →
+    StartTyped (R.cells src) (R.bodies src)[0]? ((R.bodies src).constants (Code.consts (R.code src))) start callerTy objectTy →
     StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
       (R.startOf src start).store start objectTy →
     ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →

@@ -131,40 +131,49 @@ constant one and no boundaries with the elements. -/
 def startValue (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat → Ty) (t : Ty) (v : Owned) : Bool :=
   fitsTy tc t v && (leavesF tc (v.size + 1) t v).all fun x => startLeaf tc objects objectTy x.1 x.2
 
-/-- The type of a root that exists before the entry starts, but a named
-constant's, which no start holds. -/
-def startRootTy (callerTy : String → Ty) (objectTy : Nat → Ty) : Root → Option Ty
+/-- The named constants of a program: each constant a body declares, with its
+declared type and the value `held` gives it, which is the code's
+(`Code.consts`) [CONST-2]. -/
+def OwnProgram.constants (prog : OwnProgram Ty) (held : List (String × Owned)) : List (String × Ty × Owned) :=
+  prog.flatMap fun b => b.consts.filterMap fun (x, t) => (held.lookup x).map fun v => (x, t, v)
+
+/-- The type of a root that exists before the entry starts, a named constant's
+being the one it is declared with. -/
+def startRootTy (constants : List (String × Ty × Owned)) (callerTy : String → Ty) (objectTy : Nat → Ty) :
+    Root → Option Ty
   | .binding _ x => some (callerTy x)
   | .frozen o => some (objectTy o.2)
+  | .constant x => (constants.find? (·.1 == x)).map (·.2.1)
   | _ => none
+
+/-- What the store holds as the entry starts: the roots of the start and the
+named constants, as `Machine.startAt` binds them. -/
+def startStore (constants : List (String × Ty × Owned)) (start : EntryStart) : Store :=
+  { roots := start.roots ++ constants.map fun c => (.constant c.1, .owned c.2.2) }
 
 /-- Whether what the start passes the reference parameter `x`, of type `t`, of
 the entry's body `b` is a reference to a place of that type [TYPE-8], to a
 descriptor word where the row does not write through `x` [TYPE-2], or to
 elements of a storage of the parameter's element type, read from the types of
-the roots of the start (`argPlaced`, as for any argument), and whether each
-place it depends on is a key set's [PRE-1]. A place under a named constant is
-not typed here: the start does not hold the constant's value. -/
-def startSelects (tc : TypeCells Ty) (start : EntryStart) (callerTy : String → Ty) (objectTy : Nat → Ty)
-    (b : Body Ty) (x : String) (t : Ty) (h : Held) : Bool :=
-  let store : Store := { roots := start.roots }
-  let rootTy := startRootTy callerTy objectTy
-  (h.sel?.any fun z =>
-    match (match z with | .one q => q.root | .elems q _ => q.root) with
-    | .constant _ => true
-    | _ => argPlaced tc store rootTy b x t z) &&
+the roots of the start and of the named constants (`argPlaced`, as for any
+argument), and whether each place it depends on is a key set's [PRE-1]. -/
+def startSelects (tc : TypeCells Ty) (constants : List (String × Ty × Owned)) (start : EntryStart)
+    (callerTy : String → Ty) (objectTy : Nat → Ty) (b : Body Ty) (x : String) (t : Ty) (h : Held) : Bool :=
+  let store := startStore constants start
+  let rootTy := startRootTy constants callerTy objectTy
+  h.sel?.any (argPlaced tc store rootTy b x t) &&
     h.selectors.all fun q => (RowEdit.addressTy tc store rootTy q).any tc.keySet
 
 /-- What the implementation passes the entry, whose body is `entry`, is of
-its types [PROG-3], where the caller's binding `x` is of type `callerTy x`
-and object `i` holds a value of type `objectTy i`: each object's value is of
+its types [PROG-3], where the program's named constants are `constants`, the
+caller's binding `x` is of type `callerTy x` and object `i` holds a value of type `objectTy i`: each object's value is of
 its type and its walk is that type's derived walk [STOR-3], each binding of
 the caller holds a value of its type under a name the machine gives no
 binding of its own, each value parameter's argument is of the parameter's
 type, and each reference parameter's selects what a call may pass it
 (`startSelects`). -/
-structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (start : EntryStart)
-    (callerTy : String → Ty) (objectTy : Nat → Ty) : Prop where
+structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (constants : List (String × Ty × Owned))
+    (start : EntryStart) (callerTy : String → Ty) (objectTy : Nat → Ty) : Prop where
   objects : ∀ (i : Nat) (x : StartObject), start.objects[i]? = some x →
     startValue tc start.objects objectTy (objectTy i) x.value = true ∧ x.walk = releaseWalk tc (objectTy i)
   caller : ∀ (x : String) (v : Owned), (x, v) ∈ start.caller →
@@ -172,7 +181,7 @@ structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (start : Ent
   args : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.own) ∈ b.params →
     ∃ v, (x, Held.owned v) ∈ start.args ∧ startValue tc start.objects objectTy t v = true
   refs : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
-    ∀ h, (x, h) ∈ start.args → startSelects tc start callerTy objectTy b x t h = true
+    ∀ h, (x, h) ∈ start.args → startSelects tc constants start callerTy objectTy b x t h = true
 
 /-- The places the `writes` entries of body `b`'s row select through the
 arguments of the start, as `writeEntryPlaces` reads them in a store. -/

@@ -67,8 +67,8 @@ variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start :
 /-- The caller of a typed start keeps no binding under a name the machine
 gives, so none under that of a member's copy of a cell. -/
 theorem StartTyped.callerPlain {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {entry : Option (Body Ty)}
-    {start : EntryStart} {callerTy : String → Ty} {objectTy : Nat → Ty}
-    (typed : StartTyped tc entry start callerTy objectTy) : start.CallerPlain := by
+    {constants : List (String × Ty × Owned)} {start : EntryStart} {callerTy : String → Ty} {objectTy : Nat → Ty}
+    (typed : StartTyped tc entry constants start callerTy objectTy) : start.CallerPlain := by
   intro x mem
   obtain ⟨⟨y, v⟩, held, rfl⟩ := List.mem_map.mp mem
   have name := (typed.caller y v held).2
