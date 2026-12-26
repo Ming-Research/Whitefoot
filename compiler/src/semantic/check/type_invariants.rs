@@ -81,7 +81,7 @@ impl<'unit> Checker<'_, 'unit> {
             let generic = tree.first_child_with(template.node, Production::Generics)?.is_some();
             if generic && self.types.declarations.rule_set() == crate::RuleSet::Active {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Type11,
+                    self.types.declarations.cited(SemanticRule::Type11, SemanticRule::Rel5),
                     first,
                     SemanticIssueKind::InvalidTypeInvariant {
                         reason: "its struct declares generics",
@@ -91,7 +91,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             if tree.has_fixed(template.node, FixedTerminal::Opaque)? {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Type11,
+                    self.types.declarations.cited(SemanticRule::Type11, SemanticRule::Rel5),
                     first,
                     SemanticIssueKind::InvalidTypeInvariant {
                         reason: "its struct is opaque",
@@ -110,7 +110,7 @@ impl<'unit> Checker<'_, 'unit> {
                         .direct_token_with(field, crate::TerminalPredicate::Identifier)?
                         .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                     return self.types.declarations.issue_node(
-                        SemanticRule::Type11,
+                        self.types.declarations.cited(SemanticRule::Type11, SemanticRule::Rel5),
                         field,
                         SemanticIssueKind::TypeInvariantWritableField {
                             field: String::from_utf8_lossy(
@@ -241,7 +241,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// its struct has.
     fn repeated_type_invariant_name<T>(&self, invariant: NodeId) -> Result<T, CheckStop> {
         self.types.declarations.issue_node(
-            SemanticRule::Type11,
+            self.types.declarations.cited(SemanticRule::Type11, SemanticRule::Rel5),
             invariant,
             SemanticIssueKind::InvalidTypeInvariant {
                 reason: "another type invariant of its struct has its name",
@@ -1189,7 +1189,7 @@ impl TypeContext<'_> {
     ) -> Result<RelationTemplate, CheckStop> {
         let invalid = |reason, mechanical_fix| {
             self.declarations.issue_node(
-                SemanticRule::Type11,
+                self.declarations.cited(SemanticRule::Type11, SemanticRule::Rel5),
                 invariant,
                 SemanticIssueKind::InvalidTypeInvariant {
                     reason,

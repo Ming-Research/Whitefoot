@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: both-rule-sets
-            test: conformance::adapter::ledger::probe_2146
-          - name: ledger-here
-            test: conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules
+          - name: both-rule-sets-and-ledger
+            args: --test corpus -- --nocapture conformance::adapter::ledger::probe_2146 conformance::adapter::ledger::the_ledger
+          - name: library
+            args: --lib
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
@@ -33,4 +33,4 @@ jobs:
       - name: Run
         run: |
           set -o pipefail
-          perl .github/run-check.pl tmp/probe cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- --exact --nocapture '${{ matrix.test }}' 2>&1 | tee "$RUNNER_TEMP/log"
+          perl .github/run-check.pl tmp/probe cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} 2>&1 | tee "$RUNNER_TEMP/log"

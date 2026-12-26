@@ -793,6 +793,11 @@ impl Checker<'_, '_> {
         reason: &'static str,
         mechanical_fix: &'static str,
     ) -> Result<Value, CheckStop> {
+        let rule = if rule == SemanticRule::Range1 {
+            self.types.declarations.cited(rule, SemanticRule::Rel5)
+        } else {
+            rule
+        };
         self.types.declarations.issue_node(
             rule,
             node,

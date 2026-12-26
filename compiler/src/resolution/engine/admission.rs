@@ -14,6 +14,7 @@ use super::EventKey;
 pub(super) fn check_clause_blocks(
     topology: &FinalizedTopology,
     scopes: &ScopeBuild,
+    rules: crate::RuleSet,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     let mut candidates = Vec::new();
     for (index, record) in topology.nodes.iter().enumerate() {
@@ -35,7 +36,7 @@ pub(super) fn check_clause_blocks(
             });
         if !has_clause {
             candidates.push(ResolutionIssue {
-                rule: ResolutionRule::Fn8,
+                rule: rules.select(ResolutionRule::Fn8, ResolutionRule::Rel5),
                 origin: node_origin(topology, scopes, id)?,
                 kind: ResolutionIssueKind::ContractShape(ContractShapeIssue::MissingClause),
             });

@@ -298,7 +298,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     // [DIAG-1] fixes this order: complete unit-wide FN-8 admission precedes
     // declaration inventory, and only complete inventory permits lexical
     // resolution.
-    if let Some(issue) = check_clause_blocks(topology, &scopes)? {
+    if let Some(issue) = check_clause_blocks(topology, &scopes, syntax.finalized.parsed.classified.source_bundle().rule_set())? {
         return Err(BuildStop::Issue(Box::new(issue)));
     }
     // [GRAM-2]'s whole-unit heap-declaration position rule. The parser is
