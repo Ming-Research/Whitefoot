@@ -179,7 +179,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
       have here : g.point = p := gp.trans last_
       obtain ⟨sub, ready0, own, last⟩ := left
       obtain ⟨_, strand, running, _⟩ := id ready0
-      obtain ⟨store_, events, c, row⟩ := left_row so.execution ⟨sub, ready0, own, last⟩ (arrives_any arrives) running
+      obtain ⟨store_, events, c, row⟩ := left_row so.execution ⟨sub, ready0, own, last⟩ (arrives_any arrives)
+        ready.1 running
       have callRow : CallRow R src (m0 :: during) s f.readAct made earlier g strand store_ events c :=
         ⟨sub, ready0, own, last, running, row⟩
       have placesOf : (R.symbolic src).opens (PointReading.statement p) = [] →

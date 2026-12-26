@@ -22,7 +22,7 @@ at a row saves a caller (`Others.ready_plain`).
 namespace Kernel
 namespace DescribeProof.RootsLive
 
-open ReadyArrivalsProof Formed
+open ReadyArrivalsProof _root_.Kernel.DescribeProof.Formed
 
 variable {R : Reader} {src : SourceProgram} {env : Env}
 
@@ -44,7 +44,7 @@ theorem stands_at {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {q : SPt} {d : SourcePt} (named : q.fn = g.name)
-    (toward : Toward (R.params src) (R.stateParams src) (R.source src) g q d)
+    (toward : Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q d)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {b last : ArrivalAt (R.setting src)}
     {after to_ : SValuation → Prop} (rest : R.RestOfWay src passes q b after (SPt.of f.point) last to_) :
     f.point = d ∧ ∃ S, R.stateAt src q = some S := by
@@ -82,7 +82,7 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.code src) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
     exact ⟨st, reach, live, found, pend, mode, rest⟩
-  obtain ⟨_, run⟩ := owned_reached h free reach
+  obtain ⟨_, run⟩ := Others.owned_reached h free reach
   obtain ⟨fn, k, b', a, node', point', body', state, here'⟩ :=
     stateAt_running (R := w.realized src env) (codeRealizes h.accepts h.ownership free) running
   have same : some (i, j) = some (fn, k) := point.symm.trans point'

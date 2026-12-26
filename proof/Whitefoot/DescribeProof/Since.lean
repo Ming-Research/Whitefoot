@@ -584,7 +584,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain ⟨rfl, rfl⟩ := what
     obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
       left_changed ex ⟨row.before, row.ready, row.own, row.last⟩
-        (arrives.imp fun _ there => ⟨there.1, there.2.1, there.2.2.1⟩) ready.1
+        (arrives_any arrives) ready.1
     have sub0 := row.before.trans (List.suffix_cons m prior)
     have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
     have owned := (good n reach).1
