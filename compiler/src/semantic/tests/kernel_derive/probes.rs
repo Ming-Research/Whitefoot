@@ -1801,8 +1801,13 @@ fn routed_reads(k: usize) -> (String, usize) {
     (format!("{PERHAPS}{text}"), goals)
 }
 
-/// `k` calls whose routed postcondition each reads a head, with no join.
-fn separate_reads(k: usize, contract: &str) -> String {
+#[test]
+fn heads_routed_postconditions_read_grow_the_work_at_most_five_fold_when_the_joins_double() {
+    grows_at_most_five_fold_over("routed-reads", routed_reads, PART_LENGTHS);
+}
+
+/// `k` calls of the function `callee` declares, each result matched apart.
+fn separate_results(callee: &str, k: usize) -> String {
     let mut probe = Probe::new("", &[]);
     for i in 1..=k {
         probe.line(1, &format!("let r{i} = perhaps(n: {i}_u64);"));
@@ -1815,22 +1820,24 @@ fn separate_reads(k: usize, contract: &str) -> String {
         probe.line(2, "}");
         probe.line(1, "}");
     }
-    format!("{contract}{}", probe.finish().0)
+    format!("{callee}{}", probe.finish().0)
 }
 
+/// [STATE-2, CALL-6] what a routed postcondition's read of a head adds, its
+/// bound included, is one amount for each call: the literals beyond those of
+/// the same calls with no postcondition. The calls themselves grow the work
+/// faster than that, with or without it.
 #[test]
-fn item_2036_routed_work() {
-    let mut table = String::new();
+fn a_routed_postcondition_s_read_of_a_head_adds_at_most_two_and_a_half_fold_when_the_calls_double() {
     let bare = PERHAPS.replace(" contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {", " {");
-    assert!(bare != PERHAPS);
-    for (name, contract) in [("head", PERHAPS), ("bare", bare.as_str())] {
-        for k in [8, 16, 32, 64] {
-            for (shape, source) in [("joined", routed_reads(k).0.replace(PERHAPS, contract)), ("separate", separate_reads(k, contract))] {
-                let walked = judged(&source, Shortcuts::Off);
-                let proved = walked.invariants.iter().filter(|(_, outcome)| *outcome == Outcome::Proved).count();
-                table.push_str(&format!("== {shape} {name} | {k} | {proved} of {} | {:?} | joins {:?}\n", walked.invariants.len(), counts(&walked.work), counts(&walked.joins)));
-            }
-        }
-    }
-    panic!("\n{table}");
+    assert_ne!(bare, PERHAPS);
+    let literals = |callee: &str, k: usize| {
+        let walked = judged(&separate_results(callee, k), Shortcuts::Off);
+        let proved = walked.invariants.iter().filter(|(_, outcome)| *outcome == Outcome::Proved).count();
+        assert_eq!(proved, k, "{:?}", walked.invariants);
+        counts(&walked.work)[2]
+    };
+    let added = PART_LENGTHS.map(|k| literals(PERHAPS, k).saturating_sub(literals(&bare, k)));
+    assert!(added[0] > 0, "the postcondition adds nothing: {added:?}");
+    assert!(added.windows(2).all(|pair| 2 * pair[1] <= 5 * pair[0]), "the added literals: {added:?}");
 }

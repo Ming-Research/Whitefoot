@@ -313,3 +313,19 @@ measured. Of the 102 programs tried, two that were accepted were refused: a
 length and its capacity set into two fields over three joins, where a branch
 chose the window. An invariant in each branch made them accepted again (run
 51880162032).
+
+**A read below a payload.** The bound of a head that a routed postcondition
+reads (`ensures when Some(value: got): got.head <= 100_u64`), over chains of
+calls. The joined chain takes each result or the one before; the separate one
+matches each result apart.
+
+| Chain | 8 | 16 | 32 | 64 | Growth | Run |
+| --- | --- | --- | --- | --- | --- | --- |
+| joined, the bound not stated | 2214 | 7718 | 28710 | | 3.72 | 51891703413 |
+| joined, the bound stated | 2323 | 7931 | 29131 | 111467 | 3.83 | 51897110050 |
+| separate, no postcondition | 1036 | 3800 | 14512 | 56672 | 3.91 | 51897110050 |
+| separate, the bound stated | 1092 | 3912 | 14736 | 57120 | 3.88 | 51897110050 |
+
+The bound adds 109, 213 and 421 literals to the joined chain, and the
+postcondition with its bound adds 56, 112, 224 and 448 to the separate one: at
+most 2.0 times per doubling. The chains' own growth is there without it.
