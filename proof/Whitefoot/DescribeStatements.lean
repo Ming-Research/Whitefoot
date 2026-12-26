@@ -1507,13 +1507,14 @@ def WaysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
 
 /-- Each element of the run a reference holds lies in a slot of the storage that
-the path of a target the reference selects names, where that storage has
-elements. -/
+the path of a target the reference selects names below its root, where that
+storage has elements. The root says how it is reached (`State.projectionOf`),
+also for a run taken of another one, whose target names no projection. -/
 def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) (h : Held) : Prop :=
   ∀ b es ks, h = .range b es ks →
     ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), ∀ q ∈ es,
-      t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
-        ((st.rootVer t.root).bind st.tyOf) q = true
+      { t with projection := st.projectionOf t.root }.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root)
+        ((st.projectionOf t.root).bind (contentIn (evalAll σ v st))) ((st.rootVer t.root).bind st.tyOf) q = true
 
 /-- Each subscript on the path of the target that leads to what a reference
 holds is a value of `u64` [OP-4]. The key of a map's entry is no such subscript:

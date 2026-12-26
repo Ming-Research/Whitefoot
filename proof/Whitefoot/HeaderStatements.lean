@@ -6,8 +6,8 @@ import Whitefoot.DescribeStatements
 What the joins and the loops' headers on a way take (`JoinsTake`) has two parts,
 and the first takes two statements more.
 
-- `HeadersLedAlike` (#2191): a path a header saves below a parameter's referent
-  leads to one place in the header's version and in the store.
+- `HeadersLedAlike` (#2191): below a parameter's referent, a header's own
+  target gives its holder the reference the holder has.
 - `SavedPlacesNamed`: each place a header's reference holds, where the
   header knows it by the reference alone, is one its location names.
 - `JoinsAndEntries` (#2020): what the machine's record keeps of the joins, what
@@ -22,18 +22,23 @@ for.
 
 namespace Kernel
 
-/-- Below a parameter's referent, the path of each target a header's holder
-selects at an arrival leads to one place in the header's version of the referent
-and in the store (`leadsAlike`). Of a saved path that keeps no more than a prefix
-nothing is asked: the holder's own value says where it leads (`RefTarget.given`).
-`entering` is the state on entering the loop, `input` the one the arrival comes
-from. -/
+/-- Below a parameter's referent, the target a header's holder selects at an
+arrival gives the reference the holder has there (`RefTarget.given`): its path
+leads to one place in the header's version of the referent and in the store
+(`leadsAlike`), the version has a value there, and of a range parameter the
+reference has the selectors of what the parameter captured. Of a saved path that
+keeps no more than a prefix nothing is asked: the holder's own value says where
+it leads. `entering` is the state on entering the loop, `input` the one the
+arrival comes from. -/
 def HeaderLed (σ : StateSetting) (entering input : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) :
     Prop :=
   let w := h.atArrival entering input a v (h.indexValues input v)
-  ∀ r ls, (r, ls) ∈ h.summaries → ∀ l ∈ ls, l.plain = true →
-    (h.target (headerBases entering h) r l).selected w (evalAll σ w (headerSummaries entering h)) = true →
-    leadsAlike σ (headerSummaries entering h) w a l.root (h.target (headerBases entering h) r l).path = true
+  let S := headerSummaries entering h
+  let memo := evalAll σ w S
+  ∀ r ls, (r, ls) ∈ h.summaries → ∀ l ∈ ls, l.plain = true → (S.formal? l.root).isSome = true →
+    let t := h.target (headerBases entering h) r l
+    t.selected w memo = true → ∀ g, (a.place r).bind a.store.get? = some g →
+      t.given σ w memo S.tyOf (h.summaryName r) = some g
 
 /-- Each place of the reference a header's holder has at an arrival, where the
 location chosen keeps no more than the reference (`Capture.saved`), is one the
@@ -137,10 +142,10 @@ structure JoinsEnter (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 
 /-- Joins and entered headers. That a reference's selected target leads to what
 the reference holds is `ReferencesSelect`'s, which takes `KeepsWays` of the
-runs (#2136). -/
+runs (#2136), and that a value is there is `ReferentsTyped`'s. -/
 def JoinsAndEntries : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
-    EveryDescribed KeepsWays → ReferencesSelect → HeadersLedAlike → SavedPlacesNamed →
+    EveryDescribed KeepsWays → ReferencesSelect → ReferentsTyped → HeadersLedAlike → SavedPlacesNamed →
       EveryDescribed fun R src _ _ m prior => JoinsEnter R src m prior
 
 /-- What a loop's further iteration keeps of an arrival at its header before
