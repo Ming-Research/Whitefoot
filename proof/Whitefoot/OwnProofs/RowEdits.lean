@@ -107,7 +107,7 @@ theorem structural_protected (respects : Respects d k) (kept : k.kept z)
   · exact EntriesTyped.protect_apart root
 
 /-- A write at a typed address replaces no proper ancestor of a kept place. -/
-private theorem address_protected (respects : Respects d k)
+theorem address_protected (respects : Respects d k)
     (chain : Chain k d.R.tc (startTy d.toRowContext) d.m.store s) (kept : k.kept z) (origin : WriteSource.Origin d.toRowRun p)
     (nc : ∀ c, p.root ≠ .constant c) {t : Ty} (address : RowEdit.addressTy d.R.tc s (startTy d.toRowContext) p = some t)
     (parts : d.R.tc.primitive t = false → WriteSource.OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row p) :

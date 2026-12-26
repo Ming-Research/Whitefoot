@@ -185,7 +185,7 @@ before it changes an old root that stands by writes under the selected places,
 and keeps a place present that none of them lies strictly above, if a frame
 that saves it keeps it so (`saves`). -/
 private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event}
-    (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves n' e) (rel : FrameStep.Rel s m n')
+    (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m n' e) (rel : FrameStep.Rel s m n')
     (old : w.Old r) (there : Standing r m.store) (stands : Standing r n'.store)
     (saves : ∀ {q : Place} {y : Strand P} {above : List (Frame P)} {g k : Frame P}, m.strand? w.call.strand = some y →
       y.frames = above ++ g :: w.below → k ∈ above → q ∈ k.dests → w.Present n' q) :
