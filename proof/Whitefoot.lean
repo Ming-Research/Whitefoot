@@ -199,6 +199,17 @@ import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.RunConstants
 import Whitefoot.StateProof.OwnWrite
+import Whitefoot.StateProof.Alike
+import Whitefoot.StateProof.Follows
+import Whitefoot.StateProof.PlacesAgree
+import Whitefoot.StateProof.PlacesSeen
+import Whitefoot.StateProof.MidRow
+import Whitefoot.StateProof.TypedPath
+import Whitefoot.StateProof.UnderRow
+import Whitefoot.StateProof.AwayMidRow
+import Whitefoot.StateProof.RowPlaces
+import Whitefoot.StateProof.OwnEntry
+import Whitefoot.StateProof.RowTrail
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -243,6 +254,7 @@ import Whitefoot.NamedStep
 import Whitefoot.Certificate
 import Whitefoot.CertStatements
 import Whitefoot.CertProofs
+import Whitefoot.PathStands
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
@@ -851,6 +863,7 @@ import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns
 import Whitefoot.OwnProofs.StateHeld
+import Whitefoot.OwnProofs.BegunFrames
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingAbove
@@ -1325,6 +1338,8 @@ import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
+import Whitefoot.WriteActs
+import Whitefoot.RegionReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceSiblings
@@ -1357,6 +1372,7 @@ import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
+import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
@@ -1392,6 +1408,8 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
+import Whitefoot.DescribeProof.ReferencesSelect.Leads
+import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
@@ -1402,6 +1420,7 @@ import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
+import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
@@ -1424,6 +1443,11 @@ import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
+import Whitefoot.DescribeProof.EntryRecords
+import Whitefoot.DescribeProof.HeaderCounters
+import Whitefoot.DescribeProof.RootsFrom
+import Whitefoot.DescribeProof.FormalsApart
+import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
@@ -1463,6 +1487,7 @@ import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
+import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

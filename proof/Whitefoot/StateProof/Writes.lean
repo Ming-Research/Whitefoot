@@ -14,8 +14,8 @@ A write through a reference passes each target of the reference. An
 unselected target's root keeps its content under a new name, and the selected
 one gets the version with the write. `writeThrough_contents` says so of the
 versions alone, for a step's place, a range's slot and a call's effect region
-alike, and `writeThrough_covers` gives the arrival's coverage from the
-agreement of the selected root's new version.
+alike. `Wrote` is what a step's write, at a root or through a reference, makes
+of the state, and `Wrote.covers` the arrival's coverage after it.
 -/
 
 namespace Kernel
@@ -135,7 +135,7 @@ theorem placeAtPath_val {st : State σ} {u v : SValuation} (hp : u.place = v.pla
 
 /-- What the write leaves, as the version's node reads it. -/
 theorem leaves_of {st S : State σ} {u v : SValuation} (C : Same st S u u) (he : evalAll σ u st = evalAll σ v st)
-    {name : String} {c : Option Held} (ho : u.own name = c) {w : WriteKind} (hr : st.writeReads w = true)
+    {name : String} {c : Option Held} {w : WriteKind} (ho : w = .effect → u.own name = c) (hr : st.writeReads w = true)
     (hg : WriteGives st (evalAll σ v st) c w) : Leaves u (evalAll σ u S) name c (st.canonWrite w) := by
   cases w with
   | value x =>
@@ -143,7 +143,7 @@ theorem leaves_of {st S : State σ} {u v : SValuation} (C : Same st S u u) (he :
     refine ⟨?_, hg.2⟩
     rw [C.content _ (has_of_isVal (canonWrite_reads hr _ rfl)), he]
     exact h1
-  | effect => exact ho
+  | effect => exact ho rfl
   | consumed => exact hg
 
 /-- A write makes versions only, so each value keeps its content. -/
@@ -229,24 +229,62 @@ theorem write_shape {st : State σ} {root old ver : String} {ty : σ.Ty} (hr : s
     | effect => exact ⟨_, rfl, fun _ _ _ _ => rfl⟩
     | consumed => exact ⟨_, rfl, fun _ _ _ _ => rfl⟩
 
-theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {place : SPath}
-    {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
-    (hf : (Act.write root place w ver).formedIn st = true)
-    (hact : ActTaken σ st v a a' (.write root place w ver)) :
-    ∃ u, CoversUnder σ (st.perform (.write root place w ver)) a' u ∧ ActOutput st (.write root place w ver) v u := by
+/-- What a write of `h` at the place `p`, a step's own, makes of the state `st`,
+under a valuation `u` of both states: the state `S`, in which the root it is
+attributed to has at each of its versions the old version with `h` at the path
+`q` that leads to `p`, and every other root a content and a type it had. -/
+structure Wrote (st S : State σ) (a : ArrivalAt σ) (u : SValuation) (root old : String) (ty : σ.Ty) (p0 p : Place)
+    (q : Path) (h : Option Held) : Prop where
+  rooted : Rooted st S
+  wf : WF S
+  facts : S.facts = st.facts
+  entries : ∀ x, S.has (entryVerName x) = true → st.has (entryVerName x) = true
+  new : ∀ y, S.has y = true → st.has y = true ∨ S.isVer y = true
+  same : Same st S u u
+  rootVer : st.rootVer root = some old
+  oldTy : st.tyOf old = some ty
+  place : a.place root = some p0
+  lands : Lands st (evalAll σ u st) p0 root p q
+  mine : ∀ rv ∈ S.roots, rv.1 = root → S.tyOf rv.2 = some ty ∧
+    Written q h (contentIn (evalAll σ u st) old) (contentIn (evalAll σ u S) rv.2)
+  others : ∀ rv ∈ S.roots, rv.1 ≠ root → ∃ o, (rv.1, o) ∈ st.roots ∧
+    contentIn (evalAll σ u S) rv.2 = contentIn (evalAll σ u S) o ∧ S.tyOf rv.2 = S.tyOf o
+  keeps : ∀ r, (st.rootVer r).isSome = true → (S.rootVer r).isSome = true
+
+/-- The state after a write covers the arrival the write leaves, where the
+write is the row's and apart from what the other roots read. -/
+theorem Wrote.covers (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt σ} {u : SValuation} {root old : String}
+    {ty : σ.Ty} {p0 p : Place} {q : Path} {h : Option Held} (W : Wrote st S a u root old ty p0 p q h)
+    (hw : st.WellFormed = true) (hc : CoversUnder σ st a u) (rooted : st.formalsRooted = true)
+    (put : a.store.put p h = some a'.store) (same : a.sameBut a') (attributed : attributedWrite st a root p true = true)
+    (apart : PlaceApart st a root p) (typed : StoreTyped σ S a') : CoversUnder σ S a' u := by
+  refine covers_version (root := root) hw W.rooted W.wf W.facts W.entries hc same
+    (readsKept_put laws hc (inputs_held hc rooted root) put apart) W.others fun rv hrv hrr => ?_
+  obtain ⟨hty, hwr⟩ := W.mine rv hrv hrr
+  exact ⟨p0, by rw [same.2.1]; exact W.place,
+    Rewrite.agreement laws hw (st := st) (S := S) (a := a) (a' := a') (v := u) (u := u) (root := root)
+      (old := old) (new := rv.2) (ty := ty) (p0 := p0) (p := p) (q := q) (h := h)
+      { same := W.same, entries := W.entries, known := W.rooted.known, names := W.rooted.names, covers := hc
+        rooted := rooted, rootVer := W.rootVer, oldTy := W.oldTy, newRoot := by rw [← hrr]; exact hrv
+        newVer := W.wf.rootsVer _ hrv, newTy := hty, entry := same.1, places := same.2.1, put := put
+        attributed := attributed, typed := typed, place := W.place, lands := W.lands, written := hwr }⟩
+
+/-- A write at a place of a root, under a valuation `u` with the contents that
+`v`, by which the act is taken, gives the state. -/
+theorem write_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {root ver : String} {place : SPath}
+    {w : WriteKind} {p : Place} {c : Option Held} {s : Store} (laws : StateLaws σ) (hw : st.WellFormed = true)
+    (hcu : CoversUnder σ st a u) (hf : (Act.write root place w ver).formedIn st = true)
+    (he : evalAll σ u st = evalAll σ v st) (hpl : u.place = v.place)
+    (hp : placeUnder σ st v root place = some p) (hg : WriteGives st (evalAll σ v st) c w)
+    (hown : w = .effect → u.own ver = c) (hput : a.store.put p c = some s) :
+    ∃ old ty p0 q, Wrote st (st.perform (.write root place w ver)) a u root old ty p0 p q c := by
   have wf := wellFormed_iff.1 hw
   have hS := (perform_addsWF laws wf _ hf).2
-  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, hrooted⟩ := hf
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, _⟩ := hf
   have hn := fresh_name h1
-  have he := evalAll_supply (σ := σ) v st [(ver, c)] (supply_fresh hn.new c)
-  have hcu := coversUnder_supply [(ver, c)] (supply_fresh hn.new c) hc
-  have hp' : placeAtPath σ st (v.supply [(ver, c)]) root (place.canonical st.canon) = some p :=
-    (placeAtPath_val (u := v.supply [(ver, c)]) (v := v) rfl he root _).trans hp
-  have hown := supply_own v ver c
-  obtain ⟨u, hu⟩ : ∃ u, u = v.supply [(ver, c)] := ⟨_, rfl⟩
-  rw [← hu] at he hcu hp' hown
+  have hp' : placeAtPath σ st u root (place.canonical st.canon) = some p :=
+    (placeAtPath_val hpl he root _).trans hp
   have hrv : ∃ old, st.rootVer root = some old := by
     cases hr : st.rootVer root with
     | some old => exact ⟨old, rfl⟩
@@ -274,9 +312,17 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
     have h4 := Iterations.setRoot_mem hrv
     rw [addNode_roots] at h4
     exact h4
-  have hself : (root, ver) ∈ (st.perform (.write root place w ver)).roots := by
+  have hkeeps : ∀ r, (st.rootVer r).isSome = true →
+      ((st.perform (.write root place w ver)).rootVer r).isSome = true := by
+    intro r some_
     rw [hSe]
-    exact List.mem_cons_self
+    by_cases hrr : r = root
+    · rw [hrr, setRoot_rootVer_self]
+      rfl
+    · rw [setRoot_rootVer_ne _ ver hrr]
+      show (((st.addNode ver (.ver k) ty).roots).lookup r).isSome = true
+      rw [addNode_roots]
+      exact some_
   have hfacts : (st.perform (.write root place w ver)).facts = st.facts := by
     rw [hSe]
     exact addNode_facts st ver _ ty
@@ -288,41 +334,49 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
       have hy' : ((st.addNode ver (.ver k) ty).node? y).isSome = true := hy
       rw [addNode_node?_ne st ver _ ty hyv] at hy'
       exact Or.inl hy'
-  have hout : ActOutput st (.write root place w ver) v (v.supply [(ver, c)]) :=
-    output_of hw hS hroot.adds.nodes hn.new fun y hy => (hnames y hy).imp id fun hyv => by
+  have hnew : ∀ y, (st.perform (.write root place w ver)).has y = true →
+      st.has y = true ∨ (st.perform (.write root place w ver)).isVer y = true := fun y hy =>
+    (hnames y hy).imp id fun hyv => by
       rw [hyv]
       exact isVer_iff.2 ⟨_, k, hnode, rfl⟩
   have hent : ∀ x, (st.perform (.write root place w ver)).has (entryVerName x) = true →
       st.has (entryVerName x) = true := fun x hx => (hnames _ hx).resolve_right fun h4 => fresh_ne_entry h1 x h4.symm
-  rw [← hu] at hout
-  refine ⟨u, ?_, hout⟩
-  clear hout
   obtain ⟨S, hS0⟩ : ∃ S, S = st.perform (.write root place w ver) := ⟨_, rfl⟩
-  rw [← hS0] at hS htyped hroot hnode hroots hself hfacts hent ⊢
+  rw [← hS0] at hS hroot hnode hroots hfacts hent hnew hkeeps ⊢
   have C := Same.of_kept hw hS.wellFormed hroot.adds.nodes u
-  have hread := readsKept_put laws hcu (inputs_held hcu hrooted root) hput hapart
-  refine covers_version (root := root) hw hroot hS hfacts hent hcu hsame hread (fun rv hrv hne => ?_)
-    fun rv hrv hrr => ?_
+  obtain ⟨q, hl, hwr⟩ := version_written (name := ver) (ty := ty) hw C hpu hr ht
+    (subscripts_has (capturePath_subscripts h2)) (leaves_of C he hown h3 hg) hput hp'
+  have hcon : contentIn (evalAll σ u S) ver = nodeContent σ u (evalAll σ u S) S.tyOf
+      ⟨ver, .ver (st.writeVersion root old (place.canonical st.canon) (st.canonWrite w)), ty⟩ := by
+    rw [content_node hS u hnode rfl]
+    exact hcontent (fun hnil => placeAtPath_nil laws hw hcu hr (by rw [← hnil]; exact hp')) _ _ _
+  refine ⟨old, ty, p0, q, { rooted := hroot, wf := hS, facts := hfacts, entries := hent, new := hnew, same := C
+                            rootVer := hr, oldTy := ht, place := hp0', lands := hl, keeps := hkeeps
+                            mine := fun rv hrv hrr => ?_, others := fun rv hrv hne => ?_ }⟩
+  · have h4 : rv = (root, ver) := (hroots rv hrv).resolve_right fun h4 => h4.2 hrr
+    rw [h4]
+    refine ⟨Extend.tyOf_of_node? hnode, ?_⟩
+    rw [hcon]
+    exact hwr
   · rcases hroots rv hrv with h4 | h4
     · exact absurd (by rw [h4]) hne
     · exact ⟨rv.2, h4.1, rfl, rfl⟩
-  · have h4 : rv = (root, ver) := (hroots rv hrv).resolve_right fun h4 => h4.2 hrr
-    rw [h4]
-    obtain ⟨q, hl, hwr⟩ := version_written (name := ver) (ty := ty) hw C hpu hr ht
-      (subscripts_has (capturePath_subscripts h2)) (leaves_of C he hown h3 hg) hput hp'
-    have hcon : contentIn (evalAll σ u S) ver = nodeContent σ u (evalAll σ u S) S.tyOf
-        ⟨ver, .ver (st.writeVersion root old (place.canonical st.canon) (st.canonWrite w)), ty⟩ := by
-      rw [content_node hS u hnode rfl]
-      exact hcontent (fun hnil => placeAtPath_nil laws hw hcu hr (by rw [← hnil]; exact hp')) _ _ _
-    refine ⟨p0, by rw [hsame.2.1]; exact hp0', ?_⟩
-    refine Rewrite.agreement laws hw (st := st) (S := S) (a := a) (a' := a') (v := u) (u := u) (root := root)
-      (old := old) (new := ver) (ty := ty) (p0 := p0) (p := p) (q := q) (h := c)
-      { same := C, entries := hent, known := hroot.known, names := hroot.names, covers := hcu, rooted := hrooted
-        rootVer := hr, oldTy := ht, newRoot := hself, newVer := hS.rootsVer _ hself
-        newTy := Extend.tyOf_of_node? hnode, entry := hsame.1, places := hsame.2.1, put := hput
-        attributed := hattr, typed := htyped, place := hp0', lands := hl, written := ?_ }
-    rw [hcon]
-    exact hwr
+
+theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {place : SPath}
+    {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+    (hf : (Act.write root place w ver).formedIn st = true)
+    (hact : ActTaken σ st v a a' (.write root place w ver)) :
+    ∃ u, CoversUnder σ (st.perform (.write root place w ver)) a' u ∧ ActOutput st (.write root place w ver) v u := by
+  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
+  have hf' := hf
+  simp only [Act.formedIn, Bool.and_eq_true] at hf'
+  obtain ⟨⟨⟨⟨⟨h1, _⟩, _⟩, _⟩, _⟩, hrooted⟩ := hf'
+  have hn := (fresh_name h1).new
+  have he := evalAll_supply (σ := σ) v st [(ver, c)] (supply_fresh hn c)
+  have hcu := coversUnder_supply [(ver, c)] (supply_fresh hn c) hc
+  obtain ⟨_, _, _, _, W⟩ := write_wrote laws hw hcu hf he rfl hp hg (fun _ => supply_own v ver c) hput
+  exact ⟨_, W.covers laws hw hcu hrooted hput hsame hattr hapart htyped,
+    output_of hw W.wf W.rooted.adds.nodes hn W.new⟩
 
 /-! ## The names of a write through a reference -/
 
@@ -724,28 +778,6 @@ theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {target
       exact throughVersion_old hco hto _ ref place wk region t ty
   · rw [k1 _ _ P.written, throughVersion_rooted A0.1.inv.rooted, hty0]
 
-/-- A write through a reference that selects one of its targets keeps the
-arrival covered, where the store's change keeps what the other roots read
-(`ReadsKept`) and the selected root's new version agrees with the store after
-it. -/
-theorem writeThrough_covers {st : State σ} (hw : st.WellFormed = true) {ref : String} {targets : List RefTarget}
-    {place : SPath} {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))}
-    (F : ThroughFormed st ref targets place wk ver region) {pre post : List RefTarget} {t : RefTarget}
-    (hts : targets = pre ++ t :: post) {a a' : ArrivalAt σ} {u : SValuation} (hc : CoversUnder σ st a u)
-    (hsel : t.selected u (evalAll σ u st) = true)
-    (hno : ∀ x ∈ pre ++ post, x.selected u (evalAll σ u st) = false) {old : String} {ty : σ.Ty}
-    (hr : st.rootVer t.root = some old) (hty : st.tyOf old = some ty) (hsame : a.sameBut a')
-    (hread : ReadsKept st (evalAll σ u st) a a' (· == t.root)) {S : State σ}
-    (hSe : S = st.writeThrough ref targets place wk ver region)
-    (agrees : ∀ rv ∈ S.roots, rv.1 = t.root → ∃ p0, a'.place t.root = some p0 ∧
-      RootAgreement S (evalAll σ u S) a'.entry a'.store t.root rv.2 p0) : CoversUnder σ S a' u := by
-  obtain ⟨I, _, _, _, hothers, _⟩ := writeThrough_contents (wellFormed_iff.1 hw) F hts hsel hno hr hty hSe
-  refine covers_version hw I.inv.rooted I.inv.wf I.facts (fun x hx => ?_) hc hsame hread hothers agrees
-  rcases I.names _ hx with h | ⟨j, hj, h | h⟩
-  · exact h
-  · exact absurd h.symm (F.entries j hj x).1
-  · exact absurd h.symm (F.entries j hj x).2
-
 /-! ## A write through a reference -/
 
 /-- The place a write through a reference changes is the one its target's
@@ -794,61 +826,62 @@ theorem placeAtPath_root {st : State σ} {u : SValuation} {root : String} {path 
   | some old => exact ⟨old, rfl⟩
   | none => cases h1 : u.place root <;> simp [placeAtPath, hr, h1] at h
 
-theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {ref ver : String} {place : SPath}
-    {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
-    (hf : (Act.through ref place w ver).formedIn st = true)
-    (hact : ActTaken σ st v a a' (.through ref place w ver)) :
-    ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
-      ActOutput st (.through ref place w ver) v u := by
-  have wf := wellFormed_iff.1 hw
-  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
+/-- The write a step makes through a reference is formed of the state's own
+targets, operands and new names. -/
+theorem through_formed {st : State σ} {ref ver : String} {place : SPath} {w : WriteKind} (wf : WF st)
+    (hf : (Act.through ref place w ver).formedIn st = true) :
+    ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver none := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩, _⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨h1, some_⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
-  have hplace : ∀ i ∈ (place.canonical st.canon).subscripts, st.has i = true := by
-    have h6 := List.all_eq_true.1 h4 t htm
+  refine ⟨targetsOf_ok wf _ ref, fun i hi => ?_, fun i hi x => ?_, fun _ => hrefh,
+    ⟨?_, fun x hx => has_of_isVal (canonWrite_reads h3 x hx)⟩, fun _ h => nomatch h⟩
+  · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
     rw [Bool.and_eq_true] at h6
-    refine subscripts_has ?_
-    have h7 := h6.1
-    split at h7
-    · have h8 := capturePath_subscripts h7
-      rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
-      exact h8.2
-    · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
-      exact h7.1.2.2
-  have F : ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
-      none := by
-    refine ⟨targetsOf_ok wf _ ref, fun i hi => ?_, fun i hi x => ?_, fun _ => hrefh,
-      ⟨hplace, fun x hx => has_of_isVal (canonWrite_reads h3 x hx)⟩, fun _ h => nomatch h⟩
-    · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
+    exact ⟨fresh_name h6.1, fresh_name h6.2⟩
+  · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
+    rw [Bool.and_eq_true] at h6
+    exact ⟨fresh_ne_entry h6.1 x, fresh_ne_entry h6.2 x⟩
+  · cases hts : st.targetsOf st.nodes.length ref with
+    | nil => simp [hts] at some_
+    | cons t rest =>
+      have h6 := List.all_eq_true.1 h4 t (by rw [hts]; exact List.mem_cons_self)
       rw [Bool.and_eq_true] at h6
-      exact ⟨fresh_name h6.1, fresh_name h6.2⟩
-    · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
-      rw [Bool.and_eq_true] at h6
-      exact ⟨fresh_ne_entry h6.1 x, fresh_ne_entry h6.2 x⟩
-  obtain ⟨pre, post, hts, hpre, _, hpost⟩ := List.filter_eq_cons_iff.1 hone
-  have hpost' := List.filter_eq_nil_iff.1 hpost
-  have hlt : pre.length < (st.targetsOf st.nodes.length ref).length := by
-    rw [hts, List.length_append, List.length_cons]
-    omega
-  have hn := (F.names pre.length hlt).1
-  have he := evalAll_supply (σ := σ) v st [(State.writtenVersion ver pre.length, c)] (supply_fresh hn.new c)
-  have hcu := coversUnder_supply [(State.writtenVersion ver pre.length, c)] (supply_fresh hn.new c) hc
-  have hown := supply_own v (State.writtenVersion ver pre.length) c
-  have hholds : (v.supply [(State.writtenVersion ver pre.length, c)]).holds = v.holds := rfl
-  have hplv : (v.supply [(State.writtenVersion ver pre.length, c)]).place = v.place := rfl
-  obtain ⟨u, hu⟩ : ∃ u, u = v.supply [(State.writtenVersion ver pre.length, c)] := ⟨_, rfl⟩
+      refine subscripts_has ?_
+      have h7 := h6.1
+      split at h7
+      · have h8 := capturePath_subscripts h7
+        rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
+        exact h8.2
+      · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
+        exact h7.1.2.2
+
+/-- A write through a reference that selects one of its targets, under a
+valuation `u` with the contents and choices that `v`, by which the act is
+taken, gives the state. -/
+theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref ver : String} {place : SPath}
+    {w : WriteKind} {p : Place} {c : Option Held} {s s' : Store} {pre post : List RefTarget} {t : RefTarget}
+    (hw : st.WellFormed = true) (hcu : CoversUnder σ st a u) (hf : (Act.through ref place w ver).formedIn st = true)
+    (hts : st.targetsOf st.nodes.length ref = pre ++ t :: post) (hsel : t.selected v (evalAll σ v st) = true)
+    (hno : ∀ x ∈ pre ++ post, x.selected v (evalAll σ v st) = false) (he : evalAll σ u st = evalAll σ v st)
+    (hpl : u.place = v.place) (hholds : u.holds = v.holds) (hp : throughPlace σ st v s ref t place = some p)
+    (hg : WriteGives st (evalAll σ v st) c w)
+    (hown : w = .effect → u.own (State.writtenVersion ver pre.length) = c) (hput : a.store.put p c = some s') :
+    ∃ old ty p0 q, Wrote st (st.perform (.through ref place w ver)) a u t.root old ty p0 p q c := by
+  have wf := wellFormed_iff.1 hw
+  have F := through_formed wf hf
+  simp only [Act.formedIn, Bool.and_eq_true] at hf
+  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, _⟩ := hf
+  have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
+  have hplace := F.reads.1
+  have htm : t ∈ st.targetsOf st.nodes.length ref := by
+    rw [hts]
+    exact List.mem_append_right _ List.mem_cons_self
   have hselv : ∀ x : RefTarget, x.selected u (evalAll σ u st) = x.selected v (evalAll σ v st) := by
     intro x
     unfold RefTarget.selected
-    rw [hu, he, hholds]
-  rw [← hu] at he hcu hown hplv
-  have hno : ∀ x ∈ pre ++ post, x.selected u (evalAll σ u st) = false := by
-    intro x hx
-    rw [hselv]
-    rcases List.mem_append.1 hx with hx | hx
-    · simpa using hpre x hx
-    · simpa using hpost' x hx
+    rw [he, hholds]
+  have hno' : ∀ x ∈ pre ++ post, x.selected u (evalAll σ u st) = false := fun x hx => (hselv x).trans (hno x hx)
   -- The path the target's version has the write at, and where it leads.
   have hroot : ∃ old, st.rootVer t.root = some old := by
     rcases throughPlace_at hp with ⟨_, h6⟩ | ⟨_, q, h6⟩
@@ -870,27 +903,21 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
   obtain ⟨S, hSe⟩ : ∃ S, S = st.perform (.through ref place w ver) := ⟨_, rfl⟩
   have hSe' : S = st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
       (st.canonWrite w) ver none := hSe
-  obtain ⟨I, C, _, hmine, _⟩ := writeThrough_contents wf F hts ((hselv t).trans hsel) hno hr hty hSe'
-  have hout : ActOutput st (.through ref place w ver) v (v.supply [(State.writtenVersion ver pre.length, c)]) :=
-    output_of hw (by rw [← hSe]; exact I.inv.wf) (by rw [← hSe]; exact I.inv.rooted.adds.nodes) hn.new
-      (by rw [← hSe]; exact I.inv.new)
-  rw [← hu] at hout
-  refine ⟨u, ?_, hout⟩
-  rw [← hSe] at htyped ⊢
+  obtain ⟨I, C, _, hmine, hothers, _⟩ := writeThrough_contents wf F hts ((hselv t).trans hsel) hno' hr hty hSe'
+  rw [← hSe]
   have hent : ∀ x, S.has (entryVerName x) = true → st.has (entryVerName x) = true := by
     intro x hx
     rcases I.names _ hx with h | ⟨j, hj, h | h⟩
     · exact h
     · exact absurd h.symm (F.entries j hj x).1
     · exact absurd h.symm (F.entries j hj x).2
-  have hread := readsKept_put laws hcu (inputs_held hcu hrooted t.root) hput hapart
   have hleaves := leaves_of (name := State.writtenVersion ver pre.length) C he hown h3 hg
   have hwritten : ∃ q, Lands st (evalAll σ u st) p0 t.root p q ∧ Written q c (contentIn (evalAll σ u st) old)
       (nodeContent σ u (evalAll σ u S) S.tyOf ⟨State.writtenVersion ver pre.length,
         .ver (throughVersion ref (place.canonical st.canon) (st.canonWrite w) none st t old), ty⟩) := by
     unfold throughVersion
     rcases throughPlace_at hp with ⟨h6, h7⟩ | ⟨h6, q, h7⟩
-    · rw [← placeAtPath_val hplv he] at h7
+    · rw [← placeAtPath_val hpl he] at h7
       simp only [h6, ↓reduceIte]
       refine version_written hw C hpu hr hty (fun i hi => ?_) hleaves hput h7
       rw [subscripts_append] at hi
@@ -906,7 +933,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
         cases t.capture <;> first
           | exact hself
           | rfl
-      rw [← rangeAddress_val hplv he, hcc] at h7
+      rw [← rangeAddress_val hpl he, hcc] at h7
       simp only [h6, Bool.false_eq_true, ↓reduceIte]
       exact ⟨q, rangeAddress_lands hpu h7,
         slots_written C hr (has_of_tyOf hty) (rangeSource_has wf t.root (hok.source wf hrefh)) (fun i hi => by
@@ -915,17 +942,47 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
           · exact hok.below i hi
           · exact hplace i hi) hleaves h7⟩
   obtain ⟨q, hl, hwr⟩ := hwritten
-  refine writeThrough_covers hw F hts hcu ((hselv t).trans hsel) hno hr hty hsame hread hSe' fun rv hrv hrr => ?_
+  refine ⟨old, ty, p0, q, { rooted := I.inv.rooted, wf := I.inv.wf, facts := I.facts, entries := hent, new := I.inv.new
+                            same := C, rootVer := hr, oldTy := hty, place := hp0', lands := hl, keeps := I.rooted
+                            mine := fun rv hrv hrr => ?_, others := hothers }⟩
   obtain ⟨hnty, hcon⟩ := hmine rv hrv hrr
-  refine ⟨p0, by rw [hsame.2.1]; exact hp0', ?_⟩
-  refine Rewrite.agreement laws hw (st := st) (S := S) (a := a) (a' := a') (v := u) (u := u) (root := t.root)
-    (old := old) (new := rv.2) (ty := ty) (p0 := p0) (p := p) (q := q) (h := c)
-    { same := C, entries := hent, known := I.inv.rooted.known, names := I.inv.rooted.names, covers := hcu
-      rooted := hrooted, rootVer := hr, oldTy := hty, newRoot := by rw [← hrr]; exact hrv
-      newVer := I.inv.wf.rootsVer _ hrv, newTy := hnty, entry := hsame.1, places := hsame.2.1, put := hput
-      attributed := hattr, typed := htyped, place := hp0', lands := hl, written := ?_ }
+  refine ⟨hnty, ?_⟩
   rw [hcon]
   exact hwr
+
+/-- The one target a reference selects among its targets, and the others. -/
+theorem selected_split {v : SValuation} {memo : List (String × Option Held)} {targets : List RefTarget} {t : RefTarget}
+    (one : targets.filter (RefTarget.selected v memo) = [t]) :
+    ∃ pre post, targets = pre ++ t :: post ∧ ∀ x ∈ pre ++ post, x.selected v memo = false := by
+  obtain ⟨pre, post, hts, hpre, _, hpost⟩ := List.filter_eq_cons_iff.1 one
+  have hpost' := List.filter_eq_nil_iff.1 hpost
+  refine ⟨pre, post, hts, fun x hx => ?_⟩
+  rcases List.mem_append.1 hx with hx | hx
+  · simpa using hpre x hx
+  · simpa using hpost' x hx
+
+theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {ref ver : String} {place : SPath}
+    {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+    (hf : (Act.through ref place w ver).formedIn st = true)
+    (hact : ActTaken σ st v a a' (.through ref place w ver)) :
+    ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
+      ActOutput st (.through ref place w ver) v u := by
+  obtain ⟨t, p, c, _, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
+  have hrooted : st.formalsRooted = true := by
+    have hf' := hf
+    simp only [Act.formedIn, Bool.and_eq_true] at hf'
+    exact hf'.1.2
+  obtain ⟨pre, post, hts, hno⟩ := selected_split hone
+  have hlt : pre.length < (st.targetsOf st.nodes.length ref).length := by
+    rw [hts, List.length_append, List.length_cons]
+    omega
+  have hn := ((through_formed (wellFormed_iff.1 hw) hf).names pre.length hlt).1.new
+  have he := evalAll_supply (σ := σ) v st [(State.writtenVersion ver pre.length, c)] (supply_fresh hn c)
+  have hcu := coversUnder_supply [(State.writtenVersion ver pre.length, c)] (supply_fresh hn c) hc
+  obtain ⟨_, _, _, _, W⟩ := through_wrote hw hcu hf hts hsel hno he rfl rfl hp hg
+    (fun _ => supply_own v (State.writtenVersion ver pre.length) c) hput
+  exact ⟨_, W.covers laws hw hcu hrooted hput hsame hattr hapart htyped,
+    output_of hw W.wf W.rooted.adds.nodes hn W.new⟩
 
 end Writes
 end StateProof

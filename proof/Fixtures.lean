@@ -350,6 +350,7 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.MovedMeasures
@@ -370,6 +371,7 @@ import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.RangesBelow
 import Fixtures.SiblingArguments
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
@@ -378,3 +380,7 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.ReferentTypes
+import Fixtures.WordReferents
+import Fixtures.StoreWays
+import Fixtures.KeptWays
