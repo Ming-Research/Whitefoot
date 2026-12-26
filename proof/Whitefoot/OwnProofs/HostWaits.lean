@@ -20,7 +20,7 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept Strands SharesKept
-open Realized (OpenAs StatesFit HeaderFit OpenFit)
+open SeqRun (OpenAs StatesFit HeaderFit OpenFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' m₀ : Machine P} {x X : Strand P}
   {f : Frame P} {callers : List (Frame P)} {b : Body Ty} {a : AState Ty} {k : Nat} {dest : Place}

@@ -17,7 +17,7 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept
-open Realized (OpenAs StatesFit HeaderFit OpenFit)
+open SeqRun (OpenAs StatesFit HeaderFit OpenFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 

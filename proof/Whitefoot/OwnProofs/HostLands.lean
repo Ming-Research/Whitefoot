@@ -29,7 +29,7 @@ namespace Kernel
 namespace HostLands
 
 open HostPlaces HostWrites HostSites RowKept WaitingWrites WaitingKept WritableStates
-open Realized (OpenAs StatesFit)
+open SeqRun (OpenAs StatesFit)
 open ExitFacts (labelAt)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {T : Frames P Ty} {N m m₀ : Machine P}

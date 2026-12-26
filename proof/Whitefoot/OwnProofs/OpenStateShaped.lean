@@ -12,7 +12,7 @@ import Whitefoot.OwnProofs.Suspended
 An object a strand holds has a state of the type its open statement's binding
 declares, every part filled but the places the frames called from inside the
 statement write on their return (`OpenFit`). It holds of every machine of an
-agreed run (`Realized.AgreedRun`), since every step keeps it (`steps_fit`; the
+agreed run (`SeqRun.AgreedRun`), since every step keeps it (`steps_fit`; the
 steps of a host call are `HostSteps`'s):
 
 * a guard takes effect on a state of that type (`ContentsFit.guardFit`);
@@ -39,7 +39,7 @@ namespace Kernel
 namespace OpenStates
 
 open ExitFacts BinderSet Pr Strands ControlSame Hold
-open Realized (OpenIn OpenAs StatesFit HeaderFit OpenFit)
+open SeqRun (OpenIn OpenAs StatesFit HeaderFit OpenFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 

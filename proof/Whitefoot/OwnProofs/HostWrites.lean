@@ -28,7 +28,7 @@ namespace Kernel
 namespace HostWrites
 
 open RowControl StoreEdits RowKept WaitingWrites WaitingKept UpdateReturn SharesKept
-open Realized (OpenAs StatesFit)
+open SeqRun (OpenAs StatesFit)
 
 /-! ## The trace -/
 
